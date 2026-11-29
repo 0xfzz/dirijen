@@ -1,0 +1,56 @@
+{
+  "name": "@dirijen/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Dirijen web chat UI: an HTTP + SSE server over @dirijen/core (interface B) and a browser client over its own wire (interface C).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./server.ts"
+  },
+  "bin": {
+    "dirijen-web": "./server.ts"
+  },
+  "files": [
+    "src",
+    "public",
+    "docs"
+  ],
+  "scripts": {
+    "start": "node server.ts",
+    "build": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "npm run typecheck && node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@dirijen/adapter-agy": "*",
+    "@dirijen/adapter-claude": "*",
+    "@dirijen/adapter-codex": "*",
+    "@dirijen/adapter-opencode": "*",
+    "@dirijen/core": "*",
+    "@phosphor-icons/react": "^2.1.10",
+    "@radix-ui/react-dropdown-menu": "^2.2.1",
+    "@radix-ui/react-scroll-area": "^1.4.0",
+    "@radix-ui/react-separator": "^1.2.0",
+    "@radix-ui/react-slot": "^1.5.0",
+    "@radix-ui/react-tooltip": "^1.4.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "react-resizable-panels": "^4.21.0",
+    "tailwind-merge": "^3.7.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  }
+}

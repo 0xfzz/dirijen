@@ -1,0 +1,8 @@
+# The server owns one stateDir. Delete it and the sessions are gone.
+.state/
+
+# Build outputs — `node build.mjs` regenerates these from src/client + index.html.
+public/app.js
+public/app.js.map
+public/globals.css
+public/index.html

@@ -1,0 +1,254 @@
+// shadcn/ui popover (new-york), hand-vendored viewport-clamped portal popover
+// using --z-popover with Escape and outside-click dismissal.
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { cva, type VariantProps } from "class-variance-authority";
+
+import { cn } from "@/lib/utils.ts";
+import { Button } from "@/components/ui/button.tsx";
+
+interface PopoverContextValue {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  contentId: string;
+}
+
+const PopoverContext = React.createContext<PopoverContextValue | null>(null);
+const PopoverAnchorContext = React.createContext<HTMLButtonElement | null>(null);
+const PopoverSetAnchorContext = React.createContext<((el: HTMLButtonElement | null) => void) | null>(null);
+
+interface PopoverProps {
+  open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+  children: React.ReactNode;
+}
+
+function Popover({ open: controlledOpen, defaultOpen = false, onOpenChange, children }: PopoverProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+  const [anchorEl, setAnchorEl] = React.useState<HTMLButtonElement | null>(null);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const contentId = React.useId();
+
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
+
+  const ctx = React.useMemo(() => ({ open, setOpen, contentId }), [contentId, open, setOpen]);
+
+  return (
+    <PopoverContext.Provider value={ctx}>
+      <PopoverSetAnchorContext.Provider value={setAnchorEl}>
+        <PopoverAnchorContext.Provider value={anchorEl}>
+          {children}
+        </PopoverAnchorContext.Provider>
+      </PopoverSetAnchorContext.Provider>
+    </PopoverContext.Provider>
+  );
+}
+
+function PopoverTrigger({
+  variant = "ghost",
+  size = "default",
+  className,
+  onClick,
+  children,
+  ...props
+}: React.ComponentProps<typeof Button>) {
+  const ctx = React.useContext(PopoverContext);
+  const setAnchor = React.useContext(PopoverSetAnchorContext);
+  if (ctx === null || setAnchor === null) throw new Error("PopoverTrigger must be rendered inside Popover");
+
+  return (
+    <Button
+      ref={setAnchor}
+      type="button"
+      variant={variant}
+      size={size}
+      aria-expanded={ctx.open}
+      aria-controls={ctx.open ? ctx.contentId : undefined}
+      data-slot="popover-trigger"
+      className={className}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) ctx.setOpen(!ctx.open);
+      }}
+      {...props}
+    >
+      {children}
+    </Button>
+  );
+}
+
+const popoverContentVariants = cva(
+  "fixed top-(--popover-top) left-(--popover-left) z-(--z-popover) min-w-52 rounded-md border border-border bg-popover text-popover-foreground shadow-panel-lg outline-none",
+  {
+    variants: {
+      variant: {
+        default: "p-3",
+        menu: "flex max-h-64 flex-col gap-1 overflow-y-auto p-2",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  },
+);
+
+interface PopoverContentProps
+  extends React.ComponentProps<"div">,
+    VariantProps<typeof popoverContentVariants> {
+  align?: "start" | "end" | undefined;
+  side?: "auto" | "top" | "bottom" | undefined;
+  sideOffset?: number | undefined;
+}
+
+type PopoverSide = "auto" | "top" | "bottom";
+
+interface PopoverGeometry {
+  anchor: { top: number; bottom: number; left: number; right: number };
+  content: { width: number; height: number };
+  viewport: { top: number; left: number; width: number; height: number };
+  align: "start" | "end";
+  side: PopoverSide;
+  sideOffset: number;
+}
+
+function computePopoverPosition({
+  anchor,
+  content,
+  viewport,
+  align,
+  side,
+  sideOffset,
+}: PopoverGeometry): { top: number; left: number } {
+  const margin = 8;
+  const rawLeft = align === "end" ? anchor.right - content.width : anchor.left;
+  const maxLeft = Math.max(viewport.left + margin, viewport.left + viewport.width - content.width - margin);
+  const left = Math.max(viewport.left + margin, Math.min(rawLeft, maxLeft));
+
+  const vpBottom = viewport.top + viewport.height;
+  const roomBelow = vpBottom - anchor.bottom - sideOffset - margin;
+  const roomAbove = anchor.top - viewport.top - sideOffset - margin;
+  const openAbove =
+    side === "top"
+    || (side === "auto" && content.height > roomBelow && roomAbove >= roomBelow);
+
+  const rawTop = openAbove
+    ? anchor.top - sideOffset - content.height
+    : anchor.bottom + sideOffset;
+  const maxTop = Math.max(viewport.top + margin, vpBottom - content.height - margin);
+  const top = Math.max(viewport.top + margin, Math.min(rawTop, maxTop));
+  return { top, left };
+}
+
+function PopoverContent({
+  align = "start",
+  side = "auto",
+  sideOffset = 6,
+  variant,
+  className,
+  children,
+  ...props
+}: PopoverContentProps) {
+  const ctx = React.useContext(PopoverContext);
+  const anchorEl = React.useContext(PopoverAnchorContext);
+  if (ctx === null) throw new Error("PopoverContent must be rendered inside Popover");
+  const contentRef = React.useRef<HTMLDivElement>(null);
+  const [position, setPosition] = React.useState<{ top: number; left: number }>({ top: 0, left: 0 });
+
+  React.useLayoutEffect(() => {
+    if (!ctx.open || anchorEl === null) return;
+    const updatePosition = (): void => {
+      const rect = anchorEl.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const width = contentRef.current?.offsetWidth ?? 240;
+      const height = contentRef.current?.offsetHeight ?? 0;
+      setPosition(computePopoverPosition({
+        anchor: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+        content: { width, height },
+        viewport: {
+          top: vv?.offsetTop ?? 0,
+          left: vv?.offsetLeft ?? 0,
+          width: vv?.width ?? window.innerWidth,
+          height: vv?.height ?? window.innerHeight,
+        },
+        align,
+        side,
+        sideOffset,
+      }));
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    window.visualViewport?.addEventListener("resize", updatePosition);
+    window.visualViewport?.addEventListener("scroll", updatePosition);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+      window.visualViewport?.removeEventListener("resize", updatePosition);
+      window.visualViewport?.removeEventListener("scroll", updatePosition);
+    };
+  }, [align, anchorEl, ctx.open, side, sideOffset]);
+
+  React.useEffect(() => {
+    if (!ctx.open) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") ctx.setOpen(false);
+    };
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (contentRef.current?.contains(target) || anchorEl?.contains(target)) return;
+      ctx.setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [anchorEl, ctx]);
+
+  if (!ctx.open) return null;
+
+  const styleVars = {
+    "--popover-top": `${position.top}px`,
+    "--popover-left": `${position.left}px`,
+  } as React.CSSProperties;
+
+  return createPortal(
+    <div
+      ref={contentRef}
+      id={ctx.contentId}
+      data-slot="popover-content"
+      data-state="open"
+      style={styleVars}
+      className={cn(popoverContentVariants({ variant }), className)}
+      {...props}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+function PopoverClose({ onClick, ...props }: React.ComponentProps<"button">) {
+  const ctx = React.useContext(PopoverContext);
+  if (ctx === null) throw new Error("PopoverClose must be rendered inside Popover");
+  return (
+    <button
+      type="button"
+      data-slot="popover-close"
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) ctx.setOpen(false);
+      }}
+      {...props}
+    />
+  );
+}
+
+export { Popover, PopoverClose, PopoverContent, PopoverTrigger };

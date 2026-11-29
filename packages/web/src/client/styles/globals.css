@@ -1,0 +1,497 @@
+/* shadcn/ui theme (Tailwind v4). Restrained neutral tokens match the shell
+ * in both themes, including the monochrome primary controls.
+ * Light = :root, dark = .dark;
+ * theme.ts and the pre-paint script toggle `.dark` on <html>. */
+
+@import "tailwindcss" source(none);
+@source "../**/*.{ts,tsx}";
+
+@custom-variant dark (&:is(.dark *));
+
+/* One breakpoint scale. `max-compact:` is width <= 720px; `wide:` is >= 900px.
+ * The equivalent media-query literals are repeated in CSS (CSS cannot import
+ * these tokens), and responsive-layout.test.ts keeps them in sync. */
+@theme {
+  --breakpoint-compact: 721px;
+  --breakpoint-wide: 900px;
+}
+@custom-variant coarse (@media (pointer: coarse));
+@custom-variant short-landscape (@media (max-height: 500px) and (orientation: landscape));
+@custom-variant touch-or-compact { @media (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) { @slot; } }
+
+:root {
+  /* Single owner of host typography, spacing, radius, elevation, z-index, and motion tokens. */
+  --ui-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --ui-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: var(--ui-font-mono);
+  --ui-text-2xs: 10px;
+  --ui-text-xs: 11px;
+  --ui-text-sm: 12px;
+  --ui-text-md: 13px;
+  --ui-text-lg: 14px;
+  --ui-text-xl: 16px;
+  --ui-text-2xl: 20px;
+  --ui-text-display: 24px;
+  --ui-text-hero: 32px;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 20px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 8px;
+  --ui-radius-lg: 12px;
+  --ui-radius-xl: 16px;
+  --ui-radius-pill: 999px;
+  --chat-content-max-width: 800px;
+
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-panel: 20;
+  --z-overlay: 30;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-popover: 60;
+  --z-toast: 70;
+  --z-lightbox: 80;
+
+  --duration-instant: 0ms;
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --duration-slow: 260ms;
+  --duration-spinner: 750ms;
+  --duration-ambient: 1800ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #292927;
+  --card: #ffffff;
+  --card-foreground: #292927;
+  --popover: #ffffff;
+  --popover-foreground: #292927;
+  --primary: #41413c;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f2;
+  --secondary-foreground: #292927;
+  --muted: #f4f4f2;
+  --muted-foreground: #65655f;
+  --ui-accent: #f4f4f2;
+  --ui-accent-foreground: #292927;
+  --destructive: #c94f38;
+  --destructive-foreground: #ffffff;
+  --border: #e9e9e5;
+  --input: #e9e9e5;
+  --ring: #767670;
+  --chart-1: #767670;
+  --chart-2: #65655f;
+  --chart-3: #41413c;
+  --chart-4: #e9e9e5;
+  --chart-5: #292927;
+  --sidebar: #f8f8f6;
+  --sidebar-foreground: #292927;
+  --sidebar-primary: #41413c;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eaeae6;
+  --sidebar-accent-foreground: #292927;
+  --sidebar-border: #e9e9e5;
+  --sidebar-ring: #767670;
+  --success: #2f9e44;
+  --success-foreground: #191919;
+  --warning: #a06a18;
+  --warning-foreground: #ffffff;
+  --info: #1d4ed8;
+  --info-foreground: #ffffff;
+  --subtle-foreground: #767670;
+  --scrim: rgba(24, 28, 33, 0.35);
+  --code: #f7f7f5;
+  --code-comment: #6a737d;
+  --code-keyword: #8250df;
+  --code-string: #0a7a3d;
+  --code-number: #a15c00;
+  --code-type: #0b6e6e;
+  --code-function: #0550ae;
+  --code-variable: #24292f;
+  --code-tag: #cf222e;
+  --code-attribute: #953800;
+  --code-punctuation: #57606a;
+
+  /* Semantic status, syntax rainbow, diff, overlay, and calibrated light shadows. */
+  --thinking-rainbow-1: var(--code-tag);
+  --thinking-rainbow-2: var(--code-number);
+  --thinking-rainbow-3: var(--code-string);
+  --thinking-rainbow-4: var(--code-type);
+  --thinking-rainbow-5: var(--code-function);
+  --thinking-rainbow-6: var(--code-keyword);
+  --mask-solid: #ffffff;
+  --shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.16);
+  --shadow-raised: 0 6px 18px rgba(0, 0, 0, 0.1);
+  --shadow-pulse: 0 6px 18px rgba(37, 99, 235, 0.22);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.18);
+  --shadow-toast: 0 8px 24px rgba(0, 0, 0, 0.14);
+  --diff-add-bg: rgba(94, 194, 105, 0.08);
+  --diff-remove-bg: rgba(240, 112, 90, 0.08);
+  --inline-code-bg: rgba(127, 127, 127, 0.15);
+  --diagram-bg: #ffffff;
+  --diagram-fg: #292927;
+  --shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.04);
+  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.16);
+  --shadow-menu: 0 -8px 32px rgba(0, 0, 0, 0.14);
+  --image-overlay-bg: rgba(0, 0, 0, 0.65);
+  --on-overlay: #ffffff;
+  --info-soft: rgba(59, 130, 246, 0.15);
+  --info-border: rgba(59, 130, 246, 0.35);
+  --positive: #10b981;
+  --positive-soft: rgba(16, 185, 129, 0.15);
+  --positive-subtle: rgba(16, 185, 129, 0.1);
+  --positive-border: rgba(16, 185, 129, 0.2);
+  --positive-ring: rgba(16, 185, 129, 0.25);
+  --positive-edge: rgba(16, 185, 129, 0.35);
+  --status-warning: #f59e0b;
+  --status-warning-soft: rgba(245, 158, 11, 0.15);
+  --danger-bright: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.15);
+  --danger-subtle: rgba(239, 68, 68, 0.1);
+  --danger-border: rgba(239, 68, 68, 0.2);
+  --danger-edge: rgba(239, 68, 68, 0.35);
+  --danger-alert: rgba(239, 68, 68, 0.4);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-panel-soft: 0 2px 10px rgba(0, 0, 0, 0.08);
+  --shadow-panel-raised: 0 4px 14px rgba(0, 0, 0, 0.12);
+  --shadow-panel-lg: 0 8px 24px rgba(0, 0, 0, 0.14);
+  --shadow-panel-left: -12px 0 32px rgba(0, 0, 0, 0.14);
+  --shadow-grant: 0 18px 60px rgba(0, 0, 0, 0.18);
+  --brand: #2563eb;
+}
+
+.dark {
+  --background: #191919;
+  --foreground: #e7e7e5;
+  --card: #202020;
+  --card-foreground: #e7e7e5;
+  --popover: #202020;
+  --popover-foreground: #e7e7e5;
+  --primary: #d4d4cf;
+  --primary-foreground: #191919;
+  --secondary: #292929;
+  --secondary-foreground: #e7e7e5;
+  --muted: #292929;
+  --muted-foreground: #adadaa;
+  --ui-accent: #292929;
+  --ui-accent-foreground: #e7e7e5;
+  --destructive: #f0705a;
+  --destructive-foreground: #191919;
+  --border: #303030;
+  --input: #303030;
+  --ring: #8e8e89;
+  --chart-1: #8e8e89;
+  --chart-2: #adadaa;
+  --chart-3: #d4d4cf;
+  --chart-4: #303030;
+  --chart-5: #e7e7e5;
+  --sidebar: #1e1e1e;
+  --sidebar-foreground: #e7e7e5;
+  --sidebar-primary: #d4d4cf;
+  --sidebar-primary-foreground: #191919;
+  --sidebar-accent: #333333;
+  --sidebar-accent-foreground: #e7e7e5;
+  --sidebar-border: #303030;
+  --sidebar-ring: #8e8e89;
+  color-scheme: dark;
+  --success: #5ec269;
+  --success-foreground: #191919;
+  --warning: #d9a03d;
+  --warning-foreground: #191919;
+  --info: #60a5fa;
+  --info-foreground: #191919;
+  --info-soft: rgba(96, 165, 250, 0.15);
+  --info-border: rgba(96, 165, 250, 0.35);
+  --subtle-foreground: #8e8e89;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --code: #151515;
+  --code-comment: #6b7a8f;
+  --code-keyword: #c792ea;
+  --code-string: #a6e3a1;
+  --code-number: #f6c177;
+  --code-type: #7fd1c0;
+  --code-function: #8ab4ff;
+  --code-variable: #9ecbff;
+  --code-tag: #f38ba8;
+  --code-attribute: #e0af68;
+  --code-punctuation: #adadaa;
+  --mask-solid: #ffffff;
+  --shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.45);
+  --shadow-raised: 0 6px 18px rgba(0, 0, 0, 0.35);
+  --shadow-pulse: 0 6px 18px rgba(96, 165, 250, 0.35);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --shadow-toast: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --diff-add-bg: rgba(94, 194, 105, 0.12);
+  --diff-remove-bg: rgba(240, 112, 90, 0.12);
+  --inline-code-bg: rgba(255, 255, 255, 0.08);
+  --diagram-bg: #202020;
+  --diagram-fg: #e7e7e5;
+  --shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.5);
+  --shadow-menu: 0 -8px 32px rgba(0, 0, 0, 0.45);
+  --image-overlay-bg: rgba(0, 0, 0, 0.8);
+  --on-overlay: #ffffff;
+  --positive: #34d399;
+  --positive-soft: rgba(52, 211, 153, 0.16);
+  --positive-subtle: rgba(52, 211, 153, 0.1);
+  --positive-border: rgba(52, 211, 153, 0.25);
+  --positive-ring: rgba(52, 211, 153, 0.3);
+  --positive-edge: rgba(52, 211, 153, 0.4);
+  --status-warning: #fbbf24;
+  --status-warning-soft: rgba(251, 191, 36, 0.16);
+  --danger-bright: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+  --danger-subtle: rgba(248, 113, 113, 0.1);
+  --danger-border: rgba(248, 113, 113, 0.25);
+  --danger-edge: rgba(248, 113, 113, 0.35);
+  --danger-alert: rgba(248, 113, 113, 0.45);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --shadow-panel-soft: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-panel-raised: 0 4px 14px rgba(0, 0, 0, 0.32);
+  --shadow-panel-lg: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-panel-left: -12px 0 32px rgba(0, 0, 0, 0.45);
+  --shadow-grant: 0 18px 60px rgba(0, 0, 0, 0.5);
+  --brand: #60a5fa;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+    --duration-slow: 0ms;
+    --duration-spinner: 0ms;
+    --duration-ambient: 0ms;
+  }
+
+  .loading-spinner-icon,
+  [data-slot="skeleton"] {
+    animation: none;
+  }
+}
+
+@keyframes pi-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pi-overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pi-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pi-disclosure-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--ui-accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-soft: var(--status-warning-soft);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-danger-bright: var(--danger-bright);
+  --color-danger-soft: var(--danger-soft);
+  --color-brand: var(--brand);
+  --color-diagram-bg: var(--diagram-bg);
+  --color-diagram-fg: var(--diagram-fg);
+  --color-inline-code-bg: var(--inline-code-bg);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-scrim: var(--scrim);
+  --color-code: var(--code);
+  --color-code-comment: var(--code-comment);
+  --color-code-keyword: var(--code-keyword);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
+  --color-code-type: var(--code-type);
+  --color-code-function: var(--code-function);
+  --color-code-variable: var(--code-variable);
+  --color-code-tag: var(--code-tag);
+  --color-code-attribute: var(--code-attribute);
+  --color-code-punctuation: var(--code-punctuation);
+  --text-ui-2xs: var(--ui-text-2xs);
+  --text-ui-xs: var(--ui-text-xs);
+  --text-ui-sm: var(--ui-text-sm);
+  --text-ui-md: var(--ui-text-md);
+  --text-ui-lg: var(--ui-text-lg);
+  --text-ui-xl: var(--ui-text-xl);
+  --text-ui-2xl: var(--ui-text-2xl);
+  --text-ui-display: var(--ui-text-display);
+  --text-ui-hero: var(--ui-text-hero);
+  --radius-ui-sm: var(--ui-radius-sm);
+  --radius-ui-md: var(--ui-radius-md);
+  --radius-ui-lg: var(--ui-radius-lg);
+  --radius-ui-xl: var(--ui-radius-xl);
+  --radius-ui-pill: var(--ui-radius-pill);
+  --shadow-card: var(--shadow-card);
+  --shadow-composer: var(--shadow-composer);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-pulse: var(--shadow-pulse);
+  --shadow-panel: var(--shadow-panel);
+  --shadow-panel-soft: var(--shadow-panel-soft);
+  --shadow-panel-raised: var(--shadow-panel-raised);
+  --shadow-panel-lg: var(--shadow-panel-lg);
+  --shadow-panel-left: var(--shadow-panel-left);
+  --shadow-dialog: var(--shadow-dialog);
+  --shadow-sheet: var(--shadow-sheet);
+  --shadow-toast: var(--shadow-toast);
+  --shadow-menu: var(--shadow-menu);
+  --shadow-grant: var(--shadow-grant);
+  --duration-instant: var(--duration-instant);
+  --duration-fast: var(--duration-fast);
+  --duration-normal: var(--duration-normal);
+  --duration-slow: var(--duration-slow);
+  --duration-spinner: var(--duration-spinner);
+  --duration-ambient: var(--duration-ambient);
+  --ease-standard: var(--ease-standard);
+  --ease-enter: var(--ease-enter);
+  --ease-exit: var(--ease-exit);
+  --z-base: var(--z-base);
+  --z-sticky: var(--z-sticky);
+  --z-panel: var(--z-panel);
+  --z-overlay: var(--z-overlay);
+  --z-drawer: var(--z-drawer);
+  --z-modal: var(--z-modal);
+  --z-popover: var(--z-popover);
+  --z-toast: var(--z-toast);
+  --z-lightbox: var(--z-lightbox);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  dialog[data-slot="dialog"],
+  dialog[data-slot="sheet"] {
+    transition:
+      opacity var(--duration-slow) var(--ease-exit),
+      transform var(--duration-slow) var(--ease-exit),
+      display var(--duration-slow) allow-discrete,
+      overlay var(--duration-slow) allow-discrete;
+  }
+
+  dialog[data-slot="dialog"][open],
+  dialog[data-slot="sheet"][open] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition:
+      opacity var(--duration-slow) var(--ease-enter),
+      transform var(--duration-slow) var(--ease-enter),
+      display var(--duration-slow) allow-discrete,
+      overlay var(--duration-slow) allow-discrete;
+  }
+
+  dialog[data-slot="dialog"]::backdrop,
+  dialog[data-slot="sheet"]::backdrop {
+    transition:
+      opacity var(--duration-slow) var(--ease-standard),
+      display var(--duration-slow) allow-discrete,
+      overlay var(--duration-slow) allow-discrete;
+  }
+
+  @starting-style {
+    dialog[data-slot="dialog"][open],
+    dialog[data-slot="sheet"][open] {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+
+    dialog[data-slot="dialog"][open]::backdrop,
+    dialog[data-slot="sheet"][open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  [data-slot="popover-content"][data-state="open"],
+  [data-slot="dropdown-menu-content"][data-state="open"],
+  [data-slot="tooltip-content"][data-state="open"] {
+    animation: pi-overlay-in var(--duration-normal) var(--ease-enter);
+  }
+
+  [data-slot="collapsible-content"][data-state="open"],
+  [data-slot="tabs-content"] {
+    animation: pi-disclosure-in var(--duration-fast) var(--ease-enter);
+  }
+
+  [data-slot="toast"][data-state="open"] {
+    animation: pi-toast-in var(--duration-normal) var(--ease-enter);
+  }
+}
