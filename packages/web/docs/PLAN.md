@@ -356,15 +356,21 @@ snapshot of intent.
 | W0 — extract | **done** | the sample's server/wire/http/static promoted unchanged; its 65 suites pass against the promoted copy |
 | W1 — wire types + typed client | **done** | `src/shared/api.ts` derives every type from core's own `Dirijen`; 9 tests pin the gap-free/duplicate-free resume |
 | W2 — design system | **done** | 22 primitives + the token layer vendored; `tsc` clean |
-| W3 — shell + thread | *in progress* | — |
-| W4 — attention | *pending* | — |
-| W5 — controls | *pending* | — |
-| W6 — hardening | **done** (except the real-app build) | parity guard (5) + §8 security acceptance (5), incl. the bind-time refusal; `build.mjs` exercised end-to-end against a probe entry |
+| W3 — shell + thread | **done** | three-region shell (resizable wide / Sheet drawers compact); all 13 `Block` variants with an explicit unknown-variant fallback; live stream verified in a real browser |
+| W4 — attention | **done** | 7 kind cards + fallback; all 8 outcomes; all 7 `Acceptance` values distinct, only `accepted` is success; `generation` always sent |
+| W5 — controls | *in progress* | — |
+| W6 — hardening | **done** | parity guard (5) + §8 security acceptance (5) incl. the bind-time refusal; build proven end-to-end; `static.test.ts` now asserts the built shell and that the bundle carries no core code |
 
-**Known residual:** `test/static.test.ts` still asserts the vanilla sample's
-`/styles.css` and `/ui/dom.js`. It must be rewritten for the built shell
-(`/app.js` + `/globals.css`) in the same change that replaces `public/` — replacing
-the assets first would break the suite the UI work is being verified against.
+**Resolved during W3:** `test/static.test.ts` asserted the vanilla sample's
+`/styles.css` and `/ui/dom.js`. It now asserts the built shell (`/app.js` +
+`/globals.css` + `#root`), and `npm test` builds first so the suite tests the
+artefact a browser actually receives.
+
+**Found by the browser, invisible to the Node suite:** the event stream called
+`opts.doFetch(...)`, which sets `this` to the options object; Chrome rejects that
+with *Illegal invocation*, so the UI sat on "reconnecting" forever while all 9
+passing client tests stayed green (Node tolerates a wrong `this`). `fetch` is now
+called as a bare function, with a browser-strict regression test.
 
 **M2 done-condition:** the §7.5 boundary table is complete — every route has a core
 method behind it, and our parity test asserts it.
