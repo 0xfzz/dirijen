@@ -78,13 +78,30 @@ const nolistSpec = (agent: string): ExecAdapterSpec => {
   return { ...rest, id: 'nolist', name: 'No-list Exec Harness' };
 };
 
+/**
+ * Models that are documented rather than enumerable: no command prints them, so
+ * the wrapper states them (`models.known`).
+ */
+const statedSpec = (agent: string): ExecAdapterSpec => ({
+  ...mexecSpec(agent),
+  id: 'stated',
+  name: 'Stated Catalogue Harness',
+  models: {
+    known: [
+      { id: 'opus', name: 'alias for the latest model' },
+      { id: 'sonnet', name: 'alias for the latest model' },
+      { id: 'sonnet', name: 'a repeat must not survive' },
+    ],
+  },
+});
+
 async function world(): Promise<{ d: Dirijen; dir: string; done: () => Promise<void> }> {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-models-'));
   const mexec = join(dir, 'mexec.mjs');
   await writeFile(mexec, MEXEC_AGENT);
   const d = await createDirijen({
     stateDir: join(dir, 'state'),
-    adapterSpecs: [mexecSpec(mexec), nolistSpec(mexec)],
+    adapterSpecs: [mexecSpec(mexec), nolistSpec(mexec), statedSpec(mexec)],
     interactive: true,
   });
   return {
@@ -125,6 +142,36 @@ test('M4 — no list means "unknown", not "none": selection is still allowed', a
     assert.equal((await d.sessions.prompt(s.id, 'hi')).text, 'engine=anything-1');
   } finally {
     await done();
+  }
+});
+
+test('M4b — a stated catalogue is listable without a command to run', async () => {
+  const { d, done } = await world();
+  try {
+    // The harness publishes its models as documentation, not as output: nothing
+    // is spawned, yet the picker has something to offer.
+    assert.deepEqual((await d.adapters.get('stated')).models, { selectable: true, listable: true });
+    assert.deepEqual(await d.adapters.models('stated'), [
+      { id: 'opus', name: 'alias for the latest model' },
+      { id: 'sonnet', name: 'alias for the latest model' },
+    ]);
+  } finally {
+    await done();
+  }
+});
+
+test('M4c — an empty stated catalogue is still "unknown": nothing is promised', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-models-'));
+  const empty: ExecAdapterSpec = { ...nolistSpec('node'), id: 'empty', models: { known: [] } };
+  const d = await createDirijen({ stateDir: join(dir, 's'), adapterSpecs: [empty] });
+  try {
+    // `[]` is not a catalogue: reporting listable would promise a picker that
+    // can never be filled.
+    assert.deepEqual((await d.adapters.get('empty')).models, { selectable: true, listable: false });
+    assert.deepEqual(await d.adapters.models('empty'), []);
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

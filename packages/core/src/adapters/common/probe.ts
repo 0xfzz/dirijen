@@ -66,7 +66,15 @@ export function modelsWith(
   models: ModelsSpec | undefined,
 ): AgentAdapter['models'] {
   const list = models?.list;
-  if (!list) return undefined;
+  const known = models?.known;
+  if (!list) {
+    // Nothing can be enumerated. Report the catalogue the wrapper states, and
+    // nothing at all when it states none — an empty list is not a catalogue, and
+    // reporting `[]` would turn `models.listable` into a promise we cannot keep.
+    if (known === undefined || known.length === 0) return undefined;
+    const stated = uniqueModels(known);
+    return async (): Promise<Model[]> => stated;
+  }
   return async (env?: Record<string, string>): Promise<Model[]> => {
     const binary = (await ctx.which(probe.binary)) ?? probe.binary;
     const stdout = await readStdout(ctx, binary, list.args, env, {

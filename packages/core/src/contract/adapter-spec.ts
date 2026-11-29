@@ -143,6 +143,17 @@ export interface ModelListSpec {
  */
 export interface ModelsSpec {
   list?: ModelListSpec;
+  /**
+   * A catalogue the harness documents but cannot enumerate: no command prints its
+   * models, so the wrapper states them here. `list` wins when both are given.
+   *
+   * This exists because a harness may accept a fixed set of aliases and publish
+   * them only as help prose. Stating them is honest; inventing a command to
+   * scrape would not be. Keep them honest with a test against the harness's own
+   * `--help`, so a rename fails the suite instead of silently emptying the
+   * picker.
+   */
+  known?: Model[];
 }
 
 /**

@@ -71,6 +71,24 @@ export const claudeSpec: ExecAdapterSpec = {
     effort: { flag: '--effort' },
   },
 
+  /**
+   * Claude Code has no command that lists models: `--model` takes an alias for the
+   * latest model, or a model's full name. Its `--help` is the only place it names
+   * the aliases, so they are stated here rather than scraped from help at runtime
+   * (help is what the tests check, not what the server parses).
+   *
+   * `test/models.test.ts` fails if the CLI stops naming one of these, so a rename
+   * is caught by the suite instead of silently shrinking the picker. Full names
+   * stay available: the composer's model popover always accepts a typed id.
+   */
+  models: {
+    known: [
+      { id: 'opus', name: 'alias for the latest model' },
+      { id: 'sonnet', name: 'alias for the latest model' },
+      { id: 'fable', name: 'alias for the latest model' },
+    ],
+  },
+
   rules: [
     // --- lifecycle ---------------------------------------------------------
     {
