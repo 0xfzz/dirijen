@@ -358,8 +358,14 @@ snapshot of intent.
 | W2 — design system | **done** | 22 primitives + the token layer vendored; `tsc` clean |
 | W3 — shell + thread | **done** | three-region shell (resizable wide / Sheet drawers compact); all 13 `Block` variants with an explicit unknown-variant fallback; live stream verified in a real browser |
 | W4 — attention | **done** | 7 kind cards + fallback; all 8 outcomes; all 7 `Acceptance` values distinct, only `accepted` is success; `generation` always sent |
-| W5 — controls | *in progress* | — |
-| W6 — hardening | **done** | parity guard (5) + §8 security acceptance (5) incl. the bind-time refusal; build proven end-to-end; `static.test.ts` now asserts the built shell and that the bundle carries no core code |
+| W5 — controls | **done** | composer (send/stop/queue/steer), new-session form, per-capability controls, policy panel; gating derived from core's flags, refusals print core's own code+hint |
+| W6 — hardening | **done** | parity guard (5) + §8 security acceptance (5) incl. the bind-time refusal; build proven end-to-end; `static.test.ts` asserts the built shell and that the bundle carries no core code |
+
+**All slices landed.** The FR-11 acceptance pass was run in a real browser against
+the fixture harness (`scripts/dev-fixture.ts`, so no CLI is required): onboarding →
+create (auto-opened) → prompt streams → `Glob` tool card done → permission ask
+answered `allow` → `done` → reload rebuilds the thread from `messages()` with the
+prompt, thinking, plan, tool card, answered ask, final text and usage all intact.
 
 **Resolved during W3:** `test/static.test.ts` asserted the vanilla sample's
 `/styles.css` and `/ui/dom.js`. It now asserts the built shell (`/app.js` +
