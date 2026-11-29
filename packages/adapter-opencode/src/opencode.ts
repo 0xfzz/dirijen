@@ -115,12 +115,25 @@ export const opencodeSpec: ExecAdapterSpec = {
     },
 
     // 5. Token accounting, per step.
+    //
+    // opencode reports no window SIZE — only what a step moved. Context is what
+    // the model was HANDED, so it is input + cache read, deliberately not
+    // `tokens.total`, which adds the model's own output. There is no denominator
+    // to pair it with, so the meter shows the count alone rather than inventing
+    // one.
     {
       event: 'usage',
       when: (l) => l.type === 'step_finish',
       set: {
         inputTokens: (l) => num(get(part(l), 'tokens', 'input')),
         outputTokens: (l) => num(get(part(l), 'tokens', 'output')),
+        cachedInputTokens: (l) => num(get(part(l), 'tokens', 'cache', 'read')),
+        contextTokens: (l) => {
+          const input = num(get(part(l), 'tokens', 'input'));
+          const read = num(get(part(l), 'tokens', 'cache', 'read'));
+          if (input === undefined && read === undefined) return undefined;
+          return (input ?? 0) + (read ?? 0);
+        },
       },
     },
 

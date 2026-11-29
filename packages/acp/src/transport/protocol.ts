@@ -226,9 +226,23 @@ export function eventsFromUpdate(update: unknown): AgentEvent[] {
       ];
     }
     case 'usage_update': {
-      // ACP's usage_update is context-window usage, not token billing; keep it
-      // honest by not pretending it is `Usage`.
-      return [{ type: 'raw', transport: 'acp', payload: record }];
+      // ACP's `usage_update` IS the window reading: `used` tokens inside a `size`
+      // window, sent as the turn progresses. It used to fall through to `raw` on
+      // the grounds that it is "context-window usage, not token billing" — true
+      // when `Usage` carried billing fields only. `Usage` now names
+      // contextTokens/contextWindow, so this is precisely what it is.
+      const used = typeof record.used === 'number' ? record.used : undefined;
+      const size = typeof record.size === 'number' ? record.size : undefined;
+      if (used === undefined && size === undefined) {
+        return [{ type: 'raw', transport: 'acp', payload: record }];
+      }
+      return [
+        {
+          type: 'usage',
+          ...(used === undefined ? {} : { contextTokens: used }),
+          ...(size === undefined ? {} : { contextWindow: size }),
+        },
+      ];
     }
     case 'available_commands_update':
       return [{ type: 'commands', commands: commandsFromAcp(record.availableCommands) }];

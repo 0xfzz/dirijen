@@ -108,8 +108,8 @@ test('C9/ACP — session/update frames normalize into a readable transcript', as
     'any thinking that does arrive is non-empty',
   );
 
-  // Unknown-but-real updates (usage_update, available_commands_update) must not
-  // crash and must not be silently invented into a wrong type.
+  // No update in a real capture may normalize to an error, and none may be
+  // invented into a type the protocol does not describe.
   for (const event of events) {
     assert.notEqual(event.type, 'error', 'no update normalized to an error');
   }
@@ -176,6 +176,21 @@ test('ACP mapping — each sessionUpdate kind maps to the right event', async ()
   const failed = eventsFromUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'failed' });
   assert.equal(failed[0]?.type, 'tool.result');
   assert.equal(failed[0]?.status, 'failed');
+
+  // `usage_update` is ACP's context-window reading: `used` tokens inside a `size`
+  // window, sent while the turn runs. It used to be dumped as `raw`, which is why
+  // an ACP session reported no context at all.
+  assert.deepEqual(eventsFromUpdate({ sessionUpdate: 'usage_update', used: 12385, size: 1048576 }), [
+    { type: 'usage', contextTokens: 12385, contextWindow: 1048576 },
+  ]);
+  // A partial update keeps what it has instead of inventing the other half.
+  assert.deepEqual(eventsFromUpdate({ sessionUpdate: 'usage_update', used: 7 }), [
+    { type: 'usage', contextTokens: 7 },
+  ]);
+  // With neither field there is nothing honest to say, so it stays raw.
+  assert.deepEqual(eventsFromUpdate({ sessionUpdate: 'usage_update' }), [
+    { type: 'raw', transport: 'acp', payload: { sessionUpdate: 'usage_update' } },
+  ]);
 
   // Unknown updates become raw, never a crash and never a wrong type.
   assert.equal(eventsFromUpdate({ sessionUpdate: 'something_new' })[0]?.type, 'raw');
