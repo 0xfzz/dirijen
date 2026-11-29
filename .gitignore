@@ -1,0 +1,22 @@
+# Dependencies (npm workspaces install everything into the root)
+node_modules/
+
+# Build and test output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Runtime state written by the sample server (sessions, events, lock file)
+.state/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and OS noise
+.DS_Store
+.idea/
+.vscode/
+*.log

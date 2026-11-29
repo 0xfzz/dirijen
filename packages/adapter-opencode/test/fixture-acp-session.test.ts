@@ -1,0 +1,88 @@
+/**
+ * Replay of a REAL `opencode acp` 1.18.35 exchange (captured 2026-11-29): two turns
+ * in one session, a shell read of a file outside the project, and the permission
+ * request that read raised.
+ *
+ * The whole path runs with only argv swapped for the replay agent: this spec ->
+ * `@dirijen/acp` -> core's sessions -> the attention router. If opencode changes its
+ * frames, re-record the fixture and the diff shows exactly what moved.
+ */
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { defineAcpAdapter } from '@dirijen/acp';
+import { createDirijen } from '@dirijen/core';
+import type { AgentEvent, AttentionRequest } from '@dirijen/core/adapter';
+import { opencodeAcpSpec } from '../src/opencode-acp.ts';
+
+const here = (p: string) => new URL(p, import.meta.url).pathname;
+const FIXTURE = here('./fixtures/acp-opencode-session.ndjson');
+const AGENT = here('./harness/acp-replay-agent.mjs');
+
+/** Poll until a request of `kind` is pending for the session, or fail after a few seconds. */
+async function waitForPending(
+  d: Awaited<ReturnType<typeof createDirijen>>,
+  sessionId: string,
+  kind: string,
+): Promise<AttentionRequest> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const found = (await d.attention.list({ sessionId })).find((request) => request.kind === kind);
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`no ${kind} request became pending`);
+}
+
+/** The real spec, with only argv swapped for the replay agent. */
+const replaySpec = { ...opencodeAcpSpec, id: 'opencodereplay', argv: ['node', AGENT] };
+
+test('O-R1 — a recorded opencode session runs two turns, and its permission ask is pending', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-opencode-replay-'));
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    interactive: true,
+    adapters: [defineAcpAdapter(replaySpec)],
+    env: { ACP_FIXTURE: FIXTURE },
+  });
+  try {
+    const s = await d.sessions.create({ adapterId: 'opencodereplay', cwd: dir });
+
+    // A permission request is blocking: the turn does not finish until someone answers it.
+    const first = d.sessions.prompt(
+      s.id,
+      'Write the text hi-acp into /tmp/oc-perm-probe.txt with a shell command, then reply DONE.',
+    );
+    const ask = await waitForPending(d, s.id, 'permission');
+    assert.match(JSON.stringify(ask), /oc-perm-probe/, 'the request names the file it is about');
+    await d.attention.answer(s.id, ask.id, ask.generation, { type: 'approved' });
+    assert.equal((await first).stopReason, 'end_turn', 'the first turn finished once answered');
+
+    const second = await d.sessions.prompt(s.id, 'What was the output of that command? One word.');
+    assert.equal(second.stopReason, 'end_turn', 'the second turn finished in the same session');
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('O-R2 — a recorded tool call maps onto a tool.call event, not raw', async () => {
+  const events: AgentEvent[] = [];
+  const adapter = defineAcpAdapter(replaySpec);
+  for await (const event of adapter.run({
+    sessionId: 'replay-one',
+    cwd: process.cwd(),
+    prompt: 'Write the text hi-acp into /tmp/oc-perm-probe.txt with a shell command, then reply DONE.',
+    env: { ACP_FIXTURE: FIXTURE },
+    attention: { canAsk: false, interactive: false, onNoAnswer: 'deny' },
+  })) {
+    events.push(event);
+  }
+  assert.ok(
+    events.some((event) => event.type === 'tool.call'),
+    'the shell command is reported as a tool call',
+  );
+  assert.equal(events.at(-1)?.type, 'turn.completed');
+});

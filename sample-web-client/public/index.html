@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dirijen · sample web client</title>
+    <!-- No favicon yet: an empty icon stops the browser asking for /favicon.ico (a 404). -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- ── sidebar: what to run, and what already ran ───────────────────── -->
+      <aside id="sidebar">
+        <header class="brand">
+          <div>
+            <h1>dirijen</h1>
+            <p class="sub">sample web client · interface B</p>
+          </div>
+          <span id="conn" class="pill">connecting…</span>
+        </header>
+
+        <details class="panel" open>
+          <summary>New session</summary>
+          <form id="new-session" class="form">
+            <label
+              >Harness
+              <div class="row">
+                <select id="adapter" required></select>
+                <button type="button" id="probe-all" class="ghost" title="Probe every adapter">probe</button>
+              </div>
+            </label>
+            <div id="adapter-card" class="card muted">select a harness</div>
+
+            <label>Working directory <input id="cwd" spellcheck="false" /></label>
+
+            <label
+              >Model
+              <input id="model" list="model-options" spellcheck="false" placeholder="harness default" />
+              <datalist id="model-options"></datalist>
+            </label>
+
+            <label
+              >Permission mode
+              <input id="permission" list="permission-options" spellcheck="false" placeholder="harness default" />
+              <datalist id="permission-options"></datalist>
+              <span class="hint" id="permission-hint"></span>
+            </label>
+
+            <label
+              >When nobody answers
+              <select id="onnoanswer">
+                <option value="deny">deny</option>
+                <option value="cancel">cancel</option>
+                <option value="defer">defer</option>
+                <option value="allow_once">allow_once</option>
+              </select>
+            </label>
+
+            <button type="submit" class="primary">Start session</button>
+            <p class="hint" id="new-hint"></p>
+          </form>
+        </details>
+
+        <div class="panel grow">
+          <div class="panel-head">
+            <h2>Sessions</h2>
+            <div class="row">
+              <label class="tiny"><input type="checkbox" id="show-archived" /> archived</label>
+              <button type="button" id="refresh-sessions" class="ghost" title="Reload">↻</button>
+            </div>
+          </div>
+          <ul id="sessions" class="sessions"></ul>
+        </div>
+
+        <details class="panel">
+          <summary>Harness sessions</summary>
+          <div class="form">
+            <p class="hint">Sessions the selected harness already has in this directory. Import one to continue it here.</p>
+            <div class="row">
+              <button type="button" id="native-load" class="ghost">List</button>
+              <button type="button" id="native-latest" class="ghost" title="Continue the most recently used session of this harness">Continue latest</button>
+            </div>
+            <div id="native-list" class="native-list"></div>
+          </div>
+        </details>
+
+        <details class="panel">
+          <summary>Policy</summary>
+          <form id="policy-form" class="form">
+            <label>Command glob <input id="p-command" placeholder="git *" spellcheck="false" /></label>
+            <div class="grid2">
+              <label>Agent <input id="p-agent" placeholder="any" spellcheck="false" /></label>
+              <label>Tool <input id="p-tool" placeholder="Bash" spellcheck="false" /></label>
+            </div>
+            <div class="row">
+              <button type="submit" class="ghost">Explain</button>
+              <button type="button" id="policy-allow" class="ghost">Allow once</button>
+            </div>
+            <div id="policy-result" class="card muted">no decision yet</div>
+          </form>
+        </details>
+      </aside>
+
+      <!-- ── centre: the conversation ─────────────────────────────────────── -->
+      <main id="main">
+        <header id="session-bar">
+          <div class="title">
+            <h2 id="s-title">No session</h2>
+            <div id="s-meta" class="meta"></div>
+          </div>
+          <div class="actions">
+            <button id="act-interrupt" class="ghost" disabled>Interrupt</button>
+            <button id="act-resume" class="ghost" disabled>Resume</button>
+            <button id="act-seen" class="ghost" disabled>Seen</button>
+            <button id="act-rename" class="ghost" disabled>Rename</button>
+            <button id="act-archive" class="ghost" disabled>Archive</button>
+            <button id="act-fork" class="ghost" disabled hidden title="Branch this conversation into a new session">Fork</button>
+            <button id="act-compact" class="ghost" disabled hidden title="Summarise the context to free space">Compact</button>
+            <button id="act-close" class="ghost danger" disabled title="Remove this session from the list (its event log is kept)">Close</button>
+          </div>
+        </header>
+
+        <div id="s-controls" class="controls" hidden>
+          <label>Model
+            <input id="s-model" list="s-model-options" spellcheck="false" placeholder="harness default" />
+            <datalist id="s-model-options"></datalist>
+          </label>
+          <label>Mode <select id="s-mode"></select></label>
+          <div id="s-config" class="cfg-row"></div>
+        </div>
+
+        <div id="attention-slot"></div>
+
+        <section id="transcript" class="transcript">
+          <div class="empty">Pick a session on the left, or start one.</div>
+        </section>
+
+        <div id="chips" class="chips" hidden></div>
+
+        <form id="composer" class="composer">
+          <textarea
+            id="prompt"
+            rows="2"
+            placeholder="Ask the agent…  (Enter to send · Shift+Enter for a new line)"
+            disabled
+          ></textarea>
+          <div class="composer-buttons">
+            <button type="button" id="steer" class="ghost" hidden disabled title="Put this text into the running turn now">Steer</button>
+            <button type="submit" class="primary" id="send" disabled>Send</button>
+          </div>
+        </form>
+      </main>
+
+      <!-- ── right: what core actually emitted ────────────────────────────── -->
+      <aside id="inspector">
+        <div class="panel-head">
+          <h2>Core activity</h2>
+          <div class="row">
+            <label class="tiny"><input type="checkbox" id="only-current" checked /> current</label>
+            <button type="button" id="clear-events" class="ghost" title="Clear">✕</button>
+          </div>
+        </div>
+        <div id="events" class="events"></div>
+      </aside>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

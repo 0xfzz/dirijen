@@ -1,0 +1,162 @@
+/**
+ * C9 — fixture replay for Claude Code (ch. 8 §8.8).
+ *
+ * Fixtures are genuine output from `claude 2.1.332`:
+ *
+ *   claude -p --output-format stream-json --verbose \
+ *     "Read k.txt and reply with only its contents"
+ *
+ * The mapping bugs these fixtures caught (both real, both previously invisible):
+ *   1. `usage` and `turn.completed` shared the predicate `.type == "result"`, so
+ *      first-match-wins made `turn.completed` DEAD and the turn never ended.
+ *   2. `tool.result` was never mapped, so every tool card stayed `in_progress`
+ *      forever and the tool's output was discarded.
+ */
+
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { project } from '@dirijen/core';
+import { type AgentEvent, replayMapLine, type StreamItem } from '@dirijen/core/adapter';
+import { claudeSpec } from '../src/claude.ts';
+
+const fixture = (name: string): string => new URL(`./fixtures/${name}.ndjson`, import.meta.url).pathname;
+
+async function replay(name: string): Promise<{ events: AgentEvent[]; items: StreamItem[] }> {
+  // The SAME mapper the live adapter runs — `defineExecAdapter` calls exactly
+  // this — with no process, no credentials and no harness installed.
+  const mapLine = replayMapLine(claudeSpec, { cwd: '/tmp/dj-claude' });
+
+  const lines = (await readFile(fixture(name), 'utf8')).trim().split('\n');
+  const events: AgentEvent[] = [];
+  const items: StreamItem[] = [];
+  let seq = 0;
+  let at = 1795857723047;
+  const tick = (): number => {
+    at += 1;
+    return at;
+  };
+
+  for (const line of lines) {
+    for (const event of await mapLine(line)) {
+      events.push(event);
+      seq += 1;
+      items.push({
+        adapterId: 'claude',
+        parentSessionId: null,
+        sessionId: 'ses_fixture',
+        seq,
+        at: tick(),
+        stream: 'agent',
+        event,
+      } as StreamItem);
+    }
+  }
+  return { events, items };
+}
+
+test('C9 — the claude fixture ends its turn (the bug that shadowed turn.completed)', async () => {
+  const { events } = await replay('claude-run');
+
+  const ends = events.filter((e) => e.type === 'turn.completed');
+  assert.equal(ends.length, 1, 'exactly one turn.completed — it must not be shadowed');
+  const done = ends[0]!;
+  assert.ok(done.type === 'turn.completed');
+  assert.equal(done.stopReason, 'end_turn');
+  // The final `result` line carries the turn end AND the totals in one line.
+  assert.equal(done.usage?.inputTokens, 4);
+  assert.equal(done.usage?.outputTokens, 76);
+  assert.equal(done.usage?.cachedInputTokens, 31889);
+  assert.ok((done.usage?.costUsd ?? 0) > 0, 'cost is carried through');
+});
+
+test('C9 — the claude fixture pairs tool call and result, so cards close', async () => {
+  const { events, items } = await replay('claude-run');
+
+  const call = events.find((e) => e.type === 'tool.call');
+  assert.ok(call && call.type === 'tool.call');
+  assert.equal(call.name, 'Read');
+  assert.deepEqual(call.input, { file_path: '/tmp/dj-claude/k.txt' });
+
+  const result = events.find((e) => e.type === 'tool.result');
+  assert.ok(result && result.type === 'tool.result');
+  assert.equal(result.id, call.id, 'the result carries the SAME id as the call');
+  assert.equal(result.status, 'ok');
+  assert.match(String(result.result), /claude secret: ZEPHYR/);
+
+  const messages = project(items);
+  const assistant = messages.find((m) => m.role === 'assistant');
+  assert.ok(assistant);
+  const block = assistant.blocks.find((b) => b.type === 'tool_call');
+  assert.ok(block && block.type === 'tool_call');
+  assert.equal(block.status, 'ok', 'the tool card is closed, not stuck in_progress');
+  assert.equal(block.name, 'Read');
+});
+
+test('C9 — known noise drops, so `raw` stays meaningful', async () => {
+  const { events } = await replay('claude-run');
+
+  // Hooks, rate-limit notices and thinking-token estimates are bookkeeping.
+  assert.equal(
+    events.filter((e) => e.type === 'raw').length,
+    0,
+    'recognised noise is dropped rather than surfacing as raw',
+  );
+  assert.deepEqual(
+    events.map((e) => e.type),
+    // `commands` rides on the SAME init line as `session.started` (claude
+    // advertises `slash_commands` there), so it is emitted right after it.
+    ['session.started', 'commands', 'tool.call', 'tool.result', 'text.delta', 'turn.completed'],
+    'the normalized shape of a one-tool turn is exact',
+  );
+});
+
+test('C9 — thinking arrives as its own message, and empties are masked', async () => {
+  const { events } = await replay('claude-thinking');
+  // Extended thinking is a separate `thinking` message, not a block on the text
+  // message. An EMPTY thinking block is dropped rather than rendered as a blank.
+  for (const event of events) {
+    if (event.type === 'thinking.delta') assert.notEqual(event.text, '', 'no empty thinking card');
+  }
+  assert.ok(
+    events.some((e) => e.type === 'text.delta'),
+    'text still arrives',
+  );
+  assert.equal(events.filter((e) => e.type === 'turn.completed').length, 1);
+});
+
+test('C9 — a multi-tool turn keeps both tools and ends once', async () => {
+  const { events, items } = await replay('claude-multitool');
+
+  const calls = events.filter((e) => e.type === 'tool.call');
+  const results = events.filter((e) => e.type === 'tool.result');
+  assert.equal(calls.length, 2, 'both tool calls survive');
+  assert.equal(results.length, 2, 'both results map back');
+
+  // Each result pairs with the call that has the same id.
+  const callIds = new Set(calls.map((c) => (c.type === 'tool.call' ? c.id : '')));
+  for (const result of results) {
+    assert.ok(result.type === 'tool.result');
+    assert.ok(callIds.has(result.id), 'every result has a matching call id');
+  }
+
+  assert.equal(events.filter((e) => e.type === 'turn.completed').length, 1);
+
+  // Both tool cards close in the transcript.
+  const blocks = project(items)
+    .flatMap((m) => m.blocks)
+    .filter((b) => b.type === 'tool_call');
+  assert.equal(blocks.length, 2);
+  for (const block of blocks) {
+    assert.ok(block.type === 'tool_call');
+    assert.equal(block.status, 'ok');
+  }
+});
+
+test('C9 — the session id is capturable from init, enabling resume', async () => {
+  const { events } = await replay('claude-run');
+  const started = events.find((e) => e.type === 'session.started');
+  assert.ok(started && started.type === 'session.started');
+  assert.match(started.sessionId, /^[0-9a-f-]{36}$/, 'a uuid, usable with --resume');
+  assert.equal(started.model, 'claude-opus-5-5');
+});

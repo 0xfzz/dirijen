@@ -1,0 +1,27 @@
+/**
+ * `@dirijen/acp` — an ACP toolkit for wrapper authors.
+ *
+ * NOT part of the Dirijen Protocol. ACP (the Agent Client Protocol, JSON-RPC 2.0
+ * over stdio) is one way a harness can be driven; a wrapper whose harness speaks
+ * it can build its adapter here instead of writing the transport itself:
+ *
+ * ```ts
+ * import { defineAcpAdapter, type AcpAdapterSpec } from '@dirijen/acp';
+ * export const mySpec: AcpAdapterSpec = { id: 'mytool', argv: ['mytool', 'acp'], … };
+ * export default defineAcpAdapter(mySpec);
+ * ```
+ *
+ * Depends only on `@dirijen/core/adapter`, like any other wrapper.
+ */
+export { acpCapabilities, defineAcpAdapter } from './define.ts';
+export { modelsFromHandshakeSpec } from './models.ts';
+export type {
+  AcpAdapterSpec,
+  AcpAttentionSpec,
+  AcpModelsSpec,
+  ForkSpec,
+  ModelSessionSpec,
+  ModelSetSpec,
+  ModesSpec,
+} from './spec.ts';
+export * from './transport.ts';

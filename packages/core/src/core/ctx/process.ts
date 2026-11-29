@@ -1,0 +1,123 @@
+/**
+ * Spawning a harness process and stopping its whole tree.
+ *
+ * Kept apart from `createCtx` because it is the one part with real subtlety
+ * (process groups, EPIPE, escalation), and it deserves to be read alone.
+ */
+import { spawn as nodeSpawn } from 'node:child_process';
+import { Readable } from 'node:stream';
+import type { Child, CoreCtx, SpawnOpts } from '../ctx.ts';
+
+/** A readable that immediately ends — for an inherited/absent pipe. */
+function emptyStream(): Readable {
+  return new Readable({ read: () => {} });
+}
+
+export function spawnChild(cmd: string, args: string[], opts: SpawnOpts, log: CoreCtx['log']): Child {
+  // Its own process group (POSIX), so a harness's shells, MCP servers and
+  // builds can be signalled together. Node's `signal:` option is NOT used:
+  // it only SIGTERMs the direct child and would orphan the grandchildren.
+  const group = process.platform !== 'win32';
+  const child = nodeSpawn(cmd, args, {
+    cwd: opts.cwd,
+    env: { ...process.env, ...(opts.env ?? {}) },
+    stdio: opts.stdio === 'inherit' ? 'inherit' : ['pipe', 'pipe', 'pipe'],
+    detached: group,
+  });
+  // A child can die between our write and its delivery. Without this, Node
+  // re-emits EPIPE as an uncaught 'error' event and takes the whole process
+  // down — no try/catch around `write()` can catch an async stream error.
+  child.stdin?.on('error', () => {
+    /* the child is gone; writes become no-ops */
+  });
+  let done = false;
+  const exited = new Promise<number>((resolve) => {
+    child.on('error', () => {
+      done = true;
+      resolve(-1);
+    });
+    child.on('close', (code, signal) => {
+      done = true;
+      resolve(signal ? -1 : (code ?? -1));
+    });
+  });
+
+  const signalTree = (signal: NodeJS.Signals): void => {
+    const pid = child.pid;
+    if (pid === undefined) return;
+    try {
+      // Negative pid = the whole group. ESRCH just means it is all gone.
+      if (group) process.kill(-pid, signal);
+      else child.kill(signal);
+    } catch {
+      try {
+        child.kill(signal);
+      } catch {
+        /* already gone */
+      }
+    }
+  };
+
+  let stopping: Promise<number> | null = null;
+  const stop = (): Promise<number> => {
+    if (stopping) return stopping;
+    stopping = (async () => {
+      signalTree('SIGTERM');
+      const grace = opts.killGraceMs ?? 2000;
+      let timer: NodeJS.Timeout | undefined;
+      const timedOut = await Promise.race([
+        exited.then(() => false),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(true), grace);
+          timer.unref();
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+      // Even if the leader exited, grandchildren may linger in the group.
+      signalTree('SIGKILL');
+      if (timedOut) log.warn({ msg: 'child ignored SIGTERM; sent SIGKILL', cmd, pid: child.pid });
+      return exited;
+    })();
+    return stopping;
+  };
+
+  if (opts.signal) {
+    if (opts.signal.aborted) void stop();
+    else opts.signal.addEventListener('abort', () => void stop(), { once: true });
+  }
+  // Never leave a tree behind if dirijen itself exits.
+  const onExit = (): void => {
+    if (!done) signalTree('SIGKILL');
+  };
+  process.once('exit', onExit);
+  void exited.then(() => process.removeListener('exit', onExit));
+
+  return {
+    pid: child.pid,
+    stdout: child.stdout ?? emptyStream(),
+    stderr: child.stderr ?? emptyStream(),
+    exited,
+    stop,
+    // Writing to a child that already exited raises EPIPE asynchronously and
+    // would crash the caller. A dead process accepts nothing silently.
+    write: (data: string) => {
+      const stdin = child.stdin;
+      if (!stdin || stdin.destroyed || !stdin.writable) return false;
+      try {
+        return stdin.write(data);
+      } catch {
+        return false;
+      }
+    },
+    end: () => {
+      const stdin = child.stdin;
+      if (!stdin || stdin.destroyed || !stdin.writable) return;
+      try {
+        stdin.end();
+      } catch {
+        /* already gone */
+      }
+    },
+    kill: (signal: NodeJS.Signals = 'SIGTERM') => signalTree(signal),
+  };
+}

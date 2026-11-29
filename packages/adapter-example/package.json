@@ -1,0 +1,13 @@
+{
+  "name": "@dirijen/adapter-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A third-party adapter, written outside core, importing only @dirijen/core/adapter.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@dirijen/core": "*"
+  }
+}

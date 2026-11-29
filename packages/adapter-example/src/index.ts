@@ -1,0 +1,70 @@
+/**
+ * A third-party adapter — written OUTSIDE `core`, as a separate package.
+ *
+ * This file is the proof that the adapter contract is a real boundary: every
+ * import comes from `@dirijen/core/adapter` (a published package name), not from
+ * a relative path into core's source. If core ever needed a special internal
+ * hook for one wrapper, this file would fail to compile.
+ *
+ * It also demonstrates the "bring your own protocol" case: this harness speaks
+ * NDJSON over stdio, so the adapter implements `run()` directly rather than
+ * describing itself in TOML.
+ */
+import { type AgentEvent, CONTRACT_VERSION, defineAdapter, type RunOptions } from '@dirijen/core/adapter';
+
+export interface ExampleOptions {
+  /** Defaults to `example-agent`. */
+  binary?: string;
+  /** Extra argv after the binary. */
+  argv?: string[];
+}
+
+/**
+ * A complete T2 adapter in ~70 lines, with no manifest and no access to core's
+ * internals — only the port.
+ */
+export function createExampleAdapter(options: ExampleOptions = {}) {
+  const binary = options.binary ?? 'example-agent';
+  const extra = options.argv ?? [];
+
+  return defineAdapter({
+    id: 'example',
+    name: 'Example Harness (third-party)',
+    homepage: 'https://example.com',
+    tier: 'T2',
+    auth: {
+      allowed: ['none'],
+      orchestratorConsumerOAuth: 'allowed',
+      requiresUnmodifiedBinary: false,
+    },
+    capabilities: { streaming: true, resume: true },
+
+    async probe() {
+      return { installed: true, binary, version: '0.0.1', auth: { state: 'unknown' } };
+    },
+
+    async *run(opts: RunOptions): AsyncIterable<AgentEvent> {
+      // An adapter author never touches a transport: they spawn, or they don't.
+      // Here we do NOT spawn, so the example is deterministic and dependency-free;
+      // a real adapter would use node:child_process and parse lines.
+      const prompt = opts.prompt;
+      yield { type: 'session.started', sessionId: opts.resume ?? 'example-session', cwd: opts.cwd };
+      yield { type: 'text.delta', text: `[${binary}${extra.length ? ` ${extra.join(' ')}` : ''}] ${prompt}` };
+      yield { type: 'usage', inputTokens: 3, outputTokens: 2 };
+      yield { type: 'turn.completed', stopReason: 'end_turn' };
+    },
+
+    resumeArgv(nativeId: string) {
+      return [binary, '--continue', nativeId];
+    },
+  });
+}
+
+/** What a host would register. */
+export const exampleAdapter = createExampleAdapter();
+
+/** Exposed so a test can assert the contract version this adapter was built for. */
+export { CONTRACT_VERSION };
+
+/** The wrapper convention: the default export is what `--adapter` loads. */
+export default exampleAdapter;

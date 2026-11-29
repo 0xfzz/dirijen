@@ -1,0 +1,20 @@
+{
+  "name": "dirijen",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Dirijen Protocol (@dirijen/core), the wrappers that translate each harness into it, and a sample client.",
+  "workspaces": [
+    "packages/*",
+    "sample-web-client"
+  ],
+  "scripts": {
+    "test": "npm run check && npm run test --workspaces --if-present",
+    "lint": "biome lint packages",
+    "format": "biome format --write packages",
+    "check": "biome check packages"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9"
+  }
+}

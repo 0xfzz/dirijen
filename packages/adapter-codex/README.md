@@ -1,0 +1,70 @@
+# @dirijen/adapter-codex
+
+> Wraps Codex. Two wrappers, for two ways to drive it.
+
+This is a **wrapper**: it translates one harness into the
+[Dirijen Protocol](../core/AGENTS.md). Core knows nothing about this harness;
+everything specific to it lives in this package.
+
+## Use it
+
+```ts
+import { createDirijen } from '@dirijen/core';
+import { createCodexAppServer } from '@dirijen/adapter-codex';
+
+const dirijen = await createDirijen({ adapters: [createCodexAppServer()] });
+```
+
+**Use `createCodexAppServer()`.** It drives `codex app-server` (JSON-RPC over stdio),
+with one long-lived thread per session. Steer, interrupt, compaction, rollback and
+importing an existing thread all work on that thread. The CLI's `--help` and its
+generated protocol bindings (`codex app-server generate-ts`) are the reference.
+
+`codexSpec` is the older exec wrapper (`codex exec --json`), one process per turn. It is
+kept for one-shot runs, and its event shapes are not fixture-verified.
+
+## What the app-server wrapper maps
+
+| Protocol | Codex |
+|---|---|
+| session | one `thread` (`thread/start`, `thread/resume` or `thread/fork`) |
+| turn | `turn/start`; events until `turn/completed` |
+| steer / interrupt | `turn/steer` (to the active turn) / `turn/interrupt` |
+| compact / rollback | `thread/compact/start` / `thread/revert` |
+| import | `thread/list` |
+| models | `model/list` |
+| approvals | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` |
+
+Approvals offer *allow once*, *allow for this session* (`acceptForSession`), *decline*
+and *cancel*. Core enforces the session scope, so it holds even across a restart of
+the harness, and a cancelled turn is a cancel, not a refusal.
+
+## Verified
+
+- **Live** (`DIRIJEN_LIVE_CODEX=1`): two turns in one thread, the second remembers
+  the first, and an interrupt stops a running turn in well under the grace period.
+- **Live approval** (`DIRIJEN_LIVE_CODEX=1`, 2026-11-29): a write outside the workspace
+  raised `item/commandExecution/requestApproval`, with `accept`, `acceptForSession`,
+  `decline` and `cancel` options. Approving it wrote the file.
+- **Free live checks** (run whenever the CLI is installed): the model list and the
+  native thread list.
+- **Offline**: every notification, item and approval mapping is a pure function,
+  tested in `test/mapping.test.ts`.
+
+A live approval needs a turn the sandbox does not allow on its own (here, a write outside the
+workspace). Whether Codex asks depends on the user's Codex configuration, so the test asserts on
+the request, not on the wording.
+
+## Known differences
+
+- The CLI's own default model can be one the account cannot use. Pass `model`
+  explicitly (the live test uses `gpt-6-luna`).
+- Effort and structured output are not mapped yet, so they are refused rather than
+  silently dropped.
+
+## Tests
+
+```bash
+npm test                                        # offline
+DIRIJEN_LIVE_CODEX=1 node --test test/app-server-live.test.ts   # real API calls
+```

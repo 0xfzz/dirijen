@@ -1,0 +1,122 @@
+/**
+ * `defineAcpAdapter` — wrap a harness that speaks ACP (JSON-RPC 2.0 over stdio).
+ *
+ * ACP is a channel where a harness can **ask mid-turn**, which is what makes
+ * attention real. The question vocabulary, the permission field paths and the
+ * model handshake are all functions on the spec, so the transport holds zero
+ * harness vocabulary.
+ *
+ * This builder lives OUTSIDE core on purpose: the Dirijen Protocol does not know
+ * ACP exists. A wrapper that chooses ACP uses this; core only sees the
+ * `AgentAdapter` it returns.
+ */
+import {
+  type AgentAdapter,
+  type AgentEvent,
+  attentionFor,
+  CONTRACT_VERSION,
+  type CoreCtx,
+  capabilitiesFor,
+  checkResumeArgv,
+  createCtx,
+  loginWith,
+  modelsWith,
+  permissionModesFrom,
+  probeWith,
+  type RunOptions,
+  validateSpec,
+} from '@dirijen/core/adapter';
+import { modelsFromHandshakeSpec } from './models.ts';
+import { openAcpSession } from './session.ts';
+import type { AcpAdapterSpec } from './spec.ts';
+import { type AcpHarnessOptions, runAcp } from './transport.ts';
+
+/**
+ * The capabilities an ACP harness has, starting from core's exec derivation.
+ *
+ * ACP delivers MCP servers (`session/new.mcpServers`), images (content blocks)
+ * and commands (`available_commands_update`) natively, so no launch flag is
+ * needed for them. Fork is claimed only when the spec names an extension method:
+ * ACP v1 has no `session/fork`, and claiming it "by protocol" would be a lie.
+ */
+export function acpCapabilities(spec: AcpAdapterSpec): AgentAdapter['capabilities'] {
+  const base = capabilitiesFor(
+    { capabilities: spec.capabilities, login: spec.login, permissions: spec.permissions },
+    { selectModel: spec.models?.set !== undefined },
+  );
+  return {
+    ...base,
+    mcp: true,
+    images: true,
+    commands: true,
+    fork: spec.fork !== undefined,
+    // A mode map is deliverable in-band once the spec names the switch method.
+    modes: base.modes || spec.modes !== undefined,
+    cancel: spec.cancel !== false,
+  };
+}
+
+/** What the transport needs from a spec, built once per adapter. */
+function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: CoreCtx): AcpHarnessOptions {
+  const set = spec.models?.set;
+  return {
+    argv: spec.argv,
+    // Declared by the harness, so the transport never learns a vendor's shape.
+    question: spec.attention?.question ? { map: spec.attention.question } : null,
+    permissionFields: spec.attention?.permission,
+    // From the DERIVED capability, so the flag and the behaviour cannot drift apart.
+    cancel,
+    ...(spec.modes ? { modes: spec.modes } : {}),
+    ...(spec.fork ? { forkMethod: spec.fork } : {}),
+    ...(spec.permissions ? { modeMap: spec.permissions.modes } : {}),
+    models: {
+      fromHandshake: (result) => modelsFromHandshakeSpec(spec.models?.session, result),
+      ...(set
+        ? {
+            set: {
+              method: set.method,
+              params: (vars: { session: string; model: string }) => set.params(vars),
+            },
+          }
+        : {}),
+    },
+    onStderr: (line) => ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
+  };
+}
+
+export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } = {}): AgentAdapter {
+  validateSpec(spec);
+  const ctx = deps.ctx ?? createCtx();
+
+  const models = modelsWith(ctx, spec.probe, spec.models);
+  const cancel = acpCapabilities(spec).cancel === true;
+  const harness = harnessFor(spec, cancel, ctx);
+
+  const adapter: AgentAdapter = {
+    contract: CONTRACT_VERSION,
+    id: spec.id,
+    name: spec.name,
+    homepage: spec.homepage,
+    tier: spec.tier ?? 'T0',
+    capabilities: acpCapabilities(spec),
+    auth: spec.auth,
+    attention: attentionFor(spec.attention),
+    onNoAnswer: spec.attention?.onNoAnswer,
+    permissionModes: () => permissionModesFrom(spec.permissions?.modes),
+    probe: probeWith(ctx, spec.probe, spec.auth),
+    ...(models ? { models } : {}),
+    ...(spec.login ? { login: loginWith(ctx, spec.login) } : {}),
+
+    async *run(opts: RunOptions): AsyncIterable<AgentEvent> {
+      yield* runAcp(ctx, { ...opts, ...harness });
+    },
+
+    // One agent process kept across turns: setup once, a prompt per turn, live switches.
+    openSession: (launch) => openAcpSession(ctx, harness, spec.name, launch),
+
+    resumeArgv: spec.resumeArgv,
+  };
+
+  checkResumeArgv(adapter);
+  return adapter;
+}

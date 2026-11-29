@@ -1,0 +1,166 @@
+/**
+ * The Codex app-server mapping, offline: each notification and approval is pure, so
+ * every rule is checked without a process. The live run is in `app-server-live.test.ts`.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { approvalDraft, decisionFor, eventsFromNotification } from '../src/app-server.ts';
+
+test('turns — a turn ends with a stop reason the protocol can compare', () => {
+  assert.deepEqual(eventsFromNotification('turn/completed', { turn: { id: 't', status: 'completed' } }), [
+    { type: 'turn.completed', stopReason: 'end_turn' },
+  ]);
+  assert.deepEqual(eventsFromNotification('turn/completed', { turn: { id: 't', status: 'interrupted' } }), [
+    { type: 'turn.completed', stopReason: 'cancelled' },
+  ]);
+  assert.deepEqual(eventsFromNotification('turn/completed', { turn: { id: 't', status: 'failed' } }), [
+    { type: 'turn.completed', stopReason: 'error' },
+  ]);
+});
+
+test('text — deltas stream; reasoning streams as thinking', () => {
+  assert.deepEqual(eventsFromNotification('item/agentMessage/delta', { delta: 'hi' }), [
+    { type: 'text.delta', text: 'hi' },
+  ]);
+  assert.deepEqual(eventsFromNotification('item/reasoning/summaryTextDelta', { delta: 'plan' }), [
+    { type: 'thinking.delta', text: 'plan' },
+  ]);
+});
+
+test('commands — a shell item is a call, its output streams, and it closes with its exit status', () => {
+  const started = eventsFromNotification('item/started', {
+    item: { type: 'commandExecution', id: 'c1', command: 'ls', status: 'inProgress' },
+  });
+  assert.deepEqual(started, [
+    { type: 'tool.call', id: 'c1', name: 'shell', input: { command: 'ls' }, title: 'ls', kind: 'execute' },
+  ]);
+  assert.deepEqual(
+    eventsFromNotification('item/commandExecution/outputDelta', { itemId: 'c1', delta: 'a\n' }),
+    [{ type: 'tool.progress', id: 'c1', output: 'a\n' }],
+  );
+
+  const ok = eventsFromNotification('item/completed', {
+    item: { type: 'commandExecution', id: 'c1', status: 'completed', exitCode: 0, aggregatedOutput: 'a\n' },
+  });
+  assert.equal(ok[0]?.type, 'tool.result');
+  assert.equal(ok[0]?.type === 'tool.result' && ok[0].status, 'ok');
+
+  const failed = eventsFromNotification('item/completed', {
+    item: { type: 'commandExecution', id: 'c2', status: 'completed', exitCode: 2 },
+  });
+  assert.equal(failed[0]?.type === 'tool.result' && failed[0].status, 'failed');
+
+  const declined = eventsFromNotification('item/completed', {
+    item: { type: 'commandExecution', id: 'c3', status: 'declined' },
+  });
+  assert.equal(declined[0]?.type === 'tool.result' && declined[0].status, 'declined');
+});
+
+test('files — a patch is an edit with locations, and each change is a diff linked to it', () => {
+  const started = eventsFromNotification('item/started', {
+    item: { type: 'fileChange', id: 'f1', changes: [{ path: '/w/a.ts' }] },
+  });
+  assert.deepEqual(started, [
+    { type: 'tool.call', id: 'f1', name: 'apply_patch', kind: 'edit', locations: [{ path: '/w/a.ts' }] },
+  ]);
+
+  const done = eventsFromNotification('item/completed', {
+    item: {
+      type: 'fileChange',
+      id: 'f1',
+      status: 'completed',
+      changes: [
+        { path: '/w/a.ts', kind: { type: 'update' }, diff: '@@ -1 +1 @@' },
+        { path: '/w/b.ts', kind: { type: 'add' }, diff: '+x' },
+      ],
+    },
+  });
+  assert.deepEqual(done, [
+    { type: 'diff', toolId: 'f1', path: '/w/a.ts', change: 'edit', unified: '@@ -1 +1 @@' },
+    { type: 'diff', toolId: 'f1', path: '/w/b.ts', change: 'create', unified: '+x' },
+    { type: 'tool.result', id: 'f1', status: 'ok' },
+  ]);
+});
+
+test('errors — a retry is a retry; a failure is reported once, with its message unwrapped', () => {
+  assert.deepEqual(eventsFromNotification('error', { error: { message: 'busy' }, willRetry: true }), [
+    { type: 'retry', attempt: 1, reason: 'busy', willRetry: true },
+  ]);
+  const wrapped = JSON.stringify({ type: 'error', error: { message: 'The model is not supported.' } });
+  assert.deepEqual(eventsFromNotification('error', { error: { message: wrapped }, willRetry: false }), [
+    { type: 'error', message: 'The model is not supported.', failureClass: 'provider_error' },
+  ]);
+  assert.deepEqual(eventsFromNotification('error', { error: { message: 'usage limit reached' } }), [
+    { type: 'error', message: 'usage limit reached', failureClass: 'usage_limit' },
+  ]);
+});
+
+test('usage — the context window and the last turn’s tokens', () => {
+  assert.deepEqual(
+    eventsFromNotification('thread/tokenUsage/updated', {
+      tokenUsage: {
+        total: { totalTokens: 900 },
+        last: { inputTokens: 120, outputTokens: 30, cachedInputTokens: 10 },
+        modelContextWindow: 200000,
+      },
+    }),
+    [
+      {
+        type: 'usage',
+        inputTokens: 120,
+        outputTokens: 30,
+        cachedInputTokens: 10,
+        contextTokens: 900,
+        contextWindow: 200000,
+      },
+    ],
+  );
+});
+
+test('notices and compaction — warnings are notices; compaction completes', () => {
+  assert.deepEqual(eventsFromNotification('warning', { message: 'slow model' }), [
+    { type: 'notice', level: 'warning', message: 'slow model' },
+  ]);
+  assert.deepEqual(eventsFromNotification('thread/compacted', { threadId: 't' }), [
+    { type: 'compaction', status: 'completed' },
+  ]);
+  assert.deepEqual(eventsFromNotification('thread/name/updated', { threadName: 'Plan' }), [
+    { type: 'session.info', title: 'Plan' },
+  ]);
+});
+
+test('approvals — a command approval is a permission with session scope; decisions map back exactly', () => {
+  const draft = approvalDraft({
+    id: 7,
+    method: 'item/commandExecution/requestApproval',
+    params: { command: 'rm -rf /tmp/x' },
+  });
+  assert.ok(draft);
+  assert.equal(draft.kind, 'permission');
+  assert.equal(draft.meta?.command, 'rm -rf /tmp/x');
+  const kinds = draft.options?.map((option) => `${option.id}:${option.kind}`);
+  assert.deepEqual(kinds, [
+    'accept:allow_once',
+    'acceptForSession:allow_session',
+    'decline:reject_once',
+    'cancel:other',
+  ]);
+
+  assert.equal(decisionFor({ type: 'selected', optionId: 'acceptForSession' }), 'acceptForSession');
+  assert.equal(
+    decisionFor({ type: 'selected', optionId: 'nonsense' }),
+    'decline',
+    'an unknown option is a refusal',
+  );
+  assert.equal(decisionFor({ type: 'approved' }), 'accept');
+  assert.equal(decisionFor({ type: 'timed_out' }), 'cancel');
+  assert.equal(decisionFor({ type: 'answers', values: {} }), 'decline');
+});
+
+test('approvals — a request we do not model is refused, not guessed at', () => {
+  assert.equal(approvalDraft({ id: 1, method: 'item/tool/requestUserInput', params: {} }), null);
+});
+
+test('unknown — a notification with no mapping yields nothing here (the session keeps it as raw)', () => {
+  assert.deepEqual(eventsFromNotification('something/new', { threadId: 't' }), []);
+});

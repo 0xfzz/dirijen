@@ -1,0 +1,246 @@
+/**
+ * Claude Code — a TypeScript adapter spec.
+ *
+ * VERIFIED 2026-11-28 against `claude 2.1.332`, `claude -p --output-format
+ * stream-json --verbose`, model `claude-opus-5-5`. Fixtures: test/fixtures/claude-*.ndjson.
+ *
+ * Verified shapes (ch. 2 §2.1):
+ *   system/init      -> session_id, cwd, model, permissionMode
+ *   assistant        -> message.content[0] is ONE of text | thinking | tool_use
+ *   user             -> message.content[0] is a tool_result carrying the output
+ *   result           -> subtype, stop_reason, usage{}, total_cost_usd
+ *   rate_limit_event -> informational; unmapped, becomes `raw`
+ *
+ * Two bugs this spec would still have if it had never met the real CLI:
+ *   1. `usage` and `turn.completed` shared one predicate, and first-match-wins made
+ *      `turn.completed` DEAD — the turn never ended. The narrow rule is first now
+ *      (and `checkRules` rejects an unconditional rule placed before others).
+ *   2. `tool.result` was never mapped, so every tool card stayed `in_progress` and
+ *      the output was discarded.
+ */
+import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/core/adapter';
+import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
+import { listClaudeSessions } from './claude-sessions.ts';
+
+/** `message.content[0]` — every capture shows exactly one block per message. */
+const block = (line: Line): unknown => get(line, 'message', 'content', 0);
+const blockType = (line: Line): unknown => get(block(line), 'type');
+
+export const claudeSpec: ExecAdapterSpec = {
+  id: 'claude',
+  name: 'Claude Code',
+  homepage: 'https://claude.com/claude-code',
+  tier: 'T1',
+
+  probe: {
+    binary: 'claude',
+    version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
+    auth: { kind: 'file', path: '~/.claude/.credentials.json' },
+  },
+
+  // Only the descriptive flags: mcp/fork/structuredOutput/commands are DERIVED
+  // from the spec fields below, so they cannot claim more than the CLI accepts.
+  capabilities: { streaming: true, resume: true },
+
+  launch: {
+    argv: ['claude', '-p', '--output-format', 'stream-json', '--verbose'],
+    prompt: { via: 'stdin' },
+    resume: { flag: '--resume' },
+    model: { flag: '--model' },
+    addDir: { flag: '--add-dir', repeat: true },
+    permissionMode: { flag: '--permission-mode' },
+    /**
+     * `--permission-prompt-tool stdio` is what makes the CLI present itself as a
+     * permission consumer, and that is what hands `AskUserQuestion` (and the plan
+     * tools) back to a non-interactive session. It goes in the INTERACTIVE slot
+     * because with nobody reading it would only invite a question that nobody can
+     * answer — the model would ask into the void and collect a refusal. Stdin must
+     * also become a stream-json channel for the answer to have somewhere to go.
+     */
+    interactive: ['--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'],
+    // `--fork-session` is an on/off flag that only means something next to
+    // `--resume`. Passing the id to it (the old shape) handed the id to the
+    // PROMPT, so the fork silently never happened. `bare` emits the switch and
+    // lets `resume` carry the id: `--resume <id> --fork-session`.
+    fork: { flag: '--fork-session', bare: true },
+    // Staged to a file: the MCP config carries env secrets that must not show
+    // up in `ps` or process accounting.
+    mcpConfig: { flag: '--mcp-config', file: 'json' },
+    // Inline JSON, which is what claude accepts here (unlike codex).
+    outputSchema: { flag: '--json-schema' },
+    effort: { flag: '--effort' },
+  },
+
+  rules: [
+    // --- lifecycle ---------------------------------------------------------
+    {
+      event: 'session.started',
+      when: (l) => l.type === 'system' && l.subtype === 'init',
+      set: {
+        sessionId: (l) => str(l.session_id),
+        cwd: (l) => str(l.cwd),
+        model: (l) => str(l.model),
+      },
+    },
+
+    // --- assistant output --------------------------------------------------
+    {
+      event: 'text.delta',
+      when: (l) => l.type === 'assistant' && blockType(l) === 'text',
+      set: { text: (l) => str(get(block(l), 'text')) },
+    },
+    // An EMPTY thinking block is emitted when thinking is on but produced
+    // nothing; dropping it keeps the transcript clean instead of showing a blank card.
+    {
+      event: 'drop',
+      when: (l) => {
+        if (l.type !== 'assistant' || blockType(l) !== 'thinking') return false;
+        const text = get(block(l), 'thinking');
+        return typeof text === 'string' && text.trim() === '';
+      },
+    },
+    {
+      event: 'thinking.delta',
+      when: (l) => l.type === 'assistant' && blockType(l) === 'thinking',
+      set: { text: (l) => str(get(block(l), 'thinking')) },
+    },
+    {
+      event: 'tool.call',
+      when: (l) => l.type === 'assistant' && blockType(l) === 'tool_use',
+      set: {
+        id: (l) => str(get(block(l), 'id')),
+        name: (l) => str(get(block(l), 'name')),
+        input: (l) => get(block(l), 'input'),
+      },
+    },
+
+    // --- known noise -------------------------------------------------------
+    // Hooks, thinking-token estimates and rate-limit notices are bookkeeping, not
+    // conversation. Dropping what we recognise keeps `raw` meaningful.
+    {
+      event: 'drop',
+      when: (l) => l.type === 'system' && (l.subtype === 'hook_started' || l.subtype === 'hook_response'),
+    },
+    { event: 'drop', when: (l) => l.type === 'system' && l.subtype === 'thinking_tokens' },
+    { event: 'drop', when: (l) => l.type === 'rate_limit_event' },
+
+    // --- tool results ------------------------------------------------------
+    // Claude reports the SAME call id back on a `user`/tool_result line. Mapping it
+    // is what closes the tool card.
+    {
+      event: 'tool.result',
+      when: (l) => l.type === 'user' && blockType(l) === 'tool_result' && get(block(l), 'is_error') === true,
+      set: {
+        id: (l) => str(get(block(l), 'tool_use_id')),
+        status: () => 'failed',
+        result: (l) => get(block(l), 'content'),
+      },
+    },
+    {
+      event: 'tool.result',
+      when: (l) => l.type === 'user' && blockType(l) === 'tool_result',
+      set: {
+        id: (l) => str(get(block(l), 'tool_use_id')),
+        status: () => 'ok',
+        result: (l) => get(block(l), 'content'),
+      },
+    },
+
+    // --- turn end ----------------------------------------------------------
+    // ORDER: the narrow success rule precedes the broad `result` error rule. The
+    // final `result` carries BOTH the turn end and the totals, and one line yields
+    // one event — so usage rides on `turn.completed.usage`.
+    {
+      event: 'turn.completed',
+      when: (l) => l.type === 'result' && l.subtype === 'success',
+      set: {
+        stopReason: (l) => str(l.stop_reason) ?? 'end_turn',
+        'usage.inputTokens': (l) => num(get(l, 'usage', 'input_tokens')),
+        'usage.outputTokens': (l) => num(get(l, 'usage', 'output_tokens')),
+        'usage.cachedInputTokens': (l) => num(get(l, 'usage', 'cache_read_input_tokens')),
+        'usage.costUsd': (l) => num(l.total_cost_usd),
+        // With `--json-schema`, claude returns the validated object here.
+        // Without this mapping the schema was enforced and its result dropped,
+        // leaving only the prose in `result`.
+        structured: (l) => l.structured_output,
+      },
+    },
+    {
+      event: 'error',
+      when: (l) => l.type === 'result',
+      set: { message: (l) => str(l.result) ?? 'claude reported a failed result', fatal: () => true },
+    },
+  ],
+
+  // `system/init` advertises this harness's reusable commands as a bare list of
+  // names (see test/fixtures/claude-run.ndjson). ACP carries name + description +
+  // input hint; claude gives only the name, so the description stays empty rather
+  // than being invented.
+  commands: (line) => {
+    if (line.type !== 'system' || line.subtype !== 'init') return undefined;
+    const raw = line.slash_commands;
+    if (!Array.isArray(raw)) return undefined;
+    return raw
+      .filter((name): name is string => typeof name === 'string' && name !== '')
+      .map((name) => ({ name, description: '' }));
+  },
+
+  permissions: {
+    flag: '--permission-mode',
+    modes: {
+      ask: 'default',
+      'accept-edits': 'acceptEdits',
+      plan: 'plan',
+      bypass: 'bypassPermissions',
+    },
+  },
+
+  // `claude -p` is non-interactive with its ask tools REMOVED, until
+  // `--permission-prompt-tool stdio` re-adds them and routes each ask to us as a
+  // `can_use_tool` control frame we answer on stdin (see claude-control.ts).
+  // A question BLOCKS the turn; with nobody reading, the CLI never asks because
+  // the flag is only passed for an interactive caller.
+  attention: {
+    structured: true,
+    kinds: ['permission', 'question', 'plan'],
+    onNoAnswer: 'deny',
+    policyBinding: true,
+  },
+
+  control: claudeControl,
+  promptFrame: claudePromptFrame,
+
+  /**
+   * One `claude -p` process per conversation, kept across turns. Every control frame
+   * is a `control_request` whose subtype the CLI names (`interrupt`, `set_model`,
+   * `set_permission_mode`), and its answer is a `control_response` with our request id.
+   */
+  session: {
+    turnFrame: claudePromptFrame,
+    interruptFrame: (requestId) => ({
+      type: 'control_request',
+      request_id: requestId,
+      request: { subtype: 'interrupt' },
+    }),
+    setModelFrame: (requestId, model) => ({
+      type: 'control_request',
+      request_id: requestId,
+      request: { subtype: 'set_model', model },
+    }),
+    setModeFrame: (requestId, mode) => ({
+      type: 'control_request',
+      request_id: requestId,
+      request: { subtype: 'set_permission_mode', mode },
+    }),
+    response: claudeResponse,
+  },
+  nativeSessions: listClaudeSessions,
+
+  auth: {
+    allowed: ['api-key', 'oauth-personal'],
+    orchestratorConsumerOAuth: 'discouraged',
+    requiresUnmodifiedBinary: true,
+  },
+
+  resumeArgv: (nativeId) => ['claude', '--resume', nativeId],
+};

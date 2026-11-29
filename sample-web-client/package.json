@@ -1,0 +1,29 @@
+{
+  "name": "@dirijen/sample-web-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A sample client of the Dirijen Protocol: a node:http + SSE server and a chat UI, built only on interface B, installing four wrapper packages.",
+  "exports": {
+    ".": "./server.ts"
+  },
+  "bin": {
+    "dirijen-sample-web": "./server.ts"
+  },
+  "scripts": {
+    "start": "node server.ts",
+    "typecheck": "tsc -p .",
+    "test": "npm run typecheck && node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@dirijen/adapter-agy": "*",
+    "@dirijen/adapter-claude": "*",
+    "@dirijen/adapter-codex": "*",
+    "@dirijen/adapter-opencode": "*",
+    "@dirijen/core": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  }
+}

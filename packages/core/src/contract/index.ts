@@ -1,0 +1,18 @@
+/**
+ * `@dirijen/core/contract` — interface A, for adapter authors.
+ *
+ * Types plus pure type guards only. No logic, no dependencies (ch. 7 §8.12).
+ *
+ * If you are *consuming* dirijen (a UI, a script, an orchestrator), import the
+ * package entrypoint instead — that is interface B.
+ */
+
+export * from './adapter.ts';
+export * from './adapter-spec.ts';
+export * from './api.ts';
+export * from './attention.ts';
+export * from './commands.ts';
+export * from './events.ts';
+export * from './message.ts';
+export * from './state.ts';
+export * from './version.ts';

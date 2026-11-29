@@ -1,0 +1,386 @@
+/**
+ * Interface A — the adapter port (ch. 7 §7.1).
+ *
+ * The ONLY way a harness gets in. `core/` defines this port and depends on
+ * nothing concrete; it NEVER imports `adapters/`. That is the mechanical form of
+ * herdr's rule: *"no vendor-specific logic in core."*
+ *
+ * A `PR` that branches on `adapter.id` inside `core/` is rejected in review.
+ */
+import type { Acceptance, AttentionCapabilities, AttentionOutcome, AttentionRequest } from './attention.ts';
+import type { AgentEvent } from './events.ts';
+import type { ContractVersion } from './version.ts';
+
+/**
+ * What a harness can do, as DATA, so a consumer can build a UI without probing.
+ *
+ * Two kinds of flag, and the difference is load-bearing (it is what stops this
+ * object becoming a wish list):
+ *
+ *   - **Gating** — core READS it and refuses work the adapter cannot do, with a
+ *     typed error, before a process is spawned. A gating flag of `false` is a
+ *     promise that the corresponding call fails cleanly.
+ *   - **Descriptive** — reported to a UI only; nothing in core branches on it.
+ *     These describe the transport (tier), not an action, so there is nothing to
+ *     refuse.
+ *
+ * Every gating flag must be read somewhere; `test/contract.test.ts` asserts that,
+ * because a declared capability no code honours is a lie in the public surface.
+ */
+export interface Capabilities {
+  /** Descriptive: emits incremental deltas rather than whole messages. */
+  streaming: boolean;
+  /** Gating: `resume()` is legal, and a session carries a `nativeId`. */
+  resume: boolean;
+  /** Gating: `RunOptions.mcpServers` can be delivered to the harness. */
+  mcp: boolean;
+  /** Gating: `RunOptions.attachments` can carry images to the harness. */
+  images: boolean;
+  /**
+   * Can the caller choose the model? `false` makes a requested model a typed
+   * `MODEL_UNSUPPORTED` refusal instead of being silently ignored. Omitted
+   * means "the adapter handles `RunOptions.model` itself".
+   */
+  selectModel?: boolean;
+  /**
+   * Gating: advertises slash commands, so `sessions.commands()` and a command
+   * palette are meaningful. Describes whether a catalogue can EVER arrive; the
+   * concrete list lives on the session, because it may change mid-session.
+   */
+  commands?: boolean;
+  /**
+   * Gating: `sessions.fork()` is legal — a new session branched from an existing
+   * one's native id (`capabilities.resume` is implied).
+   */
+  fork?: boolean;
+  /** Gating: `sessions.setMode()` is legal — the harness accepts an autonomy
+   * mode change beyond the one passed at launch (ch. 9 §9.6). */
+  modes?: boolean;
+  /**
+   * Gating-adjacent: `interrupt()` sends the harness's own cancel request and
+   * lets it unwind, instead of killing the process tree. Not refusing anything — it changes HOW an interrupt is delivered.
+   */
+  cancel?: boolean;
+  /** Gating: `PromptOpts.outputSchema` can be enforced by the harness itself. */
+  structuredOutput?: boolean;
+  /** Gating: a reasoning/effort level can be requested (`PromptOpts.effort`). */
+  effort?: boolean;
+  /** Gating: `adapters.login()` exists — the harness can authenticate itself. */
+  login?: boolean;
+  /** Gating: `sessions.compact()` is legal — the handle can summarise its context. */
+  compact?: boolean;
+  /** Gating: `sessions.rollback()` is legal — the handle can drop turns from the conversation. */
+  rollback?: boolean;
+  /** Gating: `sessions.setConfig()` is legal — the handle can change its configuration options. */
+  config?: boolean;
+  /** Gating: `sessions.shell()` is legal — the session can run a user shell command. */
+  shell?: boolean;
+  /** Gating: `sessions.stopTask()` is legal — background tasks can be stopped. */
+  tasks?: boolean;
+}
+
+export type AuthMode = 'api-key' | 'oauth-personal' | 'cloud' | 'none';
+
+/**
+ * The compliance footer — MANDATORY on every adapter (ch. 6 §6.7, ch. 8 §8.3.5).
+ *
+ * `prohibited` means the harness forbids driving its consumer OAuth with a
+ * machine-generated prompt. Core records this and does not enforce it: the
+ * caller decides how its prompts are generated.
+ */
+export interface AuthProfile {
+  allowed: AuthMode[];
+  orchestratorConsumerOAuth: 'allowed' | 'discouraged' | 'prohibited';
+  requiresUnmodifiedBinary: boolean;
+}
+
+export type AuthState =
+  | { state: 'authenticated'; mode: AuthMode }
+  | { state: 'unauthenticated'; reason: string }
+  | { state: 'unknown' };
+
+/**
+ * A probe *value*, not an exception (ch. 7 §8.6). "Not installed" is a normal
+ * answer.
+ */
+export type ProbeResult =
+  | { installed: false; reason: string }
+  | { installed: true; binary: string; version: string; auth: AuthState };
+
+export interface Model {
+  id: string;
+  name?: string;
+  default?: boolean;
+}
+
+/**
+ * How much autonomy the harness is granted at launch (ch. 9 §9.6).
+ *
+ * Two binding modes. `preAuthorize` is preferred: the harness's own mechanism
+ * enforces it and we never intercept.
+ */
+export interface PermissionMode {
+  id: string;
+  name: string;
+  detail?: string;
+}
+
+/**
+ * How core hands attention to an adapter (ch. 9 §9.3, §9.6, §9.7).
+ *
+ * The hard rule: **if the adapter cannot ask, core MUST resolve attention at
+ * launch via a declared policy. It MUST NOT emit a request it cannot deliver,
+ * and MUST NOT hang.**
+ */
+export interface AttentionBinding {
+  /** `attention.structured` — can this adapter deliver a request *now*? */
+  canAsk: boolean;
+  /**
+   * Is anyone able to answer — a human in a UI, or a policy file?
+   *
+   * `false` is the CI / one-shot case: with nobody to ask we apply `onNoAnswer`
+   * immediately rather than waiting forever, which is what makes the "never
+   * hang" guarantee (ch. 9 §9.3) testable instead of aspirational.
+   */
+  interactive: boolean;
+  /** The intercept channel, when `canAsk`. */
+  onRequest?: (request: AttentionRequestDraft) => Promise<AttentionOutcome>;
+  /** Native allow/deny lists, when `policyBinding`. */
+  preAuthorize?: { allow: string[]; deny: string[] };
+  /** What to do with no answer. Never hang. */
+  onNoAnswer: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  timeoutMs?: number;
+}
+
+/** An adapter builds a request; core assigns id/generation/sessionId. */
+export type AttentionRequestDraft = Omit<
+  AttentionRequest,
+  'id' | 'sessionId' | 'generation' | 'createdAt'
+> & { id?: string };
+
+/** A file the caller wants the harness to see (ch. 2 §2.4). */
+export interface Attachment {
+  /**
+   * A local path, a `file:` URL, or a `data:` URL.
+   *
+   * Deliberately not a buffer: every harness takes a path or a URI, and passing
+   * bytes through core would mean we own encoding, size limits and media-type
+   * sniffing for four different CLIs.
+   */
+  uri: string;
+  name?: string;
+  /** `image/png`, `application/pdf`, … Omitted means "the harness decides". */
+  mediaType?: string;
+}
+
+/**
+ * An MCP server the harness should connect to.
+ *
+ * The protocol's own shape: each wrapper maps it onto whatever its harness takes
+ * (a config file, a launch flag, a field in its session setup).
+ */
+export interface McpServerSpec {
+  name: string;
+  transport: 'stdio' | 'http' | 'sse';
+  /** `stdio` only. */
+  command?: string;
+  args?: string[];
+  env?: Array<{ name: string; value: string }>;
+  /** `http` / `sse` only. */
+  url?: string;
+}
+
+export interface RunOptions {
+  sessionId: string;
+  cwd: string;
+  prompt: string;
+  model?: string;
+  permissionMode?: string;
+  addDirs?: string[];
+  /** A native session id to continue (ch. 8 §8.3.3). */
+  resume?: string;
+  /**
+   * A native session id to BRANCH from: a new session seeded with that history.
+   * Mutually exclusive with `resume` — resuming continues a conversation, forking
+   * copies it, and a harness that got both would have to guess which you meant.
+   */
+  fork?: string;
+  /** Delivered as the harness's own MCP config. Gated by `capabilities.mcp`. */
+  mcpServers?: McpServerSpec[];
+  /** Files/images for this turn. Gated by `capabilities.images`. */
+  attachments?: Attachment[];
+  /** A JSON Schema the final message must satisfy. Gated by `capabilities.structuredOutput`. */
+  outputSchema?: unknown;
+  /** A reasoning/effort level, in the harness's own vocabulary. Gated by `capabilities.effort`. */
+  effort?: string;
+  signal?: AbortSignal;
+  env?: Record<string, string>;
+  attention: AttentionBinding;
+}
+
+/**
+ * The launch facts a long-lived session is opened with: everything a harness
+ * process needs before the first turn. Per-turn things (the prompt, attention,
+ * attachments, a schema, an effort level) arrive with each `send`.
+ */
+export type SessionLaunch = Omit<
+  RunOptions,
+  'prompt' | 'attention' | 'attachments' | 'outputSchema' | 'effort' | 'signal'
+>;
+
+/**
+ * One live harness session, kept across turns. Long-lived protocols are the
+ * baseline: a wrapper over a stdio session, a server thread or a streaming-input
+ * channel each maps onto this shape.
+ *
+ * `send` runs ONE turn and yields its events, ending with `turn.completed`. The
+ * session itself persists: the next `send` continues the same conversation in the
+ * same process. Core opens it lazily, on the first turn, and reuses it.
+ *
+ * Only `send` and `close` are required. Every other method is optional, and core
+ * refuses a request whose method the handle lacks with a typed error, rather than
+ * pretending it worked:
+ *   - `steer`        inject text into the running turn (not an answer)
+ *   - `interrupt`    the harness's own cancel request; `send` should then end
+ *                    with `turn.completed` stopReason `cancelled`
+ *   - `setModel` / `setMode`  change for FUTURE turns without restarting
+ *   - `compact`      summarise the context; yields `compaction` events
+ *   - `rollback`     drop the conversation back to before a turn; the native
+ *                    turn id is passed because a harness addresses its own turns
+ */
+export interface AgentSession {
+  /** The harness's own id, once it reports one (before its first event, it may be null). */
+  readonly nativeId: string | null;
+  send(turn: RunOptions): AsyncIterable<AgentEvent>;
+  steer?(text: string): Promise<void>;
+  interrupt?(): Promise<void>;
+  setModel?(model: string): Promise<void>;
+  setMode?(mode: string): Promise<void>;
+  compact?(): AsyncIterable<AgentEvent>;
+  rollback?(target: { turnId: string; nativeTurnId?: string }): Promise<void>;
+  /** Change one configuration option, by its id, for future turns. */
+  setConfig?(id: string, value: string | boolean): Promise<void>;
+  /** Run a user shell command in the session; yields its events, like `compact`. */
+  shell?(command: string): AsyncIterable<AgentEvent>;
+  /** Stop a background task by id. */
+  stopTask?(taskId: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** A session the harness already has on disk, listed for import (ch. 8 §8.3.3). */
+export interface NativeSessionInfo {
+  nativeId: string;
+  title?: string;
+  cwd?: string;
+  /** Epoch milliseconds, when the harness says when it was last used. */
+  updatedAt?: number;
+}
+
+export interface AgentAdapter {
+  /** Unknown major => refuse with a clear error, never guess (ch. 8 §8.11). */
+  contract: ContractVersion;
+  /** The binary's name, lowercased — not the product's marketing name (ch. 7 §8.14). */
+  id: string;
+  name: string;
+  homepage?: string;
+  capabilities: Capabilities;
+  auth: AuthProfile;
+  attention: AttentionCapabilities;
+  /** Which tier this adapter is, for diagnostics. */
+  tier: 'T0' | 'T1' | 'T2';
+  /** Where a decision landed, if the harness persists one. */
+  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
+
+  probe(env?: Record<string, string>): Promise<ProbeResult>;
+
+  /** The baseline. Required. Async generator, not callbacks (ch. 7 §8.2). */
+  run(opts: RunOptions): AsyncIterable<AgentEvent>;
+
+  /**
+   * One long-lived session, opened once and reused across turns. Optional: an
+   * adapter with only `run` gets one process per turn, which is correct, just
+   * slower and unable to steer or queue. Core derives `longLived` from this
+   * method's presence, so a flag cannot claim it without the method.
+   */
+  openSession?(opts: SessionLaunch): Promise<AgentSession>;
+
+  /**
+   * Sessions the harness already has for `cwd`, so a client can offer to import
+   * one. Optional; core refuses an import from an adapter without it.
+   */
+  listNativeSessions?(opts: { cwd?: string; env?: Record<string, string> }): Promise<NativeSessionInfo[]>;
+
+  /** Element 0 MUST be a bare command name. ≤64 elems / 8 KiB. */
+  resumeArgv(nativeId: string): string[];
+
+  /** Idempotent, generation-guarded (ch. 9 §9.5). Only if `structured`. */
+  answer?(
+    sessionId: string,
+    requestId: string,
+    generation: number,
+    outcome: AttentionOutcome,
+  ): Promise<Acceptance>;
+
+  /** NOT an answer (ch. 9 §9.1). */
+  steer?(sessionId: string, text: string): Promise<void>;
+  /*
+   * There is deliberately NO `interrupt()` here.
+   *
+   * Cancelling is a property of the CHANNEL, not of the adapter: a wrapper drives
+   * its harness through a transport that owns the child and its `AbortSignal`. So
+   * `sessions.interrupt()` aborts `run()`, and the wrapper's transport decides how
+   * to be polite about it — a protocol with a cancel request sends it and waits
+   * for the harness to unwind before stopping the tree.
+   *
+   * The old `interrupt?()` port method was declared and implemented by nobody,
+   * which is worse than absent: it looked like a capability.
+   */
+  /**
+   * Ask the harness to authenticate itself (an interactive `login`).
+   *
+   * Only meaningful when `capabilities.login`. Returns the harness's own report;
+   * the caller re-probes to learn the new state, because "login printed OK" is
+   * not the same fact as "credentials now exist".
+   */
+  login?(opts?: { env?: Record<string, string>; signal?: AbortSignal }): Promise<{
+    ok: boolean;
+    detail: string;
+  }>;
+  /**
+   * List the models this harness offers. Optional: an adapter that cannot list
+   * still works, it just cannot validate a model id before a turn runs.
+   */
+  models?(env?: Record<string, string>): Promise<Model[]>;
+  permissionModes?(): PermissionMode[];
+}
+
+/** The public view of an adapter — `adapters.list()` (ch. 7 §7.2). */
+export interface AdapterInfo {
+  id: string;
+  name: string;
+  tier: 'T0' | 'T1' | 'T2';
+  homepage?: string;
+  capabilities: Capabilities;
+  auth: AuthProfile;
+  attention: AttentionCapabilities;
+  probe: ProbeResult | null;
+  /** Every adapter is installed by the caller; core ships none. */
+  source: 'user';
+  /** What model control this adapter offers. */
+  models: { selectable: boolean; listable: boolean };
+  /**
+   * Session shape, derived by core from what the adapter implements (not declared):
+   * `longLived` = one process across turns (steer, queue and live switches work);
+   * `importable` = its existing sessions can be listed and imported.
+   */
+  session: { longLived: boolean; importable: boolean };
+  /**
+   * The autonomy modes this adapter actually offers (ch. 9 §9.6), as the canonical
+   * ids `CreateSession.permissionMode` accepts.
+   *
+   * `[]` means the adapter declares none, which reads as "unknown": a caller may
+   * still pass a value, and core will not pretend to have validated it. A UI should
+   * fall back to free text rather than guess a vocabulary.
+   */
+  permissions: { modes: PermissionMode[] };
+}

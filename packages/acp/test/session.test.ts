@@ -1,0 +1,232 @@
+/**
+ * Long-lived ACP sessions: one agent process kept across turns (`openSession`).
+ *
+ * Driven against `fake-acp-agent.mjs`, which reports its own pid, so a test can
+ * tell whether two turns, or a switch made between them, shared one process.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AgentEvent, AgentSession, RunOptions } from '@dirijen/core/adapter';
+import { type AcpAdapterSpec, defineAcpAdapter } from '../src/index.ts';
+
+const AGENT = new URL('./harness/fake-acp-agent.mjs', import.meta.url).pathname;
+const CWD = process.cwd();
+
+const spec: AcpAdapterSpec = {
+  id: 'fakeacp',
+  name: 'Fake ACP',
+  tier: 'T0',
+  probe: { binary: 'node', version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ } },
+  capabilities: { streaming: true, resume: false, mcp: false },
+  argv: ['node', AGENT],
+  attention: {
+    structured: true,
+    kinds: ['permission'],
+    persistence: 'none',
+    policyBinding: false,
+    onNoAnswer: 'deny',
+  },
+  modes: {
+    set: {
+      method: 'session/set_mode',
+      params: ({ session, mode }) => ({ sessionId: session, modeId: mode }),
+    },
+  },
+  models: {
+    set: {
+      method: 'session/set_model',
+      params: ({ session, model }) => ({ sessionId: session, modelId: model }),
+    },
+  },
+  auth: { allowed: ['api-key'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+  resumeArgv: (id) => ['fake', id],
+};
+
+const adapter = defineAcpAdapter(spec);
+
+/** Attention that nobody answers: a request is refused, never left hanging. */
+const unanswered = (): RunOptions['attention'] => ({
+  canAsk: false,
+  interactive: false,
+  onNoAnswer: 'deny',
+});
+
+const launch = { sessionId: 'core-1', cwd: CWD };
+
+async function turn(
+  session: AgentSession,
+  prompt: string,
+  attention: RunOptions['attention'] = unanswered(),
+): Promise<AgentEvent[]> {
+  const events: AgentEvent[] = [];
+  for await (const event of session.send({ sessionId: 'core-1', cwd: CWD, prompt, attention })) {
+    events.push(event);
+  }
+  return events;
+}
+
+const textOf = (events: AgentEvent[]): string =>
+  events.flatMap((event) => (event.type === 'text.delta' ? [event.text] : [])).join('');
+
+const pidOf = (events: AgentEvent[]): number => {
+  const match = /pid=(\d+)/.exec(textOf(events));
+  assert.ok(match, `no pid in: ${textOf(events)}`);
+  return Number(match[1]);
+};
+
+const endOf = (events: AgentEvent[]): string | undefined => {
+  const done = events.findLast((event) => event.type === 'turn.completed');
+  return done?.type === 'turn.completed' ? done.stopReason : undefined;
+};
+
+const openSession = async (): Promise<AgentSession> => {
+  if (!adapter.openSession) throw new Error('the ACP adapter declares no session');
+  return adapter.openSession(launch);
+};
+
+test('a session keeps one process across turns, and announces itself once', async () => {
+  const s = await openSession();
+  try {
+    assert.equal(s.nativeId, 'fake-session-1', 'the harness id is known from setup');
+
+    const first = await turn(s, 'first');
+    const second = await turn(s, 'second');
+
+    assert.equal(pidOf(first), pidOf(second), 'both turns ran in the same process');
+    assert.match(textOf(second), /n=2/, 'the process saw the second prompt');
+    assert.equal(first.filter((e) => e.type === 'session.started').length, 1);
+    assert.equal(second.filter((e) => e.type === 'session.started').length, 0, 'announced once');
+    assert.equal(endOf(first), 'end_turn');
+    assert.equal(endOf(second), 'end_turn');
+  } finally {
+    await s.close();
+  }
+});
+
+test('a model and a mode switch reach the live process, with no restart', async () => {
+  const s = await openSession();
+  try {
+    const before = pidOf(await turn(s, 'before'));
+
+    await s.setModel?.('model-b');
+    await s.setMode?.('plan');
+    const after = await turn(s, 'after');
+
+    assert.equal(pidOf(after), before, 'the switch did not restart the process');
+    assert.match(textOf(after), /model=model-b/);
+    assert.match(textOf(after), /mode=plan/);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a switch the harness refuses is an error, and the session keeps working', async () => {
+  const s = await openSession();
+  try {
+    await assert.rejects(s.setModel?.('nope') ?? Promise.resolve(), { code: 'MODEL_REJECTED' });
+    await assert.rejects(s.setMode?.('nope') ?? Promise.resolve(), { code: 'ADAPTER_FAILED' });
+    const events = await turn(s, 'still here');
+    assert.equal(endOf(events), 'end_turn', 'a refused switch does not end the session');
+  } finally {
+    await s.close();
+  }
+});
+
+test('interrupt cancels a held turn, which then ends as cancelled', async () => {
+  const s = await openSession();
+  try {
+    const events: AgentEvent[] = [];
+    let interrupted = false;
+    for await (const event of s.send({
+      sessionId: 'core-1',
+      cwd: CWD,
+      prompt: 'slow down',
+      attention: unanswered(),
+    })) {
+      events.push(event);
+      // The harness has started the turn once it echoes; only then is there a turn to cancel.
+      if (event.type === 'text.delta' && !interrupted) {
+        interrupted = true;
+        await s.interrupt?.();
+      }
+    }
+    assert.equal(endOf(events), 'cancelled');
+    assert.equal(endOf(await turn(s, 'next')), 'end_turn', 'the session is still usable');
+  } finally {
+    await s.close();
+  }
+});
+
+test('a permission ask during a session reaches the turn that is running', async () => {
+  const s = await openSession();
+  try {
+    const asked: string[] = [];
+    const events = await turn(s, 'ask me', {
+      canAsk: true,
+      interactive: true,
+      onNoAnswer: 'deny',
+      onRequest: async (request) => {
+        asked.push(request.kind);
+        return { type: 'approved' };
+      },
+    });
+    assert.deepEqual(asked, ['permission'], 'the running turn received the request');
+    assert.match(textOf(events), /answer=allow/, 'the approval reached the harness');
+
+    // A later turn with nobody to answer is refused, not left waiting.
+    const later = await turn(s, 'ask again');
+    assert.match(textOf(later), /answer=deny/);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a failed prompt ends its turn as an error, not as a clean stop', async () => {
+  const s = await openSession();
+  try {
+    const events = await turn(s, 'please fail');
+    const error = events.find((e) => e.type === 'error');
+    assert.ok(error && error.type === 'error', 'the failure is reported');
+    assert.match(error.message, /boom/);
+    assert.equal(endOf(events), 'error');
+    assert.equal(endOf(await turn(s, 'after')), 'end_turn');
+  } finally {
+    await s.close();
+  }
+});
+
+test('a process that dies mid-turn ends the turn, and later turns fail at once', {
+  timeout: 10_000,
+}, async () => {
+  const s = await openSession();
+  try {
+    const events = await turn(s, 'die now');
+    assert.ok(events.some((e) => e.type === 'error' && e.code === 'EXIT_NONZERO'));
+    assert.equal(endOf(events), 'error');
+
+    const later = await turn(s, 'anyone there?');
+    assert.equal(endOf(later), 'error', 'a dead process is not written to; the turn fails');
+  } finally {
+    await s.close();
+  }
+});
+
+test('closing the session stops its process', async () => {
+  const s = await openSession();
+  const pid = pidOf(await turn(s, 'hello'));
+  await s.close();
+  assert.throws(() => process.kill(pid, 0), 'the process is gone after close');
+});
+
+test('a one-shot run reports a failed prompt as an error too', async () => {
+  const events: AgentEvent[] = [];
+  for await (const event of adapter.run({
+    sessionId: 'one-shot',
+    cwd: CWD,
+    prompt: 'please fail',
+    attention: unanswered(),
+  })) {
+    events.push(event);
+  }
+  assert.equal(endOf(events), 'error', 'a JSON-RPC error is not read as end_turn');
+});

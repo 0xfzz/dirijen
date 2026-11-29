@@ -1,0 +1,102 @@
+/**
+ * LIVE: the real `opencode acp`, a real model. Costs tokens, so it is skipped unless
+ * you ask for it:
+ *
+ *   DIRIJEN_LIVE_OPENCODE=1 npm test
+ *
+ * Verified 2026-11-29 against `opencode 1.18.35`: memory across turns in one session,
+ * a stable native id, a live mode switch, a live model switch, refusal of an unknown
+ * mode or model, and an interrupt that ends a held turn as `cancelled`.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AgentSession, RunOptions } from '@dirijen/core/adapter';
+import { createOpencodeAdapter } from '../src/index.ts';
+
+const LIVE = process.env.DIRIJEN_LIVE_OPENCODE === '1';
+const CWD = new URL('..', import.meta.url).pathname;
+/** The free model this wrapper was verified with. */
+const MODEL = 'opencode/deepseek-v4.1-flash-free';
+/** A first turn can take minutes on a free model; the rest take seconds. */
+const LIVE_TIMEOUT_MS = 600_000;
+
+const attention: RunOptions['attention'] = {
+  canAsk: false,
+  interactive: false,
+  onNoAnswer: 'deny',
+};
+
+async function turn(
+  session: AgentSession,
+  prompt: string,
+  interruptAfterFirstText = false,
+): Promise<{ text: string; stopReason: string | undefined }> {
+  let text = '';
+  let stopReason: string | undefined;
+  let interrupted = false;
+  for await (const event of session.send({ sessionId: 'live-opencode', cwd: CWD, prompt, attention })) {
+    if (event.type === 'text.delta') {
+      text += event.text;
+      if (interruptAfterFirstText && !interrupted) {
+        interrupted = true;
+        await session.interrupt?.();
+      }
+    }
+    if (event.type === 'turn.completed') stopReason = event.stopReason;
+  }
+  return { text, stopReason };
+}
+
+test('LIVE opencode — a session remembers across turns and keeps its native id', {
+  skip: !LIVE && 'set DIRIJEN_LIVE_OPENCODE=1 to run against the real harness',
+  timeout: LIVE_TIMEOUT_MS,
+}, async () => {
+  const session = await createOpencodeAdapter().openSession!({ sessionId: 'live-opencode', cwd: CWD });
+  try {
+    const first = await turn(session, 'Remember the word PINEAPPLE. Reply with just OK.');
+    assert.equal(first.stopReason, 'end_turn');
+    const id = session.nativeId;
+    assert.ok(id, 'the harness reported its session id');
+
+    const second = await turn(session, 'What word did I ask you to remember? Reply with just the word.');
+    assert.equal(second.stopReason, 'end_turn');
+    assert.match(second.text, /PINEAPPLE/i, 'the second turn answered from the first');
+    assert.equal(session.nativeId, id, 'the native id did not change');
+  } finally {
+    await session.close();
+  }
+});
+
+test('LIVE opencode — a model and a mode switch apply live, and a bad one is refused', {
+  skip: !LIVE && 'set DIRIJEN_LIVE_OPENCODE=1 to run against the real harness',
+  timeout: LIVE_TIMEOUT_MS,
+}, async () => {
+  const session = await createOpencodeAdapter().openSession!({ sessionId: 'live-opencode', cwd: CWD });
+  try {
+    await session.setModel?.(MODEL);
+    await session.setMode?.('plan');
+    await assert.rejects(session.setMode?.('no-such-mode') ?? Promise.resolve(), { code: 'ADAPTER_FAILED' });
+    await assert.rejects(session.setModel?.('opencode/not-a-model') ?? Promise.resolve(), {
+      code: 'MODEL_REJECTED',
+    });
+    const reply = await turn(session, 'Say the single word READY.');
+    assert.equal(reply.stopReason, 'end_turn', 'the session still works after refusals');
+  } finally {
+    await session.close();
+  }
+});
+
+test('LIVE opencode — interrupt ends a held turn as cancelled, and the session goes on', {
+  skip: !LIVE && 'set DIRIJEN_LIVE_OPENCODE=1 to run against the real harness',
+  timeout: LIVE_TIMEOUT_MS,
+}, async () => {
+  const session = await createOpencodeAdapter().openSession!({ sessionId: 'live-opencode', cwd: CWD });
+  try {
+    const held = await turn(session, 'Count from 1 to 400, one number per line, no other text.', true);
+    assert.equal(held.stopReason, 'cancelled');
+    const after = await turn(session, 'Reply with just OK.');
+    assert.equal(after.stopReason, 'end_turn');
+  } finally {
+    await session.close();
+  }
+});
