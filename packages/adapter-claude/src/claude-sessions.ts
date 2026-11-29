@@ -36,18 +36,17 @@ function userText(content: unknown): string | undefined {
 }
 
 /**
- * The text that names a session.
+ * What the head of a transcript says about itself: its title, and the directory it
+ * was held in.
  *
- * Measured on 40 real transcripts (474 sit on this machine), and BOTH sources this
- * originally read had almost stopped firing: `type:"summary"` appears zero times,
- * and user `message.content` was a block array in 2,936 cases against 43 strings.
- * The line that is actually there is `type:"last-prompt"` (1,121 times across those
- * 40 files), whose `lastPrompt` is the first thing the user asked for — the best
- * available answer to "which session was this?".
+ * One pass, because both answers are on the same lines and re-reading a file to
+ * ask a second question about it would double the disk traffic of a listing that
+ * already touches every file the harness owns.
  */
-export function titleOf(text: string): string | undefined {
+export function describeHead(text: string): { title?: string; cwd?: string } {
   let summary: string | undefined;
   let prompt: string | undefined;
+  let cwd: string | undefined;
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
     let line: Record<string, unknown>;
@@ -64,11 +63,31 @@ export function titleOf(text: string): string | undefined {
       const message = line.message as { content?: unknown } | undefined;
       prompt = userText(message?.content);
     }
+    // The transcript records the directory it ran in (`cwd`, on 248 of one file's
+    // lines), which is the only trustworthy source for it: the project DIRECTORY
+    // NAME is lossy (every non-alphanumeric becomes '-'), so it cannot be decoded
+    // back and must never be guessed from.
+    if (cwd === undefined && typeof line.cwd === 'string' && line.cwd.trim() !== '') {
+      cwd = line.cwd;
+    }
   }
-  // A prompt is one line of chat; collapse its newlines so a row stays one row.
   const title = (summary ?? prompt ?? '').trim().replace(/\s+/g, ' ');
-  if (!title) return undefined;
-  return title.length > 80 ? `${title.slice(0, 77)}...` : title;
+  const capped = title === '' ? undefined : title.length > 80 ? `${title.slice(0, 77)}...` : title;
+  return { ...(capped === undefined ? {} : { title: capped }), ...(cwd === undefined ? {} : { cwd }) };
+}
+
+/**
+ * The text that names a session.
+ *
+ * Measured on 40 real transcripts (474 sit on this machine), and BOTH sources this
+ * originally read had almost stopped firing: `type:"summary"` appears zero times,
+ * and user `message.content` was a block array in 2,936 cases against 43 strings.
+ * The line that is actually there is `type:"last-prompt"` (1,121 times across those
+ * 40 files), whose `lastPrompt` is the first thing the user asked for — the best
+ * available answer to "which session was this?".
+ */
+export function titleOf(text: string): string | undefined {
+  return describeHead(text).title;
 }
 
 export async function listClaudeSessions(opts: {
@@ -89,12 +108,18 @@ export async function listClaudeSessions(opts: {
       const info = await stat(path).catch(() => undefined);
       if (!info) continue;
       const head = (await readFile(path, 'utf8').catch(() => '')).slice(0, TITLE_SCAN_BYTES);
-      const title = titleOf(head);
+      const described = describeHead(head);
+      // An explicitly scoped listing is asking about THAT directory, so the scope
+      // wins. Unscoped, each session reports the directory it actually ran in —
+      // without it, importing one would adopt it under whatever directory the user
+      // happened to open the dialog from, and the resumed conversation would then
+      // run somewhere it never ran.
+      const sessionCwd = opts.cwd ?? described.cwd;
       found.push({
         nativeId: file.slice(0, -'.jsonl'.length),
         updatedAt: info.mtimeMs,
-        ...(title === undefined ? {} : { title }),
-        ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+        ...(described.title === undefined ? {} : { title: described.title }),
+        ...(sessionCwd === undefined ? {} : { cwd: sessionCwd }),
       });
     }
   }

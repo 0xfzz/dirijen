@@ -71,12 +71,20 @@ export function NativeImportControl({ client, session, adapter }: ControlProps) 
     };
   }, [client, open, session.adapterId, session.cwd, allDirs]);
 
-  const adopt = (nativeId: string): void => {
-    setPendingId(nativeId);
+  const adopt = (native: NativeSession): void => {
+    setPendingId(native.nativeId);
     setRefusal(null);
     setNote(null);
+    // The session's OWN directory, when the harness reports one. Importing it under
+    // the directory the user happened to open this dialog from would resume the
+    // conversation somewhere it never ran — so the current session's cwd is only a
+    // fallback for a harness that cannot say (agy reports no directory at all).
     void client
-      .importSession({ adapterId: session.adapterId, nativeId, cwd: session.cwd })
+      .importSession({
+        adapterId: session.adapterId,
+        nativeId: native.nativeId,
+        cwd: native.cwd ?? session.cwd,
+      })
       .then((created) => {
         setNote(`Imported as ${created.id} — it is a new conversation in the sidebar.`);
         setOpen(false);
@@ -171,7 +179,7 @@ export function NativeImportControl({ client, session, adapter }: ControlProps) 
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => adopt(native.nativeId)}
+                    onClick={() => adopt(native)}
                     disabled={pendingId !== null}
                   >
                     {pendingId === native.nativeId ? 'Importing…' : 'Import'}
