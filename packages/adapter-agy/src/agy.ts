@@ -27,6 +27,7 @@ import {
   type Question,
   str,
 } from '@dirijen/core/adapter';
+import { listAgyConversations } from './agy-sessions.ts';
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -199,6 +200,11 @@ export const agySpec: AcpAdapterSpec = {
     orchestratorConsumerOAuth: 'prohibited',
     requiresUnmodifiedBinary: true,
   },
+
+  // Its own saved conversations, from `agy conversations list`. The table carries no
+  // directory column, so entries have no cwd — see agy-sessions.ts for why a scope
+  // cannot be applied rather than returning nothing.
+  nativeSessions: listAgyConversations,
 
   resumeArgv: (nativeId) => ['agy', '--conversation', nativeId],
 };

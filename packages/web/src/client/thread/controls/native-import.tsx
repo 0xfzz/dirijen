@@ -37,14 +37,22 @@ export function NativeImportControl({ client, session, adapter }: ControlProps) 
   const [_nonce, setNonce] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // A harness keeps sessions for every folder it was ever used in. Scoping to the
+  // session's own cwd is the useful default, but on its own it hid the history this
+  // control exists to surface: the repo's own machine holds 474 Claude sessions
+  // across 32 project dirs, and one directory showed exactly one of them.
+  const [allDirs, setAllDirs] = useState(false);
 
   useEffect(() => {
     if (!open) return;
 
     let live = true;
     setLoading(true);
+    // Drop the previous scope's rows, so switching scope never shows a stale list
+    // under the new heading.
+    setList(undefined);
     void client
-      .adapterNative(session.adapterId, { cwd: session.cwd })
+      .adapterNative(session.adapterId, allDirs ? {} : { cwd: session.cwd })
       .then((sessions) => {
         if (!live) return;
         setList(sessions);
@@ -61,7 +69,7 @@ export function NativeImportControl({ client, session, adapter }: ControlProps) 
     return () => {
       live = false;
     };
-  }, [client, open, session.adapterId, session.cwd]);
+  }, [client, open, session.adapterId, session.cwd, allDirs]);
 
   const adopt = (nativeId: string): void => {
     setPendingId(nativeId);
@@ -106,25 +114,42 @@ export function NativeImportControl({ client, session, adapter }: ControlProps) 
         <DialogBody>
           <div className="flex items-center justify-between gap-2 pb-2">
             <p className="text-ui-2xs text-muted-foreground">
-              {`Sessions ${adapter?.name ?? session.adapterId} already has in ${session.cwd}.`}
+              {allDirs
+                ? `Every session ${adapter?.name ?? session.adapterId} has, from any folder.`
+                : `Sessions ${adapter?.name ?? session.adapterId} already has in ${session.cwd}.`}
             </p>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Re-list the harness's sessions"
-              onClick={() => setNonce((value) => value + 1)}
-              disabled={loading}
-            >
-              <ArrowsClockwise size={14} aria-hidden="true" />
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-pressed={allDirs}
+                title={allDirs ? 'Only this folder' : 'Include every folder'}
+                onClick={() => setAllDirs((value) => !value)}
+                disabled={loading}
+              >
+                {allDirs ? 'This folder' : 'All folders'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Re-list the harness's sessions"
+                onClick={() => setNonce((value) => value + 1)}
+                disabled={loading}
+              >
+                <ArrowsClockwise size={14} aria-hidden="true" />
+              </Button>
+            </div>
           </div>
 
           {loading && list === undefined ? (
             <p className="py-3 text-ui-sm text-muted-foreground">Reading…</p>
           ) : list === undefined || list.length === 0 ? (
             <p className="py-3 text-ui-sm text-muted-foreground">
-              The harness listed no sessions for this folder.
+              {allDirs
+                ? 'The harness listed no sessions at all.'
+                : 'The harness listed no sessions for this folder — try All folders.'}
             </p>
           ) : (
             <ul className="divide-y divide-border">

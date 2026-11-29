@@ -19,6 +19,7 @@
  * `"tool-calls"` means another step follows.
  */
 import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/core/adapter';
+import { listOpencodeSessions } from './opencode-sessions.ts';
 
 const part = (line: Line): unknown => get(line, 'part');
 const status = (line: Line): unknown => get(part(line), 'state', 'status');
@@ -161,6 +162,11 @@ export const opencodeSpec: ExecAdapterSpec = {
     orchestratorConsumerOAuth: 'allowed',
     requiresUnmodifiedBinary: true,
   },
+
+  // Its own sessions, from the SQLite store via `opencode db` — NOT from
+  // `opencode session list`, which prints nothing on this build. See
+  // opencode-sessions.ts.
+  nativeSessions: listOpencodeSessions,
 
   resumeArgv: (nativeId) => ['opencode', '--session', nativeId],
 };

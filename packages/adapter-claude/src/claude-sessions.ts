@@ -4,7 +4,8 @@
  *
  * Layout (verified on claude 2.1.332): `~/.claude/projects/<encoded cwd>/<id>.jsonl`,
  * where the encoded cwd replaces every non-alphanumeric character with `-`. A
- * session's title is its last `summary` line, else its first user message.
+ * session's title is its first prompt (`type:"last-prompt"`, field `lastPrompt`),
+ * else its first user text block, else its `summary` line on older builds.
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,9 +16,38 @@ const TITLE_SCAN_BYTES = 64 * 1024;
 
 export const encodeProjectDir = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '-');
 
-function titleOf(text: string): string | undefined {
+/**
+ * A user message's text: either a plain string, or the first `text` block of an
+ * array. Both shapes are real and the array is the common one — measured over 40
+ * transcripts, user content was a block array 2,936 times against 43 plain strings.
+ * Tool results share that array, so they are skipped rather than becoming titles.
+ */
+function userText(content: unknown): string | undefined {
+  if (typeof content === 'string') return content.trim() === '' ? undefined : content;
+  if (!Array.isArray(content)) return undefined;
+  for (const block of content) {
+    if (typeof block !== 'object' || block === null) continue;
+    const record = block as Record<string, unknown>;
+    if (record.type === 'text' && typeof record.text === 'string' && record.text.trim() !== '') {
+      return record.text;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The text that names a session.
+ *
+ * Measured on 40 real transcripts (474 sit on this machine), and BOTH sources this
+ * originally read had almost stopped firing: `type:"summary"` appears zero times,
+ * and user `message.content` was a block array in 2,936 cases against 43 strings.
+ * The line that is actually there is `type:"last-prompt"` (1,121 times across those
+ * 40 files), whose `lastPrompt` is the first thing the user asked for — the best
+ * available answer to "which session was this?".
+ */
+export function titleOf(text: string): string | undefined {
   let summary: string | undefined;
-  let firstUser: string | undefined;
+  let prompt: string | undefined;
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
     let line: Record<string, unknown>;
@@ -27,12 +57,16 @@ function titleOf(text: string): string | undefined {
       continue;
     }
     if (line.type === 'summary' && typeof line.summary === 'string') summary = line.summary;
-    if (firstUser === undefined && line.type === 'user') {
+    if (prompt === undefined && line.type === 'last-prompt' && typeof line.lastPrompt === 'string') {
+      prompt = line.lastPrompt;
+    }
+    if (prompt === undefined && line.type === 'user') {
       const message = line.message as { content?: unknown } | undefined;
-      if (typeof message?.content === 'string') firstUser = message.content;
+      prompt = userText(message?.content);
     }
   }
-  const title = (summary ?? firstUser ?? '').trim();
+  // A prompt is one line of chat; collapse its newlines so a row stays one row.
+  const title = (summary ?? prompt ?? '').trim().replace(/\s+/g, ' ');
   if (!title) return undefined;
   return title.length > 80 ? `${title.slice(0, 77)}...` : title;
 }

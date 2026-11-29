@@ -203,6 +203,17 @@ export interface BaseSpec {
   login?: LoginSpec;
   /** Element 0 MUST be a bare command name. ≤64 elems / 8 KiB. */
   resumeArgv: (nativeId: string) => string[];
+  /**
+   * The sessions the harness already has, from its own store, so a client can offer
+   * to import one. Omit: the adapter reports `importable: false`.
+   *
+   * On BaseSpec, not on the exec spec: where a harness keeps its sessions is a
+   * property of the HARNESS, not of the transport that drives it. Declaring it only
+   * for exec specs made it undeclarable for every ACP wrapper — the excess-property
+   * check rejected the field, the builder had nothing to wire, and `importable`
+   * stayed false with no way to tell a missing implementation from a lost one.
+   */
+  nativeSessions?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<NativeSessionInfo[]>;
 }
 
 /**
@@ -272,11 +283,6 @@ export interface ExecAdapterSpec extends BaseSpec {
    * See {@link ExecSessionSpec}.
    */
   session?: ExecSessionSpec;
-  /**
-   * The sessions the harness already has, from its own store, so a client can offer
-   * to import one. Omit: the adapter reports `importable: false`.
-   */
-  nativeSessions?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<NativeSessionInfo[]>;
   /**
    * A line that ADVERTISES a command catalogue, as a complete replacement list.
    *

@@ -106,6 +106,11 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } =
     probe: probeWith(ctx, spec.probe, spec.auth),
     ...(models ? { models } : {}),
     ...(spec.login ? { login: loginWith(ctx, spec.login) } : {}),
+    // An ACP harness keeps its own sessions on disk like any other, and lists them
+    // itself: core cannot know where. Without this the spec's `nativeSessions` was
+    // silently dropped, so `session.importable` stayed false for EVERY ACP wrapper
+    // and the client disabled import with "does not list its existing sessions" —
+    // the one failure mode a declaration cannot be distinguished from.
 
     async *run(opts: RunOptions): AsyncIterable<AgentEvent> {
       yield* runAcp(ctx, { ...opts, ...harness });
@@ -113,6 +118,8 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } =
 
     // One agent process kept across turns: setup once, a prompt per turn, live switches.
     openSession: (launch) => openAcpSession(ctx, harness, spec.name, launch),
+
+    ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
 
     resumeArgv: spec.resumeArgv,
   };

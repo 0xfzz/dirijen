@@ -26,6 +26,7 @@ import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
 import type { AgentAdapter, CoreCtx } from '@dirijen/core/adapter';
 import { get, str } from '@dirijen/core/adapter';
 import { opencodeModels } from './opencode.ts';
+import { listOpencodeSessions } from './opencode-sessions.ts';
 
 export const opencodeAcpSpec: AcpAdapterSpec = {
   id: 'opencode',
@@ -80,6 +81,11 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   },
 
   login: { argv: ['opencode', 'auth', 'login'] },
+
+  // Its own sessions, from the SQLite store via `opencode db` — NOT from
+  // `opencode session list`, which prints nothing on this build. See
+  // opencode-sessions.ts.
+  nativeSessions: listOpencodeSessions,
 
   resumeArgv: (nativeId) => ['opencode', '--session', nativeId],
 };
