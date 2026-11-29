@@ -67,11 +67,45 @@ test('C9 — the claude fixture ends its turn (the bug that shadowed turn.comple
   assert.equal(done.usage?.inputTokens, 4);
   assert.equal(done.usage?.outputTokens, 76);
   assert.equal(done.usage?.cachedInputTokens, 31889);
-  // The window reading is derived from `modelUsage`: input + cache creation +
-  // cache read is what the model actually had to look at this turn.
-  assert.equal(done.usage?.contextTokens, 44_978, 'tokens in the window this turn');
+  // This capture is a single turn, where the per-turn `usage` and the session's
+  // `modelUsage` total necessarily agree. The test below pins which one is read.
+  assert.equal(done.usage?.contextTokens, 44_978, 'tokens in the context this turn');
   assert.equal(done.usage?.contextWindow, 1_000_000, 'window reported by the harness');
   assert.ok((done.usage?.costUsd ?? 0) > 0, 'cost is carried through');
+});
+
+test('C9 — context tokens come from this turn, not the session running total', async () => {
+  const mapLine = replayMapLine(claudeSpec, { cwd: '/tmp/dj-claude' });
+  // A LATER turn. `usage` is this request's prompt; `modelUsage` is the session
+  // accumulator — the CLI sends `model_usage_since_last_result` beside it exactly
+  // because that one accumulates. Summing the accumulator reported a two-word
+  // prompt as 14% of a 1M window, because the total climbs every turn while the
+  // turn's own prompt does not.
+  const line = JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    stop_reason: 'end_turn',
+    usage: {
+      input_tokens: 2,
+      output_tokens: 53,
+      cache_creation_input_tokens: 12_000,
+      cache_read_input_tokens: 17_967,
+    },
+    modelUsage: {
+      'claude-opus-5-5': {
+        inputTokens: 900,
+        outputTokens: 4_000,
+        cacheReadInputTokens: 300_000,
+        cacheCreationInputTokens: 118_102,
+        contextWindow: 1_000_000,
+      },
+    },
+  });
+
+  const done = (await mapLine(line)).find((event) => event.type === 'turn.completed');
+  assert.ok(done !== undefined && done.type === 'turn.completed');
+  assert.equal(done.usage?.contextTokens, 29_969, 'per-turn prompt: 2 + 12000 + 17967');
+  assert.equal(done.usage?.contextWindow, 1_000_000, 'the window is a property of the model');
 });
 
 test('C9 — the claude fixture pairs tool call and result, so cards close', async () => {

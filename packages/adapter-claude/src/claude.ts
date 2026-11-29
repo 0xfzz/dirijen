@@ -27,18 +27,36 @@ const block = (line: Line): unknown => get(line, 'message', 'content', 0);
 const blockType = (line: Line): unknown => get(block(line), 'type');
 
 /**
- * The context-window reading for the turn that just ended.
+ * Tokens the model was given THIS turn: input + cache creation + cache read, all
+ * from the per-turn `usage` object.
  *
- * `result.modelUsage` is keyed by model id and describes THAT TURN: a turn that
- * fanned out lists every model it touched. The conversation's own model is the
- * one that did the most work, so that entry is the reading — choosing by key
- * would make the number depend on object order, which the CLI does not promise.
- *
- * tokens = input + cache creation + cache read: everything the model had to look
- * at this turn, which is what "in the window" means here. It stays per-turn on
- * purpose — a running sum across turns would inflate as the session grows.
+ * Deliberately NOT from `modelUsage`. That object is the session's running total —
+ * the CLI ships `model_usage_since_last_result` beside it precisely because
+ * `modelUsage` accumulates — so summing it reports the whole session as if it were
+ * the current window. That is what made a two-word prompt read as 14% of a 1M
+ * window: the running total had reached 136k while the turn itself re-read 18k.
  */
-const contextOf = (line: Line, field: 'tokens' | 'window'): number | undefined => {
+const promptTokensOf = (line: Line): number | undefined => {
+  const usage = obj(get(line, 'usage'));
+  if (usage === undefined) return undefined;
+  const parts = [
+    num(usage.input_tokens),
+    num(usage.cache_creation_input_tokens),
+    num(usage.cache_read_input_tokens),
+  ];
+  // No field at all is "unknown", not zero: a zero would read as an empty window.
+  if (parts.every((part) => part === undefined)) return undefined;
+  return parts.reduce<number>((total, part) => total + (part ?? 0), 0);
+};
+
+/**
+ * The window SIZE, which is a property of the model rather than of the turn — so
+ * it is the one figure safely read from `modelUsage`, where it is constant. A turn
+ * that fanned out lists each model it touched; the conversation's own model is the
+ * one that did the most work, because choosing by key would make the value depend
+ * on object order, which the CLI does not promise.
+ */
+const contextWindowOf = (line: Line): number | undefined => {
   const usage = obj(get(line, 'modelUsage'));
   if (usage === undefined) return undefined;
   let best: { tokens: number; window: number | undefined } | undefined;
@@ -53,9 +71,7 @@ const contextOf = (line: Line, field: 'tokens' | 'window'): number | undefined =
       best = { tokens, window: num(record.contextWindow) };
     }
   }
-  if (best === undefined) return undefined;
-  if (field === 'window') return best.window;
-  return best.tokens > 0 ? best.tokens : undefined;
+  return best?.window;
 };
 
 export const claudeSpec: ExecAdapterSpec = {
@@ -211,8 +227,8 @@ export const claudeSpec: ExecAdapterSpec = {
         'usage.costUsd': (l) => num(l.total_cost_usd),
         // Without these the UI could show tokens but never how full the window
         // was, and the composer meter had nothing to draw.
-        'usage.contextTokens': (l) => contextOf(l, 'tokens'),
-        'usage.contextWindow': (l) => contextOf(l, 'window'),
+        'usage.contextTokens': (l) => promptTokensOf(l),
+        'usage.contextWindow': (l) => contextWindowOf(l),
         // With `--json-schema`, claude returns the validated object here.
         // Without this mapping the schema was enforced and its result dropped,
         // leaving only the prose in `result`.
