@@ -22,10 +22,10 @@
  *   - back off on its own schedule instead of the browser's fixed 3 s.
  */
 import type {
-  AdaptersListResponse,
   AdapterGetResponse,
   AdapterModelsResponse,
   AdapterNativeResponse,
+  AdaptersListResponse,
   ArchiveBody,
   AttentionAnswerBody,
   AttentionAnswerResponse,
@@ -56,7 +56,6 @@ import type {
   ShellBody,
   SteerBody,
   StreamItem,
-  TurnResponse,
   WireErrorBody,
   WorkspaceCreateResponse,
   WorkspacesListResponse,
@@ -132,7 +131,10 @@ export interface WireClient {
   steer(id: string, body: SteerBody): Promise<void>;
   resume(id: string): Promise<SessionResponse>;
   prompt(id: string, body: PromptBody): Promise<PromptAccepted>;
-  messages(id: string, opts?: { limit?: number; afterSeq?: number; roles?: string[] }): Promise<MessagesResponse>;
+  messages(
+    id: string,
+    opts?: { limit?: number; afterSeq?: number; roles?: string[] },
+  ): Promise<MessagesResponse>;
   exportSession(id: string, format?: 'json' | 'markdown'): Promise<string>;
 
   attention(filter?: AttentionFilter): Promise<AttentionListResponse>;
@@ -282,8 +284,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
           pending: filter.pending,
         })}`,
       ),
-    answerAttention: (requestId, body) =>
-      call('POST', `/api/attention/${enc(requestId)}/answer`, body),
+    answerAttention: (requestId, body) => call('POST', `/api/attention/${enc(requestId)}/answer`, body),
 
     policyExplain: (intent) => call('POST', '/api/policy/explain', intent),
     addPolicy: (rules) => call('POST', '/api/policy', rules),

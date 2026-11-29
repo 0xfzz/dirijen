@@ -21,8 +21,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
-const num = (value: unknown): number | undefined =>
-  typeof value === 'number' ? value : undefined;
+const num = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined);
 
 /** Read a nested field, returning `undefined` at the first hop that is not an object. */
 function get(root: unknown, ...path: string[]): unknown {
@@ -61,9 +60,7 @@ export interface DemoOptions {
  * @param opts.askQuestion ask a turn-ending question instead of finishing
  * @param opts.fast        no artificial inter-chunk delay (used by the tests)
  */
-export function demoSpec(
-  opts: DemoOptions = {},
-): ExecAdapterSpec {
+export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
   const extra = [
     ...(opts.askQuestion ? ['--ask'] : []),
     ...(opts.fast ? ['--fast'] : []),

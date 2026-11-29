@@ -1,19 +1,19 @@
 import { useCallback, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
+import { Sheet } from '@/components/ui/sheet.tsx';
 import type { Session } from '../shared/api.ts';
 import { useApp } from './hooks/app-context.tsx';
+import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
 import { useCompactViewport } from './hooks/use-compact-viewport.ts';
-import { useEventStatus } from './hooks/event-hub.ts';
 import { useSessions } from './hooks/use-sessions.ts';
 import { useShellLayout } from './hooks/use-shell-layout.ts';
 import { useThread } from './hooks/use-thread.ts';
-import { AttentionSlotProvider, type AttentionSlot } from './thread/attention-inline.tsx';
+import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
 import { DetailPanel } from './thread/detail-panel.tsx';
-import { SessionsSidebar } from './thread/sessions-sidebar.tsx';
 import { sessionTitle } from './thread/session-title.ts';
+import { SessionsSidebar } from './thread/sessions-sidebar.tsx';
 import { ThreadPane } from './thread/thread-pane.tsx';
-import { Sheet } from '@/components/ui/sheet.tsx';
 
 /** Panel ids double as the persisted-split keys, so a saved layout survives. */
 const PANEL_IDS = { sessions: 'sessions', main: 'main', detail: 'detail' } as const;
@@ -126,12 +126,7 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
         {compact ? (
           <>
             <div className="min-h-0 flex-1">{mainPane}</div>
-            <Sheet
-              open={sessionsOpen}
-              onOpenChange={setSessionsOpen}
-              side="left"
-              aria-label="Conversations"
-            >
+            <Sheet open={sessionsOpen} onOpenChange={setSessionsOpen} side="left" aria-label="Conversations">
               <div className="h-full min-h-0">{sidebar}</div>
             </Sheet>
             <Sheet open={detailOpen} onOpenChange={setDetailOpen} side="right" aria-label="Details">

@@ -1,7 +1,7 @@
-import type { Block } from '../../shared/api.ts';
 import { CaretDown, CaretRight, FileText } from '@phosphor-icons/react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
+import type { Block } from '../../shared/api.ts';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
@@ -17,10 +17,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
   const change = block.change;
   const hasBody = (block.unified ?? '') !== '';
   return (
-    <Collapsible
-      data-block="diff"
-      className="overflow-hidden rounded-lg border border-border bg-card"
-    >
+    <Collapsible data-block="diff" className="overflow-hidden rounded-lg border border-border bg-card">
       <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50">
         <FileText size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate font-mono text-ui-sm">{block.path}</span>

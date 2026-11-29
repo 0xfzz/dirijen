@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Message, StreamItem } from '../../shared/api.ts';
 import type { WireClient } from '../lib/api.ts';
-import type { EventHub } from './event-hub.ts';
+import { createFolder, type Folder, maxMessageSeq } from '../thread/fold.ts';
 import { describeError } from './errors.ts';
-import { createFolder, maxMessageSeq, type Folder } from '../thread/fold.ts';
+import type { EventHub } from './event-hub.ts';
 
 export interface ThreadState {
   messages: Message[];
@@ -27,11 +27,7 @@ export interface ThreadState {
  *     (not the fold) is what remains after a turn, and any gap the live fold
  *     could not close is closed there.
  */
-export function useThread(
-  client: WireClient,
-  events: EventHub,
-  sessionId: string | null,
-): ThreadState {
+export function useThread(client: WireClient, events: EventHub, sessionId: string | null): ThreadState {
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

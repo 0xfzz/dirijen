@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
-import type { AttentionRequest, Session, Workspace } from '../../shared/api.ts';
 import { ArrowsClockwise, MagnifyingGlass, Plus, X } from '@phosphor-icons/react';
+import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area.tsx';
 import { cn } from '@/lib/utils.ts';
+import type { AttentionRequest, Session, Workspace } from '../../shared/api.ts';
 import { sessionStateLabel } from './session-title.ts';
 
 interface SessionsSidebarProps {
@@ -28,7 +28,9 @@ function titleFor(session: Session): string {
   return title !== undefined && title.trim() !== '' ? title.trim() : 'Untitled conversation';
 }
 
-function stateVariant(state: Session['state']): 'destructive-subtle' | 'warning-subtle' | 'info-subtle' | 'secondary' {
+function stateVariant(
+  state: Session['state'],
+): 'destructive-subtle' | 'warning-subtle' | 'info-subtle' | 'secondary' {
   if (state === 'blocked' || state === 'errored') return 'warning-subtle';
   if (state === 'working' || state === 'starting') return 'info-subtle';
   if (state === 'done') return 'destructive-subtle';
@@ -101,13 +103,7 @@ export function SessionsSidebar({
       <div className="flex h-14 shrink-0 items-center gap-1.5 border-b border-sidebar-border px-3">
         <span className="min-w-0 flex-1 truncate text-ui-xl font-semibold">Conversations</span>
         {onCreate === undefined ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="New conversation"
-            onClick={onCreate}
-          >
+          <Button type="button" variant="ghost" size="icon" aria-label="New conversation" onClick={onCreate}>
             <Plus size={17} aria-hidden="true" />
           </Button>
         )}
@@ -167,7 +163,9 @@ export function SessionsSidebar({
                           className={cn(
                             'flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left transition-colors',
                             'min-h-11 coarse:min-h-11',
-                            selected ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'hover:bg-sidebar-accent/60',
+                            selected
+                              ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                              : 'hover:bg-sidebar-accent/60',
                           )}
                         >
                           <span className="flex items-center gap-2">

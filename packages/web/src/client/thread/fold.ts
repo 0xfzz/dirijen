@@ -50,7 +50,7 @@ export interface Folder {
 }
 
 export function createFolder(seed: readonly Message[]): Folder {
-  let messages: Message[] = seed.map(cloneMessage);
+  const messages: Message[] = seed.map(cloneMessage);
   /** turnId|agentId → index into `messages` for the currently-open author. */
   const open = new Map<string, number>();
   let model: string | undefined;
@@ -112,8 +112,8 @@ export function createFolder(seed: readonly Message[]): Folder {
 
   function appendText(message: Message, kind: 'text' | 'thinking', text: string): void {
     const last = message.blocks[message.blocks.length - 1] as AnyBlock | undefined;
-    if (last !== undefined && last.type === kind && typeof last['text'] === 'string') {
-      last['text'] += text;
+    if (last !== undefined && last.type === kind && typeof last.text === 'string') {
+      last.text += text;
       return;
     }
     message.blocks.push(kind === 'text' ? { type: 'text', text } : { type: 'thinking', text });

@@ -1,9 +1,16 @@
-import { useState, type ReactNode } from 'react';
-import type { Session } from '../../shared/api.ts';
-import { Archive, Broom, DotsThree, GitBranch, PencilSimple, SidebarSimple, Sidebar as SidebarIcon, Tray } from '@phosphor-icons/react';
+import {
+  Archive,
+  Broom,
+  DotsThree,
+  GitBranch,
+  PencilSimple,
+  Sidebar as SidebarIcon,
+  SidebarSimple,
+  Tray,
+} from '@phosphor-icons/react';
+import { type ReactNode, useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { Separator } from '@/components/ui/separator.tsx';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,15 +18,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
-import { ThemeControl } from '../theme/theme-control.tsx';
+import { Separator } from '@/components/ui/separator.tsx';
+import type { Session } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
-import { sessionStateLabel } from './session-title.ts';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
+import { ThemeControl } from '../theme/theme-control.tsx';
 import { useAction } from './controls/action.ts';
 import { useAdapterInfo } from './controls/adapter-info.ts';
 import { availability, firstReason, idleAvailability } from './controls/capability.ts';
 import { NoteLine, RefusalNotice } from './controls/refusal.tsx';
 import { RenameDialog } from './controls/rename-dialog.tsx';
+import { sessionStateLabel } from './session-title.ts';
 
 interface ThreadHeaderProps {
   session: Session | undefined;

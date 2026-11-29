@@ -10,7 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExecAdapterSpec } from '@dirijen/core/adapter';
-import { startServer, type Running } from '../server.ts';
+import { type Running, startServer } from '../server.ts';
 import { demoSpec } from './fixtures/spec.ts';
 
 export interface Reply<T = any> {
@@ -52,9 +52,7 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     ...(options.token ? { token: options.token } : {}),
   });
 
-  const auth: Record<string, string> = options.token
-    ? { authorization: `Bearer ${options.token}` }
-    : {};
+  const auth: Record<string, string> = options.token ? { authorization: `Bearer ${options.token}` } : {};
 
   const doFetch = (path: string, init: RequestInit = {}): Promise<Response> =>
     fetch(`${server.url}${path}`, {

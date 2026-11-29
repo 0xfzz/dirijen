@@ -1,6 +1,6 @@
-import type { Block } from '../../shared/api.ts';
 import { Coins } from '@phosphor-icons/react';
 import { Badge } from '@/components/ui/badge.tsx';
+import type { Block } from '../../shared/api.ts';
 import { usageNumber } from './status.ts';
 
 type UsageBlock = Extract<Block, { type: 'usage' }>;

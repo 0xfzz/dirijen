@@ -1,5 +1,5 @@
-import type { Block } from '../../shared/api.ts';
 import { ArrowsClockwise, Warning } from '@phosphor-icons/react';
+import type { Block } from '../../shared/api.ts';
 
 type RetryBlock = Extract<Block, { type: 'retry' }>;
 

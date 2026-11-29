@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Message } from '../../shared/api.ts';
 import { ArrowDown, Robot } from '@phosphor-icons/react';
-import { Button } from '@/components/ui/button.tsx';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
+import { Button } from '@/components/ui/button.tsx';
+import type { Message } from '../../shared/api.ts';
 import { BlockView } from '../transcript/block-view.tsx';
 
 interface TranscriptViewProps {
@@ -41,14 +41,13 @@ function MessageRow({ message }: { message: Message }) {
         ) : null}
         <div
           className={
-            isUser
-              ? 'space-y-2 rounded-xl bg-secondary px-4 py-3 text-secondary-foreground'
-              : 'space-y-2.5'
+            isUser ? 'space-y-2 rounded-xl bg-secondary px-4 py-3 text-secondary-foreground' : 'space-y-2.5'
           }
         >
           {message.blocks.length === 0 ? (
             <div className="text-ui-sm text-muted-foreground">(empty message)</div>
           ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a Block carries no stable id; its position inside the message IS its identity, and blocks only ever append
             message.blocks.map((block, index) => <BlockView key={index} block={block} />)
           )}
         </div>
@@ -87,7 +86,7 @@ export function TranscriptView({ messages, loading }: TranscriptViewProps) {
   // Re-pin after new content only when the user has not scrolled away.
   useLayoutEffect(() => {
     if (pinned) scrollToBottom();
-  }, [messages, pinned, scrollToBottom]);
+  }, [pinned, scrollToBottom]);
 
   // The first paint of a loaded thread should start at the bottom.
   useEffect(() => {

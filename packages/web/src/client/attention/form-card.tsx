@@ -25,10 +25,10 @@ import {
   BehaviourNote,
   DecisionControls,
   ExpiryNote,
+  type KindCardProps,
   NoAnswerNote,
   SafeText,
   standardDecisions,
-  type KindCardProps,
 } from './card-shell.tsx';
 
 type FieldKind = 'string' | 'number' | 'boolean' | 'enum' | 'multi-enum' | 'array';
@@ -257,9 +257,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
   const [raw, setRaw] = useState('');
   const [rawError, setRawError] = useState<string | null>(null);
 
-  const missing = parsed?.fields.filter(
-    (field) => field.required && isEmpty(field, values[field.key]),
-  ) ?? [];
+  const missing = parsed?.fields.filter((field) => field.required && isEmpty(field, values[field.key])) ?? [];
 
   const submitForm = (): void => {
     if (parsed === null || !canSubmit || missing.length > 0) return;
@@ -329,9 +327,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                     {control}
                   </Label>
                 )}
-                {isMissing ? (
-                  <p className="text-ui-2xs text-destructive">This field is required.</p>
-                ) : null}
+                {isMissing ? <p className="text-ui-2xs text-destructive">This field is required.</p> : null}
               </div>
             );
           })}

@@ -10,10 +10,11 @@
  * It is deliberately a *source* check, not a behavioural one: it must fail when
  * someone adds a route, not only when a test happens to exercise it.
  */
-import { test } from 'node:test';
+
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -50,9 +51,9 @@ function readRoutes(): { routes: Declared[]; source: string } {
     const head = /^route\('([A-Z]+)',\s*'([^']+)'/.exec(chunk.trimStart());
     assert.ok(head, `unparsable route declaration: ${chunk.slice(0, 80)}`);
     const [, method, path] = head as unknown as [string, string, string];
-    const calls = [...chunk.matchAll(/dirijen\.(adapters|workspaces|sessions|attention|policy|events)\.(\w+)/g)].map(
-      (match) => `${match[1]}.${match[2]}`,
-    );
+    const calls = [
+      ...chunk.matchAll(/dirijen\.(adapters|workspaces|sessions|attention|policy|events)\.(\w+)/g),
+    ].map((match) => `${match[1]}.${match[2]}`);
     return { method, path, calls: [...new Set(calls)] };
   });
 

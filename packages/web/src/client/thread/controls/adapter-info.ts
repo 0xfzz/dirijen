@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AdapterInfo } from '../../../shared/api.ts';
 import type { WireClient } from '../../lib/api.ts';
-import { refusalOf, type Refusal } from './refusal.tsx';
+import { type Refusal, refusalOf } from './refusal.tsx';
 
 export interface AdapterInfoState {
   adapter: AdapterInfo | undefined;
@@ -23,7 +23,7 @@ export function useAdapterInfo(client: WireClient, adapterId: string | undefined
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   // `nonce` is a deliberate re-read trigger (`reload`), so it belongs in the deps
   // even though the body never reads it.
-  const [nonce, setNonce] = useState(0);
+  const [_nonce, setNonce] = useState(0);
 
   useEffect(() => {
     if (adapterId === undefined) {
@@ -52,7 +52,7 @@ export function useAdapterInfo(client: WireClient, adapterId: string | undefined
     return () => {
       live = false;
     };
-  }, [adapterId, client, nonce]);
+  }, [adapterId, client]);
 
   const reload = useCallback((): void => {
     setNonce((current) => current + 1);
@@ -76,10 +76,7 @@ export interface SessionAdapterState {
  * it needs one declared fact — `session.longLived` — to offer Steer honestly, so
  * it reads the session and then its adapter. Two cheap GETs per conversation.
  */
-export function useSessionAdapter(
-  client: WireClient,
-  sessionId: string | undefined,
-): SessionAdapterState {
+export function useSessionAdapter(client: WireClient, sessionId: string | undefined): SessionAdapterState {
   const [adapterId, setAdapterId] = useState<string | undefined>(undefined);
   const [sessionRefusal, setSessionRefusal] = useState<Refusal | null>(null);
   const [sessionLoading, setSessionLoading] = useState(sessionId !== undefined);

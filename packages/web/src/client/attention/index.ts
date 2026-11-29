@@ -6,24 +6,31 @@
  * the card set on purpose — a caller should not need to know which card a kind
  * maps to.
  */
-export { AttentionCard, type AttentionCardProps } from './dispatcher.tsx';
-export { gatesFor, canOffer, alwaysAllowLabel, persistenceExplanation, PERSISTENCE_LABEL } from './capabilities.ts';
+
+export type { AcceptanceMessage, AnswerFeedback, FailureMessage, FeedbackTone } from './acceptance.ts';
+export { describeAcceptance, failureMessage, isAccepted } from './acceptance.ts';
 export type { AttentionCapabilities, AttentionGates, Persistence } from './capabilities.ts';
 export {
+  alwaysAllowLabel,
+  canOffer,
+  gatesFor,
+  PERSISTENCE_LABEL,
+  persistenceExplanation,
+} from './capabilities.ts';
+export { KIND_LABEL, kindLabel } from './card-shell.tsx';
+export { AttentionCard, type AttentionCardProps } from './dispatcher.tsx';
+export type { AnswerIntent } from './encoding.ts';
+export {
+  answersBody,
+  approvedBody,
+  cancelledBody,
+  deferredBody,
   encodeIntent,
   intentOutcome,
   outcomeSummary,
-  selectedBody,
-  answersBody,
-  submittedBody,
-  approvedBody,
   rejectedBody,
-  cancelledBody,
-  deferredBody,
+  selectedBody,
+  submittedBody,
 } from './encoding.ts';
-export type { AnswerIntent } from './encoding.ts';
-export { describeAcceptance, failureMessage, isAccepted } from './acceptance.ts';
-export type { AcceptanceMessage, AnswerFeedback, FailureMessage, FeedbackTone } from './acceptance.ts';
 export { FeedbackBanner } from './feedback-banner.tsx';
 export type { AttentionRequestView } from './types.ts';
-export { KIND_LABEL, kindLabel } from './card-shell.tsx';

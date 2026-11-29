@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import type { AdapterSummary, Session } from '../../shared/api.ts';
 import { ArrowsClockwise, ChatCircleDots, Plus } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import type { AdapterSummary, Session } from '../../shared/api.ts';
 import { EmptyState } from './empty-state.tsx';
 import { NewSessionDialog } from './new-session-dialog.tsx';
 
@@ -70,7 +70,9 @@ export function OnboardingState({
               {adapters.map((adapter) => (
                 <Badge key={adapter.id} variant="secondary" className="gap-1.5">
                   {adapter.name}
-                  {adapter.tier === 'T0' ? null : <span className="text-muted-foreground">· {adapter.tier}</span>}
+                  {adapter.tier === 'T0' ? null : (
+                    <span className="text-muted-foreground">· {adapter.tier}</span>
+                  )}
                 </Badge>
               ))}
             </div>

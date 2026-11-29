@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { Copy, DownloadSimple } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog.tsx';
 import type { ControlProps } from './control-props.ts';
-import { NoteLine, RefusalNotice, refusalOf, type Refusal } from './refusal.tsx';
+import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 type Format = 'json' | 'markdown';
 

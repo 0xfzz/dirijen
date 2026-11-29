@@ -1,6 +1,6 @@
-import type { Block } from '../../shared/api.ts';
 import { Info, Warning } from '@phosphor-icons/react';
 import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
+import type { Block } from '../../shared/api.ts';
 
 type NoticeBlock = Extract<Block, { type: 'notice' }>;
 

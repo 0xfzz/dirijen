@@ -8,11 +8,12 @@
  * one, because it is what stops a local chat UI from quietly exposing every
  * session on the machine to the network.
  */
-import { test } from 'node:test';
+
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server.ts';
 

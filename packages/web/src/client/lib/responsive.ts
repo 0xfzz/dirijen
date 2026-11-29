@@ -16,13 +16,6 @@ export const SHORT_LANDSCAPE_HEIGHT = 500;
 export type ViewportOrientation = 'portrait' | 'landscape';
 
 /** Compact viewports use overlay drawers instead of docked resizable panels. */
-export function isCompactViewport(
-  width: number,
-  height: number,
-  orientation: ViewportOrientation,
-): boolean {
-  return (
-    width <= COMPACT_VIEWPORT_WIDTH ||
-    (orientation === 'landscape' && height <= SHORT_LANDSCAPE_HEIGHT)
-  );
+export function isCompactViewport(width: number, height: number, orientation: ViewportOrientation): boolean {
+  return width <= COMPACT_VIEWPORT_WIDTH || (orientation === 'landscape' && height <= SHORT_LANDSCAPE_HEIGHT);
 }

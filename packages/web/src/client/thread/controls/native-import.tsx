@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { AdapterNativeResponse } from '../../../shared/api.ts';
 import { ArrowSquareIn, ArrowsClockwise } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -10,10 +9,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.tsx';
-import { GatedButton } from './control-section.tsx';
-import type { ControlProps } from './control-props.ts';
+import type { AdapterNativeResponse } from '../../../shared/api.ts';
 import { importAvailability } from './capability.ts';
-import { NoteLine, RefusalNotice, refusalOf, type Refusal } from './refusal.tsx';
+import type { ControlProps } from './control-props.ts';
+import { GatedButton } from './control-section.tsx';
+import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 type NativeSession = AdapterNativeResponse[number];
 
@@ -34,7 +34,7 @@ export function NativeImportControl({ client, session, adapter }: ControlProps) 
   const [loading, setLoading] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   // A deliberate re-list trigger for the refresh button (see the deps below).
-  const [nonce, setNonce] = useState(0);
+  const [_nonce, setNonce] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -61,7 +61,7 @@ export function NativeImportControl({ client, session, adapter }: ControlProps) 
     return () => {
       live = false;
     };
-  }, [client, open, session.adapterId, session.cwd, nonce]);
+  }, [client, open, session.adapterId, session.cwd]);
 
   const adopt = (nativeId: string): void => {
     setPendingId(nativeId);

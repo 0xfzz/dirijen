@@ -10,7 +10,6 @@
  * must not invent a choice list in that case.
  */
 import { useState } from 'react';
-import type { Question } from './contract.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Label } from '@/components/ui/label.tsx';
@@ -22,11 +21,12 @@ import {
   BehaviourNote,
   DecisionControls,
   ExpiryNote,
+  type KindCardProps,
   NoAnswerNote,
   SafeText,
   standardDecisions,
-  type KindCardProps,
 } from './card-shell.tsx';
+import type { Question } from './contract.ts';
 
 type QuestionValue = string | string[];
 
@@ -36,7 +36,7 @@ function initialValue(question: Question): QuestionValue {
   return question.multi === true && question.options !== undefined ? [] : '';
 }
 
-function isAnswered(question: Question, value: QuestionValue | undefined): boolean {
+function isAnswered(_question: Question, value: QuestionValue | undefined): boolean {
   if (value === undefined) return false;
   if (Array.isArray(value)) return value.length > 0;
   return value.trim() !== '';
@@ -54,7 +54,8 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
     setValues((previous) => ({ ...previous, [id]: value }));
   };
 
-  const complete = questions.length > 0 && questions.every((question) => isAnswered(question, values[question.id]));
+  const complete =
+    questions.length > 0 && questions.every((question) => isAnswered(question, values[question.id]));
   const canAnswer = canOffer(gates, 'answers');
 
   const submit = (): void => {

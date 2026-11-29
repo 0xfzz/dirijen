@@ -12,8 +12,9 @@
  * `StreamItem`, so "backfill then follow" should have no seam; these tests assert
  * the seam does not exist rather than assuming it.
  */
-import { test } from 'node:test';
+
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { createClient, WireError } from '../src/client/lib/api.ts';
 import { boot, post, waitForState } from './helpers.ts';
 
@@ -162,10 +163,9 @@ test('the event stream backfills in order, with id lines and a liveness comment'
   await client.prompt(session.id, { text: 'hello' });
   await waitForState(b, session.id, ['done', 'idle']);
 
-  const { items, sawIdLine } = await readEvents(
-    `${b.server.url}/api/events?sessionId=${session.id}`,
-    { stopAfter: (seen) => seen.some((item) => item.event?.type === 'turn.completed') },
-  );
+  const { items, sawIdLine } = await readEvents(`${b.server.url}/api/events?sessionId=${session.id}`, {
+    stopAfter: (seen) => seen.some((item) => item.event?.type === 'turn.completed'),
+  });
 
   assert.ok(items.length > 0, 'backfill replayed the turn');
   assert.equal(sawIdLine, true, 'each frame carries its seq as the SSE id');
@@ -205,10 +205,9 @@ test('resuming with since=N is exclusive: no duplicate, no gap', async (t) => {
 
   // Pretend the client already delivered everything up to the midpoint.
   const midpoint = seqs[Math.floor(seqs.length / 2)] as number;
-  const tail = await readEvents(
-    `${b.server.url}/api/events?sessionId=${session.id}&since=${midpoint}`,
-    { stopAfter: (seen) => seen.some((item) => item.event?.type === 'turn.completed') },
-  );
+  const tail = await readEvents(`${b.server.url}/api/events?sessionId=${session.id}&since=${midpoint}`, {
+    stopAfter: (seen) => seen.some((item) => item.event?.type === 'turn.completed'),
+  });
 
   const expected = seqs.filter((seq) => seq > midpoint);
   assert.deepEqual(

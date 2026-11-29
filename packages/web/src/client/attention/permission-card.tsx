@@ -7,7 +7,16 @@
  * options include one — is drawn destructively with a warning icon, so a
  * destructive approval never looks like a routine one.
  */
-import { AttentionFrame, BehaviourNote, DecisionControls, ExpiryNote, NoAnswerNote, OptionList, standardDecisions, type KindCardProps } from './card-shell.tsx';
+import {
+  AttentionFrame,
+  BehaviourNote,
+  DecisionControls,
+  ExpiryNote,
+  type KindCardProps,
+  NoAnswerNote,
+  OptionList,
+  standardDecisions,
+} from './card-shell.tsx';
 
 export function PermissionCard({ request, gates, answer, busy }: KindCardProps) {
   const options = request.options ?? [];

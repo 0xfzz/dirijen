@@ -1,15 +1,11 @@
-import { useState } from 'react';
 import { CaretDown, ShieldWarning } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible.tsx';
 import type { PolicyExplainResponse, PolicyIntent } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
 import { useAction } from './controls/action.ts';
@@ -133,10 +129,7 @@ export function PolicyPanel({
 
   return (
     <Collapsible defaultOpen={defaultOpen} className="rounded-md border border-border">
-      <CollapsibleTrigger
-        variant="default"
-        className="flex w-full items-center gap-2 px-3 py-2 text-left"
-      >
+      <CollapsibleTrigger variant="default" className="flex w-full items-center gap-2 px-3 py-2 text-left">
         <ShieldWarning size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 text-ui-sm font-medium text-foreground">Policy</span>
         <CaretDown size={13} aria-hidden="true" className="shrink-0 text-muted-foreground" />
@@ -222,15 +215,16 @@ export function PolicyPanel({
               value={rulesText}
               onChange={(event) => setRulesText(event.target.value)}
               rows={4}
-              placeholder={'[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'}
+              placeholder={
+                '[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'
+              }
               spellCheck={false}
               className="font-mono text-ui-sm"
             />
             <p className="text-ui-2xs text-muted-foreground">
-              A rule is <span className="font-mono">{'{ match: {…}, action }'}</span>. Actions are
-              allow_once, allow_always, reject_once, reject_always, abort and defer; the most
-              restrictive matching rule wins. Rules are added to the running policy only — a file is
-              what survives a restart.
+              A rule is <span className="font-mono">{'{ match: {…}, action }'}</span>. Actions are allow_once,
+              allow_always, reject_once, reject_always, abort and defer; the most restrictive matching rule
+              wins. Rules are added to the running policy only — a file is what survives a restart.
             </p>
             <Button
               type="button"
@@ -261,7 +255,13 @@ export function PolicyPanel({
               spellCheck={false}
               autoComplete="off"
             />
-            <Button type="button" size="sm" variant="outline" onClick={loadFile} disabled={loadAction.pending || file.trim() === ''}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={loadFile}
+              disabled={loadAction.pending || file.trim() === ''}
+            >
               {loadAction.pending ? 'Loading…' : 'Load file'}
             </Button>
             <RefusalNotice refusal={loadAction.refusal} />

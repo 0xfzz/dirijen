@@ -7,8 +7,9 @@
  * The shell served here is the **built** app (`build.mjs` output), not source:
  * `npm test` builds first, so what is asserted is what a browser actually gets.
  */
-import { test } from 'node:test';
+
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { boot } from './helpers.ts';
 
 test('serves the built UI shell and its two assets', async (t) => {

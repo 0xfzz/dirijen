@@ -9,9 +9,7 @@
  * never `dangerouslySetInnerHTML`, never parsed as markdown — so a payload that
  * looks like HTML or markdown reads as the literal characters the agent sent.
  */
-import type { ReactNode } from 'react';
-import type { AttentionRequest } from '../../shared/api.ts';
-import type { AttentionKind, AttentionOption } from './contract.ts';
+
 import {
   ArrowSquareOut,
   ClipboardText,
@@ -25,18 +23,21 @@ import {
   SignIn,
   Warning,
 } from '@phosphor-icons/react';
+import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Card, CardContent, CardHeader } from '@/components/ui/card.tsx';
 import { cn } from '@/lib/utils.ts';
+import type { AttentionRequest } from '../../shared/api.ts';
 import {
+  type AttentionGates,
   alwaysAllowLabel,
   canOffer,
   gatesFor,
   persistenceExplanation,
-  type AttentionGates,
 } from './capabilities.ts';
-import { intentOutcome, type AnswerIntent } from './encoding.ts';
+import type { AttentionKind, AttentionOption } from './contract.ts';
+import { type AnswerIntent, intentOutcome } from './encoding.ts';
 
 // --- kind vocabulary ---------------------------------------------------------
 
@@ -166,9 +167,7 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
           <span className={cn('shrink-0', dangerous ? 'text-destructive' : 'text-warning')}>
             <KindIcon kind={request.kind} />
           </span>
-          <h3 className="min-w-0 flex-1 truncate text-ui-lg font-medium text-foreground">
-            {request.title}
-          </h3>
+          <h3 className="min-w-0 flex-1 truncate text-ui-lg font-medium text-foreground">{request.title}</h3>
           <Badge variant={dangerous ? 'destructive-subtle' : 'warning-subtle'} className="shrink-0">
             {kindLabel(request.kind)}
           </Badge>
@@ -180,11 +179,7 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
           </SafeText>
         )}
         {request.meta?.path === undefined ? null : <SafeText mono>{request.meta.path}</SafeText>}
-        {request.meta?.tool === undefined ? null : (
-          <SafeText mono>
-            {`tool: ${request.meta.tool}`}
-          </SafeText>
-        )}
+        {request.meta?.tool === undefined ? null : <SafeText mono>{`tool: ${request.meta.tool}`}</SafeText>}
         {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
       </CardHeader>
       <CardContent className="space-y-2.5 p-3 pt-0">{children}</CardContent>
@@ -364,8 +359,9 @@ export function BehaviourNote({ request }: { request: AttentionRequest }) {
       <p className="flex items-start gap-1.5 text-ui-2xs text-foreground">
         <ArrowSquareOut size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
         <span>
-          The agent has finished this turn. <strong className="font-medium">Your answer starts the next
-          turn</strong> — it does not resume this one.
+          The agent has finished this turn.{' '}
+          <strong className="font-medium">Your answer starts the next turn</strong> — it does not resume this
+          one.
         </span>
       </p>
     );
@@ -387,8 +383,8 @@ export function NoAnswerNote({ request }: { request: AttentionRequest }) {
     <p className="flex items-start gap-1.5 text-ui-2xs text-muted-foreground">
       <ClockCountdown size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
       <span>
-        If nobody answers, this is <strong className="font-medium text-foreground">denied by
-        default</strong>; the turn's timeout bounds the wait, so it never hangs.
+        If nobody answers, this is <strong className="font-medium text-foreground">denied by default</strong>{' '}
+        — the turn's timeout bounds the wait, so it never hangs.
         {request.canDefer ? ' You can also defer — the turn carries on without a decision.' : ''}
       </span>
     </p>
@@ -411,9 +407,7 @@ export function ExpiryNote({ request, now }: { request: AttentionRequest; now: n
   return (
     <p className="flex items-start gap-1.5 text-ui-2xs text-muted-foreground">
       <ClockCountdown size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-      <span>
-        Expires in {seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`}.
-      </span>
+      <span>Expires in {seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`}.</span>
     </p>
   );
 }
@@ -428,7 +422,13 @@ export function isExpired(request: AttentionRequest, now: number): boolean {
  * — as information. No answer controls are drawn, because none could be
  * delivered back to the harness.
  */
-export function InformationOnlyCard({ request, gates }: { request: AttentionRequest; gates: AttentionGates }) {
+export function InformationOnlyCard({
+  request,
+  gates,
+}: {
+  request: AttentionRequest;
+  gates: AttentionGates;
+}) {
   const options = request.options ?? [];
   return (
     <AttentionFrame request={request}>
@@ -445,8 +445,8 @@ export function InformationOnlyCard({ request, gates }: { request: AttentionRequ
         <Info size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
         <span>
           This harness has no structured ask/answer channel
-          {gates.known ? ' (adapter.attention.structured is false)' : ''}, so this is shown for
-          information only — there is nothing here to answer.
+          {gates.known ? ' (adapter.attention.structured is false)' : ''}, so this is shown for information
+          only — there is nothing here to answer.
         </span>
       </p>
       <ExpiryNote request={request} now={Date.now()} />

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
 import { ArrowBendDownRight, PaperPlaneTilt, Queue, Stop } from '@phosphor-icons/react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import type { AdapterInfo } from '../../shared/api.ts';
@@ -7,7 +7,7 @@ import type { WireClient } from '../lib/api.ts';
 import { useSessionAdapter } from './controls/adapter-info.ts';
 import { steerAvailability } from './controls/capability.ts';
 import { DisabledReason } from './controls/control-section.tsx';
-import { NoteLine, RefusalNotice, refusalOf, type Refusal } from './controls/refusal.tsx';
+import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 
 interface ComposerProps {
   client: WireClient;
@@ -64,7 +64,7 @@ export function Composer({ client, sessionId, busy, onSubmitted, adapter: inject
     setText('');
     setRefusal(null);
     setNote(null);
-  }, [sessionId]);
+  }, []);
 
   const send = (onBusy?: BusyBehaviour): void => {
     const trimmed = text.trim();

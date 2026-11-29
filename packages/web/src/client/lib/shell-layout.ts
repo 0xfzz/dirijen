@@ -40,8 +40,8 @@ export function loadShellLayout(storage: StorageLike): ShellLayout | null {
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
     const record = parsed as Record<string, unknown>;
-    if (record['version'] !== SCHEMA_VERSION) return null;
-    const sizes = record['sizes'];
+    if (record.version !== SCHEMA_VERSION) return null;
+    const sizes = record.sizes;
     if (typeof sizes !== 'object' || sizes === null || Array.isArray(sizes)) return null;
     const entries = Object.entries(sizes as Record<string, unknown>);
     if (entries.length === 0) return null;

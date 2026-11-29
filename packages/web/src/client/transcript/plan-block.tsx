@@ -1,5 +1,5 @@
-import type { Block } from '../../shared/api.ts';
 import { Check, Circle, DotOutline, ListChecks } from '@phosphor-icons/react';
+import type { Block } from '../../shared/api.ts';
 
 type PlanBlock = Extract<Block, { type: 'plan' }>;
 type PlanStep = PlanBlock['steps'][number];
@@ -25,15 +25,14 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
       </div>
       <ol className="space-y-1">
         {block.steps.map((step, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: plan steps are positional (core's PlanStep carries no id) and only ever append
           <li key={index} className="flex items-start gap-2 text-ui-sm">
             <span className="mt-0.5 shrink-0">
               <StepIcon status={step.status} />
             </span>
             <span
               className={
-                step.status === 'completed'
-                  ? 'text-muted-foreground line-through'
-                  : 'text-foreground'
+                step.status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground'
               }
             >
               {step.title}

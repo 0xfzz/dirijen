@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdapterSummary, Session, StreamItem, Workspace } from '../../shared/api.ts';
 import type { WireClient } from '../lib/api.ts';
-import type { EventHub } from './event-hub.ts';
 import { describeError } from './errors.ts';
+import type { EventHub } from './event-hub.ts';
 
 export interface SessionsState {
   sessions: Session[];
@@ -36,10 +36,7 @@ export function useSessions(client: WireClient, events: EventHub): SessionsState
     generationRef.current = generation;
     try {
       const info = await client.info();
-      const [list, spaces] = await Promise.all([
-        client.sessions({ archived: false }),
-        client.workspaces(),
-      ]);
+      const [list, spaces] = await Promise.all([client.sessions({ archived: false }), client.workspaces()]);
       if (generation !== generationRef.current) return;
       setAdapters(info.adapters);
       setSessions(list);
@@ -68,11 +65,7 @@ export function useSessions(client: WireClient, events: EventHub): SessionsState
     return events.subscribe((item: StreamItem) => {
       if (item.stream !== 'runtime') return;
       const type = item.event.type;
-      if (
-        type === 'stream.lagged' ||
-        type.startsWith('session.') ||
-        type.startsWith('attention.')
-      ) {
+      if (type === 'stream.lagged' || type.startsWith('session.') || type.startsWith('attention.')) {
         schedule();
       }
     });

@@ -9,7 +9,18 @@
 import { ArrowSquareOut } from '@phosphor-icons/react';
 import type { AttentionRequest } from '../../shared/api.ts';
 import { canOffer } from './capabilities.ts';
-import { AttentionFrame, BehaviourNote, DecisionControls, ExpiryNote, NoAnswerNote, OptionList, SafeText, standardDecisions, type DecisionSpec, type KindCardProps } from './card-shell.tsx';
+import {
+  AttentionFrame,
+  BehaviourNote,
+  DecisionControls,
+  type DecisionSpec,
+  ExpiryNote,
+  type KindCardProps,
+  NoAnswerNote,
+  OptionList,
+  SafeText,
+  standardDecisions,
+} from './card-shell.tsx';
 
 /** A URL only becomes a link when it is an ordinary web URL — not `javascript:`. */
 function httpUrl(value: string | undefined): string | null {

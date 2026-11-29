@@ -1,10 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  browserStorage,
-  loadShellLayout,
-  saveShellLayout,
-  type ShellLayout,
-} from '../lib/shell-layout.ts';
+import { browserStorage, loadShellLayout, type ShellLayout, saveShellLayout } from '../lib/shell-layout.ts';
 
 export interface ShellLayoutState {
   /** The stored split, or `null` when the panel defaults should be used. */

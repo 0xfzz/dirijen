@@ -10,15 +10,16 @@
  * turning the returned `Acceptance` into a visible message. It never treats a
  * non-`accepted` value as success.
  */
-import { createContext, useContext, useState, type ReactNode } from 'react';
+
 import { CircleNotch } from '@phosphor-icons/react';
-import type { Acceptance, AttentionAnswerBody, Block } from '../../shared/api.ts';
+import { createContext, type ReactNode, useContext, useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { cn } from '@/lib/utils.ts';
-import { describeAcceptance, failureMessage, type AnswerFeedback } from '../attention/acceptance.ts';
+import type { Acceptance, AttentionAnswerBody, Block } from '../../shared/api.ts';
+import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import { kindLabel, SafeText } from '../attention/card-shell.tsx';
 import { AttentionCard } from '../attention/dispatcher.tsx';
-import { encodeIntent, outcomeSummary, type AnswerIntent } from '../attention/encoding.ts';
+import { type AnswerIntent, encodeIntent, outcomeSummary } from '../attention/encoding.ts';
 import { FeedbackBanner } from '../attention/feedback-banner.tsx';
 import type { AttentionRequestView } from '../attention/types.ts';
 import { describeError } from '../hooks/errors.ts';

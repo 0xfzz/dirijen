@@ -9,8 +9,8 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Booted, boot, post, subscribe, waitForState } from './helpers.ts';
 import { demoSpec } from './fixtures/spec.ts';
+import { type Booted, boot, post, subscribe, waitForState } from './helpers.ts';
 
 const quiet = { fast: true, noPermission: true } as const;
 
@@ -47,13 +47,19 @@ test('rename sets the title; archive hides a session from the live list, and res
   const live = await b.call('/api/sessions?archived=0');
   assert.ok(!live.body.some((s: any) => s.id === id), 'an archived session is not in the live list');
   const only = await b.call('/api/sessions?archived=1');
-  assert.ok(only.body.some((s: any) => s.id === id), 'the archived list has it');
+  assert.ok(
+    only.body.some((s: any) => s.id === id),
+    'the archived list has it',
+  );
 
   const restored = await b.call(`/api/sessions/${id}/archive`, post({ archived: false }));
   // Core drops the field when a session is restored: an absent `archived` means "live".
   assert.ok(!restored.body.archived, 'restored sessions are not archived');
   const back = await b.call('/api/sessions?archived=0');
-  assert.ok(back.body.some((s: any) => s.id === id), 'restored, it is live again');
+  assert.ok(
+    back.body.some((s: any) => s.id === id),
+    'restored, it is live again',
+  );
 
   const bad = await b.call(`/api/sessions/${id}/archive`, post({ archived: 'yes' }));
   assert.equal(bad.status, 400, 'a non-boolean is refused, not read as true');
@@ -96,10 +102,7 @@ test('controls the harness does not declare are typed refusals that name the cap
     'config',
   );
   assertCapabilityRefusal(await b.call(`/api/sessions/${id}/shell`, post({ command: 'ls' })), 'shell');
-  assertCapabilityRefusal(
-    await b.call(`/api/sessions/${id}/tasks/task_1/stop`, post({})),
-    'tasks',
-  );
+  assertCapabilityRefusal(await b.call(`/api/sessions/${id}/tasks/task_1/stop`, post({})), 'tasks');
 });
 
 test('a mode switch is refused when the harness has no mode, and a config value must be typed', async (t) => {

@@ -28,12 +28,12 @@ import type {
   Session,
   StreamItem,
 } from '../../shared/api.ts';
-import { describeAcceptance, failureMessage, type AnswerFeedback } from '../attention/acceptance.ts';
+import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import type { AttentionCapabilities } from '../attention/capabilities.ts';
 import type { AttentionRequestView } from '../attention/types.ts';
 import type { WireClient } from '../lib/api.ts';
-import type { EventHub } from './event-hub.ts';
 import { describeError } from './errors.ts';
+import type { EventHub } from './event-hub.ts';
 
 export interface AttentionState {
   /** Every unanswered request across sessions, enriched with capabilities/feedback. */
@@ -152,9 +152,7 @@ export function useAttention(client: WireClient, events: EventHub): AttentionSta
       const current = pendingRef.current.find((request) => request.id === requestId);
       const payload: AttentionAnswerBody = {
         ...body,
-        ...(body.generation === undefined && current !== undefined
-          ? { generation: current.generation }
-          : {}),
+        ...(body.generation === undefined && current !== undefined ? { generation: current.generation } : {}),
         ...(body.sessionId === undefined && current !== undefined ? { sessionId: current.sessionId } : {}),
       };
 

@@ -1,7 +1,7 @@
-import type { Block } from '../../shared/api.ts';
 import { Warning } from '@phosphor-icons/react';
 import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
+import type { Block } from '../../shared/api.ts';
 
 type ErrorBlock = Extract<Block, { type: 'error' }>;
 
@@ -20,9 +20,7 @@ export function ErrorBlockView({ block }: { block: ErrorBlock }) {
           )}
         </div>
         {block.failureClass === undefined ? null : (
-          <div className="mt-1 font-mono text-ui-2xs text-muted-foreground">
-            {block.failureClass}
-          </div>
+          <div className="mt-1 font-mono text-ui-2xs text-muted-foreground">{block.failureClass}</div>
         )}
       </AlertDescription>
     </Alert>

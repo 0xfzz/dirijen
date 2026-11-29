@@ -8,7 +8,17 @@
  * gated exactly like the named cards.
  */
 import { canOffer } from './capabilities.ts';
-import { AttentionFrame, BehaviourNote, DecisionControls, ExpiryNote, NoAnswerNote, OptionList, standardDecisions, type DecisionSpec, type KindCardProps } from './card-shell.tsx';
+import {
+  AttentionFrame,
+  BehaviourNote,
+  DecisionControls,
+  type DecisionSpec,
+  ExpiryNote,
+  type KindCardProps,
+  NoAnswerNote,
+  OptionList,
+  standardDecisions,
+} from './card-shell.tsx';
 
 export function GenericCard({ request, gates, answer, busy }: KindCardProps) {
   const specs: DecisionSpec[] = [];

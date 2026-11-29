@@ -1,6 +1,6 @@
-import type { Block } from '../../shared/api.ts';
 import { Broom, Warning } from '@phosphor-icons/react';
 import { Separator } from '@/components/ui/separator.tsx';
+import type { Block } from '../../shared/api.ts';
 import { usageNumber } from './status.ts';
 
 type CompactionBlock = Extract<Block, { type: 'compaction' }>;

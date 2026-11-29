@@ -1,6 +1,6 @@
+import { Separator } from '@/components/ui/separator.tsx';
 import type { Session } from '../../../shared/api.ts';
 import type { WireClient } from '../../lib/api.ts';
-import { Separator } from '@/components/ui/separator.tsx';
 import { useAdapterInfo } from './adapter-info.ts';
 import { CommandsList } from './commands-list.tsx';
 import { ConfigControl } from './config-control.tsx';

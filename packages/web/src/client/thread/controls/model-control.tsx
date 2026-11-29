@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
-import type { Model } from '../../../shared/api.ts';
 import { ArrowsClockwise } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
+import type { Model } from '../../../shared/api.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
-import { NoteLine, RefusalNotice, refusalOf, type Refusal } from './refusal.tsx';
+import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 /**
  * The model this session's FUTURE turns will run on.
@@ -151,11 +151,7 @@ export function ModelControl({ client, session, adapter }: ControlProps) {
             onChange={(event) => setFreeText(event.target.value)}
             disabled={busy || listing}
           />
-          <Button
-            type="button"
-            onClick={() => apply(freeTextValue)}
-            disabled={busy || !canApplyFreeText}
-          >
+          <Button type="button" onClick={() => apply(freeTextValue)} disabled={busy || !canApplyFreeText}>
             Apply
           </Button>
         </div>

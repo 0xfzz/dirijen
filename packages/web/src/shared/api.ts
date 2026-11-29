@@ -125,10 +125,6 @@ export interface CreateWorkspaceBody {
   name?: string;
 }
 
-export interface StopTaskBody {
-  /** none — the task id is in the path */
-}
-
 export interface PromptBody {
   text: string;
   interactive?: boolean;

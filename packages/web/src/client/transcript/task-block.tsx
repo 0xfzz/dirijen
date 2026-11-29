@@ -1,7 +1,7 @@
-import type { Block } from '../../shared/api.ts';
 import { CaretDown, CaretRight, CircleNotch, Clock } from '@phosphor-icons/react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
+import type { Block } from '../../shared/api.ts';
 import { lifecycleStatus } from './status.ts';
 
 type TaskBlock = Extract<Block, { type: 'task' }>;
@@ -18,9 +18,7 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
         ) : (
           <Clock size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
         )}
-        <span className="min-w-0 flex-1 truncate text-ui-sm font-medium">
-          {block.title ?? block.taskId}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-ui-sm font-medium">{block.title ?? block.taskId}</span>
         <Badge variant="outline" className="shrink-0">
           {block.kind ?? 'task'}
         </Badge>

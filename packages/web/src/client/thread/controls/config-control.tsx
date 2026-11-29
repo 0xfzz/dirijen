@@ -1,8 +1,8 @@
-import type { Session } from '../../../shared/api.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
+import type { Session } from '../../../shared/api.ts';
 import type { WireClient } from '../../lib/api.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
@@ -39,7 +39,9 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
     <div className="space-y-1" title={blockReason ?? undefined}>
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-ui-sm text-foreground">{option.name}</span>
-        <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">{option.category ?? option.type}</span>
+        <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
+          {option.category ?? option.type}
+        </span>
       </div>
 
       {option.type === 'boolean' ? (
@@ -68,11 +70,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
               </option>
             ))}
           </Select>
-          <Button
-            type="button"
-            onClick={() => apply(staged)}
-            disabled={busy || staged === option.current}
-          >
+          <Button type="button" onClick={() => apply(staged)} disabled={busy || staged === option.current}>
             Apply
           </Button>
         </div>
@@ -84,11 +82,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
             onChange={(event) => setText(event.target.value)}
             disabled={busy}
           />
-          <Button
-            type="button"
-            onClick={() => apply(text)}
-            disabled={busy || text === option.current}
-          >
+          <Button type="button" onClick={() => apply(text)} disabled={busy || text === option.current}>
             Apply
           </Button>
         </div>

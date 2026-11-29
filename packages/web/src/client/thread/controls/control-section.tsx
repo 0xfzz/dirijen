@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
 import { Info } from '@phosphor-icons/react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { cn } from '@/lib/utils.ts';
 

@@ -13,7 +13,7 @@ import { stringifyUnknown } from './data.ts';
 export function UnknownBlockView({ block }: { block: unknown }) {
   const record: Record<string, unknown> =
     typeof block === 'object' && block !== null ? (block as Record<string, unknown>) : {};
-  const type = typeof record['type'] === 'string' ? record['type'] : 'unknown';
+  const type = typeof record.type === 'string' ? record.type : 'unknown';
   return (
     <Alert data-block="unknown" data-block-type={type} variant="warning">
       <Warning size={16} aria-hidden="true" />

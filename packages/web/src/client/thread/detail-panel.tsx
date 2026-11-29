@@ -1,7 +1,7 @@
-import type { AttentionRequest, Session, Workspace } from '../../shared/api.ts';
 import { ScrollArea } from '@/components/ui/scroll-area.tsx';
 import { Separator } from '@/components/ui/separator.tsx';
 import { cn } from '@/lib/utils.ts';
+import type { AttentionRequest, Session, Workspace } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
 import { SessionControls } from './controls/session-controls.tsx';
 import { PolicyPanel } from './policy-panel.tsx';
@@ -92,7 +92,10 @@ export function DetailPanel({ session, workspace, pending }: DetailPanelProps) {
             ) : (
               <ul className="space-y-2">
                 {waiting.map((request) => (
-                  <li key={request.id} className="rounded-md border border-warning/50 bg-status-warning-soft p-2">
+                  <li
+                    key={request.id}
+                    className="rounded-md border border-warning/50 bg-status-warning-soft p-2"
+                  >
                     <div className="text-ui-sm font-medium">{request.title}</div>
                     <div className="text-ui-2xs text-muted-foreground">{request.kind}</div>
                   </li>

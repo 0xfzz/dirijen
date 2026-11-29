@@ -6,8 +6,8 @@
  * the URL, so a `..` segment must be impossible to smuggle through decoding.
  */
 import { readFile, stat } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -28,11 +28,7 @@ const TYPES: Record<string, string> = {
 export function createStatic(root: string) {
   const base = resolve(root);
 
-  return async function serve(
-    req: IncomingMessage,
-    res: ServerResponse,
-    pathname: string,
-  ): Promise<boolean> {
+  return async function serve(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
 
     let decoded: string;

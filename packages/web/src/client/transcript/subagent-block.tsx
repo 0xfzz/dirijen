@@ -1,6 +1,6 @@
-import type { Block } from '../../shared/api.ts';
 import { CircleNotch, Robot } from '@phosphor-icons/react';
 import { Badge } from '@/components/ui/badge.tsx';
+import type { Block } from '../../shared/api.ts';
 import { lifecycleStatus } from './status.ts';
 
 type SubagentBlock = Extract<Block, { type: 'subagent' }>;

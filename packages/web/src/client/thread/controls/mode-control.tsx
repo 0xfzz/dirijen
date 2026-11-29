@@ -1,6 +1,6 @@
+import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -92,11 +92,7 @@ export function ModeControl({ client, session, adapter }: ControlProps) {
               onChange={(event) => setFreeText(event.target.value)}
               disabled={busy}
             />
-            <Button
-              type="button"
-              onClick={() => apply(freeTextValue)}
-              disabled={busy || !canApplyFreeText}
-            >
+            <Button type="button" onClick={() => apply(freeTextValue)} disabled={busy || !canApplyFreeText}>
               Apply
             </Button>
           </div>

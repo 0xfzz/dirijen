@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { Archive, Broom, GitBranch, PencilSimple, Tray } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { useAction } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';

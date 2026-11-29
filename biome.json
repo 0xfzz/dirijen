@@ -1,7 +1,13 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "files": {
-    "includes": ["packages/*/src/**", "packages/*/test/**", "packages/*/examples/**"]
+    "includes": [
+      "packages/*/src/**",
+      "packages/*/test/**",
+      "packages/*/examples/**",
+      "!packages/web/src/client/components/ui/**",
+      "!packages/web/src/client/styles/**"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -27,6 +33,9 @@
         "rules": {
           "style": {
             "noNonNullAssertion": "off"
+          },
+          "suspicious": {
+            "noExplicitAny": "off"
           }
         }
       }

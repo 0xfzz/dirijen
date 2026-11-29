@@ -4,10 +4,11 @@
  * Every assertion is made against what a BROWSER would see — status codes, JSON
  * bodies, SSE frames — so this suite is the contract the UI depends on.
  */
-import { test } from 'node:test';
+
 import assert from 'node:assert/strict';
-import { boot, post, subscribe, waitForState } from './helpers.ts';
+import { test } from 'node:test';
 import { demoSpec } from './fixtures/spec.ts';
+import { boot, post, subscribe, waitForState } from './helpers.ts';
 
 test('health, info and adapter listing describe the runtime', async (t) => {
   const b = await boot();
@@ -287,9 +288,19 @@ test('the wire maps core errors onto status codes', async (t) => {
     { path: '/api/sessions/ses_nope', init: {}, status: 404, code: 'SESSION_NOT_FOUND' },
     { path: '/api/sessions/nope/messages', init: {}, status: 404, code: 'SESSION_NOT_FOUND' },
     { path: '/api/sessions', init: post({}), status: 400, code: 'INVALID_BODY' },
-    { path: '/api/sessions', init: post({ adapterId: 'demo', cwd: '/no/such/dir' }), status: 400, code: 'INVALID_BODY' },
+    {
+      path: '/api/sessions',
+      init: post({ adapterId: 'demo', cwd: '/no/such/dir' }),
+      status: 400,
+      code: 'INVALID_BODY',
+    },
     { path: '/api/sessions', init: { method: 'POST', body: '{not json' }, status: 400, code: 'INVALID_JSON' },
-    { path: '/api/attention/nope/answer', init: post({ type: 'cancelled' }), status: 404, code: 'ATTENTION_INVALID' },
+    {
+      path: '/api/attention/nope/answer',
+      init: post({ type: 'cancelled' }),
+      status: 404,
+      code: 'ATTENTION_INVALID',
+    },
   ];
 
   for (const { path, init, status, code } of cases) {

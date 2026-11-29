@@ -1,5 +1,4 @@
 import { Button } from '@/components/ui/button.tsx';
-import { Input } from '@/components/ui/input.tsx';
 import {
   Dialog,
   DialogBody,
@@ -8,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.tsx';
+import { Input } from '@/components/ui/input.tsx';
 import type { Session } from '../../../shared/api.ts';
 import type { WireClient } from '../../lib/api.ts';
 import { useAction, useStaged } from './action.ts';

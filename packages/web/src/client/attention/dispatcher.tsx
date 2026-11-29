@@ -13,12 +13,12 @@
  * An unrecognised kind falls through to `GenericCard`, never to nothing.
  */
 import { Info, Warning } from '@phosphor-icons/react';
-import type { AttentionRequest } from '../../shared/api.ts';
 import { Badge } from '@/components/ui/badge.tsx';
-import { gatesFor, type AttentionCapabilities } from './capabilities.ts';
+import type { AttentionRequest } from '../../shared/api.ts';
+import { AuthCard } from './auth-card.tsx';
+import { type AttentionCapabilities, gatesFor } from './capabilities.ts';
 import { AttentionFrame, ExpiryNote, InformationOnlyCard, kindLabel, SafeText } from './card-shell.tsx';
 import type { AnswerIntent } from './encoding.ts';
-import { AuthCard } from './auth-card.tsx';
 import { FormCard } from './form-card.tsx';
 import { GenericCard } from './generic-card.tsx';
 import { LimitCard } from './limit-card.tsx';
@@ -42,8 +42,8 @@ function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
       <p className="flex items-start gap-1.5 text-ui-2xs text-foreground">
         <Warning size={12} weight="bold" aria-hidden="true" className="mt-0.5 shrink-0 text-destructive" />
         <span>
-          This harness does not emit “{kindLabel(request.kind)}” requests, so there is nothing here it
-          can accept an answer for.
+          This harness does not emit “{kindLabel(request.kind)}” requests, so there is nothing here it can
+          accept an answer for.
         </span>
       </p>
     </AttentionFrame>

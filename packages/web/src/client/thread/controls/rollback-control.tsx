@@ -1,14 +1,14 @@
-import { useEffect, useId, useState } from 'react';
-import type { Message } from '../../../shared/api.ts';
 import { ArrowUUpLeft } from '@phosphor-icons/react';
+import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Select } from '@/components/ui/select.tsx';
+import type { Message } from '../../../shared/api.ts';
 import { useAction } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
-import { NoteLine, RefusalNotice, refusalOf, type Refusal } from './refusal.tsx';
+import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 interface TurnOption {
   turnId: string;
@@ -72,7 +72,7 @@ export function RollbackControl({ client, session, adapter }: ControlProps) {
   const [loading, setLoading] = useState(true);
   const [loadRefusal, setLoadRefusal] = useState<Refusal | null>(null);
   // A deliberate re-read trigger: a rollback shrinks the projection (see the deps).
-  const [nonce, setNonce] = useState(0);
+  const [_nonce, setNonce] = useState(0);
   const [selected, setSelected] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const confirmId = useId();
@@ -99,7 +99,7 @@ export function RollbackControl({ client, session, adapter }: ControlProps) {
     return () => {
       live = false;
     };
-  }, [client, session.id, nonce]);
+  }, [client, session.id]);
 
   // The newest turn is the useful default: "undo what just happened".
   const chosen = selected === '' ? (turns?.[0]?.turnId ?? '') : selected;

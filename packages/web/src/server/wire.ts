@@ -39,8 +39,9 @@
  * `StreamItem`, so the wire backfills then follows and the client sees one ordered
  * stream with no gap, no duplicate, and no translation.
  */
-import type { IncomingMessage, ServerResponse } from 'node:http';
+
 import { stat } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   AttentionOutcome,
   AttentionRequest,
@@ -95,7 +96,11 @@ function route(method: string, path: string, handler: Handler): Route {
   return { method, parts: segments(path), handler };
 }
 
-function match(routes: Route[], method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
+function match(
+  routes: Route[],
+  method: string,
+  path: string,
+): { handler: Handler; params: Record<string, string> } | null {
   const actual = segments(path);
   for (const candidate of routes) {
     if (candidate.method !== method) continue;
@@ -630,7 +635,10 @@ export function createWire(deps: WireDeps) {
         const call = dirijen.sessions.prompt(id, text, options);
         call.catch(() => undefined); // a queued turn that fails is reported on the event stream
         const early = await Promise.race([
-          call.then((turned) => ({ turn: turned }), (error: unknown) => ({ error })),
+          call.then(
+            (turned) => ({ turn: turned }),
+            (error: unknown) => ({ error }),
+          ),
           new Promise<'queued'>((resolve) => setImmediate(() => resolve('queued'))),
         ]);
         if (early === 'queued') {
@@ -671,7 +679,12 @@ export function createWire(deps: WireDeps) {
       const format = query.get('format') === 'markdown' ? 'markdown' : 'json';
       const out = await dirijen.sessions.export(params.id as string, format);
       const text = typeof out === 'string' ? out : JSON.stringify(out, null, 2);
-      sendText(res, 200, text, format === 'markdown' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8');
+      sendText(
+        res,
+        200,
+        text,
+        format === 'markdown' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8',
+      );
     }),
 
     // --- attention ----------------------------------------------------------
@@ -704,8 +717,7 @@ export function createWire(deps: WireDeps) {
       if (!sessionId) {
         throw new HttpError(404, 'ATTENTION_INVALID', `no attention request '${requestId}'`);
       }
-      const generation =
-        typeof body.generation === 'number' ? body.generation : (found?.generation ?? 0);
+      const generation = typeof body.generation === 'number' ? body.generation : (found?.generation ?? 0);
 
       // A *value*, never an exception — so the answer is data with a 200, and the
       // client branches on `acceptance` exactly as a core caller would.
@@ -731,7 +743,7 @@ export function createWire(deps: WireDeps) {
       const body = await readJson(req);
       const rules = Array.isArray(body) ? body : body.rules;
       if (!Array.isArray(rules)) {
-        throw new HttpError(400, 'INVALID_BODY', "expected a JSON array, or { rules: [...] }");
+        throw new HttpError(400, 'INVALID_BODY', 'expected a JSON array, or { rules: [...] }');
       }
       dirijen.policy.add(rules);
       sendNoContent(res, 204);

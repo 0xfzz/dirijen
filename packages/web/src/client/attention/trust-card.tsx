@@ -8,15 +8,22 @@
  * trust, and the card must not imply otherwise.
  */
 import { persistenceExplanation } from './capabilities.ts';
-import { AttentionFrame, BehaviourNote, DecisionControls, ExpiryNote, NoAnswerNote, OptionList, standardDecisions, type KindCardProps } from './card-shell.tsx';
+import {
+  AttentionFrame,
+  BehaviourNote,
+  DecisionControls,
+  ExpiryNote,
+  type KindCardProps,
+  NoAnswerNote,
+  OptionList,
+  standardDecisions,
+} from './card-shell.tsx';
 
 export function TrustCard({ request, gates, answer, busy }: KindCardProps) {
   return (
     <AttentionFrame request={request}>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />
-      <p className="text-ui-2xs text-muted-foreground">
-        {persistenceExplanation(gates.persistence)}
-      </p>
+      <p className="text-ui-2xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
       <DecisionControls
         request={request}
         gates={gates}

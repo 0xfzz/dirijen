@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-import type { Block } from '../../shared/api.ts';
 import {
   ArrowsLeftRight,
   CaretDown,
@@ -14,8 +12,10 @@ import {
   Trash,
   Wrench,
 } from '@phosphor-icons/react';
+import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
+import type { Block } from '../../shared/api.ts';
 import { stringifyUnknown } from './data.ts';
 import { toolStatus } from './status.ts';
 
@@ -61,8 +61,7 @@ function Payload({ label, value }: { label: string; value: unknown }) {
  */
 export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
   const status = toolStatus(block.status);
-  const hasBody =
-    block.input !== undefined || block.result !== undefined || (block.output ?? '') !== '';
+  const hasBody = block.input !== undefined || block.result !== undefined || (block.output ?? '') !== '';
   const active = block.status === 'in_progress' || block.status === 'pending';
   const heading = block.title ?? block.name;
 
@@ -75,7 +74,11 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
     >
       <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50">
         <span className="shrink-0 text-muted-foreground">
-          {active ? <CircleNotch size={14} aria-hidden="true" className="animate-spin" /> : kindIcon(block.kind)}
+          {active ? (
+            <CircleNotch size={14} aria-hidden="true" className="animate-spin" />
+          ) : (
+            kindIcon(block.kind)
+          )}
         </span>
         <span className="min-w-0 flex-1 truncate text-ui-lg font-medium">{heading}</span>
         {block.locations !== undefined && block.locations.length > 0 ? (

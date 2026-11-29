@@ -1,8 +1,6 @@
-import { useEffect, useState } from 'react';
 import { Plus } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { Select } from '@/components/ui/select.tsx';
 import {
   Dialog,
   DialogBody,
@@ -11,9 +9,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Select } from '@/components/ui/select.tsx';
 import type { AdapterInfo, Model, ServerInfo, Session } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
-import { refusalOf, RefusalNotice, NoteLine, type Refusal } from './controls/refusal.tsx';
+import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 
 interface NewSessionDialogProps {
   open: boolean;
@@ -154,9 +154,7 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
         ...(chosenMode === '' ? {} : { permissionMode: chosenMode }),
       })
       .then((created) => {
-        setNote(
-          `Created ${created.id}. It appears in the conversation list — pick it there to open it.`,
-        );
+        setNote(`Created ${created.id}. It appears in the conversation list — pick it there to open it.`);
         onCreated?.(created);
       })
       .catch((error: unknown) => setRefusal(refusalOf(error)))
@@ -282,11 +280,7 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
           Close
         </Button>
-        <Button
-          type="button"
-          onClick={create}
-          disabled={pending || adapterId === '' || cwd.trim() === ''}
-        >
+        <Button type="button" onClick={create} disabled={pending || adapterId === '' || cwd.trim() === ''}>
           <Plus size={15} aria-hidden="true" />
           {pending ? 'Creating…' : 'Create conversation'}
         </Button>

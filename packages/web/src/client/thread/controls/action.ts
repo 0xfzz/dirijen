@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { refusalOf, type Refusal } from './refusal.tsx';
+import { type Refusal, refusalOf } from './refusal.tsx';
 
 /**
  * One server mutation, with the three states a control actually needs.

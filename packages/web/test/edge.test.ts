@@ -19,8 +19,7 @@ async function newSession(b: Booted, adapterId = 'demo'): Promise<string> {
   return created.body.id;
 }
 
-const prompt = (b: Booted, id: string, text = 'go') =>
-  b.call(`/api/sessions/${id}/prompt`, post({ text }));
+const prompt = (b: Booted, id: string, text = 'go') => b.call(`/api/sessions/${id}/prompt`, post({ text }));
 
 const textOf = (messages: any[]): string =>
   messages
@@ -43,7 +42,10 @@ test('a harness that fails is reported as failed, not as success', async (t) => 
 
   const messages = await b.call(`/api/sessions/${id}/messages`);
   const blocks = messages.body.flatMap((m: any) => m.blocks);
-  assert.ok(blocks.some((x: any) => x.type === 'error'), 'the error is visible in the thread');
+  assert.ok(
+    blocks.some((x: any) => x.type === 'error'),
+    'the error is visible in the thread',
+  );
 });
 
 test('a harness that dies mid-turn leaves an errored session, not a hung one', async (t) => {
@@ -204,7 +206,11 @@ test('several subscribers each get the whole stream', async (t) => {
   t.after(() => b.dispose());
   const id = await newSession(b);
   const subs = [subscribe(b.server.url), subscribe(b.server.url), subscribe(b.server.url)];
-  t.after(() => subs.forEach((s) => s.close()));
+  t.after(() =>
+    subs.forEach((s) => {
+      s.close();
+    }),
+  );
 
   await prompt(b, id);
   for (const sub of subs) await sub.waitFor((item) => item.event?.type === 'turn.completed');
@@ -239,8 +245,15 @@ test('a reconnect with Last-Event-ID replays only what was missed, in order', as
 
   const seqs = [...text.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
   assert.ok(seqs.length > 0);
-  assert.ok(seqs.every((s) => s > cut), 'nothing at or before the cut is repeated');
-  assert.deepEqual(seqs, [...seqs].sort((x, y) => x - y), 'in order');
+  assert.ok(
+    seqs.every((s) => s > cut),
+    'nothing at or before the cut is repeated',
+  );
+  assert.deepEqual(
+    seqs,
+    [...seqs].sort((x, y) => x - y),
+    'in order',
+  );
   assert.equal(new Set(seqs).size, seqs.length, 'no duplicates');
 });
 
@@ -266,7 +279,10 @@ test('a restart keeps every conversation and the transcript', async (t) => {
   t.after(() => two.dispose());
 
   const listed = await two.call('/api/sessions');
-  assert.ok(listed.body.some((s: any) => s.id === id), 'the session survived');
+  assert.ok(
+    listed.body.some((s: any) => s.id === id),
+    'the session survived',
+  );
   const messages = await two.call(`/api/sessions/${id}/messages`);
   assert.equal(messages.body[0].blocks[0].text, 'remember me');
 
@@ -372,9 +388,19 @@ test('malformed requests get a clear 4xx, never a 500 or a crash', async (t) => 
     ['invalid JSON', '/api/sessions', { method: 'POST', body: '{nope' }, 400],
     ['array body', '/api/sessions', { method: 'POST', body: '[]' }, 400],
     ['wrong type', '/api/sessions', post({ adapterId: 42, cwd: process.cwd() }), 400],
-    ['relative-looking cwd that is missing', '/api/sessions', post({ adapterId: 'demo', cwd: '/definitely/not/here' }), 400],
+    [
+      'relative-looking cwd that is missing',
+      '/api/sessions',
+      post({ adapterId: 'demo', cwd: '/definitely/not/here' }),
+      400,
+    ],
     ['unknown adapter', '/api/sessions', post({ adapterId: 'ghost', cwd: process.cwd() }), 404],
-    ['bad onNoAnswer', '/api/sessions', post({ adapterId: 'demo', cwd: process.cwd(), onNoAnswer: 'maybe' }), 400],
+    [
+      'bad onNoAnswer',
+      '/api/sessions',
+      post({ adapterId: 'demo', cwd: process.cwd(), onNoAnswer: 'maybe' }),
+      400,
+    ],
     ['negative timeout', `/api/sessions/${id}/prompt`, post({ text: 'x', timeoutMs: -5 }), 400],
     ['NaN timeout', `/api/sessions/${id}/prompt`, post({ text: 'x', timeoutMs: 'soon' }), 400],
     ['whitespace prompt', `/api/sessions/${id}/prompt`, post({ text: '   ' }), 400],
@@ -413,7 +439,9 @@ test('a prompt full of control characters and markup is stored verbatim', async 
   const b = await boot({ spec: demoSpec(quiet) });
   t.after(() => b.dispose());
   const id = await newSession(b);
-  const nasty = '<img src=x onerror=alert(1)>\u001b[31m\n\t${process.exit()} `rm -rf /` \u2028';
+  // `\u0024{...}` is a literal `${...}`: this payload exists to prove a prompt
+  // containing template syntax reaches the harness as text, not as code.
+  const nasty = '<img src=x onerror=alert(1)>\u001b[31m\n\t\u0024{process.exit()} `rm -rf /` \u2028';
 
   assert.equal((await prompt(b, id, nasty)).status, 202);
   await waitForState(b, id, ['done']);
@@ -438,7 +466,9 @@ test('a token is not accepted in the wrong place and does not leak', async (t) =
 
   const raw = await fetch(`${b.server.url}/api/health`);
   assert.equal(raw.status, 401);
-  const wrong = await fetch(`${b.server.url}/api/health`, { headers: { authorization: 'Bearer s3cret-tokeN' } });
+  const wrong = await fetch(`${b.server.url}/api/health`, {
+    headers: { authorization: 'Bearer s3cret-tokeN' },
+  });
   assert.equal(wrong.status, 401);
   const shorter = await fetch(`${b.server.url}/api/health?token=s3cret`);
   assert.equal(shorter.status, 401);
@@ -476,7 +506,10 @@ test('listing filters narrow the result', async (t) => {
   await waitForState(b, done, ['done']);
 
   const onlyDone = await b.call('/api/sessions?state=done');
-  assert.deepEqual(onlyDone.body.map((s: any) => s.id), [done]);
+  assert.deepEqual(
+    onlyDone.body.map((s: any) => s.id),
+    [done],
+  );
   const onlyIdle = await b.call('/api/sessions?state=idle');
   assert.ok(onlyIdle.body.some((s: any) => s.id === idle));
   assert.equal((await b.call('/api/sessions?adapterId=ghost')).body.length, 0);
@@ -495,7 +528,11 @@ test('messages paging: limit, afterSeq and roles agree with each other', async (
   const all = (await b.call(`/api/sessions/${id}/messages`)).body;
   assert.ok(all.length >= 4, 'two user + two assistant');
   const last = (await b.call(`/api/sessions/${id}/messages?limit=1`)).body;
-  assert.deepEqual(last.map((m: any) => m.id), [all.at(-1).id], 'limit keeps the newest');
+  assert.deepEqual(
+    last.map((m: any) => m.id),
+    [all.at(-1).id],
+    'limit keeps the newest',
+  );
   const users = (await b.call(`/api/sessions/${id}/messages?roles=user`)).body;
   assert.ok(users.every((m: any) => m.role === 'user') && users.length === 2);
   const tail = (await b.call(`/api/sessions/${id}/messages?afterSeq=${all[1].seq}`)).body;
@@ -526,7 +563,10 @@ test('a policy rule loaded at runtime changes the next decision', async (t) => {
 
   const intent = { agent: 'demo', kind: 'permission', tool: 'Bash', command: 'ls' };
   const before = await b.call('/api/policy/explain', post(intent));
-  await b.call('/api/policy', post({ rules: [{ agent: 'demo', kind: 'permission', tool: 'Bash', action: 'allow_once' }] }));
+  await b.call(
+    '/api/policy',
+    post({ rules: [{ agent: 'demo', kind: 'permission', tool: 'Bash', action: 'allow_once' }] }),
+  );
   const after = await b.call('/api/policy/explain', post(intent));
   assert.notDeepEqual(after.body, before.body, 'the added rule is in force');
 });
@@ -559,7 +599,7 @@ test('closing a running session stops its process and frees it', async (t) => {
   assert.equal((await prompt(b, id)).status, 404);
 });
 
-test('shutting down with live SSE clients and a running turn completes', async (t) => {
+test('shutting down with live SSE clients and a running turn completes', async (_t) => {
   const b = await boot({ spec: demoSpec({ ...quiet, hang: true }) });
   const id = await newSession(b);
   const events = subscribe(b.server.url);
