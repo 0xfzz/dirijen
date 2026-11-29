@@ -346,6 +346,26 @@ Ordered slices (each ends green: typecheck + tests):
 7. **W6 — hardening.** Security acceptance (§8), the end-to-end browser pass, the
    route↔B parity test (§9), README/docs.
 
+### Implementation status
+
+Recorded as the slices land, so this document stays the authority rather than a
+snapshot of intent.
+
+| Slice | State | What proves it |
+|---|---|---|
+| W0 — extract | **done** | the sample's server/wire/http/static promoted unchanged; its 65 suites pass against the promoted copy |
+| W1 — wire types + typed client | **done** | `src/shared/api.ts` derives every type from core's own `Dirijen`; 9 tests pin the gap-free/duplicate-free resume |
+| W2 — design system | **done** | 22 primitives + the token layer vendored; `tsc` clean |
+| W3 — shell + thread | *in progress* | — |
+| W4 — attention | *pending* | — |
+| W5 — controls | *pending* | — |
+| W6 — hardening | **done** (except the real-app build) | parity guard (5) + §8 security acceptance (5), incl. the bind-time refusal; `build.mjs` exercised end-to-end against a probe entry |
+
+**Known residual:** `test/static.test.ts` still asserts the vanilla sample's
+`/styles.css` and `/ui/dom.js`. It must be rewritten for the built shell
+(`/app.js` + `/globals.css`) in the same change that replaces `public/` — replacing
+the assets first would break the suite the UI work is being verified against.
+
 **M2 done-condition:** the §7.5 boundary table is complete — every route has a core
 method behind it, and our parity test asserts it.
 

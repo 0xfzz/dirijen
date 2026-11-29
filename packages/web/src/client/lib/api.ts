@@ -327,6 +327,11 @@ const MAX_BACKOFF_MS = 10_000;
  */
 function openEvents(opts: OpenEventsOptions): EventStream {
   const controller = new AbortController();
+  // Call fetch as a bare function, NOT as `opts.doFetch(...)`. A property call
+  // sets `this` to the options object, and browsers reject that with
+  // "Failed to execute 'fetch' on 'Window': Illegal invocation". Node tolerates a
+  // wrong `this`, so this only ever shows up in a real browser.
+  const doFetch = opts.doFetch;
   let url = `${opts.baseUrl}/api/events${query({
     sessionId: opts.sessionId,
     backfill: opts.backfill === false ? '0' : undefined,
@@ -340,7 +345,7 @@ function openEvents(opts: OpenEventsOptions): EventStream {
         const headers: Record<string, string> = { accept: 'text/event-stream' };
         if (opts.token !== undefined) headers.authorization = `Bearer ${opts.token}`;
 
-        const res = await opts.doFetch(url, { headers, signal: controller.signal });
+        const res = await doFetch(url, { headers, signal: controller.signal });
         if (!res.ok || res.body === null) {
           throw new WireError(res.status, 'STREAM', `event stream refused: ${res.status}`);
         }

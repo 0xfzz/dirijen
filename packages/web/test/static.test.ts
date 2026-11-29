@@ -1,14 +1,17 @@
 /**
- * Static serving and the traversal guard.
+ * Static serving, the traversal guard, and the boundary the bundle must respect.
  *
  * The browser chooses the URL, so containment has to be enforced, not assumed —
  * these tests are the only thing standing between `public/` and `server.ts`.
+ *
+ * The shell served here is the **built** app (`build.mjs` output), not source:
+ * `npm test` builds first, so what is asserted is what a browser actually gets.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot } from './helpers.ts';
 
-test('serves the UI shell and its modules', async (t) => {
+test('serves the built UI shell and its two assets', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());
 
@@ -16,21 +19,48 @@ test('serves the UI shell and its modules', async (t) => {
   assert.equal(index.status, 200);
   assert.match(index.headers.get('content-type') ?? '', /text\/html/);
   const html = await index.text();
-  assert.match(html, /dirijen/);
+  assert.match(html, /dirijen/i);
+  // The mount node and both assets, or every page is blank.
+  assert.match(html, /id="root"/);
   assert.match(html, /\/app\.js/);
-  // The UI must be served from the same origin as the API (no CORS surface).
-  assert.match(html, /\/styles\.css/);
+  assert.match(html, /\/globals\.css/);
 
+  // The UI is served from the same origin as the API (no CORS surface).
   const app = await b.fetch('/app.js');
   assert.equal(app.status, 200);
   assert.match(app.headers.get('content-type') ?? '', /javascript/);
 
-  const module = await b.fetch('/ui/dom.js');
-  assert.equal(module.status, 200);
+  const bundle = await app.text();
+  assert.ok(bundle.length > 10_000, 'the bundle is a real build, not a stub');
 
-  const css = await b.fetch('/styles.css');
+  const css = await b.fetch('/globals.css');
   assert.equal(css.status, 200);
   assert.match(css.headers.get('content-type') ?? '', /text\/css/);
+  const sheet = await css.text();
+  // The token layer made it through the Tailwind build.
+  assert.match(sheet, /--brand/);
+  assert.match(sheet, /--chat-content-max-width/);
+});
+
+/**
+ * The boundary, proven from the artefact rather than from the source tree.
+ *
+ * `src/shared/api.ts` imports core as *types only*, so a correct build must emit
+ * a bundle with **no core code in it at all**. If someone ever turns one of those
+ * imports into a value import, this fails — which is exactly when it should.
+ */
+test('the browser bundle contains no core server code (R1 holds at build time)', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  const bundle = await (await b.fetch('/app.js')).text();
+
+  for (const marker of ['createDirijen', 'CONTRACT_VERSION', 'Interface B', 'node:http']) {
+    assert.ok(
+      !bundle.includes(marker),
+      `the browser bundle must not contain ${marker} — the browser speaks interface C, never core`,
+    );
+  }
 });
 
 test('HEAD returns headers without a body', async (t) => {
@@ -73,7 +103,7 @@ test('an unknown page falls back to the app shell', async (t) => {
   // A client-side route (no file extension) must still boot the app.
   const res = await b.fetch('/some/deep/route');
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /dirijen/);
+  assert.match(await res.text(), /id="root"/);
 
   // ...but a missing asset is honestly missing.
   const asset = await b.fetch('/missing.js');

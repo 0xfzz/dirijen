@@ -313,6 +313,45 @@ test('the default fixture answers a permission ask end to end', async (t) => {
   assert.ok(['done', 'idle'].includes(finished.state));
 });
 
+test('the event stream calls fetch as a bare function, not a method', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  // Browsers reject `obj.fetch(...)` with "Failed to execute 'fetch' on 'Window':
+  // Illegal invocation", because `this` becomes `obj`. Node tolerates a wrong
+  // `this`, which is exactly why this bug survived the suite until a real browser
+  // ran it. Reproduce the browser's strictness here so it cannot come back.
+  const strictFetch = function (this: unknown, input: string | URL | Request, init?: RequestInit) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    }
+    return fetch(input, init);
+  } as unknown as typeof fetch;
+
+  const client = createClient({ baseUrl: b.server.url, fetchImpl: strictFetch });
+  let opened = false;
+  let failure: string | null = null;
+
+  const stream = client.events({
+    backfill: false,
+    onOpen: () => {
+      opened = true;
+    },
+    onError: (error) => {
+      failure = error instanceof Error ? error.message : String(error);
+    },
+  });
+  t.after(() => stream.close());
+
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && !opened && failure === null) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  assert.equal(failure, null, 'the stream must not fail to reach the transport');
+  assert.equal(opened, true, 'the stream opened; fetch must not be invoked as a method');
+});
+
 test('post() helper is available for body-shaped calls', () => {
   assert.equal(post({ a: 1 }).method, 'POST');
 });
