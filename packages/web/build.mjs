@@ -20,6 +20,7 @@
  *   node build.mjs --watch    # rebuild on change (dev)
  */
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,8 +28,21 @@ import * as esbuild from 'esbuild';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SRC = join(ROOT, 'src', 'client');
-const PUBLIC = join(ROOT, 'public');
 const WATCH = process.argv.includes('--watch');
+
+/**
+ * `--entry <path>` / `--out <dir>` let the pipeline be exercised against a
+ * throwaway entry (a smoke test for the bundler itself) without touching the
+ * real app or the served `public/` directory.
+ */
+function arg(name, fallback) {
+  const index = process.argv.indexOf(`--${name}`);
+  const value = index >= 0 ? process.argv[index + 1] : undefined;
+  return value === undefined ? fallback : value;
+}
+
+const ENTRY = arg('entry', join(SRC, 'main.tsx'));
+const PUBLIC = arg('out', join(ROOT, 'public'));
 
 /** Assets the previous (vanilla) UI owned. They must not survive into the shell. */
 const STALE = ['ui', 'styles.css'];
@@ -43,11 +57,22 @@ const STALE = ['ui', 'styles.css'];
 const aliasAt = {
   name: 'alias-at',
   setup(builder) {
-    builder.onResolve({ filter: /^@\// }, (args) => ({
-      path: join(SRC, args.path.slice(2)),
-      // Let esbuild try the usual extensions for an extensionless import.
-      namespace: 'file',
-    }));
+    builder.onResolve({ filter: /^@\// }, (args) => {
+      const base = join(SRC, args.path.slice(2));
+      // shadcn writes `@/lib/utils` with no extension; esbuild's onResolve takes a
+      // returned path literally, so probe the candidates ourselves.
+      const candidates = [
+        base,
+        `${base}.tsx`,
+        `${base}.ts`,
+        `${base}.jsx`,
+        `${base}.js`,
+        join(base, 'index.tsx'),
+        join(base, 'index.ts'),
+      ];
+      const found = candidates.find((candidate) => existsSync(candidate));
+      return { path: found ?? base };
+    });
   },
 };
 
@@ -89,7 +114,7 @@ async function main() {
 
   /** @type {import('esbuild').BuildOptions} */
   const js = {
-    entryPoints: { app: join(SRC, 'main.tsx') },
+    entryPoints: { app: ENTRY },
     outdir: PUBLIC,
     bundle: true,
     format: 'esm',
