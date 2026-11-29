@@ -1,14 +1,26 @@
+/**
+ * The inline attention card in the transcript.
+ *
+ * The block carries a `requestId` but not the `generation` a stale answer is
+ * rejected against, nor the adapter's capabilities. So the real work happens
+ * behind the `AttentionSlot` the shell provides: `lookup` returns the live
+ * request (enriched with capabilities), and `answer` submits one decision.
+ *
+ * This file owns the *wrapper*: settling, busy state, and — most importantly —
+ * turning the returned `Acceptance` into a visible message. It never treats a
+ * non-`accepted` value as success.
+ */
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import type {
-  Acceptance,
-  AttentionAnswerBody,
-  AttentionRequest,
-  Block,
-} from '../../shared/api.ts';
-import { CircleNotch, Warning } from '@phosphor-icons/react';
+import { CircleNotch } from '@phosphor-icons/react';
+import type { Acceptance, AttentionAnswerBody, Block } from '../../shared/api.ts';
 import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Textarea } from '@/components/ui/textarea.tsx';
+import { cn } from '@/lib/utils.ts';
+import { describeAcceptance, failureMessage, type AnswerFeedback } from '../attention/acceptance.ts';
+import { kindLabel, SafeText } from '../attention/card-shell.tsx';
+import { AttentionCard } from '../attention/dispatcher.tsx';
+import { encodeIntent, outcomeSummary, type AnswerIntent } from '../attention/encoding.ts';
+import { FeedbackBanner } from '../attention/feedback-banner.tsx';
+import type { AttentionRequestView } from '../attention/types.ts';
 import { describeError } from '../hooks/errors.ts';
 
 type AttentionBlock = Extract<Block, { type: 'attention' }>;
@@ -18,12 +30,12 @@ type AttentionBlock = Extract<Block, { type: 'attention' }>;
  * request (which carries the `generation` a stale answer is rejected against)
  * and submit an answer.
  *
- * The transcript block itself only has `requestId`, so without this the card
- * could not answer safely. Exposed as a slot so W4 can grow the card set without
- * the shell changing.
+ * `lookup` returns an `AttentionRequestView` — the request plus the adapter's
+ * `AttentionCapabilities` and any recorded feedback. Widening the *value* keeps
+ * the two-method shape the shell constructs, so `shell.tsx` is untouched.
  */
 export interface AttentionSlot {
-  lookup: (requestId: string) => AttentionRequest | undefined;
+  lookup: (requestId: string) => AttentionRequestView | undefined;
   answer: (requestId: string, body: AttentionAnswerBody) => Promise<Acceptance>;
 }
 
@@ -37,193 +49,112 @@ function useAttentionSlot(): AttentionSlot | null {
   return useContext(AttentionSlotContext);
 }
 
-const KIND_LABEL: Record<AttentionBlock['kind'], string> = {
-  permission: 'Permission',
-  question: 'Question',
-  form: 'Form',
-  plan: 'Plan',
-  auth: 'Sign-in',
-  trust: 'Trust',
-  limit: 'Limit',
-};
-
-function outcomeLabel(outcome: AttentionBlock['outcome']): string {
-  if (outcome === undefined) return '';
-  switch (outcome.type) {
-    case 'selected':
-      return 'answered';
-    case 'answers':
-    case 'submitted':
-      return 'answered';
-    case 'approved':
-      return 'approved';
-    case 'rejected':
-      return 'declined';
-    case 'cancelled':
-      return 'cancelled';
-    case 'timed_out':
-      return 'timed out';
-    case 'deferred':
-      return 'deferred';
-  }
+function Header({ children }: { children: ReactNode }) {
+  return <div className="mb-3 flex items-center gap-2">{children}</div>;
 }
 
-/**
- * A MINIMAL inline attention card: title, detail, options, and — when the
- * request is a free-text question — a single answer field. W4 replaces this one
- * file with the full per-kind card set (permission, question, plan, trust,
- * form), so it deliberately keeps the shell (a bordered card in the thread) and
- * nothing else.
- */
+/** A settled request, as it appears once core has recorded an outcome. */
+function SettledCard({ block }: { block: AttentionBlock }) {
+  return (
+    <div
+      data-block="attention"
+      data-settled="true"
+      className="rounded-lg border border-border bg-muted/40 p-3"
+    >
+      <Header>
+        <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-muted-foreground">
+          {block.title}
+        </span>
+        <Badge variant="outline" className="shrink-0">
+          {kindLabel(block.kind)}
+        </Badge>
+      </Header>
+      {block.detail === undefined ? null : <SafeText className="mb-1">{block.detail}</SafeText>}
+      <div className="text-ui-2xs text-muted-foreground">
+        {block.outcome === undefined ? '' : outcomeSummary(block.outcome)}
+      </div>
+    </div>
+  );
+}
+
+/** A block with no live request behind it: answered elsewhere, or gone. */
+function GoneCard({ block, note }: { block: AttentionBlock; note: string }) {
+  return (
+    <div data-block="attention" data-live="false" className="rounded-lg border border-border p-3">
+      <Header>
+        <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-muted-foreground">
+          {block.title}
+        </span>
+        <Badge variant="outline" className="shrink-0">
+          {kindLabel(block.kind)}
+        </Badge>
+      </Header>
+      {block.detail === undefined ? null : <SafeText className="mb-1">{block.detail}</SafeText>}
+      <div className="text-ui-2xs text-muted-foreground">{note}</div>
+    </div>
+  );
+}
+
 export function AttentionInline({ block }: { block: AttentionBlock }) {
   const slot = useAttentionSlot();
-  const request = slot?.lookup(block.requestId);
-  const [freeText, setFreeText] = useState('');
+  const view = slot?.lookup(block.requestId);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
+  const [localFeedback, setLocalFeedback] = useState<AnswerFeedback | null>(null);
 
-  const settled = block.outcome !== undefined;
-  const options = block.options ?? [];
-  const question = (block.questions ?? [])[0];
-  const canAnswer = slot !== null && !settled && request !== undefined;
+  // A transcript block with an `outcome` is settled: show what was decided and
+  // stop offering controls, whatever the live list still says.
+  if (block.outcome !== undefined) return <SettledCard block={block} />;
 
-  const submit = async (body: AttentionAnswerBody): Promise<void> => {
-    if (slot === null) return;
+  // Prefer this card's own result; fall back to the hook's ledger so a remount
+  // (a transcript re-render) still shows the honest acceptance.
+  const feedback = localFeedback ?? view?.feedback ?? null;
+
+  const send = async (intent: AnswerIntent): Promise<void> => {
+    if (slot === null || view === undefined) return;
     setBusy(true);
-    setResult(null);
+    setLocalFeedback(null);
     try {
-      const acceptance = await slot.answer(block.requestId, body);
-      setResult(acceptance);
+      const acceptance = await slot.answer(view.id, encodeIntent(view, intent));
+      setLocalFeedback(describeAcceptance(acceptance));
     } catch (caught) {
-      setResult(describeError(caught));
+      setLocalFeedback(failureMessage(describeError(caught)));
     } finally {
       setBusy(false);
     }
   };
 
-  return (
-    <div
-      data-block="attention"
-      data-kind={block.kind}
-      className="rounded-lg border border-warning/50 bg-status-warning-soft p-3"
-    >
-      <div className="flex items-center gap-2">
-        <Warning size={15} aria-hidden="true" className="shrink-0" />
-        <span className="text-ui-lg font-medium">{block.title}</span>
-        <Badge variant="warning-subtle" className="shrink-0">
-          {KIND_LABEL[block.kind]}
-        </Badge>
-        {busy ? <CircleNotch size={13} className="animate-spin" aria-hidden="true" /> : null}
+  if (view === undefined) {
+    return (
+      <div className="space-y-2">
+        <GoneCard block={block} note="This request is no longer pending." />
+        {feedback === null ? null : <FeedbackBanner feedback={feedback} />}
       </div>
+    );
+  }
 
-      {block.detail === undefined ? null : (
-        <div className="mt-2 text-ui-sm whitespace-pre-wrap break-words text-muted-foreground [overflow-wrap:anywhere]">
-          {block.detail}
+  return (
+    <div className="space-y-2" data-live="true">
+      {busy ? (
+        <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
+          <CircleNotch size={12} className="animate-spin" aria-hidden="true" />
+          Sending your answer…
         </div>
-      )}
-
-      {settled ? (
-        <div className="mt-2 text-ui-sm text-muted-foreground">
-          {outcomeLabel(block.outcome)}
-          {block.outcome?.type === 'selected' ? `: ${block.outcome.optionId}` : ''}
-        </div>
-      ) : request === undefined ? (
-        <div className="mt-2 text-ui-sm text-muted-foreground">
-          This request is no longer pending.
-        </div>
-      ) : (
-        <>
-          {options.length > 0 ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {options.map((option) => (
-                <Button
-                  key={option.id}
-                  type="button"
-                  size="sm"
-                  variant={option.severity === 'dangerous' ? 'destructive' : 'default'}
-                  disabled={!canAnswer || busy}
-                  title={option.detail}
-                  onClick={() => {
-                    void submit({ optionId: option.id, generation: request.generation });
-                  }}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-
-          {options.length === 0 && question !== undefined ? (
-            <div className="mt-3 space-y-2">
-              <div className="text-ui-sm">{question.prompt}</div>
-              {question.options === undefined ? (
-                <Textarea
-                  value={freeText}
-                  onChange={(event) => setFreeText(event.target.value)}
-                  placeholder="Type your answer"
-                  disabled={!canAnswer || busy}
-                />
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                disabled={!canAnswer || busy || (question.options === undefined && freeText.trim() === '')}
-                onClick={() => {
-                  const values =
-                    question.options === undefined
-                      ? { [question.id]: freeText }
-                      : { [question.id]: freeText };
-                  void submit({ type: 'answers', values, generation: request.generation });
-                }}
-              >
-                Answer
-              </Button>
-            </div>
-          ) : null}
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!canAnswer || busy}
-              onClick={() => {
-                void submit({ type: 'rejected', generation: request.generation });
-              }}
-            >
-              Decline
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={!canAnswer || busy}
-              onClick={() => {
-                void submit({ type: 'cancelled', generation: request.generation });
-              }}
-            >
-              Cancel turn
-            </Button>
-            {request.canDefer ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={!canAnswer || busy}
-                onClick={() => {
-                  void submit({ type: 'deferred', generation: request.generation });
-                }}
-              >
-                Decide later
-              </Button>
-            ) : null}
-          </div>
-        </>
-      )}
-
-      {result === null ? null : (
-        <div className="mt-2 font-mono text-ui-2xs text-muted-foreground">{result}</div>
-      )}
+      ) : null}
+      <div
+        className={cn('transition-opacity', busy ? 'pointer-events-none opacity-70' : '')}
+        aria-busy={busy}
+      >
+        <AttentionCard
+          key={`${view.id}:${view.generation}`}
+          request={view}
+          capabilities={view.capabilities}
+          busy={busy}
+          answer={(intent) => {
+            void send(intent);
+          }}
+        />
+      </div>
+      {feedback === null ? null : <FeedbackBanner feedback={feedback} />}
     </div>
   );
 }

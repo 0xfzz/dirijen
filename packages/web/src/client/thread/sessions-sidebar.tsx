@@ -55,7 +55,13 @@ export function SessionsSidebar({
 
   const attentionBySession = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const request of pending) counts.set(request.sessionId, (counts.get(request.sessionId) ?? 0) + 1);
+    const now = Date.now();
+    for (const request of pending) {
+      // An expired request is no longer something the user can act on, so it must
+      // not keep a "waiting" badge lit. Full expiry rendering lives in the card.
+      if (request.expiresAt !== undefined && request.expiresAt <= now) continue;
+      counts.set(request.sessionId, (counts.get(request.sessionId) ?? 0) + 1);
+    }
     return counts;
   }, [pending]);
 
@@ -169,7 +175,12 @@ export function SessionsSidebar({
                               {titleFor(session)}
                             </span>
                             {attention > 0 ? (
-                              <Badge variant="warning-subtle" className="shrink-0">
+                              <Badge
+                                variant="warning-subtle"
+                                className="shrink-0"
+                                data-pending-attention={attention}
+                                title={`${attention} attention request${attention === 1 ? '' : 's'} waiting`}
+                              >
                                 {attention} waiting
                               </Badge>
                             ) : null}
