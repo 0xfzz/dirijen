@@ -105,6 +105,7 @@ export function ThreadPane({
         client={client}
         sessionId={session.id}
         session={session}
+        messages={messages}
         busy={session.state === 'working' || session.state === 'starting'}
         onSubmitted={onResync}
       />

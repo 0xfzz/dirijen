@@ -3,16 +3,19 @@ import { useRef, useState } from 'react';
 import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
-import type { AdapterInfo, Session } from '../../shared/api.ts';
+import type { AdapterInfo, Message, Session } from '../../shared/api.ts';
 import type { WireClient } from '../lib/api.ts';
 import { useAdapterInfo, useSessionAdapter } from './controls/adapter-info.ts';
 import { steerAvailability } from './controls/capability.ts';
+import { ContextMeter } from './controls/context-meter.tsx';
 import { ModeChip } from './controls/mode-control.tsx';
 import { ModelChip } from './controls/model-control.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 
 interface ComposerProps {
   client: WireClient;
+  /** The live transcript, for the context meter. */
+  messages: readonly Message[];
   sessionId: string;
   session?: Session | undefined;
   /** A turn is running: Send becomes Queue / Steer / Stop. */
@@ -32,6 +35,7 @@ type BusyBehaviour = 'queue' | 'steer';
  */
 export function Composer({
   client,
+  messages,
   sessionId,
   session,
   busy,
@@ -130,6 +134,7 @@ export function Composer({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              <ContextMeter messages={messages} busy={busy} />
               {busy ? (
                 <>
                   <Button

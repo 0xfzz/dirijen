@@ -67,6 +67,10 @@ test('C9 — the claude fixture ends its turn (the bug that shadowed turn.comple
   assert.equal(done.usage?.inputTokens, 4);
   assert.equal(done.usage?.outputTokens, 76);
   assert.equal(done.usage?.cachedInputTokens, 31889);
+  // The window reading is derived from `modelUsage`: input + cache creation +
+  // cache read is what the model actually had to look at this turn.
+  assert.equal(done.usage?.contextTokens, 44_978, 'tokens in the window this turn');
+  assert.equal(done.usage?.contextWindow, 1_000_000, 'window reported by the harness');
   assert.ok((done.usage?.costUsd ?? 0) > 0, 'cost is carried through');
 });
 

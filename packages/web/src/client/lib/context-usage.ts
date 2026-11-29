@@ -1,0 +1,170 @@
+/**
+ * The composer's context-window meter.
+ *
+ * Two figures, deliberately kept apart:
+ *
+ *   - **measured** — the newest `usage` block in the transcript: what the harness
+ *     itself reported when a turn ended (`Usage.contextTokens` / `contextWindow`).
+ *   - **estimated** — the reply streaming right now. No harness reports a figure
+ *     until the turn finishes, so a measured-only meter would sit still through a
+ *     long answer and then jump. The estimate is chars/4, the same rule the
+ *     reference UI uses, and it is never presented as a measurement.
+ *
+ * Everything is optional. An unknown window renders as "—" rather than a
+ * confident "0%": a percentage without a denominator would be invented.
+ */
+import type { Block, Message } from '../../shared/api.ts';
+
+export type ContextLevel = 'normal' | 'warning' | 'critical';
+
+export const WARNING_PERCENT = 80;
+export const CRITICAL_PERCENT = 95;
+
+export interface ContextReading {
+  /** Tokens the harness reported in the window at the end of a turn. */
+  tokens?: number;
+  /** The window size, when the harness declared one. */
+  contextWindow?: number;
+}
+
+const isEmpty = (reading: ContextReading): boolean =>
+  reading.tokens === undefined && reading.contextWindow === undefined;
+
+/**
+ * The freshest measured reading, walking backwards, or `null` if the harness has
+ * never reported one. Blocks with neither field are skipped rather than treated
+ * as "zero tokens", which would read as a comfortably empty window.
+ */
+export function measuredContext(messages: readonly Message[]): ContextReading | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const blocks = messages[index]?.blocks ?? [];
+    for (let at = blocks.length - 1; at >= 0; at -= 1) {
+      const block = blocks[at];
+      if (block === undefined || block.type !== 'usage') continue;
+      const reading: ContextReading = {
+        ...(block.contextTokens === undefined ? {} : { tokens: block.contextTokens }),
+        ...(block.contextWindow === undefined ? {} : { contextWindow: block.contextWindow }),
+      };
+      if (!isEmpty(reading)) return reading;
+    }
+  }
+  return null;
+}
+
+/** The same chars/4 rule core uses for its own token projections. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/**
+ * What one block costs when it reaches the model. `thinking` carries its prose in
+ * `text` (core normalises it that way), so both prose kinds are measured alike.
+ */
+function blockTokens(block: Block): number {
+  if (block.type === 'text' || block.type === 'thinking') return estimateTokens(block.text);
+  if (block.type === 'tool_call') {
+    return estimateTokens(`${block.name}${JSON.stringify(block.input ?? {})}`);
+  }
+  // Bookkeeping blocks are not context the model replays.
+  if (block.type === 'usage' || block.type === 'notice' || block.type === 'error') return 0;
+  return estimateTokens(JSON.stringify(block) ?? '');
+}
+
+/**
+ * Tokens of the reply being streamed, or 0 when nothing is in flight.
+ *
+ * Only the LAST message counts, and only while it carries no `usage` block yet.
+ * Once a turn's own usage lands the turn is measured, and adding an estimate to a
+ * measurement would count the same text twice.
+ */
+export function inFlightTokens(messages: readonly Message[]): number {
+  const last = messages[messages.length - 1];
+  if (last === undefined || last.role !== 'assistant') return 0;
+  if (last.blocks.some((block) => block.type === 'usage')) return 0;
+  return last.blocks.reduce((total, block) => total + blockTokens(block), 0);
+}
+
+/** A reading plus the reply still streaming, clamped to the window. */
+export function liveContext(messages: readonly Message[], busy: boolean): ContextReading | null {
+  const measured = measuredContext(messages);
+  if (measured === null) return null;
+  const flight = busy ? inFlightTokens(messages) : 0;
+  if (flight === 0 || measured.tokens === undefined) return measured;
+  const total = measured.tokens + flight;
+  return {
+    ...measured,
+    tokens: measured.contextWindow === undefined ? total : Math.min(measured.contextWindow, total),
+  };
+}
+
+export function clampPercent(percent: number): number {
+  if (!Number.isFinite(percent)) return 0;
+  return Math.min(100, Math.max(0, percent));
+}
+
+export function contextLevel(percent: number): ContextLevel {
+  const value = clampPercent(percent);
+  if (value >= CRITICAL_PERCENT) return 'critical';
+  if (value >= WARNING_PERCENT) return 'warning';
+  return 'normal';
+}
+
+/** "999", "8.4k", "200k", "1M", "1.2M" — compact and tabular. */
+export function formatTokens(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return '0';
+  if (tokens < 1000) return String(Math.round(tokens));
+  if (tokens < 10_000) return `${(tokens / 1000).toFixed(1)}k`;
+  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}k`;
+  const millions = (tokens / 1_000_000).toFixed(1);
+  return `${millions.endsWith('.0') ? millions.slice(0, -2) : millions}M`;
+}
+
+/** Ready-to-display parts, so the component holds no arithmetic. */
+export interface ContextDisplay {
+  /** "4%", or "—" when either side of the ratio is unknown. */
+  percentLabel: string;
+  /** "45k" used tokens, or "—". */
+  tokensLabel: string;
+  /** "1M" window, or "—". */
+  maxLabel: string;
+  /** "4% / 1M", or "45k used" when only the count is known. */
+  compactLabel: string;
+  /** 0–100 fill length; 0 when the percentage is unknown. */
+  fillPercent: number;
+  hasPercent: boolean;
+  level: ContextLevel;
+}
+
+export function contextDisplay(reading: ContextReading | null | undefined): ContextDisplay {
+  if (reading === null || reading === undefined || isEmpty(reading)) {
+    return {
+      percentLabel: '—',
+      tokensLabel: '—',
+      maxLabel: '—',
+      compactLabel: '— / —',
+      fillPercent: 0,
+      hasPercent: false,
+      level: 'normal',
+    };
+  }
+
+  const window = reading.contextWindow;
+  const hasWindow = window !== undefined && Number.isFinite(window) && window > 0;
+  const hasTokens = reading.tokens !== undefined && Number.isFinite(reading.tokens) && reading.tokens >= 0;
+  const percent = hasWindow && hasTokens ? clampPercent((reading.tokens ?? 0) / window) * 100 : null;
+  const percentLabel = percent === null ? '—' : `${Math.round(percent)}%`;
+  const tokensLabel = hasTokens ? formatTokens(reading.tokens ?? 0) : '—';
+  const maxLabel = hasWindow ? formatTokens(window) : '—';
+
+  return {
+    percentLabel,
+    tokensLabel,
+    maxLabel,
+    // Without a denominator, show the count alone: "45k / —" would look like a bug.
+    compactLabel:
+      percent === null ? (hasTokens ? `${tokensLabel} used` : '— / —') : `${percentLabel} / ${maxLabel}`,
+    fillPercent: percent ?? 0,
+    hasPercent: percent !== null,
+    level: percent === null ? 'normal' : contextLevel(percent),
+  };
+}

@@ -1,0 +1,130 @@
+/**
+ * The composer's context meter (pure helpers).
+ *
+ * Three properties matter here, and each is a bug that would be invisible in a
+ * screenshot:
+ *
+ *   1. a missing window must NOT render as a confident "0%" — a percentage with
+ *      no denominator is invented;
+ *   2. the streaming estimate must never be added to a MEASURED figure for the
+ *      same turn, or the same text is counted twice;
+ *   3. the warning thresholds must fire where the UI claims they do (80 / 95).
+ */
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  clampPercent,
+  contextDisplay,
+  contextLevel,
+  estimateTokens,
+  formatTokens,
+  inFlightTokens,
+  liveContext,
+  measuredContext,
+} from '../src/client/lib/context-usage.ts';
+import type { Block, Message } from '../src/shared/api.ts';
+
+const msg = (role: Message['role'], blocks: Block[], seq = 1): Message => ({
+  id: `m${seq}`,
+  sessionId: 's',
+  seq,
+  at: 0,
+  role,
+  blocks,
+});
+
+test('formatTokens is compact and tabular', () => {
+  assert.equal(formatTokens(0), '0');
+  assert.equal(formatTokens(999), '999');
+  assert.equal(formatTokens(1000), '1.0k');
+  assert.equal(formatTokens(8400), '8.4k');
+  assert.equal(formatTokens(44_978), '45k');
+  assert.equal(formatTokens(200_000), '200k');
+  assert.equal(formatTokens(1_000_000), '1M');
+  assert.equal(formatTokens(1_200_000), '1.2M');
+});
+
+test('the thresholds fire at 80 and 95, and the percentage is clamped', () => {
+  assert.equal(contextLevel(0), 'normal');
+  assert.equal(contextLevel(79.9), 'normal');
+  assert.equal(contextLevel(80), 'warning');
+  assert.equal(contextLevel(94.9), 'warning');
+  assert.equal(contextLevel(95), 'critical');
+  assert.equal(contextLevel(150), 'critical');
+  assert.equal(clampPercent(-5), 0);
+  assert.equal(clampPercent(150), 100);
+  assert.equal(clampPercent(Number.NaN), 0);
+});
+
+test('a missing window renders em-dashes, never a confident 0%', () => {
+  const view = contextDisplay({ tokens: 45_000 });
+  assert.equal(view.hasPercent, false);
+  assert.equal(view.percentLabel, '—');
+  assert.equal(view.maxLabel, '—');
+  assert.equal(view.compactLabel, '45k used');
+  assert.equal(view.fillPercent, 0);
+
+  const nothing = contextDisplay(null);
+  assert.equal(nothing.compactLabel, '— / —');
+  assert.equal(nothing.hasPercent, false);
+});
+
+test('a full reading becomes percent / window', () => {
+  const view = contextDisplay({ tokens: 44_978, contextWindow: 1_000_000 });
+  assert.equal(view.percentLabel, '4%');
+  assert.equal(view.tokensLabel, '45k');
+  assert.equal(view.maxLabel, '1M');
+  assert.equal(view.compactLabel, '4% / 1M');
+  assert.equal(view.level, 'normal');
+  assert.equal(view.fillPercent, 4.4978);
+});
+
+test('the newest usage block wins, and a fieldless one is skipped', () => {
+  const messages = [
+    msg('assistant', [{ type: 'usage', contextTokens: 10, contextWindow: 100 }], 1),
+    msg('user', [{ type: 'text', text: 'hi' }], 2),
+    // An empty usage block must not read as "a comfortably empty window".
+    msg('assistant', [{ type: 'usage' }, { type: 'usage', contextTokens: 90, contextWindow: 100 }], 3),
+  ];
+  assert.deepEqual(measuredContext(messages), { tokens: 90, contextWindow: 100 });
+  assert.equal(measuredContext([]), null);
+  assert.equal(measuredContext([msg('assistant', [{ type: 'text', text: 'no usage here' }])]), null);
+});
+
+test('the estimate counts only a streaming assistant reply', () => {
+  const streaming = [msg('assistant', [{ type: 'text', text: 'x'.repeat(400) }])];
+  assert.equal(inFlightTokens(streaming), 100);
+  // A user message is not the model's context yet.
+  assert.equal(inFlightTokens([msg('user', [{ type: 'text', text: 'x'.repeat(400) }])]), 0);
+  // Once this turn's own usage lands it is measured; adding an estimate would
+  // count the same text twice.
+  const settled = [
+    msg('assistant', [
+      { type: 'text', text: 'x'.repeat(400) },
+      { type: 'usage', contextTokens: 100 },
+    ]),
+  ];
+  assert.equal(inFlightTokens(settled), 0);
+  // `thinking` carries its prose in `text` (core normalises it that way).
+  assert.equal(inFlightTokens([msg('assistant', [{ type: 'thinking', text: 'y'.repeat(40) }])]), 10);
+  assert.equal(estimateTokens('abcd'), 1);
+});
+
+test('live usage adds the estimate only while a turn is running, clamped', () => {
+  const messages = [
+    msg('assistant', [{ type: 'usage', contextTokens: 1000, contextWindow: 10_000 }], 1),
+    msg('assistant', [{ type: 'text', text: 'y'.repeat(400) }], 2),
+  ];
+  assert.equal(liveContext(messages, false)?.tokens, 1000, 'idle: the measured figure only');
+  assert.equal(liveContext(messages, true)?.tokens, 1100, 'streaming: measured + estimate');
+
+  const tight = [
+    msg('assistant', [{ type: 'usage', contextTokens: 9_990, contextWindow: 10_000 }], 1),
+    msg('assistant', [{ type: 'text', text: 'y'.repeat(400) }], 2),
+  ];
+  assert.equal(liveContext(tight, true)?.tokens, 10_000, 'never overflows the window');
+
+  // No reading at all means no meter, not a zeroed one.
+  assert.equal(liveContext([msg('user', [{ type: 'text', text: 'hi' }])], true), null);
+});

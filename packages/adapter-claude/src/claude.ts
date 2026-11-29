@@ -18,13 +18,45 @@
  *   2. `tool.result` was never mapped, so every tool card stayed `in_progress` and
  *      the output was discarded.
  */
-import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/core/adapter';
+import { type ExecAdapterSpec, get, type Line, num, obj, str } from '@dirijen/core/adapter';
 import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
 
 /** `message.content[0]` — every capture shows exactly one block per message. */
 const block = (line: Line): unknown => get(line, 'message', 'content', 0);
 const blockType = (line: Line): unknown => get(block(line), 'type');
+
+/**
+ * The context-window reading for the turn that just ended.
+ *
+ * `result.modelUsage` is keyed by model id and describes THAT TURN: a turn that
+ * fanned out lists every model it touched. The conversation's own model is the
+ * one that did the most work, so that entry is the reading — choosing by key
+ * would make the number depend on object order, which the CLI does not promise.
+ *
+ * tokens = input + cache creation + cache read: everything the model had to look
+ * at this turn, which is what "in the window" means here. It stays per-turn on
+ * purpose — a running sum across turns would inflate as the session grows.
+ */
+const contextOf = (line: Line, field: 'tokens' | 'window'): number | undefined => {
+  const usage = obj(get(line, 'modelUsage'));
+  if (usage === undefined) return undefined;
+  let best: { tokens: number; window: number | undefined } | undefined;
+  for (const entry of Object.values(usage)) {
+    const record = obj(entry);
+    if (record === undefined) continue;
+    const tokens =
+      (num(record.inputTokens) ?? 0) +
+      (num(record.cacheCreationInputTokens) ?? 0) +
+      (num(record.cacheReadInputTokens) ?? 0);
+    if (best === undefined || tokens > best.tokens) {
+      best = { tokens, window: num(record.contextWindow) };
+    }
+  }
+  if (best === undefined) return undefined;
+  if (field === 'window') return best.window;
+  return best.tokens > 0 ? best.tokens : undefined;
+};
 
 export const claudeSpec: ExecAdapterSpec = {
   id: 'claude',
@@ -177,6 +209,10 @@ export const claudeSpec: ExecAdapterSpec = {
         'usage.outputTokens': (l) => num(get(l, 'usage', 'output_tokens')),
         'usage.cachedInputTokens': (l) => num(get(l, 'usage', 'cache_read_input_tokens')),
         'usage.costUsd': (l) => num(l.total_cost_usd),
+        // Without these the UI could show tokens but never how full the window
+        // was, and the composer meter had nothing to draw.
+        'usage.contextTokens': (l) => contextOf(l, 'tokens'),
+        'usage.contextWindow': (l) => contextOf(l, 'window'),
         // With `--json-schema`, claude returns the validated object here.
         // Without this mapping the schema was enforced and its result dropped,
         // leaving only the prose in `result`.
