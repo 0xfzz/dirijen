@@ -125,30 +125,50 @@ export const claudeSpec: ExecAdapterSpec = {
    * anyway. So the catalogue is a maintained statement rather than a query, which
    * is exactly what the contract's `known` field exists for.
    *
-   * Stated from the CLI's own alias table (Claude Code 2.1.332), which resolves
-   * `opus -> claude-opus-5-5`, `sonnet -> claude-sonnet-5-5`,
-   * `haiku -> claude-haiku-5-5`, `fable -> claude-fable-5-2`. Publish the ALIASES,
-   * not those ids: an id pins one snapshot and goes stale, an alias tracks its
-   * family, and the alias is what `--help` documents. Re-read that table when the
-   * CLI majors move.
+   * Source: the CLI's own model registry and alias table (Claude Code 2.1.332),
+   * cross-checked against the priced catalogue this account receives — both carry
+   * the same 14 ids. Concrete ids come first, because only a concrete id says
+   * which model runs: `opus` is whatever the CLI currently points at, so it cannot
+   * address Opus 5 once Opus 5.5 exists. The aliases follow, since they are what
+   * `--help` documents and they are how you ask for "latest of this family".
    *
-   * The labels are distinct on purpose. `--help` describes every alias with the one
-   * sentence "an alias for the latest model", and repeating it verbatim gave the
-   * composer four rows that read identically — correct data, unusable picker. The
-   * id still shows beside the label, so nothing is hidden.
+   * Ordered the registry's way: the four ids it lists as `main` first (that is
+   * what its own picker offers), then the previous generations it keeps
+   * selectable, then the aliases. Names are the harness's own, so neighbouring ids
+   * are told apart by row text rather than only by the mono id beneath it:
+   * repeating the CLI's one sentence "an alias for the latest model" gave four
+   * rows that read identically, which is what made a correct picker unusable.
    *
-   * `test/models.test.ts` holds the three help-documented aliases against the
-   * binary, so a rename fails the suite instead of quietly shrinking the picker.
-   * `haiku` is resolved by the CLI but never named in `--help`, so it is pinned as
-   * an explicit extra rather than loosening the help check for everything. Full
-   * names stay reachable either way: the popover always accepts a typed id.
+   * Pinned to a CLI version, so a model released upstream needs a row added here —
+   * that is the standing maintenance this catalogue asks for. `test/models.test.ts`
+   * pins the exact list and still holds the three `--help`-documented aliases
+   * against the binary, so a rename fails the suite instead of quietly shrinking
+   * the picker. Any unlisted id keeps working: the popover always accepts a typed
+   * one, so this list is a convenience and never the permitted set.
    */
   models: {
     known: [
-      { id: 'opus', name: 'Opus (latest)' },
-      { id: 'sonnet', name: 'Sonnet (latest)' },
-      { id: 'haiku', name: 'Haiku (latest)' },
-      { id: 'fable', name: 'Fable (latest)' },
+      // The four the CLI's registry marks `main` — current generation.
+      { id: 'claude-opus-5-5', name: 'Opus 5.5' },
+      { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+      { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
+      { id: 'claude-fable-5-2', name: 'Fable 5.2' },
+      // Previous generations, which it marks `overflow` but still accepts.
+      { id: 'claude-opus-5', name: 'Opus 5' },
+      { id: 'claude-sonnet-5', name: 'Sonnet 5' },
+      { id: 'claude-opus-4-8', name: 'Opus 4.8' },
+      { id: 'claude-opus-4-7', name: 'Opus 4.7' },
+      { id: 'claude-opus-4-6', name: 'Opus 4.6' },
+      { id: 'claude-opus-4-1-20250805', name: 'Opus 4.1' },
+      { id: 'claude-sonnet-4-6', name: 'Sonnet 4.6' },
+      { id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5' },
+      { id: 'claude-fable-5-1', name: 'Fable 5.1' },
+      { id: 'claude-fable-5', name: 'Fable 5' },
+      // Aliases: the CLI resolves these itself, and they move as a family does.
+      { id: 'opus', name: 'alias: latest Opus' },
+      { id: 'sonnet', name: 'alias: latest Sonnet' },
+      { id: 'haiku', name: 'alias: latest Haiku' },
+      { id: 'fable', name: 'alias: latest Fable' },
     ],
   },
 
