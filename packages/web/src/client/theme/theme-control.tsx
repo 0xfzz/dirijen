@@ -1,32 +1,25 @@
-// One host-owned theme control for the shell header: the reference's
-// ThemeControl, vendored unchanged apart from the import specifiers.
-
-import { Monitor, Moon, Sun } from '@phosphor-icons/react';
+import { Check, Monitor, Moon, Sun } from '@phosphor-icons/react';
 import { type ReactNode, useState } from 'react';
+import { Button } from '@/components/ui/button.tsx';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
 import { setThemePreference, storedThemePreference, type ThemePreference } from './index.ts';
 
-const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'system', label: 'System' },
+const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string; icon: ReactNode }> = [
+  { value: 'light', label: 'Light', icon: <Sun size={14} aria-hidden="true" /> },
+  { value: 'dark', label: 'Dark', icon: <Moon size={14} aria-hidden="true" /> },
+  { value: 'system', label: 'System', icon: <Monitor size={14} aria-hidden="true" /> },
 ];
 
-// The protected e2e hook is a legacy class, which shadcn's lint will not
-// allow on a host Button; a native trigger with the same ghost/icon tokens
-// keeps both the hook and one visual vocabulary.
-const THEME_BUTTON_CLASS =
-  'app-theme-toggle inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
-
 function themeIcon(preference: ThemePreference): ReactNode {
-  if (preference === 'light') return <Sun aria-hidden="true" />;
-  if (preference === 'dark') return <Moon aria-hidden="true" />;
-  return <Monitor aria-hidden="true" />;
+  if (preference === 'light') return <Sun size={16} aria-hidden="true" />;
+  if (preference === 'dark') return <Moon size={16} aria-hidden="true" />;
+  return <Monitor size={16} aria-hidden="true" />;
 }
 
 /**
@@ -43,20 +36,30 @@ export function ThemeControl() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={THEME_BUTTON_CLASS}
-          aria-label={`Theme: ${preference}`}
-          title={`Theme: ${preference}`}
-        >
-          {themeIcon(preference)}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="app-theme-toggle text-muted-foreground"
+              aria-label={`Theme: ${preference}`}
+            >
+              {themeIcon(preference)}
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{`Theme: ${preference}`}</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-36">
         {THEME_OPTIONS.map((option) => (
           <DropdownMenuItem key={option.value} onSelect={() => choose(option.value)}>
-            {option.label}
+            <span className="flex flex-1 items-center gap-2">
+              {option.icon}
+              <span>{option.label}</span>
+            </span>
+            {preference === option.value ? <Check size={13} aria-hidden="true" /> : null}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

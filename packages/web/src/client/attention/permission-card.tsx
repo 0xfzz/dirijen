@@ -9,11 +9,9 @@
  */
 import {
   AttentionFrame,
-  BehaviourNote,
+  CardLifecycleFooter,
   DecisionControls,
-  ExpiryNote,
   type KindCardProps,
-  NoAnswerNote,
   OptionList,
   standardDecisions,
 } from './card-shell.tsx';
@@ -39,13 +37,11 @@ export function PermissionCard({ request, gates, answer, busy }: KindCardProps) 
 
       {hasRejectOption ? (
         <p className="text-ui-2xs text-muted-foreground">
-          “Decline” records no saved rule; a “Reject” option above may be remembered by the harness.
+          “Decline” records no rule; “Reject” above may be remembered by the harness.
         </p>
       ) : null}
 
-      <BehaviourNote request={request} />
-      <NoAnswerNote request={request} />
-      <ExpiryNote request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );
 }

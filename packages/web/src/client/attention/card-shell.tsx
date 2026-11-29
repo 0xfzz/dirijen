@@ -12,6 +12,8 @@
 
 import {
   ArrowSquareOut,
+  CaretDown,
+  CaretRight,
   ClipboardText,
   ClockCountdown,
   Gauge,
@@ -27,6 +29,7 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Card, CardContent, CardHeader } from '@/components/ui/card.tsx';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
 import { cn } from '@/lib/utils.ts';
 import type { AttentionRequest } from '../../shared/api.ts';
 import {
@@ -124,15 +127,24 @@ function NativeDisclosure({ native }: { native: unknown }) {
     text = String(native);
   }
   return (
-    <details className="text-ui-2xs text-muted-foreground">
-      <summary className="cursor-pointer select-none">Raw harness payload (untrusted)</summary>
-      <pre
-        data-untrusted="text"
-        className="mt-1 max-h-48 overflow-auto rounded border border-border bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+    <Collapsible className="text-ui-2xs text-muted-foreground">
+      <CollapsibleTrigger
+        variant="subtle"
+        className="mb-0 inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
       >
-        {text}
-      </pre>
-    </details>
+        <CaretRight size={11} aria-hidden="true" className="[[data-state=open]_&]:hidden" />
+        <CaretDown size={11} aria-hidden="true" className="hidden [[data-state=open]_&]:inline" />
+        Raw harness payload (untrusted)
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <pre
+          data-untrusted="text"
+          className="mt-1.5 max-h-48 overflow-auto rounded-md border border-border bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+        >
+          {text}
+        </pre>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -173,13 +185,27 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
           </Badge>
         </div>
         {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
-        {request.meta?.command === undefined ? null : (
-          <SafeText mono className="text-foreground">
-            {request.meta.command}
-          </SafeText>
-        )}
-        {request.meta?.path === undefined ? null : <SafeText mono>{request.meta.path}</SafeText>}
-        {request.meta?.tool === undefined ? null : <SafeText mono>{`tool: ${request.meta.tool}`}</SafeText>}
+        {request.meta?.command !== undefined ||
+        request.meta?.path !== undefined ||
+        request.meta?.tool !== undefined ? (
+          <div className="space-y-0.5 rounded-md border border-border/60 bg-background/70 px-2.5 py-1.5 font-mono text-ui-xs">
+            {request.meta.command === undefined ? null : (
+              <div data-untrusted="text" className="break-all text-foreground">
+                {request.meta.command}
+              </div>
+            )}
+            {request.meta.tool !== undefined || request.meta.path !== undefined ? (
+              <div className="flex flex-wrap gap-x-3 text-ui-2xs text-muted-foreground">
+                {request.meta.tool === undefined ? null : (
+                  <span data-untrusted="text">{request.meta.tool}</span>
+                )}
+                {request.meta.path === undefined ? null : (
+                  <span data-untrusted="text">{request.meta.path}</span>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
       </CardHeader>
       <CardContent className="space-y-2.5 p-3 pt-0">{children}</CardContent>
@@ -415,6 +441,42 @@ export function ExpiryNote({ request, now }: { request: AttentionRequest; now: n
 /** Has the request's own deadline passed? Used to stop offering buttons. */
 export function isExpired(request: AttentionRequest, now: number): boolean {
   return request.expiresAt !== undefined && request.expiresAt <= now;
+}
+
+/**
+ * Compact one-line lifecycle footer replacing three stacked footnote paragraphs.
+ * Keeps `turn-ending` prominent when answering starts a new turn.
+ */
+export function CardLifecycleFooter({ request, now }: { request: AttentionRequest; now: number }) {
+  const remainingMs = request.expiresAt === undefined ? null : request.expiresAt - now;
+  const expired = remainingMs !== null && remainingMs <= 0;
+  const seconds = remainingMs === null || expired ? null : Math.ceil(remainingMs / 1000);
+  const expiryText = expired
+    ? 'Expired — denied by default'
+    : seconds === null
+      ? null
+      : `Expires in ${seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`}`;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/40 pt-2 text-ui-2xs text-muted-foreground">
+      {request.behaviour === 'turn-ending' ? (
+        <span className="inline-flex items-center gap-1 font-medium text-foreground">
+          <ArrowSquareOut size={11} aria-hidden="true" className="text-warning" />
+          Starts next turn
+        </span>
+      ) : (
+        <span>Resumes in place</span>
+      )}
+      <span aria-hidden="true">·</span>
+      <span>Denies if unanswered</span>
+      {expiryText === null ? null : (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className={expired ? 'font-medium text-destructive' : ''}>{expiryText}</span>
+        </>
+      )}
+    </div>
+  );
 }
 
 /**

@@ -70,9 +70,9 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
       data-block="tool_call"
       data-status={block.status}
       defaultOpen={block.status === 'failed'}
-      className="overflow-hidden rounded-lg border border-border bg-card"
+      className="overflow-hidden rounded-lg border border-border/80 bg-card"
     >
-      <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50">
+      <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/40">
         <span className="shrink-0 text-muted-foreground">
           {active ? (
             <CircleNotch size={14} aria-hidden="true" className="animate-spin" />
@@ -80,13 +80,13 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
             kindIcon(block.kind)
           )}
         </span>
-        <span className="min-w-0 flex-1 truncate text-ui-lg font-medium">{heading}</span>
+        <span className="min-w-0 flex-1 truncate text-ui-md font-medium">{heading}</span>
         {block.locations !== undefined && block.locations.length > 0 ? (
-          <span className="hidden truncate font-mono text-ui-2xs text-muted-foreground wide:inline">
+          <span className="hidden max-w-48 truncate font-mono text-ui-2xs text-muted-foreground wide:inline">
             {block.locations[0]?.path}
           </span>
         ) : null}
-        <Badge variant={status.variant} className="shrink-0">
+        <Badge variant={status.variant} size="sm" className="shrink-0">
           {status.label}
         </Badge>
         {hasBody ? (

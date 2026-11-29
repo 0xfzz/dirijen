@@ -2,64 +2,40 @@ import { Separator } from '@/components/ui/separator.tsx';
 import type { Session } from '../../../shared/api.ts';
 import type { WireClient } from '../../lib/api.ts';
 import { useAdapterInfo } from './adapter-info.ts';
-import { CommandsList } from './commands-list.tsx';
 import { ConfigControl } from './config-control.tsx';
 import type { ControlProps } from './control-props.ts';
 import { ControlSection } from './control-section.tsx';
-import { ExportControl } from './export-control.tsx';
-import { ModeControl } from './mode-control.tsx';
-import { ModelControl } from './model-control.tsx';
 import { NativeImportControl } from './native-import.tsx';
 import { OperationsControl } from './operations-control.tsx';
 import { RefusalNotice } from './refusal.tsx';
 import { RollbackControl } from './rollback-control.tsx';
-import { SessionActions } from './session-actions.tsx';
 
 /**
- * Everything this conversation can be told to do, in one column.
+ * Advanced per-session harness tools (shown inside the Inspector's Tools tab).
  *
- * The controls take the adapter's declaration as a prop (`adapter`), so a leaf
- * can be rendered and asserted without a server; this body is the composition.
+ * Model & permission mode live in the composer; conversation actions & export
+ * live in the header menu; global policy lives in PolicyDialog.
  */
 export function SessionControlsBody({ client, session, adapter }: ControlProps) {
   return (
     <div className="space-y-4">
-      <ControlSection title="Model & permission mode">
-        <div className="space-y-3">
-          <ModelControl client={client} session={session} adapter={adapter} />
-          <ModeControl client={client} session={session} adapter={adapter} />
-        </div>
-      </ControlSection>
-
-      <Separator />
-
-      <ControlSection title="Harness configuration">
+      <ControlSection title="Configuration">
         <ConfigControl client={client} session={session} adapter={adapter} />
       </ControlSection>
 
       <Separator />
 
-      <ControlSection title="Conversation">
-        <div className="space-y-3">
-          <SessionActions client={client} session={session} adapter={adapter} />
-          <RollbackControl client={client} session={session} adapter={adapter} />
-        </div>
+      <ControlSection title="Shell & Tasks">
+        <OperationsControl client={client} session={session} adapter={adapter} />
       </ControlSection>
 
       <Separator />
 
-      <ControlSection title="Harness integration">
-        <div className="space-y-3">
-          <CommandsList client={client} session={session} adapter={adapter} />
-          <OperationsControl client={client} session={session} adapter={adapter} />
+      <ControlSection title="Recovery & Import">
+        <div className="space-y-4">
+          <RollbackControl client={client} session={session} adapter={adapter} />
           <NativeImportControl client={client} session={session} adapter={adapter} />
         </div>
-      </ControlSection>
-
-      <Separator />
-
-      <ControlSection title="Export">
-        <ExportControl client={client} session={session} adapter={adapter} />
       </ControlSection>
     </div>
   );
@@ -67,9 +43,6 @@ export function SessionControlsBody({ client, session, adapter }: ControlProps) 
 
 /**
  * The controls, with the harness declaration read once.
- *
- * `GET /api/adapters/:id` reports what the harness can do; every control below
- * is gated on that declaration and shows its absence rather than hiding.
  */
 export function SessionControls({ client, session }: { client: WireClient; session: Session }) {
   const { adapter, loading, refusal } = useAdapterInfo(client, session.adapterId);
@@ -77,7 +50,7 @@ export function SessionControls({ client, session }: { client: WireClient; sessi
   return (
     <div className="space-y-3">
       {loading && adapter === undefined ? (
-        <p className="text-ui-2xs text-muted-foreground">Reading what this harness declares…</p>
+        <p className="text-ui-xs text-muted-foreground">Reading harness capabilities…</p>
       ) : null}
       {refusal === null ? null : <RefusalNotice refusal={refusal} />}
       <SessionControlsBody client={client} session={session} adapter={adapter} />

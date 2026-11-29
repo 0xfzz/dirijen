@@ -7,7 +7,7 @@ export function TextBlockView({ block }: { block: TextBlock }) {
   return (
     <div
       data-block="text"
-      className="text-ui-xl leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+      className="text-ui-lg leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
     >
       {block.text}
     </div>

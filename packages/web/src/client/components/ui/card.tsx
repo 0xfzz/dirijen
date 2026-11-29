@@ -15,8 +15,16 @@ function CardTitle({ className, ...props }: React.ComponentProps<"h3">) {
   return <h3 data-slot="card-title" className={cn("text-base font-medium leading-none", className)} {...props} />;
 }
 
+function CardDescription({ className, ...props }: React.ComponentProps<"p">) {
+  return <p data-slot="card-description" className={cn("text-ui-sm text-muted-foreground", className)} {...props} />;
+}
+
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   return <div data-slot="card-content" className={cn("p-4 pt-0", className)} {...props} />;
 }
 
-export { Card, CardHeader, CardTitle, CardContent };
+function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
+  return <div data-slot="card-footer" className={cn("flex items-center gap-2 p-4 pt-0", className)} {...props} />;
+}
+
+export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter };

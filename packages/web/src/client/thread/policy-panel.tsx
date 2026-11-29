@@ -1,15 +1,16 @@
-import { CaretDown, ShieldWarning } from '@phosphor-icons/react';
 import { useState } from 'react';
+import { Field } from '@/components/field.tsx';
+import { useToast } from '@/components/toast-provider.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import type { PolicyExplainResponse, PolicyIntent } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
 import { useAction } from './controls/action.ts';
-import { NoteLine, RefusalNotice } from './controls/refusal.tsx';
+import { RefusalNotice } from './controls/refusal.tsx';
 
 /**
  * Core's `AttentionKind` vocabulary, as a UI list.
@@ -28,30 +29,14 @@ const KINDS: ReadonlyArray<NonNullable<PolicyIntent['kind']>> = [
 ];
 
 /**
- * The policy surface: explain a decision, add rules, load a rules file.
+ * The policy surface: explain a decision, add rules, or load a rules file.
  *
- * These are the three things a person needs when a harness asks and nobody wants
- * to answer by hand:
- *
- *   - `POST /api/policy/explain` — "would this be allowed, and by which rule?"
- *     reads back core's own `Decision` (action, rule, reason), so nothing is
- *     re-derived here;
- *   - `POST /api/policy` — add rule objects to the running policy;
- *   - `POST /api/policy/load` — load a rules FILE from the server's disk.
- *
- * A refusal is shown with core's `code` and `hint`. A JSON syntax error in the
- * rule editor is ours to explain (the request never leaves the browser), and it
- * says exactly that.
+ * Tabbed so each operation stays focused and readable without stacking three
+ * forms into a narrow inspector column.
  */
-export function PolicyPanel({
-  sessionId,
-  defaultOpen = false,
-}: {
-  sessionId?: string | undefined;
-  /** Render the three operations expanded (the detail panel keeps it collapsed). */
-  defaultOpen?: boolean | undefined;
-}) {
+export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
   const { client } = useApp();
+  const toast = useToast();
 
   const [kind, setKind] = useState<'' | NonNullable<PolicyIntent['kind']>>('');
   const [tool, setTool] = useState('');
@@ -98,14 +83,16 @@ export function PolicyPanel({
       return;
     }
     if (!Array.isArray(parsed)) {
-      setRulesError('The rule set must be a JSON array of rules (or { "rules": [...] }).');
+      setRulesError('The rule set must be a JSON array of rules.');
       return;
     }
     const rules = parsed as unknown[];
     addAction.run(async () => {
       await client.addPolicy(rules);
       setRulesText('');
-      return `${rules.length} rule${rules.length === 1 ? '' : 's'} added to the running policy.`;
+      const msg = `${rules.length} rule${rules.length === 1 ? '' : 's'} added to the running policy.`;
+      toast.push(msg, 'success');
+      return msg;
     });
   };
 
@@ -114,7 +101,9 @@ export function PolicyPanel({
     loadAction.run(async () => {
       await client.loadPolicy({ file: target });
       setFile('');
-      return `Loaded rules from ${target}.`;
+      const msg = `Loaded rules from ${target}.`;
+      toast.push(msg, 'success');
+      return msg;
     });
   };
 
@@ -128,20 +117,20 @@ export function PolicyPanel({
           : 'destructive-subtle';
 
   return (
-    <Collapsible defaultOpen={defaultOpen} className="rounded-md border border-border">
-      <CollapsibleTrigger variant="default" className="flex w-full items-center gap-2 px-3 py-2 text-left">
-        <ShieldWarning size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 text-ui-sm font-medium text-foreground">Policy</span>
-        <CaretDown size={13} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-      </CollapsibleTrigger>
+    <Tabs defaultValue="explain">
+      <TabsList className="grid w-full grid-cols-3">
+        <TabsTrigger value="explain">Explain</TabsTrigger>
+        <TabsTrigger value="add">Add rules</TabsTrigger>
+        <TabsTrigger value="load">Load file</TabsTrigger>
+      </TabsList>
 
-      <CollapsibleContent>
-        <div className="space-y-4 border-t border-border px-3 py-3">
-          <div className="space-y-2">
-            <span className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">
-              Explain a decision
-            </span>
+      <TabsContent value="explain" className="space-y-3 pt-1">
+        <p className="text-ui-sm text-muted-foreground">
+          Test whether an attention intent would be allowed, denied, or deferred by the active policy.
+        </p>
 
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Kind">
             <Select
               aria-label="Attention kind"
               value={kind}
@@ -154,121 +143,134 @@ export function PolicyPanel({
                 </option>
               ))}
             </Select>
+          </Field>
 
-            <Input
-              aria-label="Tool name"
-              value={tool}
-              placeholder="tool (e.g. Bash)"
-              onChange={(event) => setTool(event.target.value)}
-              spellCheck={false}
-            />
-            <Input
-              aria-label="Command"
-              value={command}
-              placeholder="command (e.g. rm -rf build)"
-              onChange={(event) => setCommand(event.target.value)}
-              spellCheck={false}
-            />
-            <Input
-              aria-label="Path"
-              value={path}
-              placeholder="path (e.g. src/index.ts)"
-              onChange={(event) => setPath(event.target.value)}
-              spellCheck={false}
-            />
+          <Field label="Agent">
             <Input
               aria-label="Agent"
               value={agent}
-              placeholder="agent"
+              placeholder="optional agent id"
               onChange={(event) => setAgent(event.target.value)}
               spellCheck={false}
             />
+          </Field>
 
-            <Button type="button" size="sm" onClick={explain} disabled={explainAction.pending}>
-              {explainAction.pending ? 'Explaining…' : 'Explain'}
-            </Button>
-
-            <RefusalNotice refusal={explainAction.refusal} />
-
-            {decision === undefined ? null : (
-              <div className="space-y-1 rounded-md border border-border bg-muted/30 p-2">
-                <div className="flex items-center gap-2">
-                  <Badge variant={decisionTone}>{decision.action}</Badge>
-                  <span className="text-ui-2xs text-muted-foreground">
-                    {decision.rule === null ? 'no rule matched' : `rule: ${decision.rule.source}`}
-                  </span>
-                </div>
-                <p className="text-ui-sm text-foreground">{decision.reason}</p>
-                {decision.rule?.match === undefined ? null : (
-                  <p className="font-mono text-ui-2xs text-muted-foreground">{decision.rule.match}</p>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">
-              Add rules
-            </span>
-            <Textarea
-              aria-label="Policy rules as JSON"
-              value={rulesText}
-              onChange={(event) => setRulesText(event.target.value)}
-              rows={4}
-              placeholder={
-                '[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'
-              }
-              spellCheck={false}
-              className="font-mono text-ui-sm"
-            />
-            <p className="text-ui-2xs text-muted-foreground">
-              A rule is <span className="font-mono">{'{ match: {…}, action }'}</span>. Actions are allow_once,
-              allow_always, reject_once, reject_always, abort and defer; the most restrictive matching rule
-              wins. Rules are added to the running policy only — a file is what survives a restart.
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              onClick={addRules}
-              disabled={addAction.pending || rulesText.trim() === ''}
-            >
-              {addAction.pending ? 'Adding…' : 'Add rules'}
-            </Button>
-            {rulesError === null ? null : (
-              <p role="alert" className="text-ui-2xs text-destructive">
-                {rulesError}
-              </p>
-            )}
-            <RefusalNotice refusal={addAction.refusal} />
-            <NoteLine note={addAction.note} />
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">
-              Load a rules file
-            </span>
+          <Field label="Tool">
             <Input
-              aria-label="Rules file path on the server"
-              value={file}
-              placeholder="/path/to/policy.json"
-              onChange={(event) => setFile(event.target.value)}
+              aria-label="Tool name"
+              value={tool}
+              placeholder="e.g. Bash"
+              onChange={(event) => setTool(event.target.value)}
               spellCheck={false}
-              autoComplete="off"
             />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={loadFile}
-              disabled={loadAction.pending || file.trim() === ''}
-            >
-              {loadAction.pending ? 'Loading…' : 'Load file'}
-            </Button>
-            <RefusalNotice refusal={loadAction.refusal} />
-            <NoteLine note={loadAction.note} />
-          </div>
+          </Field>
+
+          <Field label="Path">
+            <Input
+              aria-label="Path"
+              value={path}
+              placeholder="e.g. src/index.ts"
+              onChange={(event) => setPath(event.target.value)}
+              spellCheck={false}
+            />
+          </Field>
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+
+        <Field label="Command">
+          <Input
+            aria-label="Command"
+            value={command}
+            placeholder="e.g. rm -rf build"
+            onChange={(event) => setCommand(event.target.value)}
+            spellCheck={false}
+          />
+        </Field>
+
+        <div className="flex items-center gap-2">
+          <Button type="button" size="sm" onClick={explain} disabled={explainAction.pending}>
+            {explainAction.pending ? 'Explaining…' : 'Explain decision'}
+          </Button>
+        </div>
+
+        <RefusalNotice refusal={explainAction.refusal} />
+
+        {decision === undefined ? null : (
+          <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3">
+            <div className="flex items-center gap-2">
+              <Badge variant={decisionTone}>{decision.action}</Badge>
+              <span className="text-ui-xs text-muted-foreground">
+                {decision.rule === null ? 'no rule matched' : `rule: ${decision.rule.source}`}
+              </span>
+            </div>
+            <p className="text-ui-sm text-foreground">{decision.reason}</p>
+            {decision.rule?.match === undefined ? null : (
+              <p className="font-mono text-ui-xs text-muted-foreground">{decision.rule.match}</p>
+            )}
+          </div>
+        )}
+      </TabsContent>
+
+      <TabsContent value="add" className="space-y-3 pt-1">
+        <Field
+          label="Rules JSON array"
+          hint="Actions: allow_once, allow_always, reject_once, reject_always, abort, defer. Most restrictive match wins. Added to the running policy only."
+          error={rulesError}
+        >
+          <Textarea
+            aria-label="Policy rules as JSON"
+            variant="mono"
+            value={rulesText}
+            onChange={(event) => {
+              setRulesText(event.target.value);
+              setRulesError(null);
+            }}
+            rows={5}
+            placeholder={
+              '[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'
+            }
+            spellCheck={false}
+            className="text-ui-sm"
+          />
+        </Field>
+
+        <Button
+          type="button"
+          size="sm"
+          onClick={addRules}
+          disabled={addAction.pending || rulesText.trim() === ''}
+        >
+          {addAction.pending ? 'Adding…' : 'Add rules'}
+        </Button>
+
+        <RefusalNotice refusal={addAction.refusal} />
+      </TabsContent>
+
+      <TabsContent value="load" className="space-y-3 pt-1">
+        <Field
+          label="Policy file path on server"
+          hint="Rules loaded from a file persist across server restarts."
+        >
+          <Input
+            aria-label="Rules file path on the server"
+            value={file}
+            placeholder="/path/to/policy.json"
+            onChange={(event) => setFile(event.target.value)}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </Field>
+
+        <Button
+          type="button"
+          size="sm"
+          onClick={loadFile}
+          disabled={loadAction.pending || file.trim() === ''}
+        >
+          {loadAction.pending ? 'Loading…' : 'Load file'}
+        </Button>
+
+        <RefusalNotice refusal={loadAction.refusal} />
+      </TabsContent>
+    </Tabs>
   );
 }

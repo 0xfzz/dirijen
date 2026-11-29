@@ -1,23 +1,11 @@
-import { ArrowsClockwise, ChatCircleDots, Plus } from '@phosphor-icons/react';
+import { ArrowSquareIn, ArrowsClockwise, ChatCircleDots, Plus } from '@phosphor-icons/react';
 import { useState } from 'react';
+import { EmptyState } from '@/components/empty-state.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import type { AdapterSummary, Session } from '../../shared/api.ts';
-import { EmptyState } from './empty-state.tsx';
 import { NewSessionDialog } from './new-session-dialog.tsx';
 
-/**
- * The first-run state (PLAN §7, `14-open-questions.md` #7).
- *
- * Zero adapters is a first-class screen — never a blank panel — and it GATES the
- * first conversation: with no harness installed there is nothing a session could
- * run, so the only honest action is to explain that and offer a refresh. The
- * moment one adapter exists, the form opens.
- *
- * `onCreate` stays supported for an embedder that wants to own the dialog, but
- * the default is self-contained: this screen opens the new-conversation form
- * itself, so no prop is required for the product to work.
- */
 export interface OnboardingProps {
   adapters: readonly AdapterSummary[];
   sessions: readonly Session[];
@@ -25,33 +13,38 @@ export interface OnboardingProps {
   onRefresh: () => void;
   /** Optional override: let the caller drive the new-conversation form. */
   onCreate?: (() => void) | undefined;
-  /**
-   * Called with the session the form just created, so the shell can select it.
-   * Without this the user creates a conversation and then has to hunt for it.
-   */
+  /** Optional override: let the caller open the import tab. */
+  onImport?: (() => void) | undefined;
+  /** Called with the session the form just created or imported. */
   onSessionCreated?: ((session: Session) => void) | undefined;
 }
 
+/**
+ * First-run and no-selection state: calm centered launchpad with available
+ * harnesses, "New conversation", and "Import existing".
+ */
 export function OnboardingState({
   adapters,
   sessions,
   refreshing,
   onRefresh,
   onCreate,
+  onImport,
   onSessionCreated,
 }: OnboardingProps) {
-  const [createOpen, setCreateOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogTab, setDialogTab] = useState<'create' | 'import'>('create');
 
   if (adapters.length === 0) {
     return (
       <EmptyState
-        icon={<ArrowsClockwise size={28} aria-hidden="true" />}
-        title="No harnesses yet"
-        hint="A harness is a coding agent — Claude, Codex, Gemini, opencode. Install and log into one, then refresh. Dirijen will list it here automatically. A conversation needs at least one."
+        icon={<ArrowsClockwise size={22} aria-hidden="true" />}
+        title="No harnesses detected"
+        hint="Install and sign in to a coding agent (Claude, Codex, Gemini, or OpenCode), then refresh to list it here."
         action={
           <Button type="button" variant="outline" onClick={onRefresh} disabled={refreshing}>
             <ArrowsClockwise size={15} aria-hidden="true" />
-            {refreshing ? 'Refreshing...' : 'Refresh'}
+            {refreshing ? 'Refreshing…' : 'Refresh'}
           </Button>
         }
       />
@@ -61,14 +54,14 @@ export function OnboardingState({
   return (
     <>
       <EmptyState
-        icon={<ChatCircleDots size={28} aria-hidden="true" />}
-        title="Start your first conversation"
-        hint="Pick a harness and a folder, and Dirijen opens a session. Your conversation and its full event log stay on this machine."
+        icon={<ChatCircleDots size={22} aria-hidden="true" />}
+        title={sessions.length === 0 ? 'Start your first conversation' : 'Select or start a conversation'}
+        hint="Choose a harness and working folder to start a new thread, or import an existing session from disk."
         action={
           <div className="flex flex-col items-center gap-4">
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               {adapters.map((adapter) => (
-                <Badge key={adapter.id} variant="secondary" className="gap-1.5">
+                <Badge key={adapter.id} variant="secondary" className="gap-1">
                   {adapter.name}
                   {adapter.tier === 'T0' ? null : (
                     <span className="text-muted-foreground">· {adapter.tier}</span>
@@ -80,28 +73,45 @@ export function OnboardingState({
               <Button
                 type="button"
                 onClick={() => {
-                  if (onCreate === undefined) setCreateOpen(true);
-                  else onCreate();
+                  if (onCreate !== undefined) onCreate();
+                  else {
+                    setDialogTab('create');
+                    setDialogOpen(true);
+                  }
                 }}
               >
                 <Plus size={15} aria-hidden="true" />
                 New conversation
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  if (onImport !== undefined) onImport();
+                  else {
+                    setDialogTab('import');
+                    setDialogOpen(true);
+                  }
+                }}
+              >
+                <ArrowSquareIn size={15} aria-hidden="true" />
+                Import existing
               </Button>
               <Button type="button" variant="ghost" onClick={onRefresh} disabled={refreshing}>
                 <ArrowsClockwise size={15} aria-hidden="true" />
                 Refresh
               </Button>
             </div>
-            {sessions.length === 0 ? (
-              <p className="text-ui-2xs text-muted-foreground">
-                No conversations yet. Creating one opens it in the conversation list.
-              </p>
-            ) : null}
           </div>
         }
       />
 
-      <NewSessionDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onSessionCreated} />
+      <NewSessionDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onCreated={onSessionCreated}
+        initialTab={dialogTab}
+      />
     </>
   );
 }

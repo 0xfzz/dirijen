@@ -6,7 +6,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils.ts";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium transition-colors",
+  "inline-flex items-center rounded-md border font-medium transition-colors",
   {
     variants: {
       variant: {
@@ -22,17 +22,22 @@ const badgeVariants = cva(
         "destructive-subtle": "border-transparent bg-danger-soft text-foreground",
         outline: "border-border text-foreground",
       },
+      size: {
+        default: "px-2 py-0.5 text-xs",
+        sm: "px-1.5 py-0 text-ui-2xs leading-4",
+      },
     },
-    defaultVariants: { variant: "default" },
+    defaultVariants: { variant: "default", size: "default" },
   },
 );
 
 function Badge({
   className,
   variant,
+  size,
   ...props
 }: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
-  return <span data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />;
+  return <span data-slot="badge" className={cn(badgeVariants({ variant, size }), className)} {...props} />;
 }
 
 export { Badge, badgeVariants };

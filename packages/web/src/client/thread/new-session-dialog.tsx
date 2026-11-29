@@ -1,5 +1,8 @@
-import { Plus } from '@phosphor-icons/react';
+import { ArrowsClockwise, Plus } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
+import { Field } from '@/components/field.tsx';
+import { IconButton } from '@/components/icon-button.tsx';
+import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -11,37 +14,39 @@ import {
 } from '@/components/ui/dialog.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
-import type { AdapterInfo, Model, ServerInfo, Session } from '../../shared/api.ts';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
+import type { AdapterInfo, AdapterNativeResponse, Model, ServerInfo, Session } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
-import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
+import { importAvailability } from './controls/capability.ts';
+import { DisabledReason } from './controls/control-section.tsx';
+import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 
 interface NewSessionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Called with the created session. The caller decides what to do with it. */
+  /** Called with the created or imported session. */
   onCreated?: ((session: Session) => void) | undefined;
+  initialTab?: 'create' | 'import' | undefined;
 }
 
-/**
- * The new-conversation form: harness, folder, model, permission mode.
- *
- * The four fields are the four launch facts core's `CreateSession` accepts, in
- * the order a person thinks about them:
- *
- *   - **harness** from `adapters()` — every installed wrapper, none invented;
- *   - **folder** prefilled from `/api/info`'s `cwd` (the server's own working
- *     directory is the least surprising default for a local app);
- *   - **model** from `adapterModels(id)` for the chosen harness — a free-text id
- *     when the harness cannot list models, because `[]` means "unknown";
- *   - **permission mode** from `adapter.permissions.modes`, and free text when
- *     that list is empty: `[]` means the harness declares none, and a vocabulary
- *     we made up would be one its harness never accepts.
- *
- * Creating is one `POST /api/sessions`; a refusal is core's own `code` + `hint`.
- */
-export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDialogProps) {
-  const { client } = useApp();
+type NativeSession = AdapterNativeResponse[number];
 
+/**
+ * Start a conversation or adopt an existing harness session.
+ *
+ * Couples both ways to open a thread into one focused dialog so users never
+ * have to hunt through a side inspector just to import a session.
+ */
+export function NewSessionDialog({
+  open,
+  onOpenChange,
+  onCreated,
+  initialTab = 'create',
+}: NewSessionDialogProps) {
+  const { client } = useApp();
+  const toast = useToast();
+
+  const [tab, setTab] = useState<'create' | 'import'>(initialTab);
   const [info, setInfo] = useState<ServerInfo | undefined>(undefined);
   const [infoLoading, setInfoLoading] = useState(false);
   const [infoRefusal, setInfoRefusal] = useState<Refusal | null>(null);
@@ -58,10 +63,18 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
 
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
-  const [note, setNote] = useState<string | null>(null);
 
-  // Server facts (cwd + the harness list) are read when the dialog opens: the
-  // list is cheap (`adapters.list()` never probes) but needless while closed.
+  // Native import state
+  const [nativeList, setNativeList] = useState<NativeSession[] | undefined>(undefined);
+  const [nativeLoading, setNativeLoading] = useState(false);
+  const [nativeNonce, setNativeNonce] = useState(0);
+  const [importingId, setImportingId] = useState<string | null>(null);
+  const [nativeRefusal, setNativeRefusal] = useState<Refusal | null>(null);
+
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [initialTab, open]);
+
   useEffect(() => {
     if (!open) return;
 
@@ -92,7 +105,6 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
     };
   }, [client, open]);
 
-  // The chosen harness decides the model list and the permission vocabulary.
   useEffect(() => {
     if (!open || adapterId === '') {
       setAdapter(undefined);
@@ -117,11 +129,38 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
     };
   }, [adapterId, client, open]);
 
-  /**
-   * A different harness may not offer the model or mode the previous one did, so
-   * switching resets the two dependent fields. Done in the handler rather than in
-   * an effect: there is no state to derive, only a decision to make on the click.
-   */
+  const importGate = importAvailability(adapter);
+
+  useEffect(() => {
+    if (!open || tab !== 'import' || adapterId === '' || !importGate.available) {
+      return;
+    }
+
+    // `nativeNonce` triggers a deliberate re-list when the refresh button is clicked.
+    void nativeNonce;
+    let live = true;
+    setNativeLoading(true);
+    const trimmedCwd = cwd.trim();
+    void client
+      .adapterNative(adapterId, trimmedCwd === '' ? {} : { cwd: trimmedCwd })
+      .then((sessions) => {
+        if (!live) return;
+        setNativeList(sessions);
+        setNativeRefusal(null);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        setNativeRefusal(refusalOf(error));
+      })
+      .finally(() => {
+        if (live) setNativeLoading(false);
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [adapterId, client, cwd, importGate.available, nativeNonce, open, tab]);
+
   const chooseAdapter = (next: string): void => {
     setAdapterId(next);
     setModel('');
@@ -129,7 +168,8 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
     setMode('');
     setFreeMode('');
     setRefusal(null);
-    setNote(null);
+    setNativeList(undefined);
+    setNativeRefusal(null);
   };
 
   const modes = adapter?.permissions.modes ?? [];
@@ -144,7 +184,6 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
     if (adapterId === '' || pending) return;
     setPending(true);
     setRefusal(null);
-    setNote(null);
 
     void client
       .createSession({
@@ -154,136 +193,226 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
         ...(chosenMode === '' ? {} : { permissionMode: chosenMode }),
       })
       .then((created) => {
-        setNote(`Created ${created.id}. It appears in the conversation list — pick it there to open it.`);
         onCreated?.(created);
+        onOpenChange(false);
       })
       .catch((error: unknown) => setRefusal(refusalOf(error)))
       .finally(() => setPending(false));
   };
 
+  const adopt = (nativeId: string): void => {
+    if (adapterId === '' || importingId !== null) return;
+    setImportingId(nativeId);
+    setNativeRefusal(null);
+
+    const targetCwd = cwd.trim() !== '' ? cwd.trim() : (info?.cwd ?? '');
+    void client
+      .importSession({
+        adapterId,
+        nativeId,
+        cwd: targetCwd,
+      })
+      .then((created) => {
+        toast.push('Session imported.', 'success');
+        onCreated?.(created);
+        onOpenChange(false);
+      })
+      .catch((error: unknown) => setNativeRefusal(refusalOf(error)))
+      .finally(() => setImportingId(null));
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange} aria-label="New conversation">
       <DialogHeader>
-        <DialogTitle>New conversation</DialogTitle>
-        <DialogClose label="Close new conversation" />
+        <DialogTitle>Start a conversation</DialogTitle>
+        <DialogClose label="Close new conversation" onClick={() => onOpenChange(false)} />
       </DialogHeader>
 
       <DialogBody>
-        <div className="space-y-3">
-          <RefusalNotice refusal={refusal ?? infoRefusal} />
+        <Tabs value={tab} onValueChange={(next) => setTab(next as 'create' | 'import')}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="create">Create new</TabsTrigger>
+            <TabsTrigger value="import">Import existing</TabsTrigger>
+          </TabsList>
 
-          <div className="space-y-1">
-            <label htmlFor="new-session-adapter" className="text-ui-sm font-medium text-foreground">
-              Harness
-            </label>
-            <Select
-              id="new-session-adapter"
-              value={adapterId}
-              onChange={(event) => chooseAdapter(event.target.value)}
-              disabled={infoLoading || (info?.adapters.length ?? 0) === 0}
-            >
-              {(info?.adapters ?? []).map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.name} ({candidate.id})
-                </option>
-              ))}
-            </Select>
-            {info !== undefined && info.adapters.length === 0 ? (
-              <p className="text-ui-2xs text-muted-foreground">
-                No harnesses are installed. Install and log into a coding agent, then refresh.
-              </p>
-            ) : null}
+          <div className="space-y-3 pt-1">
+            <RefusalNotice refusal={infoRefusal ?? (tab === 'create' ? refusal : nativeRefusal)} />
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field
+                label="Harness"
+                error={
+                  info !== undefined && info.adapters.length === 0
+                    ? 'No harnesses installed. Install and sign in to one, then refresh.'
+                    : null
+                }
+              >
+                <Select
+                  id="new-session-adapter"
+                  value={adapterId}
+                  onChange={(event) => chooseAdapter(event.target.value)}
+                  disabled={infoLoading || (info?.adapters.length ?? 0) === 0}
+                >
+                  {(info?.adapters ?? []).map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field label="Folder" hint="Working directory for the session.">
+                <Input
+                  id="new-session-cwd"
+                  value={cwd}
+                  onChange={(event) => setCwd(event.target.value)}
+                  placeholder={info?.cwd ?? '/path/to/project'}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+
+            <TabsContent value="create" className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  label="Model"
+                  hint={
+                    usesFreeModel
+                      ? 'Not listed by this harness — enter an id or leave blank.'
+                      : 'Leave blank for harness default.'
+                  }
+                >
+                  {usesFreeModel ? (
+                    <Input
+                      id="new-session-model"
+                      value={freeModel}
+                      onChange={(event) => setFreeModel(event.target.value)}
+                      placeholder="harness default"
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  ) : (
+                    <Select
+                      id="new-session-model"
+                      value={model}
+                      onChange={(event) => setModel(event.target.value)}
+                    >
+                      <option value="">Harness default</option>
+                      {modelChoices.map((choice) => (
+                        <option key={choice.id} value={choice.id}>
+                          {choice.name ?? choice.id}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+
+                <Field
+                  label="Permission mode"
+                  hint={
+                    usesFreeMode
+                      ? 'None declared — enter a mode id or leave blank.'
+                      : 'Autonomy level for tool requests.'
+                  }
+                >
+                  {usesFreeMode ? (
+                    <Input
+                      id="new-session-mode"
+                      value={freeMode}
+                      onChange={(event) => setFreeMode(event.target.value)}
+                      placeholder="harness default"
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  ) : (
+                    <Select
+                      id="new-session-mode"
+                      value={mode}
+                      onChange={(event) => setMode(event.target.value)}
+                    >
+                      <option value="">Harness default</option>
+                      {modes.map((choice) => (
+                        <option key={choice.id} value={choice.id} title={choice.detail ?? undefined}>
+                          {choice.name}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="import" className="space-y-2.5">
+              {!importGate.available ? (
+                <DisabledReason reason={importGate.reason} />
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-ui-xs text-muted-foreground">
+                      Existing {adapter?.name ?? adapterId} sessions in this folder
+                    </span>
+                    <IconButton
+                      label="Re-list native sessions"
+                      size="icon-sm"
+                      disabled={nativeLoading}
+                      onClick={() => setNativeNonce((value) => value + 1)}
+                    >
+                      <ArrowsClockwise size={14} aria-hidden="true" />
+                    </IconButton>
+                  </div>
+
+                  {nativeLoading && nativeList === undefined ? (
+                    <p className="py-4 text-center text-ui-sm text-muted-foreground">Reading sessions…</p>
+                  ) : nativeList === undefined || nativeList.length === 0 ? (
+                    <p className="rounded-lg border border-border/60 bg-muted/20 py-4 text-center text-ui-sm text-muted-foreground">
+                      No native sessions found for this folder.
+                    </p>
+                  ) : (
+                    <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                      {nativeList.map((native) => (
+                        <li key={native.nativeId} className="flex items-center gap-2 px-3 py-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-ui-sm font-medium text-foreground">
+                              {native.title ?? native.nativeId}
+                            </div>
+                            <div className="truncate font-mono text-ui-2xs text-muted-foreground">
+                              {native.nativeId}
+                              {native.updatedAt === undefined
+                                ? ''
+                                : ` · ${new Date(native.updatedAt).toLocaleString()}`}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => adopt(native.nativeId)}
+                            disabled={importingId !== null}
+                          >
+                            {importingId === native.nativeId ? 'Importing…' : 'Import'}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </TabsContent>
           </div>
-
-          <div className="space-y-1">
-            <label htmlFor="new-session-cwd" className="text-ui-sm font-medium text-foreground">
-              Folder
-            </label>
-            <Input
-              id="new-session-cwd"
-              value={cwd}
-              onChange={(event) => setCwd(event.target.value)}
-              placeholder={info?.cwd ?? '/path/to/project'}
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <p className="text-ui-2xs text-muted-foreground">
-              Where the agent works. One workspace per folder.
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <label htmlFor="new-session-model" className="text-ui-sm font-medium text-foreground">
-              Model
-            </label>
-            {usesFreeModel ? (
-              <Input
-                id="new-session-model"
-                value={freeModel}
-                onChange={(event) => setFreeModel(event.target.value)}
-                placeholder="harness default"
-                spellCheck={false}
-                autoComplete="off"
-              />
-            ) : (
-              <Select id="new-session-model" value={model} onChange={(event) => setModel(event.target.value)}>
-                <option value="">Harness default</option>
-                {modelChoices.map((choice) => (
-                  <option key={choice.id} value={choice.id}>
-                    {choice.name === undefined ? choice.id : `${choice.name} (${choice.id})`}
-                  </option>
-                ))}
-              </Select>
-            )}
-            <p className="text-ui-2xs text-muted-foreground">
-              {usesFreeModel
-                ? 'This harness lists no models, so type the id its CLI accepts, or leave it blank for its default.'
-                : 'Leave it on the harness default to let the agent choose.'}
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <label htmlFor="new-session-mode" className="text-ui-sm font-medium text-foreground">
-              Permission mode
-            </label>
-            {usesFreeMode ? (
-              <Input
-                id="new-session-mode"
-                value={freeMode}
-                onChange={(event) => setFreeMode(event.target.value)}
-                placeholder="harness default"
-                spellCheck={false}
-                autoComplete="off"
-              />
-            ) : (
-              <Select id="new-session-mode" value={mode} onChange={(event) => setMode(event.target.value)}>
-                <option value="">Harness default</option>
-                {modes.map((choice) => (
-                  <option key={choice.id} value={choice.id} title={choice.detail ?? undefined}>
-                    {choice.name} ({choice.id})
-                  </option>
-                ))}
-              </Select>
-            )}
-            <p className="text-ui-2xs text-muted-foreground">
-              {usesFreeMode
-                ? 'This harness declares no permission modes (adapter.permissions.modes is empty), so this is free text — leave it blank for its own default.'
-                : 'How much autonomy the agent is granted. Modes are the harness’s own ids.'}
-            </p>
-          </div>
-
-          <NoteLine note={note} />
-        </div>
+        </Tabs>
       </DialogBody>
 
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
-          Close
+          Cancel
         </Button>
-        <Button type="button" onClick={create} disabled={pending || adapterId === '' || cwd.trim() === ''}>
-          <Plus size={15} aria-hidden="true" />
-          {pending ? 'Creating…' : 'Create conversation'}
-        </Button>
+        {tab === 'create' ? (
+          <Button type="button" onClick={create} disabled={pending || adapterId === '' || cwd.trim() === ''}>
+            <Plus size={15} aria-hidden="true" />
+            {pending ? 'Creating…' : 'Create conversation'}
+          </Button>
+        ) : null}
       </DialogFooter>
     </Dialog>
   );

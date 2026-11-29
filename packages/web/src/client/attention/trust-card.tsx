@@ -10,11 +10,9 @@
 import { persistenceExplanation } from './capabilities.ts';
 import {
   AttentionFrame,
-  BehaviourNote,
+  CardLifecycleFooter,
   DecisionControls,
-  ExpiryNote,
   type KindCardProps,
-  NoAnswerNote,
   OptionList,
   standardDecisions,
 } from './card-shell.tsx';
@@ -31,9 +29,7 @@ export function TrustCard({ request, gates, answer, busy }: KindCardProps) {
         busy={busy}
         specs={[{ intent: { kind: 'rejected' }, label: 'Do not trust' }, ...standardDecisions(request)]}
       />
-      <BehaviourNote request={request} />
-      <NoAnswerNote request={request} />
-      <ExpiryNote request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );
 }

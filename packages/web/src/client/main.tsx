@@ -8,6 +8,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ToastProvider } from '@/components/toast-provider.tsx';
+import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { createClient } from '@/lib/api.ts';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub } from './hooks/event-hub.ts';
@@ -31,9 +33,13 @@ function App() {
   }, []);
 
   return (
-    <AppProvider services={{ client, events }}>
-      <Shell selectedId={selectedId} onSelect={onSelect} />
-    </AppProvider>
+    <TooltipProvider delayDuration={350}>
+      <ToastProvider>
+        <AppProvider services={{ client, events }}>
+          <Shell selectedId={selectedId} onSelect={onSelect} />
+        </AppProvider>
+      </ToastProvider>
+    </TooltipProvider>
   );
 }
 

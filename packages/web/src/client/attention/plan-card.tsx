@@ -9,12 +9,10 @@
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,
-  BehaviourNote,
+  CardLifecycleFooter,
   DecisionControls,
   type DecisionSpec,
-  ExpiryNote,
   type KindCardProps,
-  NoAnswerNote,
   OptionList,
   standardDecisions,
 } from './card-shell.tsx';
@@ -29,9 +27,7 @@ export function PlanCard({ request, gates, answer, busy }: KindCardProps) {
     <AttentionFrame request={request}>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />
       <DecisionControls request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
-      <BehaviourNote request={request} />
-      <NoAnswerNote request={request} />
-      <ExpiryNote request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );
 }

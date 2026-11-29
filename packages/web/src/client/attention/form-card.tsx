@@ -22,11 +22,9 @@ import { Textarea } from '@/components/ui/textarea.tsx';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,
-  BehaviourNote,
+  CardLifecycleFooter,
   DecisionControls,
-  ExpiryNote,
   type KindCardProps,
-  NoAnswerNote,
   SafeText,
   standardDecisions,
 } from './card-shell.tsx';
@@ -356,9 +354,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
         busy={busy}
         specs={standardDecisions(request)}
       />
-      <BehaviourNote request={request} />
-      <NoAnswerNote request={request} />
-      <ExpiryNote request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );
 }

@@ -8,15 +8,15 @@ import { cn } from "@/lib/utils.ts";
 import { Button } from "@/components/ui/button.tsx";
 
 const toastVariants = cva(
-  "flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-ui-md shadow-toast transition-[opacity,transform] duration-(--duration-normal) ease-(--ease-enter)",
+  "flex items-start gap-2.5 rounded-lg border bg-card px-3.5 py-2.5 text-ui-md text-card-foreground shadow-toast transition-[opacity,transform] duration-(--duration-normal) ease-(--ease-enter)",
   {
     variants: {
       variant: {
-        default: "border-border bg-card text-card-foreground",
-        info: "border-info bg-info-soft text-foreground",
-        success: "border-positive bg-positive-soft text-foreground",
-        warning: "border-status-warning bg-status-warning-soft text-foreground",
-        destructive: "border-destructive bg-danger-soft text-foreground",
+        default: "border-border",
+        info: "border-border border-l-4 border-l-info",
+        success: "border-border border-l-4 border-l-positive",
+        warning: "border-border border-l-4 border-l-status-warning",
+        destructive: "border-border border-l-4 border-l-destructive",
       },
     },
     defaultVariants: { variant: "default" },
@@ -29,7 +29,7 @@ function ToastViewport({ className, ...props }: React.ComponentProps<"output">) 
       data-slot="toast-viewport"
       aria-live="polite"
       className={cn(
-        "fixed right-[max(18px,env(safe-area-inset-right))] bottom-[calc(100dvh-var(--app-viewport-top,0px)-var(--app-viewport-height,100dvh)+max(18px,env(safe-area-inset-bottom)))] z-(--z-toast) flex max-w-90 flex-col gap-2",
+        "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 [&>[data-slot=toast]]:pointer-events-auto",
         className,
       )}
       {...props}

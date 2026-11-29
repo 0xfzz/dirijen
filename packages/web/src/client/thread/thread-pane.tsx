@@ -13,6 +13,7 @@ interface ThreadPaneProps {
   loading: boolean;
   error: string | null;
   status: EventHubStatus;
+  waitingCount?: number;
   /** The thread's own re-sync, called after a prompt is accepted. */
   onResync: () => void;
   /** Sessions list facts, needed only by the zero-session onboarding state. */
@@ -22,19 +23,19 @@ interface ThreadPaneProps {
     sessions: Parameters<typeof OnboardingState>[0]['sessions'];
     refreshing: boolean;
     onRefresh: () => void;
+    onCreate?: (() => void) | undefined;
+    onImport?: (() => void) | undefined;
     /** Select a session the onboarding form just created. */
     onSessionCreated: Parameters<typeof OnboardingState>[0]['onSessionCreated'];
   };
-  onOpenSessions?: (() => void) | undefined;
-  onOpenDetail?: (() => void) | undefined;
+  sessionsOpen?: boolean;
+  detailOpen?: boolean;
+  onToggleSessions?: (() => void) | undefined;
+  onToggleDetail?: (() => void) | undefined;
 }
 
 /**
- * The main column: header → thread → composer (PLAN §4.3).
- *
- * With no session selected, or nothing to select yet, it renders a first-class
- * state instead of an empty panel — the "get started" screen is part of the
- * product, not a fallback.
+ * The main column: header → thread → composer.
  */
 export function ThreadPane({
   session,
@@ -43,11 +44,14 @@ export function ThreadPane({
   loading,
   error,
   status,
+  waitingCount = 0,
   onResync,
   hasSessions,
   onboarding,
-  onOpenSessions,
-  onOpenDetail,
+  sessionsOpen = false,
+  detailOpen = false,
+  onToggleSessions,
+  onToggleDetail,
 }: ThreadPaneProps) {
   const { client } = useApp();
 
@@ -58,8 +62,10 @@ export function ThreadPane({
           session={undefined}
           title={hasSessions ? 'Dirijen' : 'Welcome'}
           status={status}
-          onOpenSessions={onOpenSessions}
-          onOpenDetail={undefined}
+          sessionsOpen={sessionsOpen}
+          detailOpen={detailOpen}
+          onToggleSessions={onToggleSessions}
+          onToggleDetail={onToggleDetail}
         />
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
           <OnboardingState
@@ -67,6 +73,8 @@ export function ThreadPane({
             sessions={onboarding.sessions}
             refreshing={onboarding.refreshing}
             onRefresh={onboarding.onRefresh}
+            onCreate={onboarding.onCreate}
+            onImport={onboarding.onImport}
             onSessionCreated={onboarding.onSessionCreated}
           />
         </div>
@@ -80,8 +88,11 @@ export function ThreadPane({
         session={session}
         title={title}
         status={status}
-        onOpenSessions={onOpenSessions}
-        onOpenDetail={onOpenDetail}
+        waitingCount={waitingCount}
+        sessionsOpen={sessionsOpen}
+        detailOpen={detailOpen}
+        onToggleSessions={onToggleSessions}
+        onToggleDetail={onToggleDetail}
       />
       {error === null ? null : (
         <div role="alert" className="border-b border-destructive/40 px-4 py-2 text-ui-sm text-destructive">
@@ -90,8 +101,10 @@ export function ThreadPane({
       )}
       <TranscriptView messages={messages} loading={loading} />
       <Composer
+        key={session.id}
         client={client}
         sessionId={session.id}
+        session={session}
         busy={session.state === 'working' || session.state === 'starting'}
         onSubmitted={onResync}
       />

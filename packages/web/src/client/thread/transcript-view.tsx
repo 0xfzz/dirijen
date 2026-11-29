@@ -41,7 +41,9 @@ function MessageRow({ message }: { message: Message }) {
         ) : null}
         <div
           className={
-            isUser ? 'space-y-2 rounded-xl bg-secondary px-4 py-3 text-secondary-foreground' : 'space-y-2.5'
+            isUser
+              ? 'space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground'
+              : 'space-y-2.5'
           }
         >
           {message.blocks.length === 0 ? (
@@ -52,7 +54,7 @@ function MessageRow({ message }: { message: Message }) {
           )}
         </div>
         {message.model === undefined || isUser ? null : (
-          <div className="mt-1 font-mono text-ui-2xs text-muted-foreground">{message.model}</div>
+          <div className="mt-1.5 font-mono text-ui-2xs text-subtle-foreground">{message.model}</div>
         )}
       </div>
     </div>
@@ -68,6 +70,8 @@ function MessageRow({ message }: { message: Message }) {
  */
 export function TranscriptView({ messages, loading }: TranscriptViewProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
   const [pinned, setPinned] = useState(true);
 
   const scrollToBottom = useCallback((): void => {
@@ -80,13 +84,27 @@ export function TranscriptView({ messages, loading }: TranscriptViewProps) {
     const node = scrollerRef.current;
     if (node === null) return;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    setPinned(distance <= PIN_THRESHOLD);
+    const next = distance <= PIN_THRESHOLD;
+    pinnedRef.current = next;
+    setPinned(next);
   }, []);
 
   // Re-pin after new content only when the user has not scrolled away.
   useLayoutEffect(() => {
+    void messages;
     if (pinned) scrollToBottom();
-  }, [pinned, scrollToBottom]);
+  }, [messages, pinned, scrollToBottom]);
+
+  // Keep pinned when async blocks (e.g. inline attention cards) resize in place.
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (inner === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) scrollToBottom();
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [scrollToBottom]);
 
   // The first paint of a loaded thread should start at the bottom.
   useEffect(() => {
@@ -101,12 +119,15 @@ export function TranscriptView({ messages, loading }: TranscriptViewProps) {
         data-slot="transcript"
         className="h-full overflow-y-auto overscroll-contain"
       >
-        <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] space-y-5 px-4 py-5 max-compact:px-3">
+        <div
+          ref={innerRef}
+          className="mx-auto w-full max-w-[var(--chat-content-max-width)] space-y-6 px-4 py-6 max-compact:px-3"
+        >
           {loading && messages.length === 0 ? (
-            <div className="text-ui-sm text-muted-foreground">Loading conversation…</div>
+            <div className="py-8 text-center text-ui-sm text-muted-foreground">Loading conversation…</div>
           ) : messages.length === 0 ? (
-            <div className="text-ui-sm text-muted-foreground">
-              No messages yet. Send the first prompt below.
+            <div className="py-12 text-center text-ui-sm text-muted-foreground">
+              No messages yet. Send a prompt below to get started.
             </div>
           ) : (
             messages.map((message) => <MessageRow key={message.id} message={message} />)
@@ -122,6 +143,7 @@ export function TranscriptView({ messages, loading }: TranscriptViewProps) {
             shape="pill"
             className="pointer-events-auto shadow-raised"
             onClick={() => {
+              pinnedRef.current = true;
               setPinned(true);
               scrollToBottom();
             }}

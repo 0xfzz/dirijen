@@ -25,8 +25,10 @@ const buttonVariants = cva(
       size: {
         default: "h-9 px-4 py-2 has-[>svg]:px-3 coarse:min-h-11 touch-or-compact:min-h-11",
         sm: "h-8 gap-1.5 px-3 has-[>svg]:px-2.5 coarse:min-h-11 touch-or-compact:min-h-11",
+        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5 coarse:min-h-11 touch-or-compact:min-h-11",
         lg: "h-10 px-6 has-[>svg]:px-4 coarse:min-h-11 touch-or-compact:min-h-11",
         icon: "size-9 coarse:min-h-11 touch-or-compact:min-h-11 touch-or-compact:min-w-11",
+        "icon-sm": "size-7 coarse:min-h-11 touch-or-compact:min-h-11 touch-or-compact:min-w-11",
       },
       shape: {
         default: "",

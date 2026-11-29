@@ -1,25 +1,25 @@
 import { ArrowBendDownRight, PaperPlaneTilt, Queue, Stop } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
-import type { AdapterInfo } from '../../shared/api.ts';
+import type { AdapterInfo, Session } from '../../shared/api.ts';
 import type { WireClient } from '../lib/api.ts';
-import { useSessionAdapter } from './controls/adapter-info.ts';
+import { useAdapterInfo, useSessionAdapter } from './controls/adapter-info.ts';
 import { steerAvailability } from './controls/capability.ts';
-import { DisabledReason } from './controls/control-section.tsx';
-import { NoteLine, type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
+import { ModeChip } from './controls/mode-control.tsx';
+import { ModelChip } from './controls/model-control.tsx';
+import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 
 interface ComposerProps {
   client: WireClient;
   sessionId: string;
+  session?: Session | undefined;
   /** A turn is running: Send becomes Queue / Steer / Stop. */
   busy: boolean;
   /** Called after a prompt is accepted, so the thread can re-sync. */
   onSubmitted: () => void;
-  /**
-   * Optional: an embedder that already holds the adapter declaration can pass it
-   * and skip the lookup. `ThreadPane` does not, so the composer asks the wire.
-   */
+  /** Optional: an embedder that already holds the adapter declaration can pass it. */
   adapter?: AdapterInfo | undefined;
 }
 
@@ -27,44 +27,36 @@ interface ComposerProps {
 type BusyBehaviour = 'queue' | 'steer';
 
 /**
- * The composer: send, interrupt while a turn runs, and — when the session is
- * busy — Queue, with Steer offered only for a long-lived harness.
- *
- * `prompt` answers `202` when the turn *starts* (PLAN §2 decision 3), so a send
- * returns as soon as the turn is running and its progress arrives on the stream.
- *
- * **Which behaviour applies is visible before the click**: the buttons name it
- * ("Queue — runs after this turn"; "Steer — injects into this turn") and the
- * hint line repeats what Enter will do. `onBusy` is only ever sent with the
- * value of the button that was pressed; an idle send sends no `onBusy` at all,
- * because there is nothing to be busy behind.
- *
- * Steer is gated on `adapter.session.longLived`, which core derives from the
- * adapter implementing `openSession` — a process-per-turn harness has no running
- * turn to steer into. PLAN §11 open question 2 records the honest limit of that
- * flag: it cannot distinguish "can steer" from "can queue and switch live", so a
- * long-lived harness may still refuse a steer, and when it does the refusal is
- * core's own `code` + `hint` (never a mapping of our invention).
+ * The composer card: prompt textarea + coupled Model & Permission Mode chips +
+ * Send / Queue / Steer / Stop actions.
  */
-export function Composer({ client, sessionId, busy, onSubmitted, adapter: injectedAdapter }: ComposerProps) {
+export function Composer({
+  client,
+  sessionId,
+  session,
+  busy,
+  onSubmitted,
+  adapter: injectedAdapter,
+}: ComposerProps) {
+  const toast = useToast();
   const [text, setText] = useState('');
   const [refusal, setRefusal] = useState<Refusal | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   const [sending, setSending] = useState<BusyBehaviour | 'send' | null>(null);
   const [stopping, setStopping] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const fetched = useSessionAdapter(client, sessionId);
-  const adapter = injectedAdapter ?? fetched.adapter;
+  const directAdapter = useAdapterInfo(
+    client,
+    injectedAdapter === undefined ? session?.adapterId : undefined,
+  );
+  const fallbackAdapter = useSessionAdapter(
+    client,
+    injectedAdapter === undefined && session === undefined ? sessionId : undefined,
+  );
+  const adapter =
+    injectedAdapter ?? (session !== undefined ? directAdapter.adapter : fallbackAdapter.adapter);
+  const adapterRefusal = session !== undefined ? directAdapter.refusal : fallbackAdapter.refusal;
   const steer = steerAvailability(adapter);
-
-  // Switching conversations must not carry a half-typed prompt across. `sessionId`
-  // is the trigger, not a value the body reads — the same idiom the other hooks use.
-  useEffect(() => {
-    setText('');
-    setRefusal(null);
-    setNote(null);
-  }, []);
 
   const send = (onBusy?: BusyBehaviour): void => {
     const trimmed = text.trim();
@@ -72,15 +64,13 @@ export function Composer({ client, sessionId, busy, onSubmitted, adapter: inject
 
     setSending(onBusy ?? 'send');
     setRefusal(null);
-    setNote(null);
 
     void client
       .prompt(sessionId, { text: trimmed, ...(onBusy === undefined ? {} : { onBusy }) })
       .then((accepted) => {
         setText('');
-        if (accepted.queued === true) setNote('Queued — it runs when the current turn ends.');
-        else if (onBusy === 'steer') setNote('Sent into the running turn.');
-        else setNote('Turn started.');
+        if (accepted.queued === true) toast.push('Queued behind current turn.', 'info');
+        else if (onBusy === 'steer') toast.push('Sent into the running turn.', 'info');
         onSubmitted();
       })
       .catch((error: unknown) => setRefusal(refusalOf(error)))
@@ -91,109 +81,112 @@ export function Composer({ client, sessionId, busy, onSubmitted, adapter: inject
     if (stopping) return;
     setStopping(true);
     setRefusal(null);
-    setNote(null);
     void client
       .interrupt(sessionId)
-      .then(() => setNote('Interrupt requested — the harness is unwinding the turn.'))
+      .then(() => toast.push('Interrupt requested.', 'info'))
       .catch((error: unknown) => setRefusal(refusalOf(error)))
       .finally(() => setStopping(false));
   };
 
   const placeholder = busy
-    ? 'The agent is working — Queue a follow-up, Steer into this turn, or Stop'
-    : 'Send a prompt';
+    ? 'Working — queue a follow-up, steer, or stop…'
+    : 'Ask anything or run a /command…';
+
+  const hasText = text.trim() !== '';
 
   return (
-    <div className="shrink-0 border-t border-border bg-background pb-[env(safe-area-inset-bottom)]">
-      <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 py-3 max-compact:px-3">
-        <RefusalNotice refusal={refusal ?? fetched.refusal} className="mb-2" />
-        <NoteLine note={note} className="mb-2" />
+    <div className="shrink-0 bg-background pb-[env(safe-area-inset-bottom)]">
+      <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-1 pb-4 max-compact:px-3 max-compact:pb-3">
+        <RefusalNotice refusal={refusal ?? adapterRefusal} className="mb-2" />
 
-        <div className="flex items-end gap-2">
-          <Textarea
-            ref={textareaRef}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                // Enter repeats the primary behaviour for the current state:
-                // an ordinary turn when idle, a Queue when a turn is running.
-                send(busy ? 'queue' : undefined);
-              }
-            }}
-            placeholder={placeholder}
-            rows={1}
-            aria-label="Prompt"
-            className="min-h-11 max-h-48 resize-none text-ui-xl"
-          />
-          {busy ? (
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={stop}
-              disabled={stopping}
-              aria-label="Stop the running turn"
-            >
-              <Stop size={15} aria-hidden="true" />
-              {stopping ? 'Stopping…' : 'Stop'}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              onClick={() => send()}
-              disabled={sending !== null || text.trim() === ''}
-              aria-label="Send prompt"
-            >
-              <PaperPlaneTilt size={15} aria-hidden="true" />
-              {sending === 'send' ? 'Sending…' : 'Send'}
-            </Button>
-          )}
-        </div>
-
-        {busy ? (
-          <div className="mt-2 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => send('queue')}
-                disabled={sending !== null || text.trim() === ''}
-                title="Queue this text behind the running turn"
-              >
-                <Queue size={14} aria-hidden="true" />
-                {sending === 'queue' ? 'Queueing…' : 'Queue'}
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => send('steer')}
-                disabled={sending !== null || text.trim() === '' || !steer.available}
-                title={
-                  steer.available
-                    ? 'Send this text into the running turn'
-                    : 'This harness has no long-lived session, so there is nothing to steer into'
+        <div className="rounded-xl border border-border bg-card shadow-composer transition-colors focus-within:border-ring/60">
+          <div className="px-3.5 pt-3 pb-2">
+            <Textarea
+              ref={textareaRef}
+              variant="bare"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  send(busy ? 'queue' : undefined);
                 }
-              >
-                <ArrowBendDownRight size={14} aria-hidden="true" />
-                {sending === 'steer' ? 'Steering…' : 'Steer'}
-              </Button>
+              }}
+              placeholder={placeholder}
+              rows={1}
+              aria-label="Prompt"
+              className="min-h-10 max-h-48 text-ui-lg max-compact:text-base"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-2.5 py-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+              {session === undefined ? null : (
+                <>
+                  <ModelChip client={client} session={session} adapter={adapter} />
+                  <ModeChip client={client} session={session} adapter={adapter} />
+                </>
+              )}
             </div>
 
-            <p className="text-ui-2xs text-muted-foreground">
-              Queue runs after this turn · Steer injects into it. Enter queues.
-            </p>
-
-            <DisabledReason reason={steer.reason} />
+            <div className="flex shrink-0 items-center gap-1.5">
+              {busy ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => send('queue')}
+                    disabled={sending !== null || !hasText}
+                    title="Queue this prompt behind the running turn (Enter)"
+                  >
+                    <Queue size={13} aria-hidden="true" />
+                    {sending === 'queue' ? 'Queueing…' : 'Queue'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => send('steer')}
+                    disabled={sending !== null || !hasText || !steer.available}
+                    title={steer.available ? 'Inject into the running turn' : (steer.reason ?? undefined)}
+                  >
+                    <ArrowBendDownRight size={13} aria-hidden="true" />
+                    {sending === 'steer' ? 'Steering…' : 'Steer'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="xs"
+                    onClick={stop}
+                    disabled={stopping}
+                    aria-label="Stop the running turn"
+                  >
+                    <Stop size={13} aria-hidden="true" />
+                    {stopping ? 'Stopping…' : 'Stop'}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="mr-1 hidden text-ui-2xs text-muted-foreground wide:inline">
+                    Enter to send
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={hasText ? 'default' : 'secondary'}
+                    onClick={() => send()}
+                    disabled={sending !== null || !hasText}
+                    aria-label="Send prompt"
+                  >
+                    <PaperPlaneTilt size={13} aria-hidden="true" />
+                    {sending === 'send' ? 'Sending…' : 'Send'}
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
-        ) : (
-          <div className="mt-1.5 text-ui-2xs text-muted-foreground">
-            Enter to send · Shift+Enter for a new line. When a turn is running, Enter queues behind it.
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

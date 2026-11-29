@@ -49,16 +49,18 @@ export function OperationsControl({ client, session, adapter }: ControlProps) {
     <div className="space-y-3">
       <div className="space-y-1.5">
         <span className="text-ui-sm font-medium text-foreground">Shell command</span>
-        <div className="flex items-end gap-2">
+        <div className="flex items-center gap-2">
           <Input
             aria-label="Shell command to run in the session"
             value={command}
             placeholder="e.g. pwd"
             onChange={(event) => setCommand(event.target.value)}
             disabled={shellBlock !== null || shellAction.pending}
+            className="h-8 text-ui-sm max-compact:text-base"
           />
           <Button
             type="button"
+            size="sm"
             onClick={runShell}
             disabled={shellBlock !== null || shellAction.pending || command.trim() === ''}
             title={shellBlock ?? undefined}
@@ -74,16 +76,18 @@ export function OperationsControl({ client, session, adapter }: ControlProps) {
 
       <div className="space-y-1.5">
         <span className="text-ui-sm font-medium text-foreground">Stop a background task</span>
-        <div className="flex items-end gap-2">
+        <div className="flex items-center gap-2">
           <Input
             aria-label="Background task id to stop"
             value={taskId}
             placeholder="task id"
             onChange={(event) => setTaskId(event.target.value)}
             disabled={tasksBlock !== null || taskAction.pending}
+            className="h-8 text-ui-sm max-compact:text-base"
           />
           <Button
             type="button"
+            size="sm"
             variant="outline"
             onClick={stopTask}
             disabled={tasksBlock !== null || taskAction.pending || taskId.trim() === ''}
