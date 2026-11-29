@@ -1,0 +1,182 @@
+import { useEffect, useId, useState } from 'react';
+import type { Message } from '../../../shared/api.ts';
+import { ArrowUUpLeft } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Select } from '@/components/ui/select.tsx';
+import { useAction } from './action.ts';
+import { availability, firstReason, idleAvailability } from './capability.ts';
+import type { ControlProps } from './control-props.ts';
+import { DisabledReason } from './control-section.tsx';
+import { NoteLine, RefusalNotice, refusalOf, type Refusal } from './refusal.tsx';
+
+interface TurnOption {
+  turnId: string;
+  label: string;
+  at: number;
+}
+
+const LABEL_MAX = 60;
+
+/** The first text the turn said, whichever role said it — enough to recognise it. */
+function firstText(message: Message): string | null {
+  for (const block of message.blocks) {
+    if (block.type !== 'text') continue;
+    const text = block.text.replace(/\s+/g, ' ').trim();
+    if (text !== '') return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX)}…` : text;
+  }
+  return null;
+}
+
+/**
+ * The turns a rollback can aim at, newest first.
+ *
+ * Built from `messages()` rather than from the event stream: the transcript is
+ * core's own projection and carries each message's `turnId`, so the ids offered
+ * here are exactly the ids `sessions.rollback()` accepts.
+ */
+function turnsOf(messages: readonly Message[]): TurnOption[] {
+  const found = new Map<string, TurnOption>();
+
+  for (const message of messages) {
+    if (message.turnId === undefined) continue;
+    const text = firstText(message);
+    const existing = found.get(message.turnId);
+    if (existing === undefined) {
+      found.set(message.turnId, { turnId: message.turnId, label: text ?? '(no text)', at: message.at });
+    } else if (existing.label === '(no text)' && text !== null) {
+      existing.label = text;
+    }
+  }
+
+  return [...found.values()].sort((a, b) => b.at - a.at);
+}
+
+/**
+ * Drop the conversation back to just BEFORE a turn (`capabilities.rollback`).
+ *
+ * The log keeps the removed turns — only the projection stops showing them — so
+ * the confirmation is a checkbox about consequence, not a scare dialog. A turn is
+ * addressed by the id core already stamped on its messages.
+ *
+ * When the harness does not declare `rollback` the select and button are still
+ * rendered, disabled, with that declaration as the reason.
+ */
+export function RollbackControl({ client, session, adapter }: ControlProps) {
+  const gate = availability(adapter, 'rollback');
+  const idle = idleAvailability(session.state);
+  const blockReason = firstReason(gate, idle);
+  const blocked = blockReason !== null;
+
+  const [turns, setTurns] = useState<TurnOption[] | undefined>(undefined);
+  const [loading, setLoading] = useState(true);
+  const [loadRefusal, setLoadRefusal] = useState<Refusal | null>(null);
+  // A deliberate re-read trigger: a rollback shrinks the projection (see the deps).
+  const [nonce, setNonce] = useState(0);
+  const [selected, setSelected] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const confirmId = useId();
+  const action = useAction();
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    void client
+      .messages(session.id)
+      .then((messages) => {
+        if (!live) return;
+        setTurns(turnsOf(messages));
+        setLoadRefusal(null);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        setLoadRefusal(refusalOf(error));
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [client, session.id, nonce]);
+
+  // The newest turn is the useful default: "undo what just happened".
+  const chosen = selected === '' ? (turns?.[0]?.turnId ?? '') : selected;
+  const chosenLabel = turns?.find((turn) => turn.turnId === chosen)?.label ?? null;
+  const busy = blocked || action.pending;
+  const hasTurns = turns !== undefined && turns.length > 0;
+
+  const rollback = (): void => {
+    action.run(async () => {
+      await client.rollback(session.id, { turnId: chosen });
+      setConfirmed(false);
+      setSelected('');
+      // The projection shrank, so the turn list must be re-read.
+      setNonce((value) => value + 1);
+      return `Rolled back to just before ${chosen}. The log keeps the removed turns.`;
+    });
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <span className="text-ui-sm font-medium text-foreground">Roll back</span>
+
+      {hasTurns ? (
+        <Select
+          aria-label="Turn to roll back to"
+          value={chosen}
+          onChange={(event) => {
+            setSelected(event.target.value);
+            setConfirmed(false);
+          }}
+          disabled={busy}
+        >
+          {turns.map((turn) => (
+            <option key={turn.turnId} value={turn.turnId}>
+              {`${turn.turnId} — ${turn.label}`}
+            </option>
+          ))}
+        </Select>
+      ) : (
+        <Select aria-label="Turn to roll back to" value="" disabled>
+          <option value="">{loading ? 'Reading turns…' : 'No turns yet'}</option>
+        </Select>
+      )}
+
+      <div className="flex items-start gap-2 text-ui-2xs text-muted-foreground">
+        <Checkbox
+          id={confirmId}
+          checked={confirmed}
+          onCheckedChange={setConfirmed}
+          disabled={busy || !hasTurns}
+          aria-label="Confirm the rollback"
+        />
+        <label htmlFor={confirmId}>
+          {`Discard this turn and every later one from the conversation${
+            chosenLabel === null ? '' : ` (“${chosenLabel}”)`
+          }.`}
+        </label>
+      </div>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={rollback}
+        disabled={busy || !confirmed || chosen === ''}
+      >
+        <ArrowUUpLeft size={14} aria-hidden="true" />
+        Roll back
+      </Button>
+
+      {hasTurns || blocked ? null : (
+        <p className="text-ui-2xs text-muted-foreground">No turns yet — there is nothing to roll back to.</p>
+      )}
+
+      <DisabledReason reason={blockReason} />
+      <RefusalNotice refusal={action.refusal ?? loadRefusal} />
+      <NoteLine note={action.note} />
+    </div>
+  );
+}

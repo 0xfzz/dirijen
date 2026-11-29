@@ -2,6 +2,9 @@ import type { AttentionRequest, Session, Workspace } from '../../shared/api.ts';
 import { ScrollArea } from '@/components/ui/scroll-area.tsx';
 import { Separator } from '@/components/ui/separator.tsx';
 import { cn } from '@/lib/utils.ts';
+import { useApp } from '../hooks/app-context.tsx';
+import { SessionControls } from './controls/session-controls.tsx';
+import { PolicyPanel } from './policy-panel.tsx';
 import { sessionStateLabel } from './session-title.ts';
 
 interface DetailPanelProps {
@@ -22,16 +25,33 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * The detail side panel: the facts behind the open conversation.
+ * The detail side panel: the facts behind the open conversation, and every
+ * control its harness can honour.
  *
- * W5 grows this into the controls surface (model/mode/config, fork, compact,
- * rollback, export). W3 shows what is already known without a control to wire.
+ * The controls read the adapter's declaration and disable-with-a-reason whatever
+ * it does not declare (see `controls/capability.ts`), so this panel is also the
+ * answer to "what can this harness not do?".
+ *
+ * The policy panel is global rather than per-session, so it is rendered even with
+ * nothing selected — a user whose harness cannot ask still needs to load rules.
  */
 export function DetailPanel({ session, workspace, pending }: DetailPanelProps) {
+  const { client } = useApp();
+
   if (session === undefined) {
     return (
-      <div className="flex h-full items-center justify-center bg-sidebar p-6 text-center text-ui-sm text-muted-foreground">
-        Select a conversation to see its details.
+      <div className={cn('flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground')}>
+        <div className="flex h-14 shrink-0 items-center border-b border-sidebar-border px-3">
+          <span className="truncate text-ui-xl font-semibold">Details</span>
+        </div>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="space-y-3 p-3">
+            <p className="text-ui-sm text-muted-foreground">
+              Select a conversation to see its details and controls.
+            </p>
+            <PolicyPanel />
+          </div>
+        </ScrollArea>
       </div>
     );
   }
@@ -41,7 +61,7 @@ export function DetailPanel({ session, workspace, pending }: DetailPanelProps) {
     { label: 'Adapter', value: session.adapterId },
     { label: 'State', value: sessionStateLabel(session.state) },
     { label: 'Model', value: session.model ?? session.activeModel ?? '(harness default)' },
-    { label: 'Permission mode', value: session.permissionMode ?? '(default)' },
+    { label: 'Permission mode', value: session.permissionMode ?? session.modeCurrent ?? '(default)' },
     { label: 'Workspace', value: workspace?.name ?? session.workspaceId },
     { label: 'Folder', value: session.cwd },
     { label: 'Native id', value: session.nativeId ?? '(none yet)' },
@@ -81,26 +101,14 @@ export function DetailPanel({ session, workspace, pending }: DetailPanelProps) {
             )}
           </div>
 
-          {session.commands.length === 0 ? null : (
-            <>
-              <Separator />
-              <div className="space-y-2">
-                <div className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">
-                  Harness commands
-                </div>
-                <ul className="space-y-1">
-                  {session.commands.map((command) => (
-                    <li key={command.name} className="min-w-0">
-                      <span className="font-mono text-ui-sm">{command.name}</span>
-                      {command.description === undefined ? null : (
-                        <span className="text-ui-2xs text-muted-foreground"> — {command.description}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          )}
+          <Separator />
+
+          {/* Keyed by session: staged values and refusals belong to one conversation. */}
+          <SessionControls key={session.id} client={client} session={session} />
+
+          <Separator />
+
+          <PolicyPanel sessionId={session.id} />
         </div>
       </ScrollArea>
     </div>

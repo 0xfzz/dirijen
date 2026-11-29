@@ -80,6 +80,12 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
     sessions: sessionsState.sessions as Session[],
     refreshing: sessionsState.loading,
     onRefresh: sessionsState.refresh,
+    // Creating a conversation should OPEN it: refresh the list so the sidebar has
+    // the new session, then select it so the user is not left hunting for it.
+    onSessionCreated: (created: Session) => {
+      sessionsState.refresh();
+      onSelect(created.id);
+    },
   };
 
   const mainPane = (

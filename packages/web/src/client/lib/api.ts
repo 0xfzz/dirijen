@@ -164,7 +164,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
   const headers = (): Record<string, string> =>
     options.token === undefined ? {} : { authorization: `Bearer ${options.token}` };
 
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: string, path: string, body?: unknown, asText = false): Promise<T> {
     const init: RequestInit = { method, headers: headers() };
     if (body !== undefined) {
       init.body = JSON.stringify(body);
@@ -176,17 +176,19 @@ export function createClient(options: ClientOptions = {}): WireClient {
     if (res.status === 204) return undefined as T;
 
     const text = await res.text();
-    let parsed: unknown = null;
-    if (text !== '') {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = text;
-      }
-    }
 
+    // A failure is the wire's error shape in every case, so decode it before
+    // deciding how to return a success.
     if (!res.ok) {
-      const shaped = parsed as WireErrorBody | string | null;
+      let failure: unknown = null;
+      if (text !== '') {
+        try {
+          failure = JSON.parse(text);
+        } catch {
+          failure = text;
+        }
+      }
+      const shaped = failure as WireErrorBody | string | null;
       if (shaped !== null && typeof shaped === 'object' && 'error' in shaped) {
         const { code, message, hint } = shaped.error;
         throw new WireError(res.status, code, message, hint);
@@ -194,7 +196,17 @@ export function createClient(options: ClientOptions = {}): WireClient {
       throw new WireError(res.status, 'INTERNAL', typeof shaped === 'string' ? shaped : res.statusText);
     }
 
-    return parsed as T;
+    // `asText` is for routes whose payload IS text (an export), where parsing it
+    // would be a type lie: the JSON export is served as application/json but is
+    // a document the caller wants verbatim, not a value to consume.
+    if (asText) return text as T;
+
+    if (text === '') return null as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      return text as T;
+    }
   }
 
   return {
@@ -259,7 +271,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
         })}`,
       ),
     exportSession: (id, format = 'json') =>
-      call('GET', `/api/sessions/${enc(id)}/export${query({ format })}`),
+      call('GET', `/api/sessions/${enc(id)}/export${query({ format })}`, undefined, true),
 
     attention: (filter = {}) =>
       call(

@@ -22,6 +22,8 @@ interface ThreadPaneProps {
     sessions: Parameters<typeof OnboardingState>[0]['sessions'];
     refreshing: boolean;
     onRefresh: () => void;
+    /** Select a session the onboarding form just created. */
+    onSessionCreated: Parameters<typeof OnboardingState>[0]['onSessionCreated'];
   };
   onOpenSessions?: (() => void) | undefined;
   onOpenDetail?: (() => void) | undefined;
@@ -65,6 +67,7 @@ export function ThreadPane({
             sessions={onboarding.sessions}
             refreshing={onboarding.refreshing}
             onRefresh={onboarding.onRefresh}
+            onSessionCreated={onboarding.onSessionCreated}
           />
         </div>
       </div>
