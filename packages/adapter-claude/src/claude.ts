@@ -120,20 +120,35 @@ export const claudeSpec: ExecAdapterSpec = {
   },
 
   /**
-   * Claude Code has no command that lists models: `--model` takes an alias for the
-   * latest model, or a model's full name. Its `--help` is the only place it names
-   * the aliases, so they are stated here rather than scraped from help at runtime
-   * (help is what the tests check, not what the server parses).
+   * Claude Code has no command that lists models — and no validation either: an id
+   * it does not know is announced as `unrecognized_model` and then attempted
+   * anyway. So the catalogue is a maintained statement rather than a query, which
+   * is exactly what the contract's `known` field exists for.
    *
-   * `test/models.test.ts` fails if the CLI stops naming one of these, so a rename
-   * is caught by the suite instead of silently shrinking the picker. Full names
-   * stay available: the composer's model popover always accepts a typed id.
+   * Stated from the CLI's own alias table (Claude Code 2.1.332), which resolves
+   * `opus -> claude-opus-5-5`, `sonnet -> claude-sonnet-5-5`,
+   * `haiku -> claude-haiku-5-5`, `fable -> claude-fable-5-2`. Publish the ALIASES,
+   * not those ids: an id pins one snapshot and goes stale, an alias tracks its
+   * family, and the alias is what `--help` documents. Re-read that table when the
+   * CLI majors move.
+   *
+   * The labels are distinct on purpose. `--help` describes every alias with the one
+   * sentence "an alias for the latest model", and repeating it verbatim gave the
+   * composer four rows that read identically — correct data, unusable picker. The
+   * id still shows beside the label, so nothing is hidden.
+   *
+   * `test/models.test.ts` holds the three help-documented aliases against the
+   * binary, so a rename fails the suite instead of quietly shrinking the picker.
+   * `haiku` is resolved by the CLI but never named in `--help`, so it is pinned as
+   * an explicit extra rather than loosening the help check for everything. Full
+   * names stay reachable either way: the popover always accepts a typed id.
    */
   models: {
     known: [
-      { id: 'opus', name: 'alias for the latest model' },
-      { id: 'sonnet', name: 'alias for the latest model' },
-      { id: 'fable', name: 'alias for the latest model' },
+      { id: 'opus', name: 'Opus (latest)' },
+      { id: 'sonnet', name: 'Sonnet (latest)' },
+      { id: 'haiku', name: 'Haiku (latest)' },
+      { id: 'fable', name: 'Fable (latest)' },
     ],
   },
 
