@@ -1,0 +1,212 @@
+/**
+ * agy's own record of a conversation, paged newest-first.
+ *
+ * Each conversation is a SQLite file, `~/.gemini/<app>/conversations/<id>.db`, whose
+ * `steps` table holds one protobuf message per step. The schema is not published, so
+ * ONLY the fields observed on real conversations are read (agy 1.5.x), by number:
+ *
+ *   step_type 14   a user turn            19.2        the text
+ *   step_type 15   a model step           20.1        text, 20.7 = a tool call
+ *                                         (1 id, 2 name, 3 arguments as JSON)
+ *   step_type 132  a tool result          5.4.1       the call id it answers,
+ *                                         140.2.1     the result as JSON
+ *   every step                            5.1.1       seconds since the epoch
+ *
+ * Other step types (injected system messages, bookkeeping) are not the conversation
+ * and are skipped. A step whose bytes do not parse is skipped too, so a future agy
+ * that changes a field degrades to a thinner thread, never an error.
+ */
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import {
+  type Block,
+  type Message,
+  type NativeHistoryPage,
+  type NativeHistoryRequest,
+  pageNewestFirst,
+} from '@dirijen/core/adapter';
+
+interface Field {
+  num: number;
+  value?: bigint;
+  bytes?: Uint8Array;
+}
+
+/** Decode one protobuf message's top-level fields; `undefined` if the bytes are not one. */
+export function decode(buf: Uint8Array): Field[] | undefined {
+  const fields: Field[] = [];
+  let i = 0;
+  const varint = (): bigint => {
+    let result = 0n;
+    let shift = 0n;
+    for (;;) {
+      const byte = buf[i++];
+      if (byte === undefined || shift > 63n) throw new Error('bad varint');
+      result |= BigInt(byte & 127) << shift;
+      if ((byte & 128) === 0) return result;
+      shift += 7n;
+    }
+  };
+  try {
+    while (i < buf.length) {
+      const key = varint();
+      const num = Number(key >> 3n);
+      const wire = Number(key & 7n);
+      if (num === 0) return undefined;
+      if (wire === 0) fields.push({ num, value: varint() });
+      else if (wire === 1) i += 8;
+      else if (wire === 5) i += 4;
+      else if (wire === 2) {
+        const length = Number(varint());
+        if (i + length > buf.length) return undefined;
+        fields.push({ num, bytes: buf.subarray(i, i + length) });
+        i += length;
+      } else return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return i === buf.length ? fields : undefined;
+}
+
+const utf8 = new TextDecoder();
+
+/** The first sub-message at `path` (field numbers), or the string at its end. */
+function dig(buf: Uint8Array | undefined, ...path: number[]): Uint8Array | undefined {
+  let current = buf;
+  for (const num of path) {
+    if (!current) return undefined;
+    const field = decode(current)?.find((f) => f.num === num && f.bytes !== undefined);
+    current = field?.bytes;
+  }
+  return current;
+}
+
+const textAt = (buf: Uint8Array | undefined, ...path: number[]): string | undefined => {
+  const bytes = dig(buf, ...path);
+  return bytes === undefined ? undefined : utf8.decode(bytes);
+};
+
+function secondsAt(buf: Uint8Array): number {
+  const stamp = dig(buf, 5, 1);
+  const seconds = stamp ? decode(stamp)?.find((f) => f.num === 1)?.value : undefined;
+  return seconds === undefined ? 0 : Number(seconds) * 1000;
+}
+
+export interface AgyStep {
+  idx: number;
+  type: number;
+  payload: Uint8Array;
+}
+
+function parseJson(text: string | undefined): unknown {
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The steps -> the thread. Pure, so it is tested against encoded fixtures. */
+export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[] {
+  const messages: Message[] = [];
+  const calls = new Map<string, Extract<Block, { type: 'tool_call' }>>();
+  let assistant: Message | undefined;
+
+  for (const step of steps) {
+    const at = secondsAt(step.payload);
+    if (step.type === 14) {
+      const text = textAt(step.payload, 19, 2);
+      assistant = undefined;
+      if (text === undefined || text.trim() === '') continue;
+      messages.push({
+        id: `native_${step.idx}`,
+        sessionId,
+        seq: step.idx,
+        at,
+        role: 'user',
+        blocks: [{ type: 'text', text }],
+      });
+    } else if (step.type === 15) {
+      const body = dig(step.payload, 20);
+      if (!body) continue;
+      const blocks: Block[] = [];
+      const text = textAt(body, 1);
+      if (text !== undefined && text.trim() !== '') blocks.push({ type: 'text', text });
+      const call = dig(body, 7);
+      const id = textAt(call, 1);
+      if (id !== undefined) {
+        const block: Extract<Block, { type: 'tool_call' }> = {
+          type: 'tool_call',
+          id,
+          name: textAt(call, 2) ?? 'tool',
+          input: parseJson(textAt(call, 3)),
+          status: 'in_progress',
+        };
+        calls.set(id, block);
+        blocks.push(block);
+      }
+      if (blocks.length === 0) continue;
+      // A run of model steps between two user turns is one reply.
+      if (!assistant) {
+        assistant = { id: `native_${step.idx}`, sessionId, seq: step.idx, at, role: 'assistant', blocks: [] };
+        messages.push(assistant);
+      }
+      assistant.blocks.push(...blocks);
+    } else if (step.type === 132) {
+      const id = textAt(step.payload, 5, 4, 1);
+      const call = id === undefined ? undefined : calls.get(id);
+      if (!call) continue;
+      const output = textAt(step.payload, 140, 2, 1);
+      call.status = 'ok';
+      if (output !== undefined) {
+        call.result = parseJson(output);
+        call.output = output;
+      }
+    }
+  }
+  return messages;
+}
+
+/** `~/.gemini/<app>/conversations/<id>.db`, whichever app directory holds it. */
+function findConversation(nativeId: string, home: string): string | undefined {
+  if (!/^[A-Za-z0-9-]+$/.test(nativeId)) return undefined;
+  const root = join(home, '.gemini');
+  let apps: string[];
+  try {
+    apps = readdirSync(root);
+  } catch {
+    return undefined;
+  }
+  for (const app of apps) {
+    const path = join(root, app, 'conversations', `${nativeId}.db`);
+    if (existsSync(path)) return path;
+  }
+  return undefined;
+}
+
+export async function readAgyHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
+  const path = findConversation(opts.nativeId, opts.env?.HOME ?? process.env.HOME ?? homedir());
+  if (!path) return { messages: [] };
+  try {
+    // Lazy: `node:sqlite` is experimental and absent before Node 22.5.
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      const rows = db.prepare('select idx, step_type, step_payload from steps order by idx').all();
+      const steps: AgyStep[] = [];
+      for (const row of rows) {
+        const payload = row.step_payload;
+        if (!(payload instanceof Uint8Array)) continue;
+        steps.push({ idx: Number(row.idx), type: Number(row.step_type), payload });
+      }
+      return pageNewestFirst(messagesFromSteps(steps, opts.nativeId), opts.cursor, opts.limit);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return { messages: [] };
+  }
+}

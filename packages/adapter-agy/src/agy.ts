@@ -27,6 +27,7 @@ import {
   type Question,
   str,
 } from '@dirijen/core/adapter';
+import { readAgyHistory } from './agy-history.ts';
 import { listAgyConversations } from './agy-sessions.ts';
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -205,6 +206,7 @@ export const agySpec: AcpAdapterSpec = {
   // directory column, so entries have no cwd — see agy-sessions.ts for why a scope
   // cannot be applied rather than returning nothing.
   nativeSessions: listAgyConversations,
+  nativeHistory: readAgyHistory,
 
   resumeArgv: (nativeId) => ['agy', '--conversation', nativeId],
 };
