@@ -166,3 +166,52 @@ test('a multi-step turn announces its session once, not once per step', async ()
   assert.equal(started.length, 1, 'step_start repeats; the session does not');
   assert.equal(events.filter((event) => event.type === 'turn.completed').length, 1);
 });
+
+test('opencode v2 run frames keep part.id, part.state.title, and error.message', async () => {
+  const mapLine = replayMapLine(opencodeSpec, { cwd: '/tmp/dj-v2' });
+  const v2Lines = [
+    JSON.stringify({
+      type: 'tool_use',
+      timestamp: 1796041626120,
+      sessionID: 'ses_v2',
+      part: {
+        partID: 'prt_1',
+        type: 'tool',
+        id: 'call_v2_1',
+        tool: 'read',
+        state: {
+          status: 'completed',
+          input: { path: 'a.txt' },
+          output: 'hello run v2',
+          title: 'read a.txt',
+        },
+      },
+    }),
+    JSON.stringify({
+      type: 'error',
+      timestamp: 1796040979508,
+      sessionID: 'ses_v2',
+      error: {
+        type: 'provider.free-limit',
+        message: 'Free usage limit reached.',
+      },
+    }),
+  ];
+
+  const events = [];
+  for (const line of v2Lines) {
+    events.push(...(await mapLine(line)));
+  }
+
+  assert.equal(events.length, 2);
+  assert.equal(events[0]?.type, 'tool.result');
+  if (events[0]?.type === 'tool.result') {
+    assert.equal(events[0].id, 'call_v2_1');
+    assert.equal(events[0].title, 'read a.txt');
+    assert.equal(events[0].status, 'ok');
+  }
+  assert.equal(events[1]?.type, 'error');
+  if (events[1]?.type === 'error') {
+    assert.equal(events[1].message, 'Free usage limit reached.');
+  }
+});

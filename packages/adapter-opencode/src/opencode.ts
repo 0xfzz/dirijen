@@ -1,10 +1,10 @@
 /**
  * OpenCode — a TypeScript adapter spec.
  *
- * VERIFIED 2026-11-28 against `opencode 1.18.35`, `opencode run --format json`,
- * model `opencode/deepseek-v4.1-flash-free`. Fixtures: test/fixtures/opencode-*.ndjson.
+ * Verified against `opencode 1.18.35` and `opencode 2.4.3` (`opencode run --format json`).
+ * Fixtures: test/fixtures/opencode-*.ndjson.
  *
- * Ground truth changed three things from the first draft:
+ * Ground truth notes:
  *
  *   1. There is NO init/session-begins line. The session id is `sessionID` on
  *      EVERY line, so "announce the session when that field exists" matches every
@@ -12,8 +12,9 @@
  *      announced on `step_start` instead.
  *   2. Text lives at `part.text`, not `text`.
  *   3. A tool is reported ONCE, already finished: `type:"tool_use"` with
- *      `part.state.status = "completed"` and the output inline. There is no
- *      separate result line, so the event carries `name` alongside the result.
+ *      `part.state.status = "completed"` and the output inline. In v2 the call id
+ *      moved from `part.callID` to `part.id`, and title lives at `part.state.title`.
+ *   4. Errors put the message at `error.message` in v2 (v1 used `error.data.message`).
  *
  * Turn end is `step_finish` with `part.reason`: `"stop"` ends the turn,
  * `"tool-calls"` means another step follows.
@@ -27,11 +28,11 @@ const status = (line: Line): unknown => get(part(line), 'state', 'status');
 
 /** Every field of a finished tool call: name + input + output arrive together. */
 const toolFields = {
-  id: (l: Line) => str(get(part(l), 'callID')),
+  id: (l: Line) => str(get(part(l), 'id')) ?? str(get(part(l), 'callID')),
   name: (l: Line) => str(get(part(l), 'tool')),
   input: (l: Line) => get(part(l), 'state', 'input'),
   result: (l: Line) => get(part(l), 'state', 'output'),
-  title: (l: Line) => str(get(part(l), 'title')),
+  title: (l: Line) => str(get(part(l), 'state', 'title')) ?? str(get(part(l), 'title')),
 };
 
 /**
@@ -143,7 +144,7 @@ export const opencodeSpec: ExecAdapterSpec = {
     {
       event: 'error',
       when: (l) => l.type === 'error',
-      set: { message: (l) => str(get(l, 'error', 'data', 'message')) },
+      set: { message: (l) => str(get(l, 'error', 'message')) ?? str(get(l, 'error', 'data', 'message')) },
     },
   ],
 
@@ -164,9 +165,9 @@ export const opencodeSpec: ExecAdapterSpec = {
     requiresUnmodifiedBinary: true,
   },
 
-  // Its own sessions, from the SQLite store via `opencode db` — NOT from
-  // `opencode session list`, which prints nothing on this build. See
-  // opencode-sessions.ts.
+  // Its own sessions via `opencode acp` `session/list` (`opencode db` and `opencode
+  // session list` are absent or project-scoped in v2), and history via
+  // `opencode session export`.
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
 };

@@ -27,16 +27,17 @@ From the CLI, the one-shot exec spec: `dirijen adapters --adapter @dirijen/adapt
 
 ## Verified
 
-`opencode` **1.18.35**, live on 2026-11-29 (`DIRIJEN_LIVE_OPENCODE=1`):
+`opencode` **2.4.3** (and earlier **1.18.35**), live (`DIRIJEN_LIVE_OPENCODE=1`):
 
-- memory across turns in one session, and a stable native id;
-- a live mode switch (`plan`) and a live model switch;
+- memory across turns in one session (`session/new` / `session/resume` / `session/fork`), and a stable native id;
+- a live mode switch (`session/set_mode`) and a live model switch via ACP Config Options (`session/set_config_option` with `configId: 'model'`, replacing v1's removed `session/set_model`);
+- handshake `configOptions` parsing for `availableModels` + current model;
 - an unknown mode and an unknown model are both refused by the harness, as errors;
-- an interrupt ends a held turn as `cancelled` in about 2.7 s, and the session goes on;
-- a shell read of a file outside the project raises a real permission request, with
-  `allow_once`, `allow_always` and `reject_once` options.
+- an interrupt ends a held turn as `cancelled`, and the session goes on;
+- a permission ask raises a real `session/request_permission` with `allow_once`, `allow_always`, and `reject_once` options;
+- native session listing via `opencode acp` `session/list` (`opencode db` was removed in v2) and history export via `opencode session export`.
 
-The exec spec was verified against the same version earlier (fixtures in `test/fixtures/opencode-*.ndjson`).
+The exec spec (`opencode run --format json`) handles v2's `part.id`, `part.state.title`, and `error.message` alongside v1 fixtures.
 
 The ACP path is replayed offline from `test/fixtures/acp-opencode-session.ndjson` (two turns and
 the permission ask) by `test/fixture-acp-session.test.ts`.
@@ -54,8 +55,6 @@ found; it looked like a provider delay.
 
 ## Not supported yet
 
-- **Native session import.** `opencode` lists its sessions over ACP (`session/list`), but this
-  wrapper does not expose that yet.
 - **Harness-side permission memory.** A permission the user grants "always" in the harness is not
   reflected in core's `allow_session` scope.
 

@@ -12,7 +12,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { defineAcpAdapter } from '@dirijen/acp';
+import { defineAcpAdapter, modelsFromHandshakeSpec } from '@dirijen/acp';
 import { createDirijen } from '@dirijen/core';
 import type { AgentEvent, AttentionRequest } from '@dirijen/core/adapter';
 import { opencodeAcpSpec } from '../src/opencode-acp.ts';
@@ -85,4 +85,49 @@ test('O-R2 — a recorded tool call maps onto a tool.call event, not raw', async
     'the shell command is reported as a tool call',
   );
   assert.equal(events.at(-1)?.type, 'turn.completed');
+});
+
+test('O-R3 — v2 ACP configOptions models, set_config_option model switch, and session/fork wire shape', async () => {
+  const parsed = modelsFromHandshakeSpec(opencodeAcpSpec.models?.session, {
+    sessionId: 'ses_v2',
+    configOptions: [
+      {
+        id: 'effort',
+        category: 'thought_level',
+        currentValue: 'default',
+        options: [{ value: 'low', name: 'Low' }],
+      },
+      {
+        id: 'model',
+        category: 'model',
+        currentValue: 'opencode/seaglass-alpha-free',
+        options: [
+          { value: 'opencode/seaglass-alpha-free', name: 'OpenCode / Seaglass Alpha Free' },
+          { value: 'opencode/big-pickle', name: 'OpenCode / Big Pickle' },
+        ],
+      },
+    ],
+  });
+  assert.equal(parsed.current, 'opencode/seaglass-alpha-free');
+  assert.deepEqual(parsed.available, [
+    { id: 'opencode/seaglass-alpha-free', name: 'OpenCode / Seaglass Alpha Free', default: true },
+    { id: 'opencode/big-pickle', name: 'OpenCode / Big Pickle' },
+  ]);
+
+  assert.equal(opencodeAcpSpec.models?.set?.method, 'session/set_config_option');
+  assert.deepEqual(opencodeAcpSpec.models?.set?.params({ session: 'ses_v2', model: 'opencode/big-pickle' }), {
+    sessionId: 'ses_v2',
+    configId: 'model',
+    value: 'opencode/big-pickle',
+  });
+
+  assert.equal(opencodeAcpSpec.fork?.method, 'session/fork');
+  assert.deepEqual(opencodeAcpSpec.fork?.params({ session: 'ses_v2', cwd: '/tmp/proj' }), {
+    sessionId: 'ses_v2',
+    cwd: '/tmp/proj',
+  });
+
+  const adapter = defineAcpAdapter(replaySpec);
+  assert.equal(adapter.capabilities.fork, true);
+  assert.equal(adapter.capabilities.modes, true);
 });

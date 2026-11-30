@@ -1,70 +1,121 @@
 /**
  * opencode's stored sessions -> sessions a client can import.
  *
- * Recorded rows, not a live database: these cover the mapping and the scope rules.
- * The rows are shaped exactly like `opencode db "<sql>" --format json` output on
- * this machine, including the subagent session that real data contains.
+ * Covers the pure mapping of ACP `session/list` entries (`sessionsFromAcpList`)
+ * and end-to-end pagination/filtering via a local stub binary.
  */
 import assert from 'node:assert/strict';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { opencodeSpec } from '../src/opencode.ts';
 import { opencodeAcpSpec } from '../src/opencode-acp.ts';
-import { SESSIONS_QUERY, sessionsFromRows } from '../src/opencode-sessions.ts';
+import { listOpencodeSessions, sessionsFromAcpList } from '../src/opencode-sessions.ts';
 
-const ROWS = [
+const ENTRIES = [
   {
-    id: 'ses_19ca55bedffeS1SuU3ynkmwcds',
+    sessionId: 'ses_19ca55bedffeS1SuU3ynkmwcds',
     title: 'Survey mobile Flutter source',
-    directory: '/home/user/workspace/api',
-    time_updated: 1779886648142,
+    cwd: '/home/user/workspace/api',
+    updatedAt: '2026-10-01T12:13:08.877Z',
   },
-  { id: 'ses_2', title: '', directory: null, time_updated: 1779000000000 },
+  {
+    sessionId: 'ses_child',
+    title: 'Explore helper (@explore subagent)',
+    cwd: '/home/user/workspace/api',
+    updatedAt: '2026-10-01T12:14:00.000Z',
+    _meta: { 'opencode/child-session': { id: 'ses_child', parentID: 'ses_19ca55bedffeS1SuU3ynkmwcds' } },
+  },
+  { sessionId: 'ses_2', title: '', cwd: null, updatedAt: 1779000000000 },
 ];
 
-test('rows become sessions, with absent values omitted rather than emptied', () => {
-  const sessions = sessionsFromRows(ROWS);
+test('ACP session/list entries become sessions; child sessions and blank titles are omitted', () => {
+  const sessions = sessionsFromAcpList(ENTRIES);
   assert.equal(sessions.length, 2);
   assert.deepEqual(sessions[0], {
     nativeId: 'ses_19ca55bedffeS1SuU3ynkmwcds',
     title: 'Survey mobile Flutter source',
     cwd: '/home/user/workspace/api',
-    updatedAt: 1779886648142,
+    updatedAt: Date.parse('2026-10-01T12:13:08.877Z'),
   });
-  // A blank title would render as a nameless row, and the client already falls back
-  // to the id when the title is absent — so it must be absent, not "".
+  // A blank title would render as a nameless row, and the client falls back to
+  // the id when title is absent — so omit it rather than emitting "".
   assert.deepEqual(sessions[1], { nativeId: 'ses_2', updatedAt: 1779000000000 });
 });
 
-test('time_updated passes through as epoch milliseconds, unconverted', () => {
-  const [session] = sessionsFromRows([ROWS[0]]);
-  assert.equal(session?.updatedAt, 1779886648142);
-  assert.equal(new Date(session?.updatedAt as number).getUTCFullYear(), 2026);
-});
-
 test('a directory scope filters on it, and an absent scope keeps everything', () => {
-  assert.equal(sessionsFromRows(ROWS, '/home/user/workspace/api').length, 1);
-  assert.equal(sessionsFromRows(ROWS, '/somewhere/else').length, 0);
-  assert.equal(sessionsFromRows(ROWS).length, 2);
+  assert.equal(sessionsFromAcpList(ENTRIES, '/home/user/workspace/api').length, 1);
+  assert.equal(sessionsFromAcpList(ENTRIES, '/somewhere/else').length, 0);
+  assert.equal(sessionsFromAcpList(ENTRIES).length, 2);
 });
 
-test('the query excludes subagent and archived sessions', () => {
-  // Every row with a parent is a subagent run ("... (@explore subagent)"), and
-  // archived sessions are ones the user put away — neither belongs in an import list.
-  assert.match(SESSIONS_QUERY, /parent_id is null/);
-  assert.match(SESSIONS_QUERY, /time_archived is null/);
-  assert.match(SESSIONS_QUERY, /order by time_updated desc/);
+test('non-array JSON and junk entries yield nothing', () => {
+  assert.deepEqual(sessionsFromAcpList(null), []);
+  assert.deepEqual(sessionsFromAcpList({ sessions: ENTRIES }), []);
+  assert.deepEqual(sessionsFromAcpList('[]'), []);
+  assert.deepEqual(sessionsFromAcpList([{ title: 'no id' }, 'nope', 42]), []);
 });
 
-test('non-array JSON and junk rows yield nothing', () => {
-  assert.deepEqual(sessionsFromRows(null), []);
-  assert.deepEqual(sessionsFromRows({ data: ROWS }), []);
-  assert.deepEqual(sessionsFromRows('[]'), []);
-  assert.deepEqual(sessionsFromRows([{ title: 'no id' }, 'nope', 42]), []);
+test('listOpencodeSessions paginates over ACP session/list and forwards cwd', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-oc-sessions-'));
+  const bin = join(dir, 'opencode');
+  const script = `#!/usr/bin/env node
+import { createInterface } from 'node:readline';
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const m = JSON.parse(line);
+  if (m.method === 'initialize') {
+    return send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
+  }
+  if (m.method === 'session/list') {
+    if (!m.params.cursor) {
+      return send({
+        jsonrpc: '2.0',
+        id: m.id,
+        result: {
+          sessions: [
+            { sessionId: 'ses_a', cwd: m.params.cwd, title: 'First', updatedAt: '2026-11-30T10:00:00.000Z' },
+            { sessionId: 'ses_sub', cwd: m.params.cwd, title: 'Sub', _meta: { 'opencode/child-session': { id: 'ses_sub' } } }
+          ],
+          nextCursor: 'page2'
+        }
+      });
+    }
+    return send({
+      jsonrpc: '2.0',
+      id: m.id,
+      result: {
+        sessions: [
+          { sessionId: 'ses_a', cwd: m.params.cwd, title: 'Duplicate' },
+          { sessionId: 'ses_b', cwd: m.params.cwd, title: 'Second', updatedAt: '2026-11-30T09:00:00.000Z' }
+        ]
+      }
+    });
+  }
+});
+`;
+  await writeFile(bin, script);
+  await chmod(bin, 0o755);
+  try {
+    const found = await listOpencodeSessions({
+      cwd: '/tmp/proj',
+      env: { PATH: `${dir}:${process.env.PATH ?? ''}` },
+    });
+    assert.deepEqual(
+      found.map((s) => s.nativeId),
+      ['ses_a', 'ses_b'],
+    );
+    assert.equal(found[0]?.cwd, '/tmp/proj');
+    assert.equal(found[0]?.title, 'First');
+    assert.equal(found[1]?.title, 'Second');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('both opencode specs declare nativeSessions', () => {
-  // The exec spec and the ACP spec are separate adapters; a user gets whichever one
-  // they load, and import has to work in both.
   assert.equal(typeof opencodeSpec.nativeSessions, 'function');
   assert.equal(typeof opencodeAcpSpec.nativeSessions, 'function');
 });

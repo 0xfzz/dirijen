@@ -1,12 +1,16 @@
 /**
  * opencode's own record of a conversation, paged newest-first.
  *
- * `opencode export <id>` prints `{ info, messages: [{ info, parts }] }`. A `parts`
- * entry is `text`, `reasoning`, or `tool` (one part carries the call AND its
- * result, `state.status` + `state.input` + `state.output`); `step-start` and
- * `step-finish` are bookkeeping, not conversation.
+ * OpenCode v2 (`opencode session export <id>`) prints `{ info, messages }`:
+ *   - `user`: `{ id, time: { created }, type: 'user', text }`
+ *   - `assistant`: `{ id, time: { created }, type: 'assistant', model: { id, providerID }, content: [...] }`
+ *     where `content` entries are `text`, `reasoning`, or `tool` (`id`, `name`, `state.status`, `state.input`, `state.content` / `state.output` / `state.error`)
+ *   - `system`: harness-injected notices (skipped, not part of user/assistant transcript)
+ *
+ * Legacy v1 (`{ info: { role, time, modelID }, parts }`) is kept as a fallback
+ * for exports created before v2.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,39 +18,95 @@ import { join } from 'node:path';
 import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
 import { pageNewestFirst } from '@dirijen/exec';
 
+const EXPORT_TIMEOUT_MS = 60_000;
+
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function toolOutputFrom(state: Obj): string | undefined {
+  if (typeof state.output === 'string') return state.output;
+  if (Array.isArray(state.content)) {
+    const parts = state.content
+      .filter((item): item is Obj => isObj(item) && typeof item.text === 'string' && item.text !== '')
+      .map((item) => item.text as string);
+    if (parts.length > 0) return parts.join('\n');
+  }
+  if (state.status === 'error' && typeof state.error === 'string' && state.error !== '') return state.error;
+  return undefined;
+}
+
+function blocksFromParts(parts: unknown[]): Block[] {
+  const blocks: Block[] = [];
+  for (const part of parts) {
+    if (!isObj(part)) continue;
+    if (part.type === 'text' && typeof part.text === 'string' && part.text !== '') {
+      blocks.push({ type: 'text', text: part.text });
+    } else if (part.type === 'reasoning' && typeof part.text === 'string' && part.text !== '') {
+      blocks.push({ type: 'thinking', text: part.text });
+    } else if (part.type === 'tool') {
+      const id = typeof part.id === 'string' ? part.id : typeof part.callID === 'string' ? part.callID : '';
+      if (!id) continue;
+      const state = isObj(part.state) ? part.state : {};
+      const status =
+        state.status === 'completed' ? 'ok' : state.status === 'error' ? 'failed' : 'in_progress';
+      const name =
+        typeof part.name === 'string' ? part.name : typeof part.tool === 'string' ? part.tool : 'tool';
+      const output = toolOutputFrom(state);
+      blocks.push({
+        type: 'tool_call',
+        id,
+        name,
+        input: state.input,
+        status,
+        ...(output !== undefined ? { output } : {}),
+      });
+    }
+  }
+  return blocks;
+}
+
+function modelFromEntry(entry: Obj): string | undefined {
+  if (typeof entry.model === 'string' && entry.model !== '') return entry.model;
+  if (isObj(entry.model) && typeof entry.model.id === 'string' && entry.model.id !== '') {
+    const provider = typeof entry.model.providerID === 'string' ? entry.model.providerID : '';
+    return provider && !entry.model.id.includes('/') ? `${provider}/${entry.model.id}` : entry.model.id;
+  }
+  return undefined;
+}
 
 /** An export document -> the thread. Pure, so it is tested against recorded JSON. */
 export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
   if (!isObj(doc) || !Array.isArray(doc.messages)) return [];
   const out: Message[] = [];
   doc.messages.forEach((entry, index) => {
-    if (!isObj(entry) || !isObj(entry.info) || !Array.isArray(entry.parts)) return;
+    if (!isObj(entry)) return;
+
+    // v2 export shape: top-level `type` (`user` | `assistant` | `system`), `text` / `content`.
+    if (typeof entry.type === 'string' && !isObj(entry.info)) {
+      if (entry.type !== 'user' && entry.type !== 'assistant') return;
+      const role = entry.type;
+      const created = isObj(entry.time) && typeof entry.time.created === 'number' ? entry.time.created : 0;
+      const blocks: Block[] = Array.isArray(entry.content)
+        ? blocksFromParts(entry.content)
+        : typeof entry.text === 'string' && entry.text !== ''
+          ? [{ type: 'text', text: entry.text }]
+          : [];
+      if (blocks.length === 0) return;
+      const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
+      if (role === 'assistant') {
+        const model = modelFromEntry(entry);
+        if (model) message.model = model;
+      }
+      out.push(message);
+      return;
+    }
+
+    // Legacy v1 fallback: `{ info: { role, time, modelID }, parts }`.
+    if (!isObj(entry.info) || !Array.isArray(entry.parts)) return;
     const role = entry.info.role === 'user' ? 'user' : 'assistant';
     const created =
       isObj(entry.info.time) && typeof entry.info.time.created === 'number' ? entry.info.time.created : 0;
-    const blocks: Block[] = [];
-    for (const part of entry.parts) {
-      if (!isObj(part)) continue;
-      if (part.type === 'text' && typeof part.text === 'string' && part.text !== '') {
-        blocks.push({ type: 'text', text: part.text });
-      } else if (part.type === 'reasoning' && typeof part.text === 'string' && part.text !== '') {
-        blocks.push({ type: 'thinking', text: part.text });
-      } else if (part.type === 'tool' && typeof part.callID === 'string') {
-        const state = isObj(part.state) ? part.state : {};
-        const status =
-          state.status === 'completed' ? 'ok' : state.status === 'error' ? 'failed' : 'in_progress';
-        blocks.push({
-          type: 'tool_call',
-          id: part.callID,
-          name: typeof part.tool === 'string' ? part.tool : 'tool',
-          input: state.input,
-          status,
-          ...(typeof state.output === 'string' ? { output: state.output } : {}),
-        });
-      }
-    }
+    const blocks = blocksFromParts(entry.parts);
     if (blocks.length === 0) return;
     const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
     if (role === 'assistant' && typeof entry.info.modelID === 'string') message.model = entry.info.modelID;
@@ -55,10 +115,37 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
   return out;
 }
 
+function runToFile(
+  cmd: string,
+  args: string[],
+  fd: number,
+  env?: Record<string, string>,
+): Promise<number | null> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, {
+      stdio: ['ignore', fd, 'ignore'],
+      env: { ...process.env, ...env },
+    });
+    let settled = false;
+    const done = (status: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(status);
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      done(null);
+    }, EXPORT_TIMEOUT_MS);
+    timer.unref();
+    child.on('error', () => done(null));
+    child.on('close', (code) => done(code));
+  });
+}
+
 /**
- * `opencode export` is run with stdout redirected to a FILE, never a pipe: it exits
- * without draining a pipe, so a large session arrived truncated mid-string (254 KB of
- * an 8.3 MB export) and failed to parse. A file has no such limit.
+ * `opencode session export` runs with stdout redirected to a FILE, never a pipe,
+ * avoiding pipe truncation on multi-megabyte exports.
  */
 export async function readOpencodeHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
   // The id is passed as one argv element, but an id that is not a plain token is not ours.
@@ -69,11 +156,7 @@ export async function readOpencodeHistory(opts: NativeHistoryRequest): Promise<N
     const fd = openSync(file, 'w');
     let status: number | null;
     try {
-      status = spawnSync('opencode', ['export', opts.nativeId], {
-        stdio: ['ignore', fd, 'ignore'],
-        timeout: 60_000,
-        env: { ...process.env, ...opts.env },
-      }).status;
+      status = await runToFile('opencode', ['session', 'export', opts.nativeId], fd, opts.env);
     } finally {
       closeSync(fd);
     }

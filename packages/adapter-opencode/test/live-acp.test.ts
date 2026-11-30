@@ -4,9 +4,9 @@
  *
  *   DIRIJEN_LIVE_OPENCODE=1 npm test
  *
- * Verified 2026-11-29 against `opencode 1.18.35`: memory across turns in one session,
- * a stable native id, a live mode switch, a live model switch, refusal of an unknown
- * mode or model, and an interrupt that ends a held turn as `cancelled`.
+ * Verified 2026-11-30 against `opencode 2.4.3`: memory across turns in one session,
+ * a stable native id, a live mode switch, a live model switch (`session/set_config_option`),
+ * refusal of an unknown mode or model, and an interrupt that ends a held turn as `cancelled`.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import { createOpencodeAdapter } from '../src/index.ts';
 const LIVE = process.env.DIRIJEN_LIVE_OPENCODE === '1';
 const CWD = new URL('..', import.meta.url).pathname;
 /** The free model this wrapper was verified with. */
-const MODEL = 'opencode/deepseek-v4.1-flash-free';
+const MODEL = process.env.DIRIJEN_LIVE_OPENCODE_MODEL ?? 'opencode/seaglass-alpha-free';
 /** A first turn can take minutes on a free model; the rest take seconds. */
 const LIVE_TIMEOUT_MS = 600_000;
 

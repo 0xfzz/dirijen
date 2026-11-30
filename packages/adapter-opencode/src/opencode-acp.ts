@@ -1,19 +1,19 @@
 /**
  * OpenCode over ACP (`opencode acp`): the wrapper's long-lived path.
  *
- * VERIFIED 2026-11-29 against `opencode 1.18.35`, live, in one process:
+ * Verified against `opencode 2.4.3`, live, in one process:
  *
- *   1. Sessions: two prompts ran in one `session/new`, and the second recalled the first.
- *      That is what `openSession` keeps: the process, not only the conversation id.
- *   2. Model: `session/set_model {modelId}` answers `{}`. This build reports its models
- *      as `configOptions`, which the setup does not read, so the model list comes from
- *      `opencode models` as the exec spec does.
- *   3. Mode: `session/set_mode {modeId}` answers `{}` (`build` is the default, `plan`
- *      is there, and the agents it lists are modes too). An unknown mode is refused.
- *   4. Permission: a shell read of a file outside the project arrived as a real
- *      `session/request_permission`, with `once`, `always` and `reject` options.
- *      Some commands ran without one, so the harness decides which ones it asks about.
- *   5. Interrupt: `session/cancel` is honoured, so an interrupt does not kill the process.
+ *   1. Sessions: `session/new`, `session/resume`, and `session/fork` work over ACP;
+ *      `openSession` keeps the process across turns.
+ *   2. Model: v2 removed `session/set_model` in favor of `session/set_config_option`
+ *      (`{ sessionId, configId: 'model', value }`). Handshake `configOptions` lists
+ *      the available models and `currentValue`; `opencode models` supplies the list
+ *      before a session opens.
+ *   3. Mode: `session/set_mode { sessionId, modeId }` answers `{}` (`build`, `plan`,
+ *      and configured agents). An unknown mode is refused with -32602.
+ *   4. Permission: `session/request_permission` arrives with `once`, `always`, and
+ *      `reject` options and `rawInput.command` / `locations[0].path`.
+ *   5. Interrupt: `session/cancel` is honoured cleanly without killing the process.
  *
  * Fixtures: test/fixtures/acp-opencode-session.ndjson (two turns, with the permission ask).
  *
@@ -28,6 +28,12 @@ import { get, str } from '@dirijen/exec';
 import { opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
+
+function modelConfigOption(result: unknown): unknown {
+  const options = get(result, 'configOptions');
+  if (!Array.isArray(options)) return undefined;
+  return options.find((opt) => get(opt, 'id') === 'model' || get(opt, 'category') === 'model');
+}
 
 export const opencodeAcpSpec: AcpAdapterSpec = {
   id: 'opencode',
@@ -66,12 +72,26 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
     },
   },
 
+  fork: {
+    method: 'session/fork',
+    params: ({ session, cwd }) => ({ sessionId: session, cwd }),
+  },
+
   models: {
     list: opencodeModels,
-    // Sent at setup when a model is requested, and on a live switch; neither restarts the process.
+    session: {
+      list: (result) => {
+        const list = get(modelConfigOption(result), 'options');
+        return Array.isArray(list) ? list : undefined;
+      },
+      id: (element) => str(get(element, 'value')),
+      name: (element) => str(get(element, 'name')),
+      current: (result) => str(get(modelConfigOption(result), 'currentValue')),
+    },
+    // v2 moved model selection onto ACP Config Options (`session/set_model` is Method not found).
     set: {
-      method: 'session/set_model',
-      params: ({ session, model }) => ({ sessionId: session, modelId: model }),
+      method: 'session/set_config_option',
+      params: ({ session, model }) => ({ sessionId: session, configId: 'model', value: model }),
     },
   },
 
@@ -83,9 +103,8 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
 
   login: { argv: ['opencode', 'auth', 'login'] },
 
-  // Its own sessions, from the SQLite store via `opencode db` — NOT from
-  // `opencode session list`, which prints nothing on this build. See
-  // opencode-sessions.ts.
+  // Its own sessions via `opencode acp` `session/list` (`opencode db` was removed
+  // in v2), and history via `opencode session export`.
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
 };
