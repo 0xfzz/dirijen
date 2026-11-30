@@ -15,13 +15,16 @@ import { createCodexAppServer } from '@dirijen/adapter-codex';
 const dirijen = await createDirijen({ adapters: [createCodexAppServer()] });
 ```
 
-**Use `createCodexAppServer()`.** It drives `codex app-server` (JSON-RPC over stdio),
-with one long-lived thread per session. Steer, interrupt, compaction, rollback and
-importing an existing thread all work on that thread. The CLI's `--help` and its
-generated protocol bindings (`codex app-server generate-ts`) are the reference.
+**Use `createCodexAppServer()`.** It drives `codex app-server` (JSON-RPC "lite" over stdio
+— omitting the `"jsonrpc": "2.0"` header), with one long-lived thread per session. Steer,
+interrupt, compaction, rollback and importing an existing thread (`thread/list`) all work on
+that thread. The CLI's `--help` and its generated protocol bindings (`codex app-server
+generate-ts`) are the reference.
 
 `codexSpec` is the older exec wrapper (`codex exec --json`), one process per turn. It is
-kept for one-shot runs, and its event shapes are not fixture-verified.
+kept for one-shot runs (supporting `--model`, `--add-dir`, `--image`, `--output-schema`,
+`--sandbox`, `resume`, `fork`, and `codex login`), and its event shapes are not
+fixture-verified.
 
 ## What the app-server wrapper maps
 
@@ -59,12 +62,15 @@ the request, not on the wording.
 
 - The CLI's own default model can be one the account cannot use. Pass `model`
   explicitly (the live test uses `gpt-6-luna`).
-- Effort and structured output are not mapped yet, so they are refused rather than
-  silently dropped.
+- On `createCodexAppServer()`, `mcp`, `images`, `modes`, `commands`, `login`,
+  `nativeHistory`, `effort`, and `structuredOutput` are not wired (only `streaming`,
+  `resume`, `fork`, `selectModel`, `compact`, `rollback`, `listNativeSessions`, and
+  `permission` approvals). `setModel()` is a no-op because `turn/start` sends `turn.model`
+  each turn.
 
 ## Tests
 
 ```bash
-npm test                                        # offline
-DIRIJEN_LIVE_CODEX=1 node --test test/app-server-live.test.ts   # real API calls
+npm test                                                        # tsc + offline mapping/argv + free app-server model/thread checks (requires codex binary)
+DIRIJEN_LIVE_CODEX=1 node --test test/app-server-live.test.ts   # also real turns, interrupt, and approval API calls
 ```

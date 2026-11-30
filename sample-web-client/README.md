@@ -1,8 +1,9 @@
 # `@dirijen/sample-web-client`
 
-A chat UI and a `node:http` server that consume **`@dirijen/core` through interface B
-only**. It exists so you can *poke core from a browser* and see whether it actually
-works: real harnesses, real sessions, real approvals, real event stream.
+A minimal vanilla-JS chat UI and `node:http` server built on **`@dirijen/core` and
+`@dirijen/exec`**. It exists so you can *poke core from a browser* and see whether it
+actually works: real harnesses, real sessions, real approvals, real event stream. (For
+the full React UI and log inspector, see [`@dirijen/web`](../packages/web/README.md).)
 
 ```bash
 # from the repository root
@@ -10,11 +11,12 @@ npm install
 node sample-web-client/server.ts        # -> http://127.0.0.1:8788
 ```
 
-No build step, no runtime dependencies, no CDN. Node 22.18+ strips the TypeScript.
+No build step, no CDN. Node 22.18+ strips the TypeScript.
 
-This is a **consumer**, not a layer. Core opens no listeners; this is the server that
-does. It holds **no session state of its own** — kill it, start it again, and every
-conversation is still there because core persisted it.
+This is a **consumer**, not core. Core opens no listeners; this server does. Alongside
+core's own log and snapshots, `lib/client-state.ts` persists small UI-side state
+(`workspaces.json` and `ui-sessions.json` in `stateDir`) for workspaces, rename/archive,
+and seen/`done` state.
 
 ---
 
@@ -25,15 +27,15 @@ conversation is still there because core persisted it.
 | **Pick a harness** | `agy`, `claude`, `codex`, `opencode` — the four wrapper packages this client installs (core ships none), probed on demand (`✓ installed · v1.5.19`, or *not installed* with the reason). |
 | **Start a session** | Working directory, model (prefilled from the harness's own model list), permission mode, and *when nobody answers*. |
 | **Prompt it** | The reply streams into the thread. Enter sends, Shift+Enter breaks the line. |
-| **Answer what it asks** | Approval cards appear above the composer. `agy` is the only one of them that can *ask*; the other three are `structured: false`. |
+| **Answer what it asks** | Approval cards appear above the composer. All four installed wrappers (`agy`, `claude`, `codex` app-server, `opencode` ACP) declare `structured: true` and can ask mid-turn. |
 | **Watch core work** | The right-hand **Core activity** panel lists every `StreamItem` core emitted — agent events *and* its own runtime bookkeeping — next to the transcript core *projected* from them. |
-| **Authorise by policy** | Explain why an action would be allowed, and add an `allow_once` rule. This is how you unblock `claude` / `codex` / `opencode`, which cannot ask. |
+| **Authorise by policy** | Explain why an action would be allowed, and add an `allow_once` rule (or apply policy rules for harnesses/runs without interactive approval). |
 | **Manage a session** | Rename, archive (with a *show archived* toggle), fork into a new session, compact, and close. Each control appears only when the harness declares the capability. |
-| **Steer it while it works** | While a turn runs, Send **queues** the prompt behind it, and **Steer** puts it into the running turn (shown only for a long-lived harness). |
+| **Steer it while it works** | While a turn runs, Send **queues** the prompt behind it, and **Steer** puts it into the running turn (shown for long-lived harnesses; `codex` app-server implements `steer`). |
 | **Roll back a turn** | *Roll back to here* on a user turn drops that turn and every later one from the conversation. The event log keeps them. |
 | **Change its settings live** | The model and mode pickers, and any configuration option the harness advertises (a select, a checkbox or a text field). |
 | **Use what it suggests** | The harness's slash commands and follow-up suggestions appear as chips above the composer; a click fills the composer. |
-| **Continue what it already had** | *Harness sessions* lists the sessions the harness has in this directory; *Import* adopts one, and *Continue latest* resumes the most recent. |
+| **Continue what it already had** | *Harness sessions* lists the sessions the harness has in this directory; *Import* adopts one. *Continue latest* resumes the most recent tracked Dirijen session for that harness. |
 | **Log in** | When a harness declares a login flow, the adapter card offers *Log in*, which runs the harness's own flow. |
 
 
@@ -42,35 +44,42 @@ conversation is still there because core persisted it.
 ## Layout
 
 ```
-server.ts              createDirijen() once, node:http, static + wire, shutdown
-lib/wire.ts            the route table — one core call per route
-lib/http.ts            JSON/body/error helpers; core error code -> HTTP status
-lib/static.ts          serves public/, with a containment guard
-public/index.html      the UI shell
-public/app.js          entry: bind gestures, open the SSE stream, boot
-public/ui/actions.js   every gesture -> exactly one wire call
-public/ui/render*.js   projections -> DOM (transcript, sessions, cards, controls)
-public/ui/inspector.js the Core activity panel
-test/                 65 tests over real HTTP + a fixture harness (wire, static, edge, interface-b)
+server.ts               createDirijen() once, node:http, static + wire, shutdown
+lib/wire.ts             the route table — one core call per route (plus client-state routes)
+lib/http.ts             JSON/body/error helpers; core error code -> HTTP status
+lib/static.ts           serves public/, with a containment guard
+lib/client-state.ts     client-owned persistence (workspaces, rename, archive, seen) & policy file loading
+lib/transcript-markdown.ts  renders Message[] to Markdown for export
+public/index.html       the UI shell
+public/styles.css       styles for the minimal console
+public/app.js           entry: bind gestures, open the SSE stream, boot
+public/ui/dom.js        DOM element helpers
+public/ui/state.js      client UI store
+public/ui/actions.js    every gesture -> wire calls
+public/ui/render*.js    projections -> DOM (transcript, sessions, cards, controls)
+public/ui/inspector.js  the Core activity panel
+test/                   65 tests over real HTTP + a fixture harness (wire, static, edge, interface-b)
 ```
 
 ---
 
-## The wire API (C) is a mechanical map of B
+## The wire API (C) over B and `client-state`
 
-Nothing here decides anything about harnesses. Every route is one core call, its
-argument, and its result. When a route would need real logic, that logic belongs in
-`@dirijen/core` — not here.
+Every core operation maps directly without wrapping logic, while UI presentation state
+(workspaces, rename, archive, seen/`done`, markdown export rendering, and loading a
+policy file from disk) lives in `lib/client-state.ts` / `lib/transcript-markdown.ts`
+rather than inside `@dirijen/core`.
 
-| core (interface B) | this server (interface C) |
+| Handler / core call | Route (interface C) |
 |---|---|
+| local server health / adapter & flag summary | `GET /api/health`, `GET /api/info` |
 | `adapters.list()` | `GET /api/adapters` |
 | `adapters.get(id)` — *probes* | `GET /api/adapters/:id` |
 | `adapters.models(id, {refresh})` | `GET /api/adapters/:id/models?refresh=1` |
 | `adapters.listNative(id, {cwd})` | `GET /api/adapters/:id/native?cwd=` |
 | `adapters.login(id)` | `POST /api/adapters/:id/login` |
-| `workspaces.list()` / `get(id)` / `create()` | `GET /api/workspaces`, `GET /api/workspaces/:id`, `POST /api/workspaces` |
-| `sessions.list(filter)` | `GET /api/sessions?adapterId=&state=&needingAttention=&archived=` |
+| `clientState` workspaces (`list` / `get` / `ensure`) | `GET /api/workspaces`, `GET /api/workspaces/:id`, `POST /api/workspaces` |
+| `sessions.list(filter)` (+ client `archived` / `done` filters) | `GET /api/sessions?adapterId=&state=&needingAttention=&archived=` |
 | `sessions.create(init)` | `POST /api/sessions` |
 | `sessions.get(id)` | `GET /api/sessions/:id` |
 | `sessions.importNative(adapterId, nativeId, init)` | `POST /api/sessions/import` |
@@ -78,28 +87,31 @@ argument, and its result. When a route would need real logic, that logic belongs
 | `sessions.delete(id)` | `DELETE /api/sessions/:id` |
 | `sessions.close(id)` | `POST /api/sessions/:id/close` |
 | `sessions.prompt(id, text, opts)` (`onBusy`, `effort`) | `POST /api/sessions/:id/prompt` → **202** (`queued: true` when queued) |
-| `sessions.interrupt` / `resume` / `steer` / `seen` | `POST /api/sessions/:id/{interrupt,resume,steer,seen}` |
+| `sessions.interrupt` / `resume` / `steer` | `POST /api/sessions/:id/{interrupt,resume,steer}` |
+| `clientState.markSeen(session)` | `POST /api/sessions/:id/seen` |
 | `sessions.setModel(id, model \| null)` | `POST /api/sessions/:id/model` |
 | `sessions.setMode(id, mode \| null)` | `POST /api/sessions/:id/mode` |
 | `sessions.setConfig(id, optionId, value)` | `POST /api/sessions/:id/config` |
 | `sessions.commands(id)` | `GET /api/sessions/:id/commands` |
-| `sessions.rename(id, title)` | `POST /api/sessions/:id/rename` |
-| `sessions.archive(id, archived?)` | `POST /api/sessions/:id/archive` (`{"archived": false}` restores) |
+| `clientState.rename(session, title)` | `POST /api/sessions/:id/rename` |
+| `clientState.archive(session, archived?)` | `POST /api/sessions/:id/archive` (`{"archived": false}` restores) |
 | `sessions.fork(id, init?)` | `POST /api/sessions/:id/fork` → **201** (a new session) |
 | `sessions.compact(id)` | `POST /api/sessions/:id/compact` → **202** |
 | `sessions.rollback(id, turnId)` | `POST /api/sessions/:id/rollback` |
 | `sessions.shell(id, command)` | `POST /api/sessions/:id/shell` → **202** |
 | `sessions.stopTask(id, taskId)` | `POST /api/sessions/:id/tasks/:taskId/stop` → **202** |
 | `sessions.messages(id, opts)` | `GET /api/sessions/:id/messages?limit=&afterSeq=&roles=` |
-| `sessions.export(id, format)` | `GET /api/sessions/:id/export?format=markdown` |
+| `sessions.messages(id)` + `toMarkdown()` | `GET /api/sessions/:id/export?format=markdown` (defaults to `json`) |
 | `attention.list(filter)` | `GET /api/attention?sessionId=&kind=&pending=` |
 | `attention.answer(session, request, generation, outcome)` | `POST /api/attention/:requestId/answer` |
 | `policy.explain(intent)` | `POST /api/policy/explain` |
-| `policy.add(rules)` / `policy.load(file)` | `POST /api/policy`, `POST /api/policy/load` |
-| `events.subscribe` **+** `events.history` | `GET /api/events` (SSE, `?sessionId=&since=`) |
+| `policy.add(rules)` / `readPolicyRulesFile` + `policy.add` | `POST /api/policy`, `POST /api/policy/load` |
+| `events.subscribe` **+** `events.history` | `GET /api/events` (SSE, `?sessionId=&since=&backfill=0`) |
 
-Not mapped, on purpose: `events.agentHistory()` (a `RunResult` helper a browser does not
-need) and `adapters.register()` (a server installs its adapters at startup, never over HTTP).
+Not mapped, on purpose: `sessions.nativeHistory()` (see [`@dirijen/web`](../packages/web/README.md)
+which exposes `/api/sessions/:id/history`), `events.agentHistory()` (a `RunResult` helper a
+browser does not need), and `adapters.register()` (a server installs its adapters at startup,
+never over HTTP).
 
 **Changed from the first version of this table:** `DELETE /api/sessions/:id` now calls
 `sessions.delete`, which publishes `session.deleted`. It used to call `sessions.close`;
@@ -170,8 +182,8 @@ node server.ts [--port 8788] [--host 127.0.0.1] [--state-dir <dir>]
 
 | Variable | Meaning |
 |---|---|
-| `DIRIJEN_STATE_DIR` | where core persists sessions and the event log (default `.state/` next to this server) |
-| `DIRIJEN_WEB_TOKEN` | same as `--token` |
+| `DIRIJEN_STATE_DIR` | where core persists sessions/logs and `client-state` writes `workspaces.json` + `ui-sessions.json` (default `.state/` next to this server) |
+| `DIRIJEN_WEB_TOKEN` | same as `--token` (read by the `server.ts` CLI entrypoint) |
 | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | how long a turn may wait for an answer (default 5 min) |
 
 `--turn-timeout` matters: with `interactive: true` an unanswered request waits for a
@@ -269,9 +281,9 @@ agent items, so a `types` filter leaked runtime events once `history()` included
 
 The interface-B update found two more, both fixed in core:
 
-4. **An unknown workspace id came back as a 500.** `workspaces.get` threw a plain `Error`
-   with no code, while core already had a typed `WorkspaceNotFoundError`. It now uses that,
-   so the route answers `404 WORKSPACE_NOT_FOUND`.
+4. **An unknown workspace id needed its own 404 mapping.** Initially missing a
+   typed error, `workspaces` now lives in `lib/client-state.ts`, where `getWorkspace(id)`
+   throws a 404 `HttpError` (`WORKSPACE_NOT_FOUND`).
 
 5. **Every compaction (and every shell command) logged an illegal transition.** Between-turn
    operations run as `working` and settle to `idle`, but the lifecycle table did not allow
@@ -279,18 +291,19 @@ The interface-B update found two more, both fixed in core:
    every compact. The table now allows it, and a test asserts the step is legal.
 
 One gap is **open**, and the UI cannot close it from here. `AdapterInfo.session.longLived`
-is documented as "steer, queue and live switches work", but an ACP session can queue and
-switch live and cannot steer. The Steer button therefore shows for every long-lived
-harness, and core's refusal (`does not support steer`, with a hint to queue) explains a
-harness that cannot take one. A `steer` flag on the capabilities would make the button
-exact; that is a contract change, so it is left for a decision.
+is documented as "steer, queue and live switches work", but ACP (`agy`, `opencode`) and
+`exec-session` (`claude`) sessions can queue and switch live without implementing `steer`.
+The Steer button therefore shows for every long-lived harness, and core's refusal
+(`does not support steer`, with a hint to queue) explains a harness that cannot take one. A
+`steer` flag on the capabilities would make the button exact; that is a contract change, so
+it is left for a decision.
 
 ---
 
 ## Bringing your own harness
 
-Register a typed spec; core builds it with its own context. No directory to drop a
-file in, no manifest to compile:
+Register a typed `@dirijen/exec` `AdapterSpec` on the server; `defineExecAdapter` builds it
+with core's context (for already-built `AgentAdapter`s, pass `wrappers: { adapters, adapterSpecs }`):
 
 ```ts
 import { startServer } from './server.ts';
@@ -300,4 +313,5 @@ await startServer({ port: 8788, adapterSpecs: [demoSpec({ fast: true })] });
 ```
 
 The adapter then appears in `GET /api/adapters` with `source: "user"`, and works with
-sessions, attention, policy, messages, export and the CLI — everything.
+sessions, attention, policy, messages, export, and the rest of this web client. To also
+use it from `@dirijen/cli`, pass it to `dirijen` via `--adapter` or `DIRIJEN_ADAPTERS`.

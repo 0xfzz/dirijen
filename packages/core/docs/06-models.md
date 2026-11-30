@@ -18,7 +18,7 @@ await dirijen.sessions.prompt(id, text, { model: 'x' });       // this turn only
 await dirijen.sessions.setModel(id, null);                     // back to the harness default
 ```
 
-CLI:
+CLI (`@dirijen/cli`, passing `--adapter` or `DIRIJEN_ADAPTERS`):
 
 ```bash
 dirijen models agy                 # list, marking the current/default model with *
@@ -37,9 +37,9 @@ that cannot list models is not an adapter with zero models.
 
 | What | Declared by | Mechanism |
 |---|---|---|
-| **Select (exec)** | `launch.model = { flag: '--model' }` | the flag is passed **per turn** — exec harnesses start a new process every turn, so a per-turn model is a real model change |
-| **Select (in-band)** | a wrapper's own spec, e.g. `@dirijen/acp`'s `models.set` | a JSON-RPC method + a `params` function, **re-sent every turn** |
-| **List** | `models.list` | a command + a `parse` function |
+| **Select (exec)** | `launch.model = { flag: '--model' }` (`@dirijen/exec`) | the flag is passed **per turn** — exec harnesses start a new process every turn, so a per-turn model is a real model change (or sent in-band via session stdin) |
+| **Select (in-band)** | a wrapper's own spec, e.g. `@dirijen/acp`'s `models.set` | a JSON-RPC method + a `params` function |
+| **List** | `models.list` or `models.known` (`@dirijen/exec`) | a command + `parse` function, or a curated static catalogue |
 | | or a wrapper's `models.session` (`@dirijen/acp`) | reader functions into the session-handshake result |
 | **Validate** | (inferred) | against the known list, when there is one |
 | **Refuse** | `capabilities.selectModel` | `MODEL_UNSUPPORTED` — never a silently ignored model |
@@ -49,7 +49,7 @@ that cannot list models is not an adapter with zero models.
 
 ## 3. Declaring it per harness
 
-### `models.list` — run a command
+### `models.list` and `models.known` (`@dirijen/exec`) — run a command or declare a catalogue
 
 ```ts
 models: {
@@ -154,13 +154,13 @@ When a list **is** known and the requested id is not in it:
 
 ```ts
 await dirijen.sessions.setModel(id, 'opencode/deepseek-v4.1-flash-fre');
-// MODEL_UNKNOWN: '…' is not a model 'opencode' offers
-// hint: Did you mean: opencode/deepseek-v4.1-flash, opencode/deepseek-v4.1-flash-free?
+// MODEL_UNKNOWN: model 'opencode/deepseek-v4.1-flash-fre' is not offered by adapter 'opencode'
 ```
 
 An **empty or unknown** list always passes: *"we could not list"* must never block
-a model the harness would accept. So `claude` and `codex` (no listing command)
-pass any id through unvalidated, while `agy` and `opencode` are checked.
+a model the harness would accept. So legacy `codexSpec` (no `models`) passes any id
+through unvalidated, while `agy`, `opencode`, `claude` (`models.known` in `claudeSpec`),
+and `codex` (`model/list` in `createCodexAppServer()`) validate against their lists.
 
 ### `MODEL_REJECTED` — the harness refused it
 
@@ -218,19 +218,15 @@ learnings.
 ## 7. How it is proven harness-agnostic
 
 Synthetic harnesses that share **no** conventions with each other or with any
-real one, driven through the same code. `mexec` is in core's `test/models.test.ts`,
-and `macp` is in `@dirijen/acp`'s:
+real one, driven through the same code. A fake `defineAdapter` fixture lives in
+core's `test/models.test.ts` (testing selection, per-turn override, `MODEL_UNKNOWN`,
+`MODEL_UNSUPPORTED`, and persistence across restart), while `macp` lives in `@dirijen/acp`'s
+`test/models.test.ts`:
 
 | Harness | Selects with | Lists with | Handshake shape |
 |---|---|---|---|
-| `mexec` | `--engine <id>` | `catalog --plain`, printing `* id :: name` amid noise | — |
-| `macp` | `x/choose_engine` | — | `.catalog.items[]` with `{ key, label }`, current at `.catalog.active` |
+| fake `defineAdapter` (`core`) | adapter `run` / `models` | `['alpha', 'beta']` | — |
+| `macp` (`@dirijen/acp`) | `x/choose_engine` | — | `.catalog.items[]` with `{ key, label }`, current at `.catalog.active` |
 
-Covered: the noise-skipping parse function, the handshake readers, the `params`
-function, exec selection + per-turn override, `MODEL_UNKNOWN` before anything runs,
-ACP switch re-sent every turn, `MODEL_REJECTED`, `MODEL_UNSUPPORTED`, persistence
-across a restart. The **real recorded `agy` handshake**, replayed through the
-actual `agy.ts`, is `@dirijen/adapter-agy`'s test.
-
-Live runs: `agy` (switching, per-turn override, transcript recording) and
-`opencode` (typo suggestion, selection) both verified against the real binaries.
+The **real recorded `agy` and `opencode` handshakes**, replayed through the actual
+adapter specs, are tested in `@dirijen/adapter-agy` and `@dirijen/adapter-opencode`.

@@ -1,25 +1,27 @@
-# 04 — Exec specs (T1)
+# 04 — Exec specs (T1, `@dirijen/exec`)
 
 The common wrapper is **an exec spec**: plain data, describing a CLI that prints
-one JSON object per line, where every "read this field" is a function. Core builds
-it (`defineExecAdapter`) because that is a shape, not a vendor protocol. There is no configuration language, no parser, and no path DSL: if you
-can write TypeScript, you can wrap a harness, and everything is type-checked and
-debuggable.
+one JSON object per line, where every "read this field" is a function.
+[`@dirijen/exec`](../../exec/package.json) builds it (`defineExecAdapter`) because that
+is a reusable transport toolkit rather than part of `@dirijen/core`. There is no
+configuration language, no parser, and no path DSL: if you can write TypeScript,
+you can wrap a harness, and everything is type-checked and debuggable.
 
 ```ts
-import type { ExecAdapterSpec } from '@dirijen/core/adapter';
+import { createDirijen } from '@dirijen/core';
+import { type ExecAdapterSpec, defineExecAdapter } from '@dirijen/exec';
 
 const mySpec: ExecAdapterSpec = { /* … */ };
 
-// Hand the spec to the runtime and let core build it with its own context:
-await createDirijen({ adapterSpecs: [mySpec] });
+// Build an AgentAdapter with @dirijen/exec and hand it to createDirijen:
+await createDirijen({ adapters: [defineExecAdapter(mySpec)] });
 ```
 
 | Tier | What it is | Cost |
 |---|---|---|
 | **T0** | A harness that speaks a standard protocol — a wrapper-side toolkit, e.g. `@dirijen/acp`'s `defineAcpAdapter` | ~20 lines |
-| **T1** | An **exec spec** for a CLI that prints one JSON object per line — core's `defineExecAdapter` | ~40 lines |
-| **T2** | A hand-written `defineAdapter` when the harness is too irregular for either | real code |
+| **T1** | An **exec spec** for a CLI that prints one JSON object per line — `@dirijen/exec`'s `defineExecAdapter` | ~40 lines |
+| **T2** | A hand-written `defineAdapter` (`@dirijen/core/adapter`) when the harness is too irregular for either | real code |
 
 All three live in a **wrapper package**, never in core. This page is the T1
 reference.
@@ -40,8 +42,9 @@ a TS path). Reading a field is now just:
 set: { text: (line) => str(get(line, 'message', 'content', 0, 'text')) }
 ```
 
-`get` returns `undefined` for any missing link, and `str`/`num`/`obj` narrow a value
-instead of coercing it — so a missing field is a normal event, not a crash.
+`get`, `str`, `num`, and `obj` (exported by `@dirijen/exec`) return `undefined` for
+any missing link and narrow values instead of coercing — so a missing field is a
+normal event, not a crash.
 
 What the switch cost: a spec is no longer writable by someone who does not write
 TypeScript. What it bought: one language, a real typechecker, real stack traces, and
@@ -52,22 +55,8 @@ one code path instead of two.
 ## 2. An exec spec, in full
 
 ```ts
-import type { ExecAdapterSpec } from '@dirijen/core/adapter';
-
-// Your own tiny readers — a few lines each, no core internals. A missing field is a
-// normal event, not a crash, so `get` returns undefined and `str`/`num` narrow
-// instead of coercing.
-const get = (root: unknown, ...path: Array<string | number>): unknown => {
-  let cursor: unknown = root;
-  for (const key of path) {
-    if (cursor === null || cursor === undefined) return undefined;
-    cursor = (cursor as Record<string | number, unknown>)[key];
-  }
-  return cursor;
-};
-const str = (v: unknown): string | undefined =>
-  typeof v === 'string' && v !== '' ? v : undefined;
-const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
+import { createDirijen } from '@dirijen/core';
+import { defineExecAdapter, type ExecAdapterSpec, get, num, str } from '@dirijen/exec';
 
 export const museSpec: ExecAdapterSpec = {
   id: 'muse',                       // the binary name, lowercased (a slug)
@@ -130,15 +119,13 @@ export const museSpec: ExecAdapterSpec = {
     orchestratorConsumerOAuth: 'allowed',
     requiresUnmodifiedBinary: false,
   },
-
-  resumeArgv: (nativeId) => ['muse', '--continue', nativeId],
 };
 ```
 
-Drop it in and it runs:
+Build and run it:
 
 ```ts
-const dirijen = await createDirijen({ adapterSpecs: [museSpec] });
+const dirijen = await createDirijen({ adapters: [defineExecAdapter(museSpec)] });
 const session = await dirijen.sessions.create({ adapterId: 'muse', cwd, onNoAnswer: 'deny' });
 console.log((await dirijen.sessions.prompt(session.id, 'hi')).text);
 ```
@@ -240,14 +227,13 @@ extends `models` in its own spec.) Otherwise a requested model is refused
 
 ## 7. Validation
 
-Three checks run when the adapter is built, so a mistake fails loudly at load
-rather than mysteriously at turn 3:
+Two checks run in `defineExecAdapter()` when building the spec, so mistakes fail
+loudly at adapter construction rather than mysteriously at turn 3:
 
 | Check | Refuses |
 |---|---|
 | `validateSpec` | a non-slug `id`; `structured: false` without `onNoAnswer` |
 | `checkRules` | an unconditional rule placed before other rules |
-| `checkResumeArgv` | `resumeArgv` that is not bare-command-first, >64 elements, or >8 KiB (C6) |
 
 `AdapterInvalidError` (`code: 'ADAPTER_INVALID'`) names the offending field:
 
@@ -264,16 +250,16 @@ Core ships none. These live in their own packages, next to their fixtures and
 field notes:
 
 ```
-packages/adapter-claude/     Claude Code — exec (T1) + a stdio control channel
-packages/adapter-codex/      Codex       — exec (T1)
-packages/adapter-opencode/   OpenCode    — exec (T1)
+packages/adapter-claude/     Claude Code — exec + stdio control channel (long-lived session)
+packages/adapter-codex/      Codex       — app-server (`createCodexAppServer`) & exec (`codexSpec`)
+packages/adapter-opencode/   OpenCode    — ACP (`createOpencodeAdapter`) & exec (`opencodeSpec`)
 packages/adapter-agy/        Antigravity — ACP (T0, via @dirijen/acp)
 ```
 
-`replayMapLine(spec)` (from `@dirijen/core/adapter`) is the **pure** mapper for a spec — the same `compileRules`
-path `defineExecAdapter` uses at runtime, with no context, process or credentials.
-That is what fixture replay drives, so a recording proves the real mapping and
-cannot drift from it ([06 — Test & ship](./customization/06-test-and-ship.md)).
+`replayMapLine(spec)` (from `@dirijen/exec`) is the **pure** mapper for a spec — the
+same `compileRules` path `defineExecAdapter` uses at runtime, with no context, process
+or credentials. That is what fixture replay drives, so a recording proves the real
+mapping and cannot drift from it ([06 — Test & ship](./customization/06-test-and-ship.md)).
 
 Each wrapper's spec header and README record the exact CLI version it was
 verified against, and the bugs that driving the real binary exposed.
@@ -287,25 +273,31 @@ verified against, and the bugs that driving the real binary exposed.
 - Prove it correct before trusting it → [06 — Test & ship](./customization/06-test-and-ship.md)
 - What real CLIs taught the protocol → [08 — Field notes](./08-field-notes.md)
 
-## 10. New spec fields — commands, modes, fork, attachments, MCP
+## 10. Spec fields — commands, modes, fork, attachments, MCP, long-lived exec sessions
 
 A **gating** capability is derived from the spec field that makes it possible, so a
 spec cannot declare `mcp: true` while providing no way to deliver a server. The
-`capabilities` block is for the *descriptive* flags only (`streaming`, `resume`) — everything else follows from what you declare here.
+`capabilities` block is for the *descriptive* flags only (`streaming`, `resume`) —
+everything else follows from what you declare here.
 
 | Want | Declare | Enables |
 |---|---|---|
-| MCP servers | `launch.mcpConfig: { flag: '--mcp-config' }` | `capabilities.mcp` |
+| MCP servers | `launch.mcpConfig: { flag: '--mcp-config', file?: true }` | `capabilities.mcp` |
 | Image/file attachments | `launch.attach: { flag: '--image', repeat: true }` | `capabilities.images` |
-| Fork a session | `launch.fork: { flag: '--fork-session' }` | `capabilities.fork` |
-| Enforce a JSON Schema | `launch.outputSchema: { flag: '--json-schema' }` | `capabilities.structuredOutput` |
+| Fork a session | `launch.fork: { flag: '--fork-session', bare?: true }` | `capabilities.fork` |
+| Enforce a JSON Schema | `launch.outputSchema: { flag: '--json-schema', file?: 'json' \| 'text' }` | `capabilities.structuredOutput` |
 | Reasoning effort | `launch.effort: { flag: '--effort' }` | `capabilities.effort` |
 | A mode you can change later | `launch.permissionMode` (or `permissions.flag`) | `capabilities.modes` |
 | A command catalogue | `commands: (line) => Command[] \| undefined` | `capabilities.commands` |
 | Login | `login: { argv: ['mytool', 'login'] }` | `capabilities.login` |
+| Static model catalogue | `models.known: [...]` (alongside or instead of `models.list`) | `adapters.models()` |
+| Native sessions & history | `nativeSessions` / `nativeHistory` | `session.importable` / `session.history` |
+| Long-lived stdio session | `session: ExecSessionSpec` (`promptFrame`, `control`, `setModel`, `setMode`, `interrupt`) | `session.longLived` (`openExecSession`) |
 
-Data flags (`mcpConfig`, `outputSchema`) are serialized for you: the value handed to
-the CLI is JSON, because you hold a typed value and the CLI takes a string.
+Also on `launch`: `cwd: { flag }` passes working directory explicitly when a CLI does
+not inherit `cwd`, and `interactive: [...]` appends flags only when running
+interactively or in a long-lived session. Data flags (`mcpConfig`, `outputSchema`)
+accept either inline JSON or staged temp files (`file`).
 
 ### Commands
 
@@ -333,8 +325,8 @@ empty rather than guessed.
 
 ### Modes, cancel and fork over another protocol
 
-An exec harness is one process per turn: a mode is a launch flag, an interrupt
-stops the process tree, and fork is a flag or subcommand. A wrapper whose
-protocol can do these **in-band** (ACP's `session/set_mode`, `session/cancel`, an
-extension method for fork) declares that in its own spec. See
-[`@dirijen/acp`](../../acp/README.md).
+A per-turn exec harness applies mode via a launch flag, interrupts by stopping the
+process tree, and forks via a flag or subcommand (while an exec spec with `session:`
+drives them in-band over stdin control frames). A wrapper whose protocol speaks ACP
+(`session/set_mode`, `session/cancel`, `session/fork`) declares that in `@dirijen/acp`
+instead. See [`@dirijen/acp`](../../acp/README.md).

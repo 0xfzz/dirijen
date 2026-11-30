@@ -35,22 +35,20 @@ export const myAdapter = defineAdapter({
   async *run(opts: RunOptions): AsyncIterable<AgentEvent> {
     /* the whole job: launch, read, yield events */
   },
-
-  resumeArgv: (nativeId) => ['mytool', '--continue', nativeId],
 });
 ```
 
 `defineAdapter` stamps the contract version and fills defaults (`tier: 'T2'`,
 `streaming: true`, `structured: false`, …), and fails at **import time** on an
-authoring mistake (bad id, missing `run`/`probe`/`resumeArgv`).
+authoring mistake (bad id, missing `run`/`probe`).
 
-What you must produce, per turn, is the same 13-event vocabulary a spec
-compiles to ([03 §2](../03-adapter-contract.md#2-the-13-frozen-agentevent-types)):
+What you must produce, per turn, is core's normalized 28-event vocabulary
+([03 §2](../03-adapter-contract.md#2-the-28-frozen-agentevent-types)):
 
 | Must | Event |
 |---|---|
 | exactly once, first, non-empty id | `session.started` |
-| any amount | `text.delta`, `thinking.delta`, `tool.call`, `tool.result`, `plan`, `usage` |
+| any amount | `text.delta`, `thinking.delta`, `tool.call`, `tool.result`, `plan`, `usage`, … |
 | exactly once, last | `turn.completed` (`stopReason`) |
 | anything unmappable | `raw` |
 | a failure | `error` (`fatal: true`) |
@@ -147,8 +145,6 @@ export const museAdapter = defineAdapter({
       stop();
     }
   },
-
-  resumeArgv: (nativeId) => ['muse', '--continue', nativeId],
 });
 ```
 
@@ -162,7 +158,7 @@ An empty id fails C2 and breaks resume.
 
 **`turn.completed` is exactly once.** Derive `stopReason` from your harness's own
 word (`stop`, `end_turn`, `length`) — do not invent one. Core uses it to decide
-`done` vs `errored` vs `cancelled`.
+`idle` vs `errored` vs `cancelled`.
 
 **`raw` is not a failure.** It is the honest place for anything you did not map, so
 an unmapped frame shows up in the transcript instead of crashing the turn.
@@ -196,7 +192,7 @@ if (!completed) yield { type: 'error', message: 'no turn end', fatal: true };
 
 ---
 
-## 5. Both kinds of callback: `probe` and `resumeArgv`
+## 5. `probe`
 
 ```ts
 async probe(): Promise<ProbeResult>
@@ -206,25 +202,17 @@ Return `{ installed: false, reason }` when the binary is missing — **do not
 throw**. `dirijen adapters` renders this. Include a real `version` if you can
 parse one (conformance C1 wants a parseable version).
 
-```ts
-resumeArgv(nativeId: string): string[]
-```
-
-The argv that continues a session. Element 0 must be a **bare command name**
-(`muse`, not `/usr/bin/muse`), ≤64 elements, ≤8 KiB. It is what `sessions.resume`
-records on the session, and it is what a shell or another tool can replay.
-
-> `resume()` itself does not relaunch: it bumps the generation and returns the
-> session to `idle`. The continuation happens on the **next `prompt()`**, which
-> passes `resume: session.nativeId` to your `run()`. So `opts.resume` is your
-> signal to continue; `resumeArgv` is for the record.
+> `sessions.resume()` itself does not relaunch: it returns the session to `idle` and
+> bumps `generation`. The continuation happens on the **next `prompt()`**, which
+> passes `resume: session.nativeId` to your `run()`.
 
 ---
 
 ## 6. Owning the process
 
-This is the one place T2 is **more work** than T1. A spec's process is spawned
-by core, which gives it a process group, `SIGTERM → SIGKILL`, and no orphans
+This is the one place T2 is **more work** than T1. A spec built with `@dirijen/exec`
+uses `spawnExecChild` / `CoreCtx.spawn`, which gives it a process group,
+`SIGTERM → SIGKILL`, aligned `PWD`, and no orphans
 ([07 §3](../07-operations.md#3-process-guarantees-no-orphans)). A T2 adapter spawns
 its own child, so it must honour `opts.signal` itself.
 
@@ -291,7 +279,7 @@ Or make it able to ask: [03 — Attention](./03-attention-in-your-harness.md).
 ## 8. Checking it
 
 ```bash
-node src/cli.ts conformance muse     # C1–C18 (C1 for probe, C8 for the footer, …)
+node packages/cli/src/cli.ts conformance muse --adapter ./muse-adapter.ts
 ```
 
 Then lock it down with a replay test so a future refactor cannot silently change

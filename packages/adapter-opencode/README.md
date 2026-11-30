@@ -69,7 +69,7 @@ falsified four things that looked fine on paper.
 (`when: (l) => l.type === 'step_finish'`) sat *before* `turn.completed` and **ate
 the turn end entirely** — the turn never finished.
 
-**Fix:** ordering is the author's job. `checkRules` in `adapters/common.ts` now
+**Fix:** ordering is the author's job. `checkRules` in `@dirijen/exec` now
 refuses at load time the one case that is provable once predicates are functions —
 an unconditional rule that is not `drop` and is not last, since it swallows every
 rule after it. A rule that is merely *narrower* than a later one has no textual
@@ -90,8 +90,8 @@ being first, swallowed all text and tools.
 The final `step_finish` holds both the turn end **and** that step's tokens. Since
 one line yields one event, the totals would be dropped.
 
-**Fix:** the totals ride on `turn.completed.usage` via a nested `set` key
-(`"usage.inputTokens" = ".usage.input"`).
+**Fix:** the totals ride on `turn.completed.usage` via nested `set` keys
+(for example `'usage.inputTokens'`, `'usage.contextTokens'`).
 
 ### 4. A one-shot run resumed a stranger's conversation
 
@@ -108,5 +108,6 @@ The child's working directory changes, but the **inherited `PWD` env var still
 points at our directory**. OpenCode resolves its project root from `PWD`, so it
 read the wrong folder and reported a file as missing that was right there.
 
-**Fix:** `runExec` now sets `PWD` to match `cwd`. **Fixture replay could never
-catch this — only a live run could.**
+**Fix:** `@dirijen/exec`'s `spawnExecChild` (called by `runExec`) and `@dirijen/acp`
+both set `PWD` to match `cwd`. **Fixture replay could never catch this — only a
+live run could.**

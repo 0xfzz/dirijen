@@ -12,60 +12,64 @@ The package exports three entrypoints:
 
 | Import | For | Contents |
 |---|---|---|
-| `@dirijen/core` | clients | `createDirijen`, `runOnce`, `project`, all consumer types, `AGENT_EVENT_TYPES`, `CONTRACT_VERSION`, `formatOscStatus` |
-| `@dirijen/core/adapter` | wrapper authors | `defineAdapter` + the whole `contract/` + a harness-neutral toolkit (`defineExecAdapter`, `replayMapLine`, `createCtx`, `get`/`str`/`num`, typed errors, capability helpers) |
-| `@dirijen/core/contract` | the same types, no helper | `contract/` only |
+| `@dirijen/core` | clients | `createDirijen`, `project`, all consumer types, `AGENT_EVENT_TYPES`, `ATTENTION_KINDS`, `CONTRACT_VERSION`, `isCommandName`, `PERMISSION_MODE_IDS`, `CanonicalPermissionModeId` |
+| `@dirijen/core/adapter` | wrapper authors | `defineAdapter`, `AdapterDefinition`, `contract/*` (except `api.ts`), `createCtx`, typed errors, `PERMISSION_MODE_IDS` |
+| `@dirijen/core/contract` | both (types only) | `contract/*` only |
+
+(`defineExecAdapter`, `replayMapLine`, and `get`/`str`/`num`/`obj` live in `@dirijen/exec`; `runOnce` and the `dirijen` CLI live in `@dirijen/cli`.)
 
 `@dirijen/core/adapter` has no runtime, no sessions and no harness. Every wrapper
-imports only this, so no wrapper can depend on a private hook another could not
-use.
+implements the same `AgentAdapter` contract, so no wrapper can depend on a private hook
+another could not use.
 
 ---
 
 ## `createDirijen(options?)`
 
 Composition root. Returns a `Dirijen`. **Core registers no adapter of its own**:
-every harness arrives through a wrapper passed in here.
+every harness arrives through an already-constructed `AgentAdapter` passed in `adapters`.
 
 ```ts
+import { createDirijen } from '@dirijen/core';
+import { createClaudeAdapter } from '@dirijen/adapter-claude';
+import { createAgyAdapter } from '@dirijen/adapter-agy';
+
 const dirijen = await createDirijen({
-  adapterSpecs: [claudeSpec],                   // exec wrappers, built with core's ctx
-  adapters: [createAgyAdapter()],               // any other wrapper, already built
+  adapters: [createClaudeAdapter(), createAgyAdapter()],
   stateDir: '/var/lib/dirijen',                 // sessions + event log persist here
-  policyFile: './dirijen-policy.ts',          // applied to every session
-  statusOsc: true,                              // emit OSC 7501 on stdout
   interactive: true,                            // a human (or policy) can answer
   strict: true,                                 // illegal FSM transitions throw
   onNoAnswer: 'deny',                           // default when nobody answers
+  interruptGraceMs: 5000,                       // unwind grace period on interrupt
   env: { /* extra env for every harness process */ },
 });
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
-| `adapterSpecs` | `[]` | Exec specs (NDJSON over stdio); core builds them with its own context. |
-| `adapters` | `[]` | Already-constructed `AgentAdapter`s: an ACP wrapper, a `defineAdapter` wrapper, a test fake. |
-| `stateDir` | `~/.config/dirijen` | Where state and the log persist. **One runtime per `stateDir`** — see [07](./07-operations.md#2-persistence-and-locking). |
-| `policyFile` | — | Loaded at startup and applied to every session. |
-| `statusOsc` | `false` | Emit OSC 7501 status lines on stdout. |
+| `adapters` | `[]` | Constructed `AgentAdapter`s (from `@dirijen/exec`'s `defineExecAdapter`, `@dirijen/acp`'s `defineAcpAdapter`, or `@dirijen/core/adapter`'s `defineAdapter`). |
+| `stateDir` | `$XDG_STATE_HOME/dirijen` or `~/.local/state/dirijen` | Where state and the log persist. **One runtime per `stateDir`** — see [07](./07-operations.md#2-persistence-and-locking). |
 | `interactive` | `false` | **The honest switch.** `false` = nobody is reading: unanswered attention resolves at once via `onNoAnswer`. A UI sets `true`. |
 | `strict` | `true` | Illegal lifecycle transitions throw (dev) instead of logging (prod). |
 | `onNoAnswer` | `deny` | Default no-answer policy when a session does not set one. |
+| `interruptGraceMs` | `5000` | How long an interrupted long-lived session gets to unwind before closing. |
 | `env` | — | Extra environment for every harness process. |
 
-Call `await dirijen.close()` when done. It stops every running turn, kills each
-process group, flushes state, and releases the `stateDir` lock.
+Call `await dirijen.close()` when done. It stops every running turn, closes active
+sessions/processes, flushes state, and releases the `stateDir` lock.
 
 ---
 
 ## `dirijen.adapters`
 
 ```ts
-await dirijen.adapters.list();                 // AdapterInfo[]
-await dirijen.adapters.get('agy');             // AdapterInfo (throws ADAPTER_NOT_FOUND)
-await dirijen.adapters.register(adapter);      // add one at runtime
-await dirijen.adapters.models('agy');          // Model[]  — see 06
+await dirijen.adapters.list();                      // AdapterInfo[]
+await dirijen.adapters.get('agy');                  // AdapterInfo (throws ADAPTER_NOT_FOUND)
+await dirijen.adapters.register(adapter);           // add one at runtime
+await dirijen.adapters.models('agy');               // Model[]  — see 06
 await dirijen.adapters.models('agy', { refresh: true });
+await dirijen.adapters.login('codex');              // { ok, detail } (gated by capabilities.login)
+await dirijen.adapters.listNative('claude', { cwd }); // NativeSessionInfo[] (gated by session.importable)
 ```
 
 `AdapterInfo` is the adapter's public description plus a live `probe`:
@@ -73,11 +77,17 @@ await dirijen.adapters.models('agy', { refresh: true });
 ```ts
 {
   id, name, homepage?, tier: 'T0' | 'T1' | 'T2',
-  capabilities: { streaming, resume, mcp, images, selectModel?, commands?, fork?, modes?, cancel?, … },
+  capabilities: {
+    streaming, resume, mcp, images,
+    selectModel?, commands?, fork?, modes?, cancel?,
+    compact?, rollback?, config?, shell?, tasks?,
+    structuredOutput?, effort?, login?,
+  },
   auth: { allowed, orchestratorConsumerOAuth, requiresUnmodifiedBinary },
   attention: { structured, kinds, outcomes, persistence, policyBinding, policyIntercept },
   models: { selectable: boolean, listable: boolean },
   permissions: { modes: PermissionMode[] },   // the autonomy modes it really offers
+  session: { longLived: boolean, importable: boolean, history: boolean },
   probe: null | { installed: false; reason } | { installed: true; binary; version; auth },
   source: 'user',                             // core ships none
 }
@@ -106,22 +116,6 @@ can actually set, and advertising one would be a promise that fails at launch.
 
 ---
 
-## `dirijen.workspaces`
-
-The grouping / isolation boundary.
-
-```ts
-const ws = await dirijen.workspaces.create({ cwd: process.cwd(), name: 'api work' });
-await dirijen.workspaces.list();
-await dirijen.workspaces.get(ws.id);
-```
-
-A workspace is `{ id, name, cwd, createdAt }`. Sessions reference a workspace, and
-`SessionFilter.workspaceId` filters by it. Sessions created without one get a
-workspace made from `cwd`.
-
----
-
 ## `dirijen.sessions`
 
 ```ts
@@ -135,10 +129,10 @@ const turn    = await dirijen.sessions.prompt(session.id, 'explain src/index.ts'
 |---|---|
 | `adapterId` | which harness |
 | `cwd` | the working directory (its own isolation boundary) |
-| `workspaceId?` | group under a workspace instead of making one |
 | `model?` | the model to select (validated — see [06](./06-models.md)) |
 | `permissionMode?` | one of the adapter's `permissions.modes` ids (see `dirijen.adapters` above) |
 | `addDirs?` | extra directories the harness may read |
+| `mcpServers?` | MCP servers for this session (gated by `capabilities.mcp`) |
 | `title?` | display title |
 | `parentSessionId?` | lineage, recorded now, meaningful in v2 |
 | `env?` | per-session environment |
@@ -153,10 +147,14 @@ const turn = await dirijen.sessions.prompt(session.id, 'do the thing', {
   timeoutMs: 30_000,          // bound the wait
   signal: abortController.signal,
   await: true,                // default; false returns while the turn is still running
+  onBusy: 'queue',            // 'reject' (default) | 'queue' | 'steer'
+  effort: 'high',             // gated by capabilities.effort
+  attachments: [],            // gated by capabilities.images
+  outputSchema: { /* ... */ },// gated by capabilities.structuredOutput
 });
 ```
 
-`Turn` is `{ id, sessionId, prompt, startedAt, completedAt, stopReason, text, model? }`.
+`Turn` is `{ id, sessionId, prompt, startedAt, completedAt, stopReason, text, model?, structured? }`.
 `text` is the concatenated assistant text for that turn; `model` is what the turn
 ran on (reported by the harness, else requested).
 
@@ -174,9 +172,10 @@ prompt still rejects *this call*, before anything starts.
 
 | Method | Notes |
 |---|---|
-| `get(id)` / `list(filter?)` | `list` sorts blocked first (`needingAttention`), then working, then the rest. |
+| `get(id)` / `list(filter?)` | `list` sorts by recency (`updatedAt` descending). Filter supports `adapterId`, `state`, `parentSessionId`, `needingAttention`. |
 | `setModel(id, model \| null)` | Select the model for **future** turns; `null` = harness default. Validated. See [06](./06-models.md). |
 | `setMode(id, mode \| null)` | Change the autonomy mode for **future** turns; `null` = harness default. Gated by `capabilities.modes`. |
+| `setConfig(id, optionId, value)` | Change a harness configuration option (`string \| boolean`). Gated by `capabilities.config`. |
 | `commands(id)` | The slash-command catalogue the harness advertised. A **replacement** list; `[]` means none (or not yet said). Gated by `capabilities.commands`. |
 | `fork(id, init?)` | Branch: a NEW session seeded with `id`'s conversation. The parent is untouched. Gated by `capabilities.fork`. |
 | `resumeLatest(filter?)` | Resume the most recently updated session matching `filter` — the `--continue` every one of these CLIs has. |
@@ -185,26 +184,31 @@ prompt still rejects *this call*, before anything starts.
 | `prompt(..., { onBusy })` | While a turn runs: `'reject'` (default, refuses), `'queue'` (runs after it, in order; a `prompt.queued` event reports the position), or `'steer'` (sends the text into the running turn). |
 | `compact(id)` | Summarise the context between turns. Gated by `capabilities.compact`. Progress arrives as `compaction` events. |
 | `rollback(id, turnId)` | Drop `turnId` and every later turn from the **transcript**. The log is append-only, so the events remain. Gated by `capabilities.rollback`; needs a live session. |
-| `importNative(adapterId, nativeId, init)` | Adopt a harness session from `adapters.listNative(id, { cwd })` as a new session. Its next prompt resumes it. |
-| `resume(id)` | Re-open the harness session; uses `resumeArgv` + the stored `nativeId`. |
-| `close(id)` | Ends the session and kills its process group. |
+| `shell(id, command)` | Run a turn-less user shell command in the session (output arrives as tool events). Gated by `capabilities.shell`. |
+| `stopTask(id, taskId)` | Stop a background task. Gated by `capabilities.tasks`. |
+| `importNative(adapterId, nativeId, init)` | Adopt a harness session from `adapters.listNative(id, { cwd })` as a new session (`adopted: true`). Its next prompt resumes it. |
+| `nativeHistory(id, opts?)` | Page an adopted session's native harness history newest-first (`{ cursor?, limit? }`). Gated by `session.history`. |
+| `resume(id)` | Re-open the harness session from its persisted `nativeId`. |
+| `close(id)` | Ends the session and its process group. |
+| `delete(id)` | Closes/stops the session and removes its persisted record while keeping the append-only event log. |
 | `messages(id, opts?)` | The transcript — see below. |
-| `export(id, 'json' \| 'markdown')` | The transcript as JSON or Markdown. |
-| `seen(id)` | Mark a finished session observed: `done → idle`. |
 
 `Session` fields you will actually read:
 
 ```ts
 {
-  id, adapterId, workspaceId, parentSessionId, cwd, title?,
+  id, adapterId, parentSessionId, cwd, title?,
   state: HarnessState,                    // the lifecycle (see 05)
   nativeId: string | null,                // the harness's own id, for resume
-  resumeArgv: string[] | null,
+  adopted?: true,                         // true when imported via importNative
+  forkFrom: string | null,                // parent nativeId until first turn runs
+  mcpServers?, commands,
   model?: string,                         // SELECTED
   activeModel?: string,                   // what the harness REPORTED using
-  permissionMode?, createdAt, updatedAt, lastSeq,
+  permissionMode?, availableModes, modeCurrent?,
+  configOptions?, suggestions?,
+  createdAt, updatedAt, lastSeq,
   pendingAttention: string[],             // ids still awaiting an answer
-  seen: boolean,                          // `done` = finished and unobserved
   generation: number,                     // bumped on every (re)start
   error?: string,
   preAuthorized: boolean,
@@ -228,13 +232,16 @@ type Message = {
   blocks: Block[],
   attentionId?,        // links an attention block back to its request
   model?,              // assistant messages: the model that produced it
+  turnId?,             // the core turn this message belongs to
+  agentId?,            // set on a subagent's own messages
 };
 ```
 
-`Block` is a tagged union: `text`, `thinking`, `tool_call` (one block whose
-`status` moves `pending → in_progress → ok | failed`), `attention`, `plan`,
-`usage`, `error`. A tool call is **one** block whose status changes — that is the
-difference between a readable thread and a dump.
+`Block` is a tagged union of **13** variants: `text`, `thinking`, `tool_call` (one block
+whose `status` moves `pending → in_progress → ok | failed | declined`), `diff`,
+`subagent`, `task`, `compaction`, `notice`, `retry`, `attention`, `plan`, `usage`,
+`error`. A tool call is **one** block whose status changes — that is the difference
+between a readable thread and a dump.
 
 ---
 
@@ -263,7 +270,6 @@ answer its own request. The full model is in
 ## `dirijen.policy`
 
 ```ts
-await dirijen.policy.load('./dirijen-policy.json');
 dirijen.policy.add([{ match: { command: 'git *' }, action: 'allow_once' }]);
 await dirijen.policy.explain({ agent: 'claude', kind: 'permission', command: 'git status' });
 // -> { action, rule: { source, index?, match? } | null, reason }
@@ -272,7 +278,9 @@ await dirijen.policy.explain({ agent: 'claude', kind: 'permission', command: 'gi
 `explain()` answers **"why was this allowed?"** — which rule matched, or why
 nothing did. Resolution is **most-restrictive-wins**, not first-match-wins, and
 rules are deny-by-default. Format and the chaining guard are in
-[05 §6](./05-lifecycle-and-attention.md#6-the-policy-engine).
+[05 §6](./05-lifecycle-and-attention.md#6-the-policy-engine). (Loading a JSON
+policy file from disk is handled by consumers via `readPolicyRules` in `@dirijen/cli`
+or client-side routes, which pass parsed rules to `policy.add()`.)
 
 ---
 
@@ -287,8 +295,8 @@ const past = await dirijen.events.history({ sessionId });   // replay the log
 `StreamItem` is a tagged union discriminated by `stream`:
 
 ```ts
-| { stream: 'agent';   seq; at; sessionId; adapterId; parentSessionId; event: AgentEvent }
-| { stream: 'runtime'; seq; at; sessionId: string | null;               event: RuntimeEvent }
+| { stream: 'agent';   seq; at; sessionId; adapterId; parentSessionId; turnId?; event: AgentEvent }
+| { stream: 'runtime'; seq; at; sessionId: string | null;                      event: RuntimeEvent }
 ```
 
 Both carry `seq` and `at`, so filtering and ordering are uniform. If a consumer
@@ -307,16 +315,16 @@ const backfill = await dirijen.events.history({ sessionId, since: lastSeq });
 
 Runtime items are included, which is the point: `session.created`,
 `prompt.submitted` and `session.state` are in the log too, so a reconnecting client
-rebuilds the **session**, not just the conversation (FR-9). `{ includeRuntime: false }`
+rebuild the **session**, not just the conversation (FR-9). `{ includeRuntime: false }`
 asks for the harness events alone; `types` selects across **both** streams (naming
 agent types is also what excludes runtime items).
 
-For the flattened form a `RunResult` wants, use **`agentHistory`** — the same replay,
+For the flattened form a consumer wants, use **`agentHistory`** — the same replay,
 as `AgentEvent` plus provenance:
 
 ```ts
 type DirijenEvent = AgentEvent & {
-  seq: number; at: number; sessionId: string; adapterId: string; parentSessionId: string | null;
+  seq: number; at: number; sessionId: string; adapterId: string; parentSessionId: string | null; turnId?: string;
 };
 ```
 
@@ -324,7 +332,7 @@ That is what a transcript is rebuilt from (FR-9).
 
 ### The runtime event types
 
-Where the 13 `AgentEvent`s are what a **harness** emits, these 9 `RuntimeEvent`s
+Where the 28 `AgentEvent`s are what a **harness** emits, these 15 `RuntimeEvent`s
 are the runtime's own bookkeeping. They arrive on the `runtime` stream of
 `subscribe`, and `history()` replays them too (the store appends them next to the
 agent events, so their order is faithful):
@@ -332,44 +340,20 @@ agent events, so their order is faithful):
 | Event | When |
 |---|---|
 | `session.created` | a session is created |
-| `session.state` | any FSM transition (`{ sessionId, state, reason? }`) |
-| `session.seen` | `seen()` was called |
+| `session.state` | any FSM transition (`{ sessionId, state }`) |
 | `session.closed` | the session closed |
+| `session.deleted` | the session record was deleted |
 | `prompt.submitted` | a turn started (`{ turnId, text, model? }`) |
+| `prompt.queued` | a prompt queued behind a running turn (`{ text, position }`) |
+| `steer.sent` | text injected into a running turn (`{ turnId, text }`) |
+| `session.rolledBack` | conversation rolled back to before `turnId` |
 | `session.model` | `setModel` changed the selection (`{ model: string \| null }`) |
 | `session.mode` | `setMode` changed the autonomy mode (`{ permissionMode: string \| null }`) |
 | `session.commands` | the command catalogue was (re)advertised (`{ commands: Command[] }`) |
+| `session.config` | a configuration option changed (`{ key, value }`) |
 | `attention.answered` | a request was answered |
 | `attention.expired` | a request timed out |
 | `stream.lagged` | the bus dropped items for a slow consumer |
-
----
-
-## `runOnce(opts) → RunResult`
-
-The one-shot convenience: create, prompt, collect, close.
-
-```ts
-const result = await runOnce({
-  adapterSpecs: [claudeSpec],                   // runOnce opens its own runtime
-  adapterId: 'claude',
-  cwd: process.cwd(),
-  prompt: 'summarize this repo',
-  model: 'claude-opus-5-5',
-  policyFile: './dirijen-policy.ts',
-  onNoAnswer: 'deny',
-});
-
-result.text;       // assistant text
-result.stopReason; // the harness's own stop reason
-result.state;      // final state
-result.messages;   // the transcript
-result.events;     // the full runtime event log for the session
-```
-
-`runOnce` is `interactive: false`. Whether its prompts may be used on a given
-harness's consumer OAuth is the caller's responsibility
-([07 §5](./07-operations.md#5-compliance-footer)).
 
 ---
 
@@ -377,62 +361,41 @@ harness's consumer OAuth is the caller's responsibility
 
 Errors are thrown for **programmer error or contract violation** only. "The human
 denied it", "the request expired", "the harness has no such session" are *values*,
-not exceptions.
+not exceptions. (`DirijenErrorCode` has 12 codes.)
 
 | Code | Means | Has a `hint`? |
 |---|---|---|
 | `CONTRACT_MISMATCH` | the adapter's major contract version is unknown | ✅ |
-| `ADAPTER_NOT_FOUND` | no adapter with that id | |
-| `ADAPTER_INVALID` | a typed spec failed to load or validate (names the key) | ✅ |
-| `SESSION_NOT_FOUND` / `WORKSPACE_NOT_FOUND` | no such id | |
+| `ADAPTER_NOT_FOUND` | no adapter with that id | ✅ |
+| `ADAPTER_INVALID` | an adapter/spec failed validation (names the key) | ✅ |
+| `SESSION_NOT_FOUND` | no such session id | |
 | `INVALID_STATE` | the operation is illegal in the current state | ✅ |
 | `POLICY_REQUIRED` | an adapter that cannot ask was launched with no policy | ✅ |
 | `ATTENTION_INVALID` | a malformed request or answer | |
 | `ADAPTER_FAILED` | the transport could not establish/continue a session | |
 | `STATE_LOCKED` | another runtime already owns this `stateDir` | ✅ |
 | `MODEL_UNSUPPORTED` | the adapter declares no way to select a model | ✅ |
-| `MODEL_UNKNOWN` | not in the adapter's known model list (has suggestions) | ✅ |
+| `MODEL_UNKNOWN` | not in the adapter's known model list | |
 | `MODEL_REJECTED` | the harness itself refused the model | |
 
-Every error carries a `code` from the table above and an optional `hint` (the
-"what to do instead" line). The error classes are not part of the public
-entrypoint yet — branch on `code`:
+Every error carries a `code` from the table above and an optional `hint`. Branch on
+`code`:
 
 ```ts
 try { await dirijen.sessions.setModel(id, 'typo'); }
-catch (e) { if (e.code === 'MODEL_UNKNOWN') console.log(e.hint); }
+catch (e) { if (e.code === 'MODEL_UNKNOWN') console.log(e.message); }
 ```
 
 ---
 
-## CLI
+## CLI, `runOnce`, and Web UI
 
-A thin dev/ops entrypoint — `node src/cli.ts <command>` (or the `dirijen` bin).
+Core opens no listeners and ships no CLI. Those consumers live in dedicated
+workspace packages built on `@dirijen/core`:
 
-Core ships no harness, so name the wrappers to load: `--adapter <module>`
-(repeatable) or `DIRIJEN_ADAPTERS=<module>,<module>`. A module is a package name or
-a path; its **default export** is an adapter, an exec spec, or an array of them.
-
-```bash
-dirijen adapters --adapter @dirijen/adapter-claude --adapter ./my-wrapper.ts
-DIRIJEN_ADAPTERS=@dirijen/adapter-codex dirijen run codex "hi"
-```
-
-```
-dirijen adapters                     list adapters and whether they are installed
-dirijen run <adapter> <prompt>       run one turn, print the reply
-     --cwd <dir>  --model <m>  --permission <mode>  --json  --policy <file>
-dirijen models <adapter>             list the models an adapter offers
-     --refresh  --json
-dirijen model <session> [<model>]    show, or select, a session's model
-                                     (use 'default' to clear)
-dirijen sessions                     list sessions, blocked ones first
-dirijen read <id>                    print a session's transcript
-dirijen attention                    list requests waiting for a human
-dirijen answer <id> <req> <option>   answer a request by option id
-dirijen conformance <adapter>        run the contract checks (C1–C18)
-dirijen policy explain               show why an action would be allowed
-     --agent <id> --kind <kind> --tool <t> --command <c>
-```
-
-Core opens no listeners. A UI is a client built on `@dirijen/core` (see `sample-web-client/`).
+- **`@dirijen/cli`** (`packages/cli`): `runOnce(opts)`, `runConformance()`, and the
+  `dirijen` CLI (`adapters`, `run`, `models`, `model`, `sessions`, `read`, `attention`,
+  `answer`, `conformance`, `policy explain`). Load wrappers with `--adapter <module>`
+  or `DIRIJEN_ADAPTERS=<module>,<module>`.
+- **`@dirijen/web`** (`packages/web`): HTTP + SSE server (`dirijen-web`) and React chat
+  UI (`sample-web-client/` is the minimal vanilla-JS reference server/UI).

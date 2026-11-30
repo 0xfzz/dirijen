@@ -41,8 +41,12 @@ node server.ts --port 9000 --host 0.0.0.0 --token "$(openssl rand -hex 16)"
 | `--port` | `8788` | TCP port |
 | `--host` | `127.0.0.1` | Any non-loopback host **requires** `--token` |
 | `--token` | — | Bearer token; also read from `DIRIJEN_WEB_TOKEN` |
-| `--state-dir` | `./.state` | Where core persists sessions and the event log |
-| `--turn-timeout` | `300000` | A turn that asks and is never answered must not hang forever |
+| `--state-dir` | `./.state` | Where core persists sessions/logs and `client-state` writes `workspaces.json` + `ui-sessions.json` (`DIRIJEN_STATE_DIR`) |
+| `--turn-timeout` | `300000` | A turn that asks and is never answered must not hang forever (`DIRIJEN_WEB_TURN_TIMEOUT_MS`) |
+
+For local UI work with no external CLI or API key, `node scripts/dev-fixture.ts` boots the
+server on port `8792` against the deterministic fixture harness (supports `--port`,
+`--state-dir`, `--ask`, `--no-perm`).
 
 The installed command is `dirijen-web`, and the package entrypoint is `server.ts`
 (`startServer()`), so a test or another program can boot it in-process.
@@ -51,58 +55,72 @@ The installed command is `dirijen-web`, and the package entrypoint is `server.ts
 
 ```
 packages/web/
-├─ server.ts               composition root: createDirijen() + HTTP + static
-├─ src/server/             interface C: routes, SSE, static, token guard
-├─ src/client/             React app: shell, thread, transcript, attention, controls
-│  ├─ lib/api.ts           the typed wire client (fetch + SSE, reconnect/backfill)
-│  ├─ components/ui/       22 vendored shadcn primitives
-│  └─ styles/globals.css   the token layer (the single palette owner)
-├─ src/shared/api.ts       the wire schema — derived from core's `Dirijen`
-├─ public/                 build output, served at runtime
-└─ test/                   tsc + node:test, real server + real core
+├─ server.ts                  composition root: createDirijen() + wrappers + HTTP + static
+├─ build.mjs                  esbuild (splitting: false) + Tailwind v4 CLI
+├─ index.html                 HTML shell + pre-paint theme script
+├─ scripts/dev-fixture.ts     local dev launcher backed by test/fixtures/spec.ts
+├─ src/server/                interface C: wire.ts, http.ts, static.ts, client-state.ts, log-buffer.ts, transcript-markdown.ts
+├─ src/client/                React app: main.tsx, shell.tsx, attention/, hooks/, theme/, thread/ (+ controls/, logs-panel.tsx), transcript/
+│  ├─ lib/api.ts              the typed wire client (fetch + SSE streaming, ?since= / ?afterId= backfill)
+│  ├─ components/ui/          21 vendored shadcn primitives
+│  └─ styles/globals.css      the token layer (the single palette owner)
+├─ src/shared/api.ts          the wire schema — derived from core's `Dirijen` + web client-state types
+├─ public/                    build output (index.html, app.js, app.js.map, globals.css), served at runtime
+└─ test/                      build + tsc + node:test (108 tests across 12 files, incl. CDP E2E)
 ```
 
 ### Boundaries
 
 | Rule | Meaning |
 |---|---|
-| **R1** | Import only `@dirijen/core` (the entrypoint). The one exception is a **type-only** import of the declared `@dirijen/core/adapter` subpath at the composition root, because installing wrappers needs the interface-A `AdapterSpec` type and the entrypoint does not re-export it. |
-| **R2** | No capability lives only in the UI. If the browser needs it, B gets it first. |
+| **R1** | Core domain code uses `@dirijen/core` (interface B). At the composition root (`server.ts`), wrapper installation imports `type { AgentAdapter } from '@dirijen/core/adapter'`, `defineExecAdapter` / `AdapterSpec` from `@dirijen/exec`, and the wrapper packages. |
+| **R2** | Harness-agnostic protocol capabilities belong in core (B); UI-only ergonomics (`workspaces`, `rename`, `archive`, `seen` / `'done'`, markdown export, policy-file loading, and stderr log streaming) live in `src/server/` (`client-state.ts`, `log-buffer.ts`, `transcript-markdown.ts`). |
 | **R3** | Core never imports `web`. Dependency direction is one-way: `web → core`. |
-| **R4** | The server holds no session state. Restarting it is lossless. |
+| **R4** | Conversation logs and core snapshots survive server restarts via core's `stateDir`, alongside web's `workspaces.json` and `ui-sessions.json`; browser-derived session titles also cache in `localStorage`, and `LogBuffer` holds an in-memory 1,000-entry stderr ring buffer. |
 
 `src/server/**` may import `@dirijen/core`; `src/client/**` may not — the browser
 speaks interface C, and `src/shared/api.ts` is type-only so the browser bundle
 contains **zero core code**.
 
-## Interface C
+## Interface C & UI surfaces
 
-A mechanical map of interface B. One route = one core call, its argument, its result.
-`test/wire-parity.test.ts` reads the real route table and fails if a route ever grows
-logic of its own, so the table cannot drift from the contract.
+44 HTTP/SSE routes in `src/server/wire.ts`. Core-backed routes map cleanly onto
+interface B (enforced by `test/wire-parity.test.ts`, which explicitly exempts the
+non-core utility routes `/api/health`, `/api/events`, `/api/logs`, `/api/logs/stream` and
+the 6 `client-state` routes). Notable additions beyond basic CRUD include
+`POST /api/sessions/resume-native` (`importNative`), `GET /api/sessions/:id/history`
+(`nativeHistory`), `x-dirijen-seq` on `GET /api/sessions/:id/messages`, and live
+diagnostics at `GET /api/logs` and `GET /api/logs/stream`.
 
 One deliberate departure: `POST /api/sessions/:id/prompt` answers **202** as soon as
 the turn *starts* (`await: false` is core's own semantics). A turn can legitimately
 block for minutes on a human; an HTTP request must not. Progress arrives on the SSE
 stream, which is the API.
 
-SSE framing rules that matter: **no `event:` name** (the type travels in `data`, so a
-new event type is never silently missed), `id:` carries the `seq`, a `: connected`
-comment then 15 s `: ping` heartbeats, and `Last-Event-ID`/`?since=` are honoured so a
-reconnect is gap-free and duplicate-free.
+SSE framing rules that matter (used by both `/api/events` and `/api/logs/stream`): **no
+`event:` name** (the type travels in `data`, so a new event type is never silently
+missed), `id:` carries the `seq` (or log entry `id`), a `: connected` comment then
+15 s `: ping` heartbeats, and `Last-Event-ID`/`?since=` (or `?afterId=`) are honoured so
+reconnects are gap-free and duplicate-free. The browser client uses streaming `fetch()`
+with `Authorization: Bearer` headers and query cursors (no `EventSource` header limit),
+while the server also honours `Last-Event-ID` and `?token=` for standard SSE clients.
+
+Key UI workflows in `src/client/`:
+- **Three-region shell**: resizable sessions sidebar (`Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, `New` / `Policy` dialogs), main thread (`TranscriptView` with `Load older` native history paging, slash-command autocomplete, `ModelChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, and live **Logs** (`LogsPanel` streaming both `/api/logs/stream` runtime stderr logs and `/api/events` core events, reachable directly from the header's `Web logs` button).
+- **Searchable model picker**: `ModelSearchList` in `NewSessionDialog` and composer `ModelChip` supports substring matching across id/name, Enter-to-select, and custom model ID fallback.
+- **Native session import**: `Resume existing` tab in `NewSessionDialog` (and `OnboardingState`).
 
 ## Design system
 
-Visually consistent with the reference app at
-`pi-workflow-extensions/web`, and deliberately **not** dependent
-on it. The tokens (`src/client/styles/globals.css`), the 22 shadcn primitives, the
-theme module and its pre-paint script are copied so the two apps share a design
-language without sharing a codebase.
+Visually consistent with the reference `pi-web-minimal` UI (`pi-workflow-extensions/web`),
+and deliberately **not** dependent on it. The tokens (`src/client/styles/globals.css`),
+the 21 shadcn primitives, the theme module and its pre-paint script are copied so the
+two apps share a design language without sharing a codebase.
 
-Build: **esbuild + the Tailwind v4 CLI**, driven from CSS. No Vite, no PostCSS, no
-`tailwind.config.js` — the same zero-extra-tooling route the reference takes. This is
-the one place in the repo where a build step exists, which is precisely why `web` is
-its own package (`08-code-patterns.md` §8.1 binds *core* to "no build step").
+Build: **esbuild (`splitting: false`) + the Tailwind v4 CLI**, driven from CSS. No Vite,
+no PostCSS, no `tailwind.config.js` — the same zero-extra-tooling route the reference
+takes. `@dirijen/web` is the package in the repo with a frontend build step (`packages/core`
+has none).
 
 ## Security (v1)
 
@@ -118,19 +136,25 @@ its own package (`08-code-patterns.md` §8.1 binds *core* to "no build step").
 ## Tests
 
 ```bash
-npm test           # tsc, then node:test
+npm test           # npm run build, tsc, then node --test test/*.test.ts (108 tests across 12 files)
 npm run typecheck
+npm run test:e2e   # npm run build && DIRIJEN_REQUIRE_E2E=1 node --test test/e2e.test.ts
 ```
 
-Tests boot a **real** server with a **real** core instance and talk over real HTTP.
-The only substitution is the harness: `test/fixtures/agent.mjs` speaks the same NDJSON
-convention a real CLI does, so the suite needs no installed binary and no API key.
+Server tests boot a **real** server with a **real** core instance and talk over real HTTP
+(pure unit suites cover `fold`, `context-usage`, `ui-helpers`, `log-buffer`, and
+`wire-parity`; headless Chromium CDP tests in `test/e2e.test.ts` skip automatically unless
+a Chromium binary is found or `DIRIJEN_REQUIRE_E2E=1` is set). The only substitution is
+the harness: `test/fixtures/agent.mjs` speaks the same NDJSON convention a real CLI does,
+so the suite needs no installed CLI binary and no API key.
 
 Covered: interface C breadth, `202` prompts, SSE backfill and `Last-Event-ID`,
 attention idempotency and the generation guard, transcript projection, export, policy,
 error→status mapping, the token guard, web-root containment, the bind-time refusal,
-concurrency, reconnect/restart, hostile input and misbehaving harnesses — plus the
-route↔B parity guard.
+concurrency, reconnect/restart, hostile input, misbehaving harnesses, log buffering/streaming,
+context meter & transcript folding helpers, headless Chromium E2E flows (realtime turn +
+title isolation, searchable model picker, Inspector `Logs` SSE streams), and the route↔B
+parity guard.
 
 ## Documents
 
@@ -152,4 +176,4 @@ real design system. The sample stays as the protocol's reference implementation.
 Accounts/auth · teams · file/image upload · in-browser file editing · diff-review UI ·
 orchestration views · mobile polish · plugin marketplace · WebSocket transport.
 
-Core opens **no listeners**. This package owns the only one.
+Core opens **no listeners**. This package owns the web HTTP/SSE server.

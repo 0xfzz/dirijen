@@ -5,10 +5,10 @@ read its output; core supplies the session, transcript, attention, policy and
 persistence.
 
 We wrap a fictional CLI called **`muse`** that prints one JSON object per line. By
-the end, `dirijen run muse "hello"` works and `muse` has a session, a transcript
-and resume — from ~40 lines of TypeScript.
+the end, `dirijen --adapter ./muse-spec.ts run muse "hello"` works and `muse` has a
+session, a transcript and resume — from ~40 lines of TypeScript.
 
-> The full field reference is [04 — Adapters](../04-adapters.md). This page is the
+> The full field reference is [04 — Exec specs](../04-adapters.md). This page is the
 > *process*.
 
 ---
@@ -71,12 +71,7 @@ That prints exactly three lines — the three facts from Step 1.
 ## Step 3 — Write the spec, block by block
 
 ```ts
-import type { ExecAdapterSpec } from '@dirijen/core/adapter';
-
-// A tiny reader you write yourself — no core internals. `04 — Adapters` shows
-// `get`/`num` alongside it.
-const str = (v: unknown): string | undefined =>
-  typeof v === 'string' && v !== '' ? v : undefined;
+import { type ExecAdapterSpec, str } from '@dirijen/exec';
 
 export const museSpec: ExecAdapterSpec = {
   id: 'muse',                    // the binary name, lowercased — a slug
@@ -141,23 +136,22 @@ hanging. If your CLI *can* ask mid-turn, see [03](./03-attention-in-your-harness
     orchestratorConsumerOAuth: 'allowed',
     requiresUnmodifiedBinary: false,
   },
-
-  resumeArgv: (nativeId) => ['muse', '--continue', nativeId],
 };
 ```
 
-The **compliance footer** is mandatory on every adapter. `resumeArgv` is the argv
-that continues a session; element 0 must be a bare command name.
+The **compliance footer** is mandatory on every adapter (`capabilities.resume: true` +
+`launch.resume` tell `@dirijen/exec` how to continue sessions across turns).
 
 ---
 
-## Step 4 — Register it and run
+## Step 4 — Build, register, and run
 
 ```ts
 import { createDirijen } from '@dirijen/core';
+import { defineExecAdapter } from '@dirijen/exec';
 import { museSpec } from './muse-spec.ts';
 
-const dirijen = await createDirijen({ adapterSpecs: [museSpec] });
+const dirijen = await createDirijen({ adapters: [defineExecAdapter(museSpec)] });
 
 const info = await dirijen.adapters.get('muse');
 console.log(info.probe?.installed, info.probe?.version);   // true 1.0.0
@@ -207,11 +201,13 @@ crash. That is also the fastest way to find the field you missed.
 
 ## Step 7 — Checks and proof
 
-Core validates a spec when it builds the adapter (`createDirijen`), so a mistake
-fails at load, naming the field — there is nothing for you to call yourself. Then:
+`@dirijen/exec`'s `defineExecAdapter` validates a spec when building the adapter,
+so a mistake fails loudly, naming the field. Then (using `@dirijen/cli`):
 
 ```bash
-node src/cli.ts conformance muse     # C1–C18 against your adapter
+dirijen conformance muse --adapter ./muse-spec.ts
+# or from repo root:
+node packages/cli/src/cli.ts conformance muse --adapter ./muse-spec.ts
 ```
 
 And lock down the mapping with a recorded fixture so a future refactor cannot

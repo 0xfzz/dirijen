@@ -1,8 +1,9 @@
 # 03 — The adapter contract (interface A)
 
 Interface A is **the only way a harness gets in**. `core/` defines this port and
-depends on nothing concrete; it **never** imports `adapters/`. That is the
-mechanical form of the rule *"no vendor-specific logic in core."*
+depends on nothing concrete; it **never** imports wrapper packages or transport
+builders (`@dirijen/exec`, `@dirijen/acp`). That is the mechanical form of the rule
+*"no vendor-specific logic in core."*
 
 A PR that branches on `adapter.id` inside `core/` is rejected in review — and by a
 test ([§7](#7-the-harness-agnosticism-guarantee)).
@@ -29,18 +30,10 @@ interface AgentAdapter {
 
   openSession?(opts: SessionLaunch): Promise<AgentSession>; // one long-lived session, reused across turns
   listNativeSessions?(opts): Promise<NativeSessionInfo[]>;  // the harness's own sessions, for import
-  resumeArgv(nativeId: string): string[];                   // ≤64 elems / 8 KiB
+  readNativeHistory?(opts: NativeHistoryRequest): Promise<NativeHistoryPage>; // newest-first past turns
   answer?(sessionId, requestId, generation, outcome): Promise<Acceptance>;
   steer?(sessionId, text: string): Promise<void>;           // process-per-turn fallback; a handle's steer wins
-  /**
-   * Run the harness's own login. Only meaningful when `capabilities.login`.
-   *
-   * Cancelling is a property of the CHANNEL, not of a method on the adapter. A
-   * process-per-turn adapter is cancelled by its `AbortSignal`: the transport stops
-   * the tree. A long-lived `AgentSession` may implement `interrupt()`, which asks
-   * the harness to stop its own turn and unwind; core waits a grace period, then
-   * closes the handle if the harness does not comply.
-   */
+  /** Only meaningful when `capabilities.login`. */
   login?(opts?: { env?: Record<string, string>; signal?: AbortSignal }): Promise<{
     ok: boolean;
     detail: string;
@@ -51,11 +44,15 @@ interface AgentAdapter {
 }
 ```
 
+(Cancelling is a property of the channel rather than a method on `AgentAdapter`: a
+process-per-turn run is aborted via its `AbortSignal`, while a long-lived `AgentSession`
+implements `interrupt()` and core waits `interruptGraceMs` before closing.)
+
 `run` is an **async generator**, not callbacks or an emitter — a caller consumes
 harness output with `for await`, with backpressure and cancellation for free.
 `EventEmitter` is banned in `core/` (and tested).
 
-`permissionModes()` is optional and usually **derived**: both builders implement it
+`permissionModes()` is optional and usually **derived**: wrapper builders derive it
 from `spec.permissions.modes`, so a spec that declares a mapping gets it for free.
 Return `[]` (not a guess) when the harness has no mode your transport can actually
 set — `AdapterInfo.permissions.modes` is what a UI offers, so an invented mode is a
@@ -69,6 +66,11 @@ canonical ids are `ask`, `accept-edits`, `plan`, `bypass`.
   sessionId, cwd, prompt,
   model?, permissionMode?, addDirs?,
   resume?,                 // a native session id to continue
+  fork?,                   // branch from `resume` instead of continuing in place
+  mcpServers?,             // gated by capabilities.mcp
+  attachments?,            // gated by capabilities.images
+  outputSchema?,           // gated by capabilities.structuredOutput
+  effort?,                 // gated by capabilities.effort
   signal?, env?,
   attention: AttentionBinding,   // see §5
 }
@@ -104,10 +106,15 @@ call fails cleanly rather than silently dropping your value. Every one of them i
 | `commands?` | advertises a slash-command catalogue (`sessions.commands()`) |
 | `fork?` | `sessions.fork()` is legal |
 | `modes?` | `sessions.setMode()` is legal |
+| `cancel?` | `interrupt()` sends the harness's own cancel request (if its wrapper's protocol has one) and lets it unwind, instead of only killing the tree |
+| `compact?` | `sessions.compact()` can summarise context between turns |
+| `rollback?` | `sessions.rollback()` can drop turns from the live conversation |
+| `config?` | `sessions.setConfig()` can update advertised `configOptions` |
+| `shell?` | `sessions.shell()` can run a turn-less shell command |
+| `tasks?` | `sessions.stopTask()` can stop background tasks |
 | `structuredOutput?` | `PromptOpts.outputSchema` can be enforced |
 | `effort?` | `PromptOpts.effort` can be applied |
 | `login?` | `adapters.login()` exists |
-| `cancel?` | `interrupt()` sends the harness's own cancel request (if its wrapper's protocol has one) and lets it unwind, instead of only killing the tree |
 
 **Descriptive** flags describe the transport, not an action, so nothing in core
 branches on them and a spec may declare them freely:
@@ -136,35 +143,42 @@ machine-generated prompts. Core records this in the footer and does not enforce 
 
 ---
 
-## 2. The 15 frozen `AgentEvent` types
+## 2. The 28 frozen `AgentEvent` types
 
-> `commands` and `session.info` were added as a **minor** bump. Both are *state*
-> announcements rather than turn output, so a consumer that ignores them still
-> sees a correct conversation — it just cannot offer a command palette or show a
-> thread the harness renamed.
-
-This is the whole vocabulary a harness must speak. It is frozen: a new variant is
-a contract version bump.
+This is the whole vocabulary a harness speaks (`AGENT_EVENT_TYPES` in `src/contract/events.ts`).
 
 | Event | Payload |
 |---|---|
-| `session.started` | `sessionId`, `cwd?`, `model?`, `availableModels?` |
+| `session.started` | `sessionId`, `cwd?`, `model?`, `availableModels?`, `modes?`, `native?` |
 | `turn.started` | `turnId?` |
-| `text.delta` | `text` |
-| `thinking.delta` | `text` |
-| `tool.call` | `id`, `name`, `input?`, `title?` |
-| `tool.result` | `id`, `status: 'ok' \| 'failed'`, `result?`, `title?`, `name?`, `input?` |
+| `text.delta` | `text`, `agentId?` |
+| `thinking.delta` | `text`, `agentId?` |
+| `tool.call` | `id`, `name`, `input?`, `title?`, `kind?`, `locations?`, `agentId?` |
+| `tool.progress` | `id`, `output` |
+| `tool.result` | `id`, `status: 'ok' \| 'failed' \| 'declined'`, `result?`, `title?`, `name?`, `input?`, `kind?`, `locations?`, `agentId?` |
+| `diff` | `toolId?`, `path`, `change?`, `unified?` |
+| `subagent.started` | `agentId`, `parentToolId?`, `title?` |
+| `subagent.finished` | `agentId`, `status` |
 | `plan` | `id?`, `steps: PlanStep[]`, `title?` |
 | `commands` | `commands: Command[]` — the catalogue, a **replacement** list |
 | `session.info` | `sessionId?`, `title?` |
+| `config` | `options: ConfigOption[]` — a **replacement** list |
+| `suggestions` | `prompts: string[]` — a **replacement** list |
+| `task.started` | `taskId`, `title?`, `kind?` |
+| `task.updated` | `taskId`, `output?` |
+| `task.finished` | `taskId`, `status` |
+| `compaction` | `status: 'started' \| 'completed' \| 'failed'`, `tokensBefore?`, `tokensAfter?` |
 | `permission.request` | `request: AttentionRequest` |
-| `usage` | `inputTokens?`, `outputTokens?`, `cachedInputTokens?`, `costUsd?` |
+| `usage` | `inputTokens?`, `outputTokens?`, `cachedInputTokens?`, `contextTokens?`, `contextWindow?`, `costUsd?` |
 | `state` | `state: HarnessState`, `reason?` |
-| `turn.completed` | `stopReason`, `usage?` |
-| `error` | `message`, `code?`, `fatal?` |
-| `raw` | `transport: string` (`exec` from core's builder, or whatever a wrapper calls its own channel), `payload` |
+| `turn.completed` | `stopReason`, `usage?`, `structured?` |
+| `error` | `message`, `code?`, `fatal?`, `failureClass?` |
+| `notice` | `level: 'info' \| 'warning'`, `message` |
+| `retry` | `attempt`, `reason`, `willRetry` |
+| `rate_limit` | `resetsAt?`, `message?` |
+| `raw` | `transport: string`, `payload` |
 
-`AGENT_EVENT_TYPES` is exported so a consumer (and the conformance battery) can
+`AGENT_EVENT_TYPES` is exported so a consumer (and the conformance suite) can
 check membership.
 
 **Anything unmappable becomes `raw` — never dropped, never a crash.** That is C5,
@@ -173,10 +187,10 @@ and it is why an unknown event is a normal occurrence rather than a bug.
 ### `HarnessState`
 
 ```
-starting · idle · working · blocked · done · cancelled · exited · errored · unknown
+starting · idle · working · blocked · cancelled · exited · errored · unknown
 ```
 
-The transitions are data in `core/fsm.ts`; the model is in
+The 8 states and transitions are data in `core/fsm.ts`; the model is in
 [05 — Lifecycle & attention](./05-lifecycle-and-attention.md).
 
 ---
@@ -187,18 +201,20 @@ For a T2 adapter, import from `@dirijen/core/adapter`:
 
 ```ts
 import { defineAdapter } from '@dirijen/core/adapter';
-import type { RunOptions, AgentEvent } from '@dirijen/core/adapter';
+import type { RunOptions, AgentEvent, ProbeResult } from '@dirijen/core/adapter';
 
 export const exampleAdapter = defineAdapter({
   id: 'example',
   name: 'Example Harness',
   auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+  async probe(): Promise<ProbeResult> {
+    return { installed: true, binary: 'example-agent', version: '0.0.1', auth: { state: 'unknown' } };
+  },
   async *run(opts: RunOptions): AsyncIterable<AgentEvent> {
     yield { type: 'session.started', sessionId: 's1', cwd: opts.cwd };
     yield { type: 'text.delta', text: opts.prompt };
     yield { type: 'turn.completed', stopReason: 'end_turn' };
   },
-  resumeArgv: (id) => ['example-agent', '--continue', id],
 });
 ```
 
@@ -208,7 +224,7 @@ writes only what makes their harness different. Authoring mistakes throw **at
 import time**, not at the first turn:
 
 - `id` must be a lowercase slug (it is the binary name).
-- `run`, `probe` and `resumeArgv` are required.
+- `run` and `probe` are required at runtime (and `auth` is required by TypeScript).
 
 This is the port every wrapper gets, and **every wrapper gets the same one**: core
 ships none of its own, so no wrapper can depend on a private hook another could
@@ -222,14 +238,14 @@ not use. Proof: `test/third-party-adapter.test.ts` runs an adapter from a
 | Tier | How | Cost | Where it lives |
 |---|---|---|---|
 | **T0** | the harness speaks a standard protocol; the wrapper reuses a wrapper-side toolkit | ~20 lines | a wrapper package, e.g. `@dirijen/adapter-agy` on `@dirijen/acp` |
-| **T1** | an **exec spec** (`defineExecAdapter`, built by core) | ~40 lines of TypeScript | a wrapper package, passed as `adapterSpecs: [...]` |
-| **T2** | a **TypeScript adapter** (`defineAdapter`) | real code | a wrapper package, passed as `adapters: [...]` |
+| **T1** | an **exec spec** built with `defineExecAdapter(spec)` from `@dirijen/exec` | ~40 lines of TypeScript | a wrapper package, passed in `adapters: [...]` |
+| **T2** | a **TypeScript adapter** (`defineAdapter`) | real code | a wrapper package, passed in `adapters: [...]` |
 
 Every tier lives **outside** core.
 
-`core` compiles a spec's `rules` into the **same mapper** the live transport runs,
-so the tiers cannot diverge. See
-[04 — Adapters](./04-adapters.md) for the T1 reference.
+`@dirijen/exec` compiles a spec's `rules` into the **same mapper** (`replayMapLine`)
+the live transport runs, so the tiers cannot diverge. See
+[04 — Exec specs (T1)](./04-adapters.md) for the T1 reference.
 
 ---
 
@@ -264,56 +280,57 @@ generation guard) is in
 
 ---
 
-## 6. Conformance: C1–C18
+## 6. Conformance: `@dirijen/cli`
 
 > *A contract without tests drifts.*
 
-`dirijen conformance <adapter>` (or `node src/conformance/run.ts`) runs a fixed
-battery against any adapter — spec or code. Checks that need a live harness
-report an honest `skip`, never a silent pass: *a green tick that never ran is
-worse than an honest gap.*
+`dirijen conformance --adapter <module>` (via `@dirijen/cli`, or
+`node ../cli/src/conformance/run.ts --adapter <module>`) runs a contract battery
+against any adapter — spec or code. Checks that need a live harness report an
+honest `skip`, never a silent pass: *a green tick that never ran is worse than an
+honest gap.*
+
+`packages/cli/src/conformance/suite.ts` checks **C1**, **C8**, **C11** offline (and
+reports C2–C5/C9 as honest `skip`s pending a live harness run), while
+`packages/core/test/attention.test.ts` and wrapper fixture suites cover the rest:
 
 | # | Check | Where it runs |
 |---|---|---|
 | **C1** | `probe()` resolves a binary and a parseable version | offline ✅ |
 | C2 | `run()` emits `session.started` first, with a non-empty `sessionId` | live / fixture |
 | C3 | exactly one `turn.completed` per turn, with a `stopReason` | live / fixture |
-| C4 | every emitted event validates against the 15 frozen types | live / fixture |
-| C5 | unmappable input becomes `raw` and does not throw | live / fixture |
-| **C6** | `resumeArgv(id)` is bare-command-first, ≤64 elems, ≤8 KiB | at spec load |
-| C7 | `permissions` maps every mode, or declares the ones it cannot | spec load |
-| **C8** | the `auth` footer is present and well-formed | offline ✅ |
-| C9 | a fixture replay produces **byte-identical** normalized output | fixtures |
-| C10 | `--permission ask` with no answerer **denies rather than hangs** | live |
-| **C11** | `structured === false` ⇒ a required `onNoAnswer` is declared, and it never emits `permission.request` | offline ✅ |
-| C12 | with no answerer and the default policy, the run **terminates** (deny) instead of hanging | `test/attention.test.ts` |
-| C13 | answering twice yields the same recorded outcome (`already_answered`) | `test/attention.test.ts` |
-| C14 | an answer with a stale `generation` returns `stale_generation` and changes nothing | `test/attention.test.ts` |
-| C15 | an answer originating **inside** the requesting session is rejected | `test/attention.test.ts` |
-| C16 | `cancelled` and `rejected` are distinguishable end-to-end (persistence differs) | `test/attention.test.ts` |
-| C17 | a blocked session restores as `expired`, not as an actionable request, after a restart | `test/attention.test.ts` |
-| C18 | `--status-osc` emits a well-formed OSC 7501 line whose `kind` matches | **not yet** — `core/status-osc.ts` ships, but no check and no test |
+| C4 | every emitted event validates against `AGENT_EVENT_TYPES` (28 types) | conformance (skip offline) / wrapper fixtures |
+| C5 | unmappable input becomes `raw` and does not throw | conformance (skip offline) / wrapper fixtures |
+| C7 | `permissions` maps modes cleanly or returns `[]` | `test/permissions.test.ts` & spec validation |
+| **C8** | the `auth` footer is present and well-formed | conformance offline ✅ |
+| C9 | a fixture replay produces **byte-identical** normalized output via `replayMapLine` | `packages/adapter-*/test/fixture-*.test.ts` |
+| C10 | `--permission ask` with no answerer **denies rather than hangs** | live runs |
+| **C11** | `structured === false` ⇒ a required `onNoAnswer` is declared, and it never emits `permission.request` | conformance offline ✅ |
+| C12–C17 | no-hang defaults, idempotency (`already_answered`), `stale_generation`, no self-answering, `cancelled ≠ rejected`, restart restores pending asks as expired | `packages/core/test/attention.test.ts` |
+
+(Historical note: **C6** (`resumeArgv` shape) and **C18** (`--status-osc` / `status-osc.ts`)
+were removed from the contract when `resumeArgv` and OSC emission left core.)
 
 **C9 is the anti-drift mechanism.** Record the harness's real output once, replay
 it forever. The recordings live **with each wrapper** (`packages/adapter-*/test/fixtures/`)
-and replay through core's `replayMapLine`, which is the same `compileRules` the
-live transport uses.
+and replay through `@dirijen/exec`'s `replayMapLine`, which is the same `compileRules`
+the live exec transport uses.
 
 ---
 
 ## 7. The harness-agnosticism guarantee
 
-Support for a harness lives in exactly one place, **its wrapper package**, and
-nowhere in core. That is not a promise, it is these tests:
+Support for a harness lives in **its wrapper package**, and nowhere in core or
+`@dirijen/exec`. That is not a promise, it is these tests:
 
 | Test | What it proves |
 |---|---|
-| **`agnostic.test.ts` A** | A harness with a *different envelope* (`kind` not `type`, nested `body`), a *different resume flag* (`--continue-with`), and *JSON-encoded stdin* runs correctly, declared **only** in the spec. |
-| **`agnostic.test.ts` E** | A hand-written `AgentAdapter` (T2) registers and runs with no spec, producing the **same** normalized transcript. |
-| **`agnostic.test.ts` C** | No code under `src/` may name a harness. Walks the **TypeScript AST**, so identifiers (`isClaude`), template parts and folded concatenation (`'cla' + 'ude'`) are caught. **C2** proves each evasion is flagged. |
-| **`agnostic.test.ts` C1** | Not even a **comment** under `src/` may name a harness: a generic field that needs a vendor to explain it is not generic yet. |
-| **`boundaries.test.ts`** | No harness vocabulary in `transport/`; `core/` may not import `adapters/`; core imports **no wrapper package** and has no runtime dependencies; `EventEmitter` is banned in `core/`. |
-| **`third-party-adapter.test.ts`** | An adapter in a **separate package** imports only `@dirijen/core/adapter` and runs unchanged. |
+| **`packages/exec/test/agnostic.test.ts` A** | A harness with a *different envelope* (`kind` not `type`, nested `body`), a *different resume flag* (`--continue-with`), and *JSON-encoded stdin* runs correctly, declared **only** in the spec. |
+| **`packages/exec/test/agnostic.test.ts` E** | A hand-written `AgentAdapter` (T2) registers and runs with no spec, producing the **same** normalized transcript. |
+| **`packages/exec/test/agnostic.test.ts` C** | No code under `packages/exec/src/` or `packages/core/src/` may name a harness. Walks the **TypeScript AST**, so identifiers (`isClaude`), template parts and folded concatenation (`'cla' + 'ude'`) are caught. |
+| **`packages/exec/test/agnostic.test.ts` C1** | Not even a **comment** under `packages/exec/src/` or `packages/core/src/` may name a harness. |
+| **`test/boundaries.test.ts`** | `core/` never imports wrappers or `@dirijen/exec` / `@dirijen/acp` / `@dirijen/cli`; core has no runtime dependencies; `EventEmitter` is banned in `core/`. |
+| **`test/third-party-adapter.test.ts`** | An adapter in a **separate package** imports only `@dirijen/core/adapter` and runs unchanged. |
 
 Audited result:
 
@@ -322,16 +339,15 @@ harness names in generic code:        (none)
 hardcoded CLI flags in generic code:  (none)
 ```
 
-All of `src/` is generic. A harness name may appear **only** in its wrapper's
-package.
+All of `packages/core/src/` and `packages/exec/src/` is generic. A harness name
+may appear **only** in its wrapper's package.
 
 ### The boundary rule
 
 ```
-wrappers      ─▶ @dirijen/core/adapter
-index/runtime ─▶ core/ ─▶ contract/
-adapters/     ─▶ contract/          (never core's state)
-core/         ─✗─ adapters/, wrappers   ← enforced by test/boundaries.test.ts
+wrappers             ─▶ @dirijen/core/adapter  (plus optional @dirijen/exec or @dirijen/acp)
+index/facade/runtime ─▶ core/ ─▶ contract/
+core/                ─✗─ wrappers, @dirijen/exec, @dirijen/acp  ← enforced by test/boundaries.test.ts
 ```
 
 That last arrow is what makes a new client (or an orchestrator) cheap: core knows

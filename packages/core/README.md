@@ -20,12 +20,11 @@ It is a **library**. No HTTP server, no UI, no listeners.
 
 ```ts
 import { createDirijen } from '@dirijen/core';
-import { claudeSpec } from '@dirijen/adapter-claude';
+import { createClaudeAdapter } from '@dirijen/adapter-claude';
 import { createAgyAdapter } from '@dirijen/adapter-agy';
 
 const dirijen = await createDirijen({
-  adapterSpecs: [claudeSpec],          // exec wrappers: core builds them
-  adapters: [createAgyAdapter()],      // any other wrapper: already built
+  adapters: [createClaudeAdapter(), createAgyAdapter()],
 });
 const session = await dirijen.sessions.create({ adapterId: 'claude', cwd: process.cwd() });
 const turn = await dirijen.sessions.prompt(session.id, 'explain src/index.ts');
@@ -37,11 +36,14 @@ await dirijen.close();
 
 | Package | Role |
 |---|---|
-| **`@dirijen/core`** | the protocol: contract, lifecycle, transcript, and a harness-neutral exec spec builder |
-| `@dirijen/acp` | a wrapper-side toolkit for harnesses that speak ACP. **Not** part of the protocol |
+| **`@dirijen/core`** | the protocol: contract, lifecycle, FSM, attention, policy, transcript and store |
+| `@dirijen/exec` | wrapper-side toolkit and `defineExecAdapter` builder for stdio/NDJSON CLIs |
+| `@dirijen/acp` | wrapper-side toolkit for harnesses that speak ACP. **Not** part of the protocol |
+| `@dirijen/cli` | CLI client (`dirijen`), `runOnce`, and contract conformance runner |
+| `@dirijen/web` | web chat UI (`dirijen-web`), HTTP + SSE server, and React app |
 | `@dirijen/adapter-claude` | wraps Claude Code (exec spec + stdio control channel) |
-| `@dirijen/adapter-codex` | wraps Codex (exec spec) |
-| `@dirijen/adapter-opencode` | wraps OpenCode (exec spec) |
+| `@dirijen/adapter-codex` | wraps Codex (`codex app-server` and one-shot `codex exec`) |
+| `@dirijen/adapter-opencode` | wraps OpenCode (`opencode acp` and one-shot `opencode run`) |
 | `@dirijen/adapter-agy` | wraps Antigravity over ACP |
 | `@dirijen/adapter-example` | a minimal hand-written wrapper (T2) |
 
@@ -69,18 +71,19 @@ or a client.
 
 | Tier | Mechanism | Example |
 |---|---|---|
-| **T0** | the harness speaks a standard protocol, so reuse a wrapper-side toolkit | `@dirijen/acp` → `adapter-agy` |
-| **T1** | an **exec spec**: a plain object with functions, built by core | `adapter-claude`, `adapter-codex`, `adapter-opencode` |
+| **T0** | the harness speaks a standard protocol, so reuse a wrapper-side toolkit | `@dirijen/acp` → `adapter-agy`, `adapter-opencode` |
+| **T1** | an **exec spec**: a plain object with functions, built by `@dirijen/exec` (`defineExecAdapter`) | `adapter-claude`, `adapter-codex` (`codexSpec`), `adapter-opencode` (`opencodeSpec`) |
 | **T2** | a **hand-written adapter** (`defineAdapter`) | `adapter-example` |
 
-A wrapper imports only `@dirijen/core/adapter`. Everything specific to a harness
-lives in its wrapper and nowhere else, and tests enforce that.
+Core exposes only `@dirijen/core/adapter` to wrapper authors (with `@dirijen/exec` and
+`@dirijen/acp` sitting alongside as optional toolkits). Everything specific to a
+harness lives in its wrapper and nowhere else, and tests enforce that.
 
 ## The five patterns
 
 | Pattern | Where |
 |---|---|
-| **Ports & Adapters** | `core/` defines `AgentAdapter`; it never imports `adapters/` or a wrapper. |
+| **Ports & Adapters** | `src/contract/adapter.ts` defines `AgentAdapter`; `core/` never imports a wrapper. |
 | **Strategy + Registry** | `core/registry.ts`. No `if (adapter.id === ...)` in `core/`. |
 | **Tagged unions** | every cross-boundary value; a `never` default fails the build. |
 | **Async generators** | `run(opts): AsyncIterable<AgentEvent>`. `EventEmitter` is banned in `core/`. |
@@ -112,8 +115,8 @@ Zero build step, zero runtime dependencies. Node 22.18+ strips the types itself.
 node examples/demo.ts                 # the whole loop, no CLI installed
 node examples/demo.ts --attention     # + the attention round-trip
 npm test                              # tsc (strict) + the protocol's tests
-node src/cli.ts adapters --adapter @dirijen/adapter-claude   # load a wrapper, probe it
-DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy node src/cli.ts adapters
+node ../cli/src/cli.ts adapters --adapter @dirijen/adapter-claude   # load a wrapper, probe it
+DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy node ../cli/src/cli.ts adapters
 ```
 
 ## Documentation
@@ -122,18 +125,20 @@ DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy node src/cli.ts ada
 |---|---|
 | [AGENTS.md](./AGENTS.md) | **the boundary**: what belongs in the protocol and what doesn't |
 | [01 — Concepts](./docs/01-concepts.md) | the mental model, the patterns, the source layout |
-| [02 — API reference](./docs/02-api.md) | interface B: every method, the event stream, error codes, the CLI |
-| [03 — The adapter contract](./docs/03-adapter-contract.md) | interface A, the events, conformance, harness agnosticism |
-| [04 — Exec specs (T1)](./docs/04-adapters.md) | every spec key, with examples |
+| [02 — API reference](./docs/02-api.md) | interface B: every method, the event stream, error codes |
+| [03 — The adapter contract](./docs/03-adapter-contract.md) | interface A, the 28 frozen events, conformance, harness agnosticism |
+| [04 — Exec specs (T1, `@dirijen/exec`)](./docs/04-adapters.md) | every spec key, with examples |
 | [05 — Lifecycle & attention](./docs/05-lifecycle-and-attention.md) | the state machine, attention, the policy engine |
 | [06 — Models](./docs/06-models.md) | listing, selecting, validating, recording |
 | [07 — Operations](./docs/07-operations.md) | persistence, process guarantees, testing, **honest limitations** |
 | [08 — Field notes](./docs/08-field-notes.md) | the bugs real CLIs taught the protocol (per-harness notes live in each wrapper) |
-| **[Customization](./docs/customization/00-index.md)** | **write a wrapper**: exec spec, T2 adapter, attention, models, packaging, testing |
+| **[Customization](./docs/customization/00-index.md)** | **write a wrapper**: exec spec (`@dirijen/exec`), T2 adapter, attention, models, packaging, testing |
 
 ## Limitations
 
-This is a prototype. Core now has long-lived sessions, steer, queue, compaction,
-rollback, import and the second tier, and `claude` and `codex` (the app server) run
-as long-lived sessions, and so do `opencode` and `agy` over ACP. The full list is in
+This is a prototype. Core supports long-lived sessions, steer, queue, compaction,
+rollback, native session import and history paging (`nativeHistory`), config options
+(`setConfig`), user shell commands (`shell`), background tasks (`stopTask`), and session
+deletion (`delete`). `claude`, `codex` (app server), `opencode` (ACP), and `agy` (ACP)
+run as long-lived sessions. The full list is in
 [07 — Operations §7](./docs/07-operations.md#7-honest-limitations).

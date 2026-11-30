@@ -12,11 +12,12 @@ everything specific to it lives in this package.
 
 ```ts
 import { createDirijen } from '@dirijen/core';
-import { claudeSpec } from '@dirijen/adapter-claude';
+import { createClaudeAdapter } from '@dirijen/adapter-claude';
 
-const dirijen = await createDirijen({ adapterSpecs: [claudeSpec] });
+const dirijen = await createDirijen({ adapters: [createClaudeAdapter()] });
 ```
 
+You can also pass `claudeSpec` to `defineExecAdapter(claudeSpec)` from `@dirijen/exec`.
 From the CLI: `dirijen adapters --adapter @dirijen/adapter-claude`.
 
 ## Verified
@@ -25,9 +26,9 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-claude`.
 
 ## Long-lived sessions
 
-The spec declares a `session` block, so core keeps **one `claude -p` process per
-conversation**, not one per turn. Each turn is a `user` frame on stdin, and the
-session's control operations are `control_request` frames the CLI answers:
+The spec declares a `session` block, so `@dirijen/exec` (`openExecSession`) keeps **one
+`claude -p` process per conversation**, not one per turn. Each turn is a `user` frame on
+stdin, and the session's control operations are `control_request` frames the CLI answers:
 
 | Operation | Frame (`request.subtype`) | Verified |
 |---|---|---|
@@ -36,8 +37,20 @@ session's control operations are `control_request` frames the CLI answers:
 | set mode | `set_permission_mode` | the subtype is in the CLI binary; not run live |
 | interrupt | `interrupt` | live: the turn ends `cancelled`, well inside the grace period |
 
-Native sessions are read from `~/.claude/projects/<encoded cwd>/<id>.jsonl`, so an
-existing Claude conversation can be imported and continued.
+Also implemented in this wrapper:
+
+- **Native sessions & history:** `listClaudeSessions` (`src/claude-sessions.ts`) scans
+  `~/.claude/projects/*/*.jsonl` using `last-prompt` / `summary` and real `line.cwd`;
+  `readClaudeHistory` (`src/claude-history.ts`) pages a conversation's JSONL transcript
+  newest-first, folding `assistant` chunks and pairing `tool_result` blocks onto `tool_call`.
+- **Interactive attention & slash commands:** when running interactively (or in a long-lived
+  session), `--input-format stream-json --permission-prompt-tool stdio` handles tool
+  permissions, `AskUserQuestion` (`question`), and `EnterPlanMode`/`ExitPlanMode` (`plan`),
+  while `system/init` `slash_commands` populates `commands`.
+- **Model catalogue & context accounting:** `models.known` lists concrete Claude IDs plus
+  `opus`, `sonnet`, `haiku`, and `fable` aliases; per-turn `usage.contextTokens` sums turn
+  input + cache tokens while `usage.contextWindow` comes from `modelUsage`.
+- **Fork & options:** supports `--fork-session`, `--mcp-config`, `--effort`, and `--add-dir`.
 
 An approval may carry the input the user edited (`approved` with `input`), which is sent
 back as the CLI's `updatedInput`.
@@ -45,12 +58,13 @@ back as the CLI's `updatedInput`.
 ## Tests
 
 ```bash
-npm test                                          # offline
+npm test                                                      # tsc + offline suites + --help checks
 DIRIJEN_LIVE_CLAUDE=1 node --test test/live-session.test.ts   # real API calls
 ```
 
-Offline tests cover fixture replay, argv shapes and the harness's own `--help`
-(skipped when the binary is not installed).
+Offline tests cover fixture replay, argv shapes, control frames, commands, model catalogue,
+native sessions, history paging, session lifecycle, and `claude --help` checks (skipped when
+the binary is not installed).
 
 ## Field notes: `claude` 2.1.332
 
@@ -74,8 +88,8 @@ line.
 
 ### 8. A dangling flag ate the next flag's value
 
-`pushArg` pushed the flag and *then* checked for a value — so calling with no model
-and no add-dirs emitted `--model --add-dir`, and Claude reported *"unrecognized
-model (--add-dir)"*.
+`pushArg` (now in `@dirijen/exec`'s launch builder) pushed the flag and *then* checked for a
+value — so calling with no model and no add-dirs emitted `--model --add-dir`, and Claude
+reported *"unrecognized model (--add-dir)"*.
 
 **Fix:** a missing optional value emits **zero tokens**.

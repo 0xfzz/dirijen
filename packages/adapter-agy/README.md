@@ -25,15 +25,21 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-agy`.
 
 `agy` **1.5.19**, model `gemini-4-hydrogen-high`: live ACP runs plus the fixtures in `test/fixtures/`.
 
-Long-lived sessions (2026-11-29, `DIRIJEN_LIVE_AGY=1`): memory across turns in one session with a
-stable native id, and an interrupt that ends a held turn as `cancelled`. The one-process guarantee
-is covered by the fake-agent tests in `packages/acp/test/session.test.ts`.
+- Long-lived sessions (`DIRIJEN_LIVE_AGY=1`): memory across turns in one session with a
+  stable native id, and an interrupt that ends a held turn as `cancelled`. The one-process
+  guarantee is covered by the fake-agent tests in `packages/acp/test/session.test.ts`.
+- Permission modes (`ask`, `accept-edits`, `plan`, `bypass`) mapped to `session/set_mode`,
+  plus model listing via `agy models`.
+- Native session listing (`src/agy-sessions.ts`, enriching `agy conversations list` with
+  `cwd` from `conversation_summaries.db` / `conversation_metadata.json`) and native history
+  paging (`src/agy-history.ts`, reading SQLite protobuf steps from
+  `~/.gemini/<app>/conversations/<id>.db`).
 
 ## Tests
 
 ```bash
-npm test     # tsc + node --test: fixture replay, argv shapes, and the harness's
-             # own --help (skipped when the binary is not installed)
+npm test                     # tsc + offline specs, ACP fixture replays, question mapping, models, native sessions, and history
+DIRIJEN_LIVE_AGY=1 npm test  # also run live ACP session tests against agy
 ```
 
 ## Field notes: `agy` 1.5.19 — the one that can ask
@@ -52,14 +58,15 @@ card and the user would **never have been asked**.
 **Fix:** the `behaviour` field (`blocking` | `turn-ending`), declared per harness.
 
 **And the mapping is data, not code.** The first fix hardcoded `ask_question`,
-`is_multi_select` and `args.CommandLine` inside `transport/acp.ts` — which broke the
-boundary rule and meant a **second** ACP harness would have had its question
-silently rendered as a tool card. Every harness now declares its own vocabulary
-(`attention.question`, `attention.permission`), and a boundary test fails the
-build if harness vocabulary reappears in `transport/`.
+`is_multi_select` and `args.CommandLine` inside `@dirijen/acp`'s transport — which broke
+the boundary rule and meant a **second** ACP harness would have had its question
+silently rendered as a tool card. Each ACP wrapper now declares its own vocabulary
+(`attention.question`, `attention.permission` in `src/agy.ts`), keeping
+`packages/acp/src/transport/` free of harness names (just as `packages/core` and
+`packages/exec` enforce agnosticism in tests).
 
-`test/question.test.ts` Q2b proves the point: a harness with camelCase fields and
-object-shaped options maps correctly with **no code change at all**.
+`test/question.test.ts` (`Q1` and `Q2`) verifies `questionFromUpdate` against captured
+`ask_question` updates and ordinary tool calls.
 
 ### 10. `stopReasonP is not defined`
 
@@ -76,8 +83,9 @@ correct, which is what made it confusing.
 The ACP transport copied the requested model into our own `session.started` event
 but **never sent it to the harness**. A user who picked a model got a different one
 with no error. Separately, `session/set_model` does not survive a new process
-(verified: after `session/load`, `agy` reverts to its default), so re-sending it
-every turn is required.
+(verified: after `session/load`, `agy` reverts to its default), so `@dirijen/acp`
+re-sends it whenever establishing or reopening a session (`openAcpSession`) and on
+every one-shot `runAcp` turn.
 
 **Fix:** see [06 — Models](../core/docs/06-models.md). The bug class is now a typed refusal:
 an adapter that declares no way to select a model returns `MODEL_UNSUPPORTED`

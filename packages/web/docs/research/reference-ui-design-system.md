@@ -1,10 +1,17 @@
 # Reference UI Design System
 
+> **Historical research inventory (pre-implementation):** This document recorded the
+> external `pi-workflow-extensions/web` reference app prior to
+> building `@dirijen/web`. In the shipped package (`packages/web/`), 21 UI primitives
+> were vendored (without `Skeleton`), `build.mjs` sets `splitting: false`, theme storage
+> uses `"dirijen-web:theme"`, and plugin/lightbox layers were dropped. See
+> [`../PLAN.md`](../PLAN.md) and [`../../README.md`](../../README.md) for shipped state.
+
 Source analysed: `pi-workflow-extensions/web` (npm name `pi-web-minimal`, `web/package.json:2`).
 Target: a fresh, standalone `@dirijen/web` chat UI for coding-agent harnesses that is visually + structurally
 consistent with this reference but does **not** depend on `pi-workflow-extensions`.
 
-Paths below are relative to `pi-workflow-extensions/`. Every factual claim was re-opened in the
+Paths below are relative to the `pi-workflow-extensions/` repository. Every factual claim was re-opened in the
 source for this revision; line numbers are given where they were read or grepped. A claim sourced only from prose
 docs (not code) is marked **[doc-sourced]**.
 

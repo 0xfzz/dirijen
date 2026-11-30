@@ -13,8 +13,9 @@ them while wrapping a real CLI. The long stories are in
 and `{ kind: 'none' }`. `{ kind: 'none' }` takes **no** other keys.
 
 **`ADAPTER_INVALID … rule 'turn.completed' is unreachable`**
-→ An earlier a `rules` entry rule shadows it (first-match-wins). Move the narrow
-rule **above** the broad one. The linter proves shadowing by prefix + `and`.
+→ An earlier `rules` entry shadows it (first-match-wins). Move the narrow rule
+**above** the broad one. `checkRules` in `@dirijen/exec` refuses an unconditional
+non-`drop` rule placed before later rules.
 
 **`ADAPTER_INVALID ... onNoAnswer`**
 → Required when `attention.structured` is false. A harness that cannot ask must
@@ -22,9 +23,10 @@ declare what happens instead, or a caller waits forever on a question nobody can
 answer.
 
 **`ADAPTER_NOT_FOUND` and my adapter is ignored**
-→ You did not pass it. There is no directory to drop a file into: register it with
-`createDirijen({ adapterSpecs: [spec] })` (or `adapters: [adapter]`). Check with
-`dirijen adapters`.
+→ You did not pass it. There is no directory to drop a file into: build a spec with
+`defineExecAdapter(spec)` from `@dirijen/exec` and register it with
+`createDirijen({ adapters: [adapter] })` (or pass `--adapter <module>` to `dirijen`).
+Check with `dirijen adapters --adapter <module>`.
 
 **My adapter's probe says not installed, but the binary works in my shell**
 → `probe.binary` is resolved with `which`, i.e. against the **runtime's** `PATH`,
@@ -39,7 +41,7 @@ absolute path (a path containing `/` is checked directly with `access`).
 → You never emitted `turn.completed`. Core waits for the end of the turn, not the
 end of the process. Exactly one `turn.completed` per turn, always.
 
-**The session ends as `done` but the answer is empty**
+**The session ends as `idle` (or finished) with an empty answer**
 → Two usual causes:
 1. a `text.delta` rule is shadowed by an earlier broad rule that swallows the line;
 2. the text lives on a nested field you did not map. Check what was unmapped: it is
@@ -82,20 +84,20 @@ happened in `claude`: the output was discarded for every tool.
 
 ## Turn state is wrong
 
-**A crashed turn reports `done` / `unknown`**
+**A crashed turn reports `idle` / `unknown`**
 → Fixed. A `{ type: 'error', fatal: true }` **event** now ends the turn as `error`
 → `errored`. (Before, only a *thrown* error did, so a dying harness looked
 successful.) If you still see this, you are swallowing the failure and ending the
 turn cleanly — emit the fatal error instead.
 
-**An interrupt reports `errored`, or `done`**
+**An interrupt reports `errored`, or `idle`**
 → Fixed. An aborted turn is `cancelled`, and an interrupt beats a late error. Still:
 in a T2 adapter, check `opts.signal.aborted` before reporting failure, and always
 `stop()` the child in `finally`.
 
-**The turn ends as `done`, but the session should be `blocked`**
+**The turn ends as `idle`, but the session should be `blocked`**
 → Your turn-ending ask is marked `blocking` (or `behaviour` is missing). Set
-`behaviour: 'turn-ending'` (TS) or `behaviour = "turn-ending"` (TypeScript). See
+`behaviour: 'turn-ending'` on the attention draft. See
 [03 §4](./03-attention-in-your-harness.md#4-blocking-vs-turn-ending).
 
 **The session is `blocked` mid-turn and `prompt()` throws `INVALID_STATE`**
@@ -131,9 +133,9 @@ literal rule may allow a compound command. See [05 §6](../05-lifecycle-and-atte
 ## Models
 
 **`MODEL_UNSUPPORTED`**
-→ The adapter declares no way to select a model. Add `launch.model = { flag: '--model' }`
-(exec) or `models.set` (ACP), or `capabilities.selectModel = true` in TS. Core
-refuses rather than silently ignoring the model.
+→ The adapter declares no way to select a model. Add `launch: { model: { flag: '--model' } }`
+(exec), `models: { set: ... }` (ACP), or `capabilities: { selectModel: true }` in TS.
+Core refuses rather than silently ignoring the model.
 
 **`MODEL_UNKNOWN` but I know the model exists**
 → Your `parse` does not capture it. Real ids can contain spaces
@@ -157,7 +159,8 @@ why both are recorded.
 **A harness process survives `close()`**
 → In a T2 adapter you own the child. `opts.signal` and a `finally { stop() }` are
 not optional. With grandchildren, spawn `detached: true` and kill the group
-(`process.kill(-pid)`). Spec-built adapters get this for free via core's `CoreCtx.spawn`.
+(`process.kill(-pid)`). Spec-built adapters get this via `@dirijen/exec`'s
+`spawnExecChild` / `CoreCtx.spawn` (which also sets `PWD` to match `cwd`).
 
 **The process died with an `EPIPE` / `write EPIPE`**
 → You wrote to a child that had already exited. Attach

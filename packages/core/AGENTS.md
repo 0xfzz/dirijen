@@ -37,9 +37,10 @@ scattered coding-agent harnesses together behind one lifecycle. It is a
 No harness names, flags, wire formats, version quirks or vendor workarounds go in
 `@dirijen/core`. That covers code, types, comments, tests and fixtures. If you need
 to write `claude`, `codex`, `opencode`, `agy` or any other product name to make
-something work, the code belongs in a wrapper package. `test/agnostic.test.ts`
-fails the build if a harness is named anywhere under `src/`, even in a comment. (The
-guard tests' own word lists are the only place core's tests name a harness.)
+something work, the code belongs in a wrapper package. `packages/exec/test/agnostic.test.ts`
+scans both `packages/exec/src/` and `packages/core/src/` (AST identifiers, strings, and
+comments) and fails if a harness is named anywhere there. (The guard test's own word
+list is excluded.)
 
 Docs may name a real harness **only as an illustration**, pointing at its wrapper
 package. They must never imply that core supports it.
@@ -59,47 +60,47 @@ When a harness can't express something the protocol needs, there are two options
 | The frozen `AgentEvent` vocabulary and its version | Mapping a harness's lines or frames into those events |
 | The session lifecycle FSM, turns, interrupt, resume and fork *semantics* | The CLI flags that implement resume or fork for one harness |
 | Attention: one request type, the kinds, the outcomes, the policy engine | How a given harness asks (control frames, `session/request_permission`, …) |
-| The transcript as a projection of the event log | Harness-specific transcript repair |
-| Persistence, the ordered bus, process-tree guarantees | Harness version pinning and field notes |
-| The conformance suite every wrapper must pass | Recorded fixtures from a real harness |
-| Harness-neutral authoring helpers (`@dirijen/core/adapter`) | Wrapper packaging and distribution |
-| — | UI, HTTP servers, listeners, orchestration (that's the clients) |
+| The transcript as a projection of the event log | Harness-specific transcript repair or Markdown export formatting |
+| Persistence, the ordered bus | Harness version pinning, child-process spawning toolkits, and field notes |
+| Contract types and pure `defineAdapter` authoring helpers (`@dirijen/core/adapter`) | Exec/NDJSON/ACP transport builders (`@dirijen/exec`, `@dirijen/acp`) and wrapper packaging |
+| — | UI, HTTP servers, listeners, CLI/conformance runner, orchestration (`@dirijen/web`, `@dirijen/cli`) |
 
-**Transports.** Core keeps exactly one builder, the exec one (`defineExecAdapter`,
-NDJSON over stdio), because "prints one JSON object per line" is a shape and not a
-vendor protocol. **Vendor or standard protocols are wrapper problems.** ACP lives
-in `@dirijen/acp`, a toolkit a wrapper may opt into, and core has no ACP types,
-capability flags or transport. A private HTTP server, app-server or similar goes
-in the wrapper that needs it (or in a toolkit package beside it).
+**Transports.** Core keeps **zero** transport builders. NDJSON-over-stdio (`defineExecAdapter`,
+`runExec`, `replayMapLine`, field readers) lives in `@dirijen/exec`, and ACP lives in
+`@dirijen/acp` — wrapper-side toolkits a wrapper may opt into. A private HTTP server,
+app-server, or custom transport goes in the wrapper that needs it (or in a toolkit package
+beside it).
 
 ## Public surfaces
 
 | Import | Who uses it | Contents |
 |---|---|---|
-| `@dirijen/core` | clients | `createDirijen`, sessions, attention, events, transcript, `runOnce` |
-| `@dirijen/core/adapter` | wrapper authors | contract types, `defineAdapter`, and a harness-neutral toolkit (`defineExecAdapter`, `replayMapLine`, `createCtx`, readers, errors) |
+| `@dirijen/core` | clients | `createDirijen`, sessions, attention, policy, events, adapters, `project`, `CONTRACT_VERSION`, `AGENT_EVENT_TYPES`, `ATTENTION_KINDS`, `PERMISSION_MODE_IDS` |
+| `@dirijen/core/adapter` | wrapper authors | contract types, `defineAdapter`, `createCtx`, typed errors, `PERMISSION_MODE_IDS` |
 | `@dirijen/core/contract` | both | Types only, with no logic |
 
-Wrappers live in their **own packages** and import only `@dirijen/core/adapter`.
-If a wrapper can't be written with the public surface alone, the surface is
-missing something: fix the surface, not the wrapper.
+(Transport helpers like `defineExecAdapter`, `replayMapLine`, `get`/`str`/`num` live in
+`@dirijen/exec`; `runOnce` and conformance checks live in `@dirijen/cli`.)
 
-Core registers **no** adapter. A client passes the wrappers it wants:
-`createDirijen({ adapterSpecs: [claudeSpec], adapters: [createAgyAdapter()] })`.
-The CLI loads them with `--adapter <module>` or `DIRIJEN_ADAPTERS`.
+Core registers **no** adapter. A client passes already-built `AgentAdapter` instances:
+`createDirijen({ adapters: [defineExecAdapter(claudeSpec), createAgyAdapter()] })`.
+The `@dirijen/cli` binary loads them with `--adapter <module>` or `DIRIJEN_ADAPTERS`.
 
 ## The packages
 
 | Package | What it is |
 |---|---|
 | `packages/core` | **the protocol** (this package) |
+| `packages/exec` | `@dirijen/exec`: exec/NDJSON wrapper builder (`defineExecAdapter`) and shared adapter helpers |
 | `packages/acp` | `@dirijen/acp`: ACP toolkit for wrappers. Not part of the protocol |
-| `packages/adapter-claude` | wrapper: Claude Code (exec spec + stdio control channel) |
-| `packages/adapter-codex` | wrapper: Codex (exec spec, not fixture-verified) |
-| `packages/adapter-opencode` | wrapper: OpenCode (exec spec) |
+| `packages/cli` | `@dirijen/cli`: CLI client (`dirijen`), `runOnce`, and conformance runner |
+| `packages/web` | `@dirijen/web`: HTTP + SSE server and React chat UI over core |
+| `packages/adapter-claude` | wrapper: Claude Code (exec spec + stdio control channel, long-lived sessions) |
+| `packages/adapter-codex` | wrapper: Codex (`codex app-server` + one-shot `codex exec` spec) |
+| `packages/adapter-opencode` | wrapper: OpenCode (`opencode acp` + one-shot `opencode run` exec spec) |
 | `packages/adapter-agy` | wrapper: Antigravity, over `@dirijen/acp` |
 | `packages/adapter-example` | wrapper: the minimal hand-written (T2) reference |
-| `sample-web-client` | a **client**: installs the four wrappers and serves a chat UI |
+| `sample-web-client` | minimal vanilla-JS reference client over core |
 
 A harness's fixtures, field notes and `--help` checks live in **its wrapper's**
 package. Core's tests use synthetic harnesses only.
@@ -107,9 +108,9 @@ package. Core's tests use synthetic harnesses only.
 ## Architecture rules (enforced by tests)
 
 ```
-index / runtime ─▶ core/ ─▶ contract/
-adapters/       ─▶ contract/            (never core's state)
-core/           ─✗─ adapters/           (test/boundaries.test.ts)
+index / facade / runtime ─▶ core/ ─▶ contract/
+wrappers                 ─▶ @dirijen/core/adapter  (contract/ + defineAdapter + createCtx)
+core/                    ─✗─ wrappers / toolkits   (test/boundaries.test.ts)
 ```
 
 - **Ports & adapters.** `core/` defines the port and never imports an adapter.
@@ -130,18 +131,19 @@ stream, one session model, one transcript), it doesn't belong here.
 ## Commands
 
 ```bash
-npm test                  # this package: tsc (strict) + node --test
-npm test                  # from the repo root: biome + every package's tests
-npm run conformance -- --adapter @dirijen/adapter-claude   # the contract battery
+npm test                                                  # this package: tsc (strict) + node --test
+npm test                                                  # from the repo root: biome + every package's tests
+npm --prefix ../cli run conformance -- --adapter @dirijen/adapter-claude   # contract battery in @dirijen/cli
 ```
 
 ## Known gaps
 
-The baseline (G1–G10) is covered at the protocol level. Two things remain
-open: `claude`, `codex` (app server), `opencode` (ACP) and `agy` (ACP) implement
-`openSession`; the exec specs of `opencode` and `codex` stay one process per turn.
-The second tier (background tasks, rename, archive, delete, a session approval scope,
-config options, a user shell, suggestions) is in the protocol.
+Long-lived sessions (`claude`, `codex` app server, `opencode` ACP, and `agy` ACP) and
+the second tier (`compact`, `rollback`, `setConfig`, `shell`, `stopTask`, `delete`,
+`allow_session`, `suggestions`, `nativeHistory`, `listNative`) are in the protocol;
+`opencode` (`opencodeSpec`) and `codex` (`codexSpec`) exec specs remain one process per
+turn. UI-only concepts like session rename and archive live in client packages
+(`@dirijen/web`, `sample-web-client`), not in core.
 
 ## When you change the contract
 

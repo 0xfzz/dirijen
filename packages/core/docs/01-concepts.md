@@ -18,9 +18,9 @@ API documented in [02 — API](./02-api.md).
 
 ```ts
 import { createDirijen } from '@dirijen/core';
-import { claudeSpec } from '@dirijen/adapter-claude';
+import { createClaudeAdapter } from '@dirijen/adapter-claude';
 
-const dirijen = await createDirijen({ adapterSpecs: [claudeSpec] });
+const dirijen = await createDirijen({ adapters: [createClaudeAdapter()] });
 const session = await dirijen.sessions.create({ adapterId: 'claude', cwd: process.cwd() });
 const turn = await dirijen.sessions.prompt(session.id, 'explain src/index.ts');
 console.log(turn.text);
@@ -54,8 +54,8 @@ Everything in this package serves these four, and nothing else:
 | # | Unified | Why it must be core's, not the caller's |
 |---|---|---|
 | 1 | **One contract** (interface A) | Adding a harness is a new adapter, never a change here. See [03](./03-adapter-contract.md). |
-| 2 | **One event stream** | One ordered, replayable `AsyncIterable` of 15 frozen event types, whatever the transport. |
-| 3 | **One session model** | A single state machine (`starting → idle → working → blocked → done`) with one set of legal operations. |
+| 2 | **One event stream** | One ordered, replayable `AsyncIterable` of 28 frozen event types, whatever the transport. |
+| 3 | **One session model** | A single 8-state FSM (`starting`, `idle`, `working`, `blocked`, `cancelled`, `exited`, `errored`, `unknown`) with one set of legal operations. |
 | 4 | **One transcript** | `messages()` folds the event log into a chat thread — a *projection*, so a UI can reopen it without re-running the harness. |
 
 If a proposed feature does not serve one of these four, it belongs in a consumer.
@@ -64,22 +64,20 @@ If a proposed feature does not serve one of these four, it belongs in a consumer
 
 | Tier | Mechanism | Cost | Examples |
 |---|---|---|---|
-| **T0** | The harness speaks a standard protocol, so the wrapper reuses a wrapper-side toolkit | ~20 lines | `@dirijen/adapter-agy` on `@dirijen/acp` |
-| **T1** | An **exec spec**: one TypeScript object, built by core's `defineExecAdapter` | ~40 lines, type-checked, no parser | `@dirijen/adapter-claude`, `-codex`, `-opencode` |
-| **T2** | A **hand-written adapter** implementing the port (`defineAdapter`) | real code | `@dirijen/adapter-example` |
+| **T0** | The harness speaks a standard protocol, so the wrapper reuses a wrapper-side toolkit | ~20 lines | `@dirijen/adapter-agy`, `-opencode` on `@dirijen/acp` |
+| **T1** | An **exec spec**: one TypeScript object, built by `@dirijen/exec`'s `defineExecAdapter` | ~40 lines, type-checked, no parser | `@dirijen/adapter-claude`, `-codex` (`codexSpec`), `-opencode` (`opencodeSpec`) |
+| **T2** | A **hand-written adapter** implementing the port (`defineAdapter`) | real code | `@dirijen/adapter-example`, `createCodexAppServer` |
 
-Core ships exactly one builder, the exec one, because "prints one JSON object per
-line" is a shape and not a vendor protocol. It compiles a spec's `rules` into the
-**same mapper** the live transport runs, so fixture replay and live runs cannot
-drift. A protocol such as ACP is a toolkit a wrapper may opt into; core does not
-know it exists.
+Core ships **zero** transport builders: `@dirijen/exec` owns `defineExecAdapter` and
+`replayMapLine` (compiling `rules` into the same mapper live exec runs use), while
+`@dirijen/acp` owns ACP. Core knows only `AgentAdapter` / `AgentSession`.
 
 ## 4. The five patterns, and where to see them
 
 | Pattern | Where | Enforced by |
 |---|---|---|
-| **Ports & Adapters** | `core/` defines `AgentAdapter`; it never imports `adapters/` or a wrapper. | `test/boundaries.test.ts` |
-| **Strategy + Registry** | `core/registry.ts`. No `if (adapter.id === ...)` anywhere in `core/`. | the same test |
+| **Ports & Adapters** | `contract/adapter.ts` defines `AgentAdapter`; `core/` never imports a wrapper. | `test/boundaries.test.ts` |
+| **Strategy + Registry** | `core/registry.ts`. No `if (adapter.id === ...)` anywhere in `core/`. | `test/boundaries.test.ts` |
 | **Tagged unions** | Every cross-boundary value. `switch` with a `never` default — a new variant fails the build. | `tsc` |
 | **Async generators** | `run(opts): AsyncIterable<AgentEvent>`. `EventEmitter` is banned in `core/`. | `test/boundaries.test.ts` |
 | **Table-driven FSM** | `core/fsm.ts` — transitions are data; illegal ones throw in dev, log in prod. | `test/` (property tests) |
@@ -95,10 +93,9 @@ Plus two habits that matter as much as the patterns:
 
 ```
 wrapper packages ─▶ @dirijen/core/adapter        (never core's internals)
-index/runtime    ─▶ core/ ─▶ contract/
-adapters/        ─▶ contract/                     (never core's state)
-core/            ─✗─ adapters/, any wrapper       ← test/boundaries.test.ts
-src/             ─✗─ any harness name, even in a comment  ← test/agnostic.test.ts
+index/facade/runtime ─▶ core/ ─▶ contract/
+core/            ─✗─ wrappers, @dirijen/exec, @dirijen/acp   ← test/boundaries.test.ts
+core/src/ & exec/src/ ─✗─ any harness name or comment       ← packages/exec/test/agnostic.test.ts
 ```
 
 Because core knows nothing about any specific harness, a new harness is a new
@@ -135,52 +132,42 @@ flag is what makes "never hang" testable instead of aspirational.
 
 ```
 src/
-├─ contract/     interface A — types only, no logic, no deps
-│   events.ts       the 15 frozen AgentEvent types
-│   attention.ts    AttentionRequest / 7 kinds / 8 outcomes / Acceptance
-│   adapter.ts      AgentAdapter port, Capabilities, AuthProfile, AdapterInfo
-│   adapter-spec.ts BaseSpec + the exec spec shape
-│   commands.ts     slash commands as metadata + a text convention
-│   api.ts          interface B — the Dirijen interface
-│   message.ts      the transcript (Message / Block)
-│   state.ts        the HarnessState union
+├─ contract/           interface A & B — types only, no logic, no deps
+│   adapter.ts          AgentAdapter port, Capabilities, AuthProfile, AdapterInfo, NativeHistoryPage
+│   api.ts              interface B — the Dirijen interface
+│   attention.ts        AttentionRequest / 7 kinds / 8 outcomes / Acceptance
+│   commands.ts         slash commands as metadata + name validation
+│   events.ts           the 28 frozen AgentEvent types & 15 RuntimeEvent types
+│   index.ts            barrel export of contract types
+│   message.ts          the transcript (Message / 13-variant Block)
+│   state.ts            the 8-state HarnessState union
+│   version.ts          CONTRACT_VERSION
 │
-├─ data/         pure: no I/O, no state
-│   get.ts          nested reads (`get(root, 'a', 0, 'b')`) + readers
-│   models-spec.ts  model list helpers
-│   permissions.ts  the canonical permission-mode catalog
+├─ data/               pure helpers: no I/O, no state
+│   permissions.ts      the canonical permission-mode catalog
 │
-├─ core/         the lifecycle — imports contract/, never adapters/
-│   ctx.ts          CoreCtx: the DI seam (spawn, fs, clock, log)
-│   fsm.ts          the lifecycle, as data
-│   bus.ts          ordered event stream, backpressure, lag notices
-│   store.ts        sessions, workspaces, attention, the durable log
-│   policy.ts       rule matching, most-restrictive-wins
-│   attention.ts    the router: idempotency, generation guard
-│   transcript.ts   event log -> Message[]  (the projection)
-│   sessions.ts     session manager: create/prompt/interrupt/resume/setModel
-│   registry.ts     adapter lookup
-│   status-osc.ts   OSC 7501 emitter
-│   errors.ts       error codes and classes
+├─ core/               the lifecycle — imports contract/, never wrappers
+│   ctx.ts + ctx/       CoreCtx DI seam (`env.ts`, `fs.ts`, `process.ts`)
+│   session/            modular session collaborators (`factory`, `guards`, `handles`, `lifecycle`, `models`, `queue`, `reducer`, `turn`)
+│   sessions.ts         session manager wiring create/prompt/interrupt/steer/resume/history/setModel
+│   fsm.ts              the 8-state lifecycle, as data
+│   bus.ts              ordered event stream, backpressure, lag notices
+│   store.ts            sessions, attention, and the durable event log
+│   policy.ts           rule matching, most-restrictive-wins
+│   attention.ts        the router: idempotency, generation guard
+│   transcript.ts       event log -> Message[] (the projection)
+│   registry.ts         adapter lookup
+│   errors.ts           12 error codes and typed classes
 │
-├─ transport/
-│   exec.ts         AsyncIterable<AgentEvent> over NDJSON stdio
-│
-├─ adapters/     the exec builder — spec in, AgentAdapter out (harness-neutral)
-│   exec.ts         defineExecAdapter
-│   replay.ts       replayMapLine: the same mapper, for a wrapper's fixture tests
-│   common.ts       launch building, rule compilation, probing, validation
-│
-├─ conformance/  the contract's own test battery
-├─ cli/          the dev CLI's commands, arg parsing, and wrapper loading
-├─ adapter-authoring.ts  `@dirijen/core/adapter` — what a wrapper imports
-├─ runtime.ts    composition root (the only file allowed to import everything)
-├─ index.ts      interface B (what clients import)
-└─ cli.ts        thin dev/ops entrypoint
+├─ adapter-authoring.ts  `@dirijen/core/adapter` — `defineAdapter` + contract + `createCtx` + errors
+├─ facade.ts             interface B facade returned by `createDirijen`
+├─ runtime.ts            composition root (wiring core modules)
+└─ index.ts              interface B (what clients import)
 ```
 
-There is no `builtin/` folder and no ACP transport: core registers no adapter by
-default.
+Transport builders (`@dirijen/exec`, `@dirijen/acp`) and the CLI/conformance runner
+(`@dirijen/cli`) live in their own packages: core ships no transport builders, no CLI,
+and no default adapters.
 
 ## 8. Where to go next
 

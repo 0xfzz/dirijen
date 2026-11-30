@@ -14,9 +14,9 @@ harness.
 
 ---
 
-## 1. The minimum: make the model reach your CLI (T1)
+## 1. The minimum: make the model reach your CLI (T1, `@dirijen/exec`)
 
-If your CLI takes a model flag, one line in the spec:
+If your CLI takes a model flag, add one line in your `@dirijen/exec` `ExecAdapterSpec`:
 
 ```ts
 launch: { model: { flag: '--model' } },
@@ -70,9 +70,11 @@ models: {
 > spaces (`omniroute/aihorde/AAM XL`). A "safer-looking" pattern silently dropped
 > 113 of 2075 models. Test your `parse` against real output.
 
-### From the session handshake (ACP, via `@dirijen/acp`)
+### From the session handshake (ACP, via `@dirijen/acp` + `@dirijen/exec` readers)
 
 ```ts
+import { get, str } from '@dirijen/exec';
+
 models: {
   session: {
     list: (result) => get(result, 'models', 'availableModels') as unknown[] | undefined,
@@ -83,8 +85,8 @@ models: {
 }
 ```
 
-These are functions, so any shape works. The element matching `current` is marked
-`default`.
+These are functions, so any shape works (including ACP `configOptions`). The element
+matching `current` is marked `default`.
 
 ### Switching inside a live session (ACP, via `@dirijen/acp`)
 
@@ -97,9 +99,10 @@ models: {
 }
 ```
 
-`{{session}}` and `{{model}}` are filled from the turn. Core **re-sends this every
-turn** on purpose: a fresh process does not remember an earlier switch (verified
-against `agy` — after `session/load` it reverts to its default).
+`params({ session, model })` receives the current session id and target model id and
+returns the JSON-RPC params directly (sent when establishing or reopening a session
+in `openAcpSession`, and on every `runAcp` turn because a fresh process forgets earlier
+switches — verified against `agy`, which reverts after `session/load`).
 
 ---
 
@@ -167,8 +170,10 @@ Three things to get right:
 | the harness rejects the id itself | `MODEL_REJECTED` |
 
 An **empty or unknown list never blocks** a model: *"we could not list"* must not
-become *"you may not use it"*. That is why `claude` and `codex` accept any id their
-CLI does (they have no listing command), while `agy` and `opencode` are validated.
+become *"you may not use it"*. That is why legacy `codexSpec` accepts any id its
+CLI does (no listing command), while `agy`, `opencode`, `claude` (`models.known` on
+`claudeSpec`), and `codex` (`model/list` on `createCodexAppServer()`) validate against
+their lists.
 
 Caching: lists are held **in memory only** and refreshed on demand
 (`adapters.models(id, { refresh: true })`). Nothing is persisted — lists change
@@ -198,12 +203,12 @@ model for `turn.model`, and omits it rather than guessing.
 
 ---
 
-## 6. CLI
+## 6. CLI (`@dirijen/cli`)
 
 ```bash
-dirijen models muse                  # your list, default marked with *
-dirijen model <session> fast-1       # select for future turns
-dirijen model <session> default      # clear
+dirijen --adapter ./muse-spec.ts models muse            # your list, default marked with *
+dirijen --adapter ./muse-spec.ts model <session> fast-1 # select for future turns
+dirijen --adapter ./muse-spec.ts model <session> default
 ```
 
 ---
@@ -214,7 +219,7 @@ dirijen model <session> default      # clear
 - [ ] `run()` passes `opts.model` to the CLI
 - [ ] `session.started` carries the **reported** model, when the harness says it
 - [ ] the list command's `parse` is tested against real output (spaces, banners)
-- [ ] ACP: the switch is a declared method, and it is re-sent every turn
-- [ ] a bad id gives `MODEL_UNKNOWN` with suggestions
+- [ ] ACP: `models.set` applies reliably across reopens and one-shot turns
+- [ ] a bad id throws `MODEL_UNKNOWN`
 
 Worked examples and the full test battery are in [06 — Models](../06-models.md).

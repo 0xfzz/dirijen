@@ -1,6 +1,14 @@
 # PRD normative extract — `@dirijen/web`
 
-Source: `prds/`.
+> **Historical research snapshot (pre-implementation):** This document captured the
+> external PRD corpus and audited `sample-web-client/` before `@dirijen/web` was built
+> and before the `@dirijen/exec` / `@dirijen/cli` extraction refactored `@dirijen/core`
+> (removing `workspaces`, `export`, `seen`/`done`, `rename`, `archive`, `policy.load`,
+> `statusOsc`, `resumeArgv`, and `WORKSPACE_NOT_FOUND` from core while moving UI state into
+> `packages/web/src/server/client-state.ts`). For current shipped architecture, routes,
+> and status, see [`../PLAN.md`](../PLAN.md) and [`../../README.md`](../../README.md).
+
+Source: external `prds/` design corpus (kept outside this repository).
 Package: `@dirijen/web` — a web chat UI + HTTP/SSE server that reuses `@dirijen/core`
 in-process. Every claim is tagged with file + §. Quoted text is verbatim and normative;
 commentary is marked *(note)*. Line numbers refer to the current file content and were
@@ -816,7 +824,7 @@ restart-losslessness is FR-**13**'s acceptance. Minor cross-reference typo in
 
 ## 9. GAP TABLE — PRD requirement vs `sample-web-client`
 
-Assessed against `sample-web-client`
+Assessed against `sample-web-client/` in this repository
 (`server.ts`, `lib/wire.ts`, `lib/http.ts`, `lib/static.ts`, `public/`, `test/`).
 Status = **satisfied** / **partial** / **missing**. "Beyond PRD" = the sample does more
 than the PRD asks, which is not a gap.
@@ -918,7 +926,7 @@ Types that also drifted: `StreamItem`, `Turn.id`, `PromptOpts.await/onBusy/effor
 Every source cited above was re-opened and checked during this pass. "no change" means the
 prior draft's claim survived re-checking.
 
-### PRD corpus (`prds/`)
+### PRD corpus (external `prds/` directory)
 
 | File | What was checked | Result |
 |---|---|---|

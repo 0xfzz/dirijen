@@ -46,8 +46,9 @@ import type {
 } from '@dirijen/core/adapter';
 ```
 
-`@dirijen/core/adapter` re-exports **`contract/` and nothing else** — no runtime,
-no transports, no sessions, no store. So:
+`@dirijen/core/adapter` exports `contract/*` (minus `api.ts`), `defineAdapter`,
+`CoreCtx`/`createCtx`, typed errors, and `PERMISSION_MODE_IDS` — no runtime,
+no transport builders, no sessions, no store. So:
 
 - importing it can never create a cycle back into core;
 - you cannot reach a private hook, by construction;
@@ -84,39 +85,42 @@ export function createMuseAdapter(options: MuseOptions = {}) {
 
     async probe() { /* … */ return { installed: true, binary, version: '1.0.0', auth: { state: 'unknown' } }; },
     async *run(opts: RunOptions): AsyncIterable<AgentEvent> { /* … */ },
-    resumeArgv: (id) => [binary, '--continue', id],
   });
 }
 
-/** The zero-config default, for the common case. */
+/** The zero-config default, for the common case (and `--adapter` loading). */
 export const museAdapter = createMuseAdapter();
 export { CONTRACT_VERSION };
+export default museAdapter;
 ```
 
-Two exports, two audiences: `museAdapter` for "just make it work", the factory for
-"my binary is somewhere else".
+Two exports, two audiences: `museAdapter` for "just make it work" (plus default
+export for `@dirijen/cli`), and the factory for "my binary is somewhere else".
 
 ---
 
 ## 4. How a host uses it
 
-A package exports the spec (or a factory returning one); the host passes it:
+A package exports a constructed `AgentAdapter` (from `defineAdapter`, `@dirijen/exec`'s
+`defineExecAdapter`, or `@dirijen/acp`'s `defineAcpAdapter`) or a spec for callers to
+build; the host passes constructed adapters:
 
 ```ts
 import { createDirijen } from '@dirijen/core';
+import { defineExecAdapter } from '@dirijen/exec';
 import { museSpec } from '@me/dirijen-muse';
 
-const dirijen = await createDirijen({ adapterSpecs: [museSpec] });
+const dirijen = await createDirijen({ adapters: [defineExecAdapter(museSpec)] });
 ```
 
 That is it. The adapter appears in `dirijen.adapters.list()` with `source: 'user'`,
 and works with `sessions`, `attention`, `policy`, `messages`, the CLI — everything.
 
 If you would rather keep construction inside your package (to inject a binary path,
-say), export a factory and let the host call it:
+say), export a factory returning the adapter or spec and let the host call it:
 
 ```ts
-export const museSpec = createMuseSpec({ binary: '/opt/muse/bin/muse' });
+export const museAdapter = createMuseAdapter({ binary: '/opt/muse/bin/muse' });
 ```
 
 ## 5. Working on the two packages together
@@ -125,7 +129,7 @@ In this repo, npm **workspaces** do the linking:
 
 ```jsonc
 // package.json (repository root)
-{ "workspaces": ["packages/*"] }
+{ "workspaces": ["packages/*", "sample-web-client"] }
 ```
 
 which creates `node_modules/@dirijen/core -> ../../packages/core`. So
@@ -174,7 +178,6 @@ sides agree.
 - [ ] `id` is a lowercase slug matching the binary name
 - [ ] `auth` footer is filled in truthfully (it is mandatory)
 - [ ] `probe()` returns a value for "not installed", never throws
-- [ ] `resumeArgv()` element 0 is a bare command name
 - [ ] `run()` always ends with exactly one `turn.completed`, or a `fatal` error
 - [ ] `opts.signal` stops your child, and `finally` stops it too
 - [ ] `structured` matches reality, and `onNoAnswer` is declared if it cannot ask

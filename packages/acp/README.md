@@ -18,23 +18,25 @@ export const mySpec: AcpAdapterSpec = {
   probe: { binary: 'mytool' },
   auth: { allowed: ['api-key'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
   attention: { structured: true },
-  resumeArgv: (id) => ['mytool', 'acp', '--resume', id],
 };
 
 export default defineAcpAdapter(mySpec);
 ```
 
-`AcpAdapterSpec` is core's `BaseSpec` plus what only ACP needs: in-band models
-(`models.session` / `models.set`), `modes`, `fork` (an extension method, because
-ACP v1 has no `session/fork`), `cancel`, and the question/permission readers on
-`attention`.
+`AcpAdapterSpec` extends `@dirijen/exec`'s `BaseSpec` with what only ACP needs:
+the command `argv`, in-band models (`models.session` / `models.set`), `modes`,
+`fork` (e.g., `session/fork` or an extension method), `cancel`, and the
+question/permission readers on `attention`. Session resume runs over JSON-RPC
+(`session/resume` or `session/load` per `initialize` capabilities), not a CLI
+`resumeArgv`.
 
-The harness's own vocabulary (question tools, permission field paths) stays in
-**its** wrapper's spec. `transport/` holds none. `@dirijen/adapter-agy` is the
-worked example.
+The harness's own vocabulary (question tools, permission field paths, config
+options) stays in **its** wrapper's spec. `src/transport/` holds none.
+`@dirijen/adapter-agy` and `@dirijen/adapter-opencode` (`opencodeAcpSpec`) are
+worked examples.
 
-Depends only on `@dirijen/core/adapter`, like any wrapper.
+Depends on `@dirijen/core` (using `@dirijen/core/adapter`) and `@dirijen/exec`.
 
 ```bash
-npm test     # negotiation, handshake models, the RPC/inbound/handshake modules
+npm test     # tsc (strict) + node --test: negotiation, handshake models, RPC/inbound/handshake, native sessions, and long-lived sessions
 ```

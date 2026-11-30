@@ -43,7 +43,7 @@ defineAdapter({
 request you cannot honour.
 
 For a spec, the same thing is `attention: { structured: true }` in the spec
-([04 §7](../04-adapters.md)).
+([04 §5](../04-adapters.md#5-attention--asking-or-declaring-you-cannot)).
 
 ---
 
@@ -158,8 +158,8 @@ for attention — declare it honestly.
 
 ## 5. When your harness cannot ask
 
-Most `exec`-mode CLIs have no approval channel at all (`claude -p`,
-`opencode run`, `codex`). For those:
+One-shot `exec`-mode CLIs with no approval channel at all (`opencode run`,
+`codex exec`) declare:
 
 ```ts
 attention: { structured: false, onNoAnswer: 'deny' },   // onNoAnswer REQUIRED (C11)
@@ -204,11 +204,13 @@ try to work around them ([05 §2](../05-lifecycle-and-attention.md#the-five-answ
 
 ## 7. The vocabulary lives in the adapter, never the transport
 
-If your harness asks, a spec can describe it instead of coding it — that is
-what keeps the ACP transport (`@dirijen/acp`) free of vendor vocabulary. The recognition paths live
-in the spec:
+If your harness asks, an ACP spec (`@dirijen/acp`, using `get`/`str` helpers from
+`@dirijen/exec`) can describe it instead of coding it — that is what keeps the ACP
+transport free of vendor vocabulary. The recognition paths live in the wrapper spec:
 
 ```ts
+import { get, str } from '@dirijen/exec';
+
 attention: {
   structured: true,
   question: (update) => {
@@ -224,9 +226,8 @@ attention: {
 }
 ```
 
-That is how `agy` is supported (`packages/adapter-agy/src/agy.ts`). Its `test/question.test.ts`
-Q2b proves a harness with camelCase fields and object-shaped options maps with no
-code change at all.
+That is how `agy` is supported (`packages/adapter-agy/src/agy.ts`), verified by
+`packages/adapter-agy/test/question.test.ts` (`Q1` and `Q2`).
 
 ---
 
@@ -234,7 +235,7 @@ code change at all.
 
 | Check | Proves |
 |---|---|
-| C11 | a non-structured adapter declares `on_no_answer` and never emits a request |
+| C11 | a non-structured adapter declares `onNoAnswer` and never emits a request |
 | C12 | with nobody to answer, the turn **terminates** instead of hanging |
 | C13 | answering twice → `already_answered` |
 | C14 | a stale `generation` → `stale_generation` |

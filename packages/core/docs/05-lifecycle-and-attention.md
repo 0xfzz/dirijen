@@ -7,7 +7,7 @@ The two things every harness has and nobody agrees on: **what state am I in?** a
 
 ## 1. The state machine
 
-Nine states. Transitions are **data** in `core/fsm.ts` — not nested `if`s — and an
+Eight states. Transitions are **data** in `core/fsm.ts` — not nested `if`s — and an
 illegal transition throws in dev and logs in prod, so a bug in an adapter shouts
 during development and degrades quietly on a user's machine.
 
@@ -17,7 +17,6 @@ during development and degrades quietly on a user's machine.
 | `idle` | ready, no turn running |
 | `working` | a turn is running right now |
 | `blocked` | waiting on a human (or a policy) |
-| `done` | the turn finished and **has not been observed** yet |
 | `cancelled` | the turn was interrupted |
 | `exited` | the harness process ended |
 | `errored` | the turn/session failed |
@@ -26,10 +25,8 @@ during development and degrades quietly on a user's machine.
 ```
 starting → idle | errored | exited | cancelled | unknown
 idle     → working | exited | errored | cancelled | unknown
-working  → blocked | done | idle | cancelled | errored | exited | unknown
-           (idle: a between-turn operation, such as a compaction or a shell command, finishing)
-blocked  → working | cancelled | errored | exited | unknown
-done     → idle | working | exited | errored | cancelled | unknown
+working  → blocked | idle | cancelled | errored | exited | unknown
+blocked  → working | idle | cancelled | errored | exited | unknown
 cancelled→ idle | working | exited | errored | unknown
 exited   → starting | idle | working | unknown
 errored  → starting | idle | working | unknown
@@ -38,9 +35,7 @@ unknown  → (anything)
 
 Two invariants the property tests assert:
 
-- **`done` is reachable only from `working`.** "The turn finished" only makes
-  sense if a turn was running. (`unknown` is the exception: nothing is known, so
-  nothing is refused.)
+- **Completed turns settle cleanly back to `idle`** (unread/`done` presentation state is a client concern in `@dirijen/web`, not a core `HarnessState`).
 - **Terminal states are always reachable.** A process can die at any moment and we
   must not refuse to record that.
 
@@ -48,7 +43,7 @@ One deliberate exception to *"an illegal transition throws"*: the write that rec
 how a turn **ended** goes through `settleState`, which applies and logs instead of
 throwing. That write is derived truth inside a `finally`, so a refusal there would
 reject the turn's own promise and leave the session wedged — a `blocked` session
-wanting `done` would simply stay `blocked`, still claiming a turn is waiting.
+wanting `idle` would simply stay `blocked`, still claiming a turn is waiting.
 Everything else stays strict, so an adapter bug still shouts.
 
 ### How a turn ends
@@ -60,40 +55,18 @@ harness we just told `cancelled` may still finish by reporting a stopReason of i
 (a refusal, say), and that must not relabel a user's interrupt as the harness's
 decision.
 
-### `done` vs `idle`, and `seen`
-
-`done` is *"finished and not yet observed."* It renders the unread badge, and it
-sorts forward. `seen(id)` marks a session observed: `done → idle`. That is the only
-difference between the two.
-
 ### Promptable states
 
-A new prompt is legal from `idle`, `blocked`, `done`, `cancelled`, `exited`,
-`errored`, `unknown`. `blocked` is promptable **only when no turn is running**: a
+A new prompt is legal from `idle`, `blocked`, `cancelled`, `exited`, `errored`,
+`unknown`. `blocked` is promptable **only when no turn is running**: a
 turn-ending ask leaves the session `blocked` with a question outstanding, and the
-answer *is* the next turn. `prompt()` checks the live-turn map to keep the
-mid-turn case illegal (`INVALID_STATE`).
+answer *is* the next turn. `prompt()` checks the live-turn map (`guards.ts`) to keep
+the mid-turn case illegal (`INVALID_STATE`).
 
 ### Ordering
 
-`list()` sorts by `ATTENTION_RANK` — blocked first, then errored, working,
-starting, done, cancelled, idle, unknown, exited. A UI showing "what needs me"
-gets the right order for free.
-
-### OSC 7501
-
-With `statusOsc: true`, every transition also emits an OSC 7501 status line, so a
-terminal (herdr-core) can sort agents with **zero screen scraping**:
-
-```
-ESC ] 7501 ; state=blocked:kind=permission:app=dirijen:claude:msg=<base64> ESC \
-```
-
-The `kind` is carried **only** for `blocked`, and only for the kinds OSC has a word
-for: `permission → permission`, `question → question`, `form → question`,
-`auth → auth`. `plan`, `trust` and `limit` carry no dedicated kind — they are
-`state=blocked` plus a `msg`. `formatOscStatus()` returns `null` rather than
-emitting anything that could terminate or nest the sequence early.
+`sessions.list()` sorts by recency (`updatedAt` descending). UI clients can layer
+attention-first or unread sorting on top (`needingAttention` filter, state badges).
 
 ---
 
@@ -141,10 +114,10 @@ interface AttentionRequest {
 }
 ```
 
-`AttentionOption` is the protocol's option vocabulary (the same one ACP uses) — `allow_once`,
-`allow_always`, `reject_once`, `reject_always`, `other` — plus a `label`,
-`severity`, and the harness-native `id` (preserved so the adapter can round-trip
-it).
+`AttentionOption` is the protocol's option vocabulary (the same one ACP uses, plus a
+session scope) — `allow_once`, `allow_session`, `allow_always`, `reject_once`,
+`reject_always`, `other` — plus a `label`, `severity`, and the harness-native `id`
+(preserved so the adapter can round-trip it).
 
 ### The eight outcomes
 
@@ -153,7 +126,7 @@ type AttentionOutcome =
   | { type: 'selected';  optionId: string }
   | { type: 'answers';   values: Record<string, string | string[]> }
   | { type: 'submitted'; values: Record<string, unknown> }
-  | { type: 'approved' }
+  | { type: 'approved';  input?: unknown }
   | { type: 'rejected' }
   | { type: 'cancelled' }
   | { type: 'timed_out' }
@@ -193,7 +166,7 @@ session state     blocked
 stale generation  stale_generation   (rejected, changed nothing)
 real answer       accepted
 second answer     already_answered   (first wins)
-turn              end_turn, state done
+turn              end_turn, state idle
 ```
 
 ---
@@ -333,8 +306,7 @@ When nothing matches and a wildcard was refused, the `reason` names **why**
 
 | Concern | File |
 |---|---|
-| states, transitions, ranks | `core/fsm.ts` |
+| states, transitions | `core/fsm.ts` |
 | the router: idempotency, generation, first-wins | `core/attention.ts` |
 | rules, restrictiveness, chaining guard | `core/policy.ts` |
-| OSC 7501 | `core/status-osc.ts` |
-| the `blocked` / turn-ending resolution | `core/sessions.ts` |
+| promptable guards, `endedState` / attention binding, turn loop | `core/session/guards.ts`, `core/session/turn.ts`, `core/sessions.ts` |

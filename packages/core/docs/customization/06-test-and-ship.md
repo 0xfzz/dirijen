@@ -20,43 +20,42 @@ place.
 | **a live run** | process-level bugs (cwd, `PWD`, ids, EPIPE) | a real binary |
 | **the agnostic guard** | vendor names leaking into generic code | automatic |
 
-The last one is not optional in this repo — `agnostic.test.ts` walks the AST and
-fails if a harness name appears anywhere in core's `src/`. It is why an adapter cannot
-quietly special-case itself in core.
+The last one is not optional in this repo — `packages/exec/test/agnostic.test.ts`
+walks the AST (and checks comments) and fails if a harness name appears anywhere in
+`packages/core/src/` or `packages/exec/src/`. It is why an adapter cannot quietly
+special-case itself in core.
 
 ---
 
-## 2. Conformance first
+## 2. Conformance first (`@dirijen/cli`)
 
 ```bash
-node src/cli.ts conformance muse        # one adapter
-npm run conformance                     # every adapter
+node packages/cli/src/cli.ts conformance muse --adapter ./muse-spec.ts
+npm --prefix packages/cli run conformance -- --adapter @dirijen/adapter-claude
 ```
 
-Verified output for the tutorial harness:
+Representative output:
 
 ```
 ok   C1    probe() resolves a binary and version
 ok   C8    auth footer present and well-formed
 skip C11   non-structured adapter declares onNoAnswer
-        declared on the adapter spec
-skip C6    resumeArgv shape
-        checked when the adapter is built (checkResumeArgv)
+        structured: false declares onNoAnswer
 skip C2–C5, C9 event contract and fixture replay
-        needs a live run; record a fixture with `dirijen run` and commit it to test/fixtures/
-skip C12–C18 attention and lifecycle
-        covered by test/attention.test.ts (run `node --test`)
+        needs a live run; record real output and replay with replayMapLine
+skip C12–C17 attention and lifecycle
+        covered by packages/core/test/attention.test.ts (run `npm test`)
 
-2/2 passed, 4 skipped
+2/2 passed, 3 skipped
 ```
 
 A check that needs a live harness reports an honest **skip**, never a silent pass —
 and the count excludes the skips, so a green `2/2` never hides work that did not run.
-Full list: [03 §6](../03-adapter-contract.md#6-conformance-c1c18).
+Full list: [03 §6](../03-adapter-contract.md#6-conformance-dirijencli).
 
-> Conformance reads the **default** adapter dirs. A spec elsewhere needs
-> `XDG_CONFIG_HOME` pointed at it (or run the suite in-process with
-> `adapterSpecs`), because the CLI does not take `--adapter-dir`.
+> Pass wrapper modules explicitly with `--adapter <module>` or
+> `DIRIJEN_ADAPTERS=<module>,...` (or call `runConformance()` / `createDirijen`
+> in-process with your constructed adapters).
 
 ---
 
@@ -112,7 +111,7 @@ assert.equal((await pending).stopReason, 'cancelled');
 ```
 
 Both of those were **real bugs**: a fatal `error` *event* and a user interrupt each
-left the turn looking `done`. Fixed, and `test/smoke.test.ts` now pins it.
+left the turn looking completed. Fixed, and `packages/core/test/smoke.test.ts` now pins it.
 
 ---
 
@@ -144,12 +143,15 @@ createInterface({ input: process.stdin }).on('line', () => {
 });
 ```
 
-**3. Point a copy of your spec at it:**
+**3. Point a copy of your spec at it (using `@dirijen/exec`):**
 
 ```ts
+import { defineExecAdapter } from '@dirijen/exec';
+
 // The same spec, with only argv swapped for the replay agent.
 const replaySpec = {
   ...museSpec,
+  id: 'muse-replay',
   launch: { ...museSpec.launch, argv: ['node', REPLAY, FIXTURE] },
 };
 ```
@@ -157,7 +159,7 @@ const replaySpec = {
 **4. Assert the turn** — through the **public API**, so the whole stack is covered:
 
 ```ts
-const dirijen = await createDirijen({ adapterSpecs: [replaySpec], stateDir: dir });
+const dirijen = await createDirijen({ adapters: [defineExecAdapter(replaySpec)], stateDir: dir });
 const session = await dirijen.sessions.create({ adapterId: 'muse-replay', cwd: dir, onNoAnswer: 'deny' });
 const turn = await dirijen.sessions.prompt(session.id, 'hello');
 
@@ -166,7 +168,8 @@ assert.equal(turn.stopReason, 'stop');
 ```
 
 Verified: the replayed turn produces `"muse echoes: hi" | stop` with no real CLI
-installed.
+installed. (Wrapper fixture tests also assert line-by-line normalization with
+`replayMapLine(spec)` from `@dirijen/exec`.)
 
 ### Why a replay, and not just a unit test
 
@@ -175,8 +178,9 @@ FSM, the real transcript. A fixture test cannot drift from production the way a
 parallel "parse this line" unit test can. When your CLI's output changes, this test
 goes red *before* a user sees a blank reply.
 
-> For ACP there is already `packages/adapter-agy/test/harness/acp-replay-agent.mjs`, which replays
-> `{ dir, frame }` lines and rewrites response ids to the live request's id.
+> For ACP there is `packages/adapter-agy/test/harness/acp-replay-agent.mjs` (and
+> `packages/adapter-opencode/test/harness/acp-replay-agent.mjs`), which replay
+> `{ dir, frame }` lines and rewrite response ids to the live request's id.
 
 ---
 
@@ -185,9 +189,9 @@ goes red *before* a user sees a blank reply.
 Fixtures cannot catch process-level bugs. Run the real binary at least once:
 
 ```bash
-node src/cli.ts adapters              # probe: is it installed, version parses?
-node src/cli.ts run muse "hello"      # one real turn
-node src/cli.ts run muse "hello" --json
+node packages/cli/src/cli.ts adapters --adapter ./muse-spec.ts
+node packages/cli/src/cli.ts run muse "hello" --adapter ./muse-spec.ts
+node packages/cli/src/cli.ts run muse "hello" --adapter ./muse-spec.ts --json
 ```
 
 Every process bug in [08](../08-field-notes.md) — wrong `PWD`, a colliding session

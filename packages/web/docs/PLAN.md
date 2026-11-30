@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| **Status** | Draft 2 — architecture, UI contract, FR mapping and milestones fixed |
-| **Branch** | `feat/dirijen-web` |
+| **Status** | Implemented — slices W0–W6 landed, plus Inspector Logs, model search, and CDP E2E |
+| **Branch** | Merged to `main` (from `feat/dirijen-web`) |
 | **Package** | `packages/web` → `@dirijen/web` |
-| **Depends on** | `@dirijen/core` (interface B only) + web tooling |
+| **Depends on** | `@dirijen/core`, `@dirijen/exec`, wrapper packages + web tooling |
 | **PRD** | `prds/07-prd/` (§5 scope, §6 requirements, §7 interface, §8 code patterns, §9 architecture, §10 compliance, §12 milestones) |
-| **Reference UI** | `pi-workflow-extensions/web` — the visual/structural north star (see §4) |
+| **Reference UI** | `pi-workflow-extensions/web` (`pi-web-minimal`) — the visual/structural north star (see §4) |
 
 > **The one sentence.** `@dirijen/web` hosts one `@dirijen/core` instance, exposes
 > interface B over HTTP + SSE as a *mechanical* 1:1 mapping (interface C), and
@@ -61,25 +61,19 @@ These come from the PRD; the plan inherits them:
    `127.0.0.1` by default; a non-loopback host **requires** a token; same-origin
    UI and API (no CORS, no cookies, no CSRF story); static serving confined to the
    web root; all agent output rendered as text, never parsed as HTML.
-6. **v1 non-goals** (`05-scope.md` §5.2): accounts/auth, teams, teams, file/image
+6. **v1 non-goals** (`05-scope.md` §5.2): accounts/auth, teams, file/image
    upload, in-browser file editing, diff-review UI, orchestration views, mobile
    polish, plugin marketplace.
 7. **Browser client** must be typed, with reconnect + backfill.
-8. **The shipped core entrypoint is the authoritative interface B.** The PRD's frozen
-   sketch (`prds/07-prd/07-interface.md` §7.2) declares a much narrower B than the code
-   that exists: the working sample already consumes 23 methods that §7.2 does not list
-   (the research's §9.1 enumerates every one)
-   (`adapters.models/listNative/login`, `sessions.setModel/setMode/setConfig/commands/
-   fork/compact/rollback/rename/archive/seen/delete/importNative/resumeLatest/shell/
-   stopTask`, `policy.add`, `events.history`), and `StreamItem` (2-arm, carrying 28
-   agent event types) supersedes the 4-variant `DirijenEvent` sketch. Per **R1** —
-   "imports `@dirijen/core` (the entrypoint) and nothing deeper" — interface C maps
-   onto **`packages/core/src/index.ts` as it actually is**, and the PRD §7.2/§7.5
-   sketches are treated as superseded. **Verified in review:**
-   `packages/core/src/contract/api.ts` declares all 23 of those methods, so the
-   sample is R1/R2-compliant and the PRD tables are the stale artifact. The plan
-   records this as a documentation debt to fix in the PRD, not a licence for `web` to
-   invent B methods.
+8. **The shipped core entrypoint is the authoritative interface B, supplemented by web's `client-state`.** The PRD's frozen
+   sketch (`prds/07-prd/07-interface.md` §7.2) differs from the shipped core interface:
+   core later extracted exec specs (`@dirijen/exec`), CLI (`@dirijen/cli`), and UI
+   bookkeeping (`workspaces`, `rename`, `archive`, `seen`/`done`, `export`, `policy.load`)
+   out of `@dirijen/core` (which live in `src/server/client-state.ts` and
+   `src/server/transcript-markdown.ts`), while adding `sessions.nativeHistory`,
+   `sessions.setConfig`, `sessions.shell`, `sessions.stopTask`, and `sessions.delete`.
+   Per **R1** — interface C maps onto **`packages/core/src/index.ts` as it actually is**,
+   plus the client-owned UI persistence/helper routes implemented in `src/server/`.
 
 ## 3. Baseline — what already exists
 
@@ -105,23 +99,25 @@ with `textContent` (untrusted output never parsed as HTML).
 app optimised for *debugging core*, with no design system, no framework, no
 component model, and no build step.
 
-### 3.2 Interface B — the surface `web` must expose
+### 3.2 Interface B — the shipped core surface
 
 From `packages/core/src/contract/api.ts` (`Dirijen`):
 
 - `adapters`: `list` · `get` · `register` · `models` · `login` · `listNative`
-- `workspaces`: `create` · `list` · `get`
 - `sessions`: `create` · `get` · `list` · `prompt` · `setModel` · `setMode` ·
   `commands` · `fork` · `resumeLatest` · `interrupt` · `steer` · `resume` ·
-  `close` · `messages` · `export` · `seen` · `compact` · `rollback` ·
-  `importNative` · `rename` · `archive` · `setConfig` · `shell` · `stopTask` ·
+  `close` · `messages` · `compact` · `rollback` ·
+  `importNative` · `nativeHistory` · `setConfig` · `shell` · `stopTask` ·
   `delete`
 - `attention`: `list` · `answer`
-- `policy`: `load` · `add` · `explain`
+- `policy`: `add` · `explain`
 - `events`: `subscribe` · `history` · `agentHistory`
 - `close`
 
-Not mapped on purpose (`lib/wire.ts` header): `events.agentHistory()` (a
+(UI-owned routes — `workspaces` (`create`/`list`/`get`), `sessions.rename`/`archive`/`seen`,
+`sessions.export`, `policy.load`, and `logs` — are implemented in `src/server/`.)
+
+Not mapped on purpose (`src/server/wire.ts` header): `events.agentHistory()` (a
 `RunResult` helper a browser does not need) and `adapters.register()` (a server
 installs adapters at startup, never over HTTP).
 
@@ -147,7 +143,7 @@ language* — tokens, primitives, layout grammar — not modules.
 |---|---|---|
 | Tokens | `web/core/client/globals.css` — the single palette owner. `:root` light / `.dark` on `<html>`; **hex + `rgba()`** shadcn-named CSS vars, lifted to utilities by `@theme inline` (not HSL triples, not OKLCH). Also owns type/space/radius/z/motion/shadow scales. | **Copy verbatim** (drop `--yarl__*` and `--git-panel-*` if we do not use those libs; note `--file-viewer-*` is *not* in `globals.css`) |
 | Breakpoints / variants | `--breakpoint-compact: 721px`, `--breakpoint-wide: 900px`; `dark`, `coarse`, `short-landscape`, `touch-or-compact` custom variants | **Copy verbatim** |
-| Primitives | 22 vendored shadcn "new-york" primitives under `core/client/components/ui/*` (Button, Input, Textarea, Select, Label, Card, Badge, Alert, Dialog, Sheet, Popover, DropdownMenu, Tooltip, ScrollArea, Separator, Checkbox, RadioGroup, Switch, Tabs, Collapsible, Toast, Skeleton) + `cn()` in `core/client/lib/utils.ts` | **Copy verbatim**, then rewire `@/` alias and `StatusTone` |
+| Primitives | 21 vendored shadcn "new-york" primitives under `core/client/components/ui/*` (Button, Input, Textarea, Select, Label, Card, Badge, Alert, Dialog, Sheet, Popover, DropdownMenu, Tooltip, ScrollArea, Separator, Checkbox, RadioGroup, Switch, Tabs, Collapsible, Toast) + `cn()` in `core/client/lib/utils.ts` | **Copied verbatim** (excluding `Skeleton`), rewired `@/` alias and `StatusTone` |
 | Accessibility work | native-`<dialog>` modals with compact bottom-sheet, 44px coarse hit areas baked into Checkbox/Switch/Radio, WCAG-checked palette | **Copy verbatim** — highest-value, hardest to re-derive |
 | Theme | `.dark` on `<html>`, storage key + `system` option via `prefers-color-scheme`, **pre-paint inline script** to avoid a flash, `ThemeControl` dropdown | **Copy verbatim** (rename the storage key) |
 | Fonts / icons | system font stacks only (no `@font-face`, no font assets); `@phosphor-icons/react` (lucide disallowed) | **Copy verbatim** |
@@ -156,17 +152,17 @@ language* — tokens, primitives, layout grammar — not modules.
 | Shell (`shell.tsx`) | ~1,140 lines of pi plugin slots, anchors, panel launcher | **Rebuild** — keep only the 3-region skeleton |
 | Sidebar / Transcript / Composer | pi data layer wired to `/api/sessions` | **Adapt** — reuse the visual grammar, replace the data layer with interface C |
 | Plugin system (`plugin-system/*`, `pw:` kit, `installBrowserStyles`) | out-of-tree plugin marketplace | **Drop in v1** — ship host-only, prefix-free CSS; revisit only if an extension API is added |
-| `build.mjs` | esbuild (ESM, splitting, `@`→`core/client` alias, budget check) + Tailwind v4 CLI from CSS; no Vite/PostCSS/tailwind.config | **Adapt** — keep structure, change `entryPoints` and the two CLI inputs, drop plugin-halves/gallery/import-map |
+| `build.mjs` | esbuild (`splitting: false`, `@`→`src/client` alias, budget check `700 KB` warn / `1400 KB` fail) + Tailwind v4 CLI from CSS; no Vite/PostCSS/tailwind.config | **Adapted** — emits `public/app.js`, `public/app.js.map`, `public/globals.css`, `public/index.html` |
 
 ### 4.2 Build pipeline (decided)
 
-Tailwind **v4** driven entirely from CSS (`@tailwindcss/cli`), bundled by **esbuild** —
-no Vite, no PostCSS, no `tailwind.config.js`. `globals.css` uses
-`@import "tailwindcss" source(none)` plus an explicit `@source "./**/*.{ts,tsx}"`.
-Outputs: one HTML entry, one JS bundle, one compiled CSS. We add no dependency the
-reference does not already use. This is the one place in the repo where a **build step
-exists** — which is precisely why `web` is its own package (`08-code-patterns.md` §8.1
-binds *core* to "no build step", not `web`).
+Tailwind **v4** driven entirely from CSS (`@tailwindcss/cli`), bundled by **esbuild**
+(`splitting: false`) — no Vite, no PostCSS, no `tailwind.config.js`. `globals.css` uses
+`@import "tailwindcss" source(none)` plus `@source "../**/*.{ts,tsx}";`. Outputs:
+`public/index.html`, `public/app.js` (+ `public/app.js.map`), and `public/globals.css`.
+We add no dependency the reference does not already use. This is the one place in the
+repo where a **build step exists** — which is precisely why `web` is its own package
+(`08-code-patterns.md` §8.1 binds *core* to "no build step", not `web`).
 
 ### 4.3 Layout grammar (decided)
 
@@ -180,13 +176,16 @@ inputs ≥16px to avoid iOS zoom. Persisted split under a `dirijen-web:` key.
 
 ```
 packages/web/
-├─ docs/PLAN.md            ← this file
-├─ server.ts               ← composition root: createDirijen() + HTTP + static
-├─ src/server/             ← interface C: routes, SSE, static, token guard
-├─ src/client/            ← React app: shell, thread, sidebar, attention, composer
-├─ src/shared/            ← wire types shared by server and client (C's schema)
-├─ public/                ← built assets (index.html + bundle + css) served at runtime
-├─ test/                  ← tsc + node:test, real server + fixture harness
+├─ docs/                    PLAN.md + docs/research/*
+├─ server.ts                composition root: createDirijen() + wrappers + HTTP + static
+├─ build.mjs                esbuild + Tailwind v4 CLI builder
+├─ index.html               app HTML template
+├─ scripts/dev-fixture.ts   deterministic fixture dev launcher
+├─ src/server/              interface C: wire.ts, http.ts, static.ts, client-state.ts, log-buffer.ts, transcript-markdown.ts
+├─ src/client/              React app: shell.tsx, main.tsx, attention/, hooks/, theme/, thread/ (+ controls/, logs-panel.tsx), transcript/, components/ui/ (21 primitives), new-session-dialog.tsx, policy-dialog.tsx, styles/
+├─ src/shared/              wire types shared by server and client (C's schema)
+├─ public/                  built assets (index.html + app.js + app.js.map + globals.css) served at runtime
+├─ test/                    build + tsc + node:test (unit + real server + CDP E2E)
 └─ package.json · tsconfig.json
 ```
 
@@ -198,19 +197,11 @@ Boundaries (from `08-code-patterns.md` + R1–R4):
   `@dirijen/core` (the browser speaks interface C, not B).
 - `src/shared/**` is types-only: the wire schema both halves agree on.
 
-**R1 and the `/adapter` subpath.** R1 says: import `@dirijen/core` and nothing deeper.
-The composition root still has to install wrapper packages, which needs the interface‑A
-`AdapterSpec` type — and the entrypoint re-exports `AgentAdapter` but **not**
-`AdapterSpec`. Decision:
-
-- wrapper installation lives at the package root (`server.ts`), the only place that
-  touches interface A;
-- there it uses a **type-only** import of the declared public subpath
-  `@dirijen/core/adapter` (a real `exports` entry, not an internal module) — exactly
-  as the sample's `server.ts` does;
-- `src/server/**` and `src/client/**` never reach for A;
-- if the subpath import proves awkward, the fix is to ask core to re-export
-  `AdapterSpec` from the entrypoint — an *additive* B change, which R2 permits.
+**Composition root & wrapper installation.** `server.ts` is the composition root: it
+imports `@dirijen/core`, `type { AgentAdapter } from '@dirijen/core/adapter'`,
+`{ type AdapterSpec, defineExecAdapter } from '@dirijen/exec'`, and the four wrapper
+packages; `src/server/**` and `src/client/**` never reach for interface A. (`test/fixtures/spec.ts`
+uses `ExecAdapterSpec` from `@dirijen/exec`.)
 
 **Deviation from the sample to make explicit:** the sample's server and UI are
 the same origin but different languages (TypeScript server, vanilla-JS client,
@@ -218,35 +209,39 @@ no build). `web` introduces a build step (TypeScript → browser bundle, Tailwin
 for CSS). This is the one place where "no build step" (the repo's core rule) does
 *not* apply — and that is exactly why `web` is a separate package.
 
-## 6. Interface C — the frozen browser surface (v1)
+## 6. Interface C — the shipped browser surface (v1)
 
-Promoted from `sample-web-client/lib/wire.ts`, which is already the mechanical
-map. Nothing new is invented here. The sample declares **41 routes**; every one is
-covered below (verified route-by-route against `lib/wire.ts`).
+Promoted from `sample-web-client/lib/wire.ts` and extended with native history paging
+and live log streaming. `src/server/wire.ts` declares **44 routes**:
 
-| Method + path | Core call |
+| Method + path | Handler / Core call |
 |---|---|
 | `GET /api/health`, `GET /api/info` | local server facts + `adapters.list()` |
 | `GET /api/adapters`, `GET /api/adapters/:id` | `adapters.list()` / `adapters.get()` |
 | `GET /api/adapters/:id/models` | `adapters.models()` |
 | `GET /api/adapters/:id/native` | `adapters.listNative()` |
 | `POST /api/adapters/:id/login` | `adapters.login()` |
-| `GET/POST /api/workspaces`, `GET /api/workspaces/:id` | `workspaces.*` |
-| `GET/POST /api/sessions` | `sessions.list()` / `sessions.create()` |
-| `POST /api/sessions/resume-latest` | `resumeLatest` |
+| `GET/POST /api/workspaces`, `GET /api/workspaces/:id` | `clientState` workspaces |
+| `GET/POST /api/sessions` | `sessions.list()` (+ client filters) / `sessions.create()` |
+| `POST /api/sessions/resume-latest` | `resumeLatest` / `resume` via `clientState` sorting |
+| `POST /api/sessions/resume-native` | `sessions.importNative()` |
 | `GET /api/sessions/:id`, `DELETE /api/sessions/:id` | `sessions.get()` / `sessions.delete()` |
-| `POST /api/sessions/:id/{close,model,mode,config,commands,fork,compact,rollback,rename,archive,shell,seen,interrupt,steer,resume}` | the matching `sessions.*` call |
+| `GET /api/sessions/:id/commands` | `sessions.commands()` |
+| `POST /api/sessions/:id/{close,model,mode,config,fork,compact,rollback,shell,interrupt,steer,resume}` | the matching `sessions.*` call |
+| `POST /api/sessions/:id/{rename,archive,seen}` | `clientState.{rename,archive,markSeen}` |
 | `POST /api/sessions/:id/tasks/:taskId/stop` | `sessions.stopTask()` |
 | `POST /api/sessions/:id/prompt` | `sessions.prompt({ await: false })` → `202` |
-| `GET /api/sessions/:id/messages`, `.../export` | `sessions.messages()` / `sessions.export()` |
+| `GET /api/sessions/:id/messages`, `.../history`, `.../export` | `sessions.messages()` (with `x-dirijen-seq`) / `sessions.nativeHistory()` / markdown/JSON export |
 | `GET /api/attention`, `POST /api/attention/:requestId/answer` | `attention.list()` / `attention.answer()` |
-| `POST /api/policy/{explain,load}`, `POST /api/policy` | `policy.explain/add/load` |
+| `POST /api/policy/{explain,load}`, `POST /api/policy` | `policy.explain/add` (`load` reads rules via `readPolicyRulesFile`) |
 | `GET /api/events` (SSE) | `events.history()` then `events.subscribe()` |
+| `GET /api/logs`, `GET /api/logs/stream` (SSE) | `LogBuffer` stderr ring buffer snapshot + live stream |
 
-SSE framing rules (keep exactly): no `event:` name — the type travels in `data`
-so a new event type is never silently missed; `id:` is the `seq`; a `: connected`
-comment then 15 s `: ping` heartbeats; honour `Last-Event-ID` and `?since=`;
-`backfill=0` opts a fresh client out.
+SSE framing rules (used by both `/api/events` and `/api/logs/stream`): no `event:` name —
+the type travels in `data` so a new event type is never silently missed; `id:` is the
+`seq` (or log `id`); a `: connected` comment then 15 s `: ping` heartbeats; honour
+`Last-Event-ID`, `?since=` / `?afterId=`, and `backfill=0` on `/api/events`. Browser
+SSE uses streaming `fetch()` with `Authorization: Bearer` headers and query cursors.
 
 ## 7. v1 UI scope and FR mapping
 
@@ -298,22 +293,27 @@ diff-review UI, orchestration views, mobile polish, plugin marketplace (`05-scop
   no `dangerouslySetInnerHTML` on untrusted content.
 - Unanswered attention never hangs a turn (`turnTimeoutMs`).
 
-## 9. Testing strategy
+## 9. Testing strategy (implemented: 108 tests across 12 files)
 
-- **Server/wire:** promote the sample's suites — they already run a real server
-  and real core with a fixture harness, so no installed CLI and no API key.
-  Keep: adapter listing vs probing, session lifecycle, `202` prompts, SSE backfill
-  and `Last-Event-ID`, attention idempotency + generation guard, transcript
-  projection, export, policy, error→status mapping, token guard, web-root
-  containment, interface-B breadth, concurrency, reconnect/restart, hostile
-  input, misbehaving-harness edge cases.
-- **Client:** component/hook tests for the transcript `Block` union (every block
-  type renders, unknown type shown not dropped), attention cards (each
-  `AttentionOutcome`), capability gating (`can(flag)`), and reconnect state.
-- **End-to-end:** one headless-browser pass over the real server — session flow,
-  held turn with Queue, and a fixture harness declaring every capability.
-- **Contract guard:** a test asserting every route in interface C maps to exactly
-  one core call (the mechanical-map rule), so a route that grows logic fails CI.
+- **Server/wire (`wire`, `edge`, `interface-b`, `static`, `security`):** 64 tests across
+  5 files booting a real server + real core with `test/fixtures/agent.mjs` (no installed CLI,
+  no API key). Covers interface C breadth, `202` prompts, SSE backfill & `Last-Event-ID`,
+  attention idempotency + generation guard, transcript projection, export, policy, error→status,
+  token guard & bind refusal, web-root containment, bundle safety, concurrency, reconnect/restart,
+  hostile input, and misbehaving harnesses.
+- **Pure client & unit helpers (`client`, `context-usage`, `ui-helpers`, `fold`, `log-buffer`):**
+  29 tests covering `WireClient` SSE reconnect/backfill (`client.test.ts`, 11 tests), context meter
+  math (`context-usage.test.ts`, 7 tests), UI helpers (`ui-helpers.test.ts`, 5 tests), transcript
+  event folding (`fold.test.ts`, 2 tests), and stderr `LogBuffer` ring-buffer/stream behavior
+  (`log-buffer.test.ts`, 4 tests). (`availability(adapter, flag)` & UI components rely on strict
+  `tsc` + CDP E2E rather than a separate DOM unit runner.)
+- **End-to-end (`test/e2e.test.ts` + `test/e2e-browser.ts`):** 3 headless Chromium CDP tests
+  (zero-dependency WebSocket runner; skips if no Chromium binary is present unless
+  `DIRIJEN_REQUIRE_E2E=1`) covering realtime session title isolation + prompt streaming + permission
+  approval + dialog cancel reset, searchable model picker + custom IDs in dialog & composer, and
+  Inspector `Logs` tab live SSE streaming for core runtime logs & events.
+- **Contract guard (`test/wire-parity.test.ts`, 5 tests):** asserts every direct-core route maps
+  to core cleanly, explicitly listing the 4 non-core utility routes and 6 `clientState` routes.
 
 ## 10. Milestones
 
@@ -353,19 +353,18 @@ snapshot of intent.
 
 | Slice | State | What proves it |
 |---|---|---|
-| W0 — extract | **done** | the sample's server/wire/http/static promoted unchanged; its 65 suites pass against the promoted copy |
-| W1 — wire types + typed client | **done** | `src/shared/api.ts` derives every type from core's own `Dirijen`; 9 tests pin the gap-free/duplicate-free resume |
-| W2 — design system | **done** | 22 primitives + the token layer vendored; `tsc` clean |
+| W0 — extract | **done** | the sample's server/wire/http/static promoted unchanged; its 66 promoted server tests across 4 files pass |
+| W1 — wire types + typed client | **done** | `src/shared/api.ts` derives types from core + client-state; `test/client.test.ts` (11 tests) pins gap-free/duplicate-free SSE resume and fetching |
+| W2 — design system | **done** | 21 shadcn primitives + the token layer vendored; `tsc` clean |
 | W3 — shell + thread | **done** | three-region shell (resizable wide / Sheet drawers compact); all 13 `Block` variants with an explicit unknown-variant fallback; live stream verified in a real browser |
 | W4 — attention | **done** | 7 kind cards + fallback; all 8 outcomes; all 7 `Acceptance` values distinct, only `accepted` is success; `generation` always sent |
-| W5 — controls | **done** | composer (send/stop/queue/steer), new-session form, per-capability controls, policy panel; gating derived from core's flags, refusals print core's own code+hint |
-| W6 — hardening | **done** | parity guard (5) + §8 security acceptance (5) incl. the bind-time refusal; build proven end-to-end; `static.test.ts` asserts the built shell and that the bundle carries no core code |
+| W5 — controls | **done** | composer (send/stop/queue/steer), new-session dialog (including `Resume existing`), model/mode/config, fork/compact/rollback, modal `PolicyDialog`, gating derived from `availability(adapter, flag)` |
+| W6 — hardening | **done** | parity guard (5) + §8 security acceptance (5) incl. the bind-time refusal; build proven end-to-end; `static.test.ts` (6) asserts the built shell and no core code in bundle |
+| Post-W6 — realtime streams, logs, search, E2E | **done** | searchable `ModelSearchList` in `NewSessionDialog` & `ModelChip`; Inspector `Overview`/`Tools`/`Logs` tabs (`/api/logs`, `/api/logs/stream`) + `Web logs` header button; headless Chromium CDP E2E (`test/e2e.test.ts`, 3 tests); session title isolation |
 
 **All slices landed.** The FR-11 acceptance pass was run in a real browser against
-the fixture harness (`scripts/dev-fixture.ts`, so no CLI is required): onboarding →
-create (auto-opened) → prompt streams → `Glob` tool card done → permission ask
-answered `allow` → `done` → reload rebuilds the thread from `messages()` with the
-prompt, thinking, plan, tool card, answered ask, final text and usage all intact.
+the fixture harness (`scripts/dev-fixture.ts`, so no CLI is required) and pinned
+automated in `test/e2e.test.ts` via headless Chromium CDP.
 
 **Resolved during W3:** `test/static.test.ts` asserted the vanilla sample's
 `/styles.css` and `/ui/dom.js`. It now asserts the built shell (`/app.js` +
@@ -374,59 +373,44 @@ artefact a browser actually receives.
 
 **Found by the browser, invisible to the Node suite:** the event stream called
 `opts.doFetch(...)`, which sets `this` to the options object; Chrome rejects that
-with *Illegal invocation*, so the UI sat on "reconnecting" forever while all 9
-passing client tests stayed green (Node tolerates a wrong `this`). `fetch` is now
+with *Illegal invocation*, so the UI sat on "reconnecting" forever while all 11
+client tests stayed green (Node tolerates a wrong `this`). `fetch` is now
 called as a bare function, with a browser-strict regression test.
 
-**M2 done-condition:** the §7.5 boundary table is complete — every route has a core
-method behind it, and our parity test asserts it.
+**Parity status:** `test/wire-parity.test.ts` asserts direct-core mapping for the 34
+core-backed routes and explicitly lists the 4 utility routes (`/api/health`, `/api/events`,
+`/api/logs`, `/api/logs/stream`) plus 6 `clientState` routes.
 
 ## 11. Open questions and decisions
 
-**Decided by this plan** (so they are not re-opened):
+**Decided by code (implemented):**
 
-- **Authoritative B** = the shipped `@dirijen/core` entrypoint, not PRD §7.2 (§2
-  decision 8). Action: fix the PRD text as documentation debt.
-- **Build tooling**: esbuild + Tailwind v4 CLI, no Vite — consistent with the
-  reference UI (`14-open-questions.md` #3 leaned "Vite is fine"; we take the
-  reference's zero-extra-tooling route instead, since parity matters more).
-- **Transport**: SSE, not WebSocket (`14-open-questions.md` #4).
-- **Token model** for non-loopback binds: a static bearer token
-  (`14-open-questions.md` #6).
-- **No `web`-owned server state** (R4); a `web` restart is lossless.
-- **FR-7 is a core-side dependency, not a `web` bug (verified).** Core's
-  `DirijenErrorCode` has 13 codes and none is auth-related; `AuthProfile`'s own doc
-  says core "records this and does not enforce it"
-  (`packages/core/src/contract/adapter.ts`); the guard is PRD milestone **M6**. A
-  refusal therefore cannot surface as a typed 4xx today. Decision: `web` renders
-  core's error and its `hint`, and maps a status **only** when core ships an auth
-  code — a one-line change in `lib/http.ts`.
+- **Authoritative B + `client-state`**: interface C maps onto shipped `@dirijen/core`
+  (`Dirijen`), while UI bookkeeping (`workspaces`, `rename`, `archive`, `seen`/`done`,
+  markdown export, policy-file reading) lives in `src/server/`.
+- **Build tooling**: esbuild (`splitting: false`) + Tailwind v4 CLI, no Vite — consistent with
+  the reference UI.
+- **Transport**: SSE (`/api/events` and `/api/logs/stream`), not WebSocket.
+- **Token model** for non-loopback binds: a static bearer token (`--token` / `DIRIJEN_WEB_TOKEN`).
+- **Session persistence**: core snapshots/logs + `workspaces.json` and `ui-sessions.json` in `stateDir`; browser-derived titles cached in `localStorage`.
+- **FR-7 is a core-side dependency, not a `web` bug.** Core's `DirijenErrorCode` has 12 codes
+  and none is auth-related; `AuthProfile`'s own doc says core "records this and does not enforce
+  it" (`packages/core/src/contract/adapter.ts`). `web` renders core's error and its `hint`, and
+  maps a status only if core adds an auth code.
 - **Render the shipped event/transcript model, not the PRD sketch.** `StreamItem` is
   **2-arm** (`stream: 'agent' | 'runtime'`), the agent stream carries **28** event
-  types, and `message.ts` has **13** `Block` variants (the PRD's FR-9 sketch lists 6,
-  its §7.2 sketch 4 `DirijenEvent` kinds). Render all 13 blocks; show an unknown
+  types, and `message.ts` has **13** `Block` variants. Render all 13 blocks; show an unknown
   variant as data, never drop it.
+- **Steer capability**: currently gated on `capabilities` / long-lived session heuristics (`availability` + core's `INVALID_STATE` hint); adding an explicit `capabilities.steer` flag remains optional.
+- **Session titles**: derived locally from the first prompt (`src/client/thread/session-title.ts`, cached per session in `localStorage`) when not overridden by `rename` or harness title.
+- **Workspaces**: implicit-per-`cwd` created on demand and persisted in `clientState` (`workspaces.json`).
 
-**Open — needs a decision before or during implementation:**
+**Open (external PRD/multi-instance debts):**
 
 1. **`createdAt`/`seq` cursors are per-core-instance** (`14-open-questions.md` #5).
    Two cores on one machine produce non-comparable `seq`s. Document it; do not
    assume a global counter.
-2. **Steer capability is not expressible.** `AdapterInfo.session.longLived` cannot
-   distinguish "can steer" from "can queue and switch live" (sample README; ACP can
-   queue/switch but not steer). Options: (a) show Steer for all long-lived harnesses
-   and let core's refusal explain it (today's behaviour); (b) add a `steer` capability
-   flag to the contract — a **contract change**, so it needs sign-off.
-3. **Session titles**: derive locally from the first prompt
-   (`14-open-questions.md` #9).
-4. **Workspaces visible or implicit?** Leaning "visible-but-implicit: one per cwd,
-   named on demand" (`14-open-questions.md` #8).
-5. **PRD internally inconsistent on delete vs close**: §7.5 maps
-   `DELETE /api/sessions/:id` to `sessions.close()`, while FR-2/§7.2 give `close()`
-   its own call and the sample separates them. Follow the **code** (separate), record
-   the PRD fix.
-6. **PRD §7.5 omits `policy.add`/`policy.load` and `workspaces.get`**, which the UI
-   needs (non-asking-harness unblocking). Follow the code; record the PRD fix.
+2. **PRD internally inconsistent on delete vs close** and **omits `policy.add`/`policy.load` / `workspaces`** from §7.5: follow the shipped code; update the external PRD when touching upstream docs.
 
 ## 12. Non-goals (v1)
 
