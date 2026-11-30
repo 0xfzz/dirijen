@@ -119,7 +119,11 @@ test('exec session — several turns share one process, and the session records 
     const second = reportedBy((await d.sessions.prompt(session.id, 'two')).text);
     assert.equal(second.pid, first.pid, 'the same harness process served both turns');
     assert.equal((await d.sessions.get(session.id)).nativeId, `sess-${first.pid}`);
-    assert.deepEqual((await d.adapters.get('pers')).session, { longLived: true, importable: false });
+    assert.deepEqual((await d.adapters.get('pers')).session, {
+      longLived: true,
+      importable: false,
+      history: false,
+    });
   } finally {
     await done();
   }

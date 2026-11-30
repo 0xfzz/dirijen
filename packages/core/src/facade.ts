@@ -117,6 +117,9 @@ export function createFacade(parts: FacadeParts): Dirijen {
       async rollback(id, turnId) {
         return sessions.rollback(id, turnId);
       },
+      async nativeHistory(id, pageOpts) {
+        return sessions.nativeHistory(id, pageOpts);
+      },
       async importNative(adapterId, nativeId, init) {
         return sessions.importNative(adapterId, nativeId, init);
       },

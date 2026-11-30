@@ -9,6 +9,7 @@
  */
 import type { Acceptance, AttentionCapabilities, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { AgentEvent } from './events.ts';
+import type { Message } from './message.ts';
 import type { ContractVersion } from './version.ts';
 
 /**
@@ -276,6 +277,30 @@ export interface NativeSessionInfo {
   updatedAt?: number;
 }
 
+/** What a client asks for when it pages a harness's own record of a conversation. */
+export interface NativeHistoryRequest {
+  nativeId: string;
+  cwd?: string;
+  /** Opaque. Absent = the newest page; otherwise exactly a `nextCursor` this method returned. */
+  cursor?: string;
+  /** A hint, not a promise: an adapter may return fewer, or round to a whole turn. */
+  limit?: number;
+  env?: Record<string, string>;
+}
+
+/**
+ * One page of a conversation read from the harness's own storage.
+ *
+ * Pages walk BACKWARD from the newest, because a client opening a long thread wants
+ * the end of it first and the rest only if the reader scrolls up. `messages` within a
+ * page are chronological, so a client prepends each page to what it already shows.
+ */
+export interface NativeHistoryPage {
+  messages: Message[];
+  /** Pass back as `cursor` for the next-older page. Absent = this was the oldest. */
+  nextCursor?: string;
+}
+
 export interface AgentAdapter {
   /** Unknown major => refuse with a clear error, never guess (ch. 8 §8.11). */
   contract: ContractVersion;
@@ -309,6 +334,12 @@ export interface AgentAdapter {
    * one. Optional; core refuses an import from an adapter without it.
    */
   listNativeSessions?(opts: { cwd?: string; env?: Record<string, string> }): Promise<NativeSessionInfo[]>;
+
+  /**
+   * The harness's own record of a conversation, a page at a time, newest first.
+   * Optional: without it a resumed session continues, but starts with an empty thread.
+   */
+  readNativeHistory?(opts: NativeHistoryRequest): Promise<NativeHistoryPage>;
 
   /** Element 0 MUST be a bare command name. ≤64 elems / 8 KiB. */
   resumeArgv(nativeId: string): string[];
@@ -373,7 +404,11 @@ export interface AdapterInfo {
    * `longLived` = one process across turns (steer, queue and live switches work);
    * `importable` = its existing sessions can be listed and imported.
    */
-  session: { longLived: boolean; importable: boolean };
+  session: {
+    longLived: boolean;
+    importable: boolean /** its past transcript can be paged */;
+    history: boolean;
+  };
   /**
    * The autonomy modes this adapter actually offers (ch. 9 §9.6), as the canonical
    * ids `CreateSession.permissionMode` accepts.

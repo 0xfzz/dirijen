@@ -42,6 +42,12 @@ export interface Session {
   nativeId: string | null;
   resumeArgv: string[] | null;
   /**
+   * Set when this session was adopted from a conversation the harness already had.
+   * Only such a session has a past the core log does not hold, so only it pages
+   * `nativeHistory`; for any other the harness's record IS core's own turns.
+   */
+  adopted?: true;
+  /**
    * The native id this session was BRANCHED from, until the branch is taken.
    *
    * Cleared once the first turn reports its own id: after that this session
@@ -349,6 +355,14 @@ export interface Dirijen {
       nativeId: string,
       init: Pick<CreateSession, 'cwd' | 'title' | 'model' | 'permissionMode' | 'mcpServers' | 'onNoAnswer'>,
     ): Promise<Session>;
+    /**
+     * The harness's own transcript for this session, a page at a time, newest first.
+     * Gated by `session.history`; a session with no harness id yet has none.
+     */
+    nativeHistory(
+      id: string,
+      opts?: { cursor?: string; limit?: number },
+    ): Promise<import('./adapter.ts').NativeHistoryPage>;
     /** Give the session a name. The caller's name is never overwritten by the harness's. */
     rename(id: string, title: string): Promise<Session>;
     /** Archive (or, with `false`, unarchive) a session. Its history is kept. */

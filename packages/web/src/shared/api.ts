@@ -106,6 +106,7 @@ export type PromptAccepted = {
 
 export type CommandsResponse = Command[];
 export type MessagesResponse = Message[];
+export type NativeHistoryResponse = Result<B['sessions']['nativeHistory']>;
 export type TurnResponse = Turn;
 
 /** `POST /api/attention/:requestId/answer` — an acceptance *value*, never an exception. */

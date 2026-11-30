@@ -16,6 +16,9 @@ interface ThreadPaneProps {
   waitingCount?: number;
   /** The thread's own re-sync, called after a prompt is accepted. */
   onResync: () => void;
+  hasOlder?: boolean;
+  loadingOlder?: boolean;
+  onLoadOlder?: (() => void) | undefined;
   /** Sessions list facts, needed only by the zero-session onboarding state. */
   hasSessions: boolean;
   onboarding: {
@@ -45,6 +48,9 @@ export function ThreadPane({
   status,
   waitingCount = 0,
   onResync,
+  hasOlder,
+  loadingOlder,
+  onLoadOlder,
   hasSessions,
   onboarding,
   sessionsOpen = false,
@@ -97,7 +103,13 @@ export function ThreadPane({
           {error}
         </div>
       )}
-      <TranscriptView messages={messages} loading={loading} />
+      <TranscriptView
+        messages={messages}
+        loading={loading}
+        hasOlder={hasOlder}
+        loadingOlder={loadingOlder}
+        onLoadOlder={onLoadOlder}
+      />
       <Composer
         key={session.id}
         client={client}

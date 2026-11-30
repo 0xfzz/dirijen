@@ -8,6 +8,9 @@ import { BlockView } from '../transcript/block-view.tsx';
 interface TranscriptViewProps {
   messages: readonly Message[];
   loading: boolean;
+  hasOlder?: boolean | undefined;
+  loadingOlder?: boolean | undefined;
+  onLoadOlder?: (() => void) | undefined;
 }
 
 /** Distance from the bottom, in px, that still counts as "pinned". */
@@ -68,7 +71,13 @@ function MessageRow({ message }: { message: Message }) {
  * button the moment they scroll up — so streaming text never yanks the view away
  * from something they are reading.
  */
-export function TranscriptView({ messages, loading }: TranscriptViewProps) {
+export function TranscriptView({
+  messages,
+  loading,
+  hasOlder = false,
+  loadingOlder = false,
+  onLoadOlder,
+}: TranscriptViewProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
@@ -123,6 +132,13 @@ export function TranscriptView({ messages, loading }: TranscriptViewProps) {
           ref={innerRef}
           className="mx-auto w-full max-w-[var(--chat-content-max-width)] space-y-6 px-4 py-6 max-compact:px-3"
         >
+          {hasOlder ? (
+            <div className="flex justify-center">
+              <Button type="button" variant="ghost" size="sm" onClick={onLoadOlder} disabled={loadingOlder}>
+                {loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}
+              </Button>
+            </div>
+          ) : null}
           {loading && messages.length === 0 ? (
             <div className="py-8 text-center text-ui-sm text-muted-foreground">Loading conversation…</div>
           ) : messages.length === 0 ? (

@@ -116,6 +116,7 @@ export function defineExecAdapter(spec: ExecAdapterSpec, deps: BuilderDeps): Age
           openSession: async (launch: SessionLaunch) => openExecSession(deps.ctx, spec, launch),
         }
       : {}),
+    ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
   };
 

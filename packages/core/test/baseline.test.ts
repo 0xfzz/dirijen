@@ -309,7 +309,11 @@ test('G1 — one harness session serves every turn; run() is never used', async 
 test('G1 — the adapter reports its session shape, derived from what it implements', async () => {
   const { d, done } = await world({ list: true });
   try {
-    assert.deepEqual((await d.adapters.get('live')).session, { longLived: true, importable: true });
+    assert.deepEqual((await d.adapters.get('live')).session, {
+      longLived: true,
+      importable: true,
+      history: false,
+    });
   } finally {
     await done();
   }

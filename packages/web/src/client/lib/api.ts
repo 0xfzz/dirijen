@@ -37,6 +37,7 @@ import type {
   HealthInfo,
   LoginResponse,
   MessagesResponse,
+  NativeHistoryResponse,
   PolicyExplainResponse,
   PolicyIntent,
   PolicyLoadBody,
@@ -133,6 +134,13 @@ export interface WireClient {
     id: string,
     opts?: { limit?: number; afterSeq?: number; roles?: string[] },
   ): Promise<MessagesResponse>;
+  nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryResponse>;
+  resumeNative(body: {
+    adapterId: string;
+    nativeId: string;
+    cwd: string;
+    title?: string;
+  }): Promise<SessionResponse>;
   exportSession(id: string, format?: 'json' | 'markdown'): Promise<string>;
 
   attention(filter?: AttentionFilter): Promise<AttentionListResponse>;
@@ -269,6 +277,9 @@ export function createClient(options: ClientOptions = {}): WireClient {
           roles: opts.roles?.length ? opts.roles.join(',') : undefined,
         })}`,
       ),
+    nativeHistory: (id, opts = {}) =>
+      call('GET', `/api/sessions/${enc(id)}/history${query({ cursor: opts.cursor, limit: opts.limit })}`),
+    resumeNative: (body) => call('POST', '/api/sessions/resume-native', body),
     exportSession: (id, format = 'json') =>
       call('GET', `/api/sessions/${enc(id)}/export${query({ format })}`, undefined, true),
 

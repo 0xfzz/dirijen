@@ -19,6 +19,7 @@
  * `"tool-calls"` means another step follows.
  */
 import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/core/adapter';
+import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
 const part = (line: Line): unknown => get(line, 'part');
@@ -167,6 +168,7 @@ export const opencodeSpec: ExecAdapterSpec = {
   // `opencode session list`, which prints nothing on this build. See
   // opencode-sessions.ts.
   nativeSessions: listOpencodeSessions,
+  nativeHistory: readOpencodeHistory,
 
   resumeArgv: (nativeId) => ['opencode', '--session', nativeId],
 };

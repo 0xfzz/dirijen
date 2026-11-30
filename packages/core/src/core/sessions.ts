@@ -20,7 +20,7 @@
  * sent INTO the running turn. Both are explicit, so a caller never gets one by accident.
  */
 
-import type { Model, NativeSessionInfo } from '../contract/adapter.ts';
+import type { Model, NativeHistoryPage, NativeSessionInfo } from '../contract/adapter.ts';
 import type {
   CreateSession,
   ForkOptions,
@@ -122,6 +122,8 @@ export interface Sessions {
   ): Session;
   /** Sessions the harness already has. Gated by `session.importable`. */
   listNative(adapterId: string, opts?: { cwd?: string }): Promise<NativeSessionInfo[]>;
+  /** The harness's own transcript for a session, newest page first. */
+  nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryPage>;
   /** Trade the whole event log of one session, for `RunResult`. */
   agentEvents(id: string): DirijenEvent[];
   /** Called once at startup: nothing from a previous process is still true. */
@@ -563,6 +565,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       const session = factory.build(adapter, createInit, workspace.id, onNoAnswer);
       // An imported session already has its conversation: it resumes, it does not start.
       session.nativeId = nativeId;
+      session.adopted = true;
       session.resumeArgv = boundedArgv(adapter.resumeArgv(nativeId));
       return register(session);
     },
@@ -631,6 +634,28 @@ export function createSessions(opts: SessionsOptions): Sessions {
     async delete(id) {
       await sessions.close(id);
       bus.publishRuntime({ type: 'session.deleted', sessionId: id }, id);
+    },
+
+    async nativeHistory(id, pageOpts = {}) {
+      const session = lifecycle.require(id);
+      const adapter = registry.get(session.adapterId);
+      if (!adapter.readNativeHistory) {
+        throw new DirijenError(
+          'INVALID_STATE',
+          `adapter '${adapter.id}' cannot read its own history`,
+          'session.history is false for this harness.',
+        );
+      }
+      // No harness id means the harness has not started a conversation yet: an empty
+      // thread is the true answer, not an error.
+      if (!session.nativeId || !session.adopted) return { messages: [] };
+      return adapter.readNativeHistory({
+        nativeId: session.nativeId,
+        cwd: session.cwd,
+        ...(pageOpts.cursor === undefined ? {} : { cursor: pageOpts.cursor }),
+        ...(pageOpts.limit === undefined ? {} : { limit: pageOpts.limit }),
+        env: opts.env,
+      });
     },
 
     async listNative(adapterId, listOpts = {}) {

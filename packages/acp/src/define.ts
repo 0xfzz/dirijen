@@ -120,6 +120,7 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } =
     openSession: (launch) => openAcpSession(ctx, harness, spec.name, launch),
 
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
+    ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
 
     resumeArgv: spec.resumeArgv,
   };

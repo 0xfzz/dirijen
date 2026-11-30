@@ -11,6 +11,11 @@ export interface ThreadState {
   error: string | null;
   /** Re-read `messages()`. Used after a send and after a rollback/lag. */
   refresh: () => void;
+  /** The harness's own earlier turns exist and have not all been shown. */
+  hasOlder: boolean;
+  loadingOlder: boolean;
+  /** Fetch the next-older page of the harness's own transcript. */
+  loadOlder: () => void;
 }
 
 /**
@@ -27,8 +32,19 @@ export interface ThreadState {
  *     (not the fold) is what remains after a turn, and any gap the live fold
  *     could not close is closed there.
  */
-export function useThread(client: WireClient, events: EventHub, sessionId: string | null): ThreadState {
+export function useThread(
+  client: WireClient,
+  events: EventHub,
+  sessionId: string | null,
+  /** An adopted session has a past the core log does not hold; only it pages history. */
+  adopted = false,
+): ThreadState {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [older, setOlder] = useState<Message[]>([]);
+  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const olderGenRef = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -115,9 +131,53 @@ export function useThread(client: WireClient, events: EventHub, sessionId: strin
     };
   }, [events, load, sessionId]);
 
+  // Page the newest harness history in when an adopted session opens.
+  const fetchOlder = useCallback(
+    (id: string, from: string | undefined, reset: boolean): void => {
+      const generation = olderGenRef.current;
+      setLoadingOlder(true);
+      void client
+        .nativeHistory(id, from === undefined ? {} : { cursor: from })
+        .then((page) => {
+          if (generation !== olderGenRef.current) return;
+          setOlder((current) => (reset ? page.messages : [...page.messages, ...current]));
+          setCursor(page.nextCursor);
+          setHasOlder(page.nextCursor !== undefined);
+        })
+        .catch((caught: unknown) => {
+          if (generation === olderGenRef.current) setError(describeError(caught));
+        })
+        .finally(() => {
+          if (generation === olderGenRef.current) setLoadingOlder(false);
+        });
+    },
+    [client],
+  );
+
+  useEffect(() => {
+    olderGenRef.current += 1;
+    setOlder([]);
+    setCursor(undefined);
+    setHasOlder(false);
+    setLoadingOlder(false);
+    if (sessionId !== null && adopted) fetchOlder(sessionId, undefined, true);
+  }, [adopted, fetchOlder, sessionId]);
+
+  const loadOlder = useCallback((): void => {
+    if (sessionId !== null && hasOlder && !loadingOlder) fetchOlder(sessionId, cursor, false);
+  }, [cursor, fetchOlder, hasOlder, loadingOlder, sessionId]);
+
   const refresh = useCallback((): void => {
     if (sessionId !== null) void load(sessionId);
   }, [load, sessionId]);
 
-  return { messages, loading, error, refresh };
+  return {
+    messages: older.length === 0 ? messages : [...older, ...messages],
+    loading,
+    error,
+    refresh,
+    hasOlder,
+    loadingOlder,
+    loadOlder,
+  };
 }

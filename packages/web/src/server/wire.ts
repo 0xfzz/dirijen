@@ -21,6 +21,8 @@
  * | `sessions.commands()` / `shell()` / `stopTask()`    | `GET .../commands`, `POST .../shell`, `.../tasks/:taskId/stop` |
  * | `sessions.close()` / `delete()`                     | `POST /api/sessions/:id/close`, `DELETE /api/sessions/:id` |
  * | `sessions.messages()` / `export()` / `seen()`       | `GET /api/sessions/:id/{messages,export}`, `POST .../seen` |
+ * | `sessions.nativeHistory()`                          | `GET /api/sessions/:id/history`                     |
+ * | `sessions.importNative()`                           | `POST /api/sessions/resume-native`                  |
  * | `attention.list()` / `answer()`                     | `GET /api/attention`, `POST .../answer`             |
  * | `policy.explain()` / `add()` / `load()`             | `POST /api/policy[...]`                             |
  * | `events.subscribe()` / `history()`                  | `GET /api/events` (SSE)                             |
@@ -645,6 +647,43 @@ export function createWire(deps: WireDeps) {
           ...(limit ? { limit: Number(limit) } : {}),
           ...(afterSeq ? { afterSeq: Number(afterSeq) } : {}),
           ...(roles ? { roles: roles.split(',') as never } : {}),
+        }),
+      );
+    }),
+
+    /**
+     * Open a conversation the harness already has, in the folder it ran in. The
+     * session carries the harness's id, so the next prompt continues it and
+     * `GET .../history` pages its past transcript.
+     */
+    route('POST', '/api/sessions/resume-native', async ({ req, res }) => {
+      const body = await readJson(req);
+      const adapterId = requireString(body.adapterId, 'adapterId');
+      const nativeId = requireString(body.nativeId, 'nativeId');
+      const cwd = requireString(body.cwd, 'cwd');
+      await requireDirectory(cwd);
+      const title = optionalString(body.title);
+      sendJson(
+        res,
+        201,
+        await dirijen.sessions.importNative(adapterId, nativeId, {
+          cwd,
+          ...(title ? { title } : {}),
+          onNoAnswer: 'deny',
+        }),
+      );
+    }),
+
+    /** The harness's own past transcript, newest page first (`session.history`). */
+    route('GET', '/api/sessions/:id/history', async ({ res, params, query }) => {
+      const cursor = optionalString(query.get('cursor'));
+      const limit = optionalString(query.get('limit'));
+      sendJson(
+        res,
+        200,
+        await dirijen.sessions.nativeHistory(params.id as string, {
+          ...(cursor ? { cursor } : {}),
+          ...(limit ? { limit: Number(limit) } : {}),
         }),
       );
     }),

@@ -64,7 +64,12 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
 
   const sessionsState = useSessions(client, events);
   const attention = useAttention(client, events);
-  const thread = useThread(client, events, selectedId);
+  const thread = useThread(
+    client,
+    events,
+    selectedId,
+    sessionsState.sessions.find((candidate) => candidate.id === selectedId)?.adopted === true,
+  );
 
   const [sessionsOpen, setSessionsOpen] = useState(!compact);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -128,6 +133,9 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
       title={title}
       messages={thread.messages}
       loading={thread.loading}
+      hasOlder={thread.hasOlder}
+      loadingOlder={thread.loadingOlder}
+      onLoadOlder={thread.loadOlder}
       error={thread.error}
       status={status}
       waitingCount={waitingCount}

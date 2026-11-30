@@ -83,6 +83,7 @@ export function toAdapterInfo(
     session: {
       longLived: typeof adapter.openSession === 'function',
       importable: typeof adapter.listNativeSessions === 'function',
+      history: typeof adapter.readNativeHistory === 'function',
     },
   };
 }

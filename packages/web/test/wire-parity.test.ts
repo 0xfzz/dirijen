@@ -64,8 +64,8 @@ test('the route table declares the expected number of routes', () => {
   const { routes } = readRoutes();
   assert.equal(
     routes.length,
-    40,
-    `expected 40 interface C routes (PLAN §6), found ${routes.length}: ${routes
+    42,
+    `expected 42 interface C routes (PLAN §6), found ${routes.length}: ${routes
       .map((route) => `${route.method} ${route.path}`)
       .join(', ')}`,
   );

@@ -1,4 +1,4 @@
-import { Plus } from '@phosphor-icons/react';
+import { ArrowClockwise, Plus } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Field } from '@/components/field.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
-import type { AdapterInfo, Model, ServerInfo, Session } from '../../shared/api.ts';
+import type { AdapterInfo, AdapterNativeResponse, Model, ServerInfo, Session } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 
@@ -42,6 +42,10 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
   const [freeModel, setFreeModel] = useState('');
   const [mode, setMode] = useState('');
   const [freeMode, setFreeMode] = useState('');
+
+  // Sessions the harness already has in the chosen folder, to resume.
+  const [past, setPast] = useState<AdapterNativeResponse | undefined>(undefined);
+  const [resumingId, setResumingId] = useState<string | null>(null);
 
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -99,6 +103,37 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
       live = false;
     };
   }, [adapterId, client, open]);
+
+  const canResume = adapter?.session.importable === true;
+  useEffect(() => {
+    const folder = cwd.trim();
+    if (!open || adapterId === '' || folder === '' || !canResume) {
+      setPast(undefined);
+      return;
+    }
+    let live = true;
+    void client
+      .adapterNative(adapterId, { cwd: folder })
+      .then((list) => live && setPast(list))
+      .catch(() => live && setPast(undefined));
+    return () => {
+      live = false;
+    };
+  }, [adapterId, canResume, client, cwd, open]);
+
+  const resume = (nativeId: string, title: string | undefined): void => {
+    if (resumingId !== null) return;
+    setResumingId(nativeId);
+    setRefusal(null);
+    void client
+      .resumeNative({ adapterId, nativeId, cwd: cwd.trim(), ...(title ? { title } : {}) })
+      .then((opened) => {
+        onCreated?.(opened);
+        onOpenChange(false);
+      })
+      .catch((error: unknown) => setRefusal(refusalOf(error)))
+      .finally(() => setResumingId(null));
+  };
 
   const chooseAdapter = (next: string): void => {
     setAdapterId(next);
@@ -253,6 +288,39 @@ export function NewSessionDialog({ open, onOpenChange, onCreated }: NewSessionDi
             </div>
           </div>
         </div>
+        {past === undefined || past.length === 0 ? null : (
+          <div className="space-y-1.5 pt-3">
+            <div className="flex items-center gap-1.5 text-ui-xs font-medium text-muted-foreground">
+              <ArrowClockwise size={12} aria-hidden="true" />
+              Or resume one {adapter?.name ?? 'this harness'} already has in this folder
+            </div>
+            <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+              {past.map((native) => (
+                <li key={native.nativeId} className="flex items-center gap-2 px-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-ui-sm font-medium text-foreground">
+                      {native.title ?? native.nativeId}
+                    </div>
+                    <div className="truncate font-mono text-ui-2xs text-muted-foreground">
+                      {native.updatedAt === undefined
+                        ? native.nativeId
+                        : new Date(native.updatedAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={resumingId !== null}
+                    onClick={() => resume(native.nativeId, native.title)}
+                  >
+                    {resumingId === native.nativeId ? 'Resuming…' : 'Resume'}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </DialogBody>
 
       <DialogFooter>

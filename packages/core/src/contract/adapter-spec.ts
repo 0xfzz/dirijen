@@ -12,7 +12,15 @@
  * `defineAdapter` by hand) and extends `BaseSpec` with whatever that protocol
  * needs.
  */
-import type { AttentionRequestDraft, AuthMode, Capabilities, Model, NativeSessionInfo } from './adapter.ts';
+import type {
+  AttentionRequestDraft,
+  AuthMode,
+  Capabilities,
+  Model,
+  NativeHistoryPage,
+  NativeHistoryRequest,
+  NativeSessionInfo,
+} from './adapter.ts';
 import type { AttentionKind, AttentionOutcome } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { AgentEventType } from './events.ts';
@@ -213,6 +221,7 @@ export interface BaseSpec {
    * check rejected the field, the builder had nothing to wire, and `importable`
    * stayed false with no way to tell a missing implementation from a lost one.
    */
+  nativeHistory?: (opts: NativeHistoryRequest) => Promise<NativeHistoryPage>;
   nativeSessions?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<NativeSessionInfo[]>;
 }
 

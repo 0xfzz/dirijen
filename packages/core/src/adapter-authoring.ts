@@ -121,6 +121,7 @@ export function defineAdapter(definition: AdapterDefinition): AgentAdapter {
 
 // --- the toolkit: harness-neutral building blocks for wrapper authors --------
 
+export { pageNewestFirst } from './adapters/common/history-page.ts';
 export {
   attachmentPaths,
   attentionFor,
