@@ -88,19 +88,6 @@ export function availability(adapter: AdapterInfo | undefined, flag: GatedFlag):
 }
 
 /**
- * Native import is gated by the adapter's SHAPE, not by a capability flag:
- * `session.importable` is derived from `listNativeSessions` being implemented.
- */
-export function importAvailability(adapter: AdapterInfo | undefined): Availability {
-  if (adapter === undefined) return WAITING;
-  if (adapter.session.importable) return { available: true, reason: null };
-  return {
-    available: false,
-    reason: `${adapter.name} does not list its existing sessions (session.importable is false), so there is nothing to adopt.`,
-  };
-}
-
-/**
  * Steer is gated on the adapter's session SHAPE, not on a capability flag:
  * core derives `session.longLived` from the adapter implementing `openSession`.
  * A process-per-turn harness has no running turn to inject text into.

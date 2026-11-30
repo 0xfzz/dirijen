@@ -12,7 +12,7 @@
  * | `adapters.login()` / `listNative()`                 | `POST /api/adapters/:id/login`, `GET .../native`    |
  * | `workspaces.list()` / `get()` / `create()`          | `GET`, `POST /api/workspaces[/:id]`                 |
  * | `sessions.list()` / `get()` / `create()`            | `GET`, `POST /api/sessions`                         |
- * | `sessions.resumeLatest()` / `importNative()`        | `POST /api/sessions/resume-latest`, `.../import`    |
+ * | `sessions.resumeLatest()`                           | `POST /api/sessions/resume-latest`                  |
  * | `sessions.prompt()` (`onBusy`, `effort`)            | `POST /api/sessions/:id/prompt`                     |
  * | `sessions.interrupt()` / `steer()` / `resume()`     | `POST /api/sessions/:id/<verb>`                     |
  * | `sessions.setModel()` / `setMode()` / `setConfig()` | `POST /api/sessions/:id/{model,mode,config}`        |
@@ -423,32 +423,6 @@ export function createWire(deps: WireDeps) {
         onNoAnswer: (onNoAnswer as 'deny' | 'cancel' | 'defer' | 'allow_once' | undefined) ?? 'deny',
       });
       sendJson(res, 201, session);
-    }),
-
-    /** Adopt a session the harness already has (see `GET /api/adapters/:id/native`). */
-    route('POST', '/api/sessions/import', async ({ req, res }) => {
-      const body = await readJson(req);
-      const adapterId = requireString(body.adapterId, 'adapterId');
-      const nativeId = requireString(body.nativeId, 'nativeId');
-      const cwd = requireString(body.cwd, 'cwd');
-      await requireDirectory(cwd);
-
-      const title = optionalString(body.title);
-      const model = optionalString(body.model);
-      const permissionMode = optionalString(body.permissionMode);
-      const onNoAnswer = parseNoAnswer(optionalString(body.onNoAnswer));
-
-      sendJson(
-        res,
-        201,
-        await dirijen.sessions.importNative(adapterId, nativeId, {
-          cwd,
-          ...(title ? { title } : {}),
-          ...(model ? { model } : {}),
-          ...(permissionMode ? { permissionMode } : {}),
-          onNoAnswer: onNoAnswer ?? 'deny',
-        }),
-      );
     }),
 
     /** `--continue`: the most recently used session matching the filter, without its id. */

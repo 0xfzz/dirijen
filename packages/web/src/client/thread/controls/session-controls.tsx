@@ -5,7 +5,6 @@ import { useAdapterInfo } from './adapter-info.ts';
 import { ConfigControl } from './config-control.tsx';
 import type { ControlProps } from './control-props.ts';
 import { ControlSection } from './control-section.tsx';
-import { NativeImportControl } from './native-import.tsx';
 import { OperationsControl } from './operations-control.tsx';
 import { RefusalNotice } from './refusal.tsx';
 import { RollbackControl } from './rollback-control.tsx';
@@ -31,10 +30,9 @@ export function SessionControlsBody({ client, session, adapter }: ControlProps) 
 
       <Separator />
 
-      <ControlSection title="Recovery & Import">
+      <ControlSection title="Recovery">
         <div className="space-y-4">
           <RollbackControl client={client} session={session} adapter={adapter} />
-          <NativeImportControl client={client} session={session} adapter={adapter} />
         </div>
       </ControlSection>
     </div>

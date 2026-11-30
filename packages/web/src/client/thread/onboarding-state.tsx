@@ -1,4 +1,4 @@
-import { ArrowSquareIn, ArrowsClockwise, ChatCircleDots, Plus } from '@phosphor-icons/react';
+import { ArrowsClockwise, ChatCircleDots, Plus } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { EmptyState } from '@/components/empty-state.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
@@ -14,14 +14,13 @@ export interface OnboardingProps {
   /** Optional override: let the caller drive the new-conversation form. */
   onCreate?: (() => void) | undefined;
   /** Optional override: let the caller open the import tab. */
-  onImport?: (() => void) | undefined;
   /** Called with the session the form just created or imported. */
   onSessionCreated?: ((session: Session) => void) | undefined;
 }
 
 /**
  * First-run and no-selection state: calm centered launchpad with available
- * harnesses, "New conversation", and "Import existing".
+ * harnesses, and "New conversation".
  */
 export function OnboardingState({
   adapters,
@@ -29,11 +28,9 @@ export function OnboardingState({
   refreshing,
   onRefresh,
   onCreate,
-  onImport,
   onSessionCreated,
 }: OnboardingProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [dialogTab, setDialogTab] = useState<'create' | 'import'>('create');
 
   if (adapters.length === 0) {
     return (
@@ -56,7 +53,7 @@ export function OnboardingState({
       <EmptyState
         icon={<ChatCircleDots size={22} aria-hidden="true" />}
         title={sessions.length === 0 ? 'Start your first conversation' : 'Select or start a conversation'}
-        hint="Choose a harness and working folder to start a new thread, or import an existing session from disk."
+        hint="Choose a harness and working folder to start a new thread, or resume one from the sidebar."
         action={
           <div className="flex flex-col items-center gap-4">
             <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -74,28 +71,11 @@ export function OnboardingState({
                 type="button"
                 onClick={() => {
                   if (onCreate !== undefined) onCreate();
-                  else {
-                    setDialogTab('create');
-                    setDialogOpen(true);
-                  }
+                  else setDialogOpen(true);
                 }}
               >
                 <Plus size={15} aria-hidden="true" />
                 New conversation
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  if (onImport !== undefined) onImport();
-                  else {
-                    setDialogTab('import');
-                    setDialogOpen(true);
-                  }
-                }}
-              >
-                <ArrowSquareIn size={15} aria-hidden="true" />
-                Import existing
               </Button>
               <Button type="button" variant="ghost" onClick={onRefresh} disabled={refreshing}>
                 <ArrowsClockwise size={15} aria-hidden="true" />
@@ -106,12 +86,7 @@ export function OnboardingState({
         }
       />
 
-      <NewSessionDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        onCreated={onSessionCreated}
-        initialTab={dialogTab}
-      />
+      <NewSessionDialog open={dialogOpen} onOpenChange={setDialogOpen} onCreated={onSessionCreated} />
     </>
   );
 }

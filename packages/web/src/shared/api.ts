@@ -133,16 +133,6 @@ export interface PromptBody {
   onBusy?: NonNullable<PromptOpts['onBusy']>;
 }
 
-export interface ImportSessionBody {
-  adapterId: string;
-  nativeId: string;
-  cwd: string;
-  title?: string;
-  model?: string;
-  permissionMode?: string;
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
-}
-
 export interface ResumeLatestBody {
   adapterId?: string;
   archived?: boolean;

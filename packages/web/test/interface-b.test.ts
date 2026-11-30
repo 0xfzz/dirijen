@@ -140,25 +140,12 @@ test('fork needs a conversation to branch: a session with no native id is refuse
   assert.equal(fork.body.error.code, 'INVALID_STATE');
 });
 
-test('a native session cannot be listed or imported when the harness cannot list them', async (t) => {
+test('a native session cannot be listed when the harness cannot list them', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());
 
   const native = await b.call('/api/adapters/demo/native');
   assertCapabilityRefusal(native, 'importable');
-
-  const imported = await b.call(
-    '/api/sessions/import',
-    post({ adapterId: 'demo', nativeId: 'abc', cwd: process.cwd() }),
-  );
-  assert.equal(imported.status, 409, JSON.stringify(imported.body));
-  assert.equal(imported.body.error.code, 'INVALID_STATE');
-
-  const badDir = await b.call(
-    '/api/sessions/import',
-    post({ adapterId: 'demo', nativeId: 'abc', cwd: '/no/such/dir/here' }),
-  );
-  assert.equal(badDir.status, 400, 'a missing directory is refused before the harness is asked');
 });
 
 test('login is refused for a harness with no login flow', async (t) => {

@@ -233,7 +233,7 @@ covered below (verified route-by-route against `lib/wire.ts`).
 | `POST /api/adapters/:id/login` | `adapters.login()` |
 | `GET/POST /api/workspaces`, `GET /api/workspaces/:id` | `workspaces.*` |
 | `GET/POST /api/sessions` | `sessions.list()` / `sessions.create()` |
-| `POST /api/sessions/import`, `POST /api/sessions/resume-latest` | `importNative` / `resumeLatest` |
+| `POST /api/sessions/resume-latest` | `resumeLatest` |
 | `GET /api/sessions/:id`, `DELETE /api/sessions/:id` | `sessions.get()` / `sessions.delete()` |
 | `POST /api/sessions/:id/{close,model,mode,config,commands,fork,compact,rollback,rename,archive,shell,seen,interrupt,steer,resume}` | the matching `sessions.*` call |
 | `POST /api/sessions/:id/tasks/:taskId/stop` | `sessions.stopTask()` |

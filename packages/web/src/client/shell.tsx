@@ -69,7 +69,6 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
   const [sessionsOpen, setSessionsOpen] = useState(!compact);
   const [detailOpen, setDetailOpen] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
-  const [newSessionTab, setNewSessionTab] = useState<'create' | 'import'>('create');
   const [policyOpen, setPolicyOpen] = useState(false);
 
   // Crossing wide -> compact closes both drawers so nothing stays trapped open.
@@ -102,8 +101,7 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
     [layout, remember],
   );
 
-  const openNewSession = useCallback((tab: 'create' | 'import' = 'create') => {
-    setNewSessionTab(tab);
+  const openNewSession = useCallback(() => {
     setNewSessionOpen(true);
   }, []);
 
@@ -117,8 +115,7 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
     sessions: sessionsState.sessions as Session[],
     refreshing: sessionsState.loading,
     onRefresh: sessionsState.refresh,
-    onCreate: () => openNewSession('create'),
-    onImport: () => openNewSession('import'),
+    onCreate: () => openNewSession(),
     onSessionCreated: (created: Session) => {
       sessionsState.refresh();
       onSelect(created.id);
@@ -154,7 +151,7 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
       error={sessionsState.error}
       onSelect={(id) => onSelect(id)}
       onRefresh={sessionsState.refresh}
-      onCreate={() => openNewSession('create')}
+      onCreate={() => openNewSession()}
       onOpenPolicy={() => setPolicyOpen(true)}
       onNavigated={compact ? () => setSessionsOpen(false) : undefined}
     />
@@ -239,7 +236,6 @@ export function Shell({ selectedId, onSelect }: ShellProps) {
       <NewSessionDialog
         open={newSessionOpen}
         onOpenChange={setNewSessionOpen}
-        initialTab={newSessionTab}
         onCreated={(created) => {
           sessionsState.refresh();
           onSelect(created.id);

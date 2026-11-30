@@ -35,7 +35,6 @@ import type {
   CreateWorkspaceBody,
   ForkBody,
   HealthInfo,
-  ImportSessionBody,
   LoginResponse,
   MessagesResponse,
   PolicyExplainResponse,
@@ -111,7 +110,6 @@ export interface WireClient {
   session(id: string): Promise<SessionResponse>;
   createSession(body: Json): Promise<SessionResponse>;
   deleteSession(id: string): Promise<void>;
-  importSession(body: ImportSessionBody): Promise<SessionResponse>;
   resumeLatest(body?: ResumeLatestBody): Promise<SessionResponse>;
 
   closeSession(id: string): Promise<void>;
@@ -243,7 +241,6 @@ export function createClient(options: ClientOptions = {}): WireClient {
     session: (id) => call('GET', `/api/sessions/${enc(id)}`),
     createSession: (body) => call('POST', '/api/sessions', body),
     deleteSession: (id) => call('DELETE', `/api/sessions/${enc(id)}`),
-    importSession: (body) => call('POST', '/api/sessions/import', body),
     resumeLatest: (body = {}) => call('POST', '/api/sessions/resume-latest', body),
 
     closeSession: (id) => call('POST', `/api/sessions/${enc(id)}/close`),
