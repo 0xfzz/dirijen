@@ -8,6 +8,7 @@
  */
 import { runConformance } from '../conformance/suite.ts';
 import type { Dirijen, DirijenOptions } from '../contract/api.ts';
+import { ATTENTION_KINDS, type AttentionKind } from '../contract/attention.ts';
 import { runOnce } from '../index.ts';
 import type { Args } from './args.ts';
 
@@ -201,12 +202,18 @@ const conformance: Command = (ctx) => {
   });
 };
 
+const parseAttentionKind = (value: string | undefined): AttentionKind | undefined => {
+  if (value === undefined) return undefined;
+  if ((ATTENTION_KINDS as readonly string[]).includes(value)) return value as AttentionKind;
+  throw new Error(`unknown attention kind '${value}' (expected: ${ATTENTION_KINDS.join(', ')})`);
+};
+
 const policy: Command = (ctx) => {
   if (ctx.args.positional(0) !== 'explain') return Promise.resolve(ctx.out(HELP));
   return ctx.withRuntime(async (dirijen) => {
     const decision = await dirijen.policy.explain({
       agent: ctx.args.flag('agent'),
-      kind: ctx.args.flag('kind') as never,
+      kind: parseAttentionKind(ctx.args.flag('kind')),
       tool: ctx.args.flag('tool'),
       command: ctx.args.flag('command'),
     });

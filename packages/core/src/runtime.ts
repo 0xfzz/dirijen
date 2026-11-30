@@ -35,6 +35,7 @@ export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen>
   // One ordered log, restored then kept in step. This is what makes the
   // transcript survive a restart (FR-9) and what a subscriber backfills from.
   const bus = createBus({
+    now: () => ctx.clock.now(),
     onItem: (item) => store.append(item),
   });
   const priorLog = await store.readLog();

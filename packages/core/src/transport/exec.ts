@@ -13,7 +13,7 @@
  */
 import type { AgentEvent } from '../contract/events.ts';
 import type { CoreCtx } from '../core/ctx.ts';
-import { DirijenError } from '../core/errors.ts';
+import { type LineMapper, safeMapLine, spawnExecChild } from './spawn-exec.ts';
 
 export interface ExecOptions {
   argv: string[];
@@ -36,85 +36,39 @@ export interface ExecOptions {
    * Map one output line to zero or more events. May `await` attention — which is
    * exactly how the intercept path blocks a turn without blocking the process.
    */
-  mapLine: (line: string, reply: (data: string) => void) => Promise<AgentEvent[]> | AgentEvent[];
+  mapLine: LineMapper;
   /** stderr is diagnostic only. Never parsed into events. */
   onStderr?: (line: string) => void;
 }
 
-/** The last resort when a harness dies without saying why. */
 /**
  * A process that ended without reporting a turn end either finished (exit 0) or
- * died. Dying is `error`, the one stop reason that leaves the session `errored`:
- * a bespoke `exit_9` would be read as a normal ending and look like success.
+ * died. Dying is `error`, the one stop reason that leaves the session `errored`.
  */
 const exitStopReason = (code: number): string => (code === 0 ? 'end_turn' : 'error');
 
 export async function* runExec(ctx: CoreCtx, opts: ExecOptions): AsyncIterable<AgentEvent> {
-  const [command, ...args] = opts.argv;
-  if (!command) throw new DirijenError('ADAPTER_INVALID', 'launch.argv is empty');
-
-  // `spawn(cwd:)` moves the child but does NOT update the inherited `PWD` env
-  // var, which a shell leaves pointing at OUR directory. Harnesses that resolve
-  // their project root from `PWD` (some do) then read the wrong directory
-  // — found by driving the real CLI, invisible to fixture replay (ch. 2 §2.4).
-  const env = opts.cwd ? { ...opts.env, PWD: opts.cwd } : opts.env;
-
-  const child = ctx.spawn(command, args, {
-    cwd: opts.cwd,
-    env,
-    signal: opts.signal,
-  });
+  const { command, child, stderrDone, writeLine } = spawnExecChild(ctx, opts);
 
   let sawTurnEnd = false;
   let exited = false;
 
-  // stderr is drained concurrently and never blocks the event stream.
-  const stderrDone = (async () => {
-    if (!opts.onStderr) return;
-    try {
-      for await (const line of ctx.lines(child.stderr)) opts.onStderr(line);
-    } catch {
-      /* the pipe closed with the process */
-    }
-  })();
-
   const reply = (data: string): void => {
-    if (exited) return;
-    child.write(data.endsWith('\n') ? data : `${data}\n`);
+    if (!exited) writeLine(data);
   };
 
-  if (opts.stdinPayload !== undefined) {
-    child.write(opts.stdinPayload);
-    if (!opts.keepStdinOpen) child.end();
-  } else if (!opts.keepStdinOpen) {
-    child.end();
-  }
+  if (opts.stdinPayload !== undefined) child.write(opts.stdinPayload);
+  if (!opts.keepStdinOpen) child.end();
 
   try {
     for await (const line of ctx.lines(child.stdout)) {
-      // Honoured in the loop body, not just at the start (ch. 7 §8.7).
       opts.signal?.throwIfAborted();
       if (!line.trim()) continue;
 
-      let events: AgentEvent[];
-      try {
-        events = await opts.mapLine(line, reply);
-      } catch (error) {
-        // A mapper that throws would lose the line. Never drop output.
-        yield {
-          type: 'raw',
-          transport: 'exec',
-          payload: { unmappable: line, error: String(error) },
-        };
-        continue;
-      }
-
+      const events = await safeMapLine(opts.mapLine, line, reply);
       for (const event of events) {
         if (event.type === 'turn.completed') {
           sawTurnEnd = true;
-          // The turn is over, so the channel has nothing left to answer. A
-          // stream-json harness would otherwise wait on stdin forever instead of
-          // exiting, and the session would hang until its timeout.
           if (opts.keepStdinOpen) child.end();
         }
         yield event;
@@ -122,9 +76,6 @@ export async function* runExec(ctx: CoreCtx, opts: ExecOptions): AsyncIterable<A
     }
   } finally {
     exited = true;
-    // Stop the whole process tree (SIGTERM, then SIGKILL after a grace period)
-    // and WAIT for it — a harness's shells and MCP servers must not outlive it.
-    // Idempotent and fast when the child already exited on its own.
     await child.stop();
     void stderrDone;
   }

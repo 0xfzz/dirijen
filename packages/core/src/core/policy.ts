@@ -24,7 +24,8 @@ import type {
   AttentionOutcome,
   AttentionRequest,
 } from '../contract/attention.ts';
-import { AdapterInvalidError } from './errors.ts';
+import { isRecord } from '../data/get.ts';
+import { AdapterInvalidError, never } from './errors.ts';
 
 export type PolicyAction =
   | 'allow_once'
@@ -99,12 +100,38 @@ export function globToRegExp(glob: string): RegExp {
 
 const isGlob = (pattern: string): boolean => pattern.includes('*') || pattern.includes('?');
 
-const fieldMatches = (pattern: string | undefined, value: string | undefined): boolean => {
-  if (pattern === undefined || pattern === '*' || pattern === '') return true;
-  if (value === undefined) return false;
-  if (isGlob(pattern)) return globToRegExp(pattern).test(value);
-  return pattern === value;
-};
+type FieldMatcher = (value: string | undefined) => boolean;
+
+const MATCH_ALL: FieldMatcher = () => true;
+
+/** Compile a match field predicate once at rule-load time so `explain()` stays allocation-free. */
+function compileFieldMatcher(pattern: string | undefined): FieldMatcher {
+  if (pattern === undefined || pattern === '*' || pattern === '') return MATCH_ALL;
+  if (isGlob(pattern)) {
+    const regex = globToRegExp(pattern);
+    return (value) => value !== undefined && regex.test(value);
+  }
+  return (value) => value === pattern;
+}
+
+const MATCH_FIELDS = ['agent', 'kind', 'tool', 'command', 'path', 'sessionId'] as const;
+type CompiledMatchers = Record<(typeof MATCH_FIELDS)[number], FieldMatcher>;
+
+interface CompiledRule {
+  rule: PolicyRule;
+  matchers: CompiledMatchers;
+}
+
+function compileMatchers(match: PolicyMatch): CompiledMatchers {
+  return {
+    agent: compileFieldMatcher(match.agent),
+    kind: compileFieldMatcher(match.kind),
+    tool: compileFieldMatcher(match.tool),
+    command: compileFieldMatcher(match.command),
+    path: compileFieldMatcher(match.path),
+    sessionId: compileFieldMatcher(match.sessionId),
+  };
+}
 
 /**
  * Shell syntax that can chain, substitute or redirect. A command containing any
@@ -153,68 +180,69 @@ const wildcardRefusal = (rule: PolicyRule, intent: PolicyIntent): string | null 
   return null;
 };
 
-const fieldsMatch = (rule: PolicyRule, intent: PolicyIntent): boolean => {
-  const { match } = rule;
+const fieldsMatch = (entry: CompiledRule, intent: PolicyIntent): boolean => {
+  const { matchers } = entry;
   return (
-    fieldMatches(match.agent, intent.agent) &&
-    fieldMatches(match.kind, intent.kind) &&
-    fieldMatches(match.tool, intent.tool) &&
-    fieldMatches(match.command, intent.command) &&
-    fieldMatches(match.path, intent.path) &&
-    fieldMatches(match.sessionId, intent.sessionId)
+    matchers.agent(intent.agent) &&
+    matchers.kind(intent.kind) &&
+    matchers.tool(intent.tool) &&
+    matchers.command(intent.command) &&
+    matchers.path(intent.path) &&
+    matchers.sessionId(intent.sessionId)
   );
 };
 
-const ruleMatches = (rule: PolicyRule, intent: PolicyIntent): boolean =>
-  fieldsMatch(rule, intent) && wildcardRefusal(rule, intent) === null;
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
+const ruleMatches = (entry: CompiledRule, intent: PolicyIntent): boolean =>
+  fieldsMatch(entry, intent) && wildcardRefusal(entry.rule, intent) === null;
 
 const describeMatch = (match: PolicyMatch): string =>
   Object.entries(match)
     .map(([k, v]) => `${k}=${v ?? '*'}`)
     .join(' ') || '*';
 
-function coerceRule(raw: unknown, source: string, index: number): PolicyRule {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+function coerceRule(raw: unknown, source: string, index: number): CompiledRule {
+  if (!isRecord(raw)) {
     throw new AdapterInvalidError(`${source}[${index}]`, 'a rule must be an object');
   }
-  const table = raw as Record<string, unknown>;
-  const action = String(table.action ?? '');
+  const action = String(raw.action ?? '');
   if (!POLICY_ACTIONS.includes(action as PolicyAction)) {
     throw new AdapterInvalidError(
       `${source}[${index}].action`,
       `unknown action '${action}' (expected one of ${POLICY_ACTIONS.join(', ')})`,
     );
   }
-  const matchRaw = table.match;
+  const matchRaw = raw.match;
   const match: PolicyMatch = {};
   if (matchRaw !== undefined) {
-    if (typeof matchRaw !== 'object' || matchRaw === null || Array.isArray(matchRaw)) {
+    if (!isRecord(matchRaw)) {
       throw new AdapterInvalidError(`${source}[${index}].match`, 'must be an object');
     }
-    for (const [key, value] of Object.entries(matchRaw as Record<string, unknown>)) {
-      if (!['agent', 'kind', 'tool', 'command', 'path', 'sessionId'].includes(key)) {
+    for (const [key, value] of Object.entries(matchRaw)) {
+      if (!(MATCH_FIELDS as readonly string[]).includes(key)) {
         throw new AdapterInvalidError(
           `${source}[${index}].match.${key}`,
-          `unknown match field (expected agent, kind, tool, command, path, sessionId)`,
+          `unknown match field (expected ${MATCH_FIELDS.join(', ')})`,
         );
       }
       match[key as keyof PolicyMatch] = String(value);
     }
   }
-  return { match, action: action as PolicyAction, source, index };
+  const rule: PolicyRule = { match, action: action as PolicyAction, source, index };
+  return { rule, matchers: compileMatchers(match) };
 }
 
 export function createPolicy(): PolicyEngine {
-  const rules: PolicyRule[] = [];
+  const entries: CompiledRule[] = [];
+
+  const appendRules = (raw: unknown[], source: string): number => {
+    const start = entries.length;
+    for (const [i, entry] of raw.entries()) entries.push(coerceRule(entry, source, start + i));
+    return raw.length;
+  };
 
   const engine: PolicyEngine = {
     add(raw, source = 'inline') {
-      const start = rules.length;
-      for (const [i, entry] of raw.entries()) rules.push(coerceRule(entry, source, start + i));
-      return rules.length - start;
+      return appendRules(raw, source);
     },
 
     loadJson(text, source) {
@@ -227,28 +255,26 @@ export function createPolicy(): PolicyEngine {
 
       // Accept either a bare array or `{ "policy": [...] }`, so a file can carry
       // comments-adjacent metadata later without breaking the common shape.
-      const entries = Array.isArray(parsed)
+      const rawEntries = Array.isArray(parsed)
         ? parsed
         : isRecord(parsed) && Array.isArray(parsed.policy)
           ? (parsed.policy as unknown[])
           : undefined;
-      if (!entries || entries.length === 0) {
+      if (!rawEntries || rawEntries.length === 0) {
         throw new AdapterInvalidError(source, 'expected a JSON array of rules, or { "policy": [...] }');
       }
 
-      const start = rules.length;
-      for (const [i, entry] of entries.entries()) rules.push(coerceRule(entry, source, start + i));
-      return entries.length;
+      return appendRules(rawEntries, source);
     },
 
-    isEmpty: () => rules.length === 0,
-    rules: () => rules,
+    isEmpty: () => entries.length === 0,
+    rules: () => entries.map((entry) => entry.rule),
 
     forgetSession(sessionId) {
       let removed = 0;
-      for (let i = rules.length - 1; i >= 0; i -= 1) {
-        if (rules[i]?.match.sessionId === sessionId) {
-          rules.splice(i, 1);
+      for (let i = entries.length - 1; i >= 0; i -= 1) {
+        if (entries[i]?.rule.match.sessionId === sessionId) {
+          entries.splice(i, 1);
           removed += 1;
         }
       }
@@ -256,11 +282,11 @@ export function createPolicy(): PolicyEngine {
     },
 
     explain(intent) {
-      const matched = rules.filter((rule) => ruleMatches(rule, intent));
+      const matched = entries.filter((entry) => ruleMatches(entry, intent)).map((entry) => entry.rule);
       if (matched.length === 0) {
-        const refused = rules
-          .filter((rule) => fieldsMatch(rule, intent))
-          .map((rule) => wildcardRefusal(rule, intent))
+        const refused = entries
+          .filter((entry) => fieldsMatch(entry, intent))
+          .map((entry) => wildcardRefusal(entry.rule, intent))
           .filter((why): why is string => why !== null);
         return {
           action: 'reject_once',
@@ -344,6 +370,8 @@ export function noAnswerOutcome(
       return { type: 'deferred' };
     case 'allow_once':
       return bindOutcome('allow_once', request);
+    default:
+      return never(onNoAnswer, 'unhandled no-answer policy');
   }
 }
 

@@ -15,12 +15,24 @@
  *     are still there, just not shown.
  */
 
-import type { StreamItem } from '../contract/events.ts';
+import type { AttentionOutcome } from '../contract/attention.ts';
+import type { StreamItem, Usage } from '../contract/events.ts';
 import type { Block, Message, MessageOpts, MessageRole } from '../contract/message.ts';
+
+export { toMarkdown } from './transcript-markdown.ts';
 
 type Where = { seq: number; at: number; sessionId: string; turnId?: string; agentId?: string };
 type AgentEvent = Exclude<StreamItem, { stream: 'runtime' }>['event'];
 type RuntimeEvent = Extract<StreamItem, { stream: 'runtime' }>['event'];
+
+type TaskBlock = Extract<Block, { type: 'task' }>;
+type SubagentBlock = Extract<Block, { type: 'subagent' }>;
+type ToolCallBlock = Extract<Block, { type: 'tool_call' }>;
+
+interface OwnedBlock<B extends Block> {
+  owner: Message;
+  block: B;
+}
 
 interface Builder {
   messages: Message[];
@@ -29,8 +41,10 @@ interface Builder {
    * is keyed by `undefined`, each subagent by its `agentId`.
    */
   current: Map<string | undefined, Message>;
-  /** Message currently being filled by a `tool.call` awaiting its result. */
-  toolOwner: Map<string, Message>;
+  /** Indexed open/completed blocks by id so updates stay O(1) across long threads. */
+  toolIndex: Map<string, OwnedBlock<ToolCallBlock>>;
+  taskIndex: Map<string, OwnedBlock<TaskBlock>>;
+  subagentIndex: Map<string, OwnedBlock<SubagentBlock>>;
   /** The model for the current turn: requested on `prompt.submitted`, then overridden by what the harness REPORTS. */
   model: string | undefined;
   /** Where each core turn began, so a rollback can cut the projection there. */
@@ -38,7 +52,15 @@ interface Builder {
 }
 
 function newBuilder(): Builder {
-  return { messages: [], current: new Map(), toolOwner: new Map(), model: undefined, turnStart: new Map() };
+  return {
+    messages: [],
+    current: new Map(),
+    toolIndex: new Map(),
+    taskIndex: new Map(),
+    subagentIndex: new Map(),
+    model: undefined,
+    turnStart: new Map(),
+  };
 }
 
 function startMessage(b: Builder, where: Where, role: MessageRole): Message {
@@ -82,13 +104,13 @@ function appendText(message: Message, kind: 'text' | 'thinking', text: string): 
 }
 
 /** Merge a partial block into the current block of the same type, if any. */
-function mergeUsage(message: Message, usage: Record<string, unknown>): void {
+function mergeUsage(message: Message, usage: Usage): void {
   const last = message.blocks[message.blocks.length - 1];
   if (last && last.type === 'usage') {
     Object.assign(last, usage);
     return;
   }
-  message.blocks.push({ type: 'usage', ...usage } as Block);
+  message.blocks.push({ type: 'usage', ...usage });
 }
 
 /** A handler per event type (Strategy). A type with no entry is not in the thread. */
@@ -97,35 +119,20 @@ type Handlers<E extends { type: string }> = {
 };
 
 /** Set the outcome on every attention block raised for `requestId`. */
-function settleAttention(builder: Builder, requestId: string, outcome: unknown): void {
+function settleAttention(builder: Builder, requestId: string, outcome: AttentionOutcome): void {
   for (const message of builder.messages) {
     for (const block of message.blocks) {
       if (block.type === 'attention' && block.requestId === requestId) {
-        block.outcome = outcome as typeof block.outcome;
+        block.outcome = outcome;
       }
     }
   }
 }
 
-/** Find a background task's block, wherever it landed. */
-function findTaskBlock(builder: Builder, taskId: string): Extract<Block, { type: 'task' }> | undefined {
-  for (const message of builder.messages) {
-    for (const block of message.blocks) {
-      if (block.type === 'task' && block.taskId === taskId) return block;
-    }
+function pruneIndexFrom<B extends Block>(index: Map<string, OwnedBlock<B>>, cutSeq: number): void {
+  for (const [id, entry] of index) {
+    if (entry.owner.seq >= cutSeq) index.delete(id);
   }
-  return undefined;
-}
-
-/** Find the tool block for `id`, wherever it landed. */
-function findToolBlock(builder: Builder, id: string): Extract<Block, { type: 'tool_call' }> | undefined {
-  const owner =
-    builder.toolOwner.get(id) ??
-    [...builder.messages]
-      .reverse()
-      .find((m) => m.blocks.some((block) => block.type === 'tool_call' && block.id === id));
-  const block = owner?.blocks.find((b) => b.type === 'tool_call' && b.id === id);
-  return block && block.type === 'tool_call' ? block : undefined;
 }
 
 /** Session bookkeeping does not appear in the thread, so most runtime events have no entry. */
@@ -147,9 +154,9 @@ const RUNTIME: Handlers<RuntimeEvent> = {
     const cut = builder.turnStart.get(event.turnId);
     if (cut === undefined) return;
     builder.messages = builder.messages.filter((message) => message.seq < cut);
-    for (const [id, owner] of builder.toolOwner) {
-      if (!builder.messages.includes(owner)) builder.toolOwner.delete(id);
-    }
+    pruneIndexFrom(builder.toolIndex, cut);
+    pruneIndexFrom(builder.taskIndex, cut);
+    pruneIndexFrom(builder.subagentIndex, cut);
     builder.current.clear();
     for (const [turnId, seq] of builder.turnStart) if (seq >= cut) builder.turnStart.delete(turnId);
   },
@@ -170,8 +177,7 @@ const AGENT: Handlers<AgentEvent> = {
     appendText(assistantFor(builder, where), 'thinking', event.text),
 
   'tool.call'(builder, event, where) {
-    const message = assistantFor(builder, where);
-    const existing = findToolBlock(builder, event.id);
+    const existing = builder.toolIndex.get(event.id)?.block;
     if (existing) {
       existing.input = event.input ?? existing.input;
       existing.title = event.title ?? existing.title;
@@ -179,7 +185,8 @@ const AGENT: Handlers<AgentEvent> = {
       existing.locations = event.locations ?? existing.locations;
       return;
     }
-    message.blocks.push({
+    const owner = assistantFor(builder, where);
+    const block: ToolCallBlock = {
       type: 'tool_call',
       id: event.id,
       name: event.name,
@@ -188,43 +195,46 @@ const AGENT: Handlers<AgentEvent> = {
       kind: event.kind,
       locations: event.locations,
       status: 'in_progress',
-    });
-    builder.toolOwner.set(event.id, message);
+    };
+    owner.blocks.push(block);
+    builder.toolIndex.set(event.id, { owner, block });
   },
 
   'tool.progress'(builder, event, where) {
-    const block = findToolBlock(builder, event.id);
-    if (block) {
-      block.output = (block.output ?? '') + event.output;
+    const existing = builder.toolIndex.get(event.id)?.block;
+    if (existing) {
+      existing.output = (existing.output ?? '') + event.output;
       return;
     }
     // Progress before the call: keep it, as a call that is still running.
-    const message = assistantFor(builder, where);
-    message.blocks.push({
+    const owner = assistantFor(builder, where);
+    const block: ToolCallBlock = {
       type: 'tool_call',
       id: event.id,
       name: event.id,
       status: 'in_progress',
       output: event.output,
-    });
-    builder.toolOwner.set(event.id, message);
+    };
+    owner.blocks.push(block);
+    builder.toolIndex.set(event.id, { owner, block });
   },
 
   'tool.result'(builder, event, where) {
-    const block = findToolBlock(builder, event.id);
-    if (block) {
-      block.status = event.status;
-      block.result = event.result;
-      block.title = event.title ?? block.title;
-      block.name = event.name ?? block.name;
-      block.input = event.input ?? block.input;
-      block.kind = event.kind ?? block.kind;
-      block.locations = event.locations ?? block.locations;
+    const existing = builder.toolIndex.get(event.id)?.block;
+    if (existing) {
+      existing.status = event.status;
+      existing.result = event.result;
+      existing.title = event.title ?? existing.title;
+      existing.name = event.name ?? existing.name;
+      existing.input = event.input ?? existing.input;
+      existing.kind = event.kind ?? existing.kind;
+      existing.locations = event.locations ?? existing.locations;
       return;
     }
     // A result with no call — never drop it. Prefer the name the adapter
     // supplied, then a human title, and only fall back to the raw id.
-    assistantFor(builder, where).blocks.push({
+    const owner = assistantFor(builder, where);
+    const block: ToolCallBlock = {
       type: 'tool_call',
       id: event.id,
       name: event.name ?? event.title ?? event.id,
@@ -233,7 +243,9 @@ const AGENT: Handlers<AgentEvent> = {
       result: event.result,
       kind: event.kind,
       locations: event.locations,
-    });
+    };
+    owner.blocks.push(block);
+    builder.toolIndex.set(event.id, { owner, block });
   },
 
   diff(builder, event, where) {
@@ -250,44 +262,46 @@ const AGENT: Handlers<AgentEvent> = {
   'subagent.started'(builder, event, where) {
     // The lifetime block lives in the MAIN thread, where the spawning call is.
     const parent = assistantFor(builder, { ...where, agentId: undefined });
-    parent.blocks.push({
+    const block: SubagentBlock = {
       type: 'subagent',
       agentId: event.agentId,
       ...(event.parentToolId ? { parentToolId: event.parentToolId } : {}),
       ...(event.title ? { title: event.title } : {}),
       status: 'running',
-    });
+    };
+    parent.blocks.push(block);
+    builder.subagentIndex.set(event.agentId, { owner: parent, block });
   },
 
   'task.started'(builder, event, where) {
     // A task belongs to the thread it was started in: its own message when a subagent started it.
-    assistantFor(builder, where).blocks.push({
+    const owner = assistantFor(builder, where);
+    const block: TaskBlock = {
       type: 'task',
       taskId: event.taskId,
       ...(event.title ? { title: event.title } : {}),
       ...(event.kind ? { kind: event.kind } : {}),
       status: 'running',
-    });
+    };
+    owner.blocks.push(block);
+    builder.taskIndex.set(event.taskId, { owner, block });
   },
 
   'task.updated'(builder, event) {
-    const block = findTaskBlock(builder, event.taskId);
+    const block = builder.taskIndex.get(event.taskId)?.block;
     if (!block) return;
     if (event.title) block.title = event.title;
     if (event.output !== undefined) block.output = (block.output ?? '') + event.output;
   },
 
   'task.finished'(builder, event) {
-    const block = findTaskBlock(builder, event.taskId);
+    const block = builder.taskIndex.get(event.taskId)?.block;
     if (block) block.status = event.status;
   },
 
   'subagent.finished'(builder, event) {
-    for (const message of builder.messages) {
-      for (const block of message.blocks) {
-        if (block.type === 'subagent' && block.agentId === event.agentId) block.status = event.status;
-      }
-    }
+    const block = builder.subagentIndex.get(event.agentId)?.block;
+    if (block) block.status = event.status;
   },
 
   'permission.request'(builder, event, where) {
@@ -339,7 +353,7 @@ const AGENT: Handlers<AgentEvent> = {
   },
 
   'turn.completed'(builder, event, where) {
-    if (event.usage) mergeUsage(assistantFor(builder, where), { ...event.usage });
+    if (event.usage) mergeUsage(assistantFor(builder, where), event.usage);
     if (!where.agentId) closeMainMessage(builder);
   },
 
@@ -424,70 +438,6 @@ export function assistantText(messages: readonly Message[]): string {
     }
   }
   return parts.join('\n').trim();
-}
-
-/** A markdown rendering, for `sessions.export(id, 'markdown')`. */
-export function toMarkdown(messages: readonly Message[]): string {
-  const lines: string[] = [];
-  for (const message of messages) {
-    lines.push(`## ${message.role}${message.agentId ? ` (subagent ${message.agentId})` : ''}`);
-    for (const block of message.blocks) {
-      switch (block.type) {
-        case 'text':
-          lines.push('', block.text);
-          break;
-        case 'thinking':
-          lines.push('', '<details><summary>thinking</summary>', '', block.text, '', '</details>');
-          break;
-        case 'tool_call':
-          lines.push('', `**tool** \`${block.name}\` — ${block.status}`);
-          if (block.input !== undefined) {
-            lines.push('', '```json', JSON.stringify(block.input, null, 2), '```');
-          }
-          if (block.output) lines.push('', '```', block.output, '```');
-          if (block.result !== undefined) {
-            lines.push('', '```json', JSON.stringify(block.result, null, 2), '```');
-          }
-          break;
-        case 'diff':
-          lines.push('', `**diff** ${block.change ?? 'edit'} \`${block.path}\``);
-          if (block.unified) lines.push('', '```diff', block.unified, '```');
-          break;
-        case 'task':
-          lines.push('', `**task** ${block.title ?? block.taskId} — ${block.status}`);
-          if (block.output) lines.push('', '```', block.output, '```');
-          break;
-        case 'subagent':
-          lines.push('', `**subagent** ${block.title ?? block.agentId} — ${block.status}`);
-          break;
-        case 'attention':
-          lines.push('', `**attention** (${block.kind}) — ${block.title}`);
-          if (block.outcome) lines.push('', `→ ${JSON.stringify(block.outcome)}`);
-          break;
-        case 'plan':
-          lines.push('', `**plan**: ${block.title ?? ''}`);
-          for (const step of block.steps) lines.push(`- [${step.status ?? 'pending'}] ${step.title}`);
-          break;
-        case 'compaction':
-          lines.push('', `_compaction: ${block.status}_`);
-          break;
-        case 'notice':
-          lines.push('', `_${block.level}: ${block.message}_`);
-          break;
-        case 'retry':
-          lines.push('', `_retry ${block.attempt}: ${block.reason}${block.willRetry ? '' : ' (final)'}_`);
-          break;
-        case 'usage':
-          lines.push('', `_usage: ${JSON.stringify(block)}_`);
-          break;
-        case 'error':
-          lines.push('', `**error**: ${block.message}`);
-          break;
-      }
-    }
-    lines.push('');
-  }
-  return lines.join('\n').trim();
 }
 
 export type { Builder as TranscriptBuilder };

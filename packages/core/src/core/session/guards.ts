@@ -37,16 +37,14 @@ export function requireCapability(adapter: AgentAdapter, flag: GatingCapability,
   );
 }
 
+export type DeclaredCapability = 'compact' | 'rollback' | 'config' | 'shell' | 'tasks';
+
 /**
  * A session operation that must be DECLARED, not merely unrefused: `compact` and
  * `rollback` are not implied by anything else, so an adapter that does not say
  * `true` has not promised them.
  */
-export function requireDeclared(
-  adapter: AgentAdapter,
-  flag: 'compact' | 'rollback' | 'config' | 'shell' | 'tasks',
-  feature: string,
-): void {
+export function requireDeclared(adapter: AgentAdapter, flag: DeclaredCapability, feature: string): void {
   if (adapter.capabilities[flag] === true) return;
   throw new DirijenError(
     'INVALID_STATE',

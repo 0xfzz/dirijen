@@ -1,10 +1,17 @@
 /** The stdio attention convention and the line -> event rule engine. Pure and replayable. */
 import type { AttentionRequestDraft, RunOptions } from '../../contract/adapter.ts';
 import type { ControlSpec, Line, StreamRule } from '../../contract/adapter-spec.ts';
-import type { AttentionOption, AttentionOptionKind, AttentionOutcome } from '../../contract/attention.ts';
+import {
+  ATTENTION_KINDS,
+  type AttentionOption,
+  type AttentionOptionKind,
+  type AttentionOutcome,
+  type Question,
+} from '../../contract/attention.ts';
 import type { Command } from '../../contract/commands.ts';
 import { validCommands } from '../../contract/commands.ts';
 import type { AgentEvent } from '../../contract/events.ts';
+import { isRecord } from '../../data/get.ts';
 
 export const ATTENTION_OPTION_KINDS: readonly AttentionOptionKind[] = [
   'allow_once',
@@ -14,8 +21,29 @@ export const ATTENTION_OPTION_KINDS: readonly AttentionOptionKind[] = [
   'other',
 ];
 
-export const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = isRecord;
+
+function parseQuestions(raw: unknown): Question[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const parsed: Question[] = [];
+  for (const [index, item] of raw.entries()) {
+    if (!isRecord(item)) continue;
+    const rawOptions = Array.isArray(item.options) ? item.options : undefined;
+    const options = rawOptions?.filter(isRecord).map((opt, optIdx) => ({
+      id: String(opt.id ?? `opt_${optIdx}`),
+      label: String(opt.label ?? opt.id ?? `option ${optIdx}`),
+      ...(typeof opt.detail === 'string' ? { detail: opt.detail } : {}),
+    }));
+    parsed.push({
+      id: typeof item.id === 'string' ? item.id : `q_${index}`,
+      prompt: String(item.prompt ?? ''),
+      ...(options && options.length > 0 ? { options } : {}),
+      ...(typeof item.multi === 'boolean' ? { multi: item.multi } : {}),
+      ...(typeof item.header === 'string' ? { header: item.header } : {}),
+    });
+  }
+  return parsed.length > 0 ? parsed : undefined;
+}
 
 /**
  * A `permission_request` line, in core's own NDJSON convention:
@@ -42,9 +70,7 @@ export function draftFromLine(payload: Record<string, unknown>): AttentionReques
 
   const kindValue = String(payload.kind ?? 'permission');
   const kind = (
-    ['permission', 'question', 'form', 'plan', 'auth', 'trust', 'limit'].includes(kindValue)
-      ? kindValue
-      : 'permission'
+    (ATTENTION_KINDS as readonly string[]).includes(kindValue) ? kindValue : 'permission'
   ) as AttentionRequestDraft['kind'];
 
   return {
@@ -56,7 +82,7 @@ export function draftFromLine(payload: Record<string, unknown>): AttentionReques
         : payload.behaviour === 'blocking'
           ? 'blocking'
           : undefined,
-    questions: Array.isArray(payload.questions) ? (payload.questions as never) : undefined,
+    questions: parseQuestions(payload.questions),
     title: String(payload.title ?? 'The agent needs you'),
     detail: typeof payload.detail === 'string' ? payload.detail : undefined,
     options: options.length > 0 ? options : undefined,

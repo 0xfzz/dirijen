@@ -1,14 +1,11 @@
 /**
- * Running a turn, and holding a session open between turns.
+ * Running a turn, and coordinating open handles across turns.
  *
  * A turn is a fixed skeleton with swappable steps (Template Method):
  *
  *   begin()  ->  bind attention  ->  consume the adapter's events  ->  settle
  *
- * An adapter with `openSession` gets ONE live handle per session. Its turns go to
- * `handle.send` and reuse the same harness process; an adapter with only `run` gets
- * a process per turn, as before. The runner owns the table of live turns and the
- * table of open handles; nothing else mutates either.
+ * Handle lifecycle (open/reuse/reopen/grace-close) is delegated to `HandlePool`.
  */
 
 import type {
@@ -20,13 +17,16 @@ import type {
   SessionLaunch,
 } from '../../contract/adapter.ts';
 import type { PromptOpts, Session, Turn } from '../../contract/api.ts';
-import type { AgentEvent } from '../../contract/events.ts';
+import type { AgentEvent, StreamItem } from '../../contract/events.ts';
 import type { AttentionRouter } from '../attention.ts';
 import type { Bus } from '../bus.ts';
 import type { CoreCtx } from '../ctx.ts';
 import { DirijenError } from '../errors.ts';
+import { createHandlePool, type LiveHandleField, launchFor } from './handles.ts';
 import type { Lifecycle } from './lifecycle.ts';
 import type { EventReducer } from './reducer.ts';
+
+export { launchFor };
 
 /**
  * How long an interrupted live session gets to unwind on its own before the
@@ -65,13 +65,6 @@ export interface StartedTurn {
   run(): Promise<Turn>;
 }
 
-/** An open long-lived session, with the launch facts it was opened with. */
-interface HandleEntry {
-  handle: AgentSession;
-  model?: string;
-  mode?: string;
-}
-
 export interface TurnRunner {
   /** Is a turn currently running for this session? */
   isRunning(sessionId: string): boolean;
@@ -92,7 +85,7 @@ export interface TurnRunner {
    * already running keeps what it started with, and the change lands on the next
    * turn instead. A handle that cannot apply it is left for the next turn to reopen.
    */
-  applyLive(sessionId: string, field: 'model' | 'mode', value: string): Promise<void>;
+  applyLive(sessionId: string, field: LiveHandleField, value: string): Promise<void>;
   /**
    * Run a between-turn operation on the session's handle, whose events are folded
    * into the session like a turn's (compaction, a shell command). `pick` returns the
@@ -141,21 +134,6 @@ export function endedState(stopReason: string, hasSurvivingQuestion: boolean): S
   return hasSurvivingQuestion ? 'blocked' : 'done';
 }
 
-/** The launch facts of a session, as a long-lived handle is opened with them. */
-export function launchFor(session: Session, env: Record<string, string> | undefined): SessionLaunch {
-  return {
-    sessionId: session.id,
-    cwd: session.cwd,
-    model: session.model,
-    permissionMode: session.permissionMode,
-    addDirs: undefined,
-    resume: session.nativeId ?? undefined,
-    fork: session.forkFrom ?? undefined,
-    mcpServers: session.mcpServers,
-    env,
-  };
-}
-
 /** The launch facts inside a turn's options: everything except the per-turn parts. */
 const launchFromOptions = (options: RunOptions): SessionLaunch => ({
   sessionId: options.sessionId,
@@ -169,11 +147,19 @@ const launchFromOptions = (options: RunOptions): SessionLaunch => ({
   env: options.env,
 });
 
+const isTurnStartedFor =
+  (turnId: string) =>
+  (
+    item: StreamItem,
+  ): item is Extract<StreamItem, { stream: 'agent' }> & {
+    event: Extract<AgentEvent, { type: 'turn.started' }>;
+  } =>
+    item.stream === 'agent' && item.turnId === turnId && item.event.type === 'turn.started';
+
 export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   const { ctx, bus, router, lifecycle } = deps;
   const live = new Map<string, LiveTurn>();
-  const handles = new Map<string, HandleEntry>();
-  const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const handlePool = createHandlePool(ctx, deps.env);
   const graceMs = deps.interruptGraceMs ?? INTERRUPT_GRACE_MS;
   let turnCounter = 0;
 
@@ -248,92 +234,12 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     ...launchFor(session, deps.env),
     model,
     prompt: text,
-    // A fork is taken on the FIRST turn only: the branch happens, the harness
-    // reports its own id, and the reducer clears `forkFrom`.
     attachments: opts.attachments,
     outputSchema: opts.outputSchema,
     effort: opts.effort,
     signal,
     attention,
   });
-
-  /** Open a long-lived handle for a session. */
-  const openHandle = async (
-    session: Session,
-    adapter: AgentAdapter,
-    launch: SessionLaunch,
-  ): Promise<HandleEntry> => {
-    if (!adapter.openSession) {
-      throw new DirijenError('INVALID_STATE', `adapter '${adapter.id}' has no long-lived session`);
-    }
-    // Reopening a session that already has a harness id continues it, which needs resume.
-    if (session.nativeId && !adapter.capabilities.resume) {
-      throw new DirijenError(
-        'INVALID_STATE',
-        `adapter '${adapter.id}' cannot resume, so its live session cannot be reopened`,
-        'capabilities.resume is false; start a new session instead.',
-      );
-    }
-    const handle = await adapter.openSession(launch);
-    const entry: HandleEntry = { handle, model: launch.model, mode: launch.permissionMode };
-    handles.set(session.id, entry);
-    // A new harness conversation: its id is known now if the harness says so, else
-    // on its first event (the reducer records it then).
-    if (!session.nativeId && handle.nativeId) {
-      session.nativeId = handle.nativeId;
-      session.forkFrom = null;
-    }
-    return entry;
-  };
-
-  const closeHandleNow = async (sessionId: string): Promise<void> => {
-    clearTimeout(graceTimers.get(sessionId));
-    graceTimers.delete(sessionId);
-    const entry = handles.get(sessionId);
-    if (!entry) return;
-    handles.delete(sessionId);
-    try {
-      await entry.handle.close();
-    } catch (error) {
-      ctx.log.error({ msg: 'closing a live session failed', sessionId, error: String(error) });
-    }
-  };
-
-  /**
-   * The handle a turn should run on. Reuses the open one when its launch facts still
-   * hold; applies a model or mode change in place when the handle can; otherwise
-   * closes it and reopens the same conversation with resume.
-   */
-  const handleFor = async (
-    session: Session,
-    adapter: AgentAdapter,
-    options: RunOptions,
-  ): Promise<AgentSession> => {
-    const launch = launchFromOptions(options);
-    let entry = handles.get(session.id);
-    if (entry) {
-      const modelSame = entry.model === launch.model;
-      const modeSame = entry.mode === launch.permissionMode;
-      const modelCanApply = modelSame || (launch.model !== undefined && entry.handle.setModel !== undefined);
-      const modeCanApply =
-        modeSame || (launch.permissionMode !== undefined && entry.handle.setMode !== undefined);
-      if (modelCanApply && modeCanApply) {
-        if (!modelSame && launch.model !== undefined) {
-          await entry.handle.setModel?.(launch.model);
-          entry.model = launch.model;
-        }
-        if (!modeSame && launch.permissionMode !== undefined) {
-          await entry.handle.setMode?.(launch.permissionMode);
-          entry.mode = launch.permissionMode;
-        }
-      } else {
-        await closeHandleNow(session.id);
-        entry = undefined;
-      }
-    }
-    if (!entry) entry = await openHandle(session, adapter, launch);
-    return entry.handle;
-  };
 
   /** Where a turn's events come from: the live handle, or a fresh process per turn. */
   const sourceFor = async (
@@ -342,7 +248,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     options: RunOptions,
   ): Promise<AsyncIterable<AgentEvent>> => {
     if (!adapter.openSession) return adapter.run(options);
-    const handle = await handleFor(session, adapter, options);
+    const handle = await handlePool.resolveForTurn(session, adapter, launchFromOptions(options));
     return handle.send(options);
   };
 
@@ -357,16 +263,6 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     source: () => Promise<AsyncIterable<AgentEvent>>,
     signal: AbortSignal,
   ): Promise<string> => {
-    const publishError = (message: string): void => {
-      bus.publishAgent({
-        sessionId: session.id,
-        adapterId: adapter.id,
-        parentSessionId: session.parentSessionId,
-        turnId: turn.id,
-        event: { type: 'error', message, fatal: true },
-      });
-    };
-
     let stopReason = 'unknown';
     try {
       for await (const event of await source()) {
@@ -385,28 +281,26 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         if (event.type === 'turn.completed') {
           stopReason = event.stopReason;
           turn.stopReason = event.stopReason;
-          // The whole point of an output schema is this object; dropping it here
-          // would leave only concatenated prose.
           if (event.structured !== undefined) turn.structured = event.structured;
         }
-        // A FATAL error EVENT ends the turn too, not just a thrown one. An adapter
-        // that reports "the harness died" as an event must not leave the session
-        // looking `done`. A non-fatal error is a report only.
+        // A FATAL error EVENT ends the turn too, not just a thrown one.
         if (event.type === 'error' && event.fatal) stopReason = 'error';
       }
     } catch (error) {
       if (!signal.aborted) {
         const message = error instanceof Error ? error.message : String(error);
         session.error = message;
-        publishError(message);
+        bus.publishAgent({
+          sessionId: session.id,
+          adapterId: adapter.id,
+          parentSessionId: session.parentSessionId,
+          turnId: turn.id,
+          event: { type: 'error', message, fatal: true },
+        });
         return 'error';
       }
     }
-    // An abort is ALWAYS caller-initiated — an interrupt, a close, a dispose, or
-    // the caller's own signal — so it names the outcome. It must win over the
-    // harness's own stopReason: a harness we just answered `cancelled` may finish
-    // by reporting a refusal, which would relabel a user's interrupt as the
-    // harness's decision.
+    // Caller-initiated aborts must win over any refusal reported by the harness.
     return signal.aborted ? 'cancelled' : stopReason;
   };
 
@@ -433,7 +327,6 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     turn.completedAt = ctx.clock.now();
     turn.stopReason = stopReason;
     turn.text = turn.text.trim();
-    // How the turn ended is derived truth, so recording it must never fail.
     lifecycle.settleState(session, endedState(stopReason, session.pendingAttention.length > 0));
     lifecycle.touch(session);
   };
@@ -448,45 +341,22 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     }
   };
 
-  /** The session's open handle, opening one from its launch facts if none is open. */
-  const ensureHandle = async (session: Session, adapter: AgentAdapter): Promise<AgentSession> => {
-    const entry =
-      handles.get(session.id) ?? (await openHandle(session, adapter, launchFor(session, deps.env)));
-    return entry.handle;
-  };
-
   return {
     isRunning: (sessionId) => live.has(sessionId),
-
     current: (sessionId) => live.get(sessionId)?.turn,
-
-    handleOf: (sessionId) => handles.get(sessionId)?.handle,
-
-    closeHandle: closeHandleNow,
+    handleOf: handlePool.get,
+    closeHandle: handlePool.close,
 
     async applyLive(sessionId, field, value) {
-      const entry = handles.get(sessionId);
-      if (!entry || live.has(sessionId)) return;
-      if (field === 'model') {
-        if (!entry.handle.setModel) return;
-        await entry.handle.setModel(value);
-        entry.model = value;
-      } else {
-        if (!entry.handle.setMode) return;
-        await entry.handle.setMode(value);
-        entry.mode = value;
-      }
+      if (live.has(sessionId)) return;
+      await handlePool.applyLive(sessionId, field, value);
     },
 
     start(session, adapter, text, opts) {
-      // A turn is a new generation, so an answer left over from the previous turn
-      // can never be applied (§9.5). With a live handle the harness process is the
-      // same, but the attention channel is per turn, so the rule still holds.
       session.generation += 1;
       session.seen = false;
       session.error = undefined;
 
-      // A per-turn model applies to this turn only; the session's selection is the default.
       const model = opts.model ?? session.model;
       const abort = new AbortController();
       const signal = mergeSignals(abort.signal, opts.signal);
@@ -534,13 +404,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           live.delete(session.id);
           markSettled();
           settle(session, turn, stopReason);
-          // A failed harness process cannot be trusted with the next turn. An
-          // interrupted one is fine: its handle is still the same conversation.
-          if (stopReason === 'error' || stopReason === 'unknown') await closeHandleNow(session.id);
-          if (graceTimers.has(session.id)) {
-            clearTimeout(graceTimers.get(session.id));
-            graceTimers.delete(session.id);
-          }
+          // A failed harness process cannot be trusted with the next turn.
+          if (stopReason === 'error' || stopReason === 'unknown') await handlePool.close(session.id);
+          handlePool.clearGraceTimer(session.id);
           deps.onSettled?.(session.id);
         }
         return turn;
@@ -552,18 +418,12 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       const entry = live.get(sessionId);
       if (!entry) return;
       entry.abort.abort(new DirijenError('INVALID_STATE', reason));
-      // A live harness is asked to stop its own turn first. If it does not unwind in
-      // time, the handle is closed, which is what finally ends the turn.
-      const open = handles.get(sessionId);
+      const open = handlePool.get(sessionId);
       if (open) {
-        void open.handle.interrupt?.().catch((error: unknown) => {
+        void open.interrupt?.().catch((error: unknown) => {
           ctx.log.error({ msg: 'interrupt failed', sessionId, error: String(error) });
         });
-        // Not unref'd: the turn must settle, so the process stays up for the grace period.
-        graceTimers.set(
-          sessionId,
-          setTimeout(() => void closeHandleNow(sessionId), graceMs),
-        );
+        handlePool.scheduleGraceClose(sessionId, graceMs);
       }
     },
 
@@ -574,7 +434,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
     async operation(session, adapter, feature, pick) {
       requireIdle(session.id, feature);
-      const handle = await ensureHandle(session, adapter);
+      const handle = await handlePool.ensure(session, adapter);
       const stream = pick(handle);
       if (!stream) throw new DirijenError('INVALID_STATE', `adapter '${adapter.id}' cannot ${feature}`);
       lifecycle.setState(session, 'working');
@@ -596,7 +456,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
     async setConfig(session, adapter, optionId, value) {
       requireIdle(session.id, 'change a configuration option');
-      const handle = await ensureHandle(session, adapter);
+      const handle = await handlePool.ensure(session, adapter);
       if (!handle.setConfig) {
         throw new DirijenError('INVALID_STATE', `adapter '${adapter.id}' cannot change configuration live`);
       }
@@ -605,13 +465,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
     async rollback(session, adapter, turnId) {
       requireIdle(session.id, 'roll back');
-      // A rollback changes the harness's conversation, so it needs that conversation: the
-      // open handle, or one reopened from the session's harness id with resume. A session
-      // the harness has no id for has no conversation to roll back yet.
-      const entry =
-        handles.get(session.id) ??
-        (session.nativeId ? await openHandle(session, adapter, launchFor(session, deps.env)) : undefined);
-      if (!entry?.handle.rollback) {
+      const handle = await handlePool.forRollback(session, adapter);
+      if (!handle?.rollback) {
         throw new DirijenError(
           'INVALID_STATE',
           `adapter '${adapter.id}' has no session that can roll back`,
@@ -620,30 +475,17 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             : 'The session has no harness conversation yet; send a prompt first.',
         );
       }
-      // The harness addresses its own turns, so pass the native id of this one as
-      // the harness reported it on `turn.started`, alongside core's id.
-      const started = bus
-        .items()
-        .find(
-          (item) => item.stream === 'agent' && item.turnId === turnId && item.event.type === 'turn.started',
-        );
-      const nativeTurnId =
-        started && started.stream === 'agent' && started.event.type === 'turn.started'
-          ? started.event.turnId
-          : undefined;
-      await entry.handle.rollback({ turnId, nativeTurnId });
+      const started = bus.itemsFor(session.id).find(isTurnStartedFor(turnId));
+      await handle.rollback({ turnId, nativeTurnId: started?.event.turnId });
     },
 
     async abortAll(reason) {
       const all = [...live.values()];
       for (const entry of all) entry.abort.abort(new DirijenError('INVALID_STATE', reason));
-      // Do not return until every harness process tree is gone.
       await Promise.all(all.map((entry) => entry.settled));
       live.clear();
     },
 
-    async closeAll() {
-      for (const sessionId of [...handles.keys()]) await closeHandleNow(sessionId);
-    },
+    closeAll: handlePool.closeAll,
   };
 }

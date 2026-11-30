@@ -28,6 +28,8 @@ export interface BusOptions {
   historyLimit?: number;
   /** Per-subscriber queued items before we declare it lagging. */
   subscriberLimit?: number;
+  /** Clock source for item timestamps; defaults to `Date.now`. */
+  now?: () => number;
   /** Every item, in order — the store uses this to append its log. */
   onItem?: (item: StreamItem) => void;
 }
@@ -81,6 +83,7 @@ const isLagged = (item: StreamItem): boolean =>
 export function createBus(opts: BusOptions = {}): Bus {
   const historyLimit = opts.historyLimit ?? 20_000;
   const subscriberLimit = opts.subscriberLimit ?? 2_000;
+  const now = opts.now ?? Date.now;
 
   const log: StreamItem[] = [];
   let seq = 0;
@@ -123,7 +126,7 @@ export function createBus(opts: BusOptions = {}): Bus {
       return record({
         stream: 'agent',
         seq,
-        at: Date.now(),
+        at: now(),
         sessionId: input.sessionId,
         adapterId: input.adapterId,
         parentSessionId: input.parentSessionId,
@@ -134,7 +137,7 @@ export function createBus(opts: BusOptions = {}): Bus {
 
     publishRuntime(event, sessionId) {
       seq += 1;
-      return record({ stream: 'runtime', seq, at: Date.now(), sessionId, event });
+      return record({ stream: 'runtime', seq, at: now(), sessionId, event });
     },
 
     async *subscribe(filter) {
@@ -163,7 +166,7 @@ export function createBus(opts: BusOptions = {}): Bus {
             const notice: StreamItem = {
               stream: 'runtime',
               seq: Math.max(0, sub.droppedFrom - 1),
-              at: Date.now(),
+              at: now(),
               sessionId: null,
               event: {
                 type: 'stream.lagged',

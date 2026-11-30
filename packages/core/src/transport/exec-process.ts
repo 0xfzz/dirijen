@@ -4,12 +4,9 @@
  * `runExec` owns a process for one turn and reaps it when the turn ends. This owns
  * one process for many turns: it writes frames on stdin when asked, and hands out
  * stdout lines one at a time, so the session can read up to the end of each turn.
- *
- * Same contract as `runExec`: one process, the whole tree stopped on `stop()`, and
- * stderr drained concurrently so a noisy harness cannot stall on a full pipe.
  */
 import type { CoreCtx } from '../core/ctx.ts';
-import { DirijenError } from '../core/errors.ts';
+import { spawnExecChild } from './spawn-exec.ts';
 
 export interface ExecProcessOptions {
   argv: string[];
@@ -31,21 +28,7 @@ export interface ExecProcess {
 }
 
 export function openExecProcess(ctx: CoreCtx, opts: ExecProcessOptions): ExecProcess {
-  const [command, ...args] = opts.argv;
-  if (!command) throw new DirijenError('ADAPTER_INVALID', 'launch.argv is empty');
-
-  // Same as `runExec`: a shell leaves PWD pointing at our directory, so set it.
-  const env = opts.cwd ? { ...opts.env, PWD: opts.cwd } : opts.env;
-  const child = ctx.spawn(command, args, { cwd: opts.cwd, env });
-
-  void (async () => {
-    try {
-      for await (const line of ctx.lines(child.stderr)) opts.onStderr?.(line);
-    } catch {
-      /* the pipe closed with the process */
-    }
-  })();
-
+  const { child, stderrDone, writeLine } = spawnExecChild(ctx, opts);
   const lines = ctx.lines(child.stdout)[Symbol.asyncIterator]();
   let stopped = false;
 
@@ -63,8 +46,7 @@ export function openExecProcess(ctx: CoreCtx, opts: ExecProcessOptions): ExecPro
     },
 
     write(data) {
-      if (stopped) return;
-      child.write(data.endsWith('\n') ? data : `${data}\n`);
+      if (!stopped) writeLine(data);
     },
 
     async stop() {
@@ -72,7 +54,11 @@ export function openExecProcess(ctx: CoreCtx, opts: ExecProcessOptions): ExecPro
         stopped = true;
         child.end();
       }
-      return child.stop();
+      try {
+        return await child.stop();
+      } finally {
+        void stderrDone;
+      }
     },
   };
 }

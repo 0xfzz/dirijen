@@ -31,16 +31,23 @@ async function readStdout(
   return text;
 }
 
-async function authState(ctx: CoreCtx, probe: ProbeSpec, auth: AuthSpec): Promise<AuthState> {
+async function authState(
+  ctx: CoreCtx,
+  probe: ProbeSpec,
+  auth: AuthSpec,
+  env?: Record<string, string>,
+): Promise<AuthState> {
   const spec = probe.auth;
   if (!spec || spec.kind === 'none') return { state: 'unknown' };
   const mode = auth.allowed[0] ?? 'api-key';
   if (spec.kind === 'env') {
-    return process.env[spec.name]
+    const value = env?.[spec.name] ?? process.env[spec.name];
+    return value
       ? { state: 'authenticated', mode }
       : { state: 'unauthenticated', reason: `${spec.name} is not set` };
   }
-  const path = spec.path.replace(/^~/, process.env.HOME ?? '~');
+  const home = env?.HOME ?? process.env.HOME ?? '~';
+  const path = spec.path.replace(/^~/, home);
   return (await ctx.fs.exists(path))
     ? { state: 'authenticated', mode }
     : { state: 'unauthenticated', reason: `no credentials at ${spec.path}` };
@@ -56,7 +63,7 @@ export function probeWith(ctx: CoreCtx, probe: ProbeSpec, auth: AuthSpec) {
       const match = probe.version.regex.exec(text);
       version = match?.[1] ?? match?.[0] ?? 'unknown';
     }
-    return { installed: true, binary, version, auth: await authState(ctx, probe, auth) };
+    return { installed: true, binary, version, auth: await authState(ctx, probe, auth, env) };
   };
 }
 
