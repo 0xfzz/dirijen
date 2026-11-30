@@ -19,11 +19,37 @@ import { initTheme } from './theme/index.ts';
 const client = createClient();
 const events = createEventHub(client);
 
+function readUrlSessionId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const value = new URLSearchParams(window.location.search).get('session');
+  return value && value.trim() !== '' ? value : null;
+}
+
+function writeUrlSessionId(sessionId: string | null): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (sessionId === null || sessionId === '') url.searchParams.delete('session');
+  else url.searchParams.set('session', sessionId);
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(null, '', next);
+  }
+}
+
 function App() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => readUrlSessionId());
 
   const onSelect = useCallback((sessionId: string | null) => {
     setSelectedId(sessionId);
+    writeUrlSessionId(sessionId);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = (): void => {
+      setSelectedId(readUrlSessionId());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   // The theme module owns `.dark`; index.html already applied it pre-paint, so

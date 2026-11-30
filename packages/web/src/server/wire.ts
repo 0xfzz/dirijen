@@ -67,12 +67,14 @@ import {
   sendNoContent,
   sendText,
 } from './http.ts';
+import { LogBuffer, type LogQuery } from './log-buffer.ts';
 import { createStatic } from './static.ts';
 import { toMarkdown } from './transcript-markdown.ts';
 
 export interface WireDeps {
   dirijen: Dirijen;
   clientState: ClientState;
+  logBuffer?: LogBuffer;
   /** Absolute path of `public/`. */
   webRoot: string;
   version: string;
@@ -213,6 +215,7 @@ async function requireDirectory(cwd: string): Promise<void> {
 
 export function createWire(deps: WireDeps) {
   const { dirijen, clientState } = deps;
+  const logBuffer = deps.logBuffer ?? new LogBuffer();
   const serveStatic = createStatic(deps.webRoot);
 
   // --- events (SSE) ---------------------------------------------------------
@@ -297,6 +300,93 @@ export function createWire(deps: WireDeps) {
       shutdown();
       if (!res.writableEnded) res.end();
     }
+  };
+
+  // --- server & core runtime logs (SSE) --------------------------------------
+
+  const parseLogQuery = (query: URLSearchParams, lastEventId: string | string[] | undefined): LogQuery => {
+    const afterRaw =
+      optionalString(query.get('afterId')) ??
+      (typeof lastEventId === 'string' && lastEventId !== '' ? lastEventId : undefined);
+    const afterId = afterRaw !== undefined && afterRaw !== '' ? Number(afterRaw) : undefined;
+    if (afterId !== undefined && !Number.isFinite(afterId)) {
+      throw new HttpError(400, 'INVALID_QUERY', "'afterId' must be a number");
+    }
+
+    const levelRaw = optionalString(query.get('level'));
+    let level: LogQuery['level'];
+    if (levelRaw !== undefined) {
+      if (levelRaw !== 'debug' && levelRaw !== 'info' && levelRaw !== 'warn' && levelRaw !== 'error') {
+        throw new HttpError(400, 'INVALID_QUERY', `'level' must be one of debug, info, warn, error`);
+      }
+      level = levelRaw;
+    }
+
+    const sourceRaw = optionalString(query.get('source'));
+    let source: LogQuery['source'];
+    if (sourceRaw !== undefined) {
+      if (sourceRaw !== 'core' && sourceRaw !== 'web') {
+        throw new HttpError(400, 'INVALID_QUERY', `'source' must be one of core, web`);
+      }
+      source = sourceRaw;
+    }
+
+    const limitRaw = optionalString(query.get('limit'));
+    const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 0)) {
+      throw new HttpError(400, 'INVALID_QUERY', "'limit' must be a non-negative integer");
+    }
+
+    return { afterId, level, source, limit };
+  };
+
+  const streamLogs: Handler = async ({ req, res, query }) => {
+    const { afterId, level, source, limit } = parseLogQuery(query, req.headers['last-event-id']);
+
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    res.flushHeaders();
+
+    let deliveredId = afterId ?? 0;
+    const write = (entry: import('../shared/api.ts').LogEntry): void => {
+      if (entry.id <= deliveredId) return;
+      if (level !== undefined && entry.level !== level) return;
+      if (source !== undefined && entry.source !== source) return;
+      deliveredId = entry.id;
+      res.write(`id: ${entry.id}\ndata: ${JSON.stringify(entry)}\n\n`);
+    };
+
+    const unsubscribe = logBuffer.subscribe((entry) => {
+      if (!res.writableEnded) write(entry);
+    });
+
+    for (const past of logBuffer.list({ afterId, level, source, limit })) {
+      if (res.writableEnded) {
+        unsubscribe();
+        return;
+      }
+      write(past);
+    }
+
+    res.write(': connected\n\n');
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 15_000);
+
+    await new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearInterval(heartbeat);
+        unsubscribe();
+        resolve();
+      };
+      req.once('close', done);
+      res.once('close', done);
+    });
+    if (!res.writableEnded) res.end();
   };
 
   // --- routes ---------------------------------------------------------------
@@ -663,18 +753,21 @@ export function createWire(deps: WireDeps) {
     }),
 
     route('GET', '/api/sessions/:id/messages', async ({ res, params, query }) => {
+      const id = params.id as string;
       const limit = optionalString(query.get('limit'));
       const afterSeq = optionalString(query.get('afterSeq'));
       const roles = optionalString(query.get('roles'));
-      sendJson(
-        res,
-        200,
-        await dirijen.sessions.messages(params.id as string, {
+      const [messages, history] = await Promise.all([
+        dirijen.sessions.messages(id, {
           ...(limit ? { limit: Number(limit) } : {}),
           ...(afterSeq ? { afterSeq: Number(afterSeq) } : {}),
           ...(roles ? { roles: roles.split(',') as never } : {}),
         }),
-      );
+        dirijen.events.history({ sessionId: id }),
+      ]);
+      const headSeq = history.at(-1)?.seq ?? 0;
+      res.setHeader('x-dirijen-seq', String(headSeq));
+      sendJson(res, 200, messages);
     }),
 
     /**
@@ -797,8 +890,16 @@ export function createWire(deps: WireDeps) {
       sendNoContent(res, 204);
     }),
 
-    // --- events -------------------------------------------------------------
+    // --- events & logs ------------------------------------------------------
     route('GET', '/api/events', streamEvents),
+    route('GET', '/api/logs', async ({ res, query }) => {
+      const parsed = parseLogQuery(query, undefined);
+      sendJson(res, 200, {
+        entries: logBuffer.list(parsed),
+        lastId: logBuffer.lastId(),
+      });
+    }),
+    route('GET', '/api/logs/stream', streamLogs),
   ];
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -834,6 +935,21 @@ export function createWire(deps: WireDeps) {
       }
       throw new HttpError(404, 'NOT_FOUND', `not found: ${url.pathname}`);
     } catch (error) {
+      if (error instanceof HttpError) {
+        if (error.status >= 500 || url.pathname.startsWith('/api/')) {
+          logBuffer.push({
+            source: 'web',
+            level: error.status >= 500 ? 'error' : 'warn',
+            message: `${method} ${url.pathname} -> ${error.status} ${error.code}: ${error.message}`,
+          });
+        }
+      } else {
+        logBuffer.push({
+          source: 'web',
+          level: 'error',
+          message: `${method} ${url.pathname} -> ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
       sendError(res, error);
     }
   };

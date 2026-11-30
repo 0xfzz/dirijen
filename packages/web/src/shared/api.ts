@@ -88,6 +88,23 @@ export interface HealthInfo {
   uptimeMs: number;
 }
 
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type LogSource = 'core' | 'web';
+
+export interface LogEntry {
+  id: number;
+  ts: number;
+  level: LogLevel;
+  source: LogSource;
+  message: string;
+  data?: Record<string, unknown>;
+}
+
+export interface LogsResponse {
+  entries: LogEntry[];
+  lastId: number;
+}
+
 /** `GET /api/info` — the server's own facts plus a trimmed adapter list. */
 export interface ServerInfo {
   name: string;

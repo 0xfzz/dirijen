@@ -1,10 +1,13 @@
-import type { ReactNode } from 'react';
+import { Check, Copy } from '@phosphor-icons/react';
+import { type ReactNode, useState } from 'react';
 import { cn } from '@/lib/utils.ts';
+import { copyToClipboard } from '../lib/format.ts';
 
 export interface FactItem {
   label: string;
   value: string;
   mono?: boolean;
+  copyable?: boolean;
 }
 
 /**
@@ -12,6 +15,16 @@ export interface FactItem {
  * Keeps labels scannable without burning vertical space.
  */
 export function FactList({ items, className }: { items: readonly FactItem[]; className?: string }) {
+  const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+
+  const copy = (item: FactItem): void => {
+    void copyToClipboard(item.value).then((ok) => {
+      if (!ok) return;
+      setCopiedLabel(item.label);
+      setTimeout(() => setCopiedLabel((cur) => (cur === item.label ? null : cur)), 1500);
+    });
+  };
+
   return (
     <dl
       className={cn(
@@ -25,11 +38,25 @@ export function FactList({ items, className }: { items: readonly FactItem[]; cla
           <dd
             title={item.value}
             className={cn(
-              'min-w-0 truncate text-right text-ui-xs text-foreground',
+              'flex min-w-0 items-center justify-end gap-1.5 text-right text-ui-xs text-foreground',
               item.mono !== false ? 'font-mono' : '',
             )}
           >
-            {item.value}
+            <span className="truncate">{item.value}</span>
+            {item.copyable ? (
+              <button
+                type="button"
+                aria-label={`Copy ${item.label}`}
+                onClick={() => copy(item)}
+                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                {copiedLabel === item.label ? (
+                  <Check size={12} aria-hidden="true" className="text-status-success" />
+                ) : (
+                  <Copy size={12} aria-hidden="true" />
+                )}
+              </button>
+            ) : null}
           </dd>
         </div>
       ))}

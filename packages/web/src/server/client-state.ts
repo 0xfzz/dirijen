@@ -272,6 +272,13 @@ export async function createClientState(stateDir?: string): Promise<ClientState>
     },
 
     decorateStreamItem(item) {
+      if (item.stream === 'runtime' && item.event.type === 'prompt.submitted' && item.sessionId) {
+        const prev = meta.get(item.sessionId) ?? {};
+        if (!prev.unreadTurn || prev.seen !== false) {
+          meta.set(item.sessionId, { ...prev, seen: false, unreadTurn: true });
+        }
+        return item;
+      }
       if (item.stream === 'runtime' && item.event.type === 'session.state' && item.sessionId) {
         const nextState = stateFor(item.sessionId, item.event.state);
         if (nextState !== item.event.state) {

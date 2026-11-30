@@ -1,0 +1,75 @@
+import { Trash } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button.tsx';
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.tsx';
+import type { Session } from '../../../shared/api.ts';
+import type { WireClient } from '../../lib/api.ts';
+import { sessionListTitle } from '../session-title.ts';
+import { useAction } from './action.ts';
+import { RefusalNotice } from './refusal.tsx';
+
+/**
+ * Remove a conversation (`sessions.delete`). Stops its process if running and
+ * removes it from the list (the underlying event log on disk is preserved by core).
+ */
+export function DeleteSessionDialog({
+  client,
+  session,
+  open,
+  onOpenChange,
+  onDeleted,
+}: {
+  client: WireClient;
+  session: Session;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDeleted?: ((sessionId: string) => void) | undefined;
+}) {
+  const action = useAction();
+  const title = sessionListTitle(session);
+
+  const remove = (): void => {
+    action.run(async () => {
+      await client.deleteSession(session.id);
+      onOpenChange(false);
+      onDeleted?.(session.id);
+      return `Deleted “${title}”.`;
+    });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Delete conversation">
+      <DialogHeader>
+        <DialogTitle>Delete conversation</DialogTitle>
+        <DialogClose label="Close delete dialog" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogBody>
+        <div className="space-y-2.5 text-ui-md text-foreground">
+          <p>
+            Remove <span className="font-semibold">“{title}”</span> from Dirijen?
+          </p>
+          <p className="text-ui-sm text-muted-foreground">
+            Any running process for this conversation will be stopped. If you only want to hide it from the
+            active list, use <span className="font-medium text-foreground">Archive</span> instead.
+          </p>
+          <RefusalNotice refusal={action.refusal} />
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={action.pending}>
+          Cancel
+        </Button>
+        <Button type="button" variant="destructive" onClick={remove} disabled={action.pending}>
+          <Trash size={14} aria-hidden="true" />
+          {action.pending ? 'Deleting…' : 'Delete'}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}

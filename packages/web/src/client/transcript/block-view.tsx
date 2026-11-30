@@ -40,7 +40,7 @@ export const BLOCK_TYPES = [
  * `default` arm so a block type this build has never seen is *rendered as data*
  * rather than dropped or thrown (FR-6).
  */
-export function BlockView({ block }: { block: Block }) {
+export function BlockView({ block, plain = false }: { block: Block; plain?: boolean }) {
   // A block arrives off the wire, and the wire is not a type system: a malformed
   // payload (`null`, a bare string) must not take the whole thread down. Anything
   // that is not an object goes to the same renderer as an unknown type — shown as
@@ -51,7 +51,7 @@ export function BlockView({ block }: { block: Block }) {
 
   switch (block.type) {
     case 'text':
-      return <TextBlockView block={block} />;
+      return <TextBlockView block={block} plain={plain} />;
     case 'thinking':
       return <ThinkingBlockView block={block} />;
     case 'tool_call':

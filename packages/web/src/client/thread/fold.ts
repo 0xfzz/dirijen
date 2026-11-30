@@ -53,11 +53,28 @@ export function createFolder(seed: readonly Message[]): Folder {
   const messages: Message[] = seed.map(cloneMessage);
   /** turnId|agentId → index into `messages` for the currently-open author. */
   const open = new Map<string, number>();
+  /** Where each core turn began, so `session.rolledBack` can cut immediately. */
+  const turnStart = new Map<string, number>();
+  for (const message of messages) {
+    if (message.turnId !== undefined && !turnStart.has(message.turnId)) {
+      turnStart.set(message.turnId, message.seq);
+    }
+  }
   let model: string | undefined;
+  let dirty = new Set<number>();
 
   const authorKey = (turnId?: string, agentId?: string): string => `${turnId ?? ''}|${agentId ?? ''}`;
 
-  function push(where: Where, role: MessageRole): Message {
+  function touchMessage(index: number): Message {
+    const existing = messages[index] as Message;
+    if (dirty.has(index)) return existing;
+    const cloned = cloneMessage(existing);
+    messages[index] = cloned;
+    dirty.add(index);
+    return cloned;
+  }
+
+  function push(where: Where, role: MessageRole): { index: number; message: Message } {
     const message: Message = {
       id: `msg_${where.seq}`,
       sessionId: where.sessionId,
@@ -68,42 +85,44 @@ export function createFolder(seed: readonly Message[]): Folder {
     };
     if (where.turnId !== undefined) message.turnId = where.turnId;
     if (where.agentId !== undefined) message.agentId = where.agentId;
+    const index = messages.length;
     messages.push(message);
-    return message;
+    dirty.add(index);
+    return { index, message };
   }
 
   /**
    * A message created by an event after our watermark is either new (make one)
    * or the continuation of a message our seed already contains — in which case
-   * the seed's trailing assistant message for this turn/agent is adopted so
-   * deltas extend it instead of spawning a duplicate.
+   * the seed's matching trailing assistant message for this turn/agent is adopted
+   * so deltas extend it instead of spawning a duplicate.
    */
   function findAdoptable(where: Where): number | null {
-    const index = messages.length - 1;
-    if (index < 0) return null;
-    const candidate = messages[index];
-    if (candidate === undefined || candidate.role !== 'assistant') return null;
-    if (candidate.turnId !== where.turnId) return null;
-    if (candidate.agentId !== where.agentId) return null;
-    return index;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const candidate = messages[index];
+      if (candidate === undefined) continue;
+      if (candidate.turnId !== where.turnId) break;
+      if (candidate.role === 'user') break;
+      if (candidate.role === 'assistant' && candidate.agentId === where.agentId) return index;
+    }
+    return null;
   }
 
   function assistantFor(where: Where): Message {
     const key = authorKey(where.turnId, where.agentId);
     const known = open.get(key);
-    if (known !== undefined) {
-      const message = messages[known];
-      if (message !== undefined) return message;
+    if (known !== undefined && messages[known] !== undefined) {
+      return touchMessage(known);
     }
     const adopted = findAdoptable(where);
     if (adopted !== null) {
       open.set(key, adopted);
-      return messages[adopted] as Message;
+      return touchMessage(adopted);
     }
-    const created = push(where, 'assistant');
-    if (model !== undefined && where.agentId === undefined) created.model = model;
-    open.set(key, messages.length - 1);
-    return created;
+    const { index, message } = push(where, 'assistant');
+    if (model !== undefined && where.agentId === undefined) message.model = model;
+    open.set(key, index);
+    return message;
   }
 
   function closeMain(turnId?: string): void {
@@ -121,31 +140,40 @@ export function createFolder(seed: readonly Message[]): Folder {
 
   function findToolBlock(id: string): Extract<Block, { type: 'tool_call' }> | undefined {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (message === undefined) continue;
-      const block = message.blocks.find(
-        (candidate): candidate is Extract<Block, { type: 'tool_call' }> =>
-          candidate.type === 'tool_call' && candidate.id === id,
-      );
-      if (block !== undefined) return block;
+      const candidate = messages[index];
+      if (candidate === undefined) continue;
+      const blockIndex = candidate.blocks.findIndex((block) => block.type === 'tool_call' && block.id === id);
+      if (blockIndex >= 0) {
+        return touchMessage(index).blocks[blockIndex] as Extract<Block, { type: 'tool_call' }>;
+      }
     }
     return undefined;
   }
 
   function findTaskBlock(taskId: string): Extract<Block, { type: 'task' }> | undefined {
-    for (const message of messages) {
-      const block = message.blocks.find(
-        (candidate): candidate is Extract<Block, { type: 'task' }> =>
-          candidate.type === 'task' && candidate.taskId === taskId,
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const candidate = messages[index];
+      if (candidate === undefined) continue;
+      const blockIndex = candidate.blocks.findIndex(
+        (block) => block.type === 'task' && block.taskId === taskId,
       );
-      if (block !== undefined) return block;
+      if (blockIndex >= 0) {
+        return touchMessage(index).blocks[blockIndex] as Extract<Block, { type: 'task' }>;
+      }
     }
     return undefined;
   }
 
   function settleAttention(requestId: string, outcome: unknown): void {
-    for (const message of messages) {
-      for (const block of message.blocks) {
+    for (let index = 0; index < messages.length; index += 1) {
+      const candidate = messages[index];
+      if (candidate === undefined) continue;
+      const hasMatch = candidate.blocks.some(
+        (block) => block.type === 'attention' && block.requestId === requestId,
+      );
+      if (!hasMatch) continue;
+      const updated = touchMessage(index);
+      for (const block of updated.blocks) {
         if (block.type === 'attention' && block.requestId === requestId) {
           block.outcome = outcome as typeof block.outcome;
         }
@@ -165,16 +193,28 @@ export function createFolder(seed: readonly Message[]): Folder {
   function applyRuntime(event: RuntimeEvent, where: Where): void {
     switch (event.type) {
       case 'prompt.submitted': {
-        const message = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
+        turnStart.set(event.turnId, where.seq);
+        const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
         open.clear();
         model = event.model;
         return;
       }
       case 'steer.sent': {
-        const message = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
+        const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
         closeMain(event.turnId);
+        return;
+      }
+      case 'session.rolledBack': {
+        const cut = turnStart.get(event.turnId);
+        if (cut === undefined) return;
+        const kept = messages.filter((message) => message.seq < cut);
+        messages.splice(0, messages.length, ...kept);
+        open.clear();
+        for (const [turnId, seq] of turnStart) {
+          if (seq >= cut) turnStart.delete(turnId);
+        }
         return;
       }
       case 'attention.answered':
@@ -195,9 +235,8 @@ export function createFolder(seed: readonly Message[]): Folder {
         if (event.model === undefined) return;
         model = event.model;
         const mainIndex = open.get(authorKey(where.turnId, undefined));
-        if (mainIndex !== undefined) {
-          const main = messages[mainIndex];
-          if (main !== undefined) main.model = event.model;
+        if (mainIndex !== undefined && messages[mainIndex] !== undefined) {
+          touchMessage(mainIndex).model = event.model;
         }
         return;
       }
@@ -289,8 +328,15 @@ export function createFolder(seed: readonly Message[]): Folder {
         });
         return;
       case 'subagent.finished':
-        for (const message of messages) {
-          for (const block of message.blocks) {
+        for (let index = 0; index < messages.length; index += 1) {
+          const candidate = messages[index];
+          if (candidate === undefined) continue;
+          const hasMatch = candidate.blocks.some(
+            (block) => block.type === 'subagent' && block.agentId === event.agentId,
+          );
+          if (!hasMatch) continue;
+          const updated = touchMessage(index);
+          for (const block of updated.blocks) {
             if (block.type === 'subagent' && block.agentId === event.agentId) block.status = event.status;
           }
         }
@@ -399,6 +445,7 @@ export function createFolder(seed: readonly Message[]): Folder {
   return {
     messages: () => messages.slice(),
     apply(item: StreamItem): void {
+      dirty = new Set<number>();
       const where = whereFor(item);
       if (item.stream === 'runtime') applyRuntime(item.event, where);
       else applyAgent(item.event, where);

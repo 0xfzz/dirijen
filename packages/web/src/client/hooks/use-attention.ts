@@ -2,22 +2,10 @@
  * Pending attention: the list, the capability each request is gated by, and the
  * honest result of answering one.
  *
- * Three facts make this hook more than a fetch:
- *
- *   1. **A request needs the adapter's capabilities.** The transcript block and
- *      the `AttentionRequest` both omit them, but the card must not offer an
- *      answer a harness cannot deliver. So the session→adapter→`attention` chain
- *      is resolved here and hung off each request as an `AttentionRequestView`.
- *   2. **Acceptance is a value.** `answerAttention` resolves 200 even for an
- *      unknown request; the hook records the `Acceptance` as feedback state and
- *      returns it, so the card can say "already answered" instead of "done".
- *   3. **Generation is never optional.** The card builds the body, but the hook
- *      backfills `request.generation` if a caller forgot it — the one field that
- *      makes a stale answer impossible to apply (§9.5 rule 2).
- *
- * Freshness is driven by the live stream: any `attention.*` event (or a lagged
- * stream) coalesces a reload, which is what makes the sidebar badge and the cards
- * track another tab without a manual refresh.
+ * Freshness is driven directly by the live SSE stream (`permission.request`,
+ * `attention.answered`, `attention.expired`, `session.closed`, `session.deleted`)
+ * rather than debounced HTTP reloads — so inline attention cards and sidebar
+ * badges appear and clear on the exact frame the event lands, with zero flicker.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -50,37 +38,80 @@ export interface AttentionState {
   refresh: () => void;
 }
 
-export function useAttention(client: WireClient, events: EventHub): AttentionState {
+function applyAttentionEvent(
+  list: AttentionRequest[],
+  item: StreamItem,
+): { next: AttentionRequest[]; changed: boolean } {
+  if (item.stream === 'agent') {
+    if (item.event.type !== 'permission.request') return { next: list, changed: false };
+    const req = item.event.request;
+    const idx = list.findIndex((candidate) => candidate.id === req.id);
+    if (idx >= 0) {
+      const next = list.slice();
+      next[idx] = req;
+      return { next, changed: true };
+    }
+    return { next: [...list, req], changed: true };
+  }
+
+  const event = item.event;
+  if (event.type === 'attention.answered' || event.type === 'attention.expired') {
+    const next = list.filter((candidate) => candidate.id !== event.requestId);
+    return { next, changed: next.length !== list.length };
+  }
+  if (event.type === 'session.closed' || event.type === 'session.deleted') {
+    const next = list.filter((candidate) => candidate.sessionId !== event.sessionId);
+    return { next, changed: next.length !== list.length };
+  }
+  return { next: list, changed: false };
+}
+
+export function useAttention(
+  client: WireClient,
+  events: EventHub,
+  adapters: readonly AdapterSummary[],
+  sessions: readonly Session[],
+): AttentionState {
   const [pending, setPending] = useState<AttentionRequest[]>([]);
-  const [adapters, setAdapters] = useState<AdapterSummary[]>([]);
-  const [sessions, setSessions] = useState<Session[]>([]);
   const [feedback, setFeedback] = useState<Record<string, AnswerFeedback>>({});
   const [error, setError] = useState<string | null>(null);
   const generationRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadingRef = useRef(false);
+  const bufferedRef = useRef<StreamItem[]>([]);
 
   const load = useCallback(async (): Promise<void> => {
     const generation = generationRef.current + 1;
     generationRef.current = generation;
+    loadingRef.current = true;
+    bufferedRef.current = [];
 
-    // The three reads are independent: a failing adapter list must not wipe the
-    // pending requests it is meant to gate.
-    const [attentionResult, infoResult, sessionsResult] = await Promise.allSettled([
-      client.attention({ pending: true }),
-      client.info(),
-      client.sessions({ archived: false }),
-    ]);
+    try {
+      const base = await client.attention({ pending: true });
+      if (generation !== generationRef.current) return;
 
-    if (generation !== generationRef.current) return;
+      let merged = base;
+      for (const item of bufferedRef.current) {
+        if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
+          bufferedRef.current = [];
+          void load();
+          return;
+        }
+        const applied = applyAttentionEvent(merged, item);
+        if (applied.changed) merged = applied.next;
+      }
+      bufferedRef.current = [];
+      loadingRef.current = false;
 
-    if (attentionResult.status === 'fulfilled') {
-      setPending(attentionResult.value);
+      setPending(merged);
       setError(null);
-    } else {
-      setError(describeError(attentionResult.reason));
+    } catch (caught) {
+      if (generation !== generationRef.current) return;
+      loadingRef.current = false;
+      bufferedRef.current = [];
+      setError(describeError(caught));
+    } finally {
+      if (generation === generationRef.current) loadingRef.current = false;
     }
-    if (infoResult.status === 'fulfilled') setAdapters(infoResult.value.adapters);
-    if (sessionsResult.status === 'fulfilled') setSessions(sessionsResult.value);
   }, [client]);
 
   useEffect(() => {
@@ -88,28 +119,21 @@ export function useAttention(client: WireClient, events: EventHub): AttentionSta
   }, [load]);
 
   useEffect(() => {
-    const schedule = (): void => {
-      if (timerRef.current !== null) return;
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        void load();
-      }, 60);
-    };
     return events.subscribe((item: StreamItem) => {
-      if (item.stream !== 'runtime') return;
-      const type = item.event.type;
-      if (type.startsWith('attention.') || type.startsWith('session.') || type === 'stream.lagged') {
-        schedule();
+      if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
+        void load();
+        return;
       }
+      if (loadingRef.current) {
+        bufferedRef.current.push(item);
+        return;
+      }
+      setPending((prev) => {
+        const applied = applyAttentionEvent(prev, item);
+        return applied.changed ? applied.next : prev;
+      });
     });
   }, [events, load]);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-    },
-    [],
-  );
 
   /** sessionId → the attention abilities of the adapter running that session. */
   const capabilitiesBySession = useMemo(() => {
@@ -162,7 +186,11 @@ export function useAttention(client: WireClient, events: EventHub): AttentionSta
           ...previous,
           [requestId]: describeAcceptance(result.acceptance),
         }));
-        await load();
+        if (result.acceptance === 'accepted' || result.acceptance === 'already_answered') {
+          setPending((previous) => previous.filter((request) => request.id !== requestId));
+        } else {
+          await load();
+        }
         return result.acceptance;
       } catch (caught) {
         // A thrown answer is a transport/validation failure, not an acceptance

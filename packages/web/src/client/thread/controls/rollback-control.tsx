@@ -1,5 +1,5 @@
 import { ArrowUUpLeft } from '@phosphor-icons/react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Select } from '@/components/ui/select.tsx';
@@ -62,30 +62,41 @@ function turnsOf(messages: readonly Message[]): TurnOption[] {
  * When the harness does not declare `rollback` the select and button are still
  * rendered, disabled, with that declaration as the reason.
  */
-export function RollbackControl({ client, session, adapter }: ControlProps) {
+export function RollbackControl({
+  client,
+  session,
+  adapter,
+  messages,
+}: ControlProps & { messages?: readonly Message[] | undefined }) {
   const gate = availability(adapter, 'rollback');
   const idle = idleAvailability(session.state);
   const blockReason = firstReason(gate, idle);
   const blocked = blockReason !== null;
 
-  const [turns, setTurns] = useState<TurnOption[] | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
+  const [fetchedTurns, setFetchedTurns] = useState<TurnOption[] | undefined>(undefined);
+  const [loading, setLoading] = useState(messages === undefined);
   const [loadRefusal, setLoadRefusal] = useState<Refusal | null>(null);
-  // A deliberate re-read trigger: a rollback shrinks the projection (see the deps).
-  const [_nonce, setNonce] = useState(0);
+  const [nonce, setNonce] = useState(0);
   const [selected, setSelected] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const confirmId = useId();
   const action = useAction();
 
   useEffect(() => {
+    if (messages !== undefined) {
+      setLoading(false);
+      setLoadRefusal(null);
+      return;
+    }
+
     let live = true;
+    void nonce;
     setLoading(true);
     void client
       .messages(session.id)
-      .then((messages) => {
+      .then((list) => {
         if (!live) return;
-        setTurns(turnsOf(messages));
+        setFetchedTurns(turnsOf(list));
         setLoadRefusal(null);
       })
       .catch((error: unknown) => {
@@ -99,7 +110,12 @@ export function RollbackControl({ client, session, adapter }: ControlProps) {
     return () => {
       live = false;
     };
-  }, [client, session.id]);
+  }, [client, messages, nonce, session.id]);
+
+  const turns = useMemo(
+    () => (messages === undefined ? fetchedTurns : turnsOf(messages)),
+    [fetchedTurns, messages],
+  );
 
   // The newest turn is the useful default: "undo what just happened".
   const chosen = selected === '' ? (turns?.[0]?.turnId ?? '') : selected;
@@ -112,8 +128,7 @@ export function RollbackControl({ client, session, adapter }: ControlProps) {
       await client.rollback(session.id, { turnId: chosen });
       setConfirmed(false);
       setSelected('');
-      // The projection shrank, so the turn list must be re-read.
-      setNonce((value) => value + 1);
+      if (messages === undefined) setNonce((value) => value + 1);
       return `Rolled back to just before ${chosen}. The log keeps the removed turns.`;
     });
   };

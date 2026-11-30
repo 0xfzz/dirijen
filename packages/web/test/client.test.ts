@@ -351,6 +351,20 @@ test('the event stream calls fetch as a bare function, not a method', async (t) 
   assert.equal(opened, true, 'the stream opened; fetch must not be invoked as a method');
 });
 
+test('messagesSnapshot reports exact x-dirijen-seq watermark alongside messages', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+  const client = createClient({ baseUrl: b.server.url });
+
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  await client.prompt(session.id, { text: 'snapshot check' });
+  await waitForState(b, session.id, ['done', 'idle']);
+
+  const snap = await client.messagesSnapshot(session.id);
+  assert.ok(snap.messages.length > 0);
+  assert.ok(snap.seq >= (snap.messages.at(-1)?.seq ?? 0));
+});
+
 test('post() helper is available for body-shaped calls', () => {
   assert.equal(post({ a: 1 }).method, 'POST');
 });

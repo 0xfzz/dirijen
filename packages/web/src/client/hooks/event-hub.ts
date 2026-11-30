@@ -22,8 +22,11 @@ export interface EventHub {
   subscribe(listener: (item: StreamItem) => void): () => void;
   observeStatus(listener: () => void): () => void;
   status(): EventHubStatus;
+  recent(): StreamItem[];
   close(): void;
 }
+
+const MAX_RECENT_EVENTS = 300;
 
 function describe(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -33,6 +36,7 @@ function describe(error: unknown): string {
 export function createEventHub(client: WireClient): EventHub {
   const listeners = new Set<(item: StreamItem) => void>();
   const statusListeners = new Set<() => void>();
+  const recentItems: StreamItem[] = [];
   let current: EventHubStatus = { connected: false, error: null, lastSeq: 0 };
 
   const notifyStatus = (patch: Partial<EventHubStatus>): void => {
@@ -46,6 +50,10 @@ export function createEventHub(client: WireClient): EventHub {
     onError: (error) => notifyStatus({ connected: false, error: describe(error) }),
     onItem: (item) => {
       if (item.seq > current.lastSeq) current = { ...current, lastSeq: item.seq };
+      recentItems.push(item);
+      if (recentItems.length > MAX_RECENT_EVENTS) {
+        recentItems.splice(0, recentItems.length - MAX_RECENT_EVENTS);
+      }
       for (const listener of listeners) listener(item);
     },
   });
@@ -60,10 +68,12 @@ export function createEventHub(client: WireClient): EventHub {
       return () => statusListeners.delete(listener);
     },
     status: () => current,
+    recent: () => [...recentItems],
     close() {
       stream.close();
       listeners.clear();
       statusListeners.clear();
+      recentItems.length = 0;
     },
   };
 }

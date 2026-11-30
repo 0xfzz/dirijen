@@ -35,7 +35,11 @@ import type {
   CreateWorkspaceBody,
   ForkBody,
   HealthInfo,
+  LogEntry,
   LoginResponse,
+  LogLevel,
+  LogSource,
+  LogsResponse,
   MessagesResponse,
   NativeHistoryResponse,
   PolicyExplainResponse,
@@ -134,6 +138,10 @@ export interface WireClient {
     id: string,
     opts?: { limit?: number; afterSeq?: number; roles?: string[] },
   ): Promise<MessagesResponse>;
+  messagesSnapshot(
+    id: string,
+    opts?: { limit?: number; afterSeq?: number; roles?: string[] },
+  ): Promise<{ messages: MessagesResponse; seq: number }>;
   nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryResponse>;
   resumeNative(body: {
     adapterId: string;
@@ -149,6 +157,14 @@ export interface WireClient {
   policyExplain(intent: PolicyIntent): Promise<PolicyExplainResponse>;
   addPolicy(rules: unknown[]): Promise<void>;
   loadPolicy(body: PolicyLoadBody): Promise<void>;
+
+  logs(opts?: {
+    afterId?: number;
+    level?: LogLevel;
+    source?: LogSource;
+    limit?: number;
+  }): Promise<LogsResponse>;
+  logStream(opts?: LogStreamOptions): EventStream;
 
   /** Open the event stream. Returns a handle so the caller can stop following. */
   events(opts?: EventStreamOptions & EventStreamHandlers): EventStream;
@@ -172,7 +188,12 @@ export function createClient(options: ClientOptions = {}): WireClient {
   const headers = (): Record<string, string> =>
     options.token === undefined ? {} : { authorization: `Bearer ${options.token}` };
 
-  async function call<T>(method: string, path: string, body?: unknown, asText = false): Promise<T> {
+  async function callWithHeaders<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    asText = false,
+  ): Promise<{ data: T; headers: Headers }> {
     const init: RequestInit = { method, headers: headers() };
     if (body !== undefined) {
       init.body = JSON.stringify(body);
@@ -181,7 +202,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
 
     const res = await doFetch(`${baseUrl}${path}`, init);
 
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204) return { data: undefined as T, headers: res.headers };
 
     const text = await res.text();
 
@@ -207,14 +228,18 @@ export function createClient(options: ClientOptions = {}): WireClient {
     // `asText` is for routes whose payload IS text (an export), where parsing it
     // would be a type lie: the JSON export is served as application/json but is
     // a document the caller wants verbatim, not a value to consume.
-    if (asText) return text as T;
+    if (asText) return { data: text as T, headers: res.headers };
 
-    if (text === '') return null as T;
+    if (text === '') return { data: null as T, headers: res.headers };
     try {
-      return JSON.parse(text) as T;
+      return { data: JSON.parse(text) as T, headers: res.headers };
     } catch {
-      return text as T;
+      return { data: text as T, headers: res.headers };
     }
+  }
+
+  async function call<T>(method: string, path: string, body?: unknown, asText = false): Promise<T> {
+    return (await callWithHeaders<T>(method, path, body, asText)).data;
   }
 
   return {
@@ -277,6 +302,18 @@ export function createClient(options: ClientOptions = {}): WireClient {
           roles: opts.roles?.length ? opts.roles.join(',') : undefined,
         })}`,
       ),
+    messagesSnapshot: async (id, opts = {}) => {
+      const { data, headers: resHeaders } = await callWithHeaders<MessagesResponse>(
+        'GET',
+        `/api/sessions/${enc(id)}/messages${query({
+          limit: opts.limit,
+          afterSeq: opts.afterSeq,
+          roles: opts.roles?.length ? opts.roles.join(',') : undefined,
+        })}`,
+      );
+      const rawSeq = Number(resHeaders.get('x-dirijen-seq'));
+      return { messages: data, seq: Number.isFinite(rawSeq) ? rawSeq : 0 };
+    },
     nativeHistory: (id, opts = {}) =>
       call('GET', `/api/sessions/${enc(id)}/history${query({ cursor: opts.cursor, limit: opts.limit })}`),
     resumeNative: (body) => call('POST', '/api/sessions/resume-native', body),
@@ -297,6 +334,18 @@ export function createClient(options: ClientOptions = {}): WireClient {
     policyExplain: (intent) => call('POST', '/api/policy/explain', intent),
     addPolicy: (rules) => call('POST', '/api/policy', rules),
     loadPolicy: (body) => call('POST', '/api/policy/load', body),
+
+    logs: (opts = {}) =>
+      call(
+        'GET',
+        `/api/logs${query({
+          afterId: opts.afterId,
+          level: opts.level,
+          source: opts.source,
+          limit: opts.limit,
+        })}`,
+      ),
+    logStream: (opts = {}) => openLogStream({ ...opts, baseUrl, token: options.token, doFetch }),
 
     events: (opts = {}) => openEvents({ ...opts, baseUrl, token: options.token, doFetch }),
   };
@@ -336,32 +385,40 @@ interface OpenEventsOptions extends EventStreamOptions, EventStreamHandlers {
   doFetch: typeof fetch;
 }
 
+export interface LogStreamOptions {
+  afterId?: number;
+  level?: LogLevel;
+  source?: LogSource;
+  limit?: number;
+  onEntry?(entry: LogEntry): void;
+  onError?(error: unknown, attempt: number): void;
+  onOpen?(): void;
+}
+
+interface SseLoopOptions<T> {
+  baseUrl: string;
+  token: string | undefined;
+  doFetch: typeof fetch;
+  buildUrl: (cursor: number) => string;
+  cursorOf: (item: T) => number;
+  onItem?: ((item: T) => void) | undefined;
+  onError?: ((error: unknown, attempt: number) => void) | undefined;
+  onOpen?: (() => void) | undefined;
+}
+
 const MAX_BACKOFF_MS = 10_000;
 
-/**
- * Backfill, then follow, resuming exactly where the last attempt stopped.
- *
- * The contract that makes this correct: `history()` and `subscribe()` yield the
- * same `StreamItem`, and `subscribe({ since })` is exclusive of `seq <= since`.
- * So a reconnect asks for `since=lastSeq` and receives precisely the missed tail
- * — no gap (nothing skipped) and no duplicate (nothing replayed).
- */
-function openEvents(opts: OpenEventsOptions): EventStream {
+function openSseStream<T>(opts: SseLoopOptions<T>): EventStream {
   const controller = new AbortController();
   // Call fetch as a bare function, NOT as `opts.doFetch(...)`. A property call
   // sets `this` to the options object, and browsers reject that with
-  // "Failed to execute 'fetch' on 'Window': Illegal invocation". Node tolerates a
-  // wrong `this`, so this only ever shows up in a real browser.
+  // "Failed to execute 'fetch' on 'Window': Illegal invocation".
   const doFetch = opts.doFetch;
-  let url = `${opts.baseUrl}/api/events${query({
-    sessionId: opts.sessionId,
-    backfill: opts.backfill === false ? '0' : undefined,
-  })}`;
-
   const state = { lastSeq: 0, closed: false, attempt: 0 };
 
   const run = async (): Promise<void> => {
     while (!state.closed) {
+      const url = opts.buildUrl(state.lastSeq);
       try {
         const headers: Record<string, string> = { accept: 'text/event-stream' };
         if (opts.token !== undefined) headers.authorization = `Bearer ${opts.token}`;
@@ -388,7 +445,6 @@ function openEvents(opts: OpenEventsOptions): EventStream {
             const frame = buffer.slice(0, cut);
             buffer = buffer.slice(cut + 2);
 
-            // A comment frame (`: connected`, `: ping`) is a liveness signal, not data.
             const data = frame
               .split('\n')
               .filter((line) => line.startsWith('data: '))
@@ -397,11 +453,12 @@ function openEvents(opts: OpenEventsOptions): EventStream {
 
             if (data !== '') {
               try {
-                const item = JSON.parse(data) as StreamItem;
-                if (item.seq > state.lastSeq) state.lastSeq = item.seq;
-                opts.onItem?.(item);
+                const parsed = JSON.parse(data) as T;
+                const cursor = opts.cursorOf(parsed);
+                if (cursor > state.lastSeq) state.lastSeq = cursor;
+                opts.onItem?.(parsed);
               } catch {
-                // A malformed frame is the server's problem, not a reason to drop the stream.
+                // Ignore malformed frame from server.
               }
             }
             cut = buffer.indexOf('\n\n');
@@ -415,16 +472,9 @@ function openEvents(opts: OpenEventsOptions): EventStream {
 
       if (state.closed) return;
 
-      // Resume exactly after what we have already delivered.
-      url = `${opts.baseUrl}/api/events${query({
-        sessionId: opts.sessionId,
-        since: state.lastSeq > 0 ? state.lastSeq : undefined,
-      })}`;
-
       const wait = Math.min(MAX_BACKOFF_MS, 250 * 2 ** Math.min(state.attempt, 6));
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, wait);
-        // Do not keep a Node process alive just for a retry timer.
         if (typeof timer === 'object' && 'unref' in timer) timer.unref();
       });
     }
@@ -444,4 +494,59 @@ function openEvents(opts: OpenEventsOptions): EventStream {
       return state.closed;
     },
   };
+}
+
+/**
+ * Backfill, then follow, resuming exactly where the last attempt stopped.
+ *
+ * The contract that makes this correct: `history()` and `subscribe()` yield the
+ * same `StreamItem`, and `subscribe({ since })` is exclusive of `seq <= since`.
+ * So a reconnect asks for `since=lastSeq` and receives precisely the missed tail
+ * — no gap (nothing skipped) and no duplicate (nothing replayed).
+ */
+function openEvents(opts: OpenEventsOptions): EventStream {
+  let firstAttempt = true;
+  return openSseStream<StreamItem>({
+    baseUrl: opts.baseUrl,
+    token: opts.token,
+    doFetch: opts.doFetch,
+    buildUrl: (cursor) => {
+      const isInitial = firstAttempt;
+      firstAttempt = false;
+      return `${opts.baseUrl}/api/events${query({
+        sessionId: opts.sessionId,
+        since: cursor > 0 ? cursor : undefined,
+        backfill: isInitial && opts.backfill === false ? '0' : undefined,
+      })}`;
+    },
+    cursorOf: (item) => item.seq,
+    onItem: opts.onItem,
+    onError: opts.onError,
+    onOpen: opts.onOpen,
+  });
+}
+
+function openLogStream(
+  opts: LogStreamOptions & { baseUrl: string; token: string | undefined; doFetch: typeof fetch },
+): EventStream {
+  let firstAttempt = true;
+  return openSseStream<LogEntry>({
+    baseUrl: opts.baseUrl,
+    token: opts.token,
+    doFetch: opts.doFetch,
+    buildUrl: (cursor) => {
+      const isInitial = firstAttempt;
+      firstAttempt = false;
+      return `${opts.baseUrl}/api/logs/stream${query({
+        afterId: cursor > 0 ? cursor : opts.afterId,
+        level: opts.level,
+        source: opts.source,
+        limit: isInitial ? opts.limit : undefined,
+      })}`;
+    },
+    cursorOf: (entry) => entry.id,
+    onItem: opts.onEntry,
+    onError: opts.onError,
+    onOpen: opts.onOpen,
+  });
 }

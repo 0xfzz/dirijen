@@ -21,16 +21,15 @@ export interface ThreadState {
 /**
  * The active transcript.
  *
- * The thread is rebuilt from `messages()` (core's projection) and then kept
- * live by folding stream events onto it:
+ * Seeded from `messagesSnapshot()` (core's projection plus exact `x-dirijen-seq`
+ * watermark) and kept live by folding stream events onto it:
  *
- *   - the seed sets a `seq` watermark; an event at or below it is already in the
- *     seed and is dropped, so a re-render or reconnect cannot double-apply;
- *   - while a (re)load is in flight every event is dropped, because the load is
- *     about to replace the whole transcript — again, no duplicates;
- *   - every `turn.completed` schedules one re-sync, so the settled projection
- *     (not the fold) is what remains after a turn, and any gap the live fold
- *     could not close is closed there.
+ *   - events arriving while a snapshot load is in flight are buffered and
+ *     replayed in seq order once the snapshot lands, so nothing is ever lost;
+ *   - events at or below the snapshot's `seq` watermark are dropped so there are
+ *     never duplicates;
+ *   - `session.rolledBack` folds directly in place; only `stream.lagged`
+ *     re-syncs the snapshot.
  */
 export function useThread(
   client: WireClient,
@@ -40,6 +39,7 @@ export function useThread(
   adopted = false,
 ): ThreadState {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [ownerSessionId, setOwnerSessionId] = useState<string | null>(null);
   const [older, setOlder] = useState<Message[]>([]);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [hasOlder, setHasOlder] = useState(false);
@@ -52,24 +52,44 @@ export function useThread(
   const watermarkRef = useRef(0);
   const generationRef = useRef(0);
   const loadingRef = useRef(false);
-  const resyncRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bufferedRef = useRef<StreamItem[]>([]);
 
   const load = useCallback(
     async (id: string): Promise<void> => {
       const generation = generationRef.current + 1;
       generationRef.current = generation;
       loadingRef.current = true;
+      bufferedRef.current = [];
       setLoading(true);
       try {
-        const base = await client.messages(id);
+        const { messages: base, seq } = await client.messagesSnapshot(id);
         if (generation !== generationRef.current) return;
+
         const folder = createFolder(base);
+        let watermark = Math.max(seq, maxMessageSeq(base));
+
+        for (const item of bufferedRef.current) {
+          if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
+            bufferedRef.current = [];
+            void load(id);
+            return;
+          }
+          if (item.sessionId !== id || item.seq <= watermark) continue;
+          folder.apply(item);
+          watermark = item.seq;
+        }
+        bufferedRef.current = [];
+
         folderRef.current = folder;
-        watermarkRef.current = Math.max(maxMessageSeq(base), events.status().lastSeq);
+        watermarkRef.current = watermark;
+        loadingRef.current = false;
+        setOwnerSessionId(id);
         setMessages(folder.messages());
         setError(null);
       } catch (caught) {
         if (generation !== generationRef.current) return;
+        loadingRef.current = false;
+        bufferedRef.current = [];
         setError(describeError(caught));
       } finally {
         if (generation === generationRef.current) {
@@ -78,57 +98,43 @@ export function useThread(
         }
       }
     },
-    [client, events],
+    [client],
   );
 
   useEffect(() => {
+    folderRef.current = null;
+    watermarkRef.current = 0;
+    bufferedRef.current = [];
+    setOwnerSessionId(null);
+    setMessages([]);
+    setError(null);
+
     if (sessionId === null) {
       generationRef.current += 1;
-      folderRef.current = null;
-      watermarkRef.current = 0;
       loadingRef.current = false;
-      setMessages([]);
-      setError(null);
       setLoading(false);
       return;
     }
 
     void load(sessionId);
 
-    const scheduleResync = (): void => {
-      if (resyncRef.current !== null) clearTimeout(resyncRef.current);
-      resyncRef.current = setTimeout(() => {
-        resyncRef.current = null;
+    return events.subscribe((item: StreamItem) => {
+      if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
         void load(sessionId);
-      }, 120);
-    };
-
-    const unsubscribe = events.subscribe((item: StreamItem) => {
-      if (item.sessionId !== sessionId) return;
-      if (item.stream === 'runtime') {
-        const type = item.event.type;
-        if (type === 'session.rolledBack' || type === 'stream.lagged') {
-          scheduleResync();
-          return;
-        }
+        return;
       }
-      if (loadingRef.current) return;
+      if (item.sessionId !== sessionId) return;
+      if (loadingRef.current) {
+        bufferedRef.current.push(item);
+        return;
+      }
       if (item.seq <= watermarkRef.current) return;
       const folder = folderRef.current;
       if (folder === null) return;
       folder.apply(item);
       watermarkRef.current = item.seq;
       setMessages(folder.messages());
-      if (item.stream === 'agent' && item.event.type === 'turn.completed') scheduleResync();
     });
-
-    return () => {
-      unsubscribe();
-      if (resyncRef.current !== null) {
-        clearTimeout(resyncRef.current);
-        resyncRef.current = null;
-      }
-    };
   }, [events, load, sessionId]);
 
   // Page the newest harness history in when an adopted session opens.
@@ -171,13 +177,15 @@ export function useThread(
     if (sessionId !== null) void load(sessionId);
   }, [load, sessionId]);
 
+  const isCurrentSession = sessionId !== null && ownerSessionId === sessionId;
+
   return {
-    messages: older.length === 0 ? messages : [...older, ...messages],
-    loading,
+    messages: !isCurrentSession ? [] : older.length === 0 ? messages : [...older, ...messages],
+    loading: loading || (sessionId !== null && !isCurrentSession && error === null),
     error,
     refresh,
-    hasOlder,
-    loadingOlder,
+    hasOlder: isCurrentSession ? hasOlder : false,
+    loadingOlder: isCurrentSession ? loadingOlder : false,
     loadOlder,
   };
 }

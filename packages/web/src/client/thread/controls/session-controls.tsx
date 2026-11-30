@@ -1,7 +1,11 @@
+import { CaretDown, CaretRight } from '@phosphor-icons/react';
+import { type ReactNode, useState } from 'react';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
 import { Separator } from '@/components/ui/separator.tsx';
-import type { Session } from '../../../shared/api.ts';
+import type { Message, Session } from '../../../shared/api.ts';
 import type { WireClient } from '../../lib/api.ts';
 import { useAdapterInfo } from './adapter-info.ts';
+import { availability } from './capability.ts';
 import { ConfigControl } from './config-control.tsx';
 import type { ControlProps } from './control-props.ts';
 import { ControlSection } from './control-section.tsx';
@@ -11,30 +15,77 @@ import { RollbackControl } from './rollback-control.tsx';
 
 /**
  * Advanced per-session harness tools (shown inside the Inspector's Tools tab).
- *
- * Model & permission mode live in the composer; conversation actions & export
- * live in the header menu; global policy lives in PolicyDialog.
+ * Supported capabilities render directly; unsupported ones collapse neatly so
+ * users can still inspect what the harness does not declare without noise.
  */
-export function SessionControlsBody({ client, session, adapter }: ControlProps) {
+export function SessionControlsBody({
+  client,
+  session,
+  adapter,
+  messages,
+}: ControlProps & { messages?: readonly Message[] | undefined }) {
+  const [showUnsupported, setShowUnsupported] = useState(false);
+
+  const sections: Array<{ key: string; title: string; supported: boolean; node: ReactNode }> = [
+    {
+      key: 'config',
+      title: 'Configuration',
+      supported: adapter === undefined || availability(adapter, 'config').available,
+      node: <ConfigControl client={client} session={session} adapter={adapter} />,
+    },
+    {
+      key: 'operations',
+      title: 'Shell & Tasks',
+      supported:
+        adapter === undefined ||
+        availability(adapter, 'shell').available ||
+        availability(adapter, 'tasks').available,
+      node: <OperationsControl client={client} session={session} adapter={adapter} />,
+    },
+    {
+      key: 'rollback',
+      title: 'Recovery',
+      supported: adapter === undefined || availability(adapter, 'rollback').available,
+      node: <RollbackControl client={client} session={session} adapter={adapter} messages={messages} />,
+    },
+  ];
+
+  const supported = sections.filter((section) => section.supported);
+  const unsupported = sections.filter((section) => !section.supported);
+
   return (
     <div className="space-y-4">
-      <ControlSection title="Configuration">
-        <ConfigControl client={client} session={session} adapter={adapter} />
-      </ControlSection>
-
-      <Separator />
-
-      <ControlSection title="Shell & Tasks">
-        <OperationsControl client={client} session={session} adapter={adapter} />
-      </ControlSection>
-
-      <Separator />
-
-      <ControlSection title="Recovery">
-        <div className="space-y-4">
-          <RollbackControl client={client} session={session} adapter={adapter} />
+      {supported.map((section, index) => (
+        <div key={section.key} className="space-y-4">
+          {index > 0 ? <Separator /> : null}
+          <ControlSection title={section.title}>{section.node}</ControlSection>
         </div>
-      </ControlSection>
+      ))}
+
+      {unsupported.length > 0 ? (
+        <Collapsible
+          open={showUnsupported}
+          onOpenChange={setShowUnsupported}
+          className="rounded-lg border border-border/70 bg-muted/20"
+        >
+          <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-ui-xs font-medium text-muted-foreground hover:text-foreground">
+            {showUnsupported ? (
+              <CaretDown size={13} aria-hidden="true" />
+            ) : (
+              <CaretRight size={13} aria-hidden="true" />
+            )}
+            <span>Not declared by this harness ({unsupported.length})</span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-4 border-t border-border/60 p-3">
+            {unsupported.map((section, index) => (
+              <div key={section.key} className="space-y-4">
+                {index > 0 ? <Separator /> : null}
+                <ControlSection title={section.title}>{section.node}</ControlSection>
+              </div>
+            ))}
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
     </div>
   );
 }
@@ -42,7 +93,15 @@ export function SessionControlsBody({ client, session, adapter }: ControlProps) 
 /**
  * The controls, with the harness declaration read once.
  */
-export function SessionControls({ client, session }: { client: WireClient; session: Session }) {
+export function SessionControls({
+  client,
+  session,
+  messages,
+}: {
+  client: WireClient;
+  session: Session;
+  messages?: readonly Message[] | undefined;
+}) {
   const { adapter, loading, refusal } = useAdapterInfo(client, session.adapterId);
 
   return (
@@ -51,7 +110,7 @@ export function SessionControls({ client, session }: { client: WireClient; sessi
         <p className="text-ui-xs text-muted-foreground">Reading harness capabilities…</p>
       ) : null}
       {refusal === null ? null : <RefusalNotice refusal={refusal} />}
-      <SessionControlsBody client={client} session={session} adapter={adapter} />
+      <SessionControlsBody client={client} session={session} adapter={adapter} messages={messages} />
     </div>
   );
 }

@@ -7,6 +7,8 @@ import {
   PencilSimple,
   SidebarSimple,
   SlidersHorizontal,
+  Terminal,
+  Trash,
   Tray,
 } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -24,8 +26,9 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
 import { cn } from '@/lib/utils.ts';
 import type { Session } from '../../shared/api.ts';
-import { useApp } from '../hooks/app-context.tsx';
+import { useApp, useSessionSync } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
+import { copyToClipboard, shortPath } from '../lib/format.ts';
 import { ThemeControl } from '../theme/theme-control.tsx';
 import { useAction } from './controls/action.ts';
 import { useAdapterInfo } from './controls/adapter-info.ts';
@@ -42,15 +45,11 @@ interface ThreadHeaderProps {
   waitingCount?: number;
   sessionsOpen?: boolean;
   detailOpen?: boolean;
+  logsOpen?: boolean;
   onToggleSessions?: (() => void) | undefined;
   onToggleDetail?: (() => void) | undefined;
-}
-
-/** Show at most the last two segments of a path so headers stay calm. */
-function shortPath(cwd: string): string {
-  const parts = cwd.split(/[\\/]+/).filter(Boolean);
-  if (parts.length <= 2) return cwd;
-  return `…/${parts.slice(-2).join('/')}`;
+  onToggleLogs?: (() => void) | undefined;
+  onDelete?: ((session: Session) => void) | undefined;
 }
 
 /** Connection state: quiet dot when live, clear badge only when reconnecting. */
@@ -123,10 +122,14 @@ export function ThreadHeader({
   waitingCount = 0,
   sessionsOpen = false,
   detailOpen = false,
+  logsOpen = false,
   onToggleSessions,
   onToggleDetail,
+  onToggleLogs,
+  onDelete,
 }: ThreadHeaderProps) {
   const { client } = useApp();
+  const { upsertSession } = useSessionSync();
   const toast = useToast();
   const { adapter } = useAdapterInfo(client, session?.adapterId);
   const action = useAction();
@@ -151,6 +154,7 @@ export function ThreadHeader({
     if (session === undefined) return;
     action.run(async () => {
       const created = await client.fork(session.id, {});
+      upsertSession(created);
       return `Forked into ${created.id}.`;
     });
   };
@@ -166,8 +170,16 @@ export function ThreadHeader({
   const archive = (): void => {
     if (session === undefined) return;
     action.run(async () => {
-      await client.archive(session.id, { archived: !archived });
+      const updated = await client.archive(session.id, { archived: !archived });
+      upsertSession(updated);
       return archived ? 'Restored to the live list.' : 'Archived — history kept.';
+    });
+  };
+
+  const copyPath = (): void => {
+    if (session === undefined) return;
+    void copyToClipboard(session.cwd).then((ok) => {
+      if (ok) toast.push('Copied folder path.', 'info');
     });
   };
 
@@ -189,14 +201,37 @@ export function ThreadHeader({
         )}
 
         <div className="min-w-0 flex-1 pl-0.5">
-          <div className="truncate text-ui-lg font-semibold leading-tight text-foreground">{title}</div>
+          {session === undefined ? (
+            <div className="truncate text-ui-lg font-semibold leading-tight text-foreground">{title}</div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRenameOpen(true)}
+              title="Click to rename conversation"
+              className="group/title flex max-w-full items-center gap-1 text-left"
+            >
+              <span className="truncate text-ui-lg font-semibold leading-tight text-foreground group-hover/title:underline">
+                {title}
+              </span>
+              <PencilSimple
+                size={12}
+                aria-hidden="true"
+                className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100"
+              />
+            </button>
+          )}
           {session === undefined ? null : (
             <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
               <span className="shrink-0">{session.adapterId}</span>
               <span aria-hidden="true">·</span>
-              <span className="truncate font-mono" title={session.cwd}>
+              <button
+                type="button"
+                onClick={copyPath}
+                title={`Copy path: ${session.cwd}`}
+                className="min-w-0 truncate font-mono hover:text-foreground"
+              >
                 {shortPath(session.cwd)}
-              </span>
+              </button>
             </div>
           )}
         </div>
@@ -286,6 +321,14 @@ export function ThreadHeader({
                   reason={null}
                   onSelect={archive}
                 />
+                {onDelete === undefined ? null : (
+                  <DropdownMenuItem variant="destructive" onSelect={() => onDelete(session)}>
+                    <span className="flex items-center gap-2 text-ui-sm">
+                      <Trash size={14} aria-hidden="true" />
+                      Delete…
+                    </span>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -310,6 +353,17 @@ export function ThreadHeader({
             </IconButton>
           )}
 
+          {onToggleLogs === undefined ? null : (
+            <IconButton
+              label="Web logs"
+              size="icon-sm"
+              onClick={onToggleLogs}
+              className={logsOpen ? 'bg-accent text-accent-foreground' : 'text-muted-foreground'}
+            >
+              <Terminal size={16} aria-hidden="true" />
+            </IconButton>
+          )}
+
           <ThemeControl />
         </div>
       </header>
@@ -322,11 +376,12 @@ export function ThreadHeader({
             </div>
           ) : null}
           <RenameDialog
+            key={session.id}
             client={client}
             session={session}
             open={renameOpen}
             onOpenChange={setRenameOpen}
-            onRenamed={(next) => toast.push(`Renamed to “${next}”.`, 'success')}
+            onRenamed={(updated) => toast.push(`Renamed to “${updated.title ?? ''}”.`, 'success')}
           />
           <ExportDialog
             session={session}

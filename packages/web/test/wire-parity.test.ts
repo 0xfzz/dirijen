@@ -29,7 +29,12 @@ const WIRE = join(HERE, '..', 'src', 'server', 'wire.ts');
  *   function rather than an inline arrow, and it calls `events.history()` then
  *   `events.subscribe()` — asserted separately below.
  */
-const NO_DIRECT_CALL = new Set(['GET /api/health', 'GET /api/events']);
+const NO_DIRECT_CALL = new Set([
+  'GET /api/health',
+  'GET /api/events',
+  'GET /api/logs',
+  'GET /api/logs/stream',
+]);
 
 /** Routes that manage web client UI/workspace state rather than core protocol state. */
 const CLIENT_OWNED_CALLS = new Set([
@@ -74,8 +79,8 @@ test('the route table declares the expected number of routes', () => {
   const { routes } = readRoutes();
   assert.equal(
     routes.length,
-    42,
-    `expected 42 interface C routes (PLAN §6), found ${routes.length}: ${routes
+    44,
+    `expected 44 interface C routes (PLAN §6 + web logs), found ${routes.length}: ${routes
       .map((route) => `${route.method} ${route.path}`)
       .join(', ')}`,
   );

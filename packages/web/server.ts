@@ -33,6 +33,7 @@ import type { AgentAdapter } from '@dirijen/core/adapter';
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
 import { createClientState } from './src/server/client-state.ts';
 import { HttpError, sendError } from './src/server/http.ts';
+import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { createWire } from './src/server/wire.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -110,96 +111,113 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     );
   }
 
-  const wrappers = opts.wrappers ?? WRAPPERS();
-  const specs = [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])].map((spec) =>
-    defineExecAdapter(spec),
-  );
-  const dirijen = await createDirijen({
-    stateDir,
-    // A human is watching a browser: unanswered attention should wait, not
-    // silently resolve. Per-adapter capability still wins (only `agy` can ask).
-    interactive: true,
-    onNoAnswer: 'deny',
-    strict: true,
-    adapters: [...wrappers.adapters, ...specs],
-  });
+  const logBuffer = new LogBuffer();
+  const detachLogTap = tapStderrLogs(logBuffer);
 
-  const clientState = await createClientState(stateDir);
-  const wire = createWire({
-    dirijen,
-    clientState,
-    webRoot: join(HERE, 'public'),
-    version: '0.1.0',
-    startedAt: Date.now(),
-    turnTimeoutMs,
-  });
+  try {
+    const wrappers = opts.wrappers ?? WRAPPERS();
+    const specs = [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])].map((spec) =>
+      defineExecAdapter(spec),
+    );
+    const dirijen = await createDirijen({
+      stateDir,
+      // A human is watching a browser: unanswered attention should wait, not
+      // silently resolve. Per-adapter capability still wins (only `agy` can ask).
+      interactive: true,
+      onNoAnswer: 'deny',
+      strict: true,
+      adapters: [...wrappers.adapters, ...specs],
+    });
 
-  const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    const clientState = await createClientState(stateDir);
+    const wire = createWire({
+      dirijen,
+      clientState,
+      logBuffer,
+      webRoot: join(HERE, 'public'),
+      version: '0.1.0',
+      startedAt: Date.now(),
+      turnTimeoutMs,
+    });
 
-    // The token guard runs before routing, so not even a 404 is a probe surface.
-    if (opts.token) {
-      const given = presentedToken(req.headers, url.searchParams);
-      if (!given || !tokensMatch(opts.token, given)) {
-        sendError(res, new HttpError(401, 'UNAUTHORIZED', 'a token is required on this host'));
-        return;
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+      // The token guard runs before routing, so not even a 404 is a probe surface.
+      if (opts.token) {
+        const given = presentedToken(req.headers, url.searchParams);
+        if (!given || !tokensMatch(opts.token, given)) {
+          sendError(res, new HttpError(401, 'UNAUTHORIZED', 'a token is required on this host'));
+          return;
+        }
+        // Do not echo the token back in a Referer or a redirect.
+        if (url.searchParams.has('token')) url.searchParams.delete('token');
       }
-      // Do not echo the token back in a Referer or a redirect.
-      if (url.searchParams.has('token')) url.searchParams.delete('token');
+
+      void wire(req, res);
+    });
+
+    await new Promise<void>((ok, fail) => {
+      const onError = (error: NodeJS.ErrnoException): void => {
+        server.off('error', onError);
+        fail(
+          error.code === 'EADDRINUSE'
+            ? new Error(`port ${port} is already in use — pass --port <n>`)
+            : error,
+        );
+      };
+      server.once('error', onError);
+      server.listen(port, host, () => {
+        server.off('error', onError);
+        ok();
+      });
+    });
+
+    const address = server.address();
+    const actualPort = typeof address === 'object' && address !== null ? address.port : port;
+    const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+    const url = `http://${displayHost.includes(':') ? `[${displayHost}]` : displayHost}:${actualPort}`;
+
+    logBuffer.push({
+      source: 'web',
+      level: 'info',
+      message: `dirijen web listening on ${url}`,
+      data: { host, port: actualPort, stateDir, adapters: specs.length + wrappers.adapters.length },
+    });
+
+    if (!opts.quiet) {
+      process.stdout.write(
+        [
+          '',
+          `  dirijen web  ${url}`,
+          `  contract ${CONTRACT_VERSION} · state ${stateDir}`,
+          opts.token ? '  token required (Authorization: Bearer … or ?token=…)' : '  loopback only, no token',
+          '',
+          '  adapters are probed on demand — run `dirijen adapters` to see what is installed',
+          '',
+        ].join('\n'),
+      );
     }
 
-    void wire(req, res);
-  });
-
-  await new Promise<void>((ok, fail) => {
-    const onError = (error: NodeJS.ErrnoException): void => {
-      server.off('error', onError);
-      fail(
-        error.code === 'EADDRINUSE'
-          ? new Error(`port ${port} is already in use — pass --port <n>`)
-          : error,
-      );
+    let closing: Promise<void> | null = null;
+    const close = (): Promise<void> => {
+      closing ??= (async () => {
+        detachLogTap();
+        await new Promise<void>((done) => {
+          server.close(() => done());
+          // An open SSE connection would otherwise keep `close` waiting forever.
+          server.closeAllConnections();
+        });
+        await dirijen.close();
+      })();
+      return closing;
     };
-    server.once('error', onError);
-    server.listen(port, host, () => {
-      server.off('error', onError);
-      ok();
-    });
-  });
 
-  const address = server.address();
-  const actualPort = typeof address === 'object' && address !== null ? address.port : port;
-  const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
-  const url = `http://${displayHost.includes(':') ? `[${displayHost}]` : displayHost}:${actualPort}`;
-
-  if (!opts.quiet) {
-    process.stdout.write(
-      [
-        '',
-        `  dirijen web  ${url}`,
-        `  contract ${CONTRACT_VERSION} · state ${stateDir}`,
-        opts.token ? '  token required (Authorization: Bearer … or ?token=…)' : '  loopback only, no token',
-        '',
-        '  adapters are probed on demand — run `dirijen adapters` to see what is installed',
-        '',
-      ].join('\n'),
-    );
+    return { url, port: actualPort, host, dirijen, close };
+  } catch (error) {
+    detachLogTap();
+    throw error;
   }
-
-  let closing: Promise<void> | null = null;
-  const close = (): Promise<void> => {
-    closing ??= (async () => {
-      await new Promise<void>((done) => {
-        server.close(() => done());
-        // An open SSE connection would otherwise keep `close` waiting forever.
-        server.closeAllConnections();
-      });
-      await dirijen.close();
-    })();
-    return closing;
-  };
-
-  return { url, port: actualPort, host, dirijen, close };
 }
 
 // --- CLI --------------------------------------------------------------------

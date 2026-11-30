@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input.tsx';
 import { Select } from '@/components/ui/select.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
 import type { Session } from '../../../shared/api.ts';
+import { useSessionSync } from '../../hooks/app-context.tsx';
 import type { WireClient } from '../../lib/api.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
@@ -23,6 +24,7 @@ interface RowProps {
 }
 
 function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowProps) {
+  const { upsertSession } = useSessionSync();
   const action = useAction();
   const [staged, setStaged] = useStaged(typeof option.current === 'boolean' ? '' : option.current);
   const [text, setText] = useStaged(typeof option.current === 'boolean' ? '' : option.current);
@@ -30,7 +32,8 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
 
   const apply = (value: string | boolean): void => {
     action.run(async () => {
-      await client.setConfig(session.id, { optionId: option.id, value });
+      const updated = await client.setConfig(session.id, { optionId: option.id, value });
+      upsertSession(updated);
       return `${option.name} set to ${String(value)}.`;
     });
   };

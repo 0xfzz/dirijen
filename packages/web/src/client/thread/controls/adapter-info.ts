@@ -10,32 +10,76 @@ export interface AdapterInfoState {
   reload: () => void;
 }
 
+interface CacheEntry {
+  value?: AdapterInfo;
+  inflight?: Promise<AdapterInfo>;
+}
+
+const adapterCache = new WeakMap<WireClient, Map<string, CacheEntry>>();
+
+function cacheFor(client: WireClient): Map<string, CacheEntry> {
+  let map = adapterCache.get(client);
+  if (map === undefined) {
+    map = new Map();
+    adapterCache.set(client, map);
+  }
+  return map;
+}
+
+function readAdapter(client: WireClient, adapterId: string, force: boolean): Promise<AdapterInfo> {
+  const map = cacheFor(client);
+  const existing = map.get(adapterId);
+  if (!force) {
+    if (existing?.value !== undefined) return Promise.resolve(existing.value);
+    if (existing?.inflight !== undefined) return existing.inflight;
+  }
+
+  const promise = client
+    .adapter(adapterId)
+    .then((info) => {
+      map.set(adapterId, { value: info });
+      return info;
+    })
+    .catch((error: unknown) => {
+      if (map.get(adapterId)?.inflight === promise) map.delete(adapterId);
+      throw error;
+    });
+
+  map.set(adapterId, { ...(existing?.value ? { value: existing.value } : {}), inflight: promise });
+  return promise;
+}
+
 /**
- * What one harness declares, straight from `GET /api/adapters/:id`.
- *
- * The capability vocabulary is core's `Capabilities` object, so the UI reads it
- * at runtime instead of keeping its own list in step. Nothing here probes: the
- * route is `adapters.get()`, which reports the declaration and never spawns.
+ * What one harness declares, straight from `GET /api/adapters/:id` (shared and
+ * deduplicated per `(client, adapterId)` across header, composer, and inspector).
  */
 export function useAdapterInfo(client: WireClient, adapterId: string | undefined): AdapterInfoState {
-  const [adapter, setAdapter] = useState<AdapterInfo | undefined>(undefined);
-  const [loading, setLoading] = useState(adapterId !== undefined);
+  const cached = adapterId === undefined ? undefined : cacheFor(client).get(adapterId)?.value;
+  const [adapter, setAdapter] = useState<AdapterInfo | undefined>(cached);
+  const [loading, setLoading] = useState(adapterId !== undefined && cached === undefined);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
-  // `nonce` is a deliberate re-read trigger (`reload`), so it belongs in the deps
-  // even though the body never reads it.
-  const [_nonce, setNonce] = useState(0);
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     if (adapterId === undefined) {
       setAdapter(undefined);
       setLoading(false);
+      setRefusal(null);
+      return;
+    }
+
+    const force = nonce > 0;
+    const hit = force ? undefined : cacheFor(client).get(adapterId)?.value;
+    if (hit !== undefined) {
+      setAdapter(hit);
+      setLoading(false);
+      setRefusal(null);
       return;
     }
 
     let live = true;
     setLoading(true);
-    void client
-      .adapter(adapterId)
+    void readAdapter(client, adapterId, force)
       .then((info) => {
         if (!live) return;
         setAdapter(info);
@@ -52,70 +96,11 @@ export function useAdapterInfo(client: WireClient, adapterId: string | undefined
     return () => {
       live = false;
     };
-  }, [adapterId, client]);
+  }, [adapterId, client, nonce]);
 
   const reload = useCallback((): void => {
     setNonce((current) => current + 1);
   }, []);
 
   return { adapter, loading, refusal, reload };
-}
-
-export interface SessionAdapterState {
-  /** The session's adapter id, once the session has been read. */
-  adapterId: string | undefined;
-  adapter: AdapterInfo | undefined;
-  loading: boolean;
-  refusal: Refusal | null;
-}
-
-/**
- * The adapter behind a session id.
- *
- * The composer only receives an id (`ThreadPane`'s prop contract is fixed), and
- * it needs one declared fact — `session.longLived` — to offer Steer honestly, so
- * it reads the session and then its adapter. Two cheap GETs per conversation.
- */
-export function useSessionAdapter(client: WireClient, sessionId: string | undefined): SessionAdapterState {
-  const [adapterId, setAdapterId] = useState<string | undefined>(undefined);
-  const [sessionRefusal, setSessionRefusal] = useState<Refusal | null>(null);
-  const [sessionLoading, setSessionLoading] = useState(sessionId !== undefined);
-
-  useEffect(() => {
-    if (sessionId === undefined) {
-      setAdapterId(undefined);
-      setSessionLoading(false);
-      return;
-    }
-
-    let live = true;
-    setSessionLoading(true);
-    void client
-      .session(sessionId)
-      .then((session) => {
-        if (!live) return;
-        setAdapterId(session.adapterId);
-        setSessionRefusal(null);
-      })
-      .catch((error: unknown) => {
-        if (!live) return;
-        setSessionRefusal(refusalOf(error));
-      })
-      .finally(() => {
-        if (live) setSessionLoading(false);
-      });
-
-    return () => {
-      live = false;
-    };
-  }, [client, sessionId]);
-
-  const info = useAdapterInfo(client, adapterId);
-
-  return {
-    adapterId,
-    adapter: info.adapter,
-    loading: sessionLoading || info.loading,
-    refusal: sessionRefusal ?? info.refusal,
-  };
 }

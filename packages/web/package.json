@@ -23,7 +23,8 @@
     "start": "node server.ts",
     "build": "node build.mjs",
     "typecheck": "tsc -p .",
-    "test": "npm run build && npm run typecheck && node --test test/*.test.ts"
+    "test": "npm run build && npm run typecheck && node --test test/*.test.ts",
+    "test:e2e": "npm run build && DIRIJEN_REQUIRE_E2E=1 node --test test/e2e.test.ts"
   },
   "dependencies": {
     "@dirijen/adapter-agy": "*",

@@ -10,7 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExecAdapterSpec } from '@dirijen/exec';
-import { type Running, startServer } from '../server.ts';
+import { type Running, type StartOptions, startServer } from '../server.ts';
 import { demoSpec } from './fixtures/spec.ts';
 
 export interface Reply<T = any> {
@@ -32,6 +32,8 @@ export interface BootOptions {
   spec?: ExecAdapterSpec;
   /** More than one harness, e.g. two behaviours side by side. Wins over `spec`. */
   specs?: ExecAdapterSpec[];
+  /** Override the default wrappers (pass empty arrays to run fixture specs alone). */
+  wrappers?: StartOptions['wrappers'];
   token?: string;
   /** Reuse a state directory (a restart). The caller then owns its cleanup. */
   stateDir?: string;
@@ -48,6 +50,7 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     stateDir,
     quiet: true,
     turnTimeoutMs: options.turnTimeoutMs ?? 10_000,
+    ...(options.wrappers === undefined ? {} : { wrappers: options.wrappers }),
     adapterSpecs: options.specs ?? [spec],
     ...(options.token ? { token: options.token } : {}),
   });
