@@ -122,7 +122,7 @@ export interface Model {
  */
 export interface PermissionMode {
   id: string;
-  name: string;
+  name?: string;
   detail?: string;
 }
 
@@ -340,9 +340,6 @@ export interface AgentAdapter {
    * Optional: without it a resumed session continues, but starts with an empty thread.
    */
   readNativeHistory?(opts: NativeHistoryRequest): Promise<NativeHistoryPage>;
-
-  /** Element 0 MUST be a bare command name. ≤64 elems / 8 KiB. */
-  resumeArgv(nativeId: string): string[];
 
   /** Idempotent, generation-guarded (ch. 9 §9.5). Only if `structured`. */
   answer?(

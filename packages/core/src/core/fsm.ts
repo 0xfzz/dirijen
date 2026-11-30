@@ -19,16 +19,11 @@ import { InvalidStateError } from './errors.ts';
 export const TRANSITIONS: Readonly<Record<HarnessState, readonly HarnessState[]>> = {
   starting: ['idle', 'errored', 'exited', 'cancelled', 'unknown'],
   idle: ['working', 'exited', 'errored', 'cancelled', 'unknown'],
-  // `working` -> `idle` is a between-turn operation finishing (a compaction, a shell command).
-  // A turn never ends that way: it ends `done`, `blocked`, `cancelled` or `errored`.
-  working: ['blocked', 'done', 'idle', 'cancelled', 'errored', 'exited', 'unknown'],
+  working: ['blocked', 'idle', 'cancelled', 'errored', 'exited', 'unknown'],
   blocked: ['working', 'cancelled', 'errored', 'exited', 'unknown'],
-  // `done` -> `working` is the next prompt; `done` -> `idle` is being observed.
-  done: ['idle', 'working', 'exited', 'errored', 'cancelled', 'unknown'],
   cancelled: ['idle', 'working', 'exited', 'errored', 'unknown'],
   exited: ['starting', 'idle', 'working', 'unknown'],
   errored: ['starting', 'idle', 'working', 'unknown'],
-  // Note: no 'done' here — invariant: `done` is entered only from `working`.
   unknown: ['starting', 'idle', 'working', 'blocked', 'cancelled', 'exited', 'errored'],
 };
 
@@ -42,7 +37,6 @@ export const PROMPTABLE_STATES: readonly HarnessState[] = [
   // leaves the session blocked with a question outstanding, and the answer IS
   // the next turn. `prompt()` checks `running` to keep the mid-turn case illegal.
   'blocked',
-  'done',
   'cancelled',
   'exited',
   'errored',
@@ -65,19 +59,3 @@ export function transition(from: HarnessState, to: HarnessState, opts: Transitio
   opts.onIllegal?.(message);
   return to;
 }
-
-/** `done = turn finished and not yet observed` (ch. 9 §9.4). */
-export const isDone = (state: HarnessState, seen: boolean): boolean => state === 'done' && !seen;
-
-/** Promotion used for sorting: blocked first, then working (ch. 9 §9.9). */
-export const ATTENTION_RANK: Readonly<Record<HarnessState, number>> = {
-  blocked: 0,
-  errored: 1,
-  working: 2,
-  starting: 3,
-  done: 4,
-  cancelled: 5,
-  idle: 6,
-  unknown: 7,
-  exited: 8,
-};

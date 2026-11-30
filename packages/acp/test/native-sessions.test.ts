@@ -24,7 +24,6 @@ const spec: AcpAdapterSpec = {
     requiresUnmodifiedBinary: false,
   },
   nativeSessions: async (opts) => [{ nativeId: `native-${opts.cwd ?? 'all'}`, title: 't' }],
-  resumeArgv: (id) => ['fake', id],
 };
 
 test('a spec that declares nativeSessions exposes listNativeSessions', async () => {

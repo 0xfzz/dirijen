@@ -54,6 +54,7 @@ import type {
   StreamItem,
   Turn,
 } from '@dirijen/core';
+import { type ClientState, decorateAdapterInfo, readPolicyRulesFile } from './client-state.ts';
 import {
   HttpError,
   optionalBool,
@@ -67,9 +68,11 @@ import {
   sendText,
 } from './http.ts';
 import { createStatic } from './static.ts';
+import { toMarkdown } from './transcript-markdown.ts';
 
 export interface WireDeps {
   dirijen: Dirijen;
+  clientState: ClientState;
   /** Absolute path of `public/`. */
   webRoot: string;
   version: string;
@@ -209,7 +212,7 @@ async function requireDirectory(cwd: string): Promise<void> {
 }
 
 export function createWire(deps: WireDeps) {
-  const { dirijen } = deps;
+  const { dirijen, clientState } = deps;
   const serveStatic = createStatic(deps.webRoot);
 
   // --- events (SSE) ---------------------------------------------------------
@@ -251,7 +254,7 @@ export function createWire(deps: WireDeps) {
     // `addEventListener`, so naming them would force the client to enumerate the
     // 22 types and silently miss any new one. The type travels in `data`.
     const write = (item: StreamItem): void => {
-      res.write(`id: ${item.seq}\ndata: ${JSON.stringify(item)}\n\n`);
+      res.write(`id: ${item.seq}\ndata: ${JSON.stringify(clientState.decorateStreamItem(item))}\n\n`);
     };
 
     const filter = { ...(sessionId ? { sessionId } : {}), ...(since !== undefined ? { since } : {}) };
@@ -334,11 +337,11 @@ export function createWire(deps: WireDeps) {
     // --- adapters -----------------------------------------------------------
     route('GET', '/api/adapters', async ({ res }) => {
       // `list()` is cheap and never spawns — probing is `get()`.
-      sendJson(res, 200, await dirijen.adapters.list());
+      sendJson(res, 200, (await dirijen.adapters.list()).map(decorateAdapterInfo));
     }),
 
     route('GET', '/api/adapters/:id', async ({ res, params }) => {
-      sendJson(res, 200, await dirijen.adapters.get(params.id as string));
+      sendJson(res, 200, decorateAdapterInfo(await dirijen.adapters.get(params.id as string)));
     }),
 
     route('GET', '/api/adapters/:id/models', async ({ res, params, query }) => {
@@ -360,18 +363,18 @@ export function createWire(deps: WireDeps) {
 
     // --- workspaces ---------------------------------------------------------
     route('GET', '/api/workspaces', async ({ res }) => {
-      sendJson(res, 200, await dirijen.workspaces.list());
+      sendJson(res, 200, clientState.listWorkspaces());
     }),
 
     route('GET', '/api/workspaces/:id', async ({ res, params }) => {
-      sendJson(res, 200, await dirijen.workspaces.get(params.id as string));
+      sendJson(res, 200, clientState.getWorkspace(params.id as string));
     }),
 
     route('POST', '/api/workspaces', async ({ req, res }) => {
       const body = await readJson(req);
       const cwd = requireString(body.cwd, 'cwd');
       const name = optionalString(body.name);
-      sendJson(res, 201, await dirijen.workspaces.create({ cwd, ...(name ? { name } : {}) }));
+      sendJson(res, 201, await clientState.ensureWorkspace(cwd, name));
     }),
 
     // --- sessions -----------------------------------------------------------
@@ -381,14 +384,17 @@ export function createWire(deps: WireDeps) {
       const needingAttention = optionalBool(query.get('needingAttention'));
       // `archived=1` lists only archived, `archived=0` only live; omitted lists both.
       const archived = optionalBool(query.get('archived'));
+      const coreSessions = await dirijen.sessions.list({
+        ...(adapterId ? { adapterId } : {}),
+        ...(state && state !== 'done' ? { state: state as Session['state'] } : {}),
+        ...(needingAttention !== undefined ? { needingAttention } : {}),
+      });
       sendJson(
         res,
         200,
-        await dirijen.sessions.list({
-          ...(adapterId ? { adapterId } : {}),
-          ...(state ? { state: state as Session['state'] } : {}),
-          ...(needingAttention !== undefined ? { needingAttention } : {}),
+        clientState.listSessions(coreSessions, {
           ...(archived !== undefined ? { archived } : {}),
+          ...(state ? { state } : {}),
         }),
       );
     }),
@@ -424,7 +430,7 @@ export function createWire(deps: WireDeps) {
         // than to hang. Core still requires this for a non-asking adapter.
         onNoAnswer: (onNoAnswer as 'deny' | 'cancel' | 'defer' | 'allow_once' | undefined) ?? 'deny',
       });
-      sendJson(res, 201, session);
+      sendJson(res, 201, await clientState.onSessionCreated(session));
     }),
 
     /** `--continue`: the most recently used session matching the filter, without its id. */
@@ -432,23 +438,27 @@ export function createWire(deps: WireDeps) {
       const body = await readJson(req);
       const adapterId = optionalString(body.adapterId);
       const archived = optionalBool(body.archived);
-      sendJson(
-        res,
-        200,
-        await dirijen.sessions.resumeLatest({
-          ...(adapterId ? { adapterId } : {}),
-          ...(archived !== undefined ? { archived } : {}),
-        }),
+      const candidates = clientState.listSessions(
+        await dirijen.sessions.list({ ...(adapterId ? { adapterId } : {}) }),
+        { ...(archived !== undefined ? { archived } : {}) },
       );
+      const newest = [...candidates].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (!newest) {
+        sendJson(res, 200, await dirijen.sessions.resumeLatest({ ...(adapterId ? { adapterId } : {}) }));
+        return;
+      }
+      sendJson(res, 200, await clientState.onResumed(await dirijen.sessions.resume(newest.id)));
     }),
 
     route('GET', '/api/sessions/:id', async ({ res, params }) => {
-      sendJson(res, 200, await dirijen.sessions.get(params.id as string));
+      sendJson(res, 200, clientState.decorateSession(await dirijen.sessions.get(params.id as string)));
     }),
 
     // `DELETE` removes the session: its process ends and its record goes (the log stays).
     route('DELETE', '/api/sessions/:id', async ({ res, params }) => {
-      await dirijen.sessions.delete(params.id as string);
+      const id = params.id as string;
+      await dirijen.sessions.delete(id);
+      await clientState.onDeleted(id);
       sendNoContent(res);
     }),
 
@@ -462,14 +472,22 @@ export function createWire(deps: WireDeps) {
       const body = await readJson(req);
       // `null` means "back to the harness default" — a real B value, not "unset".
       const model = body.model === null ? null : requireString(body.model, 'model');
-      sendJson(res, 200, await dirijen.sessions.setModel(params.id as string, model));
+      sendJson(
+        res,
+        200,
+        clientState.decorateSession(await dirijen.sessions.setModel(params.id as string, model)),
+      );
     }),
 
     /** The autonomy mode for FUTURE turns. Gated by `capabilities.modes`. */
     route('POST', '/api/sessions/:id/mode', async ({ req, res, params }) => {
       const body = await readJson(req);
       const permissionMode = nullableString(body.permissionMode, 'permissionMode');
-      sendJson(res, 200, await dirijen.sessions.setMode(params.id as string, permissionMode));
+      sendJson(
+        res,
+        200,
+        clientState.decorateSession(await dirijen.sessions.setMode(params.id as string, permissionMode)),
+      );
     }),
 
     /** Gated by `capabilities.config`; the value is checked against the option's choices. */
@@ -479,7 +497,13 @@ export function createWire(deps: WireDeps) {
       if (typeof body.value !== 'string' && typeof body.value !== 'boolean') {
         throw new HttpError(400, 'INVALID_BODY', "'value' must be a string or a boolean");
       }
-      sendJson(res, 200, await dirijen.sessions.setConfig(params.id as string, optionId, body.value));
+      sendJson(
+        res,
+        200,
+        clientState.decorateSession(
+          await dirijen.sessions.setConfig(params.id as string, optionId, body.value),
+        ),
+      );
     }),
 
     route('GET', '/api/sessions/:id/commands', async ({ res, params }) => {
@@ -493,16 +517,13 @@ export function createWire(deps: WireDeps) {
       const model = optionalString(body.model);
       const permissionMode = optionalString(body.permissionMode);
       const onNoAnswer = parseNoAnswer(optionalString(body.onNoAnswer));
-      sendJson(
-        res,
-        201,
-        await dirijen.sessions.fork(params.id as string, {
-          ...(title ? { title } : {}),
-          ...(model ? { model } : {}),
-          ...(permissionMode ? { permissionMode } : {}),
-          ...(onNoAnswer ? { onNoAnswer } : {}),
-        }),
-      );
+      const forked = await dirijen.sessions.fork(params.id as string, {
+        ...(title ? { title } : {}),
+        ...(model ? { model } : {}),
+        ...(permissionMode ? { permissionMode } : {}),
+        ...(onNoAnswer ? { onNoAnswer } : {}),
+      });
+      sendJson(res, 201, await clientState.onSessionCreated(forked));
     }),
 
     /** Summarise the context. Not a turn: its progress arrives as `compaction` events. */
@@ -522,7 +543,8 @@ export function createWire(deps: WireDeps) {
     route('POST', '/api/sessions/:id/rename', async ({ req, res, params }) => {
       const body = await readJson(req);
       const title = requireString(body.title, 'title');
-      sendJson(res, 200, await dirijen.sessions.rename(params.id as string, title));
+      const session = await dirijen.sessions.get(params.id as string);
+      sendJson(res, 200, await clientState.rename(session, title));
     }),
 
     /** Archive by default; `{ "archived": false }` restores. */
@@ -532,7 +554,8 @@ export function createWire(deps: WireDeps) {
       if (archived === undefined) {
         throw new HttpError(400, 'INVALID_BODY', "'archived' must be a boolean");
       }
-      sendJson(res, 200, await dirijen.sessions.archive(params.id as string, archived));
+      const session = await dirijen.sessions.get(params.id as string);
+      sendJson(res, 200, await clientState.archive(session, archived));
     }),
 
     /** A user shell command, as a turn-less operation. Gated by `capabilities.shell`. */
@@ -550,7 +573,8 @@ export function createWire(deps: WireDeps) {
 
     route('POST', '/api/sessions/:id/seen', async ({ req, res, params }) => {
       await req.resume();
-      sendJson(res, 200, await dirijen.sessions.seen(params.id as string));
+      const session = await dirijen.sessions.get(params.id as string);
+      sendJson(res, 200, await clientState.markSeen(session));
     }),
 
     route('POST', '/api/sessions/:id/interrupt', async ({ req, res, params }) => {
@@ -568,7 +592,7 @@ export function createWire(deps: WireDeps) {
 
     route('POST', '/api/sessions/:id/resume', async ({ req, res, params }) => {
       await req.resume();
-      sendJson(res, 200, await dirijen.sessions.resume(params.id as string));
+      sendJson(res, 200, await clientState.onResumed(await dirijen.sessions.resume(params.id as string)));
     }),
 
     /**
@@ -618,6 +642,7 @@ export function createWire(deps: WireDeps) {
           new Promise<'queued'>((resolve) => setImmediate(() => resolve('queued'))),
         ]);
         if (early === 'queued') {
+          await clientState.onPromptSubmitted(id);
           sendJson(res, 202, { sessionId: id, queued: true, accepted: true, state: before.state });
           return;
         }
@@ -625,9 +650,10 @@ export function createWire(deps: WireDeps) {
         turn = early.turn;
       } else {
         turn = await dirijen.sessions.prompt(id, text, options);
+        await clientState.onPromptSubmitted(id);
       }
 
-      const session = await dirijen.sessions.get(id);
+      const session = clientState.decorateSession(await dirijen.sessions.get(id));
       sendJson(res, 202, {
         sessionId: id,
         turnId: turn.id,
@@ -666,11 +692,13 @@ export function createWire(deps: WireDeps) {
       sendJson(
         res,
         201,
-        await dirijen.sessions.importNative(adapterId, nativeId, {
-          cwd,
-          ...(title ? { title } : {}),
-          onNoAnswer: 'deny',
-        }),
+        await clientState.onSessionCreated(
+          await dirijen.sessions.importNative(adapterId, nativeId, {
+            cwd,
+            ...(title ? { title } : {}),
+            onNoAnswer: 'deny',
+          }),
+        ),
       );
     }),
 
@@ -690,8 +718,8 @@ export function createWire(deps: WireDeps) {
 
     route('GET', '/api/sessions/:id/export', async ({ res, params, query }) => {
       const format = query.get('format') === 'markdown' ? 'markdown' : 'json';
-      const out = await dirijen.sessions.export(params.id as string, format);
-      const text = typeof out === 'string' ? out : JSON.stringify(out, null, 2);
+      const messages = await dirijen.sessions.messages(params.id as string);
+      const text = format === 'markdown' ? toMarkdown(messages) : JSON.stringify(messages, null, 2);
       sendText(
         res,
         200,
@@ -765,7 +793,7 @@ export function createWire(deps: WireDeps) {
     route('POST', '/api/policy/load', async ({ req, res }) => {
       const body = await readJson(req);
       const file = requireString(body.file, 'file');
-      await dirijen.policy.load(file);
+      dirijen.policy.add(await readPolicyRulesFile(file));
       sendNoContent(res, 204);
     }),
 

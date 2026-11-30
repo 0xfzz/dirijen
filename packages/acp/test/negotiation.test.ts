@@ -39,7 +39,6 @@ async function bootAcp(t: TestContext, agentSource: string): Promise<{ dirijen: 
     probe: { binary: 'node' },
     argv: ['node', agent],
     auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
-    resumeArgv: (id) => ['node', agent, '--resume', id],
     attention: { structured: false, onNoAnswer: 'deny' },
   };
   const dirijen = await createDirijen({ stateDir: dir, adapters: [defineAcpAdapter(spec)] });
@@ -138,7 +137,6 @@ test('capabilities — ACP delivers MCP, images, commands and cancel natively; f
     probe: { binary: 'node' },
     argv: ['node', 'agent.mjs'],
     auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
-    resumeArgv: (id) => ['node', 'agent.mjs', '--resume', id],
     attention: { structured: false, onNoAnswer: 'deny' },
   };
   const caps = acpCapabilities(base);

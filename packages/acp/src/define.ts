@@ -13,19 +13,20 @@
 import {
   type AgentAdapter,
   type AgentEvent,
-  attentionFor,
   CONTRACT_VERSION,
   type CoreCtx,
-  capabilitiesFor,
-  checkResumeArgv,
   createCtx,
+  type RunOptions,
+} from '@dirijen/core/adapter';
+import {
+  attentionFor,
+  capabilitiesFor,
   loginWith,
   modelsWith,
   permissionModesFrom,
   probeWith,
-  type RunOptions,
   validateSpec,
-} from '@dirijen/core/adapter';
+} from '@dirijen/exec';
 import { modelsFromHandshakeSpec } from './models.ts';
 import { openAcpSession } from './session.ts';
 import type { AcpAdapterSpec } from './spec.ts';
@@ -121,10 +122,7 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } =
 
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
     ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
-
-    resumeArgv: spec.resumeArgv,
   };
 
-  checkResumeArgv(adapter);
   return adapter;
 }

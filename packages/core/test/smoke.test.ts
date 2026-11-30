@@ -10,10 +10,20 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen, type Message } from '@dirijen/core';
 import { defineAdapter } from '@dirijen/core/adapter';
-import { assistantText, project } from '../src/core/transcript.ts';
+import { project } from '../src/core/transcript.ts';
 import { createHarness, type Harness } from './helpers.ts';
+
+function assistantText(messages: readonly Message[]): string {
+  return messages
+    .filter((m) => m.role === 'assistant' && !m.agentId)
+    .flatMap((m) => m.blocks)
+    .filter((b): b is Extract<Message['blocks'][number], { type: 'text' }> => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n')
+    .trim();
+}
 
 const harnesses: Harness[] = [];
 after(async () => {
@@ -34,12 +44,12 @@ test('a full turn: session -> prompt -> stream -> transcript', async () => {
   assert.equal(session.parentSessionId, null, 'lineage field exists from day one');
 
   const turn = await h.sessions.prompt(session.id, 'hello world');
-  const done = h.sessions.get(session.id);
+  const settled = h.sessions.get(session.id);
 
   assert.equal(turn.stopReason, 'end_turn');
-  assert.equal(done.state, 'done', 'a finished turn is `done` until observed');
-  assert.equal(done.nativeId, turn.id === '' ? null : done.nativeId);
-  assert.ok(done.nativeId, 'session.started carried a native id');
+  assert.equal(settled.state, 'idle', 'a finished turn returns the session to `idle`');
+  assert.equal(settled.nativeId, turn.id === '' ? null : settled.nativeId);
+  assert.ok(settled.nativeId, 'session.started carried a native id');
 
   // The transcript is the user's prompt plus the assistant's reply.
   const messages = h.sessions.messages(session.id);
@@ -77,16 +87,6 @@ test('events carry seq, provenance and lineage', async () => {
     [...seqs].sort((a, b) => a - b),
     'seq is monotonic',
   );
-});
-
-test('`seen` demotes done -> idle (herdr definition)', async () => {
-  const h = await harness();
-  const session = h.sessions.create({ adapterId: 'fake', cwd: h.dir });
-  await h.sessions.prompt(session.id, 'hi');
-  assert.equal(h.sessions.get(session.id).state, 'done');
-
-  h.sessions.seen(session.id);
-  assert.equal(h.sessions.get(session.id).state, 'idle');
 });
 
 test('the transcript is rebuildable from the persisted log (FR-9)', async () => {
@@ -145,7 +145,6 @@ test('T2 — a fatal error EVENT and a user interrupt end the turn correctly', a
       yield { type: 'session.started', sessionId: 'f1' };
       yield { type: 'error', message: 'the harness died', fatal: true };
     },
-    resumeArgv: () => ['x'],
   });
 
   const hangs = defineAdapter({
@@ -163,7 +162,6 @@ test('T2 — a fatal error EVENT and a user interrupt end the turn correctly', a
       // A well-behaved adapter stops here; a sloppy one may still report an error.
       yield { type: 'error', message: 'terminated', fatal: true };
     },
-    resumeArgv: () => ['y'],
   });
 
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-smoke-'));

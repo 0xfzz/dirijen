@@ -326,12 +326,10 @@ export type RuntimeEvent =
       type: 'session.created';
       sessionId: string;
       adapterId: string;
-      workspaceId: string;
       parentSessionId: string | null;
       cwd: string;
     }
   | { type: 'session.state'; sessionId: string; state: HarnessState }
-  | { type: 'session.seen'; sessionId: string }
   | { type: 'session.closed'; sessionId: string }
   /** `model` is what the caller asked for this turn; absent = harness default. */
   | { type: 'prompt.submitted'; sessionId: string; turnId: string; text: string; model?: string }
@@ -351,10 +349,6 @@ export type RuntimeEvent =
   | { type: 'session.mode'; sessionId: string; permissionMode: string | null }
   /** The command catalogue was (re)advertised. Replayable: a reconnect needs it. */
   | { type: 'session.commands'; sessionId: string; commands: Command[] }
-  /** A session was renamed by the caller. */
-  | { type: 'session.renamed'; sessionId: string; title: string }
-  /** A session was archived (or unarchived). */
-  | { type: 'session.archived'; sessionId: string; archived: boolean }
   /** A configuration option was set by the caller. */
   | { type: 'session.config'; sessionId: string; key: string; value: string | boolean }
   /** A session was deleted: its process ended and its record was removed (its log stays). */

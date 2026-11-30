@@ -24,15 +24,16 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { createDirijen, CONTRACT_VERSION } from '@dirijen/core';
-import type { Dirijen } from '@dirijen/core';
-import type { AdapterSpec, AgentAdapter } from '@dirijen/core/adapter';
 import { createAgyAdapter } from '@dirijen/adapter-agy';
 import { claudeSpec } from '@dirijen/adapter-claude';
 import { createCodexAppServer } from '@dirijen/adapter-codex';
 import { createOpencodeAdapter } from '@dirijen/adapter-opencode';
-import { createWire } from './src/server/wire.ts';
+import { CONTRACT_VERSION, createDirijen, type Dirijen } from '@dirijen/core';
+import type { AgentAdapter } from '@dirijen/core/adapter';
+import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
+import { createClientState } from './src/server/client-state.ts';
 import { HttpError, sendError } from './src/server/http.ts';
+import { createWire } from './src/server/wire.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -110,6 +111,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   }
 
   const wrappers = opts.wrappers ?? WRAPPERS();
+  const specs = [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])].map((spec) =>
+    defineExecAdapter(spec),
+  );
   const dirijen = await createDirijen({
     stateDir,
     // A human is watching a browser: unanswered attention should wait, not
@@ -117,12 +121,13 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     interactive: true,
     onNoAnswer: 'deny',
     strict: true,
-    adapters: wrappers.adapters,
-    adapterSpecs: [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])],
+    adapters: [...wrappers.adapters, ...specs],
   });
 
+  const clientState = await createClientState(stateDir);
   const wire = createWire({
     dirijen,
+    clientState,
     webRoot: join(HERE, 'public'),
     version: '0.1.0',
     startedAt: Date.now(),

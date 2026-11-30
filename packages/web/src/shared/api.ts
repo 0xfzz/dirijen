@@ -22,6 +22,7 @@ import type {
   AttentionOutcome,
   AttentionRequest,
   Command,
+  Session as CoreSession,
   CreateSession,
   Dirijen,
   ForkOptions,
@@ -31,12 +32,33 @@ import type {
   Model,
   PolicyIntent,
   PromptOpts,
-  Session,
-  SessionFilter,
   StreamItem,
   Turn,
-  Workspace,
 } from '@dirijen/core';
+
+export interface Workspace {
+  id: string;
+  name: string;
+  cwd: string;
+  createdAt: number;
+}
+
+export interface Session extends Omit<CoreSession, 'state'> {
+  workspaceId: string;
+  state: CoreSession['state'] | 'done';
+  seen: boolean;
+  archived?: boolean;
+  titleSource?: 'user' | 'harness';
+}
+
+export interface SessionFilter {
+  adapterId?: string;
+  workspaceId?: string;
+  state?: Session['state'] | Session['state'][];
+  parentSessionId?: string | null;
+  needingAttention?: boolean;
+  archived?: boolean;
+}
 
 // --- derivation helpers ------------------------------------------------------
 
@@ -89,10 +111,10 @@ export type AdapterModelsResponse = Result<B['adapters']['models']>;
 export type AdapterNativeResponse = Result<B['adapters']['listNative']>;
 export type LoginResponse = LoginResult;
 
-export type WorkspaceCreateResponse = Result<B['workspaces']['create']>;
-export type WorkspacesListResponse = Result<B['workspaces']['list']>;
+export type WorkspaceCreateResponse = Workspace;
+export type WorkspacesListResponse = Workspace[];
 
-export type SessionsListResponse = Result<B['sessions']['list']>;
+export type SessionsListResponse = Session[];
 export type SessionResponse = Session;
 export type PromptAccepted = {
   sessionId: string;
@@ -226,9 +248,6 @@ export type {
   Model,
   PolicyIntent,
   PromptOpts,
-  Session,
-  SessionFilter,
   StreamItem,
   Turn,
-  Workspace,
 };

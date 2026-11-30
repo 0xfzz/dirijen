@@ -19,8 +19,6 @@ import type { AttentionOutcome } from '../contract/attention.ts';
 import type { StreamItem, Usage } from '../contract/events.ts';
 import type { Block, Message, MessageOpts, MessageRole } from '../contract/message.ts';
 
-export { toMarkdown } from './transcript-markdown.ts';
-
 type Where = { seq: number; at: number; sessionId: string; turnId?: string; agentId?: string };
 type AgentEvent = Exclude<StreamItem, { stream: 'runtime' }>['event'];
 type RuntimeEvent = Extract<StreamItem, { stream: 'runtime' }>['event'];
@@ -414,30 +412,3 @@ function select(messages: Message[], opts: MessageOpts): Message[] {
   }
   return out;
 }
-
-export function createProjector(): {
-  builder: Builder;
-  apply(item: StreamItem): void;
-  messages(opts?: MessageOpts): Message[];
-} {
-  const builder = newBuilder();
-  return {
-    builder,
-    apply: (item) => applyItem(builder, item),
-    messages: (opts = {}) => select(builder.messages, opts),
-  };
-}
-
-/** Concatenated assistant text — what `runOnce` and the CLI print. The main agent only. */
-export function assistantText(messages: readonly Message[]): string {
-  const parts: string[] = [];
-  for (const message of messages) {
-    if (message.role !== 'assistant' || message.agentId) continue;
-    for (const block of message.blocks) {
-      if (block.type === 'text' && block.text.trim()) parts.push(block.text);
-    }
-  }
-  return parts.join('\n').trim();
-}
-
-export type { Builder as TranscriptBuilder };

@@ -1,5 +1,6 @@
 /** Reading models out of an ACP handshake. */
-import { type Model, uniqueModels } from '@dirijen/core/adapter';
+import type { Model } from '@dirijen/core/adapter';
+import { uniqueModels } from '@dirijen/exec';
 import type { ModelSessionSpec } from './spec.ts';
 
 /**

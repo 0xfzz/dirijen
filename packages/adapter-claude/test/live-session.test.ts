@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createDirijen } from '@dirijen/core';
-import { claudeSpec } from '../src/claude.ts';
+import { createClaudeAdapter } from '../src/index.ts';
 
 const LIVE = process.env.DIRIJEN_LIVE_CLAUDE === '1';
 
@@ -26,7 +26,7 @@ test('live — one claude process serves several turns, remembers them, and take
   timeout: 300_000,
 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-live-claude-'));
-  const d = await createDirijen({ stateDir: join(dir, 'state'), adapterSpecs: [claudeSpec] });
+  const d = await createDirijen({ stateDir: join(dir, 'state'), adapters: [createClaudeAdapter()] });
   try {
     const session = await d.sessions.create({ adapterId: 'claude', cwd: dir, onNoAnswer: 'deny' });
 

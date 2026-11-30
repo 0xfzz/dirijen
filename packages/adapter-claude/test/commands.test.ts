@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { replayMapLine } from '@dirijen/core/adapter';
+import { replayMapLine } from '@dirijen/exec';
 import { claudeSpec } from '../src/claude.ts';
 
 const CLAUDE_RUN = new URL('./fixtures/claude-run.ndjson', import.meta.url).pathname;

@@ -8,7 +8,6 @@
  */
 
 export * from './adapter.ts';
-export * from './adapter-spec.ts';
 export * from './api.ts';
 export * from './attention.ts';
 export * from './commands.ts';

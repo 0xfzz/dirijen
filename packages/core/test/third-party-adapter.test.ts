@@ -57,10 +57,6 @@ test('F — an adapter in another package imports @dirijen/core/adapter and runs
       const assistant = messages.find((m) => m.role === 'assistant');
       assert.ok(assistant?.blocks.some((b) => b.type === 'text'));
       assert.ok(assistant?.blocks.some((b) => b.type === 'usage'));
-
-      // The adapter's OWN resume convention survives; core did not inject one.
-      const finished = await dirijen.sessions.get(session.id);
-      assert.deepEqual(finished.resumeArgv, ['example-agent', '--continue', 'example-session']);
     } finally {
       await dirijen.close();
     }

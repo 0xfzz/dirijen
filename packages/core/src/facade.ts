@@ -11,7 +11,7 @@ import type { EventFilter } from './contract/events.ts';
 import type { AttentionRouter } from './core/attention.ts';
 import type { Bus } from './core/bus.ts';
 import type { CoreCtx } from './core/ctx.ts';
-import { DirijenError, WorkspaceNotFoundError } from './core/errors.ts';
+import { DirijenError } from './core/errors.ts';
 import type { PolicyEngine } from './core/policy.ts';
 import { type Registry, toAdapterInfo } from './core/registry.ts';
 import type { Sessions } from './core/sessions.ts';
@@ -29,7 +29,7 @@ export interface FacadeParts {
 }
 
 export function createFacade(parts: FacadeParts): Dirijen {
-  const { ctx, store, bus, router, registry, policy, sessions } = parts;
+  const { store, bus, router, registry, policy, sessions } = parts;
   const opts = { env: parts.env };
 
   return {
@@ -60,20 +60,6 @@ export function createFacade(parts: FacadeParts): Dirijen {
           );
         }
         return adapter.login(loginOpts);
-      },
-    },
-
-    workspaces: {
-      async create(init) {
-        return sessions.ensureWorkspace(init.cwd, init.name);
-      },
-      async list() {
-        return store.allWorkspaces();
-      },
-      async get(id) {
-        const workspace = store.getWorkspace(id);
-        if (!workspace) throw new WorkspaceNotFoundError(id);
-        return workspace;
       },
     },
 
@@ -123,12 +109,6 @@ export function createFacade(parts: FacadeParts): Dirijen {
       async importNative(adapterId, nativeId, init) {
         return sessions.importNative(adapterId, nativeId, init);
       },
-      async rename(id, title) {
-        return sessions.rename(id, title);
-      },
-      async archive(id, archived) {
-        return sessions.archive(id, archived);
-      },
       async setConfig(id, optionId, value) {
         return sessions.setConfig(id, optionId, value);
       },
@@ -150,12 +130,6 @@ export function createFacade(parts: FacadeParts): Dirijen {
       async messages(id, messageOpts) {
         return sessions.messages(id, messageOpts);
       },
-      async export(id, format) {
-        return sessions.export(id, format);
-      },
-      async seen(id) {
-        return sessions.seen(id);
-      },
     },
 
     attention: {
@@ -168,9 +142,6 @@ export function createFacade(parts: FacadeParts): Dirijen {
     },
 
     policy: {
-      async load(file) {
-        policy.loadJson(await ctx.fs.read(file), file);
-      },
       add(rules) {
         policy.add(rules, 'inline');
       },

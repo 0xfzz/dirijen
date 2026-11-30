@@ -6,20 +6,16 @@
  */
 
 import type { Session } from '../../contract/api.ts';
-import type { AttentionRouter } from '../attention.ts';
 import type { Bus } from '../bus.ts';
 import type { CoreCtx } from '../ctx.ts';
 import { SessionNotFoundError } from '../errors.ts';
 import { transition } from '../fsm.ts';
-import type { StatusEmitter } from '../status-osc.ts';
 import type { Store } from '../store.ts';
 
 export interface LifecycleDeps {
   ctx: CoreCtx;
   store: Store;
   bus: Bus;
-  router: AttentionRouter;
-  status: StatusEmitter;
   /** Dev: illegal FSM transitions throw. Prod: they log. */
   strict: boolean;
 }
@@ -48,18 +44,7 @@ export interface Lifecycle {
 }
 
 export function createLifecycle(deps: LifecycleDeps): Lifecycle {
-  const { ctx, store, bus, router, status } = deps;
-
-  const publish = (session: Session): void => {
-    bus.publishRuntime({ type: 'session.state', sessionId: session.id, state: session.state }, session.id);
-    const pending = router.pending(session.id);
-    status.emit({
-      state: session.state,
-      kind: pending[0]?.kind,
-      agent: session.adapterId,
-      msg: pending[0]?.title,
-    });
-  };
+  const { ctx, store, bus } = deps;
 
   const move = (session: Session, next: Session['state'], strict: boolean, context?: string): void => {
     if (session.state === next) return;
@@ -69,7 +54,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
         ctx.log.warn({ msg: message, sessionId: session.id, ...(context ? { context } : {}) }),
     });
     session.updatedAt = ctx.clock.now();
-    publish(session);
+    bus.publishRuntime({ type: 'session.state', sessionId: session.id, state: session.state }, session.id);
     store.putSession(session);
   };
 

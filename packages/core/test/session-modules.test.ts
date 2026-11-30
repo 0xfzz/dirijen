@@ -20,7 +20,6 @@ import {
   requireCapability,
 } from '../src/core/session/guards.ts';
 import { endedState, mergeSignals } from '../src/core/session/turn.ts';
-import { createWorkspaces } from '../src/core/session/workspaces.ts';
 import type { Store } from '../src/core/store.ts';
 
 /** Only the fields the code under test reads; the rest is deliberately absent. */
@@ -85,7 +84,7 @@ test('endedState — how a turn leaves its session', () => {
   assert.equal(endedState('cancelled', false), 'cancelled');
   assert.equal(endedState('error', true), 'errored', 'an error outranks an outstanding question');
   assert.equal(endedState('end_turn', true), 'blocked');
-  assert.equal(endedState('end_turn', false), 'done');
+  assert.equal(endedState('end_turn', false), 'idle');
 });
 
 test('mergeSignals — either side aborting aborts the merged signal', () => {
@@ -118,21 +117,10 @@ test('factory — a session id never collides with one already on disk', () => {
     defaultOnNoAnswer: 'deny',
     now: () => 7,
   });
-  const built = factory.build(adapter(), init, 'ws_1', 'deny');
+  const built = factory.build(adapter(), init, 'deny');
   assert.equal(built.id, 'ses_3');
   assert.equal(built.state, 'starting');
   assert.equal(built.createdAt, 7);
-});
-
-test("factory — a chosen title is marked as the user's", () => {
-  const factory = createSessionFactory({
-    store: fakeStore(),
-    policy: policy(false),
-    defaultOnNoAnswer: 'deny',
-    now: () => 0,
-  });
-  assert.equal(factory.build(adapter(), { ...init, title: 'mine' }, 'ws', 'deny').titleSource, 'user');
-  assert.equal(factory.build(adapter(), init, 'ws', 'deny').titleSource, undefined);
 });
 
 test('factory — a harness that cannot ask needs a policy or an explicit onNoAnswer', () => {
@@ -152,22 +140,4 @@ test('factory — a harness that cannot ask needs a policy or an explicit onNoAn
   );
   // A structured harness can ask, so the default applies.
   assert.equal(empty.resolveNoAnswer(adapter(), init), 'deny');
-});
-
-// --- workspaces ------------------------------------------------------------
-
-test('workspaces — one per cwd, and an unknown id is a typed error', () => {
-  const saved = new Map<string, { id: string; cwd: string }>();
-  const store = {
-    allWorkspaces: () => [...saved.values()],
-    putWorkspace: (w: { id: string; cwd: string }) => saved.set(w.id, w),
-    getWorkspace: (id: string) => saved.get(id),
-  } as unknown as Store;
-  const workspaces = createWorkspaces(store, () => 1);
-
-  const first = workspaces.ensure('/work/app');
-  assert.equal(first.name, 'app');
-  assert.equal(workspaces.ensure('/work/app'), first, 'the same cwd reuses the workspace');
-  assert.notEqual(workspaces.ensure('/work/other').id, first.id);
-  assert.throws(() => workspaces.require('ws_missing'), /ws_missing/);
 });

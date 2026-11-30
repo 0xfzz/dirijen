@@ -6,7 +6,7 @@
  * the right long-lived transport and is deliberately left to a bespoke adapter,
  * since it is a different protocol from `exec`.
  */
-import { type ExecAdapterSpec, get, type Line, str } from '@dirijen/core/adapter';
+import { type ExecAdapterSpec, get, type Line, str } from '@dirijen/exec';
 
 const item = (line: Line): unknown => get(line, 'item');
 const itemType = (line: Line): unknown => get(item(line), 'type');
@@ -93,6 +93,4 @@ export const codexSpec: ExecAdapterSpec = {
 
   // The harness authenticates itself; we never touch its credentials.
   login: { argv: ['codex', 'login'] },
-
-  resumeArgv: (nativeId) => ['codex', 'resume', nativeId],
 };

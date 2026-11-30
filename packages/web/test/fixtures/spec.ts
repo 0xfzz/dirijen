@@ -10,7 +10,7 @@
  * The tiny readers below are deliberate: a spec author writes their own, so the
  * sample depends on nothing private.
  */
-import type { ExecAdapterSpec } from '@dirijen/core/adapter';
+import type { ExecAdapterSpec } from '@dirijen/exec';
 
 /** The agent script, resolved next to this file. */
 export const DEMO_AGENT = new URL('./agent.mjs', import.meta.url).pathname;
@@ -175,8 +175,6 @@ export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
       kinds: ['permission', 'question'],
       policyIntercept: true,
     },
-
-    resumeArgv: (nativeId) => ['node', DEMO_AGENT, ...extra, '--resume', nativeId],
   };
 }
 

@@ -18,7 +18,7 @@
  * Turn end is `step_finish` with `part.reason`: `"stop"` ends the turn,
  * `"tool-calls"` means another step follows.
  */
-import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/core/adapter';
+import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/exec';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
@@ -169,6 +169,4 @@ export const opencodeSpec: ExecAdapterSpec = {
   // opencode-sessions.ts.
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
-
-  resumeArgv: (nativeId) => ['opencode', '--session', nativeId],
 };

@@ -18,7 +18,7 @@
  *   2. `tool.result` was never mapped, so every tool card stayed `in_progress` and
  *      the output was discarded.
  */
-import { type ExecAdapterSpec, get, type Line, num, obj, str } from '@dirijen/core/adapter';
+import { type ExecAdapterSpec, get, type Line, num, obj, str } from '@dirijen/exec';
 import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
 import { readClaudeHistory } from './claude-history.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
@@ -348,6 +348,4 @@ export const claudeSpec: ExecAdapterSpec = {
     orchestratorConsumerOAuth: 'discouraged',
     requiresUnmodifiedBinary: true,
   },
-
-  resumeArgv: (nativeId) => ['claude', '--resume', nativeId],
 };

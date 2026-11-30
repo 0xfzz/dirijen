@@ -13,9 +13,6 @@
     "./adapter": "./src/adapter-authoring.ts",
     "./contract": "./src/contract/index.ts"
   },
-  "bin": {
-    "dirijen": "./src/cli.ts"
-  },
   "files": [
     "src"
   ],
@@ -23,7 +20,6 @@
     "test": "npm run typecheck && node --test test/*.test.ts",
     "test:watch": "node --test --watch test/*.test.ts",
     "demo": "node examples/demo.ts",
-    "conformance": "node src/conformance/run.ts",
     "typecheck": "tsc -p ."
   },
   "devDependencies": {

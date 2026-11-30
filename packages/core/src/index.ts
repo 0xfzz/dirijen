@@ -7,13 +7,9 @@
  * > One contract, one event stream, one session model, one transcript — whatever
  * > harness is underneath. Core knows no harness; wrappers do.
  *
- * No server, no listeners, no UI. If you want HTTP, that is `@dirijen/web`'s job,
- * and it is built entirely on what is exported here.
+ * No server, no listeners, no UI, no CLI. Client presentation and ergonomics live
+ * in `@dirijen/web`, `@dirijen/cli`, or your own application.
  */
-
-import type { RunOnce, RunResult } from './contract/api.ts';
-import { assistantText } from './core/transcript.ts';
-import { createDirijen } from './runtime.ts';
 
 export type {
   AdapterInfo,
@@ -44,12 +40,9 @@ export type {
   PolicyIntent,
   Prompt,
   PromptOpts,
-  RunOnce,
-  RunResult,
   Session,
   SessionFilter,
   Turn,
-  Workspace,
 } from './contract/api.ts';
 export type {
   Acceptance,
@@ -59,8 +52,9 @@ export type {
   AttentionOutcome,
   AttentionRequest,
 } from './contract/attention.ts';
+export { ATTENTION_KINDS } from './contract/attention.ts';
 export type { Command, CommandInput } from './contract/commands.ts';
-export { commandIn, formatCommand, isCommandName, parseCommand } from './contract/commands.ts';
+export { isCommandName } from './contract/commands.ts';
 export type {
   AgentEvent,
   AgentEventType,
@@ -74,56 +68,6 @@ export type {
 export { AGENT_EVENT_TYPES } from './contract/events.ts';
 export type { HarnessState } from './contract/state.ts';
 export { CONTRACT_VERSION } from './contract/version.ts';
-export { formatOscStatus } from './core/status-osc.ts';
 export { project } from './core/transcript.ts';
+export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './data/permissions.ts';
 export { createDirijen } from './runtime.ts';
-
-/**
- * The one-shot convenience: create, prompt, collect, close.
- *
- * This is what a script or CI reaches for, and it is also the shape of the
- * "seam test" — everything here is interface B.
- */
-export async function runOnce(opts: RunOnce): Promise<RunResult> {
-  const dirijen = await createDirijen({
-    adapters: opts.adapters,
-    adapterSpecs: opts.adapterSpecs,
-    stateDir: opts.stateDir,
-    interactive: false,
-    onNoAnswer: opts.onNoAnswer ?? 'deny',
-  });
-
-  try {
-    const session = await dirijen.sessions.create({
-      adapterId: opts.adapterId,
-      cwd: opts.cwd,
-      model: opts.model,
-      permissionMode: opts.permissionMode,
-      addDirs: opts.addDirs,
-      onNoAnswer: opts.onNoAnswer ?? 'deny',
-    });
-
-    if (opts.policyFile) await dirijen.policy.load(opts.policyFile);
-
-    const turn = await dirijen.sessions.prompt(session.id, opts.prompt, {
-      signal: opts.signal,
-      interactive: false,
-      timeoutMs: opts.timeoutMs,
-    });
-
-    const messages = await dirijen.sessions.messages(session.id);
-    const finished = await dirijen.sessions.get(session.id);
-
-    return {
-      sessionId: session.id,
-      nativeId: finished.nativeId,
-      text: assistantText(messages) || turn.text,
-      stopReason: turn.stopReason ?? 'unknown',
-      state: finished.state,
-      messages,
-      events: await dirijen.events.agentHistory({ sessionId: session.id }),
-    };
-  } finally {
-    await dirijen.close();
-  }
-}

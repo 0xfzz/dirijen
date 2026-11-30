@@ -21,16 +21,13 @@ import {
   createCtx,
   DirijenError,
   defineAdapter,
-  get,
   type Model,
   type NativeSessionInfo,
-  num,
-  probeWith,
   type RunOptions,
   type SessionLaunch,
-  str,
   type ToolKind,
 } from '@dirijen/core/adapter';
+import { get, num, probeWith, str } from '@dirijen/exec';
 import { type RpcClient, type RpcServerRequest, startRpc } from './rpc.ts';
 
 /** The command that starts the server. Overridable, so tests can run a stand-in. */
@@ -613,6 +610,5 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     openSession: (launch: SessionLaunch) => openThread(ctx, argv, launch),
     listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd),
     models: () => listModels(ctx, argv),
-    resumeArgv: (nativeId) => ['codex', 'resume', nativeId],
   });
 }

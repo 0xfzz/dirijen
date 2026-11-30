@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildLaunch, capabilitiesFor, permissionModesFrom } from '@dirijen/core/adapter';
+import { buildLaunch, capabilitiesFor, permissionModesFrom } from '@dirijen/exec';
 import { codexSpec } from '../src/codex.ts';
 import { assertFlagsDocumented, BASE, helpOf } from './help.ts';
 

@@ -2,32 +2,12 @@
  * `@dirijen/core/adapter` — the surface a WRAPPER imports.
  *
  * A wrapper translates one harness into the Dirijen Protocol. It lives in its own
- * package and imports only this module, so it cannot depend on anything another
- * wrapper could not:
- *
- * ```ts
- * // my-wrapper/index.ts  — a separate package
- * import { defineAdapter, CONTRACT_VERSION } from '@dirijen/core/adapter';
- * import type { AgentAdapter, RunOptions, AgentEvent } from '@dirijen/core/adapter';
- *
- * export default defineAdapter({
- *   id: 'mine',
- *   name: 'Mine',
- *   tier: 'T2',
- *   async *run(opts) { … },
- * });
- * ```
- *
- * Two halves:
- *   - the **contract** (types, the version, `defineAdapter`) — what every
- *     wrapper must satisfy;
- *   - a **toolkit** of harness-neutral building blocks (the exec spec builder,
- *     fixture replay, a process/fs context, nested reads, typed errors). Using it
- *     is optional; nothing in it knows any harness or any vendor protocol.
+ * package and imports this module for the protocol contract, `defineAdapter`,
+ * typed errors, and the `CoreCtx` I/O interface. Protocol-specific wrapper
+ * toolkits live outside core (`@dirijen/exec`, `@dirijen/acp`, …).
  */
 
 export * from './contract/adapter.ts';
-export * from './contract/adapter-spec.ts';
 export * from './contract/attention.ts';
 export * from './contract/commands.ts';
 export * from './contract/events.ts';
@@ -56,7 +36,7 @@ const CAPABILITY_DEFAULTS: Capabilities = {
   mcp: false,
   images: false,
   // Absent-by-default gating flags: an adapter author opts IN by declaring the
-  // spec field that makes them true, so nothing is advertised that does not work.
+  // behavior that makes them true, so nothing is advertised that does not work.
   commands: false,
   fork: false,
   modes: false,
@@ -96,16 +76,9 @@ export function defineAdapter(definition: AdapterDefinition): AgentAdapter {
   if (typeof definition.probe !== 'function') {
     throw new Error(`defineAdapter(${definition.id}): 'probe' is required`);
   }
-  if (typeof definition.resumeArgv !== 'function') {
-    throw new Error(`defineAdapter(${definition.id}): 'resumeArgv' is required`);
-  }
 
   const attention = { ...ATTENTION_DEFAULTS, ...definition.attention };
-  // An adapter that cannot ask must say what happens instead, or a structured
-  // caller would wait forever (ch. 9 §9.3).
   if (!attention.structured && definition.onNoAnswer === undefined) {
-    // Not fatal: the session may still pass an answer, and it will. But a
-    // structured:false adapter with no default is a foot-gun worth naming.
     attention.outcomes = [];
   }
 
@@ -119,32 +92,6 @@ export function defineAdapter(definition: AdapterDefinition): AgentAdapter {
   };
 }
 
-// --- the toolkit: harness-neutral building blocks for wrapper authors --------
-
-export { pageNewestFirst } from './adapters/common/history-page.ts';
-export {
-  attachmentPaths,
-  attentionFor,
-  buildLaunch,
-  type CapabilityInput,
-  capabilitiesFor,
-  checkResumeArgv,
-  checkRules,
-  compileRules,
-  type Launch,
-  loginWith,
-  mcpServerConfig,
-  modelsWith,
-  probeWith,
-  pushArg,
-  stageJsonFile,
-  validateSpec,
-} from './adapters/common.ts';
-export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
-export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';
 export { type Child, type CoreCtx, type CtxOptions, createCtx, type SpawnOpts } from './core/ctx.ts';
 export { AdapterInvalidError, DirijenError, type DirijenErrorCode, ModelError } from './core/errors.ts';
-export { get, num, obj, str } from './data/get.ts';
-export { uniqueModels } from './data/models-spec.ts';
-export { CANONICAL_PERMISSION_MODES, permissionModesFrom } from './data/permissions.ts';
-export { type ExecOptions, runExec } from './transport/exec.ts';
+export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './data/permissions.ts';

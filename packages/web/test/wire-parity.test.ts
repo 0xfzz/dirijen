@@ -31,6 +31,16 @@ const WIRE = join(HERE, '..', 'src', 'server', 'wire.ts');
  */
 const NO_DIRECT_CALL = new Set(['GET /api/health', 'GET /api/events']);
 
+/** Routes that manage web client UI/workspace state rather than core protocol state. */
+const CLIENT_OWNED_CALLS = new Set([
+  'GET /api/workspaces',
+  'GET /api/workspaces/:id',
+  'POST /api/workspaces',
+  'POST /api/sessions/:id/rename',
+  'POST /api/sessions/:id/archive',
+  'POST /api/sessions/:id/seen',
+]);
+
 interface Declared {
   method: string;
   path: string;
@@ -77,7 +87,7 @@ test('every route has exactly one core call behind it (the mechanical-map rule)'
 
   for (const route of routes) {
     const key = `${route.method} ${route.path}`;
-    if (NO_DIRECT_CALL.has(key)) continue;
+    if (NO_DIRECT_CALL.has(key) || CLIENT_OWNED_CALLS.has(key)) continue;
     if (route.calls.length === 0) offenders.push(`${key} → no core call`);
   }
 

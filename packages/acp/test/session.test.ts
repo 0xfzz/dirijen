@@ -39,7 +39,6 @@ const spec: AcpAdapterSpec = {
     },
   },
   auth: { allowed: ['api-key'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
-  resumeArgv: (id) => ['fake', id],
 };
 
 const adapter = defineAcpAdapter(spec);

@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createDirijen, type Dirijen } from '@dirijen/core';
-import { type DirijenError, get, str } from '@dirijen/core/adapter';
+import type { DirijenError } from '@dirijen/core/adapter';
+import { get, str } from '@dirijen/exec';
 import { type AcpAdapterSpec, defineAcpAdapter, modelsFromHandshakeSpec } from '../src/index.ts';
 
 const MACP_AGENT = `
@@ -67,7 +68,6 @@ const macpSpec = (agent: string): AcpAdapterSpec => ({
   },
   attention: { structured: true },
   auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
-  resumeArgv: (id) => ['node', agent, '--continue', id],
 });
 
 async function world(): Promise<{ d: Dirijen; dir: string; done: () => Promise<void> }> {

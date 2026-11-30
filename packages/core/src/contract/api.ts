@@ -18,18 +18,9 @@ import type { HarnessState } from './state.ts';
 
 export type { Message, MessageOpts } from './message.ts';
 
-export interface Workspace {
-  id: string;
-  name: string;
-  /** The grouping / isolation boundary (ch. 7 §7.6). */
-  cwd: string;
-  createdAt: number;
-}
-
 export interface Session {
   id: string;
   adapterId: string;
-  workspaceId: string;
   /**
    * Lineage, recorded now, meaningful in v2 (ch. 7 §7.6). No orchestration
    * logic ships in v1 — these exist so adding it is policy, not a migration.
@@ -40,7 +31,6 @@ export interface Session {
   state: HarnessState;
   /** The harness's own id, for resume (ch. 8 §8.3.3). */
   nativeId: string | null;
-  resumeArgv: string[] | null;
   /**
    * Set when this session was adopted from a conversation the harness already had.
    * Only such a session has a past the core log does not hold, so only it pages
@@ -75,19 +65,12 @@ export interface Session {
   availableModes: PermissionMode[];
   /** The harness's current mode id, as it reported it. */
   modeCurrent?: string;
-  /**
-   * Who chose `title`. A title the caller gave is never overwritten by one the
-   * harness suggests later; only a title we never had is filled in.
-   */
-  titleSource?: 'user' | 'harness';
   createdAt: number;
   updatedAt: number;
   /** Highest event seq applied to this session. */
   lastSeq: number;
   /** Ids of attention requests still awaiting an answer. */
   pendingAttention: string[];
-  /** `done` is "finished and not yet observed" (ch. 9 §9.4). */
-  seen: boolean;
   /** Incremented on every (re)start; stale answers are rejected (§9.5). */
   generation: number;
   /** Set when the turn ended badly, or a launch was refused. */
@@ -98,8 +81,6 @@ export interface Session {
   onNoAnswer: 'deny' | 'cancel' | 'defer' | 'allow_once';
   /** What the adapter granted up front, when it cannot ask. */
   preAuthorize: { allow: string[]; deny: string[] } | null;
-  /** Archived sessions are kept, but hidden from a default listing. */
-  archived?: boolean;
   /** The configuration options the harness advertised (a replacement list). */
   configOptions?: ConfigOption[];
   /** Follow-up prompts the harness proposed, most recent list (a replacement list). */
@@ -109,7 +90,6 @@ export interface Session {
 export interface CreateSession {
   adapterId: string;
   cwd: string;
-  workspaceId?: string;
   model?: string;
   permissionMode?: string;
   addDirs?: string[];
@@ -166,7 +146,7 @@ export interface PromptOpts {
 }
 
 /** Everything `fork()` may override; the rest is inherited from the parent. */
-export type ForkOptions = Omit<CreateSession, 'adapterId' | 'cwd' | 'workspaceId' | 'parentSessionId'>;
+export type ForkOptions = Omit<CreateSession, 'adapterId' | 'cwd' | 'parentSessionId'>;
 
 export interface Prompt {
   text: string;
@@ -189,13 +169,10 @@ export interface Turn {
 
 export interface SessionFilter {
   adapterId?: string;
-  workspaceId?: string;
   state?: HarnessState | HarnessState[];
   parentSessionId?: string | null;
-  /** Blocked first, then working, then the rest (ch. 9 §9.9). */
+  /** Only blocked sessions or sessions with pending attention. */
   needingAttention?: boolean;
-  /** `true` = only archived; `false` = only live. Omit for both. */
-  archived?: boolean;
 }
 
 export interface AttentionFilter {
@@ -223,23 +200,11 @@ export interface Decision {
 
 export interface DirijenOptions {
   // Core ships no harness. Every harness arrives through a wrapper package,
-  // passed below: a constructed adapter, or an exec spec core builds itself.
-  /** Wrapped harnesses, already constructed (`defineAdapter`, or a wrapper's own builder). */
+  // constructed as an `AgentAdapter`.
+  /** Wrapped harnesses, already constructed (`defineAdapter`, or a wrapper builder like `@dirijen/exec` / `@dirijen/acp`). */
   adapters?: import('./adapter.ts').AgentAdapter[];
-  /**
-   * Exec adapter specs (NDJSON over stdio), built with core's own context.
-   *
-   * A spec needs a context to spawn and probe, which a caller does not have — so
-   * the runtime supplies its own. A wrapper for any other protocol builds its
-   * adapter itself and passes it in `adapters`.
-   */
-  adapterSpecs?: import('./adapter-spec.ts').AdapterSpec[];
   /** Where session state and the event log persist. */
   stateDir?: string;
-  /** A policy file applied to every session (ch. 9 §9.6). */
-  policyFile?: string;
-  /** Emit OSC 7501 status lines on stdout (ch. 9 §9.9). */
-  statusOsc?: boolean;
   /**
    * Is a human (or a policy) around to answer attention?
    *
@@ -287,11 +252,6 @@ export interface Dirijen {
      */
     listNative(id: string, opts?: { cwd?: string }): Promise<import('./adapter.ts').NativeSessionInfo[]>;
   };
-  workspaces: {
-    create(init: { cwd: string; name?: string }): Promise<Workspace>;
-    list(): Promise<Workspace[]>;
-    get(id: string): Promise<Workspace>;
-  };
   sessions: {
     create(init: CreateSession): Promise<Session>;
     get(id: string): Promise<Session>;
@@ -332,9 +292,6 @@ export interface Dirijen {
     close(id: string): Promise<void>;
     /** The transcript — a projection of the event stream (FR-9). */
     messages(id: string, opts?: MessageOpts): Promise<Message[]>;
-    export(id: string, format: 'json' | 'markdown'): Promise<string | Message[]>;
-    /** Mark a finished session as observed; `done` -> `idle` (ch. 9 §9.4). */
-    seen(id: string): Promise<Session>;
     /**
      * Summarise the session's context to free window space. Gated by
      * `capabilities.compact`. Not a turn: it runs between turns, and its progress
@@ -363,10 +320,6 @@ export interface Dirijen {
       id: string,
       opts?: { cursor?: string; limit?: number },
     ): Promise<import('./adapter.ts').NativeHistoryPage>;
-    /** Give the session a name. The caller's name is never overwritten by the harness's. */
-    rename(id: string, title: string): Promise<Session>;
-    /** Archive (or, with `false`, unarchive) a session. Its history is kept. */
-    archive(id: string, archived?: boolean): Promise<Session>;
     /**
      * Set one configuration option, by its id, from `configOptions`. Validated
      * against the option's choices. Gated by `capabilities.config`; needs an idle
@@ -391,7 +344,6 @@ export interface Dirijen {
     answer(id: string, requestId: string, generation: number, outcome: AttentionOutcome): Promise<Acceptance>;
   };
   policy: {
-    load(file: string): Promise<void>;
     add(rules: unknown[]): void;
     explain(intent: PolicyIntent): Promise<Decision>;
   };
@@ -423,29 +375,4 @@ export interface Dirijen {
 export interface LoginResult {
   ok: boolean;
   detail: string;
-}
-
-export interface RunOnce extends Pick<DirijenOptions, 'adapters' | 'adapterSpecs' | 'stateDir'> {
-  /** Must be one of the wrappers passed in `adapters` / `adapterSpecs`. */
-  adapterId: string;
-  cwd: string;
-  prompt: string;
-  model?: string;
-  permissionMode?: string;
-  addDirs?: string[];
-  signal?: AbortSignal;
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
-  /** Auto-answer attention with a policy file (ch. 9 §9.6). */
-  policyFile?: string;
-  timeoutMs?: number;
-}
-
-export interface RunResult {
-  sessionId: string;
-  nativeId: string | null;
-  text: string;
-  stopReason: string;
-  state: HarnessState;
-  messages: Message[];
-  events: DirijenEvent[];
 }

@@ -202,7 +202,6 @@ function liveAdapter(o: LiveOptions = {}) {
       stats.runs += 1;
       yield { type: 'turn.completed', stopReason: 'end_turn' };
     },
-    resumeArgv: (id) => ['live', '--resume', id],
     openSession,
     ...(o.list
       ? {
@@ -888,28 +887,19 @@ test('suggestions — the harness proposes follow-ups, kept as a replacement lis
   }
 });
 
-test('housekeeping — rename is kept over the harness title, archive hides, delete removes', async () => {
+test('delete removes a session record and emits session.deleted', async () => {
   const { d, cwd, done } = await world();
   try {
-    const a = await d.sessions.create({ adapterId: 'live', cwd, onNoAnswer: 'deny' });
-    const b = await d.sessions.create({ adapterId: 'live', cwd, onNoAnswer: 'deny' });
-    await d.sessions.rename(a.id, 'Migration work');
+    const a = await d.sessions.create({
+      adapterId: 'live',
+      cwd,
+      title: 'Migration work',
+      onNoAnswer: 'deny',
+    });
     await d.sessions.prompt(a.id, 'go');
-    assert.equal((await d.sessions.get(a.id)).title, 'Migration work', 'the caller keeps the name');
+    assert.equal((await d.sessions.get(a.id)).title, 'Migration work', 'the initial caller title stays');
 
-    await d.sessions.archive(a.id);
-    const live = await d.sessions.list({ archived: false });
-    assert.deepEqual(
-      live.map((x) => x.id),
-      [b.id],
-    );
-    assert.deepEqual(
-      (await d.sessions.list({ archived: true })).map((x) => x.id),
-      [a.id],
-    );
-    await d.sessions.archive(a.id, false);
-    assert.equal((await d.sessions.get(a.id)).archived, undefined);
-
+    const b = await d.sessions.create({ adapterId: 'live', cwd, onNoAnswer: 'deny' });
     await d.sessions.delete(b.id);
     await assert.rejects(d.sessions.get(b.id), code('SESSION_NOT_FOUND'));
     const deleted = await d.events.history({ types: ['session.deleted'] });

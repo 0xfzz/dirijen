@@ -18,7 +18,7 @@ export interface SessionFactory {
   /** Resolve what happens when nobody answers; refuses a deadlocking policy. */
   resolveNoAnswer(adapter: AgentAdapter, init: CreateSession): NoAnswerPolicy;
   /** A fresh `starting` session. Not yet stored or published. */
-  build(adapter: AgentAdapter, init: CreateSession, workspaceId: string, onNoAnswer: NoAnswerPolicy): Session;
+  build(adapter: AgentAdapter, init: CreateSession, onNoAnswer: NoAnswerPolicy): Session;
 }
 
 export interface FactoryDeps {
@@ -57,20 +57,16 @@ export function createSessionFactory(deps: FactoryDeps): SessionFactory {
       return onNoAnswer;
     },
 
-    build(adapter, init, workspaceId, onNoAnswer) {
+    build(adapter, init, onNoAnswer) {
       const mcpServers = init.mcpServers && init.mcpServers.length > 0 ? init.mcpServers : undefined;
       return {
         id: nextId(),
         adapterId: adapter.id,
-        workspaceId,
         parentSessionId: init.parentSessionId ?? null,
         cwd: init.cwd,
         title: init.title,
-        // A title the caller chose outranks one the harness suggests later.
-        ...(init.title ? { titleSource: 'user' as const } : {}),
         state: 'starting',
         nativeId: null,
-        resumeArgv: null,
         forkFrom: null,
         commands: [],
         availableModes: [],
@@ -81,7 +77,6 @@ export function createSessionFactory(deps: FactoryDeps): SessionFactory {
         updatedAt: now(),
         lastSeq: 0,
         pendingAttention: [],
-        seen: false,
         generation: 0,
         preAuthorized: !adapter.attention.structured,
         onNoAnswer,

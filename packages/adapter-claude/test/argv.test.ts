@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createDirijen } from '@dirijen/core';
-import { buildLaunch, capabilitiesFor } from '@dirijen/core/adapter';
+import { buildLaunch, capabilitiesFor, defineExecAdapter } from '@dirijen/exec';
 import { claudeSpec } from '../src/claude.ts';
 import { assertFlagsDocumented, BASE } from './help.ts';
 
@@ -58,7 +58,7 @@ test('capabilities — MCP, fork, schema, effort and commands; no images in `-p`
 
 test("permissions — all four canonical modes map onto claude's own", async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-claude-'));
-  const dirijen = await createDirijen({ adapterSpecs: [claudeSpec], stateDir: dir });
+  const dirijen = await createDirijen({ adapters: [defineExecAdapter(claudeSpec)], stateDir: dir });
   try {
     const info = await dirijen.adapters.get('claude');
     assert.deepEqual(

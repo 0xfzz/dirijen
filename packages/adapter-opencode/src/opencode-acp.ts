@@ -24,7 +24,7 @@
  */
 import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
 import type { AgentAdapter, CoreCtx } from '@dirijen/core/adapter';
-import { get, str } from '@dirijen/core/adapter';
+import { get, str } from '@dirijen/exec';
 import { opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
@@ -88,8 +88,6 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   // opencode-sessions.ts.
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
-
-  resumeArgv: (nativeId) => ['opencode', '--session', nativeId],
 };
 
 /**

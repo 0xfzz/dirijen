@@ -20,7 +20,8 @@
     "@dirijen/adapter-claude": "*",
     "@dirijen/adapter-codex": "*",
     "@dirijen/adapter-opencode": "*",
-    "@dirijen/core": "*"
+    "@dirijen/core": "*",
+    "@dirijen/exec": "*"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

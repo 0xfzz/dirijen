@@ -129,9 +129,9 @@ export function endedState(stopReason: string, hasSurvivingQuestion: boolean): S
   if (stopReason === 'cancelled') return 'cancelled';
   if (stopReason === 'error') return 'errored';
   // A turn-ending ask: the turn is over but a question is outstanding, so the
-  // session is `blocked` — visible, sorted first, and promptable because no turn
+  // session is `blocked` — visible and promptable because no turn
   // is running (see `assertPromptable`).
-  return hasSurvivingQuestion ? 'blocked' : 'done';
+  return hasSurvivingQuestion ? 'blocked' : 'idle';
 }
 
 /** The launch facts inside a turn's options: everything except the per-turn parts. */
@@ -354,7 +354,6 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
     start(session, adapter, text, opts) {
       session.generation += 1;
-      session.seen = false;
       session.error = undefined;
 
       const model = opts.model ?? session.model;

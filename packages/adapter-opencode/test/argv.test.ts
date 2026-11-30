@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildLaunch, capabilitiesFor, permissionModesFrom } from '@dirijen/core/adapter';
+import { buildLaunch, capabilitiesFor, permissionModesFrom } from '@dirijen/exec';
 import { opencodeSpec } from '../src/opencode.ts';
 import { assertFlagsDocumented, BASE } from './help.ts';
 

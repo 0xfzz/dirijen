@@ -9,7 +9,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ExecAdapterSpec } from '@dirijen/core/adapter';
+import type { ExecAdapterSpec } from '@dirijen/exec';
 import { startServer, type Running } from '../server.ts';
 import { demoSpec } from './fixtures/spec.ts';
 

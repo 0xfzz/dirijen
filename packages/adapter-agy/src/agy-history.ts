@@ -19,13 +19,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import {
-  type Block,
-  type Message,
-  type NativeHistoryPage,
-  type NativeHistoryRequest,
-  pageNewestFirst,
-} from '@dirijen/core/adapter';
+import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
+import { pageNewestFirst } from '@dirijen/exec';
 
 interface Field {
   num: number;

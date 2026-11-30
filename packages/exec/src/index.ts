@@ -1,0 +1,16 @@
+/**
+ * `@dirijen/exec` — the exec/NDJSON wrapper builder and helper toolkit.
+ *
+ * Wrappers for stdio/NDJSON CLIs use `defineExecAdapter` and the shared spec
+ * types/helpers here; `@dirijen/core` knows only `AgentAdapter` / `AgentSession`.
+ */
+
+export { pageNewestFirst } from './adapters/common/history-page.ts';
+export * from './adapters/common.ts';
+export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
+export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';
+export { get, isRecord, num, obj, str } from './data/get.ts';
+export { uniqueModels } from './data/models-spec.ts';
+export { permissionModesFrom } from './data/permissions.ts';
+export * from './spec.ts';
+export { type ExecOptions, runExec } from './transport/exec.ts';

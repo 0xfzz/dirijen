@@ -20,13 +20,8 @@
  *      ACP-standard shape.
  */
 import type { AcpAdapterSpec } from '@dirijen/acp';
-import {
-  type AttentionOption,
-  type AttentionRequestDraft,
-  get,
-  type Question,
-  str,
-} from '@dirijen/core/adapter';
+import type { AttentionOption, AttentionRequestDraft, Question } from '@dirijen/core/adapter';
+import { get, str } from '@dirijen/exec';
 import { readAgyHistory } from './agy-history.ts';
 import { listAgyConversations } from './agy-sessions.ts';
 
@@ -207,6 +202,4 @@ export const agySpec: AcpAdapterSpec = {
   // cannot be applied rather than returning nothing.
   nativeSessions: listAgyConversations,
   nativeHistory: readAgyHistory,
-
-  resumeArgv: (nativeId) => ['agy', '--conversation', nativeId],
 };

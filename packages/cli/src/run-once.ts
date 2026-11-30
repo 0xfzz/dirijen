@@ -1,0 +1,101 @@
+import { readFile } from 'node:fs/promises';
+import {
+  createDirijen,
+  type DirijenEvent,
+  type DirijenOptions,
+  type HarnessState,
+  type Message,
+} from '@dirijen/core';
+
+export interface RunOnce extends Pick<DirijenOptions, 'adapters' | 'stateDir'> {
+  /** Must be one of the adapters passed in `adapters`. */
+  adapterId: string;
+  cwd: string;
+  prompt: string;
+  model?: string;
+  permissionMode?: string;
+  addDirs?: string[];
+  signal?: AbortSignal;
+  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  /** Auto-answer attention with a policy JSON file. */
+  policyFile?: string;
+  timeoutMs?: number;
+}
+
+export interface RunResult {
+  sessionId: string;
+  nativeId: string | null;
+  text: string;
+  stopReason: string;
+  state: HarnessState;
+  messages: Message[];
+  events: DirijenEvent[];
+}
+
+/** Concatenate the assistant's text blocks from a projected transcript (ignoring subagents). */
+export function assistantText(messages: readonly Message[]): string {
+  return messages
+    .filter((message) => message.role === 'assistant' && !message.agentId)
+    .flatMap((message) => message.blocks)
+    .filter((block): block is Extract<Message['blocks'][number], { type: 'text' }> => block.type === 'text')
+    .map((block) => block.text)
+    .join('\n');
+}
+
+/** Read a policy JSON file (either `[...]` or `{ "policy": [...] }`). */
+export async function readPolicyRules(file: string): Promise<unknown[]> {
+  const raw = JSON.parse(await readFile(file, 'utf8')) as unknown;
+  const rules = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object' && raw !== null && 'policy' in raw && Array.isArray(raw.policy)
+      ? raw.policy
+      : undefined;
+  if (!rules || rules.length === 0) {
+    throw new Error(`${file}: expected a JSON array of rules, or { "policy": [...] }`);
+  }
+  return rules;
+}
+
+/** One-shot client convenience: create runtime, run one turn, collect output, close. */
+export async function runOnce(opts: RunOnce): Promise<RunResult> {
+  const dirijen = await createDirijen({
+    adapters: opts.adapters,
+    stateDir: opts.stateDir,
+    interactive: false,
+    onNoAnswer: opts.onNoAnswer ?? 'deny',
+  });
+
+  try {
+    if (opts.policyFile) dirijen.policy.add(await readPolicyRules(opts.policyFile));
+
+    const session = await dirijen.sessions.create({
+      adapterId: opts.adapterId,
+      cwd: opts.cwd,
+      model: opts.model,
+      permissionMode: opts.permissionMode,
+      addDirs: opts.addDirs,
+      onNoAnswer: opts.onNoAnswer ?? 'deny',
+    });
+
+    const turn = await dirijen.sessions.prompt(session.id, opts.prompt, {
+      signal: opts.signal,
+      interactive: false,
+      timeoutMs: opts.timeoutMs,
+    });
+
+    const messages = await dirijen.sessions.messages(session.id);
+    const finished = await dirijen.sessions.get(session.id);
+
+    return {
+      sessionId: session.id,
+      nativeId: finished.nativeId,
+      text: assistantText(messages) || turn.text,
+      stopReason: turn.stopReason ?? 'unknown',
+      state: finished.state,
+      messages,
+      events: await dirijen.events.agentHistory({ sessionId: session.id }),
+    };
+  } finally {
+    await dirijen.close();
+  }
+}

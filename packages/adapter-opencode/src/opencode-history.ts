@@ -11,13 +11,8 @@ import { closeSync, openSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  type Block,
-  type Message,
-  type NativeHistoryPage,
-  type NativeHistoryRequest,
-  pageNewestFirst,
-} from '@dirijen/core/adapter';
+import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
+import { pageNewestFirst } from '@dirijen/exec';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);

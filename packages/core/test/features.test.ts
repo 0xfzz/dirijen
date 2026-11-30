@@ -10,14 +10,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capabilitiesFor } from '../src/adapters/common.ts';
-import {
-  commandIn,
-  formatCommand,
-  isCommandName,
-  parseCommand,
-  validCommands,
-} from '../src/contract/commands.ts';
+import { isCommandName, validCommands } from '../src/contract/commands.ts';
 import { AGENT_EVENT_TYPES } from '../src/contract/events.ts';
 import type { DirijenError } from '../src/core/errors.ts';
 import { createHarness } from './helpers.ts';
@@ -25,22 +18,6 @@ import { createHarness } from './helpers.ts';
 const isCode = (code: DirijenError['code']) => (error: unknown) => (error as DirijenError).code === code;
 
 // --- commands: the text convention -----------------------------------------
-
-test('commands — a command is prompt text, and `/name rest` parses unambiguously', () => {
-  assert.equal(formatCommand('web'), '/web');
-  assert.equal(formatCommand({ name: 'web', description: '' }, '  protocols '), '/web protocols');
-
-  assert.deepEqual(parseCommand('/web agent protocol'), { name: 'web', input: 'agent protocol' });
-  assert.deepEqual(parseCommand('/web'), { name: 'web', input: '' });
-
-  // The whitespace rule is what makes the name a name: `/webfoo` must NOT parse
-  // as `web` with input `foo`, or a plain prompt would look like an invocation.
-  assert.deepEqual(parseCommand('/webfoo'), { name: 'webfoo', input: '' });
-  assert.deepEqual(parseCommand('/web-search a b'), { name: 'web-search', input: 'a b' });
-
-  assert.equal(parseCommand('hello'), null);
-  assert.equal(parseCommand('/'), null);
-});
 
 test('commands — a catalogue rejects what could never be invoked', () => {
   assert.equal(isCommandName('web'), true);
@@ -56,20 +33,6 @@ test('commands — a catalogue rejects what could never be invoked', () => {
     ['ok'],
   );
 });
-
-test('commands — only an ADVERTISED name is an invocation', () => {
-  const catalogue = [
-    { name: 'web', description: '' },
-    { name: 'test', description: '' },
-  ];
-  assert.equal(commandIn('/web a query', catalogue)?.name, 'web');
-  assert.equal(commandIn('/test', catalogue)?.name, 'test');
-  // Text naming a command the agent never advertised is an ordinary prompt.
-  assert.equal(commandIn('/deploy now', catalogue), null);
-  assert.equal(commandIn('/webfoo', catalogue), null);
-});
-
-// --- capabilities: derived, so they cannot lie ------------------------------
 
 // --- session level: the catalogue, fork, continue, mode ---------------------
 
@@ -225,44 +188,6 @@ test('prompt — an adapter that DOES accept attachments is allowed to run', asy
 });
 
 // --- the invariant that makes the flags trustworthy ------------------------
-
-test('capabilities — a spec cannot declare what it cannot deliver', () => {
-  const launchOnly = { argv: ['x'], prompt: { flag: '--prompt' } };
-
-  const lying = capabilitiesFor(
-    {
-      // The declaration says everything is supported...
-      capabilities: { mcp: true, images: true, fork: true, commands: true },
-      // ...but the spec gives no way to do any of it.
-      launch: launchOnly,
-    },
-    { selectModel: false },
-  );
-
-  assert.equal(lying.mcp, false, 'no mcpConfig means no MCP, whatever the declaration says');
-  assert.equal(lying.images, false, 'no attach flag means no attachments');
-  assert.equal(lying.fork, false, 'no fork flag means no fork');
-  assert.equal(lying.commands, false, 'no commands hook means no catalogue');
-  // Descriptive flags describe the TRANSPORT, so they may be declared freely.
-  assert.equal(lying.streaming, true);
-
-  // The same spec, now with the fields that actually enable each capability.
-  const honest = capabilitiesFor(
-    {
-      launch: {
-        ...launchOnly,
-        mcpConfig: { flag: '--mcp-config' },
-        attach: { flag: '--image' },
-        fork: { flag: '--fork-session' },
-      },
-    },
-    { selectModel: true },
-  );
-  assert.equal(honest.mcp, true);
-  assert.equal(honest.images, true);
-  assert.equal(honest.fork, true);
-  assert.equal(honest.selectModel, true);
-});
 
 test('events — the two new agent events are part of the frozen list', () => {
   // A consumer switches exhaustively over AGENT_EVENT_TYPES, so a variant that

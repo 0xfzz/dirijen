@@ -53,10 +53,6 @@ export function createExampleAdapter(options: ExampleOptions = {}) {
       yield { type: 'usage', inputTokens: 3, outputTokens: 2 };
       yield { type: 'turn.completed', stopReason: 'end_turn' };
     },
-
-    resumeArgv(nativeId: string) {
-      return [binary, '--continue', nativeId];
-    },
   });
 }
 

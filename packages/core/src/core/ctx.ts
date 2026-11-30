@@ -75,8 +75,6 @@ export interface CoreCtx {
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
   /** Where we are running from — the default workspace. */
   cwd(): string;
-  /** OSC 7501 and friends go here (ch. 9 §9.9). */
-  writeOut(text: string): void;
 }
 
 export interface CtxOptions {
@@ -95,6 +93,5 @@ export function createCtx(opts: CtxOptions = {}): CoreCtx {
     which,
     sleep,
     cwd: () => process.cwd(),
-    writeOut: (text) => process.stdout.write(text),
   };
 }

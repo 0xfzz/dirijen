@@ -19,13 +19,8 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import {
-  type Block,
-  type Message,
-  type NativeHistoryPage,
-  type NativeHistoryRequest,
-  pageNewestFirst,
-} from '@dirijen/core/adapter';
+import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
+import { pageNewestFirst } from '@dirijen/exec';
 
 type Line = Record<string, unknown>;
 

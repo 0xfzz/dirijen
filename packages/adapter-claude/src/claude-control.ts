@@ -38,15 +38,13 @@
  * `answers` is keyed by the QUESTION TEXT (not an index or an id), so a question's
  * prompt is its stable key on the way back.
  */
-import {
-  type AttentionOption,
-  type AttentionOutcome,
-  type AttentionRequestDraft,
-  type ControlSpec,
-  type Line,
-  type Question,
-  str,
+import type {
+  AttentionOption,
+  AttentionOutcome,
+  AttentionRequestDraft,
+  Question,
 } from '@dirijen/core/adapter';
+import { type ControlSpec, type Line, str } from '@dirijen/exec';
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value)

@@ -24,8 +24,10 @@ import type {
   AttentionOutcome,
   AttentionRequest,
 } from '../contract/attention.ts';
-import { isRecord } from '../data/get.ts';
 import { AdapterInvalidError, never } from './errors.ts';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export type PolicyAction =
   | 'allow_once'
@@ -74,8 +76,6 @@ export interface PolicyRule {
 
 export interface PolicyEngine {
   add(raw: unknown[], source?: string): number;
-  /** Load rules from JSON: an array, or `{ "policy": [...] }`. */
-  loadJson(text: string, source: string): number;
   isEmpty(): boolean;
   rules(): readonly PolicyRule[];
   explain(intent: PolicyIntent): Decision;
@@ -243,28 +243,6 @@ export function createPolicy(): PolicyEngine {
   const engine: PolicyEngine = {
     add(raw, source = 'inline') {
       return appendRules(raw, source);
-    },
-
-    loadJson(text, source) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch (error) {
-        throw new AdapterInvalidError(source, `not valid JSON: ${String(error)}`);
-      }
-
-      // Accept either a bare array or `{ "policy": [...] }`, so a file can carry
-      // comments-adjacent metadata later without breaking the common shape.
-      const rawEntries = Array.isArray(parsed)
-        ? parsed
-        : isRecord(parsed) && Array.isArray(parsed.policy)
-          ? (parsed.policy as unknown[])
-          : undefined;
-      if (!rawEntries || rawEntries.length === 0) {
-        throw new AdapterInvalidError(source, 'expected a JSON array of rules, or { "policy": [...] }');
-      }
-
-      return appendRules(rawEntries, source);
     },
 
     isEmpty: () => entries.length === 0,

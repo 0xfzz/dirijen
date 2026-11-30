@@ -1,5 +1,5 @@
 /**
- * The session store: sessions, workspaces, attention, and the event log.
+ * The session store: sessions, attention, and the event log.
  *
  * All mutable state lives here and is *passed in* — there is no module-level
  * mutable state anywhere in core (ch. 7 §8.11).
@@ -8,7 +8,7 @@
  * through the projector, so the two can never disagree (FR-9).
  */
 
-import type { Session, Workspace } from '../contract/api.ts';
+import type { Session } from '../contract/api.ts';
 import type { PendingAttention } from '../contract/attention.ts';
 import type { StreamItem } from '../contract/events.ts';
 import type { CoreCtx } from './ctx.ts';
@@ -19,10 +19,6 @@ export interface Store {
   getSession(id: string): Session | undefined;
   allSessions(): Session[];
   deleteSession(id: string): void;
-
-  putWorkspace(workspace: Workspace): void;
-  getWorkspace(id: string): Workspace | undefined;
-  allWorkspaces(): Workspace[];
 
   putRequest(record: PendingAttention): void;
   getRequest(id: string): PendingAttention | undefined;
@@ -53,7 +49,6 @@ export interface StoreOptions {
 }
 
 const SESSIONS = 'sessions.json';
-const WORKSPACES = 'workspaces.json';
 const ATTENTION = 'attention.json';
 const LOG = 'events.ndjson';
 const LOCK = 'dirijen.lock';
@@ -82,7 +77,6 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
   const file = (name: string): string => `${dir}/${name}`;
 
   const sessions = new Map<string, Session>();
-  const workspaces = new Map<string, Workspace>();
   const requests = new Map<string, PendingAttention>();
 
   let logHandle: Promise<void> = Promise.resolve();
@@ -182,13 +176,6 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
       snapshot();
     },
 
-    putWorkspace(workspace) {
-      workspaces.set(workspace.id, workspace);
-      snapshot();
-    },
-    getWorkspace: (id) => workspaces.get(id),
-    allWorkspaces: () => [...workspaces.values()],
-
     putRequest(record) {
       requests.set(record.request.id, record);
       snapshot();
@@ -226,7 +213,6 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
         // every consumer can read them without a `??` at each access.
         sessions.set(s.id, { ...s, commands: s.commands ?? [], forkFrom: s.forkFrom ?? null });
       }
-      for (const w of await readJson<Workspace[]>(WORKSPACES, [])) workspaces.set(w.id, w);
       for (const r of await readJson<PendingAttention[]>(ATTENTION, [])) {
         requests.set(r.request.id, r);
       }
@@ -243,7 +229,6 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
         dirty = false;
         await Promise.all([
           ctx.fs.write(file(SESSIONS), JSON.stringify([...sessions.values()], null, 2)),
-          ctx.fs.write(file(WORKSPACES), JSON.stringify([...workspaces.values()], null, 2)),
           ctx.fs.write(file(ATTENTION), JSON.stringify([...requests.values()], null, 2)),
         ]);
       });

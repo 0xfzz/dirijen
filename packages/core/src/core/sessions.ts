@@ -22,7 +22,6 @@ import type {
   Session,
   SessionFilter,
   Turn,
-  Workspace,
 } from '../contract/api.ts';
 import type { Command } from '../contract/commands.ts';
 import type { ConfigOption, DirijenEvent } from '../contract/events.ts';
@@ -31,7 +30,6 @@ import type { AttentionRouter } from './attention.ts';
 import type { Bus } from './bus.ts';
 import type { CoreCtx } from './ctx.ts';
 import { DirijenError } from './errors.ts';
-import { ATTENTION_RANK } from './fsm.ts';
 import type { PolicyEngine } from './policy.ts';
 import type { Registry } from './registry.ts';
 import { createSessionFactory } from './session/factory.ts';
@@ -50,12 +48,10 @@ import type { LiveHandleField } from './session/handles.ts';
 import { createLifecycle } from './session/lifecycle.ts';
 import { createModelCatalog } from './session/models.ts';
 import { createPromptQueue } from './session/queue.ts';
-import { boundedArgv, createEventReducer } from './session/reducer.ts';
+import { createEventReducer } from './session/reducer.ts';
 import { createTurnRunner } from './session/turn.ts';
-import { createWorkspaces } from './session/workspaces.ts';
-import type { StatusEmitter } from './status-osc.ts';
 import type { Store } from './store.ts';
-import { project, toMarkdown } from './transcript.ts';
+import { project } from './transcript.ts';
 
 export interface SessionsOptions {
   ctx: CoreCtx;
@@ -64,7 +60,6 @@ export interface SessionsOptions {
   router: AttentionRouter;
   registry: Registry;
   policy: PolicyEngine;
-  status: StatusEmitter;
   /** Dev: illegal FSM transitions throw. Prod: they log. */
   strict: boolean;
   /** Is a human (or a policy) around to answer attention by default? */
@@ -77,7 +72,6 @@ export interface SessionsOptions {
 }
 
 export interface Sessions {
-  ensureWorkspace(cwd: string, name?: string): Workspace;
   create(init: CreateSession): Session;
   get(id: string): Session;
   list(filter?: SessionFilter): Session[];
@@ -98,12 +92,8 @@ export interface Sessions {
   resume(id: string): Promise<Session>;
   close(id: string): Promise<void>;
   messages(id: string, opts?: MessageOpts): Message[];
-  export(id: string, format: 'json' | 'markdown'): string | Message[];
-  seen(id: string): Session;
   /** Summarise the session's context. Gated by `capabilities.compact`. */
   compact(id: string): Promise<void>;
-  rename(id: string, title: string): Session;
-  archive(id: string, archived?: boolean): Session;
   setConfig(id: string, optionId: string, value: string | boolean): Promise<Session>;
   shell(id: string, command: string): Promise<void>;
   stopTask(id: string, taskId: string): Promise<void>;
@@ -131,13 +121,11 @@ export interface Sessions {
 const normalise = (value: string | null): string | null =>
   value === null || value.trim() === '' ? null : value.trim();
 
-/** Newest first by attention rank, then recency. */
-const byAttention = (a: Session, b: Session): number =>
-  ATTENTION_RANK[a.state] - ATTENTION_RANK[b.state] || b.updatedAt - a.updatedAt;
+/** Most recently updated first. */
+const byRecency = (a: Session, b: Session): number => b.updatedAt - a.updatedAt;
 
 function matches(session: Session, filter: SessionFilter): boolean {
   if (filter.adapterId && session.adapterId !== filter.adapterId) return false;
-  if (filter.workspaceId && session.workspaceId !== filter.workspaceId) return false;
   if (filter.parentSessionId !== undefined && session.parentSessionId !== filter.parentSessionId) {
     return false;
   }
@@ -148,7 +136,6 @@ function matches(session: Session, filter: SessionFilter): boolean {
   if (filter.needingAttention && session.state !== 'blocked' && session.pendingAttention.length === 0) {
     return false;
   }
-  if (filter.archived !== undefined && (session.archived ?? false) !== filter.archived) return false;
   return true;
 }
 
@@ -181,11 +168,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
   const { ctx, store, bus, router, registry, policy } = opts;
   const now = (): number => ctx.clock.now();
 
-  const lifecycle = createLifecycle({ ctx, store, bus, router, status: opts.status, strict: opts.strict });
+  const lifecycle = createLifecycle({ ctx, store, bus, strict: opts.strict });
   const models = createModelCatalog({ ctx, registry, env: opts.env });
-  const workspaces = createWorkspaces(store, now);
   const factory = createSessionFactory({ store, policy, defaultOnNoAnswer: opts.defaultOnNoAnswer, now });
-  const reduce = createEventReducer({ bus, registry, lifecycle, models });
+  const reduce = createEventReducer({ bus, lifecycle, models });
   const queue = createPromptQueue(bus);
   const turns = createTurnRunner({
     ctx,
@@ -246,7 +232,6 @@ export function createSessions(opts: SessionsOptions): Sessions {
         type: 'session.created',
         sessionId: session.id,
         adapterId: session.adapterId,
-        workspaceId: session.workspaceId,
         parentSessionId: session.parentSessionId,
         cwd: session.cwd,
       },
@@ -258,14 +243,11 @@ export function createSessions(opts: SessionsOptions): Sessions {
   };
 
   const sessions: Sessions = {
-    ensureWorkspace: workspaces.ensure,
-
     create(init) {
       const adapter = registry.get(init.adapterId);
       assertLaunchable(adapter, init);
       const onNoAnswer = factory.resolveNoAnswer(adapter, init);
-      const workspace = init.workspaceId ? workspaces.require(init.workspaceId) : workspaces.ensure(init.cwd);
-      return register(factory.build(adapter, init, workspace.id, onNoAnswer));
+      return register(factory.build(adapter, init, onNoAnswer));
     },
 
     get: lifecycle.require,
@@ -274,7 +256,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       store
         .allSessions()
         .filter((session) => matches(session, filter))
-        .sort(byAttention),
+        .sort(byRecency),
 
     async prompt(id, promptInput, promptOpts = {}) {
       const session = lifecycle.require(id);
@@ -366,7 +348,6 @@ export function createSessions(opts: SessionsOptions): Sessions {
         ...init,
         adapterId: parent.adapterId,
         cwd: parent.cwd,
-        workspaceId: parent.workspaceId,
         parentSessionId: parent.id,
         onNoAnswer: init.onNoAnswer ?? parent.onNoAnswer,
         model: init.model ?? parent.model,
@@ -435,7 +416,6 @@ export function createSessions(opts: SessionsOptions): Sessions {
       await turns.closeHandle(id);
       expirePending(session, 'session resumed');
       session.generation += 1;
-      session.seen = false;
       lifecycle.setState(session, 'idle');
       lifecycle.touch(session);
       return session;
@@ -457,20 +437,6 @@ export function createSessions(opts: SessionsOptions): Sessions {
     messages(id, messageOpts = {}) {
       lifecycle.require(id);
       return project(bus.itemsFor(id), messageOpts);
-    },
-
-    export(id, format) {
-      const messages = sessions.messages(id);
-      return format === 'markdown' ? toMarkdown(messages) : messages;
-    },
-
-    seen(id) {
-      const session = lifecycle.require(id);
-      session.seen = true;
-      if (session.state === 'done') lifecycle.setState(session, 'idle');
-      bus.publishRuntime({ type: 'session.seen', sessionId: session.id }, session.id);
-      lifecycle.touch(session);
-      return session;
     },
 
     async compact(id) {
@@ -524,33 +490,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
       const createInit: CreateSession = { ...init, adapterId };
       assertLaunchable(adapter, createInit);
       const onNoAnswer = factory.resolveNoAnswer(adapter, createInit);
-      const workspace = workspaces.ensure(init.cwd);
-      const session = factory.build(adapter, createInit, workspace.id, onNoAnswer);
+      const session = factory.build(adapter, createInit, onNoAnswer);
       session.nativeId = nativeId;
       session.adopted = true;
-      session.resumeArgv = boundedArgv(adapter.resumeArgv(nativeId));
       return register(session);
-    },
-
-    rename(id, title) {
-      const session = lifecycle.require(id);
-      const next = normalise(title);
-      if (next === null) throw new DirijenError('INVALID_STATE', 'a session needs a non-empty title');
-      session.title = next;
-      session.titleSource = 'user';
-      bus.publishRuntime({ type: 'session.renamed', sessionId: id, title: next }, id);
-      lifecycle.touch(session);
-      return session;
-    },
-
-    archive(id, archived = true) {
-      const session = lifecycle.require(id);
-      if ((session.archived ?? false) === archived) return session;
-      if (archived) session.archived = true;
-      else delete session.archived;
-      bus.publishRuntime({ type: 'session.archived', sessionId: id, archived }, id);
-      lifecycle.touch(session);
-      return session;
     },
 
     async setConfig(id, optionId, value) {

@@ -13,20 +13,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { createDirijen, type Dirijen } from '@dirijen/core';
-import type { AdapterSpec } from '@dirijen/core/adapter';
-import { fakeSpec, until } from './helpers.ts';
+import { type AgentAdapter, createDirijen, type Dirijen } from '@dirijen/core';
+import { fakeAdapter, until } from './helpers.ts';
 
 async function boot(t: TestContext): Promise<Dirijen> {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-await-'));
-  const specs: AdapterSpec[] = [
-    fakeSpec({ perm: true }),
-    fakeSpec({ id: 'plain' }),
-    fakeSpec({ id: 'failer', fail: true }),
+  const adapters: AgentAdapter[] = [
+    fakeAdapter({ perm: true }),
+    fakeAdapter({ id: 'plain', selectModel: false }),
+    fakeAdapter({ id: 'failer', fail: true }),
   ];
   // `interactive` so a raised request waits for this test to answer it — the case a
   // UI drives, and the one where a blocking `prompt()` would be unacceptable.
-  const dirijen = await createDirijen({ stateDir: dir, interactive: true, adapterSpecs: specs });
+  const dirijen = await createDirijen({ stateDir: dir, interactive: true, adapters });
   t.after(async () => {
     await dirijen.close();
     await rm(dir, { recursive: true, force: true });
@@ -78,7 +77,7 @@ test('a fire-and-forget turn still settles exactly like an awaited one', async (
     'accepted',
   );
 
-  await until(async () => (await dirijen.sessions.get(session.id)).state === 'done', {
+  await until(async () => (await dirijen.sessions.get(session.id)).state === 'idle', {
     label: 'the turn to settle',
   });
   const completed = await dirijen.events.history({
@@ -183,7 +182,7 @@ test('an interrupt cancels a fire-and-forget turn', async (t) => {
   // `blocked` is a legitimate intermediate state (the ask is still outstanding while
   // the turn unwinds), so wait for a TERMINAL state rather than merely "not working".
   await until(
-    async () => ['cancelled', 'done', 'errored'].includes((await dirijen.sessions.get(session.id)).state),
+    async () => ['cancelled', 'idle', 'errored'].includes((await dirijen.sessions.get(session.id)).state),
     { label: 'the turn to unwind', timeoutMs: 8000 },
   );
   assert.equal((await dirijen.sessions.get(session.id)).state, 'cancelled');

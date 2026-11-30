@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@dirijen/core": "*",
+    "@dirijen/exec": "*",
     "@dirijen/acp": "*"
   },
   "devDependencies": {

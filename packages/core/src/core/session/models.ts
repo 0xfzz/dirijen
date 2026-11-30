@@ -57,13 +57,9 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
     async assertKnown(adapterId, model) {
       const known = await list(adapterId).catch(() => [] as Model[]);
       if (known.length === 0 || known.some((m) => m.id === model)) return;
-      const close = known.filter((m) => m.id.includes(model) || model.includes(m.id)).slice(0, 5);
       throw new ModelError(
         'MODEL_UNKNOWN',
         `'${model}' is not a model '${registry.get(adapterId).name}' offers`,
-        close.length > 0
-          ? `Did you mean: ${close.map((m) => m.id).join(', ')}?`
-          : `See adapters.models('${adapterId}') for the ${known.length} available.`,
       );
     },
 

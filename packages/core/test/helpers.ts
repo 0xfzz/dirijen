@@ -3,29 +3,35 @@
  *
  * Everything here is a *fake*, not a mock (ch. 7 §8.9): a real child process and
  * a real temp directory, so the code under test never knows it is being tested.
- * The only thing we avoid is depending on an installed harness.
  */
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defineExecAdapter } from '../src/adapters/exec.ts';
-import type { ExecAdapterSpec, Line } from '../src/contract/adapter-spec.ts';
-import type { AttentionOutcome } from '../src/contract/attention.ts';
+import { createInterface } from 'node:readline';
+import {
+  type AgentAdapter,
+  type AgentEvent,
+  type AttentionOutcome,
+  type AttentionRequestDraft,
+  type CoreCtx,
+  createCtx,
+  defineAdapter,
+  type PermissionMode,
+  type Question,
+  type RunOptions,
+} from '@dirijen/core/adapter';
 import type { AttentionRouter } from '../src/core/attention.ts';
 import { createAttentionRouter } from '../src/core/attention.ts';
 import type { Bus } from '../src/core/bus.ts';
 import { createBus } from '../src/core/bus.ts';
-import type { CoreCtx } from '../src/core/ctx.ts';
-import { createCtx } from '../src/core/ctx.ts';
 import type { PolicyEngine } from '../src/core/policy.ts';
 import { createPolicy } from '../src/core/policy.ts';
 import { createRegistry } from '../src/core/registry.ts';
 import type { Sessions } from '../src/core/sessions.ts';
 import { createSessions } from '../src/core/sessions.ts';
-import { createStatusEmitter } from '../src/core/status-osc.ts';
 import type { Store } from '../src/core/store.ts';
 import { createStore } from '../src/core/store.ts';
-import { get, num, str } from '../src/data/get.ts';
 
 export const FAKE_AGENT = new URL('./harness/fake-agent.mjs', import.meta.url).pathname;
 
@@ -40,24 +46,41 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
+export interface FakeAdapterOpts {
+  perm?: boolean;
+  fail?: boolean;
+  structured?: boolean;
+  askQuestion?: boolean;
+  commands?: boolean;
+  fork?: boolean;
+  modes?: boolean;
+  attach?: boolean;
+  selectModel?: boolean;
+  id?: string;
+  permissionModes?: PermissionMode[];
+}
+
+function toDraft(line: Record<string, unknown>): AttentionRequestDraft {
+  return {
+    kind: line.kind === 'question' ? 'question' : 'permission',
+    behaviour: line.behaviour === 'turn-ending' ? 'turn-ending' : 'blocking',
+    title: typeof line.title === 'string' ? line.title : 'Approval requested',
+    ...(typeof line.detail === 'string' ? { detail: line.detail } : {}),
+    ...(Array.isArray(line.options) ? { options: line.options as AttentionRequestDraft['options'] } : {}),
+    ...(Array.isArray(line.questions) ? { questions: line.questions as Question[] } : {}),
+    canDefer: Boolean(line.canDefer),
+    meta: {
+      ...(typeof line.tool === 'string' ? { tool: line.tool } : {}),
+      ...(typeof line.command === 'string' ? { command: line.command } : {}),
+    },
+  };
+}
+
 /**
- * The fake harness as a typed spec — the same path a real CLI takes: probe, launch,
- * map lines, one turn end. `fake-agent.mjs` speaks the NDJSON + stdio-attention
- * convention the exec builder compiles against.
+ * The fake harness built directly over `@dirijen/core/adapter` (`defineAdapter`),
+ * driving `fake-agent.mjs` as a child process with no exec builder in core.
  */
-export function fakeSpec(
-  opts: {
-    perm?: boolean;
-    fail?: boolean;
-    structured?: boolean;
-    askQuestion?: boolean;
-    commands?: boolean;
-    fork?: boolean;
-    modes?: boolean;
-    attach?: boolean;
-    id?: string;
-  } = {},
-): ExecAdapterSpec {
+export function fakeAdapter(opts: FakeAdapterOpts = {}): AgentAdapter {
   const id = opts.id ?? 'fake';
   const structured = opts.structured ?? true;
   const extra = [
@@ -67,106 +90,180 @@ export function fakeSpec(
     ...(opts.commands ? ['--commands'] : []),
   ];
 
-  return {
+  return defineAdapter({
     id,
     name: 'Fake Harness',
-
-    probe: { binary: 'node', version: { args: ['--version'], regex: /v(\d+\.\d+\.\d+)/ } },
-    capabilities: { streaming: true, resume: true },
-
-    launch: {
-      argv: ['node', FAKE_AGENT, ...extra],
-      prompt: { flag: '--prompt' },
-      resume: { flag: '--resume' },
-      ...(opts.fork ? { fork: { flag: '--fork' } } : {}),
-      ...(opts.modes ? { permissionMode: { flag: '--mode' } } : {}),
-      ...(opts.attach ? { attach: { flag: '--attach', repeat: true } } : {}),
+    tier: 'T1',
+    probe: async () => ({
+      installed: true,
+      binary: 'node',
+      version: process.version.slice(1),
+      auth: { state: 'unknown' },
+    }),
+    capabilities: {
+      streaming: true,
+      resume: true,
+      commands: opts.commands ?? false,
+      fork: opts.fork ?? false,
+      modes: opts.modes ?? false,
+      images: opts.attach ?? false,
+      ...(opts.selectModel !== undefined ? { selectModel: opts.selectModel } : {}),
     },
-
-    // A common real shape: names only, on the init line.
-    ...(opts.commands
-      ? {
-          commands: (line: Line) => {
-            if (line.type !== 'system' || line.subtype !== 'init') return undefined;
-            const raw = line.slash_commands;
-            if (!Array.isArray(raw)) return undefined;
-            return raw
-              .filter((name): name is string => typeof name === 'string' && name !== '')
-              .map((name) => ({ name, description: '' }));
-          },
-        }
-      : {}),
-
-    rules: [
-      {
-        event: 'session.started',
-        when: (l) => l.type === 'system' && l.subtype === 'init',
-        set: {
-          sessionId: (l) => str(l.session_id),
-          cwd: (l) => str(l.cwd),
-          model: (l) => str(l.model),
-        },
-      },
-      { event: 'text.delta', when: (l) => l.type === 'delta', set: { text: (l) => str(l.text) } },
-      {
-        event: 'tool.call',
-        when: (l) => l.type === 'tool_use',
-        set: { id: (l) => str(l.id), name: (l) => str(l.name), input: (l) => l.input },
-      },
-      {
-        event: 'tool.result',
-        when: (l) => l.type === 'tool_result',
-        set: {
-          id: (l) => str(l.id),
-          status: (l) => str(l.status) ?? 'ok',
-          result: (l) => l.result,
-        },
-      },
-      {
-        event: 'usage',
-        when: (l) => l.type === 'result' && get(l, 'usage') !== undefined,
-        set: {
-          inputTokens: (l) => num(get(l, 'usage', 'input_tokens')),
-          outputTokens: (l) => num(get(l, 'usage', 'output_tokens')),
-        },
-      },
-      {
-        event: 'turn.completed',
-        when: (l) => l.type === 'result',
-        set: { stopReason: (l) => str(l.stop_reason) ?? 'end_turn' },
-      },
-    ],
-
+    ...(opts.permissionModes ? { permissionModes: () => opts.permissionModes ?? [] } : {}),
     attention: {
       structured,
       kinds: ['permission'],
+      outcomes: structured ? ['selected', 'approved', 'rejected', 'cancelled', 'timed_out', 'deferred'] : [],
+      persistence: 'none',
+      policyBinding: false,
       policyIntercept: structured,
-      ...(structured ? {} : { onNoAnswer: 'deny' as const }),
     },
-
+    onNoAnswer: structured ? undefined : 'deny',
     auth: {
       allowed: ['none'],
       orchestratorConsumerOAuth: 'allowed',
       requiresUnmodifiedBinary: false,
     },
 
-    resumeArgv: (id) => ['node', 'fake-agent.mjs', '--resume', id],
-  };
+    async *run(runOpts: RunOptions): AsyncIterable<AgentEvent> {
+      const argv = [
+        FAKE_AGENT,
+        ...extra,
+        '--prompt',
+        runOpts.prompt,
+        ...(runOpts.resume ? ['--resume', runOpts.resume] : []),
+        ...(runOpts.fork ? ['--fork', runOpts.fork] : []),
+        ...(runOpts.permissionMode ? ['--mode', runOpts.permissionMode] : []),
+      ];
+
+      const child = spawn(process.execPath, argv, {
+        cwd: runOpts.cwd,
+        env: { ...process.env, ...runOpts.env },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+
+      const onAbort = () => child.kill('SIGTERM');
+      runOpts.signal?.addEventListener('abort', onAbort, { once: true });
+
+      const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
+      const pendingReplies = new Set<Promise<void>>();
+      let sawTurnCompleted = false;
+
+      const exitPromise = new Promise<number>((resolve) => {
+        child.once('close', (code) => resolve(code ?? 1));
+      });
+
+      try {
+        for await (const rawLine of rl) {
+          if (!rawLine.trim()) continue;
+          const line = JSON.parse(rawLine) as Record<string, unknown>;
+
+          if (line.type === 'permission_request') {
+            const draft = toDraft(line);
+            if (!structured) continue;
+            const requestPromise = (
+              runOpts.attention.onRequest?.(draft) ?? Promise.resolve<AttentionOutcome>({ type: 'rejected' })
+            ).then((outcome) => {
+              if (draft.behaviour !== 'turn-ending' && child.stdin.writable) {
+                child.stdin.write(`${JSON.stringify({ type: 'permission_response', outcome })}\n`);
+              }
+            });
+            pendingReplies.add(requestPromise);
+            void requestPromise.finally(() => pendingReplies.delete(requestPromise));
+            if (draft.behaviour === 'turn-ending') {
+              yield {
+                type: 'permission.request',
+                request: {
+                  id: typeof line.id === 'string' ? line.id : `q_${Date.now()}`,
+                  sessionId: runOpts.sessionId,
+                  generation: 0,
+                  createdAt: Date.now(),
+                  ...draft,
+                },
+              };
+            }
+            continue;
+          }
+
+          if (line.type === 'system' && line.subtype === 'init') {
+            yield {
+              type: 'session.started',
+              sessionId: String(line.session_id ?? 'fake'),
+              cwd: typeof line.cwd === 'string' ? line.cwd : undefined,
+              model: typeof line.model === 'string' ? line.model : undefined,
+            };
+            if (opts.commands && Array.isArray(line.slash_commands)) {
+              const commands = line.slash_commands
+                .filter((name): name is string => typeof name === 'string' && name !== '')
+                .map((name) => ({ name, description: '' }));
+              yield { type: 'commands', commands };
+            }
+            continue;
+          }
+
+          if (line.type === 'delta' && typeof line.text === 'string') {
+            yield { type: 'text.delta', text: line.text };
+            continue;
+          }
+
+          if (line.type === 'tool_use') {
+            yield {
+              type: 'tool.call',
+              id: String(line.id ?? 'tool'),
+              name: String(line.name ?? 'tool'),
+              input: line.input,
+            };
+            continue;
+          }
+
+          if (line.type === 'tool_result') {
+            yield {
+              type: 'tool.result',
+              id: String(line.id ?? 'tool'),
+              status: (line.status === 'failed' ? 'failed' : 'ok') as 'ok' | 'failed',
+              result: line.result,
+            };
+            continue;
+          }
+
+          if (line.type === 'result') {
+            const usage = line.usage as Record<string, unknown> | undefined;
+            if (usage) {
+              yield {
+                type: 'usage',
+                inputTokens: typeof usage.input_tokens === 'number' ? usage.input_tokens : undefined,
+                outputTokens: typeof usage.output_tokens === 'number' ? usage.output_tokens : undefined,
+              };
+            }
+            sawTurnCompleted = true;
+            yield {
+              type: 'turn.completed',
+              stopReason: typeof line.stop_reason === 'string' ? line.stop_reason : 'end_turn',
+            };
+          }
+        }
+
+        await Promise.all([...pendingReplies]);
+        const code = await exitPromise;
+        if (!sawTurnCompleted && !runOpts.signal?.aborted) {
+          if (code !== 0) {
+            yield { type: 'error', message: `fake-agent exited ${code}`, fatal: true };
+            yield { type: 'turn.completed', stopReason: 'error' };
+          } else {
+            yield { type: 'turn.completed', stopReason: 'end_turn' };
+          }
+        }
+      } finally {
+        runOpts.signal?.removeEventListener('abort', onAbort);
+        rl.close();
+        if (child.exitCode === null) child.kill('SIGTERM');
+      }
+    },
+  });
 }
 
 export async function createHarness(
-  opts: {
-    perm?: boolean;
-    fail?: boolean;
-    structured?: boolean;
-    askQuestion?: boolean;
-    commands?: boolean;
-    fork?: boolean;
-    modes?: boolean;
-    attach?: boolean;
-    interactive?: boolean;
-    policy?: unknown[];
-  } = {},
+  opts: FakeAdapterOpts & { interactive?: boolean; policy?: unknown[] } = {},
 ): Promise<Harness> {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-test-'));
   const ctx = createCtx({ quiet: true });
@@ -178,17 +275,7 @@ export async function createHarness(
   if (opts.policy) policy.add(opts.policy);
 
   const registry = createRegistry();
-  const spec = fakeSpec({
-    perm: opts.perm,
-    fail: opts.fail,
-    structured: opts.structured,
-    askQuestion: opts.askQuestion,
-    commands: opts.commands,
-    fork: opts.fork,
-    modes: opts.modes,
-    attach: opts.attach,
-  });
-  registry.register(defineExecAdapter(spec, { ctx }), 'user');
+  registry.register(fakeAdapter(opts), 'user');
 
   const router = createAttentionRouter({ ctx, store, bus, policy });
   const sessions = createSessions({
@@ -198,7 +285,6 @@ export async function createHarness(
     router,
     registry,
     policy,
-    status: createStatusEmitter(ctx, false),
     strict: true,
     interactive: opts.interactive ?? false,
     defaultOnNoAnswer: 'deny',

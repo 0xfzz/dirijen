@@ -5,7 +5,8 @@
  * protocol some harnesses happen to speak, not part of the Dirijen Protocol:
  * whether a harness is wrapped over ACP is that wrapper's decision.
  */
-import type { AttentionRequestDraft, AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/core/adapter';
+import type { AttentionRequestDraft } from '@dirijen/core/adapter';
+import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/exec';
 
 /** How the handshake (`session/new`) reports models. */
 export interface ModelSessionSpec {

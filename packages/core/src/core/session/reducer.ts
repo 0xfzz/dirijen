@@ -9,13 +9,11 @@
 import type { Session } from '../../contract/api.ts';
 import type { AgentEvent } from '../../contract/events.ts';
 import type { Bus } from '../bus.ts';
-import type { Registry } from '../registry.ts';
 import type { Lifecycle } from './lifecycle.ts';
 import type { ModelCatalog } from './models.ts';
 
 export interface ReducerDeps {
   bus: Bus;
-  registry: Registry;
   lifecycle: Lifecycle;
   models: ModelCatalog;
 }
@@ -28,18 +26,8 @@ type Handler<T extends AgentEvent['type']> = (
 ) => void;
 type Handlers = { [T in AgentEvent['type']]?: Handler<T> };
 
-/** The argv a session can be resumed with must be a bare command, ≤64 elems, ≤8 KiB (C6). */
-const MAX_RESUME_ARGV = 64;
-const MAX_RESUME_ARGV_BYTES = 8192;
-
-export function boundedArgv(argv: string[]): string[] | null {
-  const fits =
-    argv.length > 0 && argv.length <= MAX_RESUME_ARGV && argv.join(' ').length <= MAX_RESUME_ARGV_BYTES;
-  return fits ? argv : null;
-}
-
 export function createEventReducer(deps: ReducerDeps): EventReducer {
-  const { bus, registry, lifecycle, models } = deps;
+  const { bus, lifecycle, models } = deps;
 
   const handlers: Handlers = {
     'session.started'(session, event) {
@@ -58,7 +46,6 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
         session.modeCurrent = event.modes.current;
         lifecycle.touch(session);
       }
-      session.resumeArgv = boundedArgv(registry.get(session.adapterId).resumeArgv(event.sessionId));
     },
 
     'permission.request'(session, event) {
@@ -94,12 +81,8 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     },
 
     'session.info'(session, event) {
-      // A title the CALLER gave is never overwritten: they named this session,
-      // and the harness renaming it later would silently undo that. Only a
-      // title we never had is filled in.
-      if (!event.title || session.titleSource === 'user') return;
+      if (!event.title || session.title) return;
       session.title = event.title;
-      session.titleSource = 'harness';
       lifecycle.touch(session);
     },
   };

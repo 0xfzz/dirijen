@@ -19,7 +19,8 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dirijen/core": "*"
+    "@dirijen/core": "*",
+    "@dirijen/exec": "*"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

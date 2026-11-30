@@ -16,8 +16,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AttentionRequestDraft } from '../src/contract/adapter.ts';
-import { get, str } from '../src/data/get.ts';
 import { createHarness } from './helpers.ts';
+
+const asRecord = (v: unknown): Record<string, unknown> | undefined =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+const get = (obj: unknown, ...keys: string[]): unknown => {
+  let cur: unknown = obj;
+  for (const key of keys) cur = asRecord(cur)?.[key];
+  return cur;
+};
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
 test('Q2b — a DIFFERENT harness vocabulary needs only a different function', () => {
   // The agnosticism bet, tested: a second harness with camelCase fields, nested

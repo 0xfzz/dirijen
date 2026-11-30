@@ -1,30 +1,20 @@
 /**
- * Model selection — listing, validating, switching, recording — after the switch
- * to TypeScript specs.
- *
- * A synthetic harness that shares no conventions with any real one:
- *
- *   "mexec"  — exec. Selects with `--engine <id>`, lists with `catalog --plain`,
- *              printing `* id :: name` lines amid noise.
- *   "nolist" — the same, with no way to list.
- *
- * Models reported in-band (an ACP handshake) are `@dirijen/acp`'s tests; a real
- * harness's model list is its wrapper's.
+ * Model selection — listing, validating, switching, recording — directly against
+ * `@dirijen/core` and `@dirijen/core/adapter`.
  */
 
 import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { createDirijen, type Dirijen } from '@dirijen/core';
-import { defineAdapter } from '@dirijen/core/adapter';
-import type { Model } from '../src/contract/adapter.ts';
-import type { ExecAdapterSpec } from '../src/contract/adapter-spec.ts';
+import { type AgentAdapter, defineAdapter, type Model } from '@dirijen/core/adapter';
 import type { DirijenError } from '../src/core/errors.ts';
-import { str } from '../src/data/get.ts';
 
-// --- synthetic exec harness -------------------------------------------------
+const execFileAsync = promisify(execFile);
 
 const MEXEC_AGENT = `
 const args = process.argv.slice(2);
@@ -44,7 +34,7 @@ process.stdin.on('end', () => {
 });
 `;
 
-/** `* id :: name` lines amid noise — the parser is now just a function. */
+/** `* id :: name` lines amid noise. */
 const parseCatalog = (stdout: string): Model[] =>
   stdout
     .split(/\r?\n/)
@@ -52,48 +42,64 @@ const parseCatalog = (stdout: string): Model[] =>
     .filter((m): m is RegExpExecArray => m !== null)
     .map((m) => ({ id: (m[1] as string).trim(), name: (m[2] as string).trim() }));
 
-const mexecSpec = (agent: string): ExecAdapterSpec => ({
-  id: 'mexec',
-  name: 'Model Exec Harness',
-  probe: { binary: 'node' },
-  launch: { argv: ['node', agent], prompt: { via: 'stdin' }, model: { flag: '--engine' } },
-  rules: [
-    {
-      event: 'session.started',
-      when: (l) => l.t === 'hello',
-      set: { sessionId: (l) => str(l.sid), model: (l) => str(l.engine) },
+function makeModelAdapter(
+  agent: string,
+  opts: { id: string; name: string; models?: () => Promise<Model[]> },
+): AgentAdapter {
+  return defineAdapter({
+    id: opts.id,
+    name: opts.name,
+    auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+    capabilities: { selectModel: true, streaming: true },
+    probe: async () => ({ installed: true, binary: 'node', version: '1', auth: { state: 'unknown' } }),
+    ...(opts.models ? { models: opts.models } : {}),
+    async *run(runOpts) {
+      const argv = [agent, ...(runOpts.model ? ['--engine', runOpts.model] : [])];
+      const child = spawn(process.execPath, argv, {
+        cwd: runOpts.cwd,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      child.stdin.end(runOpts.prompt);
+
+      let out = '';
+      for await (const chunk of child.stdout) out += String(chunk);
+      for (const line of out.trim().split('\n')) {
+        if (!line) continue;
+        const msg = JSON.parse(line) as { t: string; sid?: string; engine?: string; text?: string };
+        if (msg.t === 'hello') {
+          yield { type: 'session.started', sessionId: String(msg.sid), model: msg.engine };
+        } else if (msg.t === 'say') {
+          yield { type: 'text.delta', text: String(msg.text) };
+        } else if (msg.t === 'bye') {
+          yield { type: 'turn.completed', stopReason: 'end_turn' };
+        }
+      }
     },
-    { event: 'text.delta', when: (l) => l.t === 'say', set: { text: (l) => str(l.text) } },
-    { event: 'turn.completed', when: (l) => l.t === 'bye', set: { stopReason: () => 'end_turn' } },
-  ],
-  models: { list: { args: [agent, 'catalog', '--plain'], parse: parseCatalog } },
-  attention: { structured: false, onNoAnswer: 'deny' },
-  auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
-  resumeArgv: (id) => ['node', agent, '--continue', id],
-});
+  });
+}
 
-/** The same harness with no list command: its models are unknown, not none. */
-const nolistSpec = (agent: string): ExecAdapterSpec => {
-  const { models: _models, ...rest } = mexecSpec(agent);
-  return { ...rest, id: 'nolist', name: 'No-list Exec Harness' };
-};
+const mexecAdapter = (agent: string): AgentAdapter =>
+  makeModelAdapter(agent, {
+    id: 'mexec',
+    name: 'Model Exec Harness',
+    models: async () => {
+      const { stdout } = await execFileAsync(process.execPath, [agent, 'catalog', '--plain']);
+      return parseCatalog(stdout);
+    },
+  });
 
-/**
- * Models that are documented rather than enumerable: no command prints them, so
- * the wrapper states them (`models.known`).
- */
-const statedSpec = (agent: string): ExecAdapterSpec => ({
-  ...mexecSpec(agent),
-  id: 'stated',
-  name: 'Stated Catalogue Harness',
-  models: {
-    known: [
+const nolistAdapter = (agent: string): AgentAdapter =>
+  makeModelAdapter(agent, { id: 'nolist', name: 'No-list Exec Harness' });
+
+const statedAdapter = (agent: string): AgentAdapter =>
+  makeModelAdapter(agent, {
+    id: 'stated',
+    name: 'Stated Catalogue Harness',
+    models: async () => [
       { id: 'opus', name: 'alias for the latest model' },
       { id: 'sonnet', name: 'alias for the latest model' },
-      { id: 'sonnet', name: 'a repeat must not survive' },
     ],
-  },
-});
+  });
 
 async function world(): Promise<{ d: Dirijen; dir: string; done: () => Promise<void> }> {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-models-'));
@@ -101,7 +107,7 @@ async function world(): Promise<{ d: Dirijen; dir: string; done: () => Promise<v
   await writeFile(mexec, MEXEC_AGENT);
   const d = await createDirijen({
     stateDir: join(dir, 'state'),
-    adapterSpecs: [mexecSpec(mexec), nolistSpec(mexec), statedSpec(mexec)],
+    adapters: [mexecAdapter(mexec), nolistAdapter(mexec), statedAdapter(mexec)],
     interactive: true,
   });
   return {
@@ -116,22 +122,9 @@ async function world(): Promise<{ d: Dirijen; dir: string; done: () => Promise<v
 
 const code = (c: string) => (e: unknown) => (e as DirijenError).code === c;
 
-// --- pure data --------------------------------------------------------------
-
-test('M1 — a list command is parsed by the spec, not by a regex option', () => {
-  const spec = mexecSpec('/x').models!.list!;
-  // The spec owns the format; core owns dedupe (see M5, where a real list is read).
-  assert.deepEqual(spec.parse('Loading...\n* a :: A\n* b :: B\n\n(2)\n'), [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
-  ]);
-});
-
 test('M4 — no list means "unknown", not "none": selection is still allowed', async () => {
   const { d, dir, done } = await world();
   try {
-    // nolist declares no list command: nothing is known, and that must not
-    // block a selection — the harness is the judge of an id we cannot check.
     assert.deepEqual(await d.adapters.models('nolist'), []);
     const s = await d.sessions.create({
       adapterId: 'nolist',
@@ -148,8 +141,6 @@ test('M4 — no list means "unknown", not "none": selection is still allowed', a
 test('M4b — a stated catalogue is listable without a command to run', async () => {
   const { d, done } = await world();
   try {
-    // The harness publishes its models as documentation, not as output: nothing
-    // is spawned, yet the picker has something to offer.
     assert.deepEqual((await d.adapters.get('stated')).models, { selectable: true, listable: true });
     assert.deepEqual(await d.adapters.models('stated'), [
       { id: 'opus', name: 'alias for the latest model' },
@@ -160,13 +151,11 @@ test('M4b — a stated catalogue is listable without a command to run', async ()
   }
 });
 
-test('M4c — an empty stated catalogue is still "unknown": nothing is promised', async () => {
+test('M4c — no model lister means "unknown": listable is false', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-models-'));
-  const empty: ExecAdapterSpec = { ...nolistSpec('node'), id: 'empty', models: { known: [] } };
-  const d = await createDirijen({ stateDir: join(dir, 's'), adapterSpecs: [empty] });
+  const empty = makeModelAdapter('node', { id: 'empty', name: 'Empty' });
+  const d = await createDirijen({ stateDir: join(dir, 's'), adapters: [empty] });
   try {
-    // `[]` is not a catalogue: reporting listable would promise a picker that
-    // can never be filled.
     assert.deepEqual((await d.adapters.get('empty')).models, { selectable: true, listable: false });
     assert.deepEqual(await d.adapters.models('empty'), []);
   } finally {
@@ -175,9 +164,7 @@ test('M4c — an empty stated catalogue is still "unknown": nothing is promised'
   }
 });
 
-// --- exec transport ---------------------------------------------------------
-
-test('M5 — exec: list via the spec, select via the declared flag', async () => {
+test('M5 — select, override per turn, and clear back to default', async () => {
   const { d, dir, done } = await world();
   try {
     assert.deepEqual((await d.adapters.get('mexec')).models, { selectable: true, listable: true });
@@ -211,15 +198,11 @@ test('M5 — exec: list via the spec, select via the declared flag', async () =>
   }
 });
 
-test('M6 — an unknown model is refused before anything runs, with suggestions', async () => {
+test('M6 — an unknown model is refused before anything runs', async () => {
   const { d, dir, done } = await world();
   try {
     const s = await d.sessions.create({ adapterId: 'mexec', cwd: dir, onNoAnswer: 'deny' });
-    await assert.rejects(d.sessions.setModel(s.id, 'deep'), (e: unknown) => {
-      assert.equal((e as DirijenError).code, 'MODEL_UNKNOWN');
-      assert.match(String((e as DirijenError).hint), /deep-2/);
-      return true;
-    });
+    await assert.rejects(d.sessions.setModel(s.id, 'deep'), code('MODEL_UNKNOWN'));
     await assert.rejects(d.sessions.prompt(s.id, 'hi', { model: 'nope' }), code('MODEL_UNKNOWN'));
     const after = await d.sessions.get(s.id);
     assert.equal(after.model, undefined);
@@ -228,8 +211,6 @@ test('M6 — an unknown model is refused before anything runs, with suggestions'
     await done();
   }
 });
-
-// --- ACP transport ----------------------------------------------------------
 
 test('M9 — an adapter with no declared way to select refuses a model instead of ignoring it', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-models-'));
@@ -242,7 +223,6 @@ test('M9 — an adapter with no declared way to select refuses a model instead o
     async *run() {
       yield { type: 'turn.completed', stopReason: 'end_turn' };
     },
-    resumeArgv: () => ['fixed'],
   });
   const d = await createDirijen({ adapters: [fixed], stateDir: join(dir, 's') });
   try {
@@ -264,7 +244,7 @@ test('M10 — the model selection survives a restart; the change is in the event
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-models-'));
   const agent = join(dir, 'mexec.mjs');
   await writeFile(agent, MEXEC_AGENT);
-  const opts = { stateDir: join(dir, 'state'), adapterSpecs: [mexecSpec(agent)] };
+  const opts = { stateDir: join(dir, 'state'), adapters: [mexecAdapter(agent)] };
   try {
     const a = await createDirijen(opts);
     const s = await a.sessions.create({ adapterId: 'mexec', cwd: dir, onNoAnswer: 'deny' });

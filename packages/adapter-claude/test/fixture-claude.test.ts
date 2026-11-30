@@ -17,7 +17,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { project } from '@dirijen/core';
-import { type AgentEvent, replayMapLine, type StreamItem } from '@dirijen/core/adapter';
+import type { AgentEvent, StreamItem } from '@dirijen/core/adapter';
+import { replayMapLine } from '@dirijen/exec';
 import { claudeSpec } from '../src/claude.ts';
 
 const fixture = (name: string): string => new URL(`./fixtures/${name}.ndjson`, import.meta.url).pathname;

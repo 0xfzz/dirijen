@@ -17,7 +17,6 @@ export type DirijenErrorCode =
   | 'ADAPTER_NOT_FOUND'
   | 'ADAPTER_INVALID'
   | 'SESSION_NOT_FOUND'
-  | 'WORKSPACE_NOT_FOUND'
   | 'INVALID_STATE'
   | 'POLICY_REQUIRED'
   | 'ATTENTION_INVALID'
@@ -77,13 +76,6 @@ export class SessionNotFoundError extends DirijenError {
   constructor(id: string) {
     super('SESSION_NOT_FOUND', `no session '${id}'`, 'List them with sessions.list().');
     this.name = 'SessionNotFoundError';
-  }
-}
-
-export class WorkspaceNotFoundError extends DirijenError {
-  constructor(id: string) {
-    super('WORKSPACE_NOT_FOUND', `no workspace '${id}'`);
-    this.name = 'WorkspaceNotFoundError';
   }
 }
 

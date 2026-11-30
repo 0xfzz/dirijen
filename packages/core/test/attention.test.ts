@@ -5,8 +5,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validateSpec } from '../src/adapters/common.ts';
-import { AdapterInvalidError } from '../src/core/errors.ts';
 import { transition } from '../src/core/fsm.ts';
 import { allowGitPolicy, createHarness, waitFor } from './helpers.ts';
 
@@ -36,7 +34,7 @@ test('C2/C3/C16 — a human answer settles a blocked turn, and cancelled ≠ rej
     assert.equal(acceptance, 'accepted');
 
     await turnPromise;
-    assert.equal(h.sessions.get(session.id).state, 'done');
+    assert.equal(h.sessions.get(session.id).state, 'idle');
 
     // One attention block in the thread, carrying the outcome.
     const attentionBlocks = h.sessions
@@ -156,7 +154,7 @@ test('C12 — with nobody to answer, the turn terminates instead of hanging', as
     assert.equal(recorded.length, 1);
     assert.equal(recorded[0]?.phase, 'answered');
     assert.deepEqual(recorded[0]?.outcome, { type: 'selected', optionId: 'no' });
-    assert.equal(h.sessions.get(session.id).state, 'done', 'never left blocked');
+    assert.equal(h.sessions.get(session.id).state, 'idle', 'never left blocked');
   } finally {
     await h.dispose();
   }
@@ -201,16 +199,6 @@ test('C17 — a pending request expires rather than staying actionable', async (
   }
 });
 
-test('C11 — an adapter that cannot ask must declare what happens with no answer', () => {
-  // A harness with no ask channel must not be left waiting: declaring
-  // `structured: false` without an `onNoAnswer` is a spec error, refused at build.
-  assert.throws(
-    () => validateSpec({ id: 'bad', attention: { structured: false } }),
-    (error: unknown) => error instanceof AdapterInvalidError && /onNoAnswer/.test(String(error)),
-  );
-  assert.doesNotThrow(() => validateSpec({ id: 'ok', attention: { structured: false, onNoAnswer: 'deny' } }));
-});
-
 test('illegal transitions throw in strict mode and log in prod', () => {
   // idle -> blocked is illegal: only `working` can become blocked.
   assert.throws(() => transition('idle', 'blocked', { strict: true }), /illegal lifecycle transition/);
@@ -219,14 +207,6 @@ test('illegal transitions throw in strict mode and log in prod', () => {
   const applied = transition('idle', 'blocked', { strict: false, onIllegal: (m) => seen.push(m) });
   assert.equal(applied, 'blocked', 'prod applies and logs rather than crashing');
   assert.equal(seen.length, 1);
-});
-
-test('done is reachable only from working', async () => {
-  const fsm = await import('../src/core/fsm.ts');
-  const sources = (Object.keys(fsm.TRANSITIONS) as Array<keyof typeof fsm.TRANSITIONS>).filter((from) =>
-    fsm.TRANSITIONS[from].includes('done'),
-  );
-  assert.deepEqual(sources, ['working'], 'a turn finishes from working, nowhere else');
 });
 
 test('a between-turn operation finishes from working back to idle, as a legal step', () => {

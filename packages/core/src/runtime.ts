@@ -1,15 +1,10 @@
 /**
  * The composition root.
  *
- * This is the ONE file allowed to import everything: `core/`, `adapters/`,
- * `transport/`. Everything below it obeys the boundary rules in ch. 7 §8.8 —
- * `core/` never imports `adapters/`, and `adapters/` never imports `core/`.
- *
  * There is no server here. Core opens no listeners, and it registers NO adapter
- * of its own: every harness arrives through a wrapper the caller passes in.
+ * of its own: every harness arrives through an `AgentAdapter` the caller passes in.
  */
 import { homedir } from 'node:os';
-import { defineExecAdapter } from './adapters/exec.ts';
 import type { AgentAdapter } from './contract/adapter.ts';
 import type { Dirijen, DirijenOptions } from './contract/api.ts';
 import { createAttentionRouter } from './core/attention.ts';
@@ -18,7 +13,6 @@ import { createCtx } from './core/ctx.ts';
 import { createPolicy } from './core/policy.ts';
 import { createRegistry } from './core/registry.ts';
 import { createSessions } from './core/sessions.ts';
-import { createStatusEmitter } from './core/status-osc.ts';
 import { createStore } from './core/store.ts';
 import { createFacade } from './facade.ts';
 
@@ -42,23 +36,15 @@ export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen>
   bus.seed(priorLog);
 
   const policy = createPolicy();
-  if (opts.policyFile) {
-    policy.loadJson(await ctx.fs.read(opts.policyFile), opts.policyFile);
-  }
 
-  // Core ships no harness. Wrappers arrive as constructed adapters or as exec
-  // specs, which core builds with its own context; a later registration of the
-  // same id wins.
+  // Core ships no harness. Wrappers arrive as constructed `AgentAdapter` values;
+  // a later registration of the same id wins.
   const registry = createRegistry();
   for (const adapter of opts.adapters ?? []) {
     registry.register(adapter as AgentAdapter, 'user');
   }
-  for (const spec of opts.adapterSpecs ?? []) {
-    registry.register(defineExecAdapter(spec, { ctx }), 'user');
-  }
 
   const router = createAttentionRouter({ ctx, store, bus, policy });
-  const status = createStatusEmitter(ctx, opts.statusOsc ?? false);
 
   const sessions = createSessions({
     ctx,
@@ -67,7 +53,6 @@ export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen>
     router,
     registry,
     policy,
-    status,
     strict: opts.strict ?? true,
     interactive: opts.interactive ?? false,
     env: opts.env,

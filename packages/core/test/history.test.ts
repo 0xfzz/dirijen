@@ -14,13 +14,11 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 import { createDirijen, type Dirijen } from '@dirijen/core';
-import type { AdapterSpec } from '@dirijen/core/adapter';
-import { fakeSpec } from './helpers.ts';
+import { fakeAdapter } from './helpers.ts';
 
 async function boot(t: TestContext): Promise<Dirijen> {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-history-'));
-  const specs: AdapterSpec[] = [fakeSpec()];
-  const dirijen = await createDirijen({ stateDir: dir, adapterSpecs: specs });
+  const dirijen = await createDirijen({ stateDir: dir, adapters: [fakeAdapter()] });
   t.after(async () => {
     await dirijen.close();
     await rm(dir, { recursive: true, force: true });

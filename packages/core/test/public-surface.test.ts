@@ -43,7 +43,6 @@ const scripted = (capabilities: Partial<Capabilities>) =>
       yield { type: 'session.info', title: 'titled by the harness' };
       yield { type: 'turn.completed', stopReason: 'end_turn' };
     },
-    resumeArgv: (id) => ['node', 'scripted-harness', '--resume', id],
   });
 
 test('B — commands, fork, setMode and resumeLatest are reachable by name', async () => {
