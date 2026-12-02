@@ -14,9 +14,12 @@ with that harness's quirks.
 
 Dependency flow across the monorepo is layered—higher layers depend only on lower contracts, never the reverse:
 
-```
-External CLIs ─▶ wrappers (adapter-*) ─▶ @dirijen/exec or @dirijen/acp ─┐
-                                                                         ├──▶ @dirijen/core ◀── clients (@dirijen/cli, @dirijen/web, sample-web-client)
+```mermaid
+flowchart LR
+  CLI["External CLIs"] --> Wrappers["Wrappers (adapter-*)"]
+  Wrappers --> Toolkits["@dirijen/exec / @dirijen/acp"]
+  Toolkits --> Core["@dirijen/core"]
+  Clients["Clients (@dirijen/cli, @dirijen/web, sample-web-client)"] --> Core
 ```
 
 ### Protocol & Toolkits
