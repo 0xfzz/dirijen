@@ -1,0 +1,34 @@
+# @dirijen/adapter-pi
+
+> Wraps [Pi](https://github.com/earendil-works/pi) (`pi --mode rpc`) as a long-lived T2 adapter for the Dirijen Protocol.
+
+Pi's RPC mode runs one subprocess over JSONL on stdin/stdout, supporting multi-turn sessions, mid-turn `steer`, `abort`, live model and thinking-level switches, manual `compact`, `bash` shell execution, image attachments, and extension UI dialogs (`select`, `confirm`, `input`, `editor`).
+
+This is a **wrapper**: it translates one harness into the [Dirijen Protocol](../core/AGENTS.md). Core knows nothing about Pi; everything specific to Pi lives in this package.
+
+## Use it
+
+```ts
+import { createDirijen } from '@dirijen/core';
+import { createPiAdapter } from '@dirijen/adapter-pi';
+
+const dirijen = await createDirijen({ adapters: [createPiAdapter()] });
+```
+
+From the CLI: `dirijen adapters --adapter @dirijen/adapter-pi`.
+
+## Capabilities
+
+- **Long-lived sessions (`openSession`)**: keeps one `pi --mode rpc` process per session across turns, with `--session <id>` for resume and `--fork <id>` for branching.
+- **Steer & interrupt**: `steer` sends `{ type: 'steer' }` mid-turn; `interrupt` sends `{ type: 'abort' }`.
+- **Models & thinking level**: lists configured models via `get_available_models` (`provider/id`), switches models via `set_model`, and maps `thinkingLevel` to both `effort` and `configOptions` (`setConfig('thinkingLevel', ...)`).
+- **Compaction, shell & commands**: implements `compact`, `shell` (`bash` + `bash_execution_update`), and advertises slash commands from `get_commands`.
+- **Extension UI attention**: translates `extension_ui_request` dialogs (`confirm`, `select`, `input`, `editor`) into Dirijen `AttentionRequest`s and forwards fire-and-forget `notify` / `setTitle` events.
+- **Native sessions & history**: `listPiSessions` and `readPiHistory` read Pi's `~/.pi/agent/sessions/` JSONL store newest-first.
+
+## Tests
+
+```bash
+npm test
+DIRIJEN_LIVE_PI=1 node --test test/live.test.ts
+```

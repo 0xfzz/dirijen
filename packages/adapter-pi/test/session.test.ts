@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createDirijen } from '@dirijen/core';
+import { createPiAdapter, encodePiSessionDir } from '../src/index.ts';
+
+const FAKE_PI = new URL('./harness/fake-pi.mjs', import.meta.url).pathname;
+
+test('pi adapter — multi-turn session, models, thinking config, compact, shell, images, U+2028', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-test-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const d = await createDirijen({ stateDir: join(dir, 'state'), adapters: [adapter] });
+
+  try {
+    const models = await d.adapters.models('pi');
+    assert.equal(models.length, 2);
+    assert.equal(models[0]?.id, 'openai-codex/gpt-6.1-sol');
+
+    const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
+    const t1 = await d.sessions.prompt(session.id, 'hello', {
+      attachments: [{ uri: 'data:image/png;base64,iVBORw0KGgo=' }],
+    });
+    assert.equal(t1.stopReason, 'end_turn');
+    assert.match(
+      t1.text,
+      /echo:hello\|model:openai-codex\/gpt-6\.1-sol\|think:medium\|imgs:1\|turns:1\|u2028:\u2028:end/,
+    );
+
+    const updated = await d.sessions.get(session.id);
+    assert.equal(updated.nativeId, 'pi-fake-session-1');
+    assert.deepEqual(await d.sessions.commands(session.id), [
+      {
+        name: 'compact',
+        description: 'Compact conversation context to reduce token usage',
+        input: { hint: 'optional custom instructions' },
+      },
+      { name: 'review', description: 'Review changes' },
+    ]);
+    assert.equal(updated.configOptions?.[0]?.id, 'thinkingLevel');
+    assert.equal(updated.configOptions?.[0]?.current, 'medium');
+
+    await d.sessions.setModel(session.id, 'anthropic/claude-sonnet-4-5');
+    await d.sessions.setConfig(session.id, 'thinkingLevel', 'high');
+    const t2 = await d.sessions.prompt(session.id, 'second');
+    assert.match(t2.text, /model:anthropic\/claude-sonnet-4-5\|think:high\|imgs:0\|turns:2/);
+
+    await d.sessions.compact(session.id);
+    const tCompact = await d.sessions.prompt(session.id, '/compact focus on auth');
+    assert.equal(tCompact.stopReason, 'end_turn');
+    await d.sessions.shell(session.id, 'echo hi');
+    const msgs = await d.sessions.messages(session.id);
+    const completedCompactions = msgs.flatMap((m) =>
+      m.blocks.filter((b) => b.type === 'compaction' && b.status === 'completed'),
+    );
+    assert.equal(completedCompactions.length, 2, 'one from compact() and one from /compact, no duplicates');
+    assert.ok(
+      msgs.some((m) =>
+        m.blocks.some((b) => b.type === 'tool_call' && b.name === 'bash' && b.status === 'ok'),
+      ),
+    );
+
+    // Extension-handled slash commands complete immediately without waiting for agent_settled.
+    const t3 = await d.sessions.prompt(session.id, '/handled');
+    assert.equal(t3.stopReason, 'end_turn');
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('pi adapter — interrupt, steer, and interactive confirm attention round-trip', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-attn-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    interactive: true,
+    adapters: [adapter],
+  });
+
+  try {
+    const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
+    const pendingTurn = d.sessions.prompt(session.id, 'please [confirm]');
+
+    let ask: { id: string; generation: number; kind: string } | undefined;
+    for (let i = 0; i < 100 && !ask; i += 1) {
+      ask = (await d.attention.list({ sessionId: session.id })).find((r) => r.kind === 'permission');
+      if (!ask) await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(ask, 'confirm extension_ui_request became an attention request');
+    await d.attention.answer(session.id, ask.id, ask.generation, { type: 'approved' });
+    const confirmed = await pendingTurn;
+    assert.equal(confirmed.text, 'confirmed!');
+
+    const slow = d.sessions.prompt(session.id, '[slow]');
+    await new Promise((r) => setTimeout(r, 50));
+    await d.sessions.steer(session.id, 'hurry');
+    await d.sessions.interrupt(session.id);
+    const cut = await slow;
+    assert.equal(cut.stopReason, 'cancelled');
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('pi adapter — native session listing and history paging from disk', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-native-'));
+  const sessionsDir = join(dir, 'pi-sessions');
+  const workspace = join(dir, 'repo');
+  const folder = join(sessionsDir, encodePiSessionDir(workspace));
+  await mkdir(folder, { recursive: true });
+  const file = join(folder, '2026-11-01T00-00-00-000Z_ses-disk-1.jsonl');
+  await writeFile(
+    file,
+    [
+      JSON.stringify({
+        type: 'session',
+        version: 3,
+        id: 'ses-disk-1',
+        timestamp: '2026-11-01T00:00:00.000Z',
+        cwd: workspace,
+      }),
+      JSON.stringify({
+        type: 'session_info',
+        id: 's1',
+        parentId: null,
+        timestamp: '2026-11-01T00:00:01.000Z',
+        name: 'Disk Session',
+      }),
+      JSON.stringify({
+        type: 'message',
+        id: 'm1',
+        parentId: 's1',
+        timestamp: '2026-11-01T00:00:02.000Z',
+        message: { role: 'user', content: 'hi', timestamp: 100 },
+      }),
+      JSON.stringify({
+        type: 'message',
+        id: 'm2',
+        parentId: 'm1',
+        timestamp: '2026-11-01T00:00:03.000Z',
+        message: {
+          role: 'assistant',
+          provider: 'openai-codex',
+          model: 'gpt-6.1-sol',
+          content: [{ type: 'text', text: 'hello' }],
+          timestamp: 200,
+        },
+      }),
+    ].join('\n'),
+  );
+
+  const file2 = join(folder, '2026-11-02T00-00-00-000Z_ses-disk-2.jsonl');
+  await writeFile(
+    file2,
+    [
+      JSON.stringify({
+        type: 'session',
+        version: 3,
+        id: 'ses-disk-2',
+        timestamp: '2026-11-02T00:00:00.000Z',
+        cwd: workspace,
+      }),
+      JSON.stringify({
+        type: 'message',
+        id: 'sys',
+        parentId: null,
+        timestamp: '2026-11-02T00:00:01.000Z',
+        message: { role: 'system', content: '', sections: { preamble: 'x'.repeat(120_000) }, timestamp: 50 },
+      }),
+      JSON.stringify({
+        type: 'message',
+        id: 'u1',
+        parentId: 'sys',
+        timestamp: '2026-11-02T00:00:02.000Z',
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text: 'Explain the bug after huge system prompt' }],
+          timestamp: 100,
+        },
+      }),
+    ].join('\n'),
+  );
+
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const prev = process.env.PI_CODING_AGENT_SESSION_DIR;
+  process.env.PI_CODING_AGENT_SESSION_DIR = sessionsDir;
+  try {
+    const listed = await adapter.listNativeSessions?.({ cwd: workspace });
+    assert.equal(listed?.length, 2);
+    const first = listed?.find((s) => s.nativeId === 'ses-disk-1');
+    const second = listed?.find((s) => s.nativeId === 'ses-disk-2');
+    assert.equal(first?.title, 'Disk Session');
+    assert.equal(second?.title, 'Explain the bug after huge system prompt');
+
+    const page = await adapter.readNativeHistory?.({ nativeId: 'ses-disk-1', cwd: workspace, limit: 10 });
+    assert.equal(page?.messages.length, 2);
+    assert.equal(page?.messages[0]?.role, 'user');
+    assert.equal(page?.messages[1]?.role, 'assistant');
+  } finally {
+    if (prev === undefined) delete process.env.PI_CODING_AGENT_SESSION_DIR;
+    else process.env.PI_CODING_AGENT_SESSION_DIR = prev;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

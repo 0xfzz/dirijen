@@ -1,0 +1,29 @@
+{
+  "name": "@dirijen/adapter-pi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A Dirijen wrapper for Pi (`pi --mode rpc`, JSONL RPC + native session history).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "npm run typecheck && node --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@dirijen/core": "*",
+    "@dirijen/exec": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  }
+}

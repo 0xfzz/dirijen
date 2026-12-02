@@ -19,4 +19,5 @@ coverage/
 .DS_Store
 .idea/
 .vscode/
+.zed/
 *.log

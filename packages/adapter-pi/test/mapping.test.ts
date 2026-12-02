@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+import {
+  classifyFailure,
+  createPiEventState,
+  describePiSessionHead,
+  encodePiSessionDir,
+  eventsFromPiRecord,
+  foldPiTranscript,
+  toolKindFor,
+  uiNoticeEvents,
+  uiRequestDraft,
+  uiResponseFor,
+} from '../src/index.ts';
+import { readLfLines } from '../src/rpc.ts';
+
+test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles turn', () => {
+  const state = createPiEventState({ contextWindow: 200_000, thinkingLevel: 'medium' });
+
+  assert.deepEqual(eventsFromPiRecord({ type: 'agent_start' }, state), [{ type: 'turn.started' }]);
+  assert.deepEqual(
+    eventsFromPiRecord({ type: 'agent_start' }, state),
+    [],
+    'retries do not repeat turn.started',
+  );
+
+  assert.deepEqual(
+    eventsFromPiRecord(
+      {
+        type: 'message_update',
+        assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'plan...' },
+      },
+      state,
+    ),
+    [{ type: 'thinking.delta', text: 'plan...' }],
+  );
+
+  assert.deepEqual(
+    eventsFromPiRecord(
+      {
+        type: 'message_update',
+        assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'hello ' },
+      },
+      state,
+    ),
+    [{ type: 'text.delta', text: 'hello ' }],
+  );
+
+  assert.deepEqual(
+    eventsFromPiRecord(
+      {
+        type: 'tool_execution_start',
+        toolCallId: 'call_1',
+        toolName: 'read',
+        args: { path: 'src/index.ts', offset: 10 },
+      },
+      state,
+    ),
+    [
+      {
+        type: 'tool.call',
+        id: 'call_1',
+        name: 'read',
+        input: { path: 'src/index.ts', offset: 10 },
+        kind: 'read',
+        locations: [{ path: 'src/index.ts', line: 10 }],
+      },
+    ],
+  );
+
+  assert.deepEqual(
+    eventsFromPiRecord(
+      {
+        type: 'tool_execution_end',
+        toolCallId: 'call_1',
+        toolName: 'read',
+        result: { content: [{ type: 'text', text: 'line 10' }] },
+        isError: false,
+      },
+      state,
+    ),
+    [{ type: 'tool.result', id: 'call_1', status: 'ok', result: 'line 10' }],
+  );
+
+  assert.deepEqual(
+    eventsFromPiRecord(
+      {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          stopReason: 'stop',
+          usage: {
+            input: 100,
+            output: 25,
+            cacheRead: 40,
+            cacheWrite: 10,
+            cost: { total: 0.012 },
+          },
+        },
+      },
+      state,
+    ),
+    [
+      {
+        type: 'usage',
+        inputTokens: 100,
+        outputTokens: 25,
+        cachedInputTokens: 40,
+        costUsd: 0.012,
+        contextTokens: 150,
+        contextWindow: 200_000,
+      },
+    ],
+  );
+
+  const settled = eventsFromPiRecord({ type: 'agent_settled', aborted: false }, state);
+  assert.equal(settled[0]?.type, 'turn.completed');
+  if (settled[0]?.type === 'turn.completed') {
+    assert.equal(settled[0].stopReason, 'end_turn');
+    assert.equal(settled[0].usage?.outputTokens, 25);
+  }
+});
+
+test('eventsFromPiRecord — maps abort, provider error, retries, compaction, and unknown raw', () => {
+  const abortedState = createPiEventState();
+  assert.deepEqual(eventsFromPiRecord({ type: 'agent_settled', aborted: true }, abortedState), [
+    { type: 'turn.completed', stopReason: 'cancelled' },
+  ]);
+
+  const errState = createPiEventState();
+  eventsFromPiRecord(
+    {
+      type: 'message_end',
+      message: { role: 'assistant', stopReason: 'error', errorMessage: '429 rate limit exceeded' },
+    },
+    errState,
+  );
+  assert.deepEqual(eventsFromPiRecord({ type: 'agent_settled', aborted: false }, errState), [
+    { type: 'error', message: '429 rate limit exceeded', failureClass: 'rate_limit' },
+    { type: 'turn.completed', stopReason: 'error' },
+  ]);
+
+  assert.deepEqual(
+    eventsFromPiRecord(
+      { type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 1000, errorMessage: '529 overloaded' },
+      errState,
+    ),
+    [{ type: 'retry', attempt: 1, maxAttempts: 3, delayMs: 1000, reason: '529 overloaded', willRetry: true }],
+  );
+
+  assert.deepEqual(
+    eventsFromPiRecord(
+      {
+        type: 'compaction_end',
+        reason: 'manual',
+        result: { tokensBefore: 5000, estimatedTokensAfter: 1200 },
+        aborted: false,
+        willRetry: false,
+      },
+      errState,
+    ),
+    [{ type: 'compaction', status: 'completed', tokensBefore: 5000, tokensAfter: 1200 }],
+  );
+
+  assert.deepEqual(eventsFromPiRecord({ type: 'future_event', x: 1 }, errState), [
+    { type: 'raw', transport: 'pi-rpc', payload: { type: 'future_event', x: 1 } },
+  ]);
+  assert.deepEqual(eventsFromPiRecord({ type: 'turn_start' }, errState), []);
+});
+
+test('toolKindFor and classifyFailure cover built-in tools and error classes', () => {
+  assert.equal(toolKindFor('bash'), 'execute');
+  assert.equal(toolKindFor('edit'), 'edit');
+  assert.equal(toolKindFor('grep'), 'search');
+  assert.equal(toolKindFor('read'), 'read');
+  assert.equal(toolKindFor('custom'), 'other');
+  assert.equal(classifyFailure('invalid API key'), 'auth');
+  assert.equal(classifyFailure('quota exhausted'), 'usage_limit');
+});
+
+test('extension UI mapping — confirm, select, input, notify, setTitle', () => {
+  const confirmReq = {
+    type: 'extension_ui_request',
+    id: 'ui-1',
+    method: 'confirm',
+    title: 'Allow?',
+    message: 'Run migration',
+  };
+  const confirmDraft = uiRequestDraft(confirmReq);
+  assert.ok(confirmDraft);
+  assert.equal(confirmDraft.kind, 'permission');
+  assert.deepEqual(uiResponseFor(confirmReq, { type: 'approved' }), {
+    type: 'extension_ui_response',
+    id: 'ui-1',
+    confirmed: true,
+  });
+  assert.deepEqual(uiResponseFor(confirmReq, { type: 'rejected' }), {
+    type: 'extension_ui_response',
+    id: 'ui-1',
+    confirmed: false,
+  });
+
+  const selectReq = {
+    type: 'extension_ui_request',
+    id: 'ui-2',
+    method: 'select',
+    title: 'Pick mode',
+    options: ['fast', 'thorough'],
+  };
+  const selectDraft = uiRequestDraft(selectReq);
+  assert.ok(selectDraft);
+  assert.equal(selectDraft.kind, 'question');
+  assert.deepEqual(uiResponseFor(selectReq, { type: 'answers', values: { choice: 'fast' } }), {
+    type: 'extension_ui_response',
+    id: 'ui-2',
+    value: 'fast',
+  });
+
+  const inputReq = { type: 'extension_ui_request', id: 'ui-3', method: 'input', title: 'Branch?' };
+  assert.deepEqual(uiResponseFor(inputReq, { type: 'answers', values: { text: 'main' } }), {
+    type: 'extension_ui_response',
+    id: 'ui-3',
+    value: 'main',
+  });
+
+  assert.deepEqual(
+    uiNoticeEvents({
+      type: 'extension_ui_request',
+      id: 'n1',
+      method: 'notify',
+      message: 'Heads up',
+      notifyType: 'warning',
+    }),
+    [{ type: 'notice', level: 'warning', message: 'Heads up' }],
+  );
+  assert.deepEqual(
+    uiNoticeEvents({ type: 'extension_ui_request', id: 'n2', method: 'setTitle', title: 'Pi Task' }),
+    [{ type: 'session.info', title: 'Pi Task' }],
+  );
+});
+
+test('readLfLines does not split on U+2028 or U+2029 inside JSON strings', async () => {
+  const payload = JSON.stringify({ type: 'text', text: 'a\u2028b\u2029c' });
+  const stream = Readable.from([`${payload}\n{"ok":true}\r\n`]);
+  const lines: string[] = [];
+  for await (const line of readLfLines(stream)) lines.push(line);
+  assert.equal(lines.length, 2);
+  assert.deepEqual(JSON.parse(lines[0]!), { type: 'text', text: 'a\u2028b\u2029c' });
+  assert.deepEqual(JSON.parse(lines[1]!), { ok: true });
+});
+
+test('pi-sessions and pi-history — encode dirs, describe head, fold transcript', () => {
+  assert.equal(encodePiSessionDir('/home/user/projects'), '--home-user-projects--');
+
+  const jsonl = [
+    JSON.stringify({
+      type: 'session',
+      version: 3,
+      id: 'ses-1',
+      timestamp: '2026-11-01T00:00:00Z',
+      cwd: '/tmp/app',
+    }),
+    JSON.stringify({
+      type: 'message',
+      id: 'm0',
+      parentId: null,
+      timestamp: '2026-11-01T00:00:01Z',
+      message: { role: 'system', content: '', sections: { preamble: 'system' }, timestamp: 1000 },
+    }),
+    JSON.stringify({
+      type: 'message',
+      id: 'm1',
+      parentId: 'm0',
+      timestamp: '2026-11-01T00:00:02Z',
+      message: { role: 'user', content: 'Inspect main.ts', timestamp: 2000 },
+    }),
+    JSON.stringify({
+      type: 'message',
+      id: 'm2',
+      parentId: 'm1',
+      timestamp: '2026-11-01T00:00:03Z',
+      message: {
+        role: 'assistant',
+        provider: 'openai-codex',
+        model: 'gpt-6.1-sol',
+        content: [
+          { type: 'thinking', thinking: 'Checking file' },
+          { type: 'toolCall', id: 'tc1', name: 'read', arguments: { path: 'main.ts' } },
+        ],
+        timestamp: 3000,
+      },
+    }),
+    JSON.stringify({
+      type: 'message',
+      id: 'm3',
+      parentId: 'm2',
+      timestamp: '2026-11-01T00:00:04Z',
+      message: {
+        role: 'toolResult',
+        toolCallId: 'tc1',
+        toolName: 'read',
+        content: [{ type: 'text', text: 'console.log(1)' }],
+        isError: false,
+        timestamp: 4000,
+      },
+    }),
+  ].join('\n');
+
+  assert.deepEqual(describePiSessionHead(jsonl), {
+    nativeId: 'ses-1',
+    cwd: '/tmp/app',
+    title: 'Inspect main.ts',
+  });
+
+  const msgs = foldPiTranscript(jsonl, 'ses-1');
+  assert.equal(msgs.length, 2);
+  assert.equal(msgs[0]?.role, 'user');
+  assert.equal(msgs[1]?.role, 'assistant');
+  assert.equal(msgs[1]?.model, 'openai-codex/gpt-6.1-sol');
+  const tool = msgs[1]?.blocks.find((b) => b.type === 'tool_call');
+  assert.equal(tool?.type === 'tool_call' && tool.status, 'ok');
+  assert.equal(tool?.type === 'tool_call' && tool.output, 'console.log(1)');
+});
