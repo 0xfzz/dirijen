@@ -73,8 +73,9 @@ export function PanelLauncher({
   const maxedOut = pinnedIds.length >= MAX_PINNED_PANELS;
 
   // Highlight `⋯` when the open panel is not visible on the icon rail (e.g., unpinned or mobile overflow).
-  const activeInRail = activePanel !== null && railEntries.some((entry) => entry.id === activePanel);
-  const unpinnedActive = activePanel !== null && !activeInRail;
+  const activeIdx = activePanel === null ? -1 : railEntries.findIndex((entry) => entry.id === activePanel);
+  const unpinnedActive = activePanel !== null && activeIdx < 0;
+  const compactOverflowActive = compact && activeIdx === 1;
 
   const handlePinToggle = (id: RightPanelId): void => {
     if (pinnedSet.has(id)) {
@@ -107,8 +108,13 @@ export function PanelLauncher({
         const label = active && entry.activeAriaLabel ? entry.activeAriaLabel : entry.ariaLabel;
         const badgeCount = plugin?.badgeCount?.({ waitingCount }) ?? 0;
         const showWaiting = badgeCount > 0;
-        const containerHideCls =
-          idx >= 2
+        const containerHideCls = compact
+          ? idx >= 2
+            ? 'hidden @[560px]/thread:inline-flex'
+            : idx === 1
+              ? 'hidden @[460px]/thread:inline-flex'
+              : 'hidden @[240px]/thread:inline-flex'
+          : idx >= 2
             ? 'hidden @[350px]/thread:inline-flex'
             : idx === 1
               ? 'hidden @[280px]/thread:inline-flex'
@@ -126,7 +132,7 @@ export function PanelLauncher({
                 data-panel-id={entry.id}
                 onClick={() => onToggle(entry.id)}
                 className={cn(
-                  'relative size-7 touch-or-compact:min-h-8 touch-or-compact:min-w-8 rounded-md',
+                  'relative size-7 touch-or-compact:min-h-7 touch-or-compact:min-w-7 rounded-md',
                   containerHideCls,
                   active
                     ? 'bg-background text-foreground shadow-xs'
@@ -165,7 +171,7 @@ export function PanelLauncher({
                 aria-haspopup="menu"
                 data-ui="panel-launcher-more"
                 className={cn(
-                  'relative size-7 touch-or-compact:min-h-8 touch-or-compact:min-w-8 rounded-md',
+                  'relative size-7 touch-or-compact:min-h-7 touch-or-compact:min-w-7 rounded-md',
                   unpinnedActive
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -175,6 +181,11 @@ export function PanelLauncher({
                 {unpinnedActive ? (
                   <span
                     className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
+                    aria-hidden="true"
+                  />
+                ) : compactOverflowActive ? (
+                  <span
+                    className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary @[460px]/thread:hidden"
                     aria-hidden="true"
                   />
                 ) : null}
@@ -230,7 +241,7 @@ export function PanelLauncher({
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-ui-sm font-medium">{panel.title}</span>
                         {badgeCount > 0 ? (
-                          <span className="inline-flex size-4 items-center justify-center rounded-full bg-status-warning text-[10px] font-semibold text-background">
+                          <span className="inline-flex size-4 items-center justify-center rounded-full bg-warning text-ui-2xs font-semibold text-warning-foreground">
                             {badgeCount}
                           </span>
                         ) : null}

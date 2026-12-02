@@ -45,10 +45,11 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
       session === undefined ? (
         <div className="flex h-full items-center justify-center overflow-y-auto p-4">
           <EmptyState
-            icon={<Wrench size={20} aria-hidden="true" />}
+            size="compact"
+            surface="card"
+            icon={<Wrench size={18} aria-hidden="true" />}
             title="No chat selected"
             hint="Select or start a conversation to configure its model, permissions, shell, and tasks."
-            className="py-6"
           />
         </div>
       ) : (

@@ -1,9 +1,11 @@
 import { At } from '@phosphor-icons/react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { clampFloatingAnchor } from '@/lib/mention-anchor.ts';
+import { resolvePortalContainer } from '@/lib/utils.ts';
 import {
   buildPromptReference,
   MENTION_CONTEXT_ATTRIBUTE,
@@ -12,6 +14,7 @@ import {
 } from '../../shared/prompt-reference.ts';
 
 interface SelectionTarget {
+  readonly owner: Element;
   readonly label: string;
   readonly context: string | undefined;
   readonly text: string;
@@ -73,6 +76,7 @@ function selectionTarget(selection: Selection | null): SelectionTarget | null {
   if (rect.width === 0 && rect.height === 0) return null;
   const { top, left } = clampFloatingAnchor(rect, { maxWidth: 208, height: 44 });
   return {
+    owner,
     label,
     context: context === '' ? undefined : context,
     text,
@@ -84,17 +88,24 @@ function selectionTarget(selection: Selection | null): SelectionTarget | null {
 /**
  * Floating "Mention" pill that appears whenever the user highlights text inside
  * any preview element marked with `data-mention-label`.
+ *
+ * Portals into the highlighted element's active `<dialog data-modal-root>` (when
+ * inside a mobile sheet) or `document.body` so the pill stays visible and interactive
+ * above modal top layers.
  */
 export function SelectionMentionAction() {
   const toast = useToast();
   const [target, setTarget] = useState<SelectionTarget | null>(null);
   const dismissed = useRef<SelectionMark | null>(null);
+  const pressingPillRef = useRef(false);
 
   useEffect(() => {
     let frame = 0;
     const schedule = (): void => {
+      if (pressingPillRef.current) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        if (pressingPillRef.current) return;
         const selection = document.getSelection();
         const mark = markOf(selection);
         if (mark === null) dismissed.current = null;
@@ -107,19 +118,36 @@ export function SelectionMentionAction() {
     };
     const onPointerDown = (event: PointerEvent): void => {
       const node = event.target;
-      if (node instanceof Element && node.closest('[data-ui="selection-mention"]') !== null) return;
+      if (node instanceof Element && node.closest('[data-ui="selection-mention"]') !== null) {
+        pressingPillRef.current = true;
+        return;
+      }
+      pressingPillRef.current = false;
       dismissed.current = markOf(document.getSelection());
       cancelAnimationFrame(frame);
       setTarget(null);
     };
+    const onPointerUp = (): void => {
+      if (pressingPillRef.current) {
+        setTimeout(() => {
+          pressingPillRef.current = false;
+        }, 0);
+        return;
+      }
+      schedule();
+    };
     document.addEventListener('selectionchange', schedule);
     document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('scroll', schedule, { passive: true, capture: true });
     window.addEventListener('resize', schedule);
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('selectionchange', schedule);
       document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('scroll', schedule, { capture: true });
       window.removeEventListener('resize', schedule);
     };
@@ -134,12 +162,12 @@ export function SelectionMentionAction() {
   });
   if (reference === null) return null;
 
-  return (
+  return createPortal(
     <Button
       type="button"
       variant="default"
       size="sm"
-      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) max-w-[calc(100vw-24px)] gap-1.5 rounded-full shadow-raised"
+      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) max-w-[calc(100vw-24px)] gap-1.5 rounded-full shadow-raised touch-or-compact:min-h-8"
       style={
         {
           '--mention-top': `${target.top}px`,
@@ -147,10 +175,15 @@ export function SelectionMentionAction() {
         } as CSSProperties
       }
       title={`Mention ${reference.detail}`}
+      onPointerDown={(event) => {
+        pressingPillRef.current = true;
+        event.preventDefault();
+      }}
       onMouseDown={(event) => {
         event.preventDefault();
       }}
       onClick={() => {
+        pressingPillRef.current = false;
         dismissed.current = markOf(document.getSelection());
         mentionInComposer(reference);
         toast.push(`Added ${reference.name} to prompt`, 'info');
@@ -160,6 +193,7 @@ export function SelectionMentionAction() {
     >
       <At size={13} weight="bold" aria-hidden="true" />
       <span className="max-w-48 truncate">Mention {shortMentionLabel(target.label)}</span>
-    </Button>
+    </Button>,
+    resolvePortalContainer(target.owner),
   );
 }

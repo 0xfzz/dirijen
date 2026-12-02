@@ -9,12 +9,14 @@ type ErrorBlock = Extract<Block, { type: 'error' }>;
 export function ErrorBlockView({ block }: { block: ErrorBlock }) {
   return (
     <Alert data-block="error" variant="destructive">
-      <WarningCircle size={15} className="shrink-0 text-destructive" aria-hidden="true" />
+      <WarningCircle size={14} weight="fill" className="shrink-0 text-destructive" aria-hidden="true" />
       <AlertDescription>
-        <div className="flex items-center gap-2">
-          <span className="text-ui-sm whitespace-pre-wrap break-words">{block.message}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-ui-sm font-medium text-foreground whitespace-pre-wrap break-words">
+            {block.message}
+          </span>
           {block.code === undefined ? null : (
-            <Badge variant="destructive-subtle" className="shrink-0 font-mono">
+            <Badge variant="destructive-subtle" size="sm" className="shrink-0 font-mono">
               {block.code}
             </Badge>
           )}

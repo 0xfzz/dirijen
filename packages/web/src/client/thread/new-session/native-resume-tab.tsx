@@ -1,3 +1,5 @@
+import { ClockCounterClockwise } from '@phosphor-icons/react';
+import { EmptyState } from '@/components/empty-state.tsx';
 import { SearchInput } from '@/components/search-input.tsx';
 import { SegmentedControl } from '@/components/segmented-control.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -38,9 +40,13 @@ export function NativeResumeTab({
 }: NativeResumeTabProps) {
   if (adapter !== undefined && !canResume) {
     return (
-      <div className="rounded-lg border border-border bg-muted/30 px-3 py-4 text-center text-ui-sm text-muted-foreground">
-        {adapter.name} does not list past conversations to resume.
-      </div>
+      <EmptyState
+        size="compact"
+        surface="card"
+        icon={<ClockCounterClockwise size={16} aria-hidden="true" />}
+        title="Resume unavailable"
+        hint={`${adapter.name} does not list past conversations to resume.`}
+      />
     );
   }
 
@@ -75,13 +81,19 @@ export function NativeResumeTab({
           <span className="sr-only">Loading past {adapter?.name ?? 'harness'} conversations…</span>
         </div>
       ) : filteredPast.length === 0 ? (
-        <div className="rounded-lg border border-border px-3 py-6 text-center text-ui-sm text-muted-foreground">
-          {resumeQuery.trim() !== ''
-            ? 'No matching past conversations.'
-            : resumeScope === 'folder'
-              ? `No past conversations found in ${shortPath(cwd.trim() || '.', 2)}.`
-              : 'No past conversations found.'}
-        </div>
+        <EmptyState
+          size="compact"
+          surface="card"
+          icon={<ClockCounterClockwise size={16} aria-hidden="true" />}
+          title="No past conversations"
+          hint={
+            resumeQuery.trim() !== ''
+              ? 'No matching past conversations.'
+              : resumeScope === 'folder'
+                ? `No past conversations found in ${shortPath(cwd.trim() || '.', 2)}.`
+                : 'No past conversations found.'
+          }
+        />
       ) : (
         <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
           {filteredPast.map((native) => {

@@ -1,7 +1,8 @@
-import { ArrowDown, CaretRight } from '@phosphor-icons/react';
+import { ArrowDown, CaretRight, ChatCircleDots } from '@phosphor-icons/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AttachmentStrip } from '@/components/attachment-strip.tsx';
 import { CopyButton } from '@/components/copy-button.tsx';
+import { EmptyState } from '@/components/empty-state.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
@@ -369,8 +370,14 @@ export function TranscriptView({
               <div className="text-center text-ui-xs text-muted-foreground">Loading conversation…</div>
             </div>
           ) : messages.length === 0 ? (
-            <div className="py-12 text-center text-ui-sm text-muted-foreground">
-              No messages yet. Send a prompt below to get started.
+            <div className="py-8">
+              <EmptyState
+                size="compact"
+                surface="card"
+                icon={<ChatCircleDots size={18} aria-hidden="true" />}
+                title="No messages yet"
+                hint="Send a prompt below to get started."
+              />
             </div>
           ) : (
             messages.map((message) => (

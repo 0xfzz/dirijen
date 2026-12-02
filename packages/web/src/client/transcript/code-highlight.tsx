@@ -4,9 +4,13 @@ import { highlightEngine } from '@/lib/engines/highlight.ts';
 import { cn } from '@/lib/utils.ts';
 import type { DiffLine, FileChangeEntry } from './file-change-parser.ts';
 
+/** Skip per-token regex syntax highlighting on ultra-long lines (e.g. minified JSON). */
+export const MAX_HIGHLIGHT_LINE_CHARS = 2_000;
+
 /** Tokenize a single line of source code into pure React spans using theme tokens. */
 export function tokenizeCodeLine(line: string, language: string): ReactNode[] {
   if (line === '') return [' '];
+  if (line.length > MAX_HIGHLIGHT_LINE_CHARS) return [line];
 
   const tokens = highlightEngine.tokenizeLine(line, language);
   return tokens.map((token, index) => {
@@ -51,13 +55,13 @@ export function DiffLinesView({
         maxHeightClass,
       )}
     >
-      <div className="min-w-max pr-14">
+      <div className="min-w-max">
         {rows.map((line) => {
           if (line.kind === 'hunk') {
             return (
               <div
                 key={line.rowKey}
-                className="border-y border-border/50 bg-muted/60 px-2.5 py-0.5 text-ui-2xs text-info select-none first:border-t-0"
+                className="border-y border-border/50 bg-muted/60 py-0.5 pr-16 pl-2.5 text-ui-2xs text-info select-none first:border-t-0"
               >
                 {line.text}
               </div>
@@ -65,7 +69,10 @@ export function DiffLinesView({
           }
           if (line.kind === 'meta') {
             return (
-              <div key={line.rowKey} className="px-2.5 py-0.5 text-ui-2xs text-muted-foreground select-none">
+              <div
+                key={line.rowKey}
+                className="py-0.5 pr-16 pl-2.5 text-ui-2xs text-muted-foreground select-none"
+              >
                 {line.text}
               </div>
             );
@@ -87,7 +94,7 @@ export function DiffLinesView({
               )}
             >
               {hasLineNumbers ? (
-                <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-muted-foreground/60 select-none">
+                <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-subtle-foreground select-none">
                   {lineNumber ?? ''}
                 </span>
               ) : null}
@@ -96,12 +103,12 @@ export function DiffLinesView({
                   'w-5 shrink-0 text-center leading-5 font-semibold select-none',
                   isAdd && 'text-positive',
                   isRemove && 'text-destructive',
-                  !isAdd && !isRemove && 'text-muted-foreground/40',
+                  !isAdd && !isRemove && 'text-subtle-foreground',
                 )}
               >
                 {marker}
               </span>
-              <span className="whitespace-pre pr-3 leading-5 text-foreground">
+              <span className="whitespace-pre pr-16 leading-5 text-foreground">
                 {tokenizeCodeLine(line.text, language)}
               </span>
             </div>
@@ -134,13 +141,13 @@ export function CodeWriteView({
         maxHeightClass,
       )}
     >
-      <div className="min-w-max py-1 pr-14">
+      <div className="min-w-max py-1">
         {rows.map((row) => (
           <div key={row.lineNumber} className="flex items-stretch bg-diff-add-bg/45 px-2">
-            <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-muted-foreground/60 select-none">
+            <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-subtle-foreground select-none">
               {row.lineNumber}
             </span>
-            <span className="whitespace-pre pr-3 pl-2.5 leading-5 text-foreground">
+            <span className="whitespace-pre pr-16 pl-2.5 leading-5 text-foreground">
               {tokenizeCodeLine(row.text, language)}
             </span>
           </div>
@@ -198,6 +205,7 @@ export function FileChangeSurface({
             <CopyButton
               text={copyPayload}
               label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
+              className="border border-border/70 bg-card/85 shadow-2xs backdrop-blur-xs"
             />
           </div>
         ) : null}

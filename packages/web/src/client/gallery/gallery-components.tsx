@@ -318,14 +318,13 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
               />
             </InspectorSection>
 
-            <div className="rounded-lg border border-border">
-              <EmptyState
-                className="py-6"
-                icon={<SlidersHorizontal size={18} aria-hidden="true" />}
-                title="EmptyState preview"
-                hint="Centered calm empty state with icon chip, heading, hint, and single primary action."
-              />
-            </div>
+            <EmptyState
+              size="compact"
+              surface="card"
+              icon={<SlidersHorizontal size={18} aria-hidden="true" />}
+              title="EmptyState preview"
+              hint="Centered calm empty state with card icon badge, heading, hint, and optional primary action."
+            />
           </div>
         </GallerySection>
       ) : null}

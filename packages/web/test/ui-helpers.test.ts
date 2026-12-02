@@ -6,7 +6,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deriveTitleFromText, folderName, formatRelativeTime, shortPath } from '../src/client/lib/format.ts';
 import { filterModels, modelDisplayName } from '../src/client/thread/controls/model-filter.ts';
-import { rememberSessionTitle, sessionListTitle, sessionTitle } from '../src/client/thread/session-title.ts';
+import {
+  cachedSessionTitle,
+  forgetSessionTitle,
+  rememberSessionTitle,
+  sessionListTitle,
+  sessionTitle,
+} from '../src/client/thread/session-title.ts';
 import {
   findSessionSubworkspace,
   groupSessionsByWorkspace,
@@ -100,6 +106,8 @@ test('sessionTitle derives and caches untitled conversations from the first user
     sessionListTitle(makeSession({ id: 'ses_explicit_cache', title: 'Server title' })),
     'Server title',
   );
+  forgetSessionTitle('ses_explicit_cache');
+  assert.equal(cachedSessionTitle('ses_explicit_cache'), undefined);
 });
 
 test('filterModels searches both id and display name case-insensitively', () => {

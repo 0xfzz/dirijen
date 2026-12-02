@@ -1,3 +1,4 @@
+import { WarningCircle } from '@phosphor-icons/react';
 import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
 import { cn } from '@/lib/utils.ts';
 import { WireError } from '../../lib/api.ts';
@@ -49,10 +50,11 @@ export function RefusalNotice({
 
   return (
     <Alert variant="destructive" className={cn('py-2', className)}>
+      <WarningCircle size={14} aria-hidden="true" />
       <AlertDescription className="space-y-1 text-ui-sm">
-        <div>{refusal.message}</div>
-        {refusal.hint === null ? null : <div className="text-foreground">{refusal.hint}</div>}
-        <div className="font-mono text-ui-2xs text-muted-foreground">
+        <div className="font-medium text-foreground">{refusal.message}</div>
+        {refusal.hint === null ? null : <div className="text-muted-foreground">{refusal.hint}</div>}
+        <div className="font-mono text-ui-2xs text-subtle-foreground">
           {refusal.code === null ? 'no core code' : refusal.code}
           {refusal.status === null ? '' : ` · HTTP ${refusal.status}`}
         </div>

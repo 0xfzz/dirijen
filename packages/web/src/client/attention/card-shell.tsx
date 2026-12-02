@@ -137,28 +137,32 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
       data-block="attention"
       data-kind={request.kind}
       className={cn(
-        'gap-0 overflow-hidden py-0',
-        dangerous ? 'border-destructive/50 bg-danger-soft' : 'border-warning/50 bg-status-warning-soft',
+        'gap-0 overflow-hidden py-0 shadow-card',
+        dangerous ? 'border-destructive/25 bg-danger-soft' : 'border-warning/25 bg-status-warning-soft',
       )}
     >
-      <CardHeader className="gap-1.5 p-3 pb-2">
+      <CardHeader className="gap-0 border-b border-border/40 bg-background/25 px-3 py-2">
         <div className="flex items-center gap-2">
           <WarningCircle
-            size={15}
+            size={14}
             weight="fill"
             className={dangerous ? 'shrink-0 text-destructive' : 'shrink-0 text-warning'}
             aria-hidden="true"
           />
-          <h3 className="min-w-0 flex-1 truncate text-ui-lg font-medium text-foreground">{request.title}</h3>
-          <Badge variant={dangerous ? 'destructive-subtle' : 'warning-subtle'} className="shrink-0">
+          <h3 className="min-w-0 flex-1 truncate text-ui-md font-semibold text-foreground">
+            {request.title}
+          </h3>
+          <Badge variant={dangerous ? 'destructive-subtle' : 'warning-subtle'} size="sm" className="shrink-0">
             {kindLabel(request.kind)}
           </Badge>
         </div>
+      </CardHeader>
+      <CardContent className="space-y-2.5 p-3">
         {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
         {request.meta?.command !== undefined ||
         request.meta?.path !== undefined ||
         request.meta?.tool !== undefined ? (
-          <div className="space-y-0.5 rounded-md border border-border/60 bg-background/70 px-2.5 py-1.5 font-mono text-ui-xs">
+          <div className="space-y-0.5 rounded-md border border-border/70 bg-background/70 px-2.5 py-1.5 font-mono text-ui-xs">
             {request.meta.command === undefined ? null : (
               <div data-untrusted="text" className="break-all text-foreground">
                 {request.meta.command}
@@ -177,8 +181,8 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
           </div>
         ) : null}
         {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
-      </CardHeader>
-      <CardContent className="space-y-2.5 p-3 pt-0">{children}</CardContent>
+        {children}
+      </CardContent>
     </Card>
   );
 }
@@ -229,12 +233,12 @@ export function OptionList({ request, gates, answer, busy }: KindCardProps) {
             <Button
               key={option.id}
               type="button"
-              size="sm"
+              size="xs"
               variant={dangerous ? 'destructive' : reject ? 'outline' : 'default'}
               disabled={busy}
               data-severity={option.severity ?? 'normal'}
               className={cn(
-                'h-auto min-h-8 max-w-full flex-col items-start gap-0.5 py-1.5 text-left whitespace-normal',
+                'h-auto min-h-7 max-w-full flex-col items-start gap-0.5 px-2.5 py-1 text-left whitespace-normal',
                 dangerous ? 'ring-1 ring-destructive/40' : '',
               )}
               onClick={() => answer({ kind: 'option', optionId: option.id })}
@@ -245,7 +249,11 @@ export function OptionList({ request, gates, answer, busy }: KindCardProps) {
                   data-untrusted="text"
                   className={cn(
                     'font-normal whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
-                    dangerous ? 'text-destructive-foreground/90' : 'text-muted-foreground',
+                    dangerous
+                      ? 'text-destructive-foreground/90'
+                      : reject
+                        ? 'text-muted-foreground'
+                        : 'text-primary-foreground/80',
                   )}
                 >
                   {option.detail}
@@ -310,12 +318,12 @@ export function DecisionControls({
   if (offered.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-1.5">
       {offered.map((spec) => (
         <Button
           key={`${intentOutcome(spec.intent)}:${spec.label}`}
           type="button"
-          size="sm"
+          size="xs"
           variant={decisionVariant(spec.tone)}
           disabled={busy}
           onClick={() => answer(spec.intent)}

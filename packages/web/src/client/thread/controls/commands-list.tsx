@@ -26,9 +26,7 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">
-          Commands
-        </span>
+        <span className="text-ui-xs font-medium text-muted-foreground">Commands</span>
         <Badge variant="secondary" size="sm" className="font-mono">
           {commands.length}
         </Badge>

@@ -12,14 +12,16 @@ const TooltipTrigger = TooltipPrimitive.Trigger;
 function TooltipContent({
   className,
   sideOffset = 4,
+  collisionPadding = 8,
   ...props
 }: React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>) {
   return (
     <TooltipPrimitive.Content
       data-slot="tooltip-content"
       sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
-        "z-(--z-popover) rounded-md border bg-popover px-2 py-1 text-sm text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) max-w-[calc(100vw-16px)] whitespace-normal rounded-md border bg-popover px-2 py-1 text-sm text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
         className,
       )}
       {...props}

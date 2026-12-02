@@ -57,7 +57,7 @@ export function InspectorSection({
   return (
     <section className={cn('space-y-2', className)}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+        <h3 className="text-ui-xs font-medium text-muted-foreground">{title}</h3>
         {action}
       </div>
       {children}

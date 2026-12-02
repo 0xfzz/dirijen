@@ -34,6 +34,7 @@ interface ThreadPaneProps {
     onRefresh: () => void;
     onCreate?: (() => void) | undefined;
     onResume?: (() => void) | undefined;
+    onSelectSession?: Parameters<typeof OnboardingState>[0]['onSelectSession'];
     /** Select a session the onboarding form just created. */
     onSessionCreated: Parameters<typeof OnboardingState>[0]['onSessionCreated'];
   };
@@ -98,6 +99,7 @@ export function ThreadPane({
               onRefresh={onboarding.onRefresh}
               onCreate={onboarding.onCreate}
               onResume={onboarding.onResume}
+              onSelectSession={onboarding.onSelectSession}
               onSessionCreated={onboarding.onSessionCreated}
             />
           </div>
@@ -186,7 +188,7 @@ export function ThreadPane({
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
           <Alert
             variant="destructive"
-            className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center gap-1.5 border-destructive/30 bg-muted/40 px-3 py-1.5 text-ui-xs text-muted-foreground"
+            className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center gap-1.5 px-3 py-1.5 text-ui-xs"
           >
             <WarningCircle size={14} className="mt-0 shrink-0 text-destructive" aria-hidden="true" />
             <AlertDescription className="text-ui-xs text-muted-foreground">

@@ -249,9 +249,11 @@ export function FileBrowser({
             </div>
           ) : matches.length === 0 ? (
             <EmptyState
+              size="compact"
+              surface="card"
               title="No matching files"
               hint={`No files matched "${query.trim()}".`}
-              className="py-8"
+              className="my-2"
             />
           ) : (
             <div className="space-y-0.5">
@@ -322,7 +324,13 @@ export function FileBrowser({
               </Alert>
             </div>
           ) : listing !== null && listing.entries.length === 0 ? (
-            <EmptyState title="Empty directory" hint="No visible files in this folder." className="py-8" />
+            <EmptyState
+              size="compact"
+              surface="card"
+              title="Empty directory"
+              hint="No visible files in this folder."
+              className="my-2"
+            />
           ) : listing !== null ? (
             <div className="space-y-0.5">
               {listing.entries.map((entry) => {
@@ -406,7 +414,7 @@ export function FileBrowser({
                   <div
                     key={entry.path}
                     role="presentation"
-                    className="flex min-h-8 items-center justify-between gap-2 px-2 py-1.5 text-ui-xs text-muted-foreground/70"
+                    className="flex min-h-8 items-center justify-between gap-2 px-2 py-1.5 text-ui-xs text-subtle-foreground"
                     title={entry.path}
                   >
                     <span className="flex min-w-0 items-center gap-2">

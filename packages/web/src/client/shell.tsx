@@ -20,7 +20,7 @@ import { DetailPanel, type InspectorTab } from './thread/detail-panel.tsx';
 import { NewSessionDialog } from './thread/new-session-dialog.tsx';
 import { defaultInspectorPanelRegistry } from './thread/panels/registry.tsx';
 import { PolicyDialog } from './thread/policy-dialog.tsx';
-import { sessionTitle } from './thread/session-title.ts';
+import { forgetSessionTitle, sessionListTitle, sessionTitle } from './thread/session-title.ts';
 import { SessionsSidebar } from './thread/sessions-sidebar.tsx';
 import { ThreadPane } from './thread/thread-pane.tsx';
 import { WorkspaceDialog } from './thread/workspace-dialog.tsx';
@@ -293,6 +293,27 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
     [client, sessionsState, toast],
   );
 
+  const moveSessionToWorkspace = useCallback(
+    (sessionId: string, targetWorkspaceId: string) => {
+      const targetSession = allSessions.find((candidate) => candidate.id === sessionId);
+      const targetWs = sessionsState.workspaces.find((candidate) => candidate.id === targetWorkspaceId);
+      if (!targetSession || !targetWs || targetSession.workspaceId === targetWs.id) return;
+
+      sessionsState.upsertSession({ ...targetSession, workspaceId: targetWs.id });
+      void client
+        .setWorkspace(targetSession.id, { workspaceId: targetWs.id })
+        .then((updated) => {
+          sessionsState.upsertSession(updated);
+          toast.push(`Moved “${sessionListTitle(updated)}” to “${targetWs.name}”.`, 'success');
+        })
+        .catch((error: unknown) => {
+          sessionsState.upsertSession(targetSession);
+          toast.push(refusalOf(error).message, 'destructive');
+        });
+    },
+    [allSessions, client, sessionsState, toast],
+  );
+
   const attentionSlot: AttentionSlot = {
     lookup: (requestId) => attention.byId(requestId),
     answer: (requestId, body) => attention.answer(requestId, body),
@@ -316,7 +337,9 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
     onRefresh: sessionsState.refresh,
     onCreate: () => openNewSession('new'),
     onResume: () => openNewSession('resume'),
+    onSelectSession: onSelect,
     onSessionCreated: (created: Session) => {
+      forgetSessionTitle(created.id);
       sessionsState.upsertSession(created);
       onSelect(created.id);
     },
@@ -412,6 +435,7 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
       onRenameSession={(target) => setRenameTarget(target)}
       onArchiveSession={archiveSession}
       onDeleteSession={(target) => setDeleteTarget(target)}
+      onMoveSessionToWorkspace={moveSessionToWorkspace}
       onNavigated={compact ? () => setSessionsOpen(false) : undefined}
     />
   );
@@ -538,6 +562,7 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
             setWorktreeTarget(target);
           }}
           onCreated={(created) => {
+            forgetSessionTitle(created.id);
             sessionsState.upsertSession(created);
             void client
               .workspaces()
@@ -546,6 +571,7 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
               })
               .catch(() => {});
             onSelect(created.id);
+            if (compact) setSessionsOpen(false);
           }}
         />
 
@@ -603,6 +629,7 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
               if (!open) setDeleteTarget(null);
             }}
             onDeleted={(deletedId) => {
+              forgetSessionTitle(deletedId);
               sessionsState.removeSession(deletedId);
               toast.push('Conversation deleted.', 'success');
               if (selectedId === deletedId) onSelect(null);

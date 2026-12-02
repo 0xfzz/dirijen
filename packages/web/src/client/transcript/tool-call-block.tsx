@@ -141,7 +141,7 @@ function Payload({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="min-w-0">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
+        <span className="text-ui-2xs font-medium text-muted-foreground">{label}</span>
         <CopyButton text={text} label={`Copy ${label}`} />
       </div>
       <pre className="max-h-64 overflow-auto rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
@@ -200,9 +200,9 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
 
   const surfaceTintClass =
     primaryChange?.mode === 'write'
-      ? 'border-positive/35 bg-positive-subtle/20'
+      ? 'border-positive/20 bg-positive-soft/35'
       : isFileChange
-        ? 'border-info/35 bg-info-soft/20'
+        ? 'border-info/20 bg-info-soft/35'
         : '';
 
   return (

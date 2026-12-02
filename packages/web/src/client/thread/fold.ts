@@ -196,6 +196,15 @@ export function createFolder(seed: readonly Message[]): Folder {
 
   function applyRuntime(event: RuntimeEvent, where: Where): void {
     switch (event.type) {
+      case 'session.created':
+      case 'session.deleted': {
+        messages.splice(0, messages.length);
+        open.clear();
+        turnStart.clear();
+        dirty.clear();
+        model = undefined;
+        return;
+      }
       case 'prompt.submitted': {
         turnStart.set(event.turnId, where.seq);
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');

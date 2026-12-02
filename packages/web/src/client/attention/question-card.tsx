@@ -15,6 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Label } from '@/components/ui/label.tsx';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
+import { cn } from '@/lib/utils.ts';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,
@@ -77,10 +78,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
             return (
               <div key={question.id} className="space-y-1.5">
                 {question.header === undefined ? null : (
-                  <div
-                    data-untrusted="text"
-                    className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase"
-                  >
+                  <div data-untrusted="text" className="text-ui-xs font-medium text-muted-foreground">
                     {question.header}
                   </div>
                 )}
@@ -99,11 +97,20 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                     {question.options.map((option) => {
                       const selected = Array.isArray(value) ? value.includes(option.id) : false;
                       return (
-                        <Label key={option.id} className="flex items-start gap-2 font-normal">
+                        <Label
+                          key={option.id}
+                          className={cn(
+                            'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-colors',
+                            selected
+                              ? 'border-ring bg-accent/60'
+                              : 'border-border/70 bg-background/50 hover:bg-accent/35',
+                          )}
+                        >
                           <Checkbox
                             checked={selected}
                             disabled={busy || !canAnswer}
                             aria-label={option.label}
+                            className="mt-0.5"
                             onCheckedChange={(checked) => {
                               const current = Array.isArray(value) ? value : [];
                               setValue(
@@ -112,9 +119,13 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                               );
                             }}
                           />
-                          <span className="min-w-0">
-                            <span className="block text-ui-sm">{option.label}</span>
-                            {option.detail === undefined ? null : <SafeText>{option.detail}</SafeText>}
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-ui-sm font-medium text-foreground">
+                              {option.label}
+                            </span>
+                            {option.detail === undefined ? null : (
+                              <SafeText className="text-ui-xs">{option.detail}</SafeText>
+                            )}
                           </span>
                         </Label>
                       );
@@ -125,16 +136,32 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                     value={typeof value === 'string' ? value : ''}
                     onValueChange={(next) => setValue(question.id, next)}
                     disabled={busy || !canAnswer}
+                    className="gap-1.5"
                   >
-                    {question.options.map((option) => (
-                      <Label key={option.id} className="flex items-start gap-2 font-normal">
-                        <RadioGroupItem value={option.id} aria-label={option.label} />
-                        <span className="min-w-0">
-                          <span className="block text-ui-sm">{option.label}</span>
-                          {option.detail === undefined ? null : <SafeText>{option.detail}</SafeText>}
-                        </span>
-                      </Label>
-                    ))}
+                    {question.options.map((option) => {
+                      const selected = value === option.id;
+                      return (
+                        <Label
+                          key={option.id}
+                          className={cn(
+                            'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-colors',
+                            selected
+                              ? 'border-ring bg-accent/60'
+                              : 'border-border/70 bg-background/50 hover:bg-accent/35',
+                          )}
+                        >
+                          <RadioGroupItem value={option.id} aria-label={option.label} className="mt-0.5" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-ui-sm font-medium text-foreground">
+                              {option.label}
+                            </span>
+                            {option.detail === undefined ? null : (
+                              <SafeText className="text-ui-xs">{option.detail}</SafeText>
+                            )}
+                          </span>
+                        </Label>
+                      );
+                    })}
                   </RadioGroup>
                 )}
               </div>
@@ -143,23 +170,25 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
         </div>
       )}
 
-      {canAnswer ? (
-        <Button type="button" size="sm" disabled={busy || !complete} onClick={submit}>
-          Send answer
-        </Button>
-      ) : (
-        <p className="text-ui-2xs text-muted-foreground">
-          This harness does not accept free-form answers, so they are not offered.
-        </p>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {canAnswer ? (
+          <Button type="button" size="xs" disabled={busy || !complete} onClick={submit}>
+            Send answer
+          </Button>
+        ) : (
+          <p className="text-ui-2xs text-muted-foreground">
+            This harness does not accept free-form answers, so they are not offered.
+          </p>
+        )}
 
-      <DecisionControls
-        request={request}
-        gates={gates}
-        answer={answer}
-        busy={busy}
-        specs={standardDecisions(request)}
-      />
+        <DecisionControls
+          request={request}
+          gates={gates}
+          answer={answer}
+          busy={busy}
+          specs={standardDecisions(request)}
+        />
+      </div>
       <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );

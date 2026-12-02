@@ -1,27 +1,60 @@
 import {
   ArrowsClockwise,
   ArrowUp,
+  CaretRight,
+  Check,
   ClockCounterClockwise,
   FolderSimple,
   Plus,
   SlidersHorizontal,
-  Sparkle,
+  Terminal,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChoiceChipGroup } from '@/components/choice-chips.tsx';
 import { EmptyState } from '@/components/empty-state.tsx';
+import { StatusDot, sessionTone } from '@/components/status-badge.tsx';
 import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import { Label } from '@/components/ui/label.tsx';
 import { Select, SelectItem } from '@/components/ui/select.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
+import { cn } from '@/lib/utils.ts';
 import type { AdapterSummary, Session } from '../../shared/api.ts';
 import { useSessionApi } from '../hooks/app-context.tsx';
-import { deriveTitleFromText, folderName } from '../lib/format.ts';
+import { deriveTitleFromText, folderName, formatRelativeTime, shortPath } from '../lib/format.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { NewSessionDialog } from './new-session-dialog.tsx';
-import { rememberSessionTitle } from './session-title.ts';
+import { rememberSessionTitle, sessionListTitle } from './session-title.ts';
+
+const STARTER_PROMPTS = [
+  {
+    id: 'explore',
+    title: 'Map this repository',
+    hint: 'Architecture, entry points, and test commands',
+    prompt:
+      'Inspect this repository and summarize its architecture, key modules, and how to build and run tests.',
+  },
+  {
+    id: 'diff',
+    title: 'Review local changes',
+    hint: 'Check uncommitted diffs for bugs or edge cases',
+    prompt:
+      'Review the current uncommitted git changes and highlight any bugs, regressions, or missing tests.',
+  },
+  {
+    id: 'tests',
+    title: 'Diagnose failing checks',
+    hint: 'Run tests or typechecks and trace root causes',
+    prompt: 'Run the relevant test and check suite, diagnose any failures, and propose or apply a clean fix.',
+  },
+  {
+    id: 'recent',
+    title: 'Catch up on recent commits',
+    hint: 'Summarize recent history and open work',
+    prompt:
+      'Inspect recent git commits and summarize what changed recently along with any pending follow-ups.',
+  },
+] as const;
 
 export interface OnboardingProps {
   adapters: readonly AdapterSummary[];
@@ -34,13 +67,15 @@ export interface OnboardingProps {
   onCreate?: (() => void) | undefined;
   /** Optional override: let the caller open the resume tab. */
   onResume?: (() => void) | undefined;
+  /** Optional: jump directly to an existing conversation from the workbench. */
+  onSelectSession?: ((sessionId: string) => void) | undefined;
   /** Called with the session the form just created or imported. */
   onSessionCreated?: ((session: Session) => void) | undefined;
 }
 
 /**
- * First-run and no-selection state: inline quick-start launchpad (pick harness,
- * pick folder, type a first prompt or jump straight into Resume).
+ * First-run and no-selection workbench: full-width composer with harness &
+ * directory selectors plus quick folder, recent session, and starter shortcuts.
  */
 export function OnboardingState({
   adapters,
@@ -51,10 +86,12 @@ export function OnboardingState({
   onRefresh,
   onCreate,
   onResume,
+  onSelectSession,
   onSessionCreated,
 }: OnboardingProps) {
   const client = useSessionApi();
   const toast = useToast();
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogTab, setDialogTab] = useState<'new' | 'resume'>('new');
 
@@ -80,28 +117,38 @@ export function OnboardingState({
       seen.add(candidate);
       out.push(candidate);
     }
-    return out.slice(0, 5);
+    return out.slice(0, 6);
   }, [recentFolders, serverCwd]);
+
+  const recentSessions = useMemo(
+    () =>
+      [...sessions].sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).slice(0, 4),
+    [sessions],
+  );
 
   if (adapters.length === 0) {
     return (
-      <EmptyState
-        icon={<Sparkle size={20} aria-hidden="true" />}
-        title="No AI assistants detected"
-        hint="Install and sign in to a coding assistant (Claude, Codex, Gemini, OpenCode, or Pi), then click Refresh."
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onRefresh}
-            disabled={refreshing}
-            className="gap-1.5"
-          >
-            <ArrowsClockwise size={14} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
-            <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
-          </Button>
-        }
-      />
+      <div className="mx-auto w-full max-w-lg px-4 py-8">
+        <EmptyState
+          surface="card"
+          icon={<Terminal size={18} aria-hidden="true" />}
+          title="No AI assistants detected"
+          hint="Install and sign in to a coding assistant (Claude, Codex, Gemini, OpenCode, or Pi), then click Refresh."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRefresh}
+              disabled={refreshing}
+              className="gap-1.5"
+            >
+              <ArrowsClockwise size={14} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+              <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+            </Button>
+          }
+        />
+      </div>
     );
   }
 
@@ -146,145 +193,308 @@ export function OnboardingState({
     setDialogOpen(true);
   };
 
+  const applyStarterPrompt = (text: string): void => {
+    setPrompt(text);
+    requestAnimationFrame(() => {
+      const el = promptRef.current;
+      if (el !== null) {
+        el.focus();
+        el.setSelectionRange(text.length, text.length);
+      }
+    });
+  };
+
+  const activeFolderLabel = cwd.trim() === '' ? 'No folder selected' : folderName(cwd.trim());
+  const showRecentSessions = recentSessions.length > 0 && onSelectSession !== undefined;
+  const showFoldersSection = folderChoices.length > 0;
+
   return (
     <>
-      <div className="mx-auto w-full max-w-xl px-3 py-4 @[440px]/thread:px-4 @[440px]/thread:py-8">
-        <div className="mb-4 flex flex-col items-center text-center @[440px]/thread:mb-6">
-          <div className="mb-3 flex size-10 items-center justify-center rounded-xl border border-border bg-card text-foreground shadow-xs">
-            <Sparkle size={20} aria-hidden="true" />
+      <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 py-5 @[480px]/thread:px-6 @[480px]/thread:py-8">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-ui-2xl font-semibold tracking-tight text-foreground">
+              {sessions.length === 0 ? 'Welcome to Dirijen' : 'New conversation'}
+            </h2>
+            <p className="mt-0.5 text-ui-sm text-muted-foreground">
+              Pick an assistant and working folder, or reopen a recent workspace thread.
+            </p>
           </div>
-          <h2 className="text-xl font-semibold tracking-tight text-foreground">
-            {sessions.length === 0 ? 'Welcome — start your first chat' : 'What should we work on?'}
-          </h2>
-          <p className="mt-1 text-ui-sm text-muted-foreground">
-            Pick an AI assistant, choose your folder, and write your message below.
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => openModal('resume')}
+              className="gap-1.5"
+            >
+              <ClockCounterClockwise size={13} aria-hidden="true" />
+              <span>Resume…</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => openModal('new')}
+              className="gap-1.5"
+            >
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              <span>Model &amp; options…</span>
+            </Button>
+          </div>
         </div>
 
-        <div className="space-y-4 rounded-2xl border border-border bg-card p-3.5 shadow-composer @[440px]/thread:p-5">
-          <RefusalNotice refusal={refusal} />
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-composer">
+          <div className="space-y-2.5 border-b border-border/60 bg-muted/25 px-3.5 py-2.5 @[480px]/thread:px-4">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="text-ui-xs font-medium text-muted-foreground @[480px]/thread:w-16">
+                Assistant
+              </span>
+              <ChoiceChipGroup
+                aria-label="Select harness"
+                selectedId={adapterId}
+                onSelect={setAdapterId}
+                showCheckWhenSelected
+                density="compact"
+                className="min-w-0 flex-1"
+                items={adapters.map((adapter) => ({
+                  id: adapter.id,
+                  label: adapter.name,
+                  badge: adapter.tier === 'T0' ? undefined : adapter.tier,
+                }))}
+              />
+            </div>
 
-          <div className="space-y-1.5">
-            <Label className="block text-ui-xs font-medium text-foreground">1. AI assistant</Label>
-            <ChoiceChipGroup
-              aria-label="Select harness"
-              selectedId={adapterId}
-              onSelect={setAdapterId}
-              showCheckWhenSelected
-              items={adapters.map((adapter) => ({
-                id: adapter.id,
-                label: adapter.name,
-                badge: adapter.tier === 'T0' ? undefined : adapter.tier,
-              }))}
+            <div className="flex flex-col gap-2 @[520px]/thread:flex-row @[520px]/thread:items-center @[520px]/thread:gap-3">
+              <span className="text-ui-xs font-medium text-muted-foreground @[480px]/thread:w-16 @[480px]/thread:shrink-0">
+                Folder
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-2 @[480px]/thread:flex-row @[480px]/thread:items-center">
+                <div className="relative flex min-w-0 flex-1 items-center">
+                  <FolderSimple
+                    size={14}
+                    className="pointer-events-none absolute left-2.5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    value={cwd}
+                    onChange={(event) => setCwd(event.target.value)}
+                    placeholder="/path/to/project"
+                    aria-label="Working folder"
+                    spellCheck={false}
+                    autoComplete="off"
+                    className="h-7.5 pl-8 font-mono text-ui-xs max-compact:text-base"
+                  />
+                </div>
+                {folderChoices.length > 1 ? (
+                  <div className="w-full shrink-0 @[480px]/thread:w-44">
+                    <Select
+                      aria-label="Recent folders"
+                      placeholder="Recent folders…"
+                      value={folderChoices.includes(cwd.trim()) ? cwd.trim() : ''}
+                      onValueChange={(next) => {
+                        if (next !== '') setCwd(next);
+                      }}
+                      className="h-7.5 min-h-7.5 py-0.5 text-ui-xs"
+                    >
+                      <SelectItem value="">Recent folders…</SelectItem>
+                      {folderChoices.map((path) => (
+                        <SelectItem key={path} value={path} title={path}>
+                          {folderName(path)}
+                        </SelectItem>
+                      ))}
+                    </Select>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {refusal === null ? null : (
+            <div className="border-b border-border/50 px-3.5 py-2.5 @[480px]/thread:px-4">
+              <RefusalNotice refusal={refusal} />
+            </div>
+          )}
+
+          <div className="px-3.5 pt-3 pb-2 @[480px]/thread:px-4">
+            <Textarea
+              ref={promptRef}
+              variant="bare"
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && prompt.trim() !== '') {
+                  event.preventDefault();
+                  void startQuick();
+                }
+              }}
+              placeholder="Ask a question, describe a task, or choose a starter below…"
+              aria-label="First prompt"
+              rows={3}
+              className="min-h-24 max-h-56 text-ui-md @[540px]/thread:min-h-28"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label className="block text-ui-xs font-medium text-foreground">2. Project folder</Label>
-            <div className="flex flex-col gap-2 @[420px]/thread:flex-row @[420px]/thread:items-center">
-              <div className="relative flex min-w-0 flex-1 items-center">
-                <FolderSimple
-                  size={14}
-                  className="pointer-events-none absolute left-2.5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  value={cwd}
-                  onChange={(event) => setCwd(event.target.value)}
-                  placeholder="/path/to/project"
-                  aria-label="Working folder"
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="h-8 pl-8 font-mono text-ui-xs max-compact:text-base"
-                />
-              </div>
-              {folderChoices.length > 1 ? (
-                <div className="w-full shrink-0 @[420px]/thread:w-36">
-                  <Select
-                    aria-label="Recent folders"
-                    placeholder="Recent…"
-                    value={folderChoices.includes(cwd.trim()) ? cwd.trim() : ''}
-                    onValueChange={(next) => {
-                      if (next !== '') setCwd(next);
-                    }}
-                    className="h-8 min-h-8 py-0.5 text-ui-xs"
-                  >
-                    <SelectItem value="">Recent…</SelectItem>
-                    {folderChoices.map((path) => (
-                      <SelectItem key={path} value={path} title={path}>
-                        {folderName(path)}
-                      </SelectItem>
-                    ))}
-                  </Select>
-                </div>
-              ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-muted/15 px-3.5 py-2 @[480px]/thread:px-4">
+            <div className="flex min-w-0 items-center gap-2 font-mono text-ui-2xs text-subtle-foreground">
+              <span className="truncate">{activeFolderLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="hidden @[440px]/thread:inline">⏎ Send · ⇧⏎ Newline</span>
+              <span className="@[440px]/thread:hidden">⏎ Send</span>
             </div>
+            <Button
+              type="button"
+              size="xs"
+              variant={prompt.trim() === '' ? 'secondary' : 'default'}
+              disabled={submitting || adapterId === '' || cwd.trim() === ''}
+              onClick={() => void startQuick()}
+              className="gap-1.5 px-3"
+            >
+              {prompt.trim() === '' ? (
+                <>
+                  <Plus size={13} weight="bold" aria-hidden="true" />
+                  <span>{submitting ? 'Starting…' : 'Open blank chat'}</span>
+                </>
+              ) : (
+                <>
+                  <ArrowUp size={13} weight="bold" aria-hidden="true" />
+                  <span>{submitting ? 'Starting…' : 'Send & start'}</span>
+                </>
+              )}
+            </Button>
           </div>
+        </div>
 
-          <div className="space-y-1.5">
-            <Label className="block text-ui-xs font-medium text-foreground">3. Your first message</Label>
-            <div className="rounded-xl border border-border/80 bg-background/60 px-3 pt-2.5 pb-2 focus-within:border-ring/60">
-              <Textarea
-                variant="bare"
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && prompt.trim() !== '') {
-                    event.preventDefault();
-                    void startQuick();
-                  }
-                }}
-                placeholder="Ask a question or describe a task… (press Enter to send)"
-                aria-label="First prompt"
-                rows={2}
-                className="min-h-12 max-h-36 text-ui-md"
-              />
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
-                <div className="flex flex-wrap items-center gap-1.5">
+        <div className="mt-4 grid grid-cols-1 gap-3 @[600px]/thread:grid-cols-2">
+          {showFoldersSection ? (
+            <section className="flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/70">
+              <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
+                <h3 className="text-ui-xs font-medium text-muted-foreground">Project folders</h3>
+                <span className="font-mono text-ui-2xs text-subtle-foreground">{folderChoices.length}</span>
+              </div>
+              <div className="divide-y divide-border/50">
+                {folderChoices.slice(0, 4).map((path) => {
+                  const active = cwd.trim() === path;
+                  return (
+                    <Button
+                      key={path}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setCwd(path)}
+                      title={path}
+                      className={cn(
+                        'h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left font-normal',
+                        active ? 'bg-accent/55 hover:bg-accent/70' : 'hover:bg-accent/40',
+                      )}
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-2">
+                        <FolderSimple
+                          size={14}
+                          className={active ? 'shrink-0 text-foreground' : 'shrink-0 text-muted-foreground'}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-ui-xs font-medium text-foreground">
+                            {folderName(path)}
+                          </span>
+                          <span className="block truncate font-mono text-ui-2xs text-muted-foreground">
+                            {shortPath(path, 3)}
+                          </span>
+                        </span>
+                      </span>
+                      {active ? (
+                        <Check size={13} weight="bold" className="shrink-0 text-primary" aria-hidden="true" />
+                      ) : (
+                        <CaretRight
+                          size={12}
+                          className="shrink-0 text-subtle-foreground"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </Button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          {showRecentSessions ? (
+            <section className="flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/70">
+              <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
+                <h3 className="text-ui-xs font-medium text-muted-foreground">Recent conversations</h3>
+                <span className="font-mono text-ui-2xs text-subtle-foreground">{sessions.length}</span>
+              </div>
+              <div className="divide-y divide-border/50">
+                {recentSessions.map((item) => {
+                  const time = formatRelativeTime(item.updatedAt ?? item.createdAt);
+                  return (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onSelectSession(item.id)}
+                      className="h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left font-normal hover:bg-accent/40"
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-2">
+                        <StatusDot
+                          tone={sessionTone(item.state)}
+                          pulse={item.state === 'working' || item.state === 'starting'}
+                          className="size-1.5"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-ui-xs font-medium text-foreground">
+                            {sessionListTitle(item)}
+                          </span>
+                          <span className="flex items-center gap-1.5 truncate font-mono text-ui-2xs text-muted-foreground">
+                            <span>{item.adapterId}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{folderName(item.cwd)}</span>
+                          </span>
+                        </span>
+                      </span>
+                      {time !== '' ? (
+                        <span className="shrink-0 font-mono text-ui-2xs text-subtle-foreground">{time}</span>
+                      ) : null}
+                    </Button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            <section
+              className={cn(
+                'flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/70',
+                showFoldersSection ? '' : '@[600px]/thread:col-span-2',
+              )}
+            >
+              <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
+                <h3 className="text-ui-xs font-medium text-muted-foreground">Quick starters</h3>
+                <span className="font-mono text-ui-2xs text-subtle-foreground">1-click fill</span>
+              </div>
+              <div className="divide-y divide-border/50">
+                {STARTER_PROMPTS.map((item) => (
                   <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => openModal('resume')}
-                    className="gap-1.5"
-                  >
-                    <ClockCounterClockwise size={13} aria-hidden="true" />
-                    <span>Resume past chat…</span>
-                  </Button>
-                  <Button
+                    key={item.id}
                     type="button"
                     variant="ghost"
-                    size="xs"
-                    onClick={() => openModal('new')}
-                    className="gap-1.5 text-muted-foreground hover:text-foreground"
+                    size="sm"
+                    onClick={() => applyStarterPrompt(item.prompt)}
+                    className="h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left font-normal hover:bg-accent/40"
                   >
-                    <SlidersHorizontal size={13} aria-hidden="true" />
-                    <span>Model &amp; options…</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-ui-xs font-medium text-foreground">
+                        {item.title}
+                      </span>
+                      <span className="block truncate text-ui-2xs text-muted-foreground">{item.hint}</span>
+                    </span>
+                    <CaretRight size={12} className="shrink-0 text-subtle-foreground" aria-hidden="true" />
                   </Button>
-                </div>
-                <Button
-                  type="button"
-                  size="xs"
-                  shape="pill"
-                  disabled={submitting || adapterId === '' || cwd.trim() === ''}
-                  onClick={() => void startQuick()}
-                  className="gap-1.5 px-3"
-                >
-                  {prompt.trim() === '' ? (
-                    <>
-                      <Plus size={13} weight="bold" aria-hidden="true" />
-                      <span>{submitting ? 'Starting…' : 'Open blank chat'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <ArrowUp size={13} weight="bold" aria-hidden="true" />
-                      <span>{submitting ? 'Starting…' : 'Send & start'}</span>
-                    </>
-                  )}
-                </Button>
+                ))}
               </div>
-            </div>
-          </div>
+            </section>
+          )}
         </div>
       </div>
 

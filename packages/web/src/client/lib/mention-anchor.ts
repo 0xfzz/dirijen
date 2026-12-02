@@ -27,12 +27,22 @@ export function clampFloatingAnchor(
   const maxWidth = options.maxWidth ?? 280;
   const height = options.height ?? 48;
 
-  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : maxWidth + margin * 2;
-  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const vpLeft = vv?.offsetLeft ?? 0;
+  const vpTop = vv?.offsetTop ?? 0;
+  const viewportWidth =
+    vv?.width ?? (typeof window !== 'undefined' ? window.innerWidth : maxWidth + margin * 2);
+  const viewportHeight = vv?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 800);
 
   const usableWidth = Math.min(maxWidth, Math.max(Math.min(200, maxWidth), viewportWidth - margin * 2));
-  const left = Math.max(margin, Math.min(rect.left, Math.max(margin, viewportWidth - usableWidth - margin)));
+  const minLeft = vpLeft + margin;
+  const maxLeft = Math.max(minLeft, vpLeft + viewportWidth - usableWidth - margin);
+  const left = Math.max(minLeft, Math.min(rect.left, maxLeft));
+
+  const minTop = vpTop + margin;
+  const maxTop = vpTop + viewportHeight - margin;
   const below = rect.bottom + gap;
-  const top = below + height > viewportHeight ? Math.max(margin, rect.top - height) : below;
+  const top =
+    below + height > maxTop ? Math.max(minTop, Math.min(rect.top - height - gap, maxTop - height)) : below;
   return { top, left };
 }

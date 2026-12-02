@@ -43,6 +43,7 @@ export function AutocompletePopover<TItem>({
       className={cn(
         'mb-2 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg',
         provider.maxHeightClass ?? 'max-h-60',
+        'max-h-[min(16rem,calc(var(--app-viewport-height,100dvh)-9rem))]',
       )}
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1 text-ui-2xs font-medium text-muted-foreground">
@@ -66,6 +67,9 @@ export function AutocompletePopover<TItem>({
               variant="ghost"
               size="sm"
               aria-selected={selected}
+              onPointerDown={(event) => {
+                event.preventDefault();
+              }}
               onMouseDown={(event) => {
                 event.preventDefault();
               }}

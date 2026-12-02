@@ -40,7 +40,9 @@ export function FilesPanel({ session }: FilesPanelProps) {
     return (
       <div className="flex h-full items-center justify-center p-4">
         <EmptyState
-          icon={<FolderOpen size={20} aria-hidden="true" />}
+          size="compact"
+          surface="card"
+          icon={<FolderOpen size={18} aria-hidden="true" />}
           title="No chat selected"
           hint="Select or start a conversation to browse its workspace files."
         />
@@ -72,7 +74,9 @@ export function FilesPanel({ session }: FilesPanelProps) {
     selected === null ? (
       <div className="flex h-full items-center justify-center p-6">
         <EmptyState
-          icon={<FolderOpen size={22} aria-hidden="true" />}
+          size="compact"
+          surface="card"
+          icon={<FolderOpen size={18} aria-hidden="true" />}
           title="Select a file to preview"
           hint="Browse folders or search filenames on the right. Highlight lines in source files to mention them in your prompt."
         />

@@ -126,7 +126,7 @@ export function ModelChip({
         size="xs"
         title={blocked && gate.reason !== null ? gate.reason : `Model: ${displayLabel}`}
         className={cn(
-          'min-w-0 max-w-36 @[420px]/thread:max-w-52 text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground',
+          'min-w-0 max-w-32 px-1.5 @[440px]/thread:max-w-52 @[440px]/thread:px-2 text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground',
           blocked ? 'opacity-70' : '',
         )}
       >

@@ -238,7 +238,7 @@ export function AttachmentStrip({
                 <div
                   className={cn(
                     'truncate text-ui-2xs',
-                    item.error ? 'text-destructive' : 'text-subtle-foreground',
+                    item.error ? 'text-destructive' : 'text-muted-foreground',
                   )}
                   title={item.error ?? subtitle}
                 >

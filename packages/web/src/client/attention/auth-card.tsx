@@ -43,7 +43,7 @@ function SignInLink({ request }: { request: AttentionRequest }) {
           href={safe}
           target="_blank"
           rel="noopener noreferrer nofollow"
-          className="inline-flex items-center gap-1 text-ui-sm text-primary underline underline-offset-4"
+          className="inline-flex items-center gap-1 text-ui-sm text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
         >
           Open sign-in page ↗
         </a>

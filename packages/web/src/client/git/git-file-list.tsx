@@ -55,9 +55,10 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
           </div>
         ) : history.commits.length === 0 ? (
           <EmptyState
+            size="compact"
+            surface="card"
             title="No commits yet"
             hint="This repository has no commit history yet."
-            className="py-8"
           />
         ) : (
           <div className="space-y-1">
@@ -165,11 +166,11 @@ export function GitFileList({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2 text-ui-xs">
           <span className="font-medium text-foreground">
-            {snapshot.loading
+            {snapshot.loading && snapshot.files.length === 0
               ? 'Scanning changes…'
               : `${summary.files} ${summary.files === 1 ? 'file' : 'files'}`}
           </span>
-          {!snapshot.loading && (summary.additions > 0 || summary.deletions > 0) ? (
+          {snapshot.files.length > 0 && (summary.additions > 0 || summary.deletions > 0) ? (
             <DiffStats added={summary.additions} removed={summary.deletions} />
           ) : null}
         </div>
@@ -206,7 +207,9 @@ export function GitFileList({
           </div>
         ) : filteredFiles.length === 0 ? (
           <EmptyState
-            icon={<GitDiff size={20} aria-hidden="true" />}
+            size="compact"
+            surface="card"
+            icon={<GitDiff size={18} aria-hidden="true" />}
             title={
               fileFilter.trim() !== ''
                 ? 'No matching changed files'
@@ -228,7 +231,6 @@ export function GitFileList({
                 </Button>
               ) : undefined
             }
-            className="py-8"
           />
         ) : (
           <div className="space-y-3">

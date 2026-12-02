@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AdapterSummary, Session, StreamItem, Workspace } from '../../shared/api.ts';
 import type { SessionApi, SystemApi, WorkspaceApi } from '../lib/api.ts';
+import { forgetSessionTitle } from '../thread/session-title.ts';
 import { describeError } from './errors.ts';
 import type { EventHub } from './event-hub.ts';
 
@@ -50,6 +51,8 @@ function patchSessionFromEvent(session: Session, item: StreamItem): Session | nu
       }
       case 'session.commands':
         return { ...session, commands: event.commands, updatedAt: item.at };
+      case 'session.mcpServers':
+        return { ...session, mcpStatus: event.servers, updatedAt: item.at };
       case 'session.config': {
         const currentOptions = session.configOptions ?? [];
         const idx = currentOptions.findIndex((opt) => opt.id === event.key);
@@ -253,9 +256,13 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       if (item.stream === 'runtime' && item.event.type === 'session.created') {
         const createdId = item.event.sessionId;
         if (!sessionsRef.current.some((s) => s.id === createdId)) {
+          forgetSessionTitle(createdId);
           fetchCreated(createdId);
         }
         return;
+      }
+      if (item.stream === 'runtime' && item.event.type === 'session.deleted') {
+        forgetSessionTitle(item.event.sessionId);
       }
       setAllSessions((prev) => {
         const applied = applyEvent(item, prev);

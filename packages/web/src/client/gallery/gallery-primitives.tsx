@@ -139,7 +139,7 @@ export function FoundationsSection() {
 
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
-          <div className="text-ui-2xs text-muted-foreground uppercase">Typography scale</div>
+          <div className="text-ui-xs font-medium text-muted-foreground">Typography scale</div>
           <div className="text-ui-2xs text-muted-foreground">ui-2xs (10px) · Metadata &amp; hints</div>
           <div className="text-ui-xs text-muted-foreground">ui-xs (11px) · Labels &amp; chips</div>
           <div className="text-ui-sm text-foreground">ui-sm (12px) · Compact body copy</div>
@@ -148,7 +148,7 @@ export function FoundationsSection() {
           <div className="text-ui-xl font-semibold text-foreground">ui-xl (16px) · Dialog titles</div>
         </div>
         <div className="space-y-2">
-          <div className="text-ui-2xs text-muted-foreground uppercase">Typography &amp; Radius</div>
+          <div className="text-ui-xs font-medium text-muted-foreground">Typography &amp; Radius</div>
           <div className="font-mono text-ui-sm text-foreground">Monospace stack · /api/sessions · 128k</div>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Badge variant="outline">rounded-sm (4px)</Badge>

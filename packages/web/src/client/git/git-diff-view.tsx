@@ -1,4 +1,4 @@
-import { CaretRight } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, CaretRight, SpinnerGap } from '@phosphor-icons/react';
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -32,6 +32,7 @@ interface GitDiffViewProps {
   readonly file: GitPanelFileRow;
   readonly patch: ParsedPatchFile | undefined;
   readonly fragment: GitPanelPatchFragment | undefined;
+  readonly patchLoading: boolean;
   readonly scope: GitPanelScope;
   readonly cwd: string;
   readonly commitShortSha: string | null;
@@ -48,6 +49,7 @@ export function GitDiffView({
   file,
   patch,
   fragment,
+  patchLoading,
   scope,
   cwd,
   commitShortSha,
@@ -69,13 +71,14 @@ export function GitDiffView({
   const language = useMemo(() => languageFromPath(file.path), [file.path]);
   const note = fragment === undefined ? '' : gitPanelPatchNote(fragment);
 
-  const { expanded, sections, wordHighlightByKey, expand } = useDiffExpansion(
+  const { sections, wordHighlightByKey, expand } = useDiffExpansion(
     file.path,
     patch,
     scope,
     effectiveView,
     scrollRef,
   );
+  const canExpandTrailingLines = !file.untracked && file.status !== 'A' && file.status !== 'D';
 
   const visibleRows = useMemo(() => sections.flatMap((s) => s.allRows), [sections]);
   const rowIndexMap = useMemo(() => new Map(visibleRows.map((row, idx) => [row.key, idx])), [visibleRows]);
@@ -252,7 +255,12 @@ export function GitDiffView({
         ) : null}
 
         {patch === undefined || patch.hunks.length === 0 ? (
-          note === '' ? (
+          patchLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-ui-xs text-muted-foreground">
+              <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
+              <span>Loading diff…</span>
+            </div>
+          ) : note === '' ? (
             <div className="py-10 text-center text-ui-sm text-muted-foreground">
               No diff hunks available for this file.
             </div>
@@ -263,74 +271,154 @@ export function GitDiffView({
               Click or drag across diff lines to mention a range in your prompt.
             </div>
 
-            {sections.map(({ hunk, above, below, allRows, splitPairs }) => (
-              <section
-                key={hunk.index}
-                className="overflow-hidden rounded-lg border border-border/80 bg-background shadow-card"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/50 px-2.5 py-1 font-mono text-ui-2xs text-info">
-                  <span className="truncate">{hunk.header}</span>
-                  {hunk.collapsedBefore > 0 && expanded[hunk.index]?.above !== true ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => expand('above', hunk.index)}
-                      className="h-5 shrink-0 px-2 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
-                    >
-                      Show {Math.min(20, hunk.collapsedBefore)} lines above
-                    </Button>
-                  ) : null}
-                </div>
+            <section className="overflow-hidden rounded-lg border border-border/80 bg-background shadow-card">
+              {sections.map(
+                ({
+                  hunk,
+                  prevHunkIndex,
+                  isFirst,
+                  isLast,
+                  remainingBefore,
+                  remainingAfter,
+                  allRows,
+                  splitPairs,
+                }) => (
+                  <div key={hunk.index} data-ui="git-diff-hunk">
+                    {remainingBefore > 0 ? (
+                      <div
+                        data-ui="git-diff-gap-divider"
+                        className={
+                          isFirst
+                            ? 'flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
+                            : 'flex flex-wrap items-center justify-between gap-2 border-y border-border/60 bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
+                        }
+                      >
+                        {isFirst ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              data-ui="git-diff-expand-above"
+                              onClick={() => expand('above', hunk.index, Math.min(20, remainingBefore))}
+                              className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                            >
+                              <ArrowUp size={11} aria-hidden="true" />
+                              <span>
+                                Show {Math.min(20, remainingBefore)}{' '}
+                                {Math.min(20, remainingBefore) === 1 ? 'line' : 'lines'} above
+                              </span>
+                            </Button>
+                            <span className="tabular-nums text-subtle-foreground">
+                              {remainingBefore} {remainingBefore === 1 ? 'line' : 'lines'} hidden
+                            </span>
+                          </>
+                        ) : remainingBefore <= 20 ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            data-ui="git-diff-expand-gap"
+                            onClick={() => expand('above', hunk.index, remainingBefore)}
+                            className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                          >
+                            <ArrowUp size={11} aria-hidden="true" />
+                            <span>
+                              Show {remainingBefore} hidden {remainingBefore === 1 ? 'line' : 'lines'}
+                            </span>
+                          </Button>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-1">
+                              {prevHunkIndex !== null ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  data-ui="git-diff-expand-below"
+                                  onClick={() => expand('below', prevHunkIndex, 20)}
+                                  className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                                >
+                                  <ArrowDown size={11} aria-hidden="true" />
+                                  <span>Show 20 below</span>
+                                </Button>
+                              ) : null}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                data-ui="git-diff-expand-above"
+                                onClick={() => expand('above', hunk.index, 20)}
+                                className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                              >
+                                <ArrowUp size={11} aria-hidden="true" />
+                                <span>Show 20 above</span>
+                              </Button>
+                            </div>
+                            <span className="tabular-nums text-subtle-foreground">
+                              {remainingBefore} hidden lines
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    ) : null}
 
-                {above.length === 0 && hunk.collapsedBefore > 0 && expanded[hunk.index]?.above === true ? (
-                  <div className="border-b border-border/40 bg-muted/20 px-3 py-0.5 text-ui-2xs text-muted-foreground">
-                    Start of file
-                  </div>
-                ) : null}
+                    {effectiveView === 'unified' ? (
+                      <UnifiedDiffTable
+                        rows={allRows}
+                        selectedRows={selectedRows}
+                        wordHighlightByKey={wordHighlightByKey}
+                        language={language}
+                        wrap={wrap}
+                        onRowPress={onRowPress}
+                        onRowEnter={onRowEnter}
+                        onRowClick={onRowClick}
+                      />
+                    ) : (
+                      <SplitDiffTable
+                        pairs={splitPairs}
+                        selectedRows={selectedRows}
+                        language={language}
+                        wrap={wrap}
+                        onRowPress={onRowPress}
+                        onRowEnter={onRowEnter}
+                        onRowClick={onRowClick}
+                      />
+                    )}
 
-                {effectiveView === 'unified' ? (
-                  <UnifiedDiffTable
-                    rows={allRows}
-                    selectedRows={selectedRows}
-                    wordHighlightByKey={wordHighlightByKey}
-                    language={language}
-                    wrap={wrap}
-                    onRowPress={onRowPress}
-                    onRowEnter={onRowEnter}
-                    onRowClick={onRowClick}
-                  />
-                ) : (
-                  <SplitDiffTable
-                    pairs={splitPairs}
-                    selectedRows={selectedRows}
-                    language={language}
-                    wrap={wrap}
-                    onRowPress={onRowPress}
-                    onRowEnter={onRowEnter}
-                    onRowClick={onRowClick}
-                  />
-                )}
-
-                {expanded[hunk.index]?.below !== true ? (
-                  <div className="border-t border-border/50 bg-muted/30 px-2 py-1 text-center">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => expand('below', hunk.index)}
-                      className="h-6 w-full text-ui-2xs text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground"
-                    >
-                      Show 20 lines below
-                    </Button>
+                    {isLast && canExpandTrailingLines && (remainingAfter === null || remainingAfter > 0) ? (
+                      <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          data-ui="git-diff-expand-below"
+                          onClick={() =>
+                            expand(
+                              'below',
+                              hunk.index,
+                              remainingAfter !== null ? Math.min(20, remainingAfter) : 20,
+                            )
+                          }
+                          className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                        >
+                          <ArrowDown size={11} aria-hidden="true" />
+                          <span>
+                            Show {remainingAfter !== null ? Math.min(20, remainingAfter) : 20}{' '}
+                            {remainingAfter === 1 ? 'line' : 'lines'} below
+                          </span>
+                        </Button>
+                        {remainingAfter !== null ? (
+                          <span className="tabular-nums text-subtle-foreground">
+                            {remainingAfter} {remainingAfter === 1 ? 'line' : 'lines'} hidden
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
-                ) : below.length === 0 ? (
-                  <div className="border-t border-border/40 bg-muted/20 px-3 py-0.5 text-ui-2xs text-muted-foreground">
-                    End of file
-                  </div>
-                ) : null}
-              </section>
-            ))}
+                ),
+              )}
+            </section>
           </div>
         )}
       </div>

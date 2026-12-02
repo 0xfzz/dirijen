@@ -77,13 +77,7 @@ function DiffLineButton({
       : isRemove
         ? 'bg-diff-remove-bg hover:bg-diff-remove-bg'
         : 'hover:bg-accent/40';
-  const markerCls = isAdd
-    ? 'text-positive'
-    : isRemove
-      ? 'text-destructive'
-      : variant === 'unified'
-        ? 'text-muted-foreground/50'
-        : 'text-muted-foreground/40';
+  const markerCls = isAdd ? 'text-positive' : isRemove ? 'text-destructive' : 'text-subtle-foreground';
 
   return (
     <Button
@@ -106,7 +100,7 @@ function DiffLineButton({
     >
       <span
         data-ui={variant === 'unified' ? 'git-diff-line-num' : undefined}
-        className="w-10 shrink-0 self-stretch border-r border-border/40 pr-2 text-right text-[10px] leading-5 tabular-nums text-muted-foreground/75"
+        className="w-10 shrink-0 self-stretch border-r border-border/40 pr-2 text-right text-[10px] leading-5 tabular-nums text-subtle-foreground"
       >
         {lineNumber ?? '\u00a0'}
       </span>

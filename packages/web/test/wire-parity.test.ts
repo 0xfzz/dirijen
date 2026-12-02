@@ -87,8 +87,8 @@ test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
   assert.equal(
     routes.length,
-    61,
-    `expected 61 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    63,
+    `expected 63 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

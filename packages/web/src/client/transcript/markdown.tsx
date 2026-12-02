@@ -222,7 +222,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
                     const cell = row[col];
                     return (
                       // biome-ignore lint/suspicious/noArrayIndexKey: cell position is identity
-                      <td key={col} className="px-3 py-1.5 text-foreground/90">
+                      <td key={col} className="px-3 py-1.5 text-foreground">
                         {cell ? renderInlineTokens(cell.tokens, `${key}-td-${rowIdx}-${col}`) : null}
                       </td>
                     );

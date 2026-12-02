@@ -85,7 +85,11 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         <CollapsibleContent className="border-t border-border/60 p-2.5">
           <div className="relative">
             <div className="absolute top-1.5 right-1.5 z-10">
-              <CopyButton text={unified} label="Copy diff" />
+              <CopyButton
+                text={unified}
+                label="Copy diff"
+                className="border border-border/70 bg-card/85 shadow-2xs backdrop-blur-xs"
+              />
             </div>
             <DiffLinesView lines={parsedLines} language={language} />
           </div>

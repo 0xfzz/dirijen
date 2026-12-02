@@ -2,6 +2,7 @@ import type {
   ArchiveBody,
   CommandsResponse,
   ForkBody,
+  McpStatusResponse,
   MessagesResponse,
   NativeHistoryResponse,
   PromptAccepted,
@@ -15,6 +16,7 @@ import type {
   SetConfigBody,
   SetModeBody,
   SetModelBody,
+  SetSessionWorkspaceBody,
   ShellBody,
   SteerBody,
 } from '../../../shared/api.ts';
@@ -34,11 +36,13 @@ export interface SessionApi {
   setMode(id: string, body: SetModeBody): Promise<SessionResponse>;
   setConfig(id: string, body: SetConfigBody): Promise<SessionResponse>;
   commands(id: string): Promise<CommandsResponse>;
+  mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpStatusResponse>;
   fork(id: string, body?: ForkBody): Promise<SessionResponse>;
   compact(id: string): Promise<void>;
   rollback(id: string, body: RollbackBody): Promise<void>;
   rename(id: string, body: RenameBody): Promise<SessionResponse>;
   archive(id: string, body?: ArchiveBody): Promise<SessionResponse>;
+  setWorkspace(id: string, body: SetSessionWorkspaceBody): Promise<SessionResponse>;
   shell(id: string, body: ShellBody): Promise<void>;
   stopTask(id: string, taskId: string): Promise<void>;
   seen(id: string): Promise<SessionResponse>;
@@ -88,11 +92,17 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
     setMode: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/mode`, body),
     setConfig: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/config`, body),
     commands: (id) => transport.call('GET', `/api/sessions/${enc(id)}/commands`),
+    mcpServers: (id, opts = {}) =>
+      transport.call(
+        'GET',
+        `/api/sessions/${enc(id)}/mcp${query({ refresh: opts.refresh ? 1 : undefined })}`,
+      ),
     fork: (id, body = {}) => transport.call('POST', `/api/sessions/${enc(id)}/fork`, body),
     compact: (id) => transport.call('POST', `/api/sessions/${enc(id)}/compact`),
     rollback: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/rollback`, body),
     rename: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/rename`, body),
     archive: (id, body = {}) => transport.call('POST', `/api/sessions/${enc(id)}/archive`, body),
+    setWorkspace: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/workspace`, body),
     shell: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/shell`, body),
     stopTask: (id, taskId) => transport.call('POST', `/api/sessions/${enc(id)}/tasks/${enc(taskId)}/stop`),
     seen: (id) => transport.call('POST', `/api/sessions/${enc(id)}/seen`),

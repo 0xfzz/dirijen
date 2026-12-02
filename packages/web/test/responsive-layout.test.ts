@@ -76,6 +76,38 @@ const CHECK_LAYOUT_EXPR = `(() => {
   if (codeLineBtn && codeLineBtn.getBoundingClientRect().height > 28) {
     issues.push('code-line-bloated:' + Math.round(codeLineBtn.getBoundingClientRect().height));
   }
+  const toolbar = document.querySelector('[data-ui="composer-toolbar"]');
+  if (toolbar) {
+    const tr = toolbar.getBoundingClientRect();
+    if (tr.width > 0) {
+      if (toolbar.scrollWidth > toolbar.clientWidth + 2 || tr.right > vw + 1) {
+        issues.push('composer-toolbar-overflow:' + toolbar.scrollWidth + '>' + toolbar.clientWidth);
+      }
+      for (const btn of toolbar.querySelectorAll('button')) {
+        const br = btn.getBoundingClientRect();
+        if (br.width === 0 || br.height === 0) continue;
+        if (br.height > 36) {
+          issues.push('composer-btn-bloated:' + (btn.getAttribute('aria-label') || btn.textContent?.trim()) + ':' + Math.round(br.height));
+        }
+      }
+      const plusBtn = toolbar.querySelector('button[aria-label="Add to prompt"]');
+      const sendBtn = toolbar.querySelector('button[aria-label="Send prompt"]');
+      if (plusBtn && sendBtn) {
+        const pr = plusBtn.getBoundingClientRect();
+        const sr = sendBtn.getBoundingClientRect();
+        if (Math.abs(pr.top - sr.top) > 6) {
+          issues.push('composer-actions-misaligned:' + Math.round(pr.top) + '!=' + Math.round(sr.top));
+        }
+      }
+    }
+  }
+  const promptInput = document.querySelector('textarea[aria-label="Prompt"]');
+  if (promptInput) {
+    const fs = parseFloat(getComputedStyle(promptInput).fontSize);
+    if (fs > 14.5) {
+      issues.push('composer-font-oversized:' + fs);
+    }
+  }
   return issues;
 })()`;
 
@@ -94,17 +126,21 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
   await execFileAsync('git', ['-C', workDir, 'config', 'user.email', 'test@example.com']);
   await execFileAsync('git', ['-C', workDir, 'config', 'user.name', 'Test User']);
   await mkdir(join(workDir, 'src'), { recursive: true });
-  await writeFile(join(workDir, 'README.md'), '# Responsive Audit\n', 'utf8');
+  await writeFile(
+    join(workDir, 'README.md'),
+    '# Responsive Audit\n\nHighlight this markdown sentence on mobile.\n',
+    'utf8',
+  );
   await writeFile(
     join(workDir, 'src', 'long.ts'),
-    'export const line = "a long token string that wraps inside narrow panes without horizontal overflow";\nexport const two = 2;\n',
+    `export const line = "a long token string that wraps inside narrow panes without horizontal overflow";\nexport const two = 2;\n${Array.from({ length: 22 }, (_, i) => `export const v${i + 3} = ${i + 3};`).join('\n')}\n`,
     'utf8',
   );
   await execFileAsync('git', ['-C', workDir, 'add', '.']);
   await execFileAsync('git', ['-C', workDir, 'commit', '-m', 'Initial commit']);
   await writeFile(
     join(workDir, 'src', 'long.ts'),
-    'export const line = "updated long string";\nexport const two = 22;\n',
+    `export const line = "updated long string";\nexport const two = 22;\n${Array.from({ length: 22 }, (_, i) => `export const v${i + 3} = ${i + 3};`).join('\n')}\n`,
     'utf8',
   );
 
@@ -132,6 +168,36 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(created.body.id)}`);
     await assertClean('phone-320 thread');
 
+    // Phone 390x844 (typical modern phone): title keeps plenty of room and connected dot stays hidden
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    await assertClean('phone-390 thread');
+    const phone390Header = await browser.evaluate<{ titleWidth: number; panelPinCount: number }>(`(() => {
+      const h1 = document.querySelector('header h1');
+      const pins = Array.from(document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]')).filter(
+        (el) => el.getBoundingClientRect().width > 0,
+      );
+      return { titleWidth: h1 ? Math.round(h1.getBoundingClientRect().width) : 0, panelPinCount: pins.length };
+    })()`);
+    assert.ok(
+      phone390Header.titleWidth >= 140,
+      `Expected phone-390 header title >= 140px, got ${phone390Header.titleWidth}`,
+    );
+    assert.equal(phone390Header.panelPinCount, 1);
+
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 320,
+      height: 568,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await new Promise((r) => setTimeout(r, 80));
+
     // Visual viewport CSS vars synced for mobile sheets/dialogs
     const vpHeight = await browser.evaluate<string>(
       `getComputedStyle(document.documentElement).getPropertyValue('--app-viewport-height').trim()`,
@@ -153,12 +219,63 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     );
     assert.equal(touchMentionOpacity, '1');
 
+    // Highlight text inside rendered README.md in mobile Sheet and verify Mention button sits in the modal top-layer and works
+    await browser.clickButtonByText('README.md', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="files-markdown-rendered"] p'))`),
+    );
+    await browser.evaluate(`(() => {
+      const p = document.querySelector('[data-ui="files-markdown-rendered"] p');
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      const sel = document.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    })()`);
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="selection-mention"]'))`),
+    );
+    const mdMentionHittable = await browser.evaluate<boolean>(`(() => {
+      const sheet = document.querySelector('dialog[data-slot="sheet"][open]');
+      const btn = document.querySelector('[data-ui="selection-mention"]');
+      if (!sheet || !btn) return false;
+      const r = btn.getBoundingClientRect();
+      const topEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return sheet.contains(btn) && btn.contains(topEl);
+    })()`);
+    assert.equal(mdMentionHittable, true, 'SelectionMentionAction must render inside open mobile sheet');
+    await browser.clickSelector('[data-ui="selection-mention"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('README.md')`,
+      ),
+    );
+    await browser.clickButtonByText('Directory');
+
     await browser.clickButtonByText('src', { rootSelector: '[data-ui="files-browser"]' });
     await browser.clickButtonByText('long.ts', { rootSelector: '[data-ui="files-browser"]' });
     await browser.waitFor(() =>
       browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="code-preview-scroll"]'))`),
     );
     await assertClean('phone-320 files code preview');
+
+    // Code gutter tap + small scroll preserves FloatingMentionPill and adds line mention on mobile
+    await browser.clickSelector('button[aria-label="Select line 2"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="code-mention-pill"]'))`),
+    );
+    await browser.evaluate(`document.querySelector('[data-ui="code-preview-scroll"]').scrollTop = 20`);
+    await new Promise((r) => setTimeout(r, 80));
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="code-mention-pill"]'))`),
+    );
+    await browser.clickButtonByText('Mention', { rootSelector: '[data-ui="code-mention-pill"]' });
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('long.ts:2')`,
+      ),
+    );
     await browser.clickSelector('button[aria-label="Close inspector"]');
 
     // Phone landscape (short height <= 500px)

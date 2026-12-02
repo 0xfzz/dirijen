@@ -177,3 +177,53 @@ test('GET /api/fs/dirs and POST/DELETE /api/workspaces/:id/worktrees support bro
     ),
   );
 });
+
+test('POST /api/sessions/:id/workspace reassigns sessions across workspaces and validates errors', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-ws-move-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const dirA = await realpath(await mkdtemp(join(root, 'alpha-')));
+  const dirB = await realpath(await mkdtemp(join(root, 'beta-')));
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  const wsA = await b.call('/api/workspaces', post({ name: 'Alpha', folders: [dirA] }));
+  const wsB = await b.call('/api/workspaces', post({ name: 'Beta', folders: [dirB] }));
+  assert.equal(wsA.status, 201);
+  assert.equal(wsB.status, 201);
+
+  const created = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: dirA, title: 'Movable' }));
+  assert.equal(created.status, 201);
+  assert.equal(created.body.workspaceId, wsA.body.id);
+
+  // Move session from Alpha to Beta (cwd remains dirA while workspaceId updates).
+  const moved = await b.call(
+    `/api/sessions/${created.body.id}/workspace`,
+    post({ workspaceId: wsB.body.id }),
+  );
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal(moved.body.workspaceId, wsB.body.id);
+  assert.equal(moved.body.cwd, dirA);
+
+  const inBeta = await b.call(`/api/sessions?workspaceId=${wsB.body.id}`);
+  assert.equal(inBeta.status, 200);
+  assert.deepEqual(
+    (inBeta.body as Array<{ id: string }>).map((s) => s.id),
+    [created.body.id],
+  );
+
+  // Unknown workspace fails with 404; blank workspaceId fails with 400.
+  assert.equal(
+    (await b.call(`/api/sessions/${created.body.id}/workspace`, post({ workspaceId: 'ws_missing' }))).status,
+    404,
+  );
+  assert.equal(
+    (await b.call(`/api/sessions/${created.body.id}/workspace`, post({ workspaceId: '   ' }))).status,
+    400,
+  );
+
+  // Passing null clears explicit assignment and falls back to cwd workspace (Alpha).
+  const reset = await b.call(`/api/sessions/${created.body.id}/workspace`, post({ workspaceId: null }));
+  assert.equal(reset.status, 200);
+  assert.equal(reset.body.workspaceId, wsA.body.id);
+});

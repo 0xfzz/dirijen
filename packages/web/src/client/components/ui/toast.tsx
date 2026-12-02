@@ -8,15 +8,15 @@ import { cn } from "@/lib/utils.ts";
 import { Button } from "@/components/ui/button.tsx";
 
 const toastVariants = cva(
-  "flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-ui-md text-card-foreground shadow-toast transition-[opacity,transform] duration-(--duration-normal) ease-(--ease-enter)",
+  "flex items-center gap-2.5 rounded-xl border px-3 py-2 text-ui-sm text-card-foreground shadow-panel-raised backdrop-blur-md transition-[opacity,transform] duration-(--duration-normal) ease-(--ease-enter)",
   {
     variants: {
       variant: {
-        default: "border-border bg-card",
-        info: "border-info/35 bg-toast-info",
-        success: "border-positive/35 bg-toast-success",
-        warning: "border-warning/45 bg-toast-warning",
-        destructive: "border-destructive/40 bg-toast-destructive",
+        default: "border-border/80 bg-popover/95 text-popover-foreground",
+        info: "border-info/20 bg-toast-info/95",
+        success: "border-positive/20 bg-toast-success/95",
+        warning: "border-warning/25 bg-toast-warning/95",
+        destructive: "border-destructive/20 bg-toast-destructive/95",
       },
     },
     defaultVariants: { variant: "default" },
@@ -29,7 +29,7 @@ function ToastViewport({ className, ...props }: React.ComponentProps<"output">) 
       data-slot="toast-viewport"
       aria-live="polite"
       className={cn(
-        "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 [&>[data-slot=toast]]:pointer-events-auto",
+        "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 compact:top-auto compact:bottom-4 compact:left-4 compact:translate-x-0 compact:items-start [&>[data-slot=toast]]:pointer-events-auto",
         className,
       )}
       {...props}
@@ -38,10 +38,10 @@ function ToastViewport({ className, ...props }: React.ComponentProps<"output">) 
 }
 
 const TOAST_ICONS = {
-  info: <Info size={15} weight="fill" className="mt-0.5 shrink-0 text-info" aria-hidden="true" />,
-  success: <CheckCircle size={15} weight="fill" className="mt-0.5 shrink-0 text-positive" aria-hidden="true" />,
-  warning: <Warning size={15} weight="fill" className="mt-0.5 shrink-0 text-status-warning" aria-hidden="true" />,
-  destructive: <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0 text-destructive" aria-hidden="true" />,
+  info: <Info size={14} weight="fill" className="shrink-0 text-info" aria-hidden="true" />,
+  success: <CheckCircle size={14} weight="fill" className="shrink-0 text-positive" aria-hidden="true" />,
+  warning: <Warning size={14} weight="fill" className="shrink-0 text-warning" aria-hidden="true" />,
+  destructive: <WarningCircle size={14} weight="fill" className="shrink-0 text-destructive" aria-hidden="true" />,
 } as const;
 
 interface ToastProps extends React.ComponentProps<"div">, VariantProps<typeof toastVariants> {

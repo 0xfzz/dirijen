@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import type { ExecAdapterSpec } from '@dirijen/exec';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
-import { boot } from './helpers.ts';
+import { boot, post } from './helpers.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -147,7 +147,6 @@ test('browser e2e: new session does not inherit previous session title & realtim
     await booted.dispose();
   }
 });
-
 test('browser e2e: model picker can search catalogue and select custom model id in dialog and composer', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
@@ -227,7 +226,6 @@ test('browser e2e: model picker can search catalogue and select custom model id 
     await booted.dispose();
   }
 });
-
 test('browser e2e: inspector right panel Logs tab streams live core runtime logs and core events', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
@@ -298,7 +296,6 @@ test('browser e2e: inspector right panel Logs tab streams live core runtime logs
     await booted.dispose();
   }
 });
-
 test('browser e2e: component gallery covers all primitives and accessibility landmarks are present', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
@@ -377,7 +374,6 @@ test('browser e2e: component gallery covers all primitives and accessibility lan
     await booted.dispose();
   }
 });
-
 test('browser e2e: multi-folder workspace and git worktree subworkspaces group cleanly in sidebar', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
@@ -474,7 +470,6 @@ test('browser e2e: multi-folder workspace and git worktree subworkspaces group c
     await booted.dispose();
   }
 });
-
 test('browser e2e: attach image in composer, preview card, send, view lightbox & persist across reload', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
@@ -600,7 +595,6 @@ test('browser e2e: attach image in composer, preview card, send, view lightbox &
     await booted.dispose();
   }
 });
-
 test('browser e2e: @ mention picker searches workspace files, inserts mention, and styles badge in transcript', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
@@ -693,6 +687,522 @@ test('browser e2e: @ mention picker searches workspace files, inserts mention, a
           return chip !== null && document.body.innerText.includes('The tree has 42 TypeScript files');
         })()`),
       { timeoutMs: 8_000, label: 'Sent file mention renders as styled pill in transcript' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+test('browser e2e: Select dropdowns inside modal dialogs receive pointer clicks and commit selections', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const base = e2eSpec({ noPermission: true });
+  const epsilon: ExecAdapterSpec = {
+    ...base,
+    id: 'a5',
+    name: 'Epsilon',
+    permissions: {
+      flag: '--permission-mode',
+      modes: {
+        ask: 'default',
+        'accept-edits': 'acceptEdits',
+      },
+    },
+  };
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    specs: [
+      { ...base, id: 'a1', name: 'Alpha' },
+      { ...base, id: 'a2', name: 'Beta' },
+      { ...base, id: 'a3', name: 'Gamma' },
+      { ...base, id: 'a4', name: 'Delta' },
+      epsilon,
+    ],
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+
+    await browser.clickSelector('#new-session-adapter');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="select-content"]') !== null`),
+      { label: 'Adapter select dropdown opens inside NewSessionDialog' },
+    );
+    await browser.clickButtonByText('Epsilon', { rootSelector: '[data-slot="select-content"]', exact: true });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('#new-session-adapter')?.getAttribute('data-value') === 'a5'`,
+        ),
+      { label: 'Clicking Epsilon inside modal Select commits a5' },
+    );
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('button#new-session-mode[role="combobox"]') !== null`,
+        ),
+      { label: 'Permission mode Select combobox mounted for Epsilon' },
+    );
+    await browser.clickSelector('button#new-session-mode[role="combobox"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="select-content"]') !== null`),
+      { label: 'Mode select dropdown opens inside NewSessionDialog' },
+    );
+    await browser.clickSelector('[data-slot="select-content"] [data-slot="select-item"][data-value="ask"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('#new-session-mode')?.getAttribute('data-value') === 'ask'`,
+        ),
+      { label: 'Clicking ask inside modal Select commits permission mode' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+test('browser e2e: MCP chip popover & Details inspector show live status, errors, tools, and refresh', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  let refreshes = 0;
+  const mcpSpec: ExecAdapterSpec = {
+    ...e2eSpec({ noPermission: true }),
+    async mcpServers() {
+      refreshes += 1;
+      const base = [
+        {
+          name: 'tracker',
+          status: 'configured' as const,
+          source: 'config' as const,
+          transport: 'stdio' as const,
+          target: 'run.sh',
+          scope: 'user',
+        },
+      ];
+      return refreshes > 1
+        ? [
+            ...base,
+            {
+              name: 'docs',
+              status: 'configured' as const,
+              source: 'config' as const,
+              transport: 'http' as const,
+              target: 'https://docs.example.com',
+              scope: 'project',
+            },
+          ]
+        : base;
+    },
+    mcp(line) {
+      if (line.type !== 'system' || line.subtype !== 'init') return undefined;
+      return [
+        {
+          name: 'tracker',
+          status: 'connected' as const,
+          source: 'runtime' as const,
+          tools: ['list_projects', 'get_issue'],
+        },
+        { name: 'drive', status: 'needs_auth' as const, source: 'runtime' as const },
+        {
+          name: 'broken',
+          status: 'failed' as const,
+          source: 'runtime' as const,
+          error: 'connect ECONNREFUSED',
+        },
+      ];
+    },
+  };
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: mcpSpec,
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickButtonByText('Create conversation');
+
+    // 1. Composer McpChip displays initial discovered count and opens Popover.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="mcp-chip"]')?.innerText?.includes('1') ?? false`,
+        ),
+      { label: 'McpChip shows initial config count (1)' },
+    );
+    await browser.clickSelector('[data-ui="mcp-chip"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+             const text = document.querySelector('[data-slot="popover-content"]')?.innerText ?? '';
+             return text.includes('tracker') && text.includes('Configured') && text.includes('run.sh');
+           })()`,
+        ),
+      { label: 'McpChip popover lists tracker with Configured badge and target' },
+    );
+    await browser.pressKey('Escape');
+
+    // 2. Submitting a turn streams runtime MCP status + errors + tools to both chip and Details panel.
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'check live mcp');
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="mcp-chip"]')?.innerText?.includes('2!') ?? false`,
+        ),
+      { label: 'McpChip shows issue badge (2!) for failed + needs_auth servers' },
+    );
+
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+             const list = document.querySelector('[data-ui="mcp-servers-list"]');
+             if (!list) return false;
+             const txt = list.innerText;
+             return txt.includes('Connected') && txt.includes('Needs auth') && txt.includes('Failed') && txt.includes('connect ECONNREFUSED');
+           })()`,
+        ),
+      { label: 'Inspector Details lists Connected, Needs auth, Failed statuses and error detail' },
+    );
+
+    // 3. Expanding connected server reveals tool chips, and Refresh discovers new config server.
+    await browser.clickSelector('button[aria-label="Toggle details for tracker"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-mcp-server="tracker"]')?.innerText?.includes('list_projects') ?? false`,
+        ),
+      { label: 'Expanding tracker shows discovered MCP tool badges' },
+    );
+
+    await browser.clickSelector('button[aria-label="Refresh MCP servers"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+             const txt = document.querySelector('[data-ui="mcp-servers-list"]')?.innerText ?? '';
+             return txt.includes('docs') && txt.includes('https://docs.example.com');
+           })()`,
+        ),
+      { label: 'Refreshing MCP servers discovers newly added docs server' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+test('browser e2e: popovers, dropdown menus, and selects stay clamped inside compact 360x480 viewport', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const manyModels = Array.from({ length: 16 }, (_, i) => ({
+    id: `model-${i + 1}`,
+    name: `Extended Model Option Number ${i + 1}`,
+  }));
+
+  const clampSpec: ExecAdapterSpec = {
+    ...e2eSpec({ noPermission: true }),
+    models: { known: manyModels },
+    async mcpServers() {
+      return [
+        {
+          name: 'very-long-mcp-server-name-for-narrow-viewport-audit',
+          status: 'connected',
+          source: 'config',
+          transport: 'http',
+          target: 'https://mcp.extremely-long-subdomain.example.com',
+          scope: 'user',
+          tools: Array.from({ length: 12 }, (_, i) => `tool_${i + 1}_action`),
+        },
+      ];
+    },
+  };
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    specs: [
+      clampSpec,
+      { ...clampSpec, id: 'clamp-2', name: 'Beta' },
+      { ...clampSpec, id: 'clamp-3', name: 'Gamma' },
+      { ...clampSpec, id: 'clamp-4', name: 'Delta' },
+      { ...clampSpec, id: 'clamp-5', name: 'Epsilon' },
+    ],
+  });
+  const browser = await BrowserPage.launch(binary, { width: 360, height: 480 });
+
+  const boundsCheckExpr = (selector: string) => `(() => {
+    const el = document.querySelector('${selector}');
+    if (!el) return { found: false };
+    const r = el.getBoundingClientRect();
+    return {
+      found: true,
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+    };
+  })()`;
+
+  const assertInsideViewport = async (selector: string, label: string) => {
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+             const el = document.querySelector('${selector}');
+             if (!el) return false;
+             const r = el.getBoundingClientRect();
+             return r.left >= 4 && r.top >= 4 && r.right <= window.innerWidth - 4 && r.bottom <= window.innerHeight - 4;
+           })()`,
+        ),
+      { label: `${label}: overlay clamped inside viewport bounds` },
+    );
+  };
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="Show conversations"]');
+    await browser.clickSelector('button[aria-label="New conversation"]');
+
+    // 1. Select inside NewSessionDialog on 360x480 viewport stays inside bounds.
+    await browser.clickSelector('#new-session-adapter');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="select-content"]') !== null`),
+      { label: 'Select content opened in compact viewport' },
+    );
+    await assertInsideViewport('[data-slot="select-content"]', 'Compact SelectContent');
+    await browser.pressKey('Escape');
+    await browser.clickButtonByText('Create conversation');
+
+    // 2. Composer McpChip Popover stays clamped even after expanding long tools list.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="mcp-chip"]')?.innerText?.includes('1') ?? false`,
+        ),
+      { label: 'McpChip ready in compact viewport' },
+    );
+    await browser.clickSelector('[data-ui="mcp-chip"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
+      { label: 'McpChip popover opened' },
+    );
+    await browser.clickSelector('button[aria-label*="Toggle details for"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="collapsible-content"]') !== null`),
+      { label: 'MCP tool badges expanded inside bottom popover' },
+    );
+    await assertInsideViewport('[data-slot="popover-content"]', 'Expanded McpChip PopoverContent');
+    await browser.pressKey('Escape');
+
+    // 3. Composer ModelChip Popover stays clamped when 16 models load dynamically.
+    await browser.clickButtonByText('Default model');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
+      { label: 'ModelChip popover opened' },
+    );
+    await assertInsideViewport('[data-slot="popover-content"]', 'ModelChip PopoverContent');
+    await browser.pressKey('Escape');
+
+    // 4. DropdownMenuContent stays clamped with collisionPadding inside 360x480.
+    await browser.clickSelector('button[aria-label="More panels"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-slot="dropdown-menu-content"]') !== null`),
+      { label: 'More panels dropdown opened' },
+    );
+    await assertInsideViewport('[data-slot="dropdown-menu-content"]', 'More panels DropdownMenuContent');
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: drag-and-drop and menu move sessions across workspaces and persist across reload', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-e2e-dnd-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dirA = await realpath(await mkdtemp(join(root, 'alpha-')));
+  const dirB = await realpath(await mkdtemp(join(root, 'beta-')));
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true }),
+  });
+
+  const wsA = await booted.call('/api/workspaces', post({ name: 'Alpha', folders: [dirA] }));
+  const wsB = await booted.call('/api/workspaces', post({ name: 'Beta', folders: [dirB] }));
+  assert.equal(wsA.status, 201);
+  assert.equal(wsB.status, 201);
+  const created = await booted.call(
+    '/api/sessions',
+    post({ adapterId: 'demo', cwd: dirA, title: 'Cross-workspace chat' }),
+  );
+  assert.equal(created.status, 201);
+  const alphaId = wsA.body.id as string;
+  const betaId = wsB.body.id as string;
+  const sessionId = created.body.id as string;
+
+  const browser = await BrowserPage.launch(binary);
+  try {
+    await browser.goto(booted.server.url);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector(${JSON.stringify(`[data-workspace-id="${alphaId}"] [data-session-id="${sessionId}"] button[draggable="true"]`)}) !== null`,
+        ),
+      { label: 'Draggable session row renders inside Alpha workspace' },
+    );
+
+    // 1. HTML5 drag-and-drop moves session from Alpha to Beta and highlights Beta while dragging.
+    await browser.evaluate<boolean>(`(() => {
+      const dragBtn = document.querySelector(${JSON.stringify(`[data-workspace-id="${alphaId}"] [data-session-id="${sessionId}"] button[draggable="true"]`)});
+      const targetWs = document.querySelector(${JSON.stringify(`[data-workspace-id="${betaId}"]`)});
+      if (!dragBtn || !targetWs) return false;
+      const dt = new DataTransfer();
+      window.__dirijenTestDt = dt;
+      dragBtn.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      targetWs.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      targetWs.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      return true;
+    })()`);
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+            const targetWs = document.querySelector(${JSON.stringify(`[data-workspace-id="${betaId}"]`)});
+            return targetWs?.getAttribute('data-drop-target') === 'true' && (targetWs.textContent ?? '').includes('Drop here');
+          })()`,
+        ),
+      { label: 'Target workspace highlights and shows Drop here indicator while dragging' },
+    );
+
+    await browser.evaluate<boolean>(`(() => {
+      const dragBtn = document.querySelector(${JSON.stringify(`[data-workspace-id="${alphaId}"] [data-session-id="${sessionId}"] button[draggable="true"]`)});
+      const targetWs = document.querySelector(${JSON.stringify(`[data-workspace-id="${betaId}"]`)});
+      const dt = window.__dirijenTestDt;
+      delete window.__dirijenTestDt;
+      if (!dragBtn || !targetWs || !dt) return false;
+      targetWs.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      dragBtn.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      return true;
+    })()`);
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector(${JSON.stringify(`[data-workspace-id="${betaId}"] [data-session-id="${sessionId}"]`)}) !== null && document.querySelector(${JSON.stringify(`[data-workspace-id="${alphaId}"] [data-session-id="${sessionId}"]`)}) === null`,
+        ),
+      { label: 'Session moved into Beta workspace after drop' },
+    );
+
+    // 2. Reload verifies persistence on server.
+    await browser.goto(booted.server.url);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector(${JSON.stringify(`[data-workspace-id="${betaId}"] [data-session-id="${sessionId}"]`)}) !== null`,
+        ),
+      { label: 'Moved session persists in Beta workspace after reload' },
+    );
+
+    // 3. Fallback "Move to…" menu moves the session back to Alpha cleanly on touch/compact too.
+    await browser.clickSelector(`button[aria-label="Actions for Cross-workspace chat"]`);
+    await browser.clickSelector('[data-slot="dropdown-menu-sub-trigger"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-slot="dropdown-menu-sub-content"]') !== null`,
+        ),
+      { label: 'Move to workspace submenu opened' },
+    );
+    const alphaPoint = await browser.waitFor(
+      () =>
+        browser.evaluate<{ x: number; y: number } | null>(`(() => {
+          const items = document.querySelectorAll('[data-slot="dropdown-menu-sub-content"] [data-slot="dropdown-menu-item"]');
+          for (const el of items) {
+            if (!(el instanceof HTMLElement) || !(el.textContent ?? '').includes('Alpha')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }
+          return null;
+        })()`),
+      { label: 'Alpha workspace item visible in Move to submenu' },
+    );
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: alphaPoint.x,
+      y: alphaPoint.y,
+    });
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      button: 'left',
+      clickCount: 1,
+      x: alphaPoint.x,
+      y: alphaPoint.y,
+    });
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      button: 'left',
+      clickCount: 1,
+      x: alphaPoint.x,
+      y: alphaPoint.y,
+    });
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector(${JSON.stringify(`[data-workspace-id="${alphaId}"] [data-session-id="${sessionId}"]`)}) !== null && document.querySelector(${JSON.stringify(`[data-workspace-id="${betaId}"] [data-session-id="${sessionId}"]`)}) === null`,
+        ),
+      { label: 'Session moved back to Alpha via Move to menu' },
     );
 
     assert.deepEqual(browser.errors, []);

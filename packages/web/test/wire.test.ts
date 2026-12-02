@@ -560,3 +560,86 @@ test('attachments stay bound to original prompt seq and never leak onto turn_1 a
   assert.equal(userMessages[1].blocks[0].text, '/compact');
   assert.equal(userMessages[1].attachments, undefined);
 });
+
+test('GET /api/sessions/:id/mcp discovers config, validates ?refresh=, and merges live SSE updates', async (t) => {
+  let configScan = 0;
+  const mcpWireSpec = {
+    ...demoSpec({ fast: true, noPermission: true, id: 'mcp-wire' }),
+    async mcpServers() {
+      configScan += 1;
+      const base = [
+        {
+          name: 'tracker',
+          status: 'configured' as const,
+          source: 'config' as const,
+          transport: 'stdio' as const,
+          target: 'run.sh',
+          scope: 'user',
+        },
+        { name: 'drive', status: 'disabled' as const, source: 'config' as const, scope: 'user' },
+      ];
+      return configScan > 1
+        ? [
+            ...base,
+            { name: 'slack', status: 'configured' as const, source: 'config' as const, scope: 'project' },
+          ]
+        : base;
+    },
+    mcp(line: Record<string, unknown>) {
+      if (line.type !== 'system' || line.subtype !== 'init') return undefined;
+      return [
+        {
+          name: 'tracker',
+          status: 'connected' as const,
+          source: 'runtime' as const,
+          tools: ['list_projects'],
+        },
+        { name: 'drive', status: 'needs_auth' as const, source: 'runtime' as const },
+        { name: 'bad', status: 'failed' as const, source: 'runtime' as const, error: 'timeout' },
+      ];
+    },
+  };
+
+  const b = await boot({ specs: [mcpWireSpec] });
+  t.after(() => b.dispose());
+
+  const created = await b.call('/api/sessions', post({ adapterId: 'mcp-wire', cwd: process.cwd() }));
+  assert.equal(created.status, 201);
+  const sessionId = created.body.id as string;
+
+  const badQuery = await b.call(`/api/sessions/${sessionId}/mcp?refresh=maybe`);
+  assert.equal(badQuery.status, 400);
+
+  const initial = await b.call(`/api/sessions/${sessionId}/mcp`);
+  assert.equal(initial.status, 200);
+  assert.deepEqual(
+    (initial.body as Array<{ name: string; status: string }>).map((s) => [s.name, s.status]),
+    [
+      ['drive', 'disabled'],
+      ['tracker', 'configured'],
+    ],
+  );
+
+  const refreshed = await b.call(`/api/sessions/${sessionId}/mcp?refresh=1`);
+  assert.equal(refreshed.status, 200);
+  assert.ok((refreshed.body as Array<{ name: string }>).some((s) => s.name === 'slack'));
+
+  const events = subscribe(b.server.url, `sessionId=${sessionId}`);
+  t.after(() => events.close());
+
+  const prompted = await b.call(`/api/sessions/${sessionId}/prompt`, post({ text: 'check mcp' }));
+  assert.equal(prompted.status, 202);
+
+  const mcpEvent = await events.waitFor(
+    (item) => item.stream === 'runtime' && item.event.type === 'session.mcpServers',
+  );
+  assert.ok(Array.isArray(mcpEvent.event.servers));
+  await waitForState(b, sessionId, ['idle', 'done']);
+
+  const afterTurn = await b.call(`/api/sessions/${sessionId}/mcp`);
+  assert.equal(afterTurn.status, 200);
+  const tracker = (afterTurn.body as Array<Record<string, unknown>>).find((s) => s.name === 'tracker');
+  assert.equal(tracker?.status, 'connected');
+  assert.equal(tracker?.target, 'run.sh');
+  assert.deepEqual(tracker?.tools, ['list_projects']);
+});

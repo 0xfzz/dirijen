@@ -8,6 +8,7 @@ import { useApp } from '../../hooks/app-context.tsx';
 import { useAdapterInfo } from '../controls/adapter-info.ts';
 import { CommandsList } from '../controls/commands-list.tsx';
 import { ExportControl } from '../controls/export-control.tsx';
+import { McpServersList } from '../controls/mcp-servers-list.tsx';
 import { sessionStateLabel } from '../session-title.ts';
 import { findSessionSubworkspace } from '../workspace-grouping.ts';
 
@@ -30,7 +31,9 @@ export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: Ove
     return (
       <div className="flex h-full items-center justify-center overflow-y-auto p-4">
         <EmptyState
-          icon={<SlidersHorizontal size={20} aria-hidden="true" />}
+          size="compact"
+          surface="card"
+          icon={<SlidersHorizontal size={18} aria-hidden="true" />}
           title="No chat selected"
           hint="Select a chat on the left or start a new one to see its details, commands, and policy."
           action={
@@ -41,7 +44,6 @@ export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: Ove
               </Button>
             )
           }
-          className="py-6"
         />
       </div>
     );
@@ -94,6 +96,8 @@ export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: Ove
         </InspectorSection>
 
         <CommandsList session={session} adapter={adapter} />
+
+        <McpServersList client={client} session={session} adapter={adapter} variant="panel" />
 
         <InspectorSection title="Export & Policy">
           <div className="space-y-2">

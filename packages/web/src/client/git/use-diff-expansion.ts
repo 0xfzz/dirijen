@@ -8,8 +8,10 @@ import {
   type ParsedPatchFile,
 } from './patch-parser.ts';
 
+const EXPAND_STEP_LINES = 20;
+
 export interface ExpansionState {
-  [hunkIndex: number]: { above?: boolean; below?: boolean } | undefined;
+  [hunkIndex: number]: { above?: number; below?: number } | undefined;
 }
 
 interface FullFile {
@@ -76,17 +78,20 @@ export function useDiffExpansion(
   );
 
   const expand = useCallback(
-    (direction: 'above' | 'below', hunkIndex: number): void => {
+    (direction: 'above' | 'below', hunkIndex: number, step = EXPAND_STEP_LINES): void => {
       const el = scrollRef.current;
       pendingScroll.current = {
         top: el?.scrollTop ?? 0,
         height: el?.scrollHeight ?? 0,
         direction,
       };
-      setExpanded((prev) => ({
-        ...prev,
-        [hunkIndex]: { ...prev[hunkIndex], [direction]: true },
-      }));
+      setExpanded((prev) => {
+        const current = prev[hunkIndex]?.[direction] ?? 0;
+        return {
+          ...prev,
+          [hunkIndex]: { ...prev[hunkIndex], [direction]: current + Math.max(1, step) },
+        };
+      });
       if (patch !== undefined) void loadFullBlobs(patch.name);
     },
     [loadFullBlobs, patch, scrollRef],
@@ -94,32 +99,76 @@ export function useDiffExpansion(
 
   const sections = useMemo(() => {
     if (patch === undefined) return [];
-    return patch.hunks.map((hunk) => {
+    const hunks = patch.hunks;
+    return hunks.map((hunk, idx) => {
+      const prevHunk = idx > 0 ? hunks[idx - 1] : undefined;
+      const nextHunk = idx + 1 < hunks.length ? hunks[idx + 1] : undefined;
+
+      const prevOldEnd =
+        prevHunk === undefined
+          ? 0
+          : prevHunk.deletionCount === 0
+            ? prevHunk.deletionStart
+            : prevHunk.deletionStart + prevHunk.deletionCount - 1;
+      const prevBelowRequested = prevHunk !== undefined ? (expanded[prevHunk.index]?.below ?? 0) : 0;
+      const prevBelowActual = prevHunk !== undefined ? Math.min(prevBelowRequested, hunk.collapsedBefore) : 0;
+      const minOldLine = prevOldEnd + prevBelowActual + 1;
+
+      const aboveRequested = Math.min(
+        expanded[hunk.index]?.above ?? 0,
+        hunk.collapsedBefore - prevBelowActual,
+      );
+      const belowRequested = expanded[hunk.index]?.below ?? 0;
+
+      const gapAfter = nextHunk?.collapsedBefore ?? 0;
+      const belowActual = nextHunk !== undefined ? Math.min(belowRequested, gapAfter) : belowRequested;
+      const nextAboveActual =
+        nextHunk !== undefined ? Math.min(expanded[nextHunk.index]?.above ?? 0, gapAfter - belowActual) : 0;
+      const maxNewLine =
+        nextHunk !== undefined ? Math.max(0, nextHunk.additionStart - 1 - nextAboveActual) : undefined;
+
       const above =
-        expanded[hunk.index]?.above === true && full !== null
+        aboveRequested > 0 && full !== null
           ? buildExpandedRows({
               direction: 'above',
-              count: 20,
+              count: aboveRequested,
               hunk,
               oldLines: full.oldLines,
               newLines: full.newLines,
+              minOldLine,
             })
           : [];
       const below =
-        expanded[hunk.index]?.below === true && full !== null
+        belowActual > 0 && full !== null
           ? buildExpandedRows({
               direction: 'below',
-              count: 20,
+              count: belowActual,
               hunk,
               oldLines: full.oldLines,
               newLines: full.newLines,
+              ...(maxNewLine !== undefined ? { maxNewLine } : {}),
             })
           : [];
+
+      const remainingBefore = Math.max(0, hunk.collapsedBefore - prevBelowActual - aboveRequested);
+      const lastNewLine = hunk.additionStart + hunk.additionCount - 1;
+      const remainingAfter =
+        nextHunk !== undefined
+          ? Math.max(0, gapAfter - belowActual - nextAboveActual)
+          : full !== null
+            ? Math.max(0, full.newLines.length - lastNewLine - belowActual)
+            : null;
+
       const allRows = [...above, ...hunk.rows, ...below];
       return {
         hunk,
+        prevHunkIndex: prevHunk?.index ?? null,
+        isFirst: idx === 0,
+        isLast: idx === hunks.length - 1,
         above,
         below,
+        remainingBefore,
+        remainingAfter,
         allRows,
         splitPairs: effectiveView === 'split' ? buildSplitPairs(allRows) : [],
       };

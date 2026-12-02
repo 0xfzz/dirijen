@@ -5,7 +5,14 @@ export function MediaPreview({ url, name, kind }: { url: string; name: string; k
   const [errored, setErrored] = useState(false);
   if (errored) {
     return (
-      <EmptyState title="Media could not be loaded" hint="Use Download above to save and play this file." />
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+        <EmptyState
+          size="compact"
+          surface="card"
+          title="Media could not be loaded"
+          hint="Use Download above to save and play this file."
+        />
+      </div>
     );
   }
   return (

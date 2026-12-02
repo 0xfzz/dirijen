@@ -30,6 +30,13 @@ export function cachedSessionTitle(sessionId: string): string | undefined {
   return memoryCache.get(sessionId);
 }
 
+export function forgetSessionTitle(sessionId: string): void {
+  ensureLoaded();
+  if (!memoryCache.delete(sessionId)) return;
+  const entries = [...memoryCache.entries()].slice(-200);
+  writeJsonStorage(createBrowserStorage(), TITLE_CACHE_KEY, Object.fromEntries(entries));
+}
+
 /**
  * A session's display name.
  *

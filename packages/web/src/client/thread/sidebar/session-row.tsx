@@ -1,11 +1,15 @@
-import { DotsThree, FolderSimple, GitBranch, PencilSimple, Trash } from '@phosphor-icons/react';
+import { DotsThree, FolderSimple, Folders, GitBranch, PencilSimple, Trash } from '@phosphor-icons/react';
 import { StatusBadge, StatusDot, sessionTone } from '@/components/status-badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
 import { cn } from '@/lib/utils.ts';
@@ -14,33 +18,44 @@ import { folderName, formatRelativeTime } from '../../lib/format.ts';
 import { sessionListTitle, sessionStateLabel } from '../session-title.ts';
 import { findSessionSubworkspace } from '../workspace-grouping.ts';
 import type { WorkspaceTone } from '../workspace-tone.ts';
+import { type DraggedSessionPayload, writeDraggedSession } from './session-drag.ts';
 
 interface SessionRowItemProps {
   readonly session: Session;
   readonly workspace: Workspace;
+  readonly workspaces?: readonly Workspace[] | undefined;
   readonly attentionCount: number;
   readonly selected: boolean;
   readonly showSubBadge: boolean;
+  readonly isDragging?: boolean | undefined;
   readonly tone: WorkspaceTone;
   readonly onSelect: (sessionId: string) => void;
   readonly onNavigated?: (() => void) | undefined;
   readonly onRenameSession?: ((session: Session) => void) | undefined;
   readonly onArchiveSession?: ((session: Session) => void) | undefined;
   readonly onDeleteSession?: ((session: Session) => void) | undefined;
+  readonly onMoveSessionToWorkspace?: ((sessionId: string, targetWorkspaceId: string) => void) | undefined;
+  readonly onSessionDragStart?: ((payload: DraggedSessionPayload) => void) | undefined;
+  readonly onSessionDragEnd?: (() => void) | undefined;
 }
 
 export function SessionRowItem({
   session,
   workspace,
+  workspaces,
   attentionCount,
   selected,
   showSubBadge,
+  isDragging = false,
   tone,
   onSelect,
   onNavigated,
   onRenameSession,
   onArchiveSession,
   onDeleteSession,
+  onMoveSessionToWorkspace,
+  onSessionDragStart,
+  onSessionDragEnd,
 }: SessionRowItemProps) {
   const isActive = session.state === 'working' || session.state === 'starting';
   const showStateWord = session.state !== 'idle';
@@ -50,15 +65,43 @@ export function SessionRowItem({
     ? findSessionSubworkspace(session, workspace)
     : undefined;
   const subLabel = sub?.name ?? folderName(session.cwd);
+  const otherWorkspaces =
+    workspaces === undefined || onMoveSessionToWorkspace === undefined
+      ? []
+      : workspaces.filter((candidate) => candidate.id !== workspace.id);
+  const canDrag = otherWorkspaces.length > 0 && onSessionDragStart !== undefined;
   const hasMenu =
-    onRenameSession !== undefined || onArchiveSession !== undefined || onDeleteSession !== undefined;
+    onRenameSession !== undefined ||
+    otherWorkspaces.length > 0 ||
+    onArchiveSession !== undefined ||
+    onDeleteSession !== undefined;
 
   return (
-    <li className="group/row relative">
+    <li
+      data-session-id={session.id}
+      className={cn('group/row relative transition-opacity', isDragging ? 'opacity-45' : '')}
+    >
       <Button
         type="button"
         variant="ghost"
         aria-current={selected ? 'true' : undefined}
+        draggable={canDrag}
+        onDragStart={
+          canDrag
+            ? (event) => {
+                const payload = { sessionId: session.id, sourceWorkspaceId: workspace.id };
+                writeDraggedSession(event.dataTransfer, payload);
+                onSessionDragStart(payload);
+              }
+            : undefined
+        }
+        onDragEnd={
+          canDrag
+            ? () => {
+                onSessionDragEnd?.();
+              }
+            : undefined
+        }
         onClick={() => {
           onSelect(session.id);
           onNavigated?.();
@@ -66,6 +109,7 @@ export function SessionRowItem({
         style={selected ? { backgroundColor: tone.active } : undefined}
         className={cn(
           'h-auto min-h-10.5 w-full flex-col items-stretch justify-start gap-0.5 rounded-lg px-2 py-1.5 text-left font-normal whitespace-normal',
+          canDrag ? 'active:cursor-grabbing' : '',
           hasMenu ? 'pr-7' : '',
           selected
             ? 'text-foreground shadow-2xs hover:brightness-98 dark:hover:brightness-105'
@@ -142,6 +186,31 @@ export function SessionRowItem({
                   <span>Rename…</span>
                 </DropdownMenuItem>
               )}
+              {otherWorkspaces.length > 0 && onMoveSessionToWorkspace !== undefined ? (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Folders size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span>Move to…</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuPortal>
+                    <DropdownMenuSubContent className="max-h-60 w-48 overflow-y-auto">
+                      {otherWorkspaces.map((target) => (
+                        <DropdownMenuItem
+                          key={target.id}
+                          onSelect={() => onMoveSessionToWorkspace(session.id, target.id)}
+                        >
+                          <FolderSimple
+                            size={13}
+                            className="shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{target.name}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuPortal>
+                </DropdownMenuSub>
+              ) : null}
               {onArchiveSession === undefined ? null : (
                 <DropdownMenuItem onSelect={() => onArchiveSession(session)}>
                   <span>{session.archived === true ? 'Restore' : 'Archive'}</span>

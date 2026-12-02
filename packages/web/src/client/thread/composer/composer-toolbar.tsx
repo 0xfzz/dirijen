@@ -17,6 +17,7 @@ import type { PromptReference } from '../../../shared/prompt-reference.ts';
 import type { AdapterApi, SessionApi } from '../../lib/api.ts';
 import type { Availability } from '../controls/capability.ts';
 import { ContextMeter } from '../controls/context-meter.tsx';
+import { McpChip } from '../controls/mcp-servers-list.tsx';
 import { ModeChip } from '../controls/mode-control.tsx';
 import { ModelChip } from '../controls/model-control.tsx';
 
@@ -99,7 +100,8 @@ export function ComposerReferencesBar({
 }
 
 interface ComposerToolbarProps {
-  client: Pick<AdapterApi, 'adapter' | 'adapterModels'> & Pick<SessionApi, 'setModel' | 'setMode'>;
+  client: Pick<AdapterApi, 'adapter' | 'adapterModels'> &
+    Pick<SessionApi, 'setModel' | 'setMode' | 'mcpServers'>;
   session: Session | undefined;
   adapter: AdapterInfo | undefined;
   messages: readonly Message[];
@@ -150,8 +152,11 @@ export function ComposerToolbar({
   onStop,
 }: ComposerToolbarProps) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1 pb-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+    <div
+      data-ui="composer-toolbar"
+      className="flex flex-wrap items-end justify-between gap-1.5 px-2 pt-0.5 pb-1.5 @[520px]/thread:items-center @[520px]/thread:gap-2 @[520px]/thread:px-2.5 @[520px]/thread:pt-1 @[520px]/thread:pb-2"
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 @[440px]/thread:gap-1">
         {session !== undefined || commands.length > 0 ? (
           <DropdownMenu>
             <Tooltip>
@@ -165,8 +170,8 @@ export function ComposerToolbar({
                     disabled={sending !== null}
                     aria-label="Add to prompt"
                     className={cn(
-                      'border border-border/60 text-muted-foreground touch-or-compact:min-h-9 touch-or-compact:min-w-9 hover:border-border hover:text-foreground',
-                      draftCount > 0 ? 'gap-1 px-2' : '',
+                      'border border-border/60 text-muted-foreground touch-or-compact:min-h-7 hover:border-border hover:text-foreground',
+                      draftCount > 0 ? 'gap-1 px-2' : 'touch-or-compact:min-w-7',
                     )}
                   >
                     <Plus size={14} weight="bold" aria-hidden="true" />
@@ -252,11 +257,12 @@ export function ComposerToolbar({
           <>
             <ModelChip client={client} session={session} adapter={adapter} />
             <ModeChip client={client} session={session} adapter={adapter} />
+            <McpChip client={client} session={session} adapter={adapter} />
           </>
         )}
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5">
         <ContextMeter messages={messages} busy={busy} />
         {busy ? (
           <>
@@ -267,6 +273,7 @@ export function ComposerToolbar({
               onClick={() => onSend('queue')}
               disabled={!canSubmit}
               title="Queue this prompt to run right after the current reply (Enter)"
+              className="touch-or-compact:min-h-7"
             >
               {sending === 'queue' ? 'Queueing…' : 'Queue'}
             </Button>
@@ -279,6 +286,7 @@ export function ComposerToolbar({
               title={
                 steer.available ? 'Send this guidance into the current reply' : (steer.reason ?? undefined)
               }
+              className="touch-or-compact:min-h-7"
             >
               {sending === 'steer' ? 'Steering…' : 'Steer'}
             </Button>
@@ -290,7 +298,7 @@ export function ComposerToolbar({
               onClick={onStop}
               disabled={stopping}
               aria-label="Stop the running turn"
-              className="gap-1.5 px-2.5"
+              className="gap-1.5 px-2.5 touch-or-compact:min-h-7"
             >
               <Stop size={11} weight="fill" aria-hidden="true" />
               <span>{stopping ? 'Stopping…' : 'Stop'}</span>
@@ -305,6 +313,7 @@ export function ComposerToolbar({
             onClick={() => onSend()}
             disabled={!canSubmit}
             aria-label="Send prompt"
+            className="touch-or-compact:min-h-7 touch-or-compact:min-w-7"
             title={
               uploadingAny
                 ? 'Waiting for uploads to finish…'

@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { buildSplitPairs, changedSpanBetween, parseGitPatches } from '../src/client/git/patch-parser.ts';
+import {
+  buildExpandedRows,
+  buildSplitPairs,
+  changedSpanBetween,
+  parseGitPatches,
+} from '../src/client/git/patch-parser.ts';
 import {
   COMPACT_PIN_LIMIT,
   DEFAULT_PINNED_PANELS,
@@ -93,6 +98,55 @@ test('parseGitPatches, buildSplitPairs, and changedSpanBetween handle multi-file
   assert.ok(span);
   assert.equal('export const b = 2;'.slice(span.aStart, span.aEnd), '2');
   assert.equal('export const b = 99;'.slice(span.bStart, span.bEnd), '99');
+});
+
+test('buildExpandedRows clamps expansion at adjacent hunk bounds so rows never overlap', () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
+  const parsed = parseGitPatches(
+    [
+      'diff --git a/a.ts b/a.ts',
+      '--- a/a.ts',
+      '+++ b/a.ts',
+      '@@ -1,3 +1,3 @@',
+      ' line 1',
+      '-line 2',
+      '+line 2 edited',
+      ' line 3',
+      '@@ -14,3 +14,3 @@',
+      ' line 14',
+      '-line 15',
+      '+line 15 edited',
+      ' line 16',
+    ].join('\n'),
+  );
+  const hunks = parsed[0]?.hunks ?? [];
+  assert.equal(hunks.length, 2);
+  const [h0, h1] = hunks;
+  assert.ok(h0 && h1);
+
+  const below = buildExpandedRows({
+    direction: 'below',
+    count: 20,
+    hunk: h0,
+    oldLines: lines,
+    newLines: lines,
+    maxNewLine: h1.additionStart - 1,
+  });
+  assert.equal(below.length, 10);
+  assert.equal(below[0]?.newLine, 4);
+  assert.equal(below[below.length - 1]?.newLine, 13);
+
+  const above = buildExpandedRows({
+    direction: 'above',
+    count: 20,
+    hunk: h1,
+    oldLines: lines,
+    newLines: lines,
+    minOldLine: h0.deletionStart + h0.deletionCount,
+  });
+  assert.equal(above.length, 10);
+  assert.equal(above[0]?.oldLine, 4);
+  assert.equal(above[above.length - 1]?.oldLine, 13);
 });
 
 test('prompt-reference helpers build, insert, remove, and compose rich mentions', () => {
@@ -515,6 +569,218 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
         ),
       { label: 'Right panel exclusively displays Tools without tab bar' },
     );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: Files viewer virtualizes large text and formats minified JSON without lag', async (t) => {
+  const binary = await findChromiumBinary();
+  if (binary === null) {
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-large-files-'));
+  t.after(() => rm(repoDir, { recursive: true, force: true }));
+  await initRepoWithCommit(repoDir);
+
+  const logLines = Array.from({ length: 5000 }, (_, idx) =>
+    idx === 4499 ? 'line 4500 target-needle-hit' : `line ${idx + 1} normal log payload`,
+  );
+  await writeFile(join(repoDir, 'big.log'), `${logLines.join('\n')}\n`, 'utf8');
+
+  const bigJson = JSON.stringify({
+    items: Array.from({ length: 1200 }, (_, idx) => ({
+      id: idx + 1,
+      label: `entry-${idx + 1}-${'payload'.repeat(6)}`,
+    })),
+  });
+  await writeFile(join(repoDir, 'minified.json'), bigJson, 'utf8');
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.fillSelector('#new-session-cwd', repoDir);
+    await browser.clickButtonByText('Create conversation');
+
+    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('big.log')`), {
+      label: 'Files browser lists big.log and minified.json',
+    });
+
+    // 1. Open 5,000-line log file and verify virtualized DOM bounds + Find jump
+    await browser.clickButtonByText('big.log', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="code-large-file-banner"]') !== null && document.querySelectorAll('[data-line-number]').length > 0`,
+        ),
+      { label: 'Large log file opens in virtualized mode' },
+    );
+
+    const logRowCount = await browser.evaluate<number>(
+      `document.querySelectorAll('[data-line-number]').length`,
+    );
+    assert.equal(logRowCount < 150, true, `expected virtualized DOM rows (<150), got ${logRowCount}`);
+
+    await browser.clickSelector('[data-ui="code-preview-options"]');
+    await browser.clickSelector('[data-ui="code-find-toggle"]');
+    await browser.fillSelector('input[aria-label="Find text in file"]', 'target-needle-hit');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-line-number="4500"]') !== null`),
+      { label: 'Find jumps virtualized viewer cleanly to line 4500' },
+    );
+
+    // 2. Open minified single-line JSON file: verify line trim button & Format JSON toggle
+    await browser.clickButtonByText('minified.json', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="expand-long-line"]') !== null && document.querySelector('[data-ui="code-json-format-toggle"]') !== null`,
+        ),
+      { label: 'Minified JSON trims oversized single line and shows Format JSON button' },
+    );
+
+    await browser.clickSelector('[data-ui="code-json-format-toggle"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-ui="code-large-file-banner"]')?.textContent ?? '').includes('Showing formatted JSON') && document.querySelectorAll('[data-line-number]').length < 150`,
+        ),
+      { label: 'Formatted JSON renders virtually with bounded DOM rows' },
+    );
+
+    await browser.clickSelector('[data-ui="code-json-format-toggle"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="expand-long-line"]') !== null`),
+      { label: 'Toggling back restores raw minified JSON safely' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked files beyond 40-file cap', async (t) => {
+  const binary = await findChromiumBinary();
+  if (binary === null) {
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-git-untracked-'));
+  t.after(() => rm(repoDir, { recursive: true, force: true }));
+
+  await git(repoDir, 'init');
+  await git(repoDir, 'config', 'user.email', 'test@example.com');
+  await git(repoDir, 'config', 'user.name', 'Test User');
+  await mkdir(join(repoDir, 'extra'), { recursive: true });
+
+  const baseLines = Array.from({ length: 90 }, (_, i) => `export const line${i + 1} = ${i + 1};`);
+  await writeFile(join(repoDir, 'a-multi.ts'), `${baseLines.join('\n')}\n`, 'utf8');
+  for (let i = 1; i <= 45; i += 1) {
+    const pad = String(i).padStart(2, '0');
+    await writeFile(join(repoDir, 'extra', `f${pad}.ts`), `export const f${pad} = ${i};\n`, 'utf8');
+  }
+  await git(repoDir, 'add', '.');
+  await git(repoDir, 'commit', '-m', 'Initial files');
+
+  // Modify a-multi.ts at two separated regions (creating a multi-hunk gap) + 45 other files
+  const editedLines = [...baseLines];
+  editedLines[4] = 'export const line5 = 555;';
+  editedLines[79] = 'export const line80 = 888;';
+  await writeFile(join(repoDir, 'a-multi.ts'), `${editedLines.join('\n')}\n`, 'utf8');
+  for (let i = 1; i <= 45; i += 1) {
+    const pad = String(i).padStart(2, '0');
+    await writeFile(join(repoDir, 'extra', `f${pad}.ts`), `export const f${pad} = ${i + 100};\n`, 'utf8');
+  }
+  // Untracked file positioned beyond index 40 in git status
+  await writeFile(
+    join(repoDir, 'z-untracked.ts'),
+    'export const freshUntracked = true;\nexport const count = 2;\n',
+    'utf8',
+  );
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.fillSelector('#new-session-cwd', repoDir);
+    await browser.clickButtonByText('Create conversation');
+
+    await browser.clickSelector('button[aria-label="Git changes"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="git-files-rail"]')?.textContent?.includes('z-untracked.ts') ?? false`,
+        ),
+      { label: 'Git rail lists 47 changed/untracked files including z-untracked.ts' },
+    );
+
+    // Select multi-hunk file and verify unified hunk gap divider + expansion without duplicate rows
+    await browser.clickButtonByText('a-multi.ts', { rootSelector: '[data-ui="git-files-rail"]' });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelectorAll('[data-ui="git-diff-hunk"]').length === 2 && document.querySelectorAll('[data-ui="git-diff-expand-below"]').length === 2`,
+        ),
+      { label: 'Multi-hunk diff renders 2 hunks cleanly (divider + trailing expander)' },
+    );
+
+    // Click the divider's "Show 20 below" button and confirm hidden line count shrinks and rows stay unique
+    await browser.clickSelector('[data-ui="git-diff-expand-below"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelectorAll('[data-ui="git-panel-diff-row"]').length >= 30`),
+      { label: 'Expanding inter-hunk gap inserts context rows' },
+    );
+    const hasDuplicateContextLines = await browser.evaluate<boolean>(`
+      (() => {
+        const rows = Array.from(document.querySelectorAll('[data-ui="git-diff-hunk"] [data-ui="git-panel-diff-row"]'));
+        const contextNums = rows
+          .filter((el) => !el.textContent?.includes('−') && !el.textContent?.includes('+'))
+          .map((el) => el.querySelector('[data-ui="git-diff-line-num"]')?.textContent?.trim())
+          .filter((n) => n && n.length > 0);
+        return new Set(contextNums).size !== contextNums.length;
+      })()
+    `);
+    assert.equal(hasDuplicateContextLines, false);
+    const showsRawHunkHeader = await browser.evaluate<boolean>(
+      `(document.querySelector('[data-ui="git-diff-view"]')?.textContent ?? '').includes('@@ ')`,
+    );
+    assert.equal(showsRawHunkHeader, false);
+
+    // Select untracked file beyond the 40-file initial batch and verify diff loads on demand
+    await browser.clickButtonByText('z-untracked.ts', { rootSelector: '[data-ui="git-files-rail"]' });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-ui="git-diff-view"]')?.textContent ?? '').includes('freshUntracked')`,
+        ),
+      { label: 'Untracked file beyond index 40 loads its added diff hunks on demand' },
+    );
+
+    const untrackedHasTrailingButton = await browser.evaluate<boolean>(
+      `document.querySelector('[data-ui="git-diff-expand-below"]') !== null`,
+    );
+    assert.equal(untrackedHasTrailingButton, false);
 
     assert.deepEqual(browser.errors, []);
   } finally {

@@ -11,7 +11,7 @@ export function SubagentBlockView({ block }: { block: SubagentBlock }) {
   return (
     <div
       data-block="subagent"
-      className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2"
+      className="flex items-center gap-2 rounded-lg border border-border/80 bg-card px-3 py-2"
     >
       {block.status === 'running' ? (
         <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />

@@ -29,6 +29,9 @@ import type {
   Dirijen,
   ForkOptions,
   LoginResult,
+  McpServerConnectionState,
+  McpServerSource,
+  McpServerStatus,
   MessageOpts,
   Model,
   PolicyIntent,
@@ -223,6 +226,7 @@ export type PromptAccepted = {
 };
 
 export type CommandsResponse = Command[];
+export type McpStatusResponse = Result<B['sessions']['mcpServers']>;
 export type MessagesResponse = Message[];
 export type NativeHistoryResponse = Result<B['sessions']['nativeHistory']>;
 export type TurnResponse = Turn;
@@ -303,6 +307,10 @@ export interface RenameBody {
 
 export interface ArchiveBody {
   archived?: boolean;
+}
+
+export interface SetSessionWorkspaceBody {
+  workspaceId: string | null;
 }
 
 export interface ShellBody {
@@ -388,6 +396,9 @@ export type {
   CreateSession,
   ForkOptions,
   LoginResult,
+  McpServerConnectionState,
+  McpServerSource,
+  McpServerStatus,
   MessageOpts,
   Model,
   PolicyIntent,

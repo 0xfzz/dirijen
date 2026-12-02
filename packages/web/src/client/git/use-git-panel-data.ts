@@ -48,12 +48,21 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
     message: null,
   });
 
+  const [loadingPatchKey, setLoadingPatchKey] = useState<string | null>(null);
+
   const autoSwitchedRef = useRef<string | null>(null);
   const prevBusyRef = useRef<boolean>(false);
+  const selectedPathRef = useRef<string | null>(null);
+  selectedPathRef.current = selectedPath;
+  const snapshotSeqRef = useRef(0);
+  const inFlightPatchRef = useRef<Set<string>>(new Set());
 
   // Reset per-session state when switching conversations.
   useEffect(() => {
     void sessionId;
+    snapshotSeqRef.current += 1;
+    inFlightPatchRef.current.clear();
+    setLoadingPatchKey(null);
     setMode('uncommitted');
     setCommitSha(null);
     setSelectedPath(null);
@@ -103,12 +112,16 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
 
   const loadSnapshot = useCallback(async () => {
     if (session === undefined || scope === null) return;
+    const seq = ++snapshotSeqRef.current;
+    inFlightPatchRef.current.clear();
+    setLoadingPatchKey(null);
     setSnapshot((prev) => ({ ...prev, loading: true, message: null }));
     try {
       const status = await client.gitStatus(session.id, {
         mode: scope.mode,
         ...(scope.commit !== undefined ? { commit: scope.commit } : {}),
       });
+      if (snapshotSeqRef.current !== seq) return;
       if (status.state === 'error') {
         setSnapshot({
           files: [],
@@ -119,10 +132,13 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
         });
         return;
       }
-      const patchPaths = status.files
-        .filter((f) => !f.binary && !f.hiddenBy)
-        .map((f) => f.path)
-        .slice(0, 40);
+      const patchable = status.files.filter((f) => !f.binary && !f.hiddenBy).map((f) => f.path);
+      const currentSelected = selectedPathRef.current;
+      const prioritized =
+        currentSelected !== null && patchable.includes(currentSelected)
+          ? [currentSelected, ...patchable.filter((p) => p !== currentSelected)]
+          : patchable;
+      const patchPaths = prioritized.slice(0, 40);
       const patchRes =
         patchPaths.length === 0
           ? null
@@ -131,6 +147,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
               ...(scope.commit !== undefined ? { commit: scope.commit } : {}),
               paths: patchPaths,
             });
+      if (snapshotSeqRef.current !== seq) return;
       const patchMessage =
         patchRes?.state === 'error'
           ? patchRes.message
@@ -145,6 +162,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
         message: patchMessage,
       });
     } catch (err: unknown) {
+      if (snapshotSeqRef.current !== seq) return;
       setSnapshot({
         files: [],
         patches: '',
@@ -247,6 +265,73 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
   const groupedFiles = useMemo(() => groupGitPanelFiles(filteredFiles), [filteredFiles]);
   const summary = useMemo(() => gitPanelSummary(snapshot.files), [snapshot.files]);
   const selectedFile = snapshot.files.find((f) => f.path === selectedPath) ?? null;
+
+  // Fetch patch on-demand when selecting a file beyond the initial 40-file batch (e.g. untracked files).
+  useEffect(() => {
+    if (!active || scope === null || selectedFile === null) return;
+    if (selectedFile.binary || selectedFile.hiddenBy !== undefined) return;
+    if (snapshot.loading) return;
+    if (fragmentByPath.has(selectedFile.path) || patchByPath.has(selectedFile.path)) return;
+
+    const seq = snapshotSeqRef.current;
+    const targetPath = selectedFile.path;
+    const key = `${seq}:${targetPath}`;
+    if (inFlightPatchRef.current.has(key)) return;
+    inFlightPatchRef.current.add(key);
+    setLoadingPatchKey(key);
+
+    void client
+      .gitPatch(scope.sessionId, {
+        mode: scope.mode,
+        ...(scope.commit !== undefined ? { commit: scope.commit } : {}),
+        paths: [targetPath],
+      })
+      .then((res) => {
+        if (snapshotSeqRef.current !== seq) return;
+        if (res.state === 'ok') {
+          setSnapshot((prev) => ({
+            ...prev,
+            patches:
+              res.patches === ''
+                ? prev.patches
+                : prev.patches === ''
+                  ? res.patches
+                  : `${prev.patches}\n${res.patches}`,
+            fragments: [...prev.fragments.filter((f) => f.path !== targetPath), ...res.fragments],
+          }));
+        } else {
+          setSnapshot((prev) => ({
+            ...prev,
+            fragments: [
+              ...prev.fragments.filter((f) => f.path !== targetPath),
+              { path: targetPath, state: 'error', reason: res.message },
+            ],
+          }));
+        }
+      })
+      .catch((err: unknown) => {
+        if (snapshotSeqRef.current !== seq) return;
+        setSnapshot((prev) => ({
+          ...prev,
+          fragments: [
+            ...prev.fragments.filter((f) => f.path !== targetPath),
+            {
+              path: targetPath,
+              state: 'error',
+              reason: err instanceof Error ? err.message : 'Unable to load file diff',
+            },
+          ],
+        }));
+      })
+      .finally(() => {
+        inFlightPatchRef.current.delete(key);
+        setLoadingPatchKey((curr) => (curr === key ? null : curr));
+      });
+  }, [active, client, fragmentByPath, patchByPath, scope, selectedFile, snapshot.loading]);
+
+  const patchLoading =
+    selectedFile !== null && loadingPatchKey === `${snapshotSeqRef.current}:${selectedFile.path}`;
+
   const activeCommit =
     mode === 'commit' ? (history.commits.find((c) => c.sha === commitSha) ?? history.commits[0]) : undefined;
 
@@ -267,6 +352,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
     refreshAll,
     patchByPath,
     fragmentByPath,
+    patchLoading,
     filteredFiles,
     groupedFiles,
     summary,

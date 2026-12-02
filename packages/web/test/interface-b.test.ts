@@ -87,6 +87,24 @@ test('DELETE removes a session; POST /close releases it, and both refuse a later
   assert.equal((await prompt(b, c)).status, 404, 'a closed session refuses a prompt');
 });
 
+test('DELETE and POST /close succeed on an errored session without 409 INVALID_STATE', async (t) => {
+  const b = await boot({ spec: demoSpec({ ...quiet, fail: true }) });
+  t.after(() => b.dispose());
+  const toDelete = await newSession(b);
+  const toClose = await newSession(b);
+
+  await prompt(b, toDelete);
+  await prompt(b, toClose);
+  assert.equal((await waitForState(b, toDelete, ['errored'])).state, 'errored');
+  assert.equal((await waitForState(b, toClose, ['errored'])).state, 'errored');
+
+  assert.equal((await b.call(`/api/sessions/${toDelete}`, { method: 'DELETE' })).status, 204);
+  assert.equal((await b.call(`/api/sessions/${toDelete}`)).status, 404);
+
+  assert.equal((await b.call(`/api/sessions/${toClose}/close`, post({}))).status, 204);
+  assert.equal((await b.call(`/api/sessions/${toClose}`)).status, 404);
+});
+
 test('controls the harness does not declare are typed refusals that name the capability', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());

@@ -385,13 +385,17 @@ export function buildExpandedRows(input: {
   readonly hunk: ParsedHunk;
   readonly oldLines: readonly string[];
   readonly newLines: readonly string[];
+  readonly minOldLine?: number | undefined;
+  readonly maxNewLine?: number | undefined;
 }): readonly GitDiffRow[] {
   const { direction, count, hunk, oldLines, newLines } = input;
+  if (count <= 0) return [];
   const rows: GitDiffRow[] = [];
   if (direction === 'above') {
-    const firstOld = Math.max(1, hunk.deletionStart - count);
-    const lastOld = Math.max(firstOld, hunk.deletionStart - 1);
-    if (hunk.deletionStart <= 1) return [];
+    const floorOld = Math.max(1, input.minOldLine ?? 1);
+    const lastOld = hunk.deletionStart - 1;
+    if (lastOld < floorOld) return [];
+    const firstOld = Math.max(floorOld, hunk.deletionStart - count);
     for (let oldLine = firstOld; oldLine <= lastOld; oldLine += 1) {
       const newLine = hunk.additionStart - (hunk.deletionStart - oldLine);
       rows.push({
@@ -407,8 +411,9 @@ export function buildExpandedRows(input: {
   }
 
   const firstNew = hunk.additionStart + hunk.additionCount;
-  const lastNew = Math.min(newLines.length, firstNew + count - 1);
-  if (firstNew > newLines.length) return [];
+  const ceilingNew = Math.min(newLines.length, input.maxNewLine ?? newLines.length);
+  if (firstNew > ceilingNew) return [];
+  const lastNew = Math.min(ceilingNew, firstNew + count - 1);
   for (let newLine = firstNew; newLine <= lastNew; newLine += 1) {
     const oldLine = hunk.deletionStart + hunk.deletionCount + (newLine - firstNew);
     rows.push({

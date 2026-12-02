@@ -5,7 +5,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { CaretDown, Check } from "@phosphor-icons/react";
 
-import { cn } from "@/lib/utils.ts";
+import { cn, resolvePortalContainer } from "@/lib/utils.ts";
 
 export interface SelectOption {
   value: string;
@@ -74,7 +74,7 @@ function computeMenuGeometry(
 ): { top: number; left: number; minWidth: number; maxWidth: number; maxHeight: number } {
   const margin = 8;
   const sideOffset = 4;
-  const maxWidth = Math.max(triggerRect.width, Math.min(480, viewport.width - margin * 2));
+  const maxWidth = Math.min(480, Math.max(128, viewport.width - margin * 2));
   const minWidth = Math.min(maxWidth, Math.max(triggerRect.width, 128));
   const effectiveWidth = Math.min(maxWidth, Math.max(minWidth, menuSize.width));
 
@@ -262,11 +262,19 @@ function Select({
       setGeometry(nextGeo);
     };
     updatePosition();
+    const triggerEl = triggerRef.current;
+    const observer =
+      typeof ResizeObserver === "function" ? new ResizeObserver(() => updatePosition()) : null;
+    if (observer !== null) {
+      observer.observe(triggerEl);
+      if (menuEl !== null) observer.observe(menuEl);
+    }
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
     window.visualViewport?.addEventListener("resize", updatePosition);
     window.visualViewport?.addEventListener("scroll", updatePosition);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
       window.visualViewport?.removeEventListener("resize", updatePosition);
@@ -460,7 +468,7 @@ function Select({
                 );
               })}
             </div>,
-            document.body,
+            resolvePortalContainer(triggerRef.current),
           )
         : null}
     </div>

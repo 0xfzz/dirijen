@@ -462,14 +462,22 @@ export async function readGitStatus(root: string, scope: GitPanelScope): Promise
   };
 }
 
-async function isUntracked(root: string, path: string): Promise<boolean> {
+const PATCH_READ_CONCURRENCY = 6;
+
+async function readUntrackedSet(root: string, paths: readonly string[]): Promise<Set<string>> {
+  const safePaths = paths.filter((p) => isRepoPath(p));
+  if (safePaths.length === 0) return new Set();
   const res = await runGit(
     root,
-    [...GLOBAL_SAFETY_ARGS, 'status', '--porcelain=v2', '-z', '--', path],
-    64 * 1024,
+    [...GLOBAL_SAFETY_ARGS, 'status', '--porcelain=v2', '-z', '--', ...safePaths],
+    256 * 1024,
   );
-  if (!res.ok || res.exitCode !== 0) return false;
-  return parsePorcelainV2(res.stdout).some((row) => row.untracked);
+  if (!res.ok || res.exitCode !== 0) return new Set();
+  return new Set(
+    parsePorcelainV2(res.stdout)
+      .filter((row) => row.untracked)
+      .map((row) => row.path),
+  );
 }
 
 async function readSinglePatch(
@@ -477,6 +485,7 @@ async function readSinglePatch(
   scope: GitPanelScope,
   path: string,
   counts: Map<string, Numstat>,
+  knownUntracked?: ReadonlySet<string>,
 ): Promise<GitPanelPatchOutcome> {
   if (scope.mode === 'commit' && (!scope.commit || !isCommitSha(scope.commit))) {
     return { state: 'error', code: 'invalid_commit', message: 'a valid commit is required' };
@@ -487,7 +496,11 @@ async function readSinglePatch(
   }
   if (counts.get(path)?.binary === true) return { state: 'binary' };
 
-  const untracked = scope.mode === 'uncommitted' && (await isUntracked(root, path));
+  const untracked =
+    scope.mode === 'uncommitted' &&
+    (knownUntracked !== undefined
+      ? knownUntracked.has(path)
+      : (await readUntrackedSet(root, [path])).has(path));
   let args: string[];
   if (untracked) {
     args = [
@@ -561,16 +574,40 @@ export async function readGitPatches(
   scope: GitPanelScope,
   paths: readonly string[],
 ): Promise<GitPanelPatchesOutcome> {
-  const countsRaw = await readNumstat(root, scope);
+  const targetPaths = paths.slice(0, GIT_PANEL_MAX_PATCH_PATHS);
+  const [countsRaw, untracked] = await Promise.all([
+    readNumstat(root, scope),
+    scope.mode === 'uncommitted' ? readUntrackedSet(root, targetPaths) : Promise.resolve(new Set<string>()),
+  ]);
   if (countsRaw === undefined) {
     return { state: 'error', code: 'git-failed', message: 'git numstat failed' };
   }
   const counts = parseNumstatZ(countsRaw);
+  const outcomes: GitPanelPatchOutcome[] = new Array(targetPaths.length);
+  let nextIdx = 0;
+
+  async function worker(): Promise<void> {
+    while (nextIdx < targetPaths.length) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      const target = targetPaths[idx];
+      if (target !== undefined) {
+        outcomes[idx] = await readSinglePatch(root, scope, target, counts, untracked);
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(PATCH_READ_CONCURRENCY, targetPaths.length) }, () =>
+    worker(),
+  );
+  await Promise.all(workers);
+
   const fragments: GitPanelPatchFragment[] = [];
   const patches: string[] = [];
 
-  for (const path of paths.slice(0, GIT_PANEL_MAX_PATCH_PATHS)) {
-    const outcome = await readSinglePatch(root, scope, path, counts);
+  for (let i = 0; i < targetPaths.length; i += 1) {
+    const path = targetPaths[i] as string;
+    const outcome = outcomes[i] as GitPanelPatchOutcome;
     if (outcome.state === 'ok' || outcome.state === 'over-cap') patches.push(outcome.patch);
     fragments.push({
       path,

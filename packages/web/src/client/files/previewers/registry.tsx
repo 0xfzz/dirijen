@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { DOCUMENT_PREVIEW_MAX_BYTES } from '../../../shared/file-kind.ts';
 import { CodePreview } from '../code-preview.tsx';
 import { CsvPreview } from './csv-preview.tsx';
@@ -12,6 +13,19 @@ import {
   unsupportedFilePreviewSpec,
 } from './types.tsx';
 import { UnsupportedPreview } from './unsupported-preview.tsx';
+
+function renderWithTruncationBanner(truncated: boolean, children: ReactNode): ReactNode {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {truncated ? (
+        <div className="shrink-0 border-b border-border bg-status-warning-soft px-3 py-1 text-ui-2xs text-foreground">
+          File is large; showing the first 2 MiB.
+        </div>
+      ) : null}
+      {children}
+    </div>
+  );
+}
 
 export const unsupportedFilePreviewAdapter: FilePreviewAdapter = {
   ...unsupportedFilePreviewSpec,
@@ -49,20 +63,15 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
       if (textData.binary) {
         return <UnsupportedPreview file={file} downloadUrl={downloadUrl} note="Binary content." />;
       }
-      return (
-        <div className="flex min-h-0 flex-1 flex-col">
-          {textData.truncated ? (
-            <div className="shrink-0 border-b border-border bg-status-warning-soft px-3 py-1 text-ui-2xs text-foreground">
-              File is large; showing the first 2 MiB.
-            </div>
-          ) : null}
-          <CodePreview
-            key={file.path}
-            text={textData.text}
-            filename={file.name}
-            mentionLabel={mentionLabel}
-          />
-        </div>
+      return renderWithTruncationBanner(
+        textData.truncated,
+        <CodePreview
+          key={file.path}
+          text={textData.text}
+          filename={file.name}
+          mentionLabel={mentionLabel}
+          truncated={textData.truncated}
+        />,
       );
     },
   },
@@ -73,7 +82,10 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
       if (textData.binary) {
         return <UnsupportedPreview file={file} downloadUrl={downloadUrl} note="Binary content." />;
       }
-      return <CsvPreview text={textData.text} filename={file.name} mentionLabel={mentionLabel} />;
+      return renderWithTruncationBanner(
+        textData.truncated,
+        <CsvPreview key={file.path} text={textData.text} filename={file.name} mentionLabel={mentionLabel} />,
+      );
     },
   },
   {
@@ -83,7 +95,16 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
       if (textData.binary) {
         return <UnsupportedPreview file={file} downloadUrl={downloadUrl} note="Binary content." />;
       }
-      return <MarkdownPreview text={textData.text} filename={file.name} mentionLabel={mentionLabel} />;
+      return renderWithTruncationBanner(
+        textData.truncated,
+        <MarkdownPreview
+          key={file.path}
+          text={textData.text}
+          filename={file.name}
+          mentionLabel={mentionLabel}
+          truncated={textData.truncated}
+        />,
+      );
     },
   },
 ];

@@ -117,3 +117,46 @@ test('live folder handles session.rolledBack immediately without reload', () => 
   assert.equal(remaining[0]?.turnId, 'turn_1');
   assert.equal(remaining[1]?.turnId, 'turn_1');
 });
+
+test('createFolder clears messages on session.deleted and session.created', () => {
+  const folder = createFolder([]);
+  folder.apply({
+    stream: 'runtime',
+    seq: 1,
+    at: 100,
+    sessionId: 'ses_1',
+    event: { type: 'prompt.submitted', sessionId: 'ses_1', turnId: 'turn_1', text: 'old' },
+  });
+  assert.equal(folder.messages().length, 1);
+
+  folder.apply({
+    stream: 'runtime',
+    seq: 2,
+    at: 101,
+    sessionId: 'ses_1',
+    event: { type: 'session.deleted', sessionId: 'ses_1' },
+  });
+  assert.equal(folder.messages().length, 0);
+
+  folder.apply({
+    stream: 'runtime',
+    seq: 3,
+    at: 102,
+    sessionId: 'ses_1',
+    event: { type: 'prompt.submitted', sessionId: 'ses_1', turnId: 'turn_2', text: 'new' },
+  });
+  folder.apply({
+    stream: 'runtime',
+    seq: 4,
+    at: 103,
+    sessionId: 'ses_1',
+    event: {
+      type: 'session.created',
+      sessionId: 'ses_1',
+      adapterId: 'pi',
+      parentSessionId: null,
+      cwd: '/tmp',
+    },
+  });
+  assert.equal(folder.messages().length, 0);
+});

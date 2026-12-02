@@ -1,6 +1,7 @@
-import { Trash } from '@phosphor-icons/react';
+import { Terminal, Trash } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CopyButton } from '@/components/copy-button.tsx';
+import { EmptyState } from '@/components/empty-state.tsx';
 import { SearchInput } from '@/components/search-input.tsx';
 import { SegmentedControl } from '@/components/segmented-control.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
@@ -250,10 +251,17 @@ export function LogsPanel({ active }: LogsPanelProps) {
       >
         {sourceMode === 'runtime' ? (
           filteredEntries.length === 0 ? (
-            <div className="flex h-full min-h-32 items-center justify-center px-2 text-center text-muted-foreground">
-              {entries.length === 0
-                ? 'Waiting for core or server logs…'
-                : 'No log entries match your filter.'}
+            <div className="flex h-full min-h-36 items-center justify-center p-2 font-sans">
+              <EmptyState
+                size="compact"
+                icon={<Terminal size={16} aria-hidden="true" />}
+                title={entries.length === 0 ? 'Waiting for logs' : 'No matching logs'}
+                hint={
+                  entries.length === 0
+                    ? 'Waiting for core or server logs…'
+                    : 'No log entries match your filter.'
+                }
+              />
             </div>
           ) : (
             <div className="space-y-1">
@@ -281,8 +289,15 @@ export function LogsPanel({ active }: LogsPanelProps) {
             </div>
           )
         ) : filteredEvents.length === 0 ? (
-          <div className="flex h-full min-h-32 items-center justify-center px-2 text-center text-muted-foreground">
-            {eventsLog.length === 0 ? 'No core events recorded yet.' : 'No core events match your filter.'}
+          <div className="flex h-full min-h-36 items-center justify-center p-2 font-sans">
+            <EmptyState
+              size="compact"
+              icon={<Terminal size={16} aria-hidden="true" />}
+              title={eventsLog.length === 0 ? 'No events yet' : 'No matching events'}
+              hint={
+                eventsLog.length === 0 ? 'No core events recorded yet.' : 'No core events match your filter.'
+              }
+            />
           </div>
         ) : (
           <div className="space-y-1">

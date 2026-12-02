@@ -15,7 +15,9 @@ export function UnsupportedPreview({
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-6">
       <EmptyState
-        icon={fileKindIcon(file.fileKind, 22)}
+        size="compact"
+        surface="card"
+        icon={fileKindIcon(file.fileKind, 20)}
         title={file.name}
         hint={note ?? 'Inline preview is not available for this file type.'}
         action={

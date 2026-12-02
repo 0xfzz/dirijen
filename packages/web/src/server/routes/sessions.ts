@@ -105,6 +105,10 @@ const archiveSchema = v.object({
   archived: v.optional(v.boolean()),
 });
 
+const setWorkspaceSchema = v.object({
+  workspaceId: v.nullable(v.string()),
+});
+
 const shellSchema = v.object({
   command: v.pipe(v.string(), v.minLength(1)),
 });
@@ -149,6 +153,10 @@ const messagesQuerySchema = v.object({
 const nativeHistoryQuerySchema = v.object({
   cursor: v.optional(v.string()),
   limit: v.optional(v.string()),
+});
+
+const mcpQuerySchema = v.object({
+  refresh: v.optional(v.string()),
 });
 
 function parseOptionalBoolQuery(raw: string | undefined, field: string): boolean | undefined {
@@ -240,7 +248,9 @@ export const sessionRoutes: WireModule = {
     });
 
     app.post('/api/sessions/:id/close', async (c) => {
-      await dirijen.sessions.close(c.req.param('id'));
+      const id = c.req.param('id');
+      await dirijen.sessions.close(id);
+      await clientState.onDeleted(id);
       return c.body(null, 204);
     });
 
@@ -265,6 +275,14 @@ export const sessionRoutes: WireModule = {
     app.get('/api/sessions/:id/commands', async (c) =>
       c.json(await dirijen.sessions.commands(c.req.param('id'))),
     );
+
+    app.get('/api/sessions/:id/mcp', async (c) => {
+      const q = parseQuery(c, mcpQuerySchema);
+      const refresh = parseOptionalBoolQuery(q.refresh, 'refresh');
+      return c.json(
+        await dirijen.sessions.mcpServers(c.req.param('id'), refresh === undefined ? undefined : { refresh }),
+      );
+    });
 
     app.post('/api/sessions/:id/fork', async (c) => {
       const body = await parseJsonBody(c, forkSchema, { optional: true });
@@ -298,6 +316,12 @@ export const sessionRoutes: WireModule = {
       const body = await parseJsonBody(c, archiveSchema, { optional: true });
       const session = await dirijen.sessions.get(c.req.param('id'));
       return c.json(await clientState.archive(session, body.archived ?? true), 200);
+    });
+
+    app.post('/api/sessions/:id/workspace', async (c) => {
+      const body = await parseJsonBody(c, setWorkspaceSchema);
+      const session = await dirijen.sessions.get(c.req.param('id'));
+      return c.json(await clientState.setWorkspace(session, body.workspaceId), 200);
     });
 
     app.post('/api/sessions/:id/shell', async (c) => {

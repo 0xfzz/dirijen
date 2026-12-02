@@ -1,5 +1,14 @@
-import { ArrowsClockwise, FolderPlus, Plus, ShieldCheck, Sparkle, X } from '@phosphor-icons/react';
+import {
+  ArrowsClockwise,
+  ChatCircleDots,
+  FolderPlus,
+  Plus,
+  ShieldCheck,
+  Sparkle,
+  X,
+} from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { EmptyState } from '@/components/empty-state.tsx';
 import { IconButton } from '@/components/icon-button.tsx';
 import { SearchInput } from '@/components/search-input.tsx';
 import { SegmentedControl } from '@/components/segmented-control.tsx';
@@ -8,6 +17,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import type { AttentionRequest, Session, Workspace } from '../../shared/api.ts';
+import type { DraggedSessionPayload } from './sidebar/session-drag.ts';
 import { WorkspaceGroupSection } from './sidebar/workspace-group.tsx';
 import { groupSessionsByWorkspace } from './workspace-grouping.ts';
 import { assignWorkspaceTones, workspaceToneByIndex } from './workspace-tone.ts';
@@ -33,6 +43,7 @@ interface SessionsSidebarProps {
   onRenameSession?: ((session: Session) => void) | undefined;
   onArchiveSession?: ((session: Session) => void) | undefined;
   onDeleteSession?: ((session: Session) => void) | undefined;
+  onMoveSessionToWorkspace?: ((sessionId: string, targetWorkspaceId: string) => void) | undefined;
   /** Compact only: close the drawer after a selection or from header. */
   onNavigated?: (() => void) | undefined;
 }
@@ -63,12 +74,37 @@ export function SessionsSidebar({
   onRenameSession,
   onArchiveSession,
   onDeleteSession,
+  onMoveSessionToWorkspace,
   onNavigated,
 }: SessionsSidebarProps) {
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<'active' | 'archived'>('active');
   const [subFilterByWorkspace, setSubFilterByWorkspace] = useState<Record<string, string>>({});
+  const [draggingSession, setDraggingSession] = useState<DraggedSessionPayload | null>(null);
+  const [dragOverWorkspaceId, setDragOverWorkspaceId] = useState<string | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (draggingSession === null) return;
+    const clearDrag = (): void => {
+      setDraggingSession(null);
+      setDragOverWorkspaceId(null);
+    };
+    window.addEventListener('dragend', clearDrag);
+    return () => window.removeEventListener('dragend', clearDrag);
+  }, [draggingSession]);
+
+  const moveSession = (sessionId: string, targetWorkspaceId: string): void => {
+    setDraggingSession(null);
+    setDragOverWorkspaceId(null);
+    setSubFilterByWorkspace((prev) => {
+      if (!prev[targetWorkspaceId]) return prev;
+      const next = { ...prev };
+      delete next[targetWorkspaceId];
+      return next;
+    });
+    onMoveSessionToWorkspace?.(sessionId, targetWorkspaceId);
+  };
 
   // Focus conversation search when triggered via global Cmd/Ctrl+K shortcut.
   useEffect(() => {
@@ -197,12 +233,26 @@ export function SessionsSidebar({
               <span className="sr-only">Loading…</span>
             </div>
           ) : groups.length === 0 ? (
-            <div className="px-2 py-3 text-ui-sm text-muted-foreground">
-              {filter.trim() !== ''
-                ? 'No matching conversations.'
-                : view === 'archived'
-                  ? 'No archived conversations.'
-                  : 'No conversations yet.'}
+            <div className="py-2">
+              <EmptyState
+                size="compact"
+                surface="card"
+                icon={<ChatCircleDots size={16} aria-hidden="true" />}
+                title={
+                  filter.trim() !== ''
+                    ? 'No matching chats'
+                    : view === 'archived'
+                      ? 'No archived chats'
+                      : 'No conversations yet'
+                }
+                hint={
+                  filter.trim() !== ''
+                    ? 'Try a different keyword or clear the search filter.'
+                    : view === 'archived'
+                      ? 'Archived conversations will appear here.'
+                      : 'Start a new conversation to see it grouped by workspace.'
+                }
+              />
             </div>
           ) : (
             groups.map((group, groupIndex) => (
@@ -215,6 +265,8 @@ export function SessionsSidebar({
                 activeSubKey={subFilterByWorkspace[group.workspace.id] ?? ''}
                 selectedId={selectedId}
                 attentionBySession={attentionBySession}
+                draggingSession={draggingSession}
+                isDropTarget={dragOverWorkspaceId === group.workspace.id}
                 onSubFilterChange={(workspaceId, nextSubKey) =>
                   setSubFilterByWorkspace((prev) => ({
                     ...prev,
@@ -230,6 +282,24 @@ export function SessionsSidebar({
                 onRenameSession={onRenameSession}
                 onArchiveSession={onArchiveSession}
                 onDeleteSession={onDeleteSession}
+                onMoveSessionToWorkspace={moveSession}
+                onSessionDragStart={(payload) => {
+                  setDraggingSession(payload);
+                  setDragOverWorkspaceId(null);
+                }}
+                onSessionDragEnd={() => {
+                  setDraggingSession(null);
+                  setDragOverWorkspaceId(null);
+                }}
+                onDragOverWorkspace={(workspaceId) => setDragOverWorkspaceId(workspaceId)}
+                onDragLeaveWorkspace={(workspaceId) =>
+                  setDragOverWorkspaceId((prev) => (prev === workspaceId ? null : prev))
+                }
+                onDropSessionOnWorkspace={(targetWorkspaceId, payload) => {
+                  if (payload.sourceWorkspaceId !== targetWorkspaceId) {
+                    moveSession(payload.sessionId, targetWorkspaceId);
+                  }
+                }}
               />
             ))
           )}

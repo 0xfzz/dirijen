@@ -28,7 +28,7 @@ import { rememberSessionTitle } from './session-title.ts';
 export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
   AttachmentsApi &
   Pick<AdapterApi, 'adapter' | 'adapterModels'> &
-  Pick<SessionApi, 'rename' | 'prompt' | 'interrupt' | 'setModel' | 'setMode'>;
+  Pick<SessionApi, 'rename' | 'prompt' | 'interrupt' | 'setModel' | 'setMode' | 'mcpServers'>;
 
 interface ComposerProps {
   client: ComposerClient;
@@ -70,7 +70,7 @@ export function Composer({
   const resizeTextarea = useCallback((el: HTMLTextAreaElement | null = textareaRef.current): void => {
     if (el === null) return;
     el.style.height = 'auto';
-    const next = Math.min(192, Math.max(40, el.scrollHeight));
+    const next = Math.min(192, Math.max(24, el.scrollHeight));
     el.style.height = `${next}px`;
   }, []);
 
@@ -353,7 +353,7 @@ export function Composer({
             </div>
           ) : null}
 
-          <div className="px-4 pt-3 pb-1">
+          <div className="px-3.5 pt-2.5 pb-1 @[520px]/thread:px-4 @[520px]/thread:pt-3">
             <Textarea
               ref={textareaRef}
               variant="bare"
@@ -382,7 +382,7 @@ export function Composer({
               placeholder={placeholder}
               rows={1}
               aria-label="Prompt"
-              className="min-h-10 max-h-48 text-ui-lg max-compact:text-base"
+              className="min-h-6 max-h-48 text-ui-lg md:text-ui-lg @[520px]/thread:min-h-8"
             />
           </div>
 

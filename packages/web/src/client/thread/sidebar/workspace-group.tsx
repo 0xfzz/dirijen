@@ -19,9 +19,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
 import { Select, SelectItem } from '@/components/ui/select.tsx';
+import { cn } from '@/lib/utils.ts';
 import type { Session, Workspace } from '../../../shared/api.ts';
 import { normalizeCwdKey, type WorkspaceGroup } from '../workspace-grouping.ts';
 import type { WorkspaceTone } from '../workspace-tone.ts';
+import { type DraggedSessionPayload, hasDraggedSessionType, readDraggedSession } from './session-drag.ts';
 import { SessionRowItem } from './session-row.tsx';
 
 interface WorkspaceGroupSectionProps {
@@ -32,6 +34,8 @@ interface WorkspaceGroupSectionProps {
   readonly activeSubKey: string;
   readonly selectedId: string | null;
   readonly attentionBySession: ReadonlyMap<string, number>;
+  readonly draggingSession?: DraggedSessionPayload | null | undefined;
+  readonly isDropTarget?: boolean | undefined;
   readonly onSubFilterChange: (workspaceId: string, nextSubKey: string) => void;
   readonly onSelect: (sessionId: string) => void;
   readonly onNavigated?: (() => void) | undefined;
@@ -44,6 +48,14 @@ interface WorkspaceGroupSectionProps {
   readonly onRenameSession?: ((session: Session) => void) | undefined;
   readonly onArchiveSession?: ((session: Session) => void) | undefined;
   readonly onDeleteSession?: ((session: Session) => void) | undefined;
+  readonly onMoveSessionToWorkspace?: ((sessionId: string, targetWorkspaceId: string) => void) | undefined;
+  readonly onSessionDragStart?: ((payload: DraggedSessionPayload) => void) | undefined;
+  readonly onSessionDragEnd?: (() => void) | undefined;
+  readonly onDragOverWorkspace?: ((workspaceId: string) => void) | undefined;
+  readonly onDragLeaveWorkspace?: ((workspaceId: string) => void) | undefined;
+  readonly onDropSessionOnWorkspace?:
+    | ((workspaceId: string, payload: DraggedSessionPayload) => void)
+    | undefined;
 }
 
 export function WorkspaceGroupSection({
@@ -54,6 +66,8 @@ export function WorkspaceGroupSection({
   activeSubKey,
   selectedId,
   attentionBySession,
+  draggingSession,
+  isDropTarget = false,
   onSubFilterChange,
   onSelect,
   onNavigated,
@@ -64,6 +78,12 @@ export function WorkspaceGroupSection({
   onRenameSession,
   onArchiveSession,
   onDeleteSession,
+  onMoveSessionToWorkspace,
+  onSessionDragStart,
+  onSessionDragEnd,
+  onDragOverWorkspace,
+  onDragLeaveWorkspace,
+  onDropSessionOnWorkspace,
 }: WorkspaceGroupSectionProps) {
   const ws = group.workspace;
   const hasGitRepo = group.subworkspaces.some(
@@ -82,17 +102,55 @@ export function WorkspaceGroupSection({
   const quickCreateLabel = activeSub ? activeSub.subworkspace.name : ws.name;
   const otherTargets = workspaces.filter((candidate) => candidate.id !== ws.id);
 
+  const canAcceptDrop = (dataTransfer: DataTransfer | null | undefined): boolean => {
+    if (onDropSessionOnWorkspace === undefined) return false;
+    if (draggingSession !== undefined && draggingSession !== null) {
+      return draggingSession.sourceWorkspaceId !== ws.id;
+    }
+    return hasDraggedSessionType(dataTransfer);
+  };
+  const isDropAvailable = draggingSession != null && draggingSession.sourceWorkspaceId !== ws.id;
+
   return (
     <Collapsible
       defaultOpen={true}
+      data-workspace-id={ws.id}
+      data-drop-target={isDropTarget ? 'true' : undefined}
+      onDragEnter={(event) => {
+        if (!canAcceptDrop(event.dataTransfer)) return;
+        event.preventDefault();
+        onDragOverWorkspace?.(ws.id);
+      }}
+      onDragOver={(event) => {
+        if (!canAcceptDrop(event.dataTransfer)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        onDragOverWorkspace?.(ws.id);
+      }}
+      onDragLeave={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (next && event.currentTarget.contains(next)) return;
+        onDragLeaveWorkspace?.(ws.id);
+      }}
+      onDrop={(event) => {
+        if (onDropSessionOnWorkspace === undefined) return;
+        const payload = readDraggedSession(event.dataTransfer) ?? draggingSession ?? null;
+        if (!payload || payload.sourceWorkspaceId === ws.id) return;
+        event.preventDefault();
+        onDropSessionOnWorkspace(ws.id, payload);
+      }}
       style={{ backgroundColor: tone.bg, borderColor: tone.border }}
-      className="group/ws mb-2.5 rounded-xl border p-1.5 transition-colors last:mb-0"
+      className={cn(
+        'group/ws mb-2.5 rounded-xl border p-1.5 transition-all last:mb-0',
+        isDropTarget ? 'ring-2 ring-primary/70 ring-offset-1 ring-offset-sidebar' : '',
+        isDropAvailable && !isDropTarget ? 'border-dashed' : '',
+      )}
     >
       <div
         title={(ws.folders?.length ? ws.folders : [ws.cwd]).join('\n')}
         className="flex items-center justify-between gap-1 px-1 py-0.5"
       >
-        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-ui-xs font-semibold tracking-tight text-foreground/90 transition-colors hover:text-foreground [&[data-state=open]>svg:first-child]:rotate-90">
+        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-ui-xs font-semibold tracking-tight text-foreground transition-colors [&[data-state=open]>svg:first-child]:rotate-90">
           <CaretRight
             size={10}
             weight="bold"
@@ -109,7 +167,13 @@ export function WorkspaceGroupSection({
         </CollapsibleTrigger>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          <span className="px-1 font-mono text-ui-2xs text-muted-foreground">{group.totalCount}</span>
+          {isDropTarget ? (
+            <span className="rounded bg-primary/15 px-1.5 py-0.5 text-ui-2xs font-medium text-primary">
+              Drop here
+            </span>
+          ) : (
+            <span className="px-1 font-mono text-ui-2xs text-muted-foreground">{group.totalCount}</span>
+          )}
 
           {onCreateInWorkspace === undefined || view !== 'active' ? null : (
             <IconButton
@@ -242,20 +306,27 @@ export function WorkspaceGroupSection({
                 key={session.id}
                 session={session}
                 workspace={ws}
+                workspaces={workspaces}
                 attentionCount={attentionBySession.get(session.id) ?? 0}
                 selected={session.id === selectedId}
                 showSubBadge={group.hasMultipleSubworkspaces && activeSubKey === ''}
+                isDragging={draggingSession?.sessionId === session.id}
                 tone={tone}
                 onSelect={onSelect}
                 onNavigated={onNavigated}
                 onRenameSession={onRenameSession}
                 onArchiveSession={onArchiveSession}
                 onDeleteSession={onDeleteSession}
+                onMoveSessionToWorkspace={onMoveSessionToWorkspace}
+                onSessionDragStart={onSessionDragStart}
+                onSessionDragEnd={onSessionDragEnd}
               />
             ))}
           </ul>
         ) : (
-          <div className="px-2 py-1 text-ui-2xs text-muted-foreground">No conversations yet</div>
+          <div className="rounded-lg border border-dashed border-border/70 bg-background/50 px-2.5 py-2 text-center text-ui-xs text-muted-foreground">
+            No conversations yet
+          </div>
         )}
       </CollapsibleContent>
     </Collapsible>

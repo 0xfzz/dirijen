@@ -14,7 +14,7 @@ export function ControlSection({
 }) {
   return (
     <section className={cn('space-y-2', className)}>
-      <h3 className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+      <h3 className="text-ui-xs font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
   );

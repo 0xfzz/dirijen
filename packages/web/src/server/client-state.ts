@@ -153,6 +153,7 @@ export interface ClientState {
   markSeen(session: CoreSession): Promise<WebSession>;
   rename(session: CoreSession, title: string): Promise<WebSession>;
   archive(session: CoreSession, archived: boolean): Promise<WebSession>;
+  setWorkspace(session: CoreSession, workspaceId: string | null): Promise<WebSession>;
   preparePromptAttachments(
     sessionId: string,
     afterSeq: number,
@@ -449,6 +450,27 @@ export async function createClientState(
       const next = { ...prev };
       if (archived) next.archived = true;
       else delete next.archived;
+      meta.set(session.id, next);
+      await persist();
+      return decorateSession(session);
+    },
+
+    async setWorkspace(session, workspaceId) {
+      const prev = meta.get(session.id) ?? {};
+      const next: SessionMeta = { ...prev };
+      if (workspaceId === null) {
+        delete next.workspaceId;
+      } else {
+        const trimmed = workspaceId.trim();
+        if (trimmed === '') {
+          throw new HttpError(400, 'INVALID_BODY', 'workspaceId must be a non-empty string or null');
+        }
+        const targetWs = workspaces.get(trimmed);
+        if (!targetWs) {
+          throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no workspace '${trimmed}'`);
+        }
+        next.workspaceId = targetWs.id;
+      }
       meta.set(session.id, next);
       await persist();
       return decorateSession(session);

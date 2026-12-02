@@ -38,7 +38,10 @@ export function ContextMeter({ messages, busy }: { messages: readonly Message[];
   return (
     <span className="flex items-center gap-1.5" title={title} data-context-meter="">
       {view.hasPercent ? (
-        <span className="h-1 w-10 overflow-hidden rounded-full bg-border" aria-hidden="true">
+        <span
+          className="hidden h-1 w-10 overflow-hidden rounded-full bg-border @[440px]/thread:block"
+          aria-hidden="true"
+        >
           <span
             className={cn('block h-full rounded-full transition-[width] duration-300', fill)}
             style={{ width: `${view.fillPercent}%` }}

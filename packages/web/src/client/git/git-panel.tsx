@@ -38,6 +38,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
     refreshAll,
     patchByPath,
     fragmentByPath,
+    patchLoading,
     filteredFiles,
     groupedFiles,
     summary,
@@ -58,7 +59,9 @@ export function GitPanel({ session, active }: GitPanelProps) {
     return (
       <div className="flex h-full items-center justify-center p-4">
         <EmptyState
-          icon={<GitDiff size={20} aria-hidden="true" />}
+          size="compact"
+          surface="card"
+          icon={<GitDiff size={18} aria-hidden="true" />}
           title="No chat selected"
           hint="Select or start a conversation to inspect uncommitted changes and commit history."
         />
@@ -120,7 +123,9 @@ export function GitPanel({ session, active }: GitPanelProps) {
     selectedFile === null || scope === null ? (
       <div className="flex h-full items-center justify-center p-6">
         <EmptyState
-          icon={<GitDiff size={22} aria-hidden="true" />}
+          size="compact"
+          surface="card"
+          icon={<GitDiff size={18} aria-hidden="true" />}
           title="Select a changed file"
           hint="Pick a file on the right to inspect its diff and select lines to mention."
         />
@@ -131,6 +136,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
         file={selectedFile}
         patch={patchByPath.get(selectedFile.path)}
         fragment={fragmentByPath.get(selectedFile.path)}
+        patchLoading={patchLoading}
         scope={scope}
         cwd={session.cwd}
         commitShortSha={activeCommit?.shortSha ?? null}

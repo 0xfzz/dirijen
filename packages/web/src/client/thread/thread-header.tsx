@@ -248,7 +248,7 @@ export function ThreadHeader({
           )}
           {session === undefined ? null : (
             <div className="flex min-w-0 max-w-full items-center gap-1 overflow-hidden text-ui-2xs text-muted-foreground">
-              <span className="min-w-0 truncate font-medium text-foreground/80">{session.adapterId}</span>
+              <span className="min-w-0 truncate font-medium text-foreground">{session.adapterId}</span>
               <span aria-hidden="true" className="shrink-0">
                 ·
               </span>
@@ -279,14 +279,14 @@ export function ThreadHeader({
               </StatusBadge>
               <span
                 title={sessionStateLabel(session.state)}
-                className="inline-flex size-4 items-center justify-center @[500px]/thread:hidden"
+                className="inline-flex size-3.5 items-center justify-center @[500px]/thread:hidden"
               >
                 <StatusDot tone={sessionTone(session.state)} pulse={activeTurn} />
               </span>
             </>
           ) : null}
 
-          <span className={status.connected ? 'hidden @[380px]/thread:inline-flex' : 'inline-flex'}>
+          <span className={status.connected ? 'hidden @[560px]/thread:inline-flex' : 'inline-flex'}>
             <ConnectionIndicator status={status} />
           </span>
 
