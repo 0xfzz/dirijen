@@ -129,7 +129,7 @@ In this repo, npm **workspaces** do the linking:
 
 ```jsonc
 // package.json (repository root)
-{ "workspaces": ["packages/*", "sample-web-client"] }
+{ "workspaces": ["packages/*"] }
 ```
 
 which creates `node_modules/@dirijen/core -> ../../packages/core`. So

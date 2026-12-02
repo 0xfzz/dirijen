@@ -170,8 +170,8 @@ checks (and reports live checks as honest `skip`s): [03 §6](./03-adapter-contra
 | **Model lists** | Cached in memory per adapter; first list after a restart re-runs `models()`. A model change does not affect an already-running turn. |
 | **`codexSpec` models** | Legacy `codexSpec` passes any model id unvalidated; `createCodexAppServer()` (`model/list`), `claudeSpec` (`models.known`), `agy`, and `opencode` provide known lists. |
 | **Conformance** | `@dirijen/cli` verifies **C1**, **C8**, **C11** offline and skips live checks unless exercised by wrapper suites (`C2–C5, C9` in wrapper fixtures; `C12–C17` in `packages/core/test/attention.test.ts`). |
-| **Clients** | Both [`@dirijen/web`](../../web/README.md) (React + Vite-free esbuild/Tailwind UI, 108 tests incl. CDP E2E) and `sample-web-client/` (vanilla-JS console) build directly on `@dirijen/core` and `@dirijen/exec`. |
-| **No server, by design** | Core opens no listeners. `@dirijen/web` and `sample-web-client` own HTTP/SSE; `@dirijen/cli` owns the CLI. |
+| **Clients** | [`@dirijen/web`](../../web/README.md) (React + Vite-free esbuild/Tailwind UI, HTTP/SSE server, and Chromium E2E) builds directly on `@dirijen/core` and `@dirijen/exec`. |
+| **No server, by design** | Core opens no listeners. `@dirijen/web` owns HTTP/SSE; `@dirijen/cli` owns the CLI. |
 
 ### Design-only notes
 

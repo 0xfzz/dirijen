@@ -19,7 +19,7 @@ flowchart LR
   CLI["External CLIs"] --> Wrappers["Wrappers (adapter-*)"]
   Wrappers --> Toolkits["@dirijen/exec / @dirijen/acp"]
   Toolkits --> Core["@dirijen/core"]
-  Clients["Clients (@dirijen/cli, @dirijen/web, sample-web-client)"] --> Core
+  Clients["Clients (@dirijen/cli, @dirijen/web)"] --> Core
 ```
 
 ### Protocol & Toolkits
@@ -49,18 +49,16 @@ Each adapter package owns **one** external coding-agent CLI—its flags, wire di
 |---|---|
 | [`@dirijen/cli`](packages/cli) | Terminal client (`dirijen`), `runOnce` helper, and cross-adapter contract conformance runner (`C1`–`C18`). |
 | [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `node:http` + `Hono` server hosting one `createDirijen()` instance over interface C + client-state/workspaces/git/files/attachments/logs routes, plus React + Tailwind v4 + shadcn browser UI. |
-| [`@dirijen/sample-web-client`](sample-web-client) | Minimal vanilla-JS UI and `node:http` SSE reference client built solely on `@dirijen/core` with zero build step. |
 
 ## Quick start
 
-Requires Node 22.18 or later. TypeScript runs directly for the libraries, adapters, CLI and `sample-web-client`; `@dirijen/web` compiles its browser bundle and CSS (`npm --prefix packages/web run build`).
+Requires Node 22.18 or later. TypeScript runs directly for the libraries, adapters, and CLI; `@dirijen/web` compiles its browser bundle and CSS (`npm --prefix packages/web run build`).
 
 ```bash
 npm install
 npm test                           # Biome check + builds/typechecks/tests for workspaces with test scripts
 npm run check                      # Biome lint and format check on packages/*/src, test, and examples
 npm --prefix packages/web run build && npm --prefix packages/web start   # http://127.0.0.1:8788
-node sample-web-client/server.ts   # minimal vanilla-JS client on http://127.0.0.1:8788
 ```
 
 The wrappers drive the real CLIs, so each harness you want to use must be installed and
@@ -93,4 +91,4 @@ Prototype. The APIs are not stable.
 
 ## License
 
-The packages under `packages/` declare MIT in their `package.json` files (`sample-web-client` and the root manifest omit a `"license"` field). A top-level `LICENSE` file has not been added yet.
+The packages under `packages/` declare MIT in their `package.json` files (the root manifest omits a `"license"` field). A top-level `LICENSE` file has not been added yet.

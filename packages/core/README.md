@@ -47,7 +47,6 @@ await dirijen.close();
 | `@dirijen/adapter-agy` | wraps Antigravity over ACP |
 | `@dirijen/adapter-pi` | wraps Pi (`pi --mode rpc`) over JSONL RPC |
 | `@dirijen/adapter-example` | a minimal hand-written wrapper (T2) |
-| `@dirijen/sample-web-client` | minimal vanilla-JS + `node:http` reference client |
 
 ## The idea
 

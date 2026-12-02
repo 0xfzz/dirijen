@@ -170,13 +170,6 @@ parity guard.
 | [`docs/research/reference-ui-design-system.md`](./docs/research/reference-ui-design-system.md) | The design-system inventory being matched: tokens with values, build pipeline, primitive surfaces, shell, theme, reuse table. |
 | [`docs/research/prd-dirijen-web.md`](./docs/research/prd-dirijen-web.md) | Every normative PRD requirement for this package, with sources, plus a gap table. |
 
-## Relationship to `sample-web-client`
-
-[`sample-web-client`](../../sample-web-client) is the **proven skeleton**: the same
-wire, demonstrated with a vanilla-JS UI whose purpose is debugging core. `@dirijen/web`
-promoted that server essentially unchanged (slice **W0**) and replaced the UI with the
-real design system. The sample stays as the protocol's reference implementation.
-
 ## Deliberately not here
 
 Accounts/auth · multi-user teams · in-browser file editing · orchestration views · plugin marketplace · WebSocket transport.

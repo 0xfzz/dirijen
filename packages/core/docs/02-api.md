@@ -397,5 +397,4 @@ workspace packages built on `@dirijen/core`:
   `dirijen` CLI (`adapters`, `run`, `models`, `model`, `sessions`, `read`, `attention`,
   `answer`, `conformance`, `policy explain`). Load wrappers with `--adapter <module>`
   or `DIRIJEN_ADAPTERS=<module>,<module>`.
-- **`@dirijen/web`** (`packages/web`): HTTP + SSE server (`dirijen-web`) and React chat
-  UI (`sample-web-client/` is the minimal vanilla-JS reference server/UI).
+- **`@dirijen/web`** (`packages/web`): HTTP + SSE server (`dirijen-web`) and React chat UI.

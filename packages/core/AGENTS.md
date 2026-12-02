@@ -100,7 +100,6 @@ The `@dirijen/cli` binary loads them with `--adapter <module>` or `DIRIJEN_ADAPT
 | `packages/adapter-opencode` | wrapper: OpenCode (`opencode acp` + one-shot `opencode run` exec spec) |
 | `packages/adapter-agy` | wrapper: Antigravity, over `@dirijen/acp` |
 | `packages/adapter-example` | wrapper: the minimal hand-written (T2) reference |
-| `sample-web-client` | minimal vanilla-JS reference client over core |
 
 A harness's fixtures, field notes and `--help` checks live in **its wrapper's**
 package. Core's tests use synthetic harnesses only.
@@ -143,11 +142,11 @@ the second tier (`compact`, `rollback`, `setConfig`, `shell`, `stopTask`, `delet
 `allow_session`, `suggestions`, `nativeHistory`, `listNative`) are in the protocol;
 `opencode` (`opencodeSpec`) and `codex` (`codexSpec`) exec specs remain one process per
 turn. UI-only concepts like session rename and archive live in client packages
-(`@dirijen/web`, `sample-web-client`), not in core.
+(`@dirijen/web`), not in core.
 
 ## When you change the contract
 
 Every wrapper depends on `contract/` and `@dirijen/core/adapter`. A change there
-must keep all of `packages/*` and `sample-web-client` green, so run the root
+must keep all of `packages/*` green, so run the root
 `npm test`, not just this package's. Removing or renaming a field is a contract
 change: say so in the PR, and consider `CONTRACT_VERSION`.

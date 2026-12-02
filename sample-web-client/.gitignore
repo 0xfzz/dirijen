@@ -1,3 +1,0 @@
-# The sample server owns one stateDir. It is disposable: delete it and the
-# sessions are gone, which is the point of a demo.
-.state/

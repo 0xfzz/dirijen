@@ -5,8 +5,7 @@
   "type": "module",
   "description": "The Dirijen Protocol (@dirijen/core), the wrappers that translate each harness into it, and a sample client.",
   "workspaces": [
-    "packages/*",
-    "sample-web-client"
+    "packages/*"
   ],
   "scripts": {
     "test": "npm run check && npm run test --workspaces --if-present",
