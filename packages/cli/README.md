@@ -1,0 +1,43 @@
+# @dirijen/cli
+
+> The terminal client (`dirijen`), one-shot runner (`runOnce`), and contract conformance battery (`C1`–`C18`) for `@dirijen/core`.
+
+Core ships no harnesses. Load one or more wrappers with `--adapter <module>` (repeatable) or `DIRIJEN_ADAPTERS=<module>,<module>`.
+
+```bash
+# List and probe loaded wrappers
+node src/cli.ts adapters --adapter @dirijen/adapter-claude
+
+# Run a single turn
+node src/cli.ts run claude "explain packages/core/src/index.ts" --adapter @dirijen/adapter-claude
+
+# Run the contract conformance suite against an adapter package
+npm run conformance -- --adapter @dirijen/adapter-example
+```
+
+## CLI commands
+
+| Command | Purpose |
+|---|---|
+| `dirijen adapters` | List loaded wrappers and probe binary/auth availability |
+| `dirijen run <adapter> <prompt>` | Run one turn (`--cwd`, `--model`, `--permission`, `--policy`, `--json`) |
+| `dirijen models <adapter>` | List available models (`--refresh`, `--json`) |
+| `dirijen model <session> [<model>]` | Inspect or select a session's model (`default` clears it) |
+| `dirijen sessions` | List persisted sessions (blocked sessions first) |
+| `dirijen read <id>` | Print a session's projected transcript |
+| `dirijen attention` | List pending attention requests |
+| `dirijen answer <id> <req> <option>` | Answer a pending request by option id |
+| `dirijen conformance <adapter>` | Run the cross-adapter contract conformance suite (`C1`–`C18`) |
+| `dirijen policy explain` | Explain why an intent would be allowed or denied |
+
+## Programmatic API
+
+- `runOnce(opts)` / `assistantText` / `readPolicyRules` — convenience one-shot wrapper over `createDirijen()`.
+- `runConformance(adapter)` — runs contract checks (`C1`–`C18`) against any `AgentAdapter`.
+
+## Tests
+
+```bash
+npm test                                               # tsc (strict) + CLI/conformance/runOnce tests
+npm run conformance -- --adapter @dirijen/adapter-pi   # validate any adapter package against the contract
+```

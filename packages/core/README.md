@@ -45,7 +45,9 @@ await dirijen.close();
 | `@dirijen/adapter-codex` | wraps Codex (`codex app-server` and one-shot `codex exec`) |
 | `@dirijen/adapter-opencode` | wraps OpenCode (`opencode acp` and one-shot `opencode run`) |
 | `@dirijen/adapter-agy` | wraps Antigravity over ACP |
+| `@dirijen/adapter-pi` | wraps Pi (`pi --mode rpc`) over JSONL RPC |
 | `@dirijen/adapter-example` | a minimal hand-written wrapper (T2) |
+| `@dirijen/sample-web-client` | minimal vanilla-JS + `node:http` reference client |
 
 ## The idea
 
@@ -139,6 +141,6 @@ DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy node ../cli/src/cli
 This is a prototype. Core supports long-lived sessions, steer, queue, compaction,
 rollback, native session import and history paging (`nativeHistory`), config options
 (`setConfig`), user shell commands (`shell`), background tasks (`stopTask`), and session
-deletion (`delete`). `claude`, `codex` (app server), `opencode` (ACP), and `agy` (ACP)
-run as long-lived sessions. The full list is in
+deletion (`delete`). `claude`, `codex` (app server), `opencode` (ACP), `agy` (ACP),
+and `pi` (RPC) run as long-lived sessions. The full list is in
 [07 — Operations §7](./docs/07-operations.md#7-honest-limitations).

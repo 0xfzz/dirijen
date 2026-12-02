@@ -34,6 +34,8 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-agy`.
   `cwd` from `conversation_summaries.db` / `conversation_metadata.json`) and native history
   paging (`src/agy-history.ts`, reading SQLite protobuf steps from
   `~/.gemini/<app>/conversations/<id>.db`).
+- MCP discovery (`src/agy-mcp.ts`, reading `~/.gemini/antigravity/mcp_config.json` with
+  `agy mcp list` fallback and secret redaction).
 
 ## Tests
 

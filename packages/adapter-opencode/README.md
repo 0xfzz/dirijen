@@ -35,7 +35,8 @@ From the CLI, the one-shot exec spec: `dirijen adapters --adapter @dirijen/adapt
 - an unknown mode and an unknown model are both refused by the harness, as errors;
 - an interrupt ends a held turn as `cancelled`, and the session goes on;
 - a permission ask raises a real `session/request_permission` with `allow_once`, `allow_always`, and `reject_once` options;
-- native session listing via `opencode acp` `session/list` (`opencode db` was removed in v2) and history export via `opencode session export`.
+- native session listing via `opencode acp` `session/list` (`opencode db` was removed in v2) and history export via `opencode session export`;
+- MCP config discovery (`src/opencode-mcp.ts`, merging user + project JSON/JSONC configs with secret stripping).
 
 The exec spec (`opencode run --format json`) handles v2's `part.id`, `part.state.title`, and `error.message` alongside v1 fixtures.
 

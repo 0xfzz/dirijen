@@ -50,7 +50,9 @@ Also implemented in this wrapper:
 - **Model catalogue & context accounting:** `models.known` lists concrete Claude IDs plus
   `opus`, `sonnet`, `haiku`, and `fable` aliases; per-turn `usage.contextTokens` sums turn
   input + cache tokens while `usage.contextWindow` comes from `modelUsage`.
-- **Fork & options:** supports `--fork-session`, `--mcp-config`, `--effort`, and `--add-dir`.
+- **Fork, MCP & options:** supports `--fork-session`, `--mcp-config`, `--effort`, and `--add-dir`,
+  plus MCP discovery/redaction in `src/claude-mcp.ts` (`extractClaudeMcpServers`,
+  `listClaudeMcpServers` from `~/.claude.json` and `<cwd>/.mcp.json`).
 
 An approval may carry the input the user edited (`approved` with `input`), which is sent
 back as the CLI's `updatedInput`.

@@ -25,6 +25,7 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-pi`.
 - **Compaction, shell & commands**: implements `compact`, `shell` (`bash` + `bash_execution_update`), and advertises slash commands from `get_commands`.
 - **Extension UI attention**: translates `extension_ui_request` dialogs (`confirm`, `select`, `input`, `editor`) into Dirijen `AttentionRequest`s and forwards fire-and-forget `notify` / `setTitle` events.
 - **Native sessions & history**: `listPiSessions` and `readPiHistory` read Pi's `~/.pi/agent/sessions/` JSONL store newest-first.
+- **MCP discovery**: `listPiMcpServers` (`src/pi-mcp.ts`) reads built-in `mcp.json` and loads project `.pi/mcp.json` overrides only when trusted via `trust.json`, redacting secrets.
 
 ## Tests
 

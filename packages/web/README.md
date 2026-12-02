@@ -1,7 +1,7 @@
 # `@dirijen/web`
 
 The Dirijen **web chat UI**: a browser app for driving coding-agent harnesses (Claude
-Code, Codex, OpenCode, Antigravity), plus the `node:http` server that feeds it.
+Code, Codex, OpenCode, Antigravity, and Pi), plus the `node:http` + `Hono` server that feeds it.
 
 It is a *consumer* of [`@dirijen/core`](../core), exactly as an orchestrator would be.
 It adds no harness knowledge of its own.
@@ -55,18 +55,19 @@ The installed command is `dirijen-web`, and the package entrypoint is `server.ts
 
 ```
 packages/web/
-├─ server.ts                  composition root: createDirijen() + wrappers + HTTP + static
+├─ server.ts                  composition root: createDirijen() + HarnessProvider registry + HTTP/SSE + static
 ├─ build.mjs                  esbuild (splitting: false) + Tailwind v4 CLI
 ├─ index.html                 HTML shell + pre-paint theme script
 ├─ scripts/dev-fixture.ts     local dev launcher backed by test/fixtures/spec.ts
-├─ src/server/                interface C: wire.ts, http.ts, static.ts, client-state.ts, log-buffer.ts, transcript-markdown.ts
-├─ src/client/                React app: main.tsx, shell.tsx, attention/, hooks/, theme/, thread/ (+ controls/, logs-panel.tsx), transcript/
-│  ├─ lib/api.ts              the typed wire client (fetch + SSE streaming, ?since= / ?afterId= backfill)
-│  ├─ components/ui/          21 vendored shadcn primitives
+├─ scripts/lint-shadcn.ts     enforces shadcn primitives, tokens, icons, and gallery coverage
+├─ src/server/                Hono router (`router.ts`, `wire.ts`, `routes/*`), `client-state.ts`, `state/*`, attachments, workspace/worktrees, files, git panel, MCP discovery, log-buffer, transcript-markdown
+├─ src/client/                React app: `main.tsx`, `shell.tsx`, `attention/`, `hooks/`, `theme/`, `thread/`, `transcript/`, `files/` (`previewers/`), `git/`, `gallery/`
+│  ├─ lib/                    `api.ts` + typed HTTP/SSE transport (`http-transport.ts`, `events-api.ts`, `engines/*`)
+│  ├─ components/ui/          22 vendored shadcn primitives
 │  └─ styles/globals.css      the token layer (the single palette owner)
-├─ src/shared/api.ts          the wire schema — derived from core's `Dirijen` + web client-state types
+├─ src/shared/                shared wire & domain types (`api.ts`, `file-kind.ts`, `git-types.ts`, `prompt-reference.ts`)
 ├─ public/                    build output (index.html, app.js, app.js.map, globals.css), served at runtime
-└─ test/                      build + tsc + node:test (108 tests across 12 files, incl. CDP E2E)
+└─ test/                      lint:ui + build + tsc + node --test (unit, server, wire-parity, git/file, Chromium CDP E2E)
 ```
 
 ### Boundaries
@@ -84,13 +85,15 @@ contains **zero core code**.
 
 ## Interface C & UI surfaces
 
-44 HTTP/SSE routes in `src/server/wire.ts`. Core-backed routes map cleanly onto
-interface B (enforced by `test/wire-parity.test.ts`, which explicitly exempts the
-non-core utility routes `/api/health`, `/api/events`, `/api/logs`, `/api/logs/stream` and
-the 6 `client-state` routes). Notable additions beyond basic CRUD include
-`POST /api/sessions/resume-native` (`importNative`), `GET /api/sessions/:id/history`
-(`nativeHistory`), `x-dirijen-seq` on `GET /api/sessions/:id/messages`, and live
-diagnostics at `GET /api/logs` and `GET /api/logs/stream`.
+61 HTTP/SSE routes mounted through `src/server/wire.ts` and `src/server/routes/*`.
+Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
+which explicitly exempts utility/client-owned routes for `/api/health`, `/api/logs*`,
+`/api/fs/*`, `/api/workspaces*`, and `/api/attachments*`). Notable additions beyond basic
+session CRUD include `POST /api/sessions/resume-native` (`importNative`),
+`GET /api/sessions/:id/history` (`nativeHistory`), `GET /api/sessions/:id/mcp`
+(`mcpServers`), `GET /api/sessions/:id/files/*`, `GET /api/sessions/:id/git/*`,
+`x-dirijen-seq` on `GET /api/sessions/:id/messages`, and live diagnostics at
+`GET /api/logs` and `GET /api/logs/stream`.
 
 One deliberate departure: `POST /api/sessions/:id/prompt` answers **202** as soon as
 the turn *starts* (`await: false` is core's own semantics). A turn can legitimately
@@ -106,7 +109,7 @@ with `Authorization: Bearer` headers and query cursors (no `EventSource` header 
 while the server also honours `Last-Event-ID` and `?token=` for standard SSE clients.
 
 Key UI workflows in `src/client/`:
-- **Three-region shell**: resizable sessions sidebar (`Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, `New` / `Policy` dialogs), main thread (`TranscriptView` with `Load older` native history paging, slash-command autocomplete, `ModelChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, and live **Logs** (`LogsPanel` streaming both `/api/logs/stream` runtime stderr logs and `/api/events` core events, reachable directly from the header's `Web logs` button).
+- **Three-region shell**: resizable sessions sidebar (grouped by workspace & git worktrees, `Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, `New` / `Policy` dialogs), main thread (`TranscriptView` with `Load older` native history paging, slash-command & `@file` mention autocomplete, attachment uploads/previews, `ModelChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, **Files** (virtualized code, Markdown, CSV, image/media previews), **Changes** (staged/unstaged/untracked diffs with expandable context), **MCP**, and live **Logs** (`LogsPanel` streaming `/api/logs/stream` runtime stderr logs and `/api/events` core events).
 - **Searchable model picker**: `ModelSearchList` in `NewSessionDialog` and composer `ModelChip` supports substring matching across id/name, Enter-to-select, and custom model ID fallback.
 - **Native session import**: `Resume existing` tab in `NewSessionDialog` (and `OnboardingState`).
 
@@ -114,8 +117,10 @@ Key UI workflows in `src/client/`:
 
 Visually consistent with the reference `pi-web-minimal` UI (`pi-workflow-extensions/web`),
 and deliberately **not** dependent on it. The tokens (`src/client/styles/globals.css`),
-the 21 shadcn primitives, the theme module and its pre-paint script are copied so the
-two apps share a design language without sharing a codebase.
+the 22 shadcn primitives, the theme module and its pre-paint script are copied so the
+two apps share a design language without sharing a codebase. `npm run lint:ui` enforces
+strict use of `@/components/ui/*` primitives, semantic CSS tokens, `@phosphor-icons/react`
+icons, and gallery coverage across `src/client/`.
 
 Build: **esbuild (`splitting: false`) + the Tailwind v4 CLI**, driven from CSS. No Vite,
 no PostCSS, no `tailwind.config.js` — the same zero-extra-tooling route the reference
@@ -136,7 +141,8 @@ has none).
 ## Tests
 
 ```bash
-npm test           # npm run build, tsc, then node --test test/*.test.ts (108 tests across 12 files)
+npm run lint:ui    # enforce shadcn primitives, tokens, and icons
+npm test           # lint:ui, npm run build, tsc, then node --test test/*.test.ts
 npm run typecheck
 npm run test:e2e   # npm run build && DIRIJEN_REQUIRE_E2E=1 node --test test/e2e.test.ts
 ```
@@ -171,9 +177,8 @@ wire, demonstrated with a vanilla-JS UI whose purpose is debugging core. `@dirij
 promoted that server essentially unchanged (slice **W0**) and replaced the UI with the
 real design system. The sample stays as the protocol's reference implementation.
 
-## Deliberately not here (v1)
+## Deliberately not here
 
-Accounts/auth · teams · file/image upload · in-browser file editing · diff-review UI ·
-orchestration views · mobile polish · plugin marketplace · WebSocket transport.
+Accounts/auth · multi-user teams · in-browser file editing · orchestration views · plugin marketplace · WebSocket transport.
 
 Core opens **no listeners**. This package owns the web HTTP/SSE server.
