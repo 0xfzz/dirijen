@@ -10,6 +10,13 @@ export * from './adapters/common.ts';
 export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
 export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';
 export { get, isRecord, num, obj, str } from './data/get.ts';
+export {
+  mcpStatusesFromRecord,
+  normalizeMcpStatus,
+  readJsonConfig,
+  sanitizeMcpTarget,
+  stripJsonc,
+} from './data/mcp.ts';
 export { uniqueModels } from './data/models-spec.ts';
 export { permissionModesFrom } from './data/permissions.ts';
 export * from './spec.ts';

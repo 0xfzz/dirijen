@@ -7,6 +7,7 @@ import {
   type AttentionOutcome,
   type AttentionRequestDraft,
   type Command,
+  type McpServerStatus,
   type Question,
   type RunOptions,
   validCommands,
@@ -110,6 +111,8 @@ export function compileRules(
     resume?: string;
     /** A line that advertises the command catalogue, when the harness has one. */
     commands?: (line: Line) => Command[] | undefined;
+    /** Side-band MCP statuses riding on an init/status line. */
+    mcp?: (line: Line) => McpServerStatus[] | undefined;
     /**
      * A harness-native ask channel (a control frame on stdout). The vendor
      * vocabulary lives in the spec; this layer only knows a frame may be an ask.
@@ -120,16 +123,21 @@ export function compileRules(
   const state = { sessionId: opts.resume, cwd: opts.cwd, announced: false };
 
   /**
-   * The catalogue rides on the SAME line as other facts (an init line
-   * carries the session id and `slash_commands`), so it is emitted alongside the
-   * rule's own event rather than competing with it — `rules` is first-match-wins,
-   * and a second rule for one line would be unreachable.
+   * Side-band catalogues ride on the SAME line as other facts (an init line
+   * carries the session id, `slash_commands`, and `mcp_servers`), so they emit
+   * alongside the rule's primary event rather than competing in `rules`.
    */
-  const advertised = (payload: Line): AgentEvent[] => {
-    if (!opts.commands) return [];
-    const found = opts.commands(payload);
-    if (!found) return [];
-    return [{ type: 'commands', commands: validCommands(found) }];
+  const sidebandEvents = (payload: Line): AgentEvent[] => {
+    const out: AgentEvent[] = [];
+    if (opts.commands) {
+      const found = opts.commands(payload);
+      if (found) out.push({ type: 'commands', commands: validCommands(found) });
+    }
+    if (opts.mcp) {
+      const servers = opts.mcp(payload);
+      if (servers) out.push({ type: 'mcp.servers', servers });
+    }
+    return out;
   };
 
   /**
@@ -209,14 +217,14 @@ export function compileRules(
         // A mapper serves ONE turn, and a turn starts one session. A harness that
         // repeats its init line per step must not read as
         // several sessions starting.
-        if (state.announced) return advertised(payload);
+        if (state.announced) return sidebandEvents(payload);
         state.announced = true;
         const id = event.sessionId;
         if (typeof id === 'string' && id) state.sessionId = id;
         else event.sessionId = state.sessionId ?? state.cwd ?? 'unknown';
         if (event.cwd === undefined) event.cwd = state.cwd;
       }
-      return [event as unknown as AgentEvent, ...advertised(payload)];
+      return [event as unknown as AgentEvent, ...sidebandEvents(payload)];
     }
 
     // Never drop, never crash.

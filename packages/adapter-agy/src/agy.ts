@@ -23,6 +23,7 @@ import type { AcpAdapterSpec } from '@dirijen/acp';
 import type { AttentionOption, AttentionRequestDraft, Question } from '@dirijen/core/adapter';
 import { get, str } from '@dirijen/exec';
 import { readAgyHistory } from './agy-history.ts';
+import { listAgyMcpServers } from './agy-mcp.ts';
 import { listAgyConversations } from './agy-sessions.ts';
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -202,4 +203,5 @@ export const agySpec: AcpAdapterSpec = {
   // cannot be applied rather than returning nothing.
   nativeSessions: listAgyConversations,
   nativeHistory: readAgyHistory,
+  mcpServers: () => listAgyMcpServers(),
 };

@@ -214,3 +214,7 @@ test('a between-turn operation finishes from working back to idle, as a legal st
   // every compaction would log "illegal lifecycle transition" in production.
   assert.doesNotThrow(() => transition('working', 'idle', { strict: true }));
 });
+
+test('terminal errored sessions can transition cleanly to exited on close/delete', () => {
+  assert.doesNotThrow(() => transition('errored', 'exited', { strict: true }));
+});

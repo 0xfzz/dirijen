@@ -21,6 +21,7 @@
 import { type ExecAdapterSpec, get, type Line, num, obj, str } from '@dirijen/exec';
 import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
 import { readClaudeHistory } from './claude-history.ts';
+import { extractClaudeMcpServers, listClaudeMcpServers } from './claude-mcp.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
 
 /** `message.content[0]` — every capture shows exactly one block per message. */
@@ -290,6 +291,8 @@ export const claudeSpec: ExecAdapterSpec = {
       .filter((name): name is string => typeof name === 'string' && name !== '')
       .map((name) => ({ name, description: '' }));
   },
+  mcp: extractClaudeMcpServers,
+  mcpServers: listClaudeMcpServers,
 
   permissions: {
     flag: '--permission-mode',

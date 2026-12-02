@@ -10,14 +10,18 @@ import type { NativeSessionInfo } from '@dirijen/core/adapter';
 import { isRecord, str } from '@dirijen/exec';
 import { readLfLines } from './rpc.ts';
 
+/** Resolve Pi's agent config directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
+export function piAgentDir(env?: Record<string, string>, homeDir?: string): string {
+  const override = env?.PI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR;
+  if (override && override.trim() !== '') return override;
+  const home = homeDir ?? env?.HOME ?? process.env.HOME ?? homedir();
+  return join(home, '.pi', 'agent');
+}
+
 export function piSessionsRoot(env?: Record<string, string>): string {
   const override = env?.PI_CODING_AGENT_SESSION_DIR ?? process.env.PI_CODING_AGENT_SESSION_DIR;
   if (override && override.trim() !== '') return override;
-  const agentDir =
-    env?.PI_CODING_AGENT_DIR ??
-    process.env.PI_CODING_AGENT_DIR ??
-    join(env?.HOME ?? process.env.HOME ?? homedir(), '.pi', 'agent');
-  return join(agentDir, 'sessions');
+  return join(piAgentDir(env), 'sessions');
 }
 
 export function encodePiSessionDir(cwd: string): string {

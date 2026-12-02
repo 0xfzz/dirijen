@@ -15,6 +15,13 @@ export {
   uiResponseFor,
 } from './pi-events.ts';
 export { foldPiTranscript, readPiHistory } from './pi-history.ts';
-export { describePiSessionHead, encodePiSessionDir, listPiSessions, piSessionsRoot } from './pi-sessions.ts';
+export { isPiProjectTrusted, listPiMcpServers } from './pi-mcp.ts';
+export {
+  describePiSessionHead,
+  encodePiSessionDir,
+  listPiSessions,
+  piAgentDir,
+  piSessionsRoot,
+} from './pi-sessions.ts';
 
 export default createPiAdapter();

@@ -9,6 +9,7 @@
  */
 import type { Acceptance, AttentionCapabilities, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { AgentEvent } from './events.ts';
+import type { McpServerStatus } from './mcp.ts';
 import type { Message } from './message.ts';
 import type { ContractVersion } from './version.ts';
 
@@ -265,6 +266,8 @@ export interface AgentSession {
   shell?(command: string): AsyncIterable<AgentEvent>;
   /** Stop a background task by id. */
   stopTask?(taskId: string): Promise<void>;
+  /** Live query of MCP servers attached to this open session handle. */
+  mcpServers?(): Promise<McpServerStatus[]>;
   close(): Promise<void>;
 }
 
@@ -380,6 +383,8 @@ export interface AgentAdapter {
    */
   models?(env?: Record<string, string>): Promise<Model[]>;
   permissionModes?(): PermissionMode[];
+  /** Configured MCP servers discoverable for `cwd` (pre-turn or config-backed harnesses). */
+  listMcpServers?(opts: { cwd?: string; env?: Record<string, string> }): Promise<McpServerStatus[]>;
 }
 
 /** The public view of an adapter — `adapters.list()` (ch. 7 §7.2). */

@@ -21,6 +21,7 @@
  */
 import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/exec';
 import { readOpencodeHistory } from './opencode-history.ts';
+import { listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
 const part = (line: Line): unknown => get(line, 'part');
@@ -170,4 +171,5 @@ export const opencodeSpec: ExecAdapterSpec = {
   // `opencode session export`.
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
+  mcpServers: listOpencodeMcpServers,
 };

@@ -16,6 +16,7 @@
 import type { PermissionMode } from './adapter.ts';
 import type { AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
+import type { McpServerStatus } from './mcp.ts';
 import type { HarnessState } from './state.ts';
 
 export interface PlanStep {
@@ -185,6 +186,8 @@ export type AgentEvent =
    * `commands`. Emitted at session setup and whenever one changes.
    */
   | { type: 'config'; options: ConfigOption[] }
+  /** MCP server connection statuses observed by the harness for this session. */
+  | { type: 'mcp.servers'; servers: McpServerStatus[] }
   /** Follow-up prompts the harness proposes (a replacement list). */
   | { type: 'suggestions'; items: string[] }
   /** A background task (a long shell, a monitor, a background subagent) started. */
@@ -298,6 +301,7 @@ export const AGENT_EVENT_TYPES = [
   'commands',
   'session.info',
   'config',
+  'mcp.servers',
   'suggestions',
   'task.started',
   'task.updated',
@@ -349,6 +353,8 @@ export type RuntimeEvent =
   | { type: 'session.mode'; sessionId: string; permissionMode: string | null }
   /** The command catalogue was (re)advertised. Replayable: a reconnect needs it. */
   | { type: 'session.commands'; sessionId: string; commands: Command[] }
+  /** MCP server statuses were discovered or updated for this session. */
+  | { type: 'session.mcpServers'; sessionId: string; servers: McpServerStatus[] }
   /** A configuration option was set by the caller. */
   | { type: 'session.config'; sessionId: string; key: string; value: string | boolean }
   /** A session was deleted: its process ended and its record was removed (its log stays). */

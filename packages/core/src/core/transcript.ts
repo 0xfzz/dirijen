@@ -61,6 +61,16 @@ function newBuilder(): Builder {
   };
 }
 
+function resetBuilder(builder: Builder): void {
+  builder.messages = [];
+  builder.current.clear();
+  builder.toolIndex.clear();
+  builder.taskIndex.clear();
+  builder.subagentIndex.clear();
+  builder.model = undefined;
+  builder.turnStart.clear();
+}
+
 function startMessage(b: Builder, where: Where, role: MessageRole): Message {
   const message: Message = {
     id: `msg_${where.seq}`,
@@ -135,6 +145,10 @@ function pruneIndexFrom<B extends Block>(index: Map<string, OwnedBlock<B>>, cutS
 
 /** Session bookkeeping does not appear in the thread, so most runtime events have no entry. */
 const RUNTIME: Handlers<RuntimeEvent> = {
+  // A new lifecycle or deletion clears any prior messages under this sessionId
+  // so legacy logs with reused ids can never bleed into a newer session.
+  'session.created': (builder) => resetBuilder(builder),
+  'session.deleted': (builder) => resetBuilder(builder),
   'prompt.submitted'(builder, event, where) {
     builder.turnStart.set(event.turnId, where.seq);
     const message = startMessage(builder, { ...where, turnId: event.turnId, agentId: undefined }, 'user');

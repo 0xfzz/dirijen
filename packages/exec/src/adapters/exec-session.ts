@@ -80,6 +80,7 @@ export function openExecSession(ctx: CoreCtx, spec: ExecAdapterSpec, launch: Ses
         cwd: turn.cwd,
         resume: turn.resume ?? nativeId ?? undefined,
         commands: spec.commands,
+        mcp: spec.mcp,
         control: spec.control,
       });
       process.write(JSON.stringify(frames.turnFrame(turn.prompt)));

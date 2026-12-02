@@ -7,6 +7,7 @@
  * since it is a different protocol from `exec`.
  */
 import { type ExecAdapterSpec, get, type Line, str } from '@dirijen/exec';
+import { listCodexMcpServers } from './codex-mcp.ts';
 
 const item = (line: Line): unknown => get(line, 'item');
 const itemType = (line: Line): unknown => get(item(line), 'type');
@@ -75,6 +76,7 @@ export const codexSpec: ExecAdapterSpec = {
 
   // exec mode has no approval channel — approvals need `app-server`.
   attention: { structured: false, onNoAnswer: 'deny', policyBinding: true },
+  mcpServers: listCodexMcpServers,
 
   permissions: {
     flag: '--sandbox',

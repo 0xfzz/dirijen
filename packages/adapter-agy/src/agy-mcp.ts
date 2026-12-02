@@ -1,0 +1,67 @@
+/**
+ * Antigravity (`agy`) MCP config discovery + CLI table fallback.
+ */
+
+import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { McpServerStatus } from '@dirijen/core/adapter';
+import { mcpStatusesFromRecord, normalizeMcpStatus, readJsonConfig, sanitizeMcpTarget } from '@dirijen/exec';
+
+const execFileAsync = promisify(execFile);
+
+/** Parse `agy mcp list` whitespace/tab table when `mcp_config.json` is unavailable. */
+export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const out: McpServerStatus[] = [];
+
+  for (const line of lines) {
+    if (/^NAME\s+TYPE\s+STATUS\b/i.test(line)) continue;
+    const cols = line.split(/\t+|\s{2,}/).map((c) => c.trim());
+    const [name, typeRaw, statusRaw, targetRaw] = cols;
+    if (!name || !typeRaw || !statusRaw) continue;
+
+    const kind = typeRaw.toLowerCase();
+    const transport: McpServerStatus['transport'] =
+      kind === 'sse' ? 'sse' : kind === 'http' ? 'http' : 'stdio';
+    const isUrl = Boolean(targetRaw && /^https?:\/\//i.test(targetRaw));
+    const parts = targetRaw && !isUrl ? targetRaw.split(/\s+/) : undefined;
+    const target = sanitizeMcpTarget(
+      isUrl ? { url: targetRaw } : parts ? { command: parts[0], args: parts.slice(1) } : {},
+    );
+
+    out.push({
+      name,
+      status: normalizeMcpStatus(statusRaw),
+      source: 'config',
+      scope: 'user',
+      transport,
+      ...(target ? { target } : {}),
+    });
+  }
+  return out;
+}
+
+/** Discover configured Antigravity MCP servers from `~/.gemini/antigravity/mcp_config.json`. */
+export async function listAgyMcpServers(
+  opts: { homeDir?: string; runListCli?: () => Promise<string> } = {},
+): Promise<McpServerStatus[]> {
+  const home = opts.homeDir ?? homedir();
+  const config = await readJsonConfig(join(home, '.gemini', 'antigravity', 'mcp_config.json'));
+  if (config?.mcpServers) {
+    return mcpStatusesFromRecord(config.mcpServers, { source: 'config', scope: 'user' });
+  }
+
+  try {
+    const stdout = opts.runListCli
+      ? await opts.runListCli()
+      : (await execFileAsync('agy', ['mcp', 'list'], { timeout: 3_000 })).stdout;
+    return parseAgyMcpTable(stdout);
+  } catch {
+    return [];
+  }
+}

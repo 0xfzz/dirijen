@@ -8,8 +8,10 @@
 
 import type { Session } from '../../contract/api.ts';
 import type { AgentEvent } from '../../contract/events.ts';
+import { mergeMcpStatus } from '../../contract/mcp.ts';
 import type { Bus } from '../bus.ts';
 import type { Lifecycle } from './lifecycle.ts';
+import { seedSessionMcpStatus } from './mcp.ts';
 import type { ModelCatalog } from './models.ts';
 
 export interface ReducerDeps {
@@ -72,6 +74,17 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     config(session, event) {
       // A REPLACEMENT list, like `commands`: the harness owns the set and its values.
       session.configOptions = event.options;
+      lifecycle.touch(session);
+    },
+
+    'mcp.servers'(session, event) {
+      const merged = mergeMcpStatus(
+        seedSessionMcpStatus(session.mcpServers),
+        session.mcpStatus,
+        event.servers,
+      );
+      session.mcpStatus = merged;
+      bus.publishRuntime({ type: 'session.mcpServers', sessionId: session.id, servers: merged }, session.id);
       lifecycle.touch(session);
     },
 

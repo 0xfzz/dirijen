@@ -32,7 +32,8 @@ import {
   uiResponseFor,
 } from './pi-events.ts';
 import { readPiHistory } from './pi-history.ts';
-import { listPiSessions } from './pi-sessions.ts';
+import { listPiMcpServers } from './pi-mcp.ts';
+import { listPiSessions, piAgentDir } from './pi-sessions.ts';
 import { readLfLines, startPiRpc } from './rpc.ts';
 
 export const PI_RPC_ARGV = ['pi', '--mode', 'rpc'];
@@ -165,9 +166,7 @@ async function readPiVersion(ctx: CoreCtx, binary: string, env?: Record<string, 
 }
 
 async function detectPiAuth(ctx: CoreCtx, env?: Record<string, string>): Promise<AuthState> {
-  const home = env?.HOME ?? process.env.HOME ?? '~';
-  const agentDir = env?.PI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR ?? `${home}/.pi/agent`;
-  const authPath = `${agentDir}/auth.json`;
+  const authPath = `${piAgentDir(env)}/auth.json`;
   if (await ctx.fs.exists(authPath)) {
     try {
       const content = await ctx.fs.read(authPath);
@@ -643,6 +642,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
     openSession: (launch: SessionLaunch) => openPiSession(ctx, baseArgv, launch),
     listNativeSessions: (listOpts) => listPiSessions(listOpts),
     readNativeHistory: (historyOpts) => readPiHistory(historyOpts),
+    listMcpServers: (listOpts) => listPiMcpServers({ cwd: listOpts.cwd, env: listOpts.env }),
     models: (env) => listPiModels(ctx, baseArgv, env),
   });
 }

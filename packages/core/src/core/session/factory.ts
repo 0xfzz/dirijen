@@ -8,6 +8,7 @@
 
 import type { AgentAdapter } from '../../contract/adapter.ts';
 import type { CreateSession, Session } from '../../contract/api.ts';
+import type { Bus } from '../bus.ts';
 import { PolicyRequiredError } from '../errors.ts';
 import type { PolicyEngine } from '../policy.ts';
 import type { Store } from '../store.ts';
@@ -23,25 +24,57 @@ export interface SessionFactory {
 
 export interface FactoryDeps {
   store: Store;
+  bus?: Pick<Bus, 'items'>;
   policy: PolicyEngine;
   defaultOnNoAnswer: NoAnswerPolicy;
   now: () => number;
 }
 
-export function createSessionFactory(deps: FactoryDeps): SessionFactory {
-  const { store, policy, now } = deps;
-  let counter = 0;
+const SES_ID_RE = /^ses_(\d+)$/;
 
-  // Never reuse an id that already exists on disk. `counter` restarts at 0 in
-  // every process, so colliding with a persisted session would silently mean
-  // "resume that old conversation" — which is how a one-shot `dirijen run`
-  // inherited a stranger's context (found by running it twice).
+function parseNumericSessionId(id: string): number | null {
+  const match = SES_ID_RE.exec(id);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+export function createSessionFactory(deps: FactoryDeps): SessionFactory {
+  const { store, bus, policy, now } = deps;
+  let maxSeen = 0;
+
+  const noteId = (id: string | null | undefined): void => {
+    if (!id) return;
+    const numeric = parseNumericSessionId(id);
+    if (numeric !== null && numeric > maxSeen) maxSeen = numeric;
+  };
+
+  if (typeof store.allSessions === 'function') {
+    for (const session of store.allSessions()) noteId(session.id);
+  }
+  if (bus) {
+    for (const item of bus.items()) noteId(item.sessionId);
+  }
+
+  let counter = maxSeen;
+
+  const hasBusHistory = (id: string): boolean => {
+    if (!bus) return false;
+    for (const item of bus.items()) {
+      if (item.sessionId === id) return true;
+    }
+    return false;
+  };
+
+  // Never reuse an id that already exists in the store OR in the event log
+  // (even after a session is closed/deleted and the process restarts): reusing
+  // a deleted session's id would replay its old transcript into a new session.
   const nextId = (): string => {
     let id: string;
     do {
       counter += 1;
       id = `ses_${counter}`;
-    } while (store.getSession(id));
+    } while (store.getSession(id) || hasBusHistory(id));
     return id;
   };
 

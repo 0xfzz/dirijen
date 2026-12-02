@@ -97,6 +97,7 @@ export function defineExecAdapter(
           cwd: opts.cwd,
           resume: opts.resume,
           commands: spec.commands,
+          mcp: spec.mcp,
           control: spec.control,
         });
 
@@ -123,6 +124,7 @@ export function defineExecAdapter(
       : {}),
     ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
+    ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
   };
 
   return adapter;

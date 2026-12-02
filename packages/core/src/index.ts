@@ -66,6 +66,12 @@ export type {
   Usage,
 } from './contract/events.ts';
 export { AGENT_EVENT_TYPES } from './contract/events.ts';
+export type {
+  McpServerConnectionState,
+  McpServerSource,
+  McpServerStatus,
+} from './contract/mcp.ts';
+export { mergeMcpStatus } from './contract/mcp.ts';
 export type { HarnessState } from './contract/state.ts';
 export { CONTRACT_VERSION } from './contract/version.ts';
 export { project } from './core/transcript.ts';

@@ -27,6 +27,7 @@ import type { AgentAdapter, CoreCtx } from '@dirijen/core/adapter';
 import { get, str } from '@dirijen/exec';
 import { opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
+import { listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
 function modelConfigOption(result: unknown): unknown {
@@ -107,6 +108,7 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   // in v2), and history via `opencode session export`.
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
+  mcpServers: listOpencodeMcpServers,
 };
 
 /**

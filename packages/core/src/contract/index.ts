@@ -12,6 +12,7 @@ export * from './api.ts';
 export * from './attention.ts';
 export * from './commands.ts';
 export * from './events.ts';
+export * from './mcp.ts';
 export * from './message.ts';
 export * from './state.ts';
 export * from './version.ts';

@@ -29,7 +29,7 @@ working  → blocked | idle | cancelled | errored | exited | unknown
 blocked  → working | idle | cancelled | errored | exited | unknown
 cancelled→ idle | working | exited | errored | unknown
 exited   → starting | idle | working | unknown
-errored  → starting | idle | working | unknown
+errored  → starting | idle | working | exited | unknown
 unknown  → (anything)
 ```
 

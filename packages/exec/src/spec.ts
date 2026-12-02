@@ -17,6 +17,7 @@ import type {
   AuthMode,
   Capabilities,
   Command,
+  McpServerStatus,
   Model,
   NativeHistoryPage,
   NativeHistoryRequest,
@@ -219,6 +220,8 @@ export interface BaseSpec {
    */
   nativeHistory?: (opts: NativeHistoryRequest) => Promise<NativeHistoryPage>;
   nativeSessions?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<NativeSessionInfo[]>;
+  /** Configured MCP servers discoverable for `cwd` before/outside live turns. */
+  mcpServers?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<McpServerStatus[]>;
 }
 
 /**
@@ -297,6 +300,8 @@ export interface ExecAdapterSpec extends BaseSpec {
    * or the other.
    */
   commands?: (line: Line) => Command[] | undefined;
+  /** Side-band MCP status snapshot embedded in a status/init line. */
+  mcp?: (line: Line) => McpServerStatus[] | undefined;
 }
 
 export type { AttentionKind, AttentionRequestDraft };

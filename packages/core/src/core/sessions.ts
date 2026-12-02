@@ -25,6 +25,7 @@ import type {
 } from '../contract/api.ts';
 import type { Command } from '../contract/commands.ts';
 import type { ConfigOption, DirijenEvent } from '../contract/events.ts';
+import type { McpServerStatus } from '../contract/mcp.ts';
 import type { Message } from '../contract/message.ts';
 import type { AttentionRouter } from './attention.ts';
 import type { Bus } from './bus.ts';
@@ -46,6 +47,7 @@ import {
 } from './session/guards.ts';
 import type { LiveHandleField } from './session/handles.ts';
 import { createLifecycle } from './session/lifecycle.ts';
+import { resolveSessionMcp } from './session/mcp.ts';
 import { createModelCatalog } from './session/models.ts';
 import { createPromptQueue } from './session/queue.ts';
 import { createEventReducer } from './session/reducer.ts';
@@ -97,6 +99,8 @@ export interface Sessions {
   setConfig(id: string, optionId: string, value: string | boolean): Promise<Session>;
   shell(id: string, command: string): Promise<void>;
   stopTask(id: string, taskId: string): Promise<void>;
+  /** MCP servers discovered or live-reported for this session (`{ refresh: true }` re-queries). */
+  mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpServerStatus[]>;
   delete(id: string): Promise<void>;
   /** Drop the conversation back to just before `turnId`. Gated by `capabilities.rollback`. */
   rollback(id: string, turnId: string): Promise<void>;
@@ -170,7 +174,13 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
   const lifecycle = createLifecycle({ ctx, store, bus, strict: opts.strict });
   const models = createModelCatalog({ ctx, registry, env: opts.env });
-  const factory = createSessionFactory({ store, policy, defaultOnNoAnswer: opts.defaultOnNoAnswer, now });
+  const factory = createSessionFactory({
+    store,
+    bus,
+    policy,
+    defaultOnNoAnswer: opts.defaultOnNoAnswer,
+    now,
+  });
   const reduce = createEventReducer({ bus, lifecycle, models });
   const queue = createPromptQueue(bus);
   const turns = createTurnRunner({
@@ -535,6 +545,19 @@ export function createSessions(opts: SessionsOptions): Sessions {
         throw new DirijenError('INVALID_STATE', `no live session can stop task '${taskId}'`);
       }
       await handle.stopTask(taskId);
+    },
+
+    async mcpServers(id, mcpOpts) {
+      const { session, adapter } = resolve(id);
+      return resolveSessionMcp({
+        session,
+        adapter,
+        handle: turns.handleOf(id),
+        env: opts.env,
+        bus,
+        lifecycle,
+        refresh: mcpOpts?.refresh,
+      });
     },
 
     async delete(id) {

@@ -118,6 +118,9 @@ export function createFacade(parts: FacadeParts): Dirijen {
       async stopTask(id, taskId) {
         return sessions.stopTask(id, taskId);
       },
+      async mcpServers(id, mcpOpts) {
+        return sessions.mcpServers(id, mcpOpts);
+      },
       async delete(id) {
         return sessions.delete(id);
       },

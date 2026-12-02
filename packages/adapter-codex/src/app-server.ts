@@ -21,13 +21,16 @@ import {
   createCtx,
   DirijenError,
   defineAdapter,
+  type McpServerStatus,
   type Model,
+  mergeMcpStatus,
   type NativeSessionInfo,
   type RunOptions,
   type SessionLaunch,
   type ToolKind,
 } from '@dirijen/core/adapter';
 import { get, num, probeWith, str } from '@dirijen/exec';
+import { applyMcpStartupUpdate, listCodexMcpServers, mcpStatusesFromListResponse } from './codex-mcp.ts';
 import { type RpcClient, type RpcServerRequest, startRpc } from './rpc.ts';
 
 /** The command that starts the server. Overridable, so tests can run a stand-in. */
@@ -325,7 +328,6 @@ const SILENT = new Set([
   'rawResponse/completed',
   'hook/started',
   'hook/completed',
-  'mcpServer/startupStatus/updated',
 ]);
 
 export interface AppServerOptions {
@@ -399,8 +401,34 @@ async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): 
   let activeTurn: string | undefined;
   let turnErrorSeen = false;
   let announced = false;
+  let currentMcp: McpServerStatus[] = [];
+
+  const fetchLiveMcp = async (timeoutMs = 2_000): Promise<McpServerStatus[]> => {
+    try {
+      const response = await Promise.race([
+        rpc.request('mcpServerStatus/list', { detail: 'toolsAndAuthOnly' }),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), timeoutMs)),
+      ]);
+      if (response !== undefined) {
+        currentMcp = mergeMcpStatus(currentMcp, mcpStatusesFromListResponse(response));
+      }
+    } catch {
+      /* app-server versions without mcpServerStatus/list degrade gracefully */
+    }
+    return currentMcp;
+  };
 
   rpc.onNotification(({ method, params }) => {
+    if (method === 'mcpServer/startupStatus/updated') {
+      const noteThread = threadOf(params);
+      if (noteThread && noteThread !== threadId) return;
+      const nextMcp = applyMcpStartupUpdate(currentMcp, params);
+      if (nextMcp) {
+        currentMcp = nextMcp;
+        emit({ type: 'mcp.servers', servers: nextMcp });
+      }
+      return;
+    }
     if (threadOf(params) !== threadId) return;
     const events = eventsFromNotification(method, params);
     // A failed turn is reported once: if an error notification already said why, the
@@ -469,6 +497,10 @@ async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): 
       if (!announced) {
         announced = true;
         yield { type: 'session.started', sessionId: threadId, ...(turn.model ? { model: turn.model } : {}) };
+        const liveMcp = await fetchLiveMcp(500);
+        if (liveMcp.length > 0) {
+          yield { type: 'mcp.servers', servers: liveMcp };
+        }
       }
       for (;;) {
         const event = await next();
@@ -512,6 +544,10 @@ async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): 
 
     async rollback(target) {
       await rpc.request('thread/revert', { threadId, beforeTurnId: target.nativeTurnId ?? target.turnId });
+    },
+
+    async mcpServers() {
+      return fetchLiveMcp();
     },
 
     async close() {
@@ -609,6 +645,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     },
     openSession: (launch: SessionLaunch) => openThread(ctx, argv, launch),
     listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd),
+    listMcpServers: (listOpts) => listCodexMcpServers({ cwd: listOpts.cwd, env: listOpts.env }),
     models: () => listModels(ctx, argv),
   });
 }

@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { createDirijen, type Dirijen } from '@dirijen/core';
+import { createDirijen, type Dirijen, project, type StreamItem } from '@dirijen/core';
 import { fakeAdapter } from './helpers.ts';
 
 async function boot(t: TestContext): Promise<Dirijen> {
@@ -154,4 +154,91 @@ test('the adapterId filter applies to agent items', async (t) => {
     includeRuntime: false,
   });
   assert.ok(right.length > 0);
+});
+
+test('restarting after deleting a session never reuses its id or leaks its transcript', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-reuse-'));
+  t.after(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const firstRun = await createDirijen({ stateDir: dir, adapters: [fakeAdapter()] });
+  const deleted = await firstRun.sessions.create({
+    adapterId: 'fake',
+    cwd: process.cwd(),
+    onNoAnswer: 'allow_once',
+  });
+  await firstRun.sessions.prompt(deleted.id, 'old hello');
+  await firstRun.sessions.delete(deleted.id);
+  await firstRun.close();
+
+  const secondRun = await createDirijen({ stateDir: dir, adapters: [fakeAdapter()] });
+  try {
+    const fresh = await secondRun.sessions.create({
+      adapterId: 'fake',
+      cwd: process.cwd(),
+      onNoAnswer: 'allow_once',
+    });
+    assert.notEqual(fresh.id, deleted.id);
+    assert.deepEqual(await secondRun.sessions.messages(fresh.id), []);
+  } finally {
+    await secondRun.close();
+  }
+});
+
+test('project resets prior messages when session.deleted or session.created recurs', () => {
+  const items: StreamItem[] = [
+    {
+      stream: 'runtime',
+      seq: 1,
+      at: 100,
+      sessionId: 'ses_24',
+      event: {
+        type: 'session.created',
+        sessionId: 'ses_24',
+        adapterId: 'agy',
+        parentSessionId: null,
+        cwd: '/tmp',
+      },
+    },
+    {
+      stream: 'runtime',
+      seq: 2,
+      at: 101,
+      sessionId: 'ses_24',
+      event: { type: 'prompt.submitted', sessionId: 'ses_24', turnId: 'turn_1', text: 'hello' },
+    },
+    {
+      stream: 'agent',
+      seq: 3,
+      at: 102,
+      sessionId: 'ses_24',
+      adapterId: 'agy',
+      parentSessionId: null,
+      turnId: 'turn_1',
+      event: { type: 'text.delta', text: 'quota reached' },
+    },
+    {
+      stream: 'runtime',
+      seq: 4,
+      at: 103,
+      sessionId: 'ses_24',
+      event: { type: 'session.deleted', sessionId: 'ses_24' },
+    },
+    {
+      stream: 'runtime',
+      seq: 5,
+      at: 200,
+      sessionId: 'ses_24',
+      event: {
+        type: 'session.created',
+        sessionId: 'ses_24',
+        adapterId: 'pi',
+        parentSessionId: null,
+        cwd: '/tmp',
+      },
+    },
+  ];
+
+  assert.deepEqual(project(items), []);
 });

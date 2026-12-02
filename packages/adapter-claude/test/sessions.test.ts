@@ -63,12 +63,9 @@ test('nothing to name yields undefined, not an empty string', () => {
 });
 
 test('the project directory encoding matches the store on disk', () => {
-  // Verified against ~/.claude/projects on this machine: every character that is
+  // Verified against ~/.claude/projects on a local machine: every character that is
   // not alphanumeric becomes "-", which is how the store names a project folder.
-  assert.equal(
-    encodeProjectDir('/home/user/projects/example/repo'),
-    '-home-user-projects-research-dirijen-repo',
-  );
+  assert.equal(encodeProjectDir('/home/user/projects/example/repo'), '-home-user-projects-example-repo');
 });
 
 test('the claude spec lists native sessions', () => {

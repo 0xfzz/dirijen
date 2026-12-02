@@ -123,6 +123,38 @@ test('factory — a session id never collides with one already on disk', () => {
   assert.equal(built.createdAt, 7);
 });
 
+test('factory — a session id never reuses an id still present in bus history', () => {
+  const factory = createSessionFactory({
+    store: {
+      ...fakeStore(['ses_1', 'ses_3']),
+      allSessions: () => [{ id: 'ses_1' } as Session, { id: 'ses_3' } as Session],
+    } as unknown as Store,
+    bus: {
+      items: () => [
+        {
+          stream: 'runtime',
+          seq: 1,
+          at: 1,
+          sessionId: 'ses_2',
+          event: { type: 'session.deleted', sessionId: 'ses_2' },
+        },
+        {
+          stream: 'runtime',
+          seq: 2,
+          at: 2,
+          sessionId: 'ses_4',
+          event: { type: 'session.deleted', sessionId: 'ses_4' },
+        },
+      ],
+    },
+    policy: policy(false),
+    defaultOnNoAnswer: 'deny',
+    now: () => 9,
+  });
+  const built = factory.build(adapter(), init, 'deny');
+  assert.equal(built.id, 'ses_5');
+});
+
 test('factory — a harness that cannot ask needs a policy or an explicit onNoAnswer', () => {
   const blind = adapter({ attention: { structured: false } });
   const empty = createSessionFactory({

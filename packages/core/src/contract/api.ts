@@ -13,6 +13,7 @@ import type { AdapterInfo, Attachment, McpServerSpec, PermissionMode } from './a
 import type { Acceptance, AttentionKind, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { ConfigOption, DirijenEvent, EventFilter } from './events.ts';
+import type { McpServerStatus } from './mcp.ts';
 import type { Message, MessageOpts } from './message.ts';
 import type { HarnessState } from './state.ts';
 
@@ -46,6 +47,8 @@ export interface Session {
   forkFrom: string | null;
   /** MCP servers this session connects to, when the adapter supports them. */
   mcpServers?: McpServerSpec[];
+  /** Last observed MCP server statuses for this session (runtime, session, or config). */
+  mcpStatus?: McpServerStatus[];
   /**
    * The command catalogue the harness last advertised — a REPLACEMENT list, not
    * a delta. `[]` means the harness has none, or has not said yet.
@@ -333,6 +336,8 @@ export interface Dirijen {
     shell(id: string, command: string): Promise<void>;
     /** Stop one background task. Gated by `capabilities.tasks`. */
     stopTask(id: string, taskId: string): Promise<void>;
+    /** MCP servers discovered or live-reported for this session (`{ refresh: true }` re-queries). */
+    mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpServerStatus[]>;
     /**
      * Remove a session: its harness process ends and its record is removed. The
      * event log is not rewritten, so the history stays in the log.

@@ -11,6 +11,7 @@ export * from './contract/adapter.ts';
 export * from './contract/attention.ts';
 export * from './contract/commands.ts';
 export * from './contract/events.ts';
+export * from './contract/mcp.ts';
 export * from './contract/message.ts';
 export * from './contract/state.ts';
 export * from './contract/version.ts';
