@@ -1,4 +1,3 @@
-import { Coins } from '@phosphor-icons/react';
 import type { Block } from '../../shared/api.ts';
 import { usageNumber } from './status.ts';
 
@@ -20,12 +19,8 @@ export function UsageBlockView({ block }: { block: UsageBlock }) {
   if (block.costUsd !== undefined) parts.push(`$${block.costUsd.toFixed(4)}`);
   if (parts.length === 0) return null;
   return (
-    <div
-      data-block="usage"
-      className="flex items-center gap-1.5 font-mono text-ui-2xs text-subtle-foreground"
-    >
-      <Coins size={12} aria-hidden="true" className="shrink-0" />
-      <span>{parts.join(' · ')}</span>
+    <div data-block="usage" className="font-mono text-ui-2xs text-subtle-foreground">
+      {parts.join(' · ')}
     </div>
   );
 }

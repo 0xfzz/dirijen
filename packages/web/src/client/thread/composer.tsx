@@ -1,29 +1,37 @@
-import {
-  ArrowBendDownRight,
-  Command as CommandIcon,
-  PaperPlaneTilt,
-  Queue,
-  Stop,
-} from '@phosphor-icons/react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { UploadSimple } from '@phosphor-icons/react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AttachmentStrip } from '@/components/attachment-strip.tsx';
 import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
+import { Input } from '@/components/ui/input.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { cn } from '@/lib/utils.ts';
-import type { AdapterInfo, Command, Message, Session } from '../../shared/api.ts';
+import type { AdapterInfo, Message, Session } from '../../shared/api.ts';
+import { composePromptWithReferences } from '../../shared/prompt-reference.ts';
 import { useSessionSync } from '../hooks/app-context.tsx';
-import type { WireClient } from '../lib/api.ts';
+import type { AdapterApi, AttachmentsApi, SessionApi, SystemApi } from '../lib/api.ts';
 import { deriveTitleFromText } from '../lib/format.ts';
+import { AutocompletePopover } from './composer/autocomplete-popover.tsx';
+import {
+  createSlashCommandProvider,
+  createWorkspaceFileProvider,
+  findMentionMatch,
+} from './composer/completion-providers.tsx';
+import { type BusyBehaviour, ComposerReferencesBar, ComposerToolbar } from './composer/composer-toolbar.tsx';
+import { useAttachmentDrafts } from './composer/use-attachment-drafts.ts';
+import { useProviderAutocomplete } from './composer/use-autocomplete.ts';
+import { useComposerMentions } from './composer/use-composer-mentions.ts';
 import { useAdapterInfo } from './controls/adapter-info.ts';
-import { steerAvailability } from './controls/capability.ts';
-import { ContextMeter } from './controls/context-meter.tsx';
-import { ModeChip } from './controls/mode-control.tsx';
-import { ModelChip } from './controls/model-control.tsx';
+import { availability, steerAvailability } from './controls/capability.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { rememberSessionTitle } from './session-title.ts';
 
+export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
+  AttachmentsApi &
+  Pick<AdapterApi, 'adapter' | 'adapterModels'> &
+  Pick<SessionApi, 'rename' | 'prompt' | 'interrupt' | 'setModel' | 'setMode'>;
+
 interface ComposerProps {
-  client: WireClient;
+  client: ComposerClient;
   /** The live transcript, for the context meter. */
   messages: readonly Message[];
   sessionId: string;
@@ -34,12 +42,9 @@ interface ComposerProps {
   adapter?: AdapterInfo | undefined;
 }
 
-/** How a prompt sent while a turn is running should behave (`PromptOpts.onBusy`). */
-type BusyBehaviour = 'queue' | 'steer';
-
 /**
- * The composer card: prompt textarea + `/` command autocomplete + coupled Model &
- * Permission Mode chips + Send / Queue / Steer / Stop actions.
+ * The composer card: prompt textarea + drag/drop/paste attachments + pluggable
+ * autocomplete (`/` commands, `@` files) + Model/Mode chips + Send / Queue / Steer / Stop.
  */
 export function Composer({
   client,
@@ -52,12 +57,38 @@ export function Composer({
   const toast = useToast();
   const { upsertSession } = useSessionSync();
   const [text, setText] = useState('');
+  const [cursorPos, setCursorPos] = useState(0);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [sending, setSending] = useState<BusyBehaviour | 'send' | null>(null);
   const [stopping, setStopping] = useState(false);
-  const [menuDismissed, setMenuDismissed] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [mentionQuery, setMentionQuery] = useState('');
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const focusTextareaOnMenuCloseRef = useRef(false);
+
+  const resizeTextarea = useCallback((el: HTMLTextAreaElement | null = textareaRef.current): void => {
+    if (el === null) return;
+    el.style.height = 'auto';
+    const next = Math.min(192, Math.max(40, el.scrollHeight));
+    el.style.height = `${next}px`;
+  }, []);
+
+  const focusWithCaret = useCallback(
+    (nextText: string, nextCaret: number): void => {
+      setText(nextText);
+      setCursorPos(nextCaret);
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (el !== null) {
+          el.focus();
+          el.setSelectionRange(nextCaret, nextCaret);
+          resizeTextarea(el);
+        }
+      });
+    },
+    [resizeTextarea],
+  );
 
   const directAdapter = useAdapterInfo(
     client,
@@ -66,31 +97,65 @@ export function Composer({
   const adapter = injectedAdapter ?? directAdapter.adapter;
   const adapterRefusal = directAdapter.refusal;
   const steer = steerAvailability(adapter);
+  const imagesAvail = availability(adapter, 'images');
 
-  const commands = session?.commands ?? [];
-  const slashQuery = useMemo(() => {
-    if (!text.startsWith('/') || text.includes('\n') || /\s/.test(text)) return null;
-    return text.slice(1).toLowerCase();
-  }, [text]);
+  const clearError = useCallback(() => setRefusal(null), []);
+  const {
+    drafts,
+    dragOver,
+    readyAttachments,
+    uploadingAny,
+    hasAttachmentErrors,
+    stageFiles,
+    removeDraft,
+    consumeSubmittedDrafts,
+    handlePaste,
+    handleDragEnter,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+  } = useAttachmentDrafts(client, sessionId, imagesAvail, clearError);
 
-  const matchingCommands = useMemo(() => {
-    if (slashQuery === null || commands.length === 0) return [];
-    return commands
-      .filter(
-        (cmd) =>
-          cmd.name.toLowerCase().includes(slashQuery) || cmd.description.toLowerCase().includes(slashQuery),
-      )
-      .slice(0, 8);
-  }, [commands, slashQuery]);
+  const { references, removePromptReference, clearReferences } = useComposerMentions(
+    sessionId,
+    text,
+    textareaRef,
+    useCallback((nextText: string, nextCaret: number) => {
+      setText(nextText);
+      setCursorPos(nextCaret);
+      setRefusal(null);
+    }, []),
+  );
 
-  const showSlashMenu = slashQuery !== null && !menuDismissed && matchingCommands.length > 0;
+  const commands = useMemo(() => session?.commands ?? [], [session?.commands]);
+  const slashProvider = useMemo(() => createSlashCommandProvider(commands), [commands]);
+  const fileProvider = useMemo(
+    () =>
+      createWorkspaceFileProvider(
+        client,
+        session === undefined ? undefined : { cwd: session.cwd, workspaceId: session.workspaceId },
+        setMentionQuery,
+      ),
+    [client, session],
+  );
 
-  const resizeTextarea = (el: HTMLTextAreaElement | null = textareaRef.current): void => {
-    if (el === null) return;
-    el.style.height = 'auto';
-    const next = Math.min(192, Math.max(40, el.scrollHeight));
-    el.style.height = `${next}px`;
-  };
+  const slashMenu = useProviderAutocomplete(slashProvider, {
+    text,
+    cursorPos,
+    hideWhenEmpty: true,
+    onApply: (nextText, nextCaret) => {
+      focusWithCaret(nextText, nextCaret);
+    },
+  });
+
+  const mentionMenu = useProviderAutocomplete(fileProvider, {
+    text,
+    cursorPos,
+    disabled: slashMenu.open,
+    onApply: (nextText, nextCaret) => {
+      focusWithCaret(nextText, nextCaret);
+    },
+  });
 
   // Focus composer and size textarea when a new session's Composer mounts.
   useEffect(() => {
@@ -103,32 +168,55 @@ export function Composer({
     resizeTextarea(textareaRef.current);
   });
 
-  const applyCommand = (command: Command): void => {
-    const suffix = command.input ? ' ' : '';
-    setText(`/${command.name}${suffix}`);
-    setActiveIndex(0);
-    setMenuDismissed(true);
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      resizeTextarea(textareaRef.current);
-    });
+  const triggerMentionAtCursor = (): void => {
+    const el = textareaRef.current;
+    const caret = el?.selectionStart ?? text.length;
+    if (findMentionMatch(text, caret) !== null && session?.cwd !== undefined) {
+      mentionMenu.reset();
+      el?.focus();
+      return;
+    }
+    const before = text.slice(0, caret);
+    const after = text.slice(caret);
+    const needsLeadingSpace = before !== '' && !/[\s([{'"`,]$/.test(before);
+    const insert = needsLeadingSpace ? ' @' : '@';
+    mentionMenu.reset();
+    focusWithCaret(`${before}${insert}${after}`, before.length + insert.length);
   };
+
+  const triggerSlashMenu = (): void => {
+    const nextText = text.startsWith('/') ? text : `/${text}`;
+    slashMenu.reset();
+    focusWithCaret(nextText, nextText.length);
+  };
+
+  const hasText = text.trim() !== '';
+  const hasContent = hasText || readyAttachments.length > 0 || references.length > 0;
+  const canSubmit = sending === null && !uploadingAny && !hasAttachmentErrors && hasContent;
 
   const send = (onBusy?: BusyBehaviour): void => {
     const trimmed = text.trim();
-    if (trimmed === '' || sending !== null) return;
+    if (sending !== null || uploadingAny || hasAttachmentErrors) return;
+    if (trimmed === '' && readyAttachments.length === 0 && references.length === 0) return;
+
+    const composedText = references.length > 0 ? composePromptWithReferences(trimmed, references) : trimmed;
 
     setSending(onBusy ?? 'send');
     setRefusal(null);
-    setMenuDismissed(false);
+    slashMenu.reset();
 
-    // Best-effort auto-title untitled sessions from the first natural-language prompt.
     if (
       session !== undefined &&
       (session.title === undefined || session.title.trim() === '') &&
-      !trimmed.startsWith('/')
+      !composedText.startsWith('/')
     ) {
-      const derived = deriveTitleFromText(trimmed, 72);
+      const titleSeed =
+        trimmed !== ''
+          ? trimmed
+          : references.length > 0
+            ? references.map((item) => item.name).join(', ')
+            : readyAttachments.map((item) => item.name).join(', ');
+      const derived = deriveTitleFromText(titleSeed, 72);
       if (derived !== null) {
         rememberSessionTitle(session.id, derived);
         void client
@@ -138,10 +226,26 @@ export function Composer({
       }
     }
 
+    const submittedKeys = new Set(readyAttachments.map((item) => item.key));
+
     void client
-      .prompt(sessionId, { text: trimmed, ...(onBusy === undefined ? {} : { onBusy }) })
+      .prompt(sessionId, {
+        ...(composedText !== '' ? { text: composedText } : {}),
+        ...(onBusy === undefined ? {} : { onBusy }),
+        ...(readyAttachments.length > 0
+          ? {
+              attachments: readyAttachments.map((item) => ({
+                id: item.uploaded.id,
+                name: item.uploaded.name,
+                mediaType: item.uploaded.mediaType,
+              })),
+            }
+          : {}),
+      })
       .then((accepted) => {
         setText('');
+        clearReferences();
+        consumeSubmittedDrafts(submittedKeys);
         if (accepted.queued === true) toast.push('Queued behind current turn.', 'info');
         else if (onBusy === 'steer') toast.push('Sent into the running turn.', 'info');
       })
@@ -160,102 +264,116 @@ export function Composer({
       .finally(() => setStopping(false));
   };
 
-  const placeholder = busy
-    ? 'Working — queue a follow-up, steer, or stop…'
-    : commands.length > 0
-      ? 'Ask anything, or type / for commands…'
-      : 'Ask anything…';
-
-  const hasText = text.trim() !== '';
+  const placeholder = busy ? 'Queue a follow-up or steer…' : 'Ask anything…';
 
   return (
     <div className="shrink-0 bg-background pb-[env(safe-area-inset-bottom)]">
       <div className="relative mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-1 pb-4 max-compact:px-3 max-compact:pb-3">
         <RefusalNotice refusal={refusal ?? adapterRefusal} className="mb-2" />
 
-        {showSlashMenu ? (
-          <div
-            role="listbox"
-            aria-label="Slash commands"
-            className="mb-2 max-h-60 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-          >
-            <div className="px-2 py-1 text-ui-2xs font-medium text-muted-foreground">
-              Commands — Tab or Enter to fill, Esc to dismiss
-            </div>
-            {matchingCommands.map((command, index) => {
-              const selected = index === activeIndex;
-              return (
-                <button
-                  key={command.name}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    applyCommand(command);
-                  }}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  className={cn(
-                    'flex w-full items-baseline justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition-colors',
-                    selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
-                  )}
-                >
-                  <span className="flex min-w-0 items-baseline gap-1.5">
-                    <span className="font-mono text-ui-xs font-medium text-foreground">/{command.name}</span>
-                    {command.input?.hint ? (
-                      <span className="truncate font-mono text-ui-2xs text-muted-foreground">
-                        {command.input.hint}
-                      </span>
-                    ) : null}
-                  </span>
-                  {command.description ? (
-                    <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">
-                      {command.description}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+        {slashMenu.open ? (
+          <AutocompletePopover
+            provider={slashMenu.provider}
+            items={slashMenu.items}
+            activeIndex={slashMenu.activeIndex}
+            loading={slashMenu.loading}
+            onHoverIndex={slashMenu.setActiveIndex}
+            onSelect={slashMenu.accept}
+          />
         ) : null}
 
-        <div className="rounded-xl border border-border bg-card shadow-composer transition-colors focus-within:border-ring/60">
-          <div className="px-3.5 pt-3 pb-2">
+        {mentionMenu.open ? (
+          <AutocompletePopover
+            provider={mentionMenu.provider}
+            items={mentionMenu.items}
+            activeIndex={mentionMenu.activeIndex}
+            loading={mentionMenu.loading}
+            dataQuery={mentionQuery}
+            onHoverIndex={mentionMenu.setActiveIndex}
+            onSelect={mentionMenu.accept}
+          />
+        ) : null}
+
+        <section
+          aria-label="Message composer"
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={cn(
+            'relative rounded-2xl border bg-card shadow-composer transition-colors focus-within:border-ring/60',
+            dragOver ? 'border-ring bg-accent/25' : 'border-border',
+          )}
+        >
+          <Input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+            onChange={(event) => {
+              if (event.target.files) stageFiles(event.target.files);
+              event.target.value = '';
+            }}
+          />
+
+          {dragOver ? (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-ring bg-background/85 backdrop-blur-xs">
+              <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-ui-sm font-medium text-foreground shadow-raised">
+                <UploadSimple size={16} aria-hidden="true" />
+                <span>
+                  {imagesAvail.available
+                    ? 'Drop images or files to attach'
+                    : (imagesAvail.reason ?? 'Attachments are not supported by this harness')}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          <ComposerReferencesBar references={references} onRemove={removePromptReference} />
+
+          {drafts.length > 0 ? (
+            <div className="border-b border-border/40 px-3.5 pt-3 pb-2.5">
+              <AttachmentStrip
+                variant="composer"
+                items={drafts.map((item) => ({
+                  key: item.key,
+                  name: item.name,
+                  mediaType: item.mediaType,
+                  size: item.size,
+                  previewUrl:
+                    item.localPreviewUrl ??
+                    (item.uploaded ? client.attachmentUrl(item.uploaded.previewUrl) : undefined),
+                  uploading: item.uploading,
+                  error: item.error,
+                }))}
+                onRemove={removeDraft}
+              />
+            </div>
+          ) : null}
+
+          <div className="px-4 pt-3 pb-1">
             <Textarea
               ref={textareaRef}
               variant="bare"
               value={text}
+              onPaste={handlePaste}
+              onClick={(event) => {
+                setCursorPos(event.currentTarget.selectionStart ?? text.length);
+              }}
+              onSelect={(event) => {
+                setCursorPos(event.currentTarget.selectionStart ?? text.length);
+              }}
               onChange={(event) => {
                 setText(event.target.value);
-                setActiveIndex(0);
-                setMenuDismissed(false);
+                setCursorPos(event.target.selectionStart ?? event.target.value.length);
+                slashMenu.reset();
+                mentionMenu.reset();
               }}
               onKeyDown={(event) => {
-                if (showSlashMenu) {
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    setActiveIndex((idx) => (idx + 1) % matchingCommands.length);
-                    return;
-                  }
-                  if (event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    setActiveIndex((idx) => (idx - 1 + matchingCommands.length) % matchingCommands.length);
-                    return;
-                  }
-                  if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
-                    const picked = matchingCommands[activeIndex];
-                    if (picked !== undefined && text.trim() !== `/${picked.name}`) {
-                      event.preventDefault();
-                      applyCommand(picked);
-                      return;
-                    }
-                  }
-                  if (event.key === 'Escape') {
-                    event.preventDefault();
-                    setMenuDismissed(true);
-                    return;
-                  }
-                }
+                if (slashMenu.handleKeyDown(event)) return;
+                if (mentionMenu.handleKeyDown(event)) return;
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
                   send(busy ? 'queue' : undefined);
@@ -268,92 +386,32 @@ export function Composer({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-2.5 py-1.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-              {session === undefined ? null : (
-                <>
-                  <ModelChip client={client} session={session} adapter={adapter} />
-                  <ModeChip client={client} session={session} adapter={adapter} />
-                </>
-              )}
-              {commands.length > 0 ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => {
-                    setText((current) => (current.startsWith('/') ? current : `/${current}`));
-                    setMenuDismissed(false);
-                    textareaRef.current?.focus();
-                  }}
-                  title={`Slash commands (${commands.length})`}
-                  className="h-7 gap-1 px-2 text-ui-xs font-normal text-muted-foreground hover:text-foreground"
-                >
-                  <CommandIcon size={12} aria-hidden="true" />
-                  <span className="hidden compact:inline">Commands</span>
-                </Button>
-              ) : null}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <ContextMeter messages={messages} busy={busy} />
-              {busy ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => send('queue')}
-                    disabled={sending !== null || !hasText}
-                    title="Queue this prompt behind the running turn (Enter)"
-                  >
-                    <Queue size={13} aria-hidden="true" />
-                    {sending === 'queue' ? 'Queueing…' : 'Queue'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => send('steer')}
-                    disabled={sending !== null || !hasText || !steer.available}
-                    title={steer.available ? 'Inject into the running turn' : (steer.reason ?? undefined)}
-                  >
-                    <ArrowBendDownRight size={13} aria-hidden="true" />
-                    {sending === 'steer' ? 'Steering…' : 'Steer'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="xs"
-                    onClick={stop}
-                    disabled={stopping}
-                    aria-label="Stop the running turn"
-                  >
-                    <Stop size={13} aria-hidden="true" />
-                    {stopping ? 'Stopping…' : 'Stop'}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <span className="mr-1 hidden text-ui-2xs text-muted-foreground wide:inline">
-                    Enter to send
-                  </span>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant={hasText ? 'default' : 'secondary'}
-                    onClick={() => send()}
-                    disabled={sending !== null || !hasText}
-                    aria-label="Send prompt"
-                  >
-                    <PaperPlaneTilt size={13} aria-hidden="true" />
-                    {sending === 'send' ? 'Sending…' : 'Send'}
-                  </Button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+          <ComposerToolbar
+            client={client}
+            session={session}
+            adapter={adapter}
+            messages={messages}
+            commands={commands}
+            busy={busy}
+            sending={sending}
+            stopping={stopping}
+            canSubmit={canSubmit}
+            hasContent={hasContent}
+            uploadingAny={uploadingAny}
+            hasAttachmentErrors={hasAttachmentErrors}
+            draftCount={drafts.length}
+            mentionMenuOpen={mentionMenu.open}
+            imagesAvail={imagesAvail}
+            steer={steer}
+            fileInputRef={fileInputRef}
+            textareaRef={textareaRef}
+            focusTextareaOnMenuCloseRef={focusTextareaOnMenuCloseRef}
+            onTriggerMention={triggerMentionAtCursor}
+            onTriggerSlash={triggerSlashMenu}
+            onSend={send}
+            onStop={stop}
+          />
+        </section>
       </div>
     </div>
   );

@@ -4,11 +4,11 @@ import { useToast } from '@/components/toast-provider.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import { Select } from '@/components/ui/select.tsx';
+import { Select, SelectItem } from '@/components/ui/select.tsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import type { PolicyExplainResponse, PolicyIntent } from '../../shared/api.ts';
-import { useApp } from '../hooks/app-context.tsx';
+import { usePolicyApi } from '../hooks/app-context.tsx';
 import { useAction } from './controls/action.ts';
 import { RefusalNotice } from './controls/refusal.tsx';
 
@@ -35,7 +35,7 @@ const KINDS: ReadonlyArray<NonNullable<PolicyIntent['kind']>> = [
  * forms into a narrow inspector column.
  */
 export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
-  const { client } = useApp();
+  const client = usePolicyApi();
   const toast = useToast();
 
   const [kind, setKind] = useState<'' | NonNullable<PolicyIntent['kind']>>('');
@@ -134,13 +134,13 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
             <Select
               aria-label="Attention kind"
               value={kind}
-              onChange={(event) => setKind(event.target.value as '' | NonNullable<PolicyIntent['kind']>)}
+              onValueChange={(next) => setKind(next as '' | NonNullable<PolicyIntent['kind']>)}
             >
-              <option value="">Any kind</option>
+              <SelectItem value="">Any kind</SelectItem>
               {KINDS.map((candidate) => (
-                <option key={candidate} value={candidate}>
+                <SelectItem key={candidate} value={candidate}>
                   {candidate}
-                </option>
+                </SelectItem>
               ))}
             </Select>
           </Field>

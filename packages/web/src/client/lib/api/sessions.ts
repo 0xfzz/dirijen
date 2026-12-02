@@ -1,0 +1,133 @@
+import type {
+  ArchiveBody,
+  CommandsResponse,
+  ForkBody,
+  MessagesResponse,
+  NativeHistoryResponse,
+  PromptAccepted,
+  PromptBody,
+  RenameBody,
+  ResumeLatestBody,
+  RollbackBody,
+  SessionFilter,
+  SessionResponse,
+  SessionsListResponse,
+  SetConfigBody,
+  SetModeBody,
+  SetModelBody,
+  ShellBody,
+  SteerBody,
+} from '../../../shared/api.ts';
+import { enc, type HttpTransport, query } from '../http-transport.ts';
+
+type Json = Record<string, unknown>;
+
+export interface SessionApi {
+  sessions(filter?: SessionFilter): Promise<SessionsListResponse>;
+  session(id: string): Promise<SessionResponse>;
+  createSession(body: Json): Promise<SessionResponse>;
+  deleteSession(id: string): Promise<void>;
+  resumeLatest(body?: ResumeLatestBody): Promise<SessionResponse>;
+
+  closeSession(id: string): Promise<void>;
+  setModel(id: string, body: SetModelBody): Promise<SessionResponse>;
+  setMode(id: string, body: SetModeBody): Promise<SessionResponse>;
+  setConfig(id: string, body: SetConfigBody): Promise<SessionResponse>;
+  commands(id: string): Promise<CommandsResponse>;
+  fork(id: string, body?: ForkBody): Promise<SessionResponse>;
+  compact(id: string): Promise<void>;
+  rollback(id: string, body: RollbackBody): Promise<void>;
+  rename(id: string, body: RenameBody): Promise<SessionResponse>;
+  archive(id: string, body?: ArchiveBody): Promise<SessionResponse>;
+  shell(id: string, body: ShellBody): Promise<void>;
+  stopTask(id: string, taskId: string): Promise<void>;
+  seen(id: string): Promise<SessionResponse>;
+  interrupt(id: string): Promise<void>;
+  steer(id: string, body: SteerBody): Promise<void>;
+  resume(id: string): Promise<SessionResponse>;
+  prompt(id: string, body: PromptBody): Promise<PromptAccepted>;
+  messages(
+    id: string,
+    opts?: { limit?: number; afterSeq?: number; roles?: string[] },
+  ): Promise<MessagesResponse>;
+  messagesSnapshot(
+    id: string,
+    opts?: { limit?: number; afterSeq?: number; roles?: string[] },
+  ): Promise<{ messages: MessagesResponse; seq: number }>;
+  nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryResponse>;
+  resumeNative(body: {
+    adapterId: string;
+    nativeId: string;
+    cwd: string;
+    title?: string;
+    workspaceId?: string;
+  }): Promise<SessionResponse>;
+  exportSession(id: string, format?: 'json' | 'markdown'): Promise<string>;
+}
+
+export function createSessionApi(transport: HttpTransport): SessionApi {
+  return {
+    sessions: (filter = {}) =>
+      transport.call(
+        'GET',
+        `/api/sessions${query({
+          adapterId: filter.adapterId,
+          workspaceId: filter.workspaceId,
+          state: Array.isArray(filter.state) ? filter.state.join(',') : filter.state,
+          needingAttention: filter.needingAttention,
+          archived: filter.archived,
+        })}`,
+      ),
+    session: (id) => transport.call('GET', `/api/sessions/${enc(id)}`),
+    createSession: (body) => transport.call('POST', '/api/sessions', body),
+    deleteSession: (id) => transport.call('DELETE', `/api/sessions/${enc(id)}`),
+    resumeLatest: (body = {}) => transport.call('POST', '/api/sessions/resume-latest', body),
+
+    closeSession: (id) => transport.call('POST', `/api/sessions/${enc(id)}/close`),
+    setModel: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/model`, body),
+    setMode: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/mode`, body),
+    setConfig: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/config`, body),
+    commands: (id) => transport.call('GET', `/api/sessions/${enc(id)}/commands`),
+    fork: (id, body = {}) => transport.call('POST', `/api/sessions/${enc(id)}/fork`, body),
+    compact: (id) => transport.call('POST', `/api/sessions/${enc(id)}/compact`),
+    rollback: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/rollback`, body),
+    rename: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/rename`, body),
+    archive: (id, body = {}) => transport.call('POST', `/api/sessions/${enc(id)}/archive`, body),
+    shell: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/shell`, body),
+    stopTask: (id, taskId) => transport.call('POST', `/api/sessions/${enc(id)}/tasks/${enc(taskId)}/stop`),
+    seen: (id) => transport.call('POST', `/api/sessions/${enc(id)}/seen`),
+    interrupt: (id) => transport.call('POST', `/api/sessions/${enc(id)}/interrupt`),
+    steer: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/steer`, body),
+    resume: (id) => transport.call('POST', `/api/sessions/${enc(id)}/resume`),
+    prompt: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/prompt`, body),
+    messages: (id, opts = {}) =>
+      transport.call(
+        'GET',
+        `/api/sessions/${enc(id)}/messages${query({
+          limit: opts.limit,
+          afterSeq: opts.afterSeq,
+          roles: opts.roles?.length ? opts.roles.join(',') : undefined,
+        })}`,
+      ),
+    messagesSnapshot: async (id, opts = {}) => {
+      const { data, headers } = await transport.callWithHeaders<MessagesResponse>(
+        'GET',
+        `/api/sessions/${enc(id)}/messages${query({
+          limit: opts.limit,
+          afterSeq: opts.afterSeq,
+          roles: opts.roles?.length ? opts.roles.join(',') : undefined,
+        })}`,
+      );
+      const rawSeq = Number(headers.get('x-dirijen-seq'));
+      return { messages: data, seq: Number.isFinite(rawSeq) ? rawSeq : 0 };
+    },
+    nativeHistory: (id, opts = {}) =>
+      transport.call(
+        'GET',
+        `/api/sessions/${enc(id)}/history${query({ cursor: opts.cursor, limit: opts.limit })}`,
+      ),
+    resumeNative: (body) => transport.call('POST', '/api/sessions/resume-native', body),
+    exportSession: (id, format = 'json') =>
+      transport.call('GET', `/api/sessions/${enc(id)}/export${query({ format })}`, undefined, true),
+  };
+}

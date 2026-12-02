@@ -1,33 +1,16 @@
-import {
-  Archive,
-  ArrowsClockwise,
-  DotsThree,
-  FolderSimple,
-  MagnifyingGlass,
-  PencilSimple,
-  Plus,
-  ShieldWarning,
-  Trash,
-  Tray,
-  X,
-} from '@phosphor-icons/react';
+import { ArrowsClockwise, FolderPlus, Plus, ShieldCheck, Sparkle, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconButton } from '@/components/icon-button.tsx';
-import { StatusBadge, StatusDot, sessionTone } from '@/components/status-badge.tsx';
+import { SearchInput } from '@/components/search-input.tsx';
+import { SegmentedControl } from '@/components/segmented-control.tsx';
+import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.tsx';
-import { Input } from '@/components/ui/input.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area.tsx';
-import { cn } from '@/lib/utils.ts';
+import { Skeleton } from '@/components/ui/skeleton.tsx';
 import type { AttentionRequest, Session, Workspace } from '../../shared/api.ts';
-import { folderName, formatRelativeTime, shortPath } from '../lib/format.ts';
-import { sessionListTitle, sessionStateLabel } from './session-title.ts';
+import { WorkspaceGroupSection } from './sidebar/workspace-group.tsx';
+import { groupSessionsByWorkspace } from './workspace-grouping.ts';
+import { assignWorkspaceTones, workspaceToneByIndex } from './workspace-tone.ts';
 
 interface SessionsSidebarProps {
   sessions: readonly Session[];
@@ -40,7 +23,13 @@ interface SessionsSidebarProps {
   onSelect: (sessionId: string) => void;
   onRefresh: () => void;
   onCreate?: (() => void) | undefined;
+  onCreateInWorkspace?: ((cwd: string, workspaceId: string) => void) | undefined;
+  onCreateWorkspace?: (() => void) | undefined;
+  onEditWorkspace?: ((workspace: Workspace) => void) | undefined;
+  onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
+  onMergeIntoWorkspace?: ((sourceWorkspace: Workspace, targetWorkspaceId: string) => void) | undefined;
   onOpenPolicy?: (() => void) | undefined;
+  onOpenGallery?: (() => void) | undefined;
   onRenameSession?: ((session: Session) => void) | undefined;
   onArchiveSession?: ((session: Session) => void) | undefined;
   onDeleteSession?: ((session: Session) => void) | undefined;
@@ -49,9 +38,9 @@ interface SessionsSidebarProps {
 }
 
 /**
- * The sessions sidebar: conversations grouped by folder, sorted newest-first,
- * with relative timestamps, live status dots, quick rename/archive/delete
- * actions, active/archived filter, and Cmd/Ctrl+K search.
+ * The sessions sidebar: a clean 2-level list grouped by Workspace with optional
+ * workspace focus filtering, inline folder/worktree filter pills, and crisp
+ * branch context badges per conversation.
  */
 export function SessionsSidebar({
   sessions,
@@ -64,7 +53,13 @@ export function SessionsSidebar({
   onSelect,
   onRefresh,
   onCreate,
+  onCreateInWorkspace,
+  onCreateWorkspace,
+  onEditWorkspace,
+  onCreateWorktree,
+  onMergeIntoWorkspace,
   onOpenPolicy,
+  onOpenGallery,
   onRenameSession,
   onArchiveSession,
   onDeleteSession,
@@ -72,19 +67,17 @@ export function SessionsSidebar({
 }: SessionsSidebarProps) {
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<'active' | 'archived'>('active');
+  const [subFilterByWorkspace, setSubFilterByWorkspace] = useState<Record<string, string>>({});
   const filterRef = useRef<HTMLInputElement>(null);
 
-  // Cmd/Ctrl+K focuses conversation search from anywhere in the shell.
+  // Focus conversation search when triggered via global Cmd/Ctrl+K shortcut.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        filterRef.current?.focus();
-        filterRef.current?.select();
-      }
+    const focusFilter = (): void => {
+      filterRef.current?.focus();
+      filterRef.current?.select();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('dirijen:focus-search', focusFilter);
+    return () => window.removeEventListener('dirijen:focus-search', focusFilter);
   }, []);
 
   const attentionBySession = useMemo(() => {
@@ -97,131 +90,112 @@ export function SessionsSidebar({
     return counts;
   }, [pending]);
 
-  const workspaceByCwd = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const workspace of workspaces) names.set(workspace.cwd, workspace.name);
-    return names;
-  }, [workspaces]);
-
   const activeList = view === 'archived' ? archivedSessions : sessions;
 
-  const groups = useMemo(() => {
-    const query = filter.trim().toLowerCase();
-    const visible = activeList.filter((session) => {
-      if (query === '') return true;
-      return (
-        sessionListTitle(session).toLowerCase().includes(query) ||
-        session.adapterId.toLowerCase().includes(query) ||
-        session.cwd.toLowerCase().includes(query)
-      );
-    });
+  const groups = useMemo(
+    () => groupSessionsByWorkspace(activeList, workspaces, filter, view === 'active'),
+    [activeList, filter, view, workspaces],
+  );
 
-    const byFolder = new Map<string, Session[]>();
-    for (const session of visible) {
-      const key = session.cwd;
-      const list = byFolder.get(key);
-      if (list === undefined) byFolder.set(key, [session]);
-      else list.push(session);
-    }
-
-    return [...byFolder.entries()].map(([cwd, list]) => ({
-      cwd,
-      label: workspaceByCwd.get(cwd) ?? folderName(cwd),
-      hintPath: shortPath(cwd, 3),
-      sessions: list,
-    }));
-  }, [activeList, filter, workspaceByCwd]);
+  const workspaceTones = useMemo(() => assignWorkspaceTones(workspaces), [workspaces]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-3">
+    <aside
+      aria-label="Conversations"
+      className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground"
+    >
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 @[200px]/sidebar:gap-1.5 @[200px]/sidebar:px-3">
         <span className="min-w-0 flex-1 truncate text-ui-lg font-semibold tracking-tight">Dirijen</span>
         {onCreate === undefined ? null : (
-          <IconButton label="New conversation" size="icon-sm" onClick={onCreate}>
-            <Plus size={16} aria-hidden="true" />
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            aria-label="New conversation"
+            onClick={onCreate}
+            className="gap-1 px-1.5 font-medium touch-or-compact:min-h-8 @[210px]/sidebar:px-2"
+          >
+            <Plus size={13} weight="bold" aria-hidden="true" />
+            <span className="hidden @[210px]/sidebar:inline">New chat</span>
+          </Button>
+        )}
+        {onCreateWorkspace === undefined ? null : (
+          <IconButton
+            label="New workspace"
+            size="icon-sm"
+            onClick={onCreateWorkspace}
+            className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+          >
+            <FolderPlus size={14} aria-hidden="true" />
           </IconButton>
         )}
-        <IconButton label="Refresh conversations" size="icon-sm" onClick={onRefresh}>
-          <ArrowsClockwise size={15} aria-hidden="true" />
+        <IconButton
+          label="Refresh conversations"
+          size="icon-sm"
+          onClick={onRefresh}
+          className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+        >
+          <ArrowsClockwise size={14} aria-hidden="true" />
         </IconButton>
         {onNavigated === undefined ? null : (
-          <IconButton label="Close conversations" size="icon-sm" onClick={onNavigated}>
-            <X size={15} aria-hidden="true" />
+          <IconButton
+            label="Close conversations"
+            size="icon-sm"
+            onClick={onNavigated}
+            className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+          >
+            <X size={14} aria-hidden="true" />
           </IconButton>
         )}
       </div>
 
       <div className="shrink-0 space-y-2 px-2.5 py-2">
-        <div className="relative">
-          <MagnifyingGlass
-            size={14}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={filterRef}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Filter conversations…"
-            aria-label="Filter conversations"
-            className="h-8 bg-background/60 pr-12 pl-8 text-ui-md max-compact:text-base"
-          />
-          {filter === '' ? (
-            <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground wide:inline">
+        <SearchInput
+          ref={filterRef}
+          value={filter}
+          onValueChange={setFilter}
+          placeholder="Search chats…"
+          aria-label="Filter conversations"
+          clearLabel="Clear filter"
+          trailingHint={
+            <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground wide:inline">
               ⌘K
             </kbd>
-          ) : (
-            <button
-              type="button"
-              aria-label="Clear filter"
-              onClick={() => setFilter('')}
-              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
-            >
-              <X size={12} aria-hidden="true" />
-            </button>
-          )}
-        </div>
+          }
+          className="bg-background/60 text-ui-md"
+        />
 
         {archivedSessions.length > 0 || view === 'archived' ? (
-          <div className="grid grid-cols-2 gap-1 rounded-md bg-muted/50 p-0.5 text-ui-2xs">
-            <button
-              type="button"
-              onClick={() => setView('active')}
-              className={cn(
-                'rounded px-2 py-1 font-medium transition-colors',
-                view === 'active'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              Active ({sessions.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('archived')}
-              className={cn(
-                'rounded px-2 py-1 font-medium transition-colors',
-                view === 'archived'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              Archived ({archivedSessions.length})
-            </button>
-          </div>
+          <SegmentedControl
+            aria-label="Conversation status filter"
+            fullWidth
+            value={view}
+            onValueChange={setView}
+            options={[
+              { value: 'active', label: `Active (${sessions.length})` },
+              { value: 'archived', label: `Archived (${archivedSessions.length})` },
+            ]}
+          />
         ) : null}
       </div>
 
       {error === null ? null : (
-        <div role="alert" className="px-3 pb-2 text-ui-xs text-destructive">
-          {error}
+        <div className="px-2.5 pb-2">
+          <Alert variant="destructive" className="px-3 py-2">
+            <AlertDescription className="text-ui-xs">{error}</AlertDescription>
+          </Alert>
         </div>
       )}
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="px-2 pb-3">
+        <nav aria-label="Conversation history" className="px-2 pb-3">
           {loading && activeList.length === 0 ? (
-            <div className="px-2 py-3 text-ui-sm text-muted-foreground">Loading…</div>
+            <div className="space-y-2 px-2 py-3">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-11 w-full rounded-lg" />
+              <Skeleton className="h-11 w-full rounded-lg" />
+              <span className="sr-only">Loading…</span>
+            </div>
           ) : groups.length === 0 ? (
             <div className="px-2 py-3 text-ui-sm text-muted-foreground">
               {filter.trim() !== ''
@@ -231,155 +205,64 @@ export function SessionsSidebar({
                   : 'No conversations yet.'}
             </div>
           ) : (
-            groups.map((group) => (
-              <div key={group.cwd} className="mb-3 last:mb-0">
-                <div
-                  title={group.cwd}
-                  className="flex items-center justify-between gap-1.5 px-2 py-1 text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase"
-                >
-                  <span className="flex min-w-0 items-center gap-1">
-                    <FolderSimple size={11} aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{group.label}</span>
-                  </span>
-                  <span className="shrink-0 font-mono text-subtle-foreground">{group.sessions.length}</span>
-                </div>
-                <ul className="space-y-0.5">
-                  {group.sessions.map((session) => {
-                    const attention = attentionBySession.get(session.id) ?? 0;
-                    const selected = session.id === selectedId;
-                    const isActive = session.state === 'working' || session.state === 'starting';
-                    const showStateWord = session.state !== 'idle';
-                    const title = sessionListTitle(session);
-                    const time = formatRelativeTime(session.updatedAt ?? session.createdAt);
-                    const hasMenu =
-                      onRenameSession !== undefined ||
-                      onArchiveSession !== undefined ||
-                      onDeleteSession !== undefined;
-
-                    return (
-                      <li key={session.id} className="group/row relative">
-                        <button
-                          type="button"
-                          aria-current={selected ? 'true' : undefined}
-                          onClick={() => {
-                            onSelect(session.id);
-                            onNavigated?.();
-                          }}
-                          className={cn(
-                            'flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                            hasMenu ? 'pr-8' : '',
-                            'min-h-11 coarse:min-h-11',
-                            selected
-                              ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                              : 'hover:bg-sidebar-accent/60',
-                          )}
-                        >
-                          <span className="flex items-center gap-1.5">
-                            <span className="min-w-0 flex-1 truncate text-ui-md font-medium">{title}</span>
-                            {attention > 0 ? (
-                              <StatusBadge
-                                tone="warning"
-                                pulse
-                                data-pending-attention={attention}
-                                title={`${attention} attention request${attention === 1 ? '' : 's'} waiting`}
-                              >
-                                {`${attention} waiting`}
-                              </StatusBadge>
-                            ) : null}
-                          </span>
-                          <span className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-                            <StatusDot
-                              tone={sessionTone(session.state)}
-                              pulse={isActive}
-                              className="size-1.5"
-                            />
-                            {showStateWord ? (
-                              <>
-                                <span>{sessionStateLabel(session.state)}</span>
-                                <span aria-hidden="true">·</span>
-                              </>
-                            ) : null}
-                            <span className="min-w-0 flex-1 truncate">{session.adapterId}</span>
-                            {time !== '' ? <span className="shrink-0 font-mono">{time}</span> : null}
-                          </span>
-                        </button>
-
-                        {hasMenu ? (
-                          <div
-                            className={cn(
-                              'absolute top-1.5 right-1.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100',
-                              selected ? 'opacity-100' : '',
-                            )}
-                          >
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label={`Actions for ${title}`}
-                                  className="size-6 text-muted-foreground hover:text-foreground"
-                                >
-                                  <DotsThree size={15} weight="bold" aria-hidden="true" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-44">
-                                {onRenameSession === undefined ? null : (
-                                  <DropdownMenuItem onSelect={() => onRenameSession(session)}>
-                                    <PencilSimple size={14} aria-hidden="true" />
-                                    Rename…
-                                  </DropdownMenuItem>
-                                )}
-                                {onArchiveSession === undefined ? null : (
-                                  <DropdownMenuItem onSelect={() => onArchiveSession(session)}>
-                                    {session.archived === true ? (
-                                      <Tray size={14} aria-hidden="true" />
-                                    ) : (
-                                      <Archive size={14} aria-hidden="true" />
-                                    )}
-                                    {session.archived === true ? 'Restore' : 'Archive'}
-                                  </DropdownMenuItem>
-                                )}
-                                {onDeleteSession === undefined ? null : (
-                                  <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                      variant="destructive"
-                                      onSelect={() => onDeleteSession(session)}
-                                    >
-                                      <Trash size={14} aria-hidden="true" />
-                                      Delete…
-                                    </DropdownMenuItem>
-                                  </>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+            groups.map((group, groupIndex) => (
+              <WorkspaceGroupSection
+                key={group.workspace.id}
+                group={group}
+                workspaces={workspaces}
+                tone={workspaceTones.get(group.workspace.id) ?? workspaceToneByIndex(groupIndex)}
+                view={view}
+                activeSubKey={subFilterByWorkspace[group.workspace.id] ?? ''}
+                selectedId={selectedId}
+                attentionBySession={attentionBySession}
+                onSubFilterChange={(workspaceId, nextSubKey) =>
+                  setSubFilterByWorkspace((prev) => ({
+                    ...prev,
+                    [workspaceId]: nextSubKey,
+                  }))
+                }
+                onSelect={onSelect}
+                onNavigated={onNavigated}
+                onCreateInWorkspace={onCreateInWorkspace}
+                onEditWorkspace={onEditWorkspace}
+                onCreateWorktree={onCreateWorktree}
+                onMergeIntoWorkspace={onMergeIntoWorkspace}
+                onRenameSession={onRenameSession}
+                onArchiveSession={onArchiveSession}
+                onDeleteSession={onDeleteSession}
+              />
             ))
           )}
-        </div>
+        </nav>
       </ScrollArea>
 
-      {onOpenPolicy === undefined ? null : (
-        <div className="shrink-0 border-t border-sidebar-border p-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onOpenPolicy}
-            className="w-full justify-start text-muted-foreground hover:text-foreground"
-          >
-            <ShieldWarning size={15} aria-hidden="true" />
-            Policy rules…
-          </Button>
+      {onOpenPolicy !== undefined || onOpenGallery !== undefined ? (
+        <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border p-2">
+          {onOpenPolicy === undefined ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onOpenPolicy}
+              title="View or customize automatic approval rules"
+              className="min-w-0 flex-1 justify-start gap-2 text-muted-foreground hover:text-foreground"
+            >
+              <ShieldCheck size={15} aria-hidden="true" />
+              <span className="truncate">Policy rules…</span>
+            </Button>
+          )}
+          {onOpenGallery === undefined ? null : (
+            <IconButton
+              label="UI components gallery"
+              size="icon-sm"
+              onClick={onOpenGallery}
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <Sparkle size={14} aria-hidden="true" />
+            </IconButton>
+          )}
         </div>
-      )}
-    </div>
+      ) : null}
+    </aside>
   );
 }

@@ -1,7 +1,7 @@
-import { Play, Stop } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
+import type { SessionApi } from '../../lib/api.ts';
 import { useAction } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -16,7 +16,11 @@ import { NoteLine, RefusalNotice } from './refusal.tsx';
  * true — and both need an idle session, so the section says which of the two
  * blockers applies. Neither is hidden when unavailable.
  */
-export function OperationsControl({ client, session, adapter }: ControlProps) {
+export function OperationsControl({
+  client,
+  session,
+  adapter,
+}: ControlProps<Pick<SessionApi, 'shell' | 'stopTask'>>) {
   const idle = idleAvailability(session.state);
 
   const shellGate = availability(adapter, 'shell');
@@ -65,7 +69,6 @@ export function OperationsControl({ client, session, adapter }: ControlProps) {
             disabled={shellBlock !== null || shellAction.pending || command.trim() === ''}
             title={shellBlock ?? undefined}
           >
-            <Play size={14} aria-hidden="true" />
             Run
           </Button>
         </div>
@@ -93,7 +96,6 @@ export function OperationsControl({ client, session, adapter }: ControlProps) {
             disabled={tasksBlock !== null || taskAction.pending || taskId.trim() === ''}
             title={tasksBlock ?? undefined}
           >
-            <Stop size={14} aria-hidden="true" />
             Stop
           </Button>
         </div>

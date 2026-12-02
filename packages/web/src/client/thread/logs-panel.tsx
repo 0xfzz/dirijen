@@ -1,14 +1,12 @@
-import { Check, Copy, MagnifyingGlass, Pause, Play, Trash } from '@phosphor-icons/react';
+import { Trash } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { IconButton } from '@/components/icon-button.tsx';
-import { useToast } from '@/components/toast-provider.tsx';
+import { CopyButton } from '@/components/copy-button.tsx';
+import { SearchInput } from '@/components/search-input.tsx';
+import { SegmentedControl } from '@/components/segmented-control.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { cn } from '@/lib/utils.ts';
 import type { LogEntry, LogLevel, LogSource, StreamItem } from '../../shared/api.ts';
-import { useApp } from '../hooks/app-context.tsx';
-import { copyToClipboard } from '../lib/format.ts';
+import { useEventsApi, useLogsApi } from '../hooks/app-context.tsx';
 
 export interface LogsPanelProps {
   /** Stream live only while the Logs tab and Inspector pane are actually visible. */
@@ -58,8 +56,8 @@ function formatEventSummary(item: StreamItem): string {
  * Live Web & Core log pane rendered inside the right-side Inspector panel.
  */
 export function LogsPanel({ active }: LogsPanelProps) {
-  const { client } = useApp();
-  const toast = useToast();
+  const logsApi = useLogsApi();
+  const eventsApi = useEventsApi();
 
   const [sourceMode, setSourceMode] = useState<'runtime' | 'events'>('runtime');
   const [entries, setEntries] = useState<LogEntry[]>([]);
@@ -68,7 +66,6 @@ export function LogsPanel({ active }: LogsPanelProps) {
   const [sourceFilter, setSourceFilter] = useState<'all' | LogSource>('all');
   const [query, setQuery] = useState('');
   const [following, setFollowing] = useState(true);
-  const [copied, setCopied] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -77,7 +74,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
 
     const seen = new Set<number>();
     setEntries([]);
-    const stream = client.logStream({
+    const stream = logsApi.logStream({
       limit: 400,
       onEntry: (entry) => {
         if (seen.has(entry.id)) return;
@@ -92,14 +89,14 @@ export function LogsPanel({ active }: LogsPanelProps) {
     return () => {
       stream.close();
     };
-  }, [active, client]);
+  }, [active, logsApi]);
 
   useEffect(() => {
     if (!active || sourceMode !== 'events') return;
 
     const seen = new Set<number>();
     setEventsLog([]);
-    const stream = client.events({
+    const stream = eventsApi.events({
       backfill: true,
       onItem: (item) => {
         if (seen.has(item.seq)) return;
@@ -114,7 +111,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
     return () => {
       stream.close();
     };
-  }, [active, client, sourceMode]);
+  }, [active, eventsApi, sourceMode]);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -148,8 +145,8 @@ export function LogsPanel({ active }: LogsPanelProps) {
     if (el !== null) el.scrollTop = el.scrollHeight;
   }, [active, filteredEntries, filteredEvents, following, sourceMode]);
 
-  const copyDisplayed = (): void => {
-    const lines =
+  const displayedLines = useMemo(
+    () =>
       sourceMode === 'runtime'
         ? filteredEntries.map(
             (entry) =>
@@ -158,126 +155,92 @@ export function LogsPanel({ active }: LogsPanelProps) {
         : filteredEvents.map(
             (item) =>
               `#${item.seq} ${formatClock(item.at)} [${item.stream}] ${item.sessionId ?? '-'} ${formatEventSummary(item)}`,
-          );
-
-    if (lines.length === 0) return;
-    void copyToClipboard(lines.join('\n')).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      toast.push(`Copied ${lines.length} log line${lines.length === 1 ? '' : 's'}.`, 'info');
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
+          ),
+    [filteredEntries, filteredEvents, sourceMode],
+  );
 
   return (
     <div data-slot="inspector-logs" className="flex min-h-0 flex-1 flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-ui-2xs">
-          <button
-            type="button"
-            onClick={() => setSourceMode('runtime')}
-            className={cn(
-              'rounded px-2 py-0.5 font-medium transition-colors',
-              sourceMode === 'runtime'
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            Runtime ({filteredEntries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSourceMode('events')}
-            className={cn(
-              'rounded px-2 py-0.5 font-medium transition-colors',
-              sourceMode === 'events'
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            Core events ({filteredEvents.length})
-          </button>
-        </div>
+        <SegmentedControl
+          aria-label="Log source view"
+          value={sourceMode}
+          onValueChange={setSourceMode}
+          options={[
+            { value: 'runtime', label: `Runtime (${filteredEntries.length})` },
+            { value: 'events', label: `Core events (${filteredEvents.length})` },
+          ]}
+        />
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1">
           <Button
             type="button"
             size="xs"
             variant={following ? 'secondary' : 'outline'}
             onClick={() => setFollowing((current) => !current)}
             title={following ? 'Pause auto-scroll' : 'Resume auto-scroll'}
+            className="gap-1.5 touch-or-compact:min-h-8"
           >
-            {following ? <Pause size={11} aria-hidden="true" /> : <Play size={11} aria-hidden="true" />}
-            {following ? 'Live' : 'Paused'}
+            {following ? (
+              <span className="size-1.5 animate-pulse rounded-full bg-positive" aria-hidden="true" />
+            ) : null}
+            <span>{following ? 'Live' : 'Paused'}</span>
           </Button>
-          <IconButton
-            label="Clear view"
-            size="icon-sm"
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-label="Clear view"
+            title="Clear displayed logs"
             onClick={() => (sourceMode === 'runtime' ? setEntries([]) : setEventsLog([]))}
+            className="gap-1 text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground"
           >
-            <Trash size={13} aria-hidden="true" />
-          </IconButton>
-          <IconButton label="Copy logs" size="icon-sm" onClick={copyDisplayed}>
-            {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-          </IconButton>
+            <Trash size={12} aria-hidden="true" />
+            <span>Clear</span>
+          </Button>
+          <CopyButton
+            text={displayedLines.join('\n')}
+            label="Copy logs"
+            disabled={displayedLines.length === 0}
+            toastMessage={`Copied ${displayedLines.length} log line${displayedLines.length === 1 ? '' : 's'}.`}
+            iconSize={12}
+          />
         </div>
       </div>
 
-      <div className="relative">
-        <MagnifyingGlass
-          size={13}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          aria-label="Search logs"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={
-            sourceMode === 'runtime' ? 'Filter log text or JSON…' : 'Filter event type, session, payload…'
-          }
-          spellCheck={false}
-          autoComplete="off"
-          className="h-7.5 pl-8 text-ui-xs"
-        />
-      </div>
+      <SearchInput
+        aria-label="Search logs"
+        value={query}
+        onValueChange={setQuery}
+        clearLabel="Clear log filter"
+        placeholder={
+          sourceMode === 'runtime' ? 'Filter log text or JSON…' : 'Filter event type, session, payload…'
+        }
+        spellCheck={false}
+        autoComplete="off"
+        className="h-7.5 text-ui-xs"
+      />
 
       {sourceMode === 'runtime' ? (
         <div className="flex flex-wrap items-center gap-1">
-          <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-[11px]">
-            {LEVEL_OPTIONS.map((lvl) => (
-              <button
-                key={lvl}
-                type="button"
-                onClick={() => setLevelFilter(lvl)}
-                className={cn(
-                  'rounded px-1.5 py-0.5 font-medium capitalize transition-colors',
-                  levelFilter === lvl
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {lvl}
-              </button>
-            ))}
-          </div>
-          <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-[11px]">
-            {SOURCE_OPTIONS.map((src) => (
-              <button
-                key={src}
-                type="button"
-                onClick={() => setSourceFilter(src)}
-                className={cn(
-                  'rounded px-1.5 py-0.5 font-medium capitalize transition-colors',
-                  sourceFilter === src
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {src}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            aria-label="Filter log level"
+            value={levelFilter}
+            onValueChange={setLevelFilter}
+            options={LEVEL_OPTIONS.map((lvl) => ({
+              value: lvl,
+              label: lvl.charAt(0).toUpperCase() + lvl.slice(1),
+            }))}
+          />
+          <SegmentedControl
+            aria-label="Filter log origin"
+            value={sourceFilter}
+            onValueChange={setSourceFilter}
+            options={SOURCE_OPTIONS.map((src) => ({
+              value: src,
+              label: src.charAt(0).toUpperCase() + src.slice(1),
+            }))}
+          />
         </div>
       ) : null}
 

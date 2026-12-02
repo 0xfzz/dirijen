@@ -1,0 +1,627 @@
+import {
+  CaretDown,
+  CaretRight,
+  FolderSimple,
+  Plus,
+  Sparkle,
+  Trash,
+  WarningCircle,
+} from '@phosphor-icons/react';
+import { type ReactNode, useState } from 'react';
+import { useToast } from '@/components/toast-provider.tsx';
+import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
+import { Badge } from '@/components/ui/badge.tsx';
+import { Button } from '@/components/ui/button.tsx';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Label } from '@/components/ui/label.tsx';
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/components/ui/popover.tsx';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group.tsx';
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area.tsx';
+import { Select, SelectItem } from '@/components/ui/select.tsx';
+import { Separator } from '@/components/ui/separator.tsx';
+import {
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet.tsx';
+import { Skeleton } from '@/components/ui/skeleton.tsx';
+import { Switch } from '@/components/ui/switch.tsx';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
+import { Textarea } from '@/components/ui/textarea.tsx';
+import { Toast, ToastViewport } from '@/components/ui/toast.tsx';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip.tsx';
+
+const BUTTON_VARIANTS = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;
+const BADGE_VARIANTS = [
+  'default',
+  'secondary',
+  'outline',
+  'success',
+  'warning',
+  'info',
+  'destructive',
+  'success-subtle',
+  'warning-subtle',
+  'info-subtle',
+  'destructive-subtle',
+] as const;
+const TOAST_VARIANTS = ['default', 'info', 'success', 'warning', 'destructive'] as const;
+
+const TOKEN_SWATCHES = [
+  { name: '--background', className: 'bg-background text-foreground border-border' },
+  { name: '--card', className: 'bg-card text-card-foreground border-border' },
+  { name: '--secondary', className: 'bg-secondary text-secondary-foreground border-border' },
+  { name: '--muted', className: 'bg-muted text-muted-foreground border-border' },
+  { name: '--primary', className: 'bg-primary text-primary-foreground border-transparent' },
+  { name: '--destructive', className: 'bg-destructive text-destructive-foreground border-transparent' },
+  { name: '--sidebar', className: 'bg-sidebar text-sidebar-foreground border-sidebar-border' },
+  { name: '--positive-soft', className: 'bg-positive-soft text-foreground border-positive/40' },
+  { name: '--status-warning-soft', className: 'bg-status-warning-soft text-foreground border-warning/40' },
+  { name: '--info-soft', className: 'bg-info-soft text-foreground border-info/40' },
+  { name: '--danger-soft', className: 'bg-danger-soft text-foreground border-destructive/40' },
+] as const;
+
+export function GallerySection({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card id={id} data-gallery-section={id}>
+      <CardHeader className="border-b border-border/60 pb-3">
+        <CardTitle className="text-ui-lg font-semibold">{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 pt-4">{children}</CardContent>
+    </Card>
+  );
+}
+
+export function FoundationsSection() {
+  return (
+    <GallerySection
+      id="foundations"
+      title="Foundations & Tokens"
+      description="Neutral light/dark surfaces, semantic status tokens, type scale, and monochrome elevation defined in globals.css."
+    >
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        {TOKEN_SWATCHES.map((swatch) => (
+          <div key={swatch.name} className={`rounded-lg border px-3 py-2.5 ${swatch.className}`}>
+            <div className="font-mono text-ui-2xs font-medium">{swatch.name}</div>
+          </div>
+        ))}
+      </div>
+
+      <Separator />
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div className="space-y-1">
+          <div className="text-ui-2xs text-muted-foreground uppercase">Typography scale</div>
+          <div className="text-ui-2xs text-muted-foreground">ui-2xs (10px) · Metadata &amp; hints</div>
+          <div className="text-ui-xs text-muted-foreground">ui-xs (11px) · Labels &amp; chips</div>
+          <div className="text-ui-sm text-foreground">ui-sm (12px) · Compact body copy</div>
+          <div className="text-ui-md text-foreground">ui-md (13px) · Sidebar &amp; list items</div>
+          <div className="text-ui-lg font-semibold text-foreground">ui-lg (14px) · Panel headings</div>
+          <div className="text-ui-xl font-semibold text-foreground">ui-xl (16px) · Dialog titles</div>
+        </div>
+        <div className="space-y-2">
+          <div className="text-ui-2xs text-muted-foreground uppercase">Typography &amp; Radius</div>
+          <div className="font-mono text-ui-sm text-foreground">Monospace stack · /api/sessions · 128k</div>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Badge variant="outline">rounded-sm (4px)</Badge>
+            <Badge variant="outline">rounded-md (8px)</Badge>
+            <Badge variant="outline">rounded-lg (12px)</Badge>
+            <Badge variant="outline">rounded-2xl (16px)</Badge>
+          </div>
+        </div>
+      </div>
+    </GallerySection>
+  );
+}
+
+export function PrimitivesShowcase({ matches }: { matches: (text: string) => boolean }) {
+  const toast = useToast();
+  const [checkedA, setCheckedA] = useState(true);
+  const [checkedB, setCheckedB] = useState(false);
+  const [radioValue, setRadioValue] = useState('ask');
+  const [radioOrient, setRadioOrient] = useState('auto');
+  const [switchOn, setSwitchOn] = useState(true);
+  const [selectVal, setSelectVal] = useState('claude-sonnet-4-6');
+  const [tabVal, setTabVal] = useState('first');
+  const [dialogSize, setDialogSize] = useState<'default' | 'wide' | null>(null);
+  const [sheetSide, setSheetSide] = useState<'left' | 'right' | 'bottom' | 'responsive' | null>(null);
+
+  return (
+    <div className="space-y-4">
+      {matches('button variants sizes shape asChild') ? (
+        <GallerySection
+          id="button"
+          title="Button"
+          description="button.tsx — 6 variants, 6 sizes (including icon & icon-sm with coarse touch targets), pill shape, and asChild Slot."
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {BUTTON_VARIANTS.map((variant) => (
+              <Button key={variant} type="button" variant={variant}>
+                {variant}
+              </Button>
+            ))}
+            <Button type="button" disabled>
+              disabled
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {BUTTON_SIZES.map((size) => (
+              <Button key={size} type="button" variant="outline" size={size}>
+                {`size=${size}`}
+              </Button>
+            ))}
+            <Button type="button" variant="outline" size="icon" aria-label="Add item">
+              <Plus size={15} aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Small action">
+              <Sparkle size={14} aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="secondary" shape="pill">
+              pill shape
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <a href="#button">asChild link</a>
+            </Button>
+          </div>
+        </GallerySection>
+      ) : null}
+
+      {matches('badge alert card status variants') ? (
+        <GallerySection
+          id="badge-alert-card"
+          title="Badge, Alert & Card"
+          description="badge.tsx (11 semantic variants + 2 sizes), alert.tsx (default, warning, destructive), and card.tsx."
+        >
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {BADGE_VARIANTS.map((variant) => (
+                <Badge key={variant} variant={variant}>
+                  {variant}
+                </Badge>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline" size="sm">
+                size=sm
+              </Badge>
+              <Badge variant="success-subtle" size="sm">
+                compact pill
+              </Badge>
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Alert variant="default">
+              <AlertDescription>Default neutral notice alert.</AlertDescription>
+            </Alert>
+            <Alert variant="warning">
+              <WarningCircle size={15} aria-hidden="true" />
+              <AlertDescription>Warning alert waiting on action.</AlertDescription>
+            </Alert>
+            <Alert variant="destructive">
+              <WarningCircle size={15} aria-hidden="true" />
+              <AlertDescription>Destructive error alert.</AlertDescription>
+            </Alert>
+          </div>
+
+          <Card className="bg-muted/20">
+            <CardHeader>
+              <CardTitle>Nested Card Surface</CardTitle>
+              <CardDescription>
+                CardHeader, CardTitle, CardDescription, CardContent, and CardFooter.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="text-ui-sm text-muted-foreground">
+              Consistent monochrome card surface with subtle elevation shadow.
+            </CardContent>
+            <CardFooter className="border-t border-border/60 pt-3">
+              <Button type="button" size="xs" variant="outline">
+                Footer action
+              </Button>
+            </CardFooter>
+          </Card>
+        </GallerySection>
+      ) : null}
+
+      {matches('input textarea select label form') ? (
+        <GallerySection
+          id="form-inputs"
+          title="Input, Textarea, Select & Label"
+          description="input.tsx (default & bare), textarea.tsx (default, mono, bare), select.tsx, and label.tsx."
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="gallery-input-default">Default Input</Label>
+              <Input
+                id="gallery-input-default"
+                placeholder="Type text…"
+                defaultValue="Refactor UI primitives"
+              />
+              <Label htmlFor="gallery-input-invalid">Invalid Input</Label>
+              <Input id="gallery-input-invalid" aria-invalid="true" defaultValue="invalid value" />
+              <div className="rounded-lg border border-border px-3">
+                <Input variant="bare" aria-label="Bare input" placeholder="Borderless bare variant…" />
+              </div>
+              <Input disabled aria-label="Disabled input" value="Disabled input" readOnly />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="gallery-select">Custom Dropdown Select</Label>
+              <Select id="gallery-select" value={selectVal} onValueChange={setSelectVal}>
+                <SelectItem value="claude-sonnet-4-6">Sonnet 4.6</SelectItem>
+                <SelectItem value="gpt-5-codex">GPT-5 Codex</SelectItem>
+                <SelectItem value="gemini-2.5-pro">Gemini 2.5 Pro</SelectItem>
+              </Select>
+              <Label htmlFor="gallery-textarea">Textarea (default &amp; mono &amp; bare)</Label>
+              <Textarea id="gallery-textarea" rows={2} placeholder="Multi-line prompt or answer…" />
+              <Textarea
+                variant="mono"
+                rows={2}
+                aria-label="Mono textarea"
+                defaultValue='[{"allow": "Read"}]'
+              />
+              <div className="rounded-lg border border-border px-3 py-2">
+                <Textarea
+                  variant="bare"
+                  rows={1}
+                  aria-label="Bare textarea"
+                  placeholder="Bare composer textarea…"
+                />
+              </div>
+            </div>
+          </div>
+        </GallerySection>
+      ) : null}
+
+      {matches('checkbox radio switch selection controls') ? (
+        <GallerySection
+          id="selection-controls"
+          title="Checkbox, RadioGroup & Switch"
+          description="checkbox.tsx, radio-group.tsx (vertical & horizontal), and switch.tsx with coarse 44px hit areas."
+        >
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-2">
+              <div className="text-ui-xs font-medium text-muted-foreground">Checkbox</div>
+              <Label className="flex items-center gap-2 font-normal">
+                <Checkbox checked={checkedA} onCheckedChange={setCheckedA} aria-label="Checked option" />
+                <span>Confirm rollback</span>
+              </Label>
+              <Label className="flex items-center gap-2 font-normal">
+                <Checkbox checked={checkedB} onCheckedChange={setCheckedB} aria-label="Unchecked option" />
+                <span>Remember choice</span>
+              </Label>
+              <Label className="flex items-center gap-2 font-normal opacity-60">
+                <Checkbox checked={true} disabled onCheckedChange={() => {}} aria-label="Disabled checkbox" />
+                <span>Disabled</span>
+              </Label>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-ui-xs font-medium text-muted-foreground">
+                RadioGroup (vertical &amp; horizontal)
+              </div>
+              <RadioGroup value={radioValue} onValueChange={setRadioValue}>
+                <Label className="flex items-center gap-2 font-normal">
+                  <RadioGroupItem value="ask" aria-label="Ask each time" />
+                  <span>Ask each time</span>
+                </Label>
+                <Label className="flex items-center gap-2 font-normal">
+                  <RadioGroupItem value="allow" aria-label="Allow session" />
+                  <span>Allow session</span>
+                </Label>
+              </RadioGroup>
+              <RadioGroup orientation="horizontal" value={radioOrient} onValueChange={setRadioOrient}>
+                <Label className="flex items-center gap-1.5 font-normal">
+                  <RadioGroupItem value="auto" aria-label="Auto" />
+                  <span>Auto</span>
+                </Label>
+                <Label className="flex items-center gap-1.5 font-normal">
+                  <RadioGroupItem value="manual" aria-label="Manual" />
+                  <span>Manual</span>
+                </Label>
+              </RadioGroup>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-ui-xs font-medium text-muted-foreground">Switch</div>
+              <div className="flex items-center gap-2.5">
+                <Switch checked={switchOn} onCheckedChange={setSwitchOn} aria-label="Toggle auto-follow" />
+                <span className="text-ui-sm">{switchOn ? 'Enabled' : 'Disabled'}</span>
+              </div>
+              <div className="flex items-center gap-2.5 opacity-60">
+                <Switch checked={false} disabled onCheckedChange={() => {}} aria-label="Locked switch" />
+                <span className="text-ui-sm">Locked off</span>
+              </div>
+            </div>
+          </div>
+        </GallerySection>
+      ) : null}
+
+      {matches('tabs collapsible separator scroll area skeleton disclosure') ? (
+        <GallerySection
+          id="disclosure-layout"
+          title="Tabs, Collapsible, Separator, ScrollArea & Skeleton"
+          description="tabs.tsx, collapsible.tsx (default & subtle), separator.tsx (horizontal & vertical), scroll-area.tsx, and skeleton.tsx."
+        >
+          <Tabs value={tabVal} onValueChange={setTabVal}>
+            <TabsList>
+              <TabsTrigger value="first">Overview</TabsTrigger>
+              <TabsTrigger value="second">ScrollArea</TabsTrigger>
+              <TabsTrigger value="third">Skeletons</TabsTrigger>
+            </TabsList>
+            <TabsContent value="first" className="rounded-lg border border-border p-3 text-ui-sm">
+              <div className="space-y-2">
+                <Collapsible defaultOpen>
+                  <CollapsibleTrigger className="group/c flex items-center gap-1.5 text-ui-sm font-medium">
+                    <CaretRight
+                      size={12}
+                      className="transition-transform group-data-[state=open]/c:rotate-90"
+                      aria-hidden="true"
+                    />
+                    <span>Default Collapsible</span>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="pt-1.5 pl-4 text-ui-xs text-muted-foreground">
+                    Accessible disclosure replacing raw details/summary elements.
+                  </CollapsibleContent>
+                </Collapsible>
+                <Separator />
+                <Collapsible>
+                  <CollapsibleTrigger variant="subtle" className="inline-flex items-center gap-1">
+                    <CaretRight size={11} aria-hidden="true" />
+                    <span>Subtle variant trigger</span>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="text-ui-xs text-muted-foreground">
+                    Secondary disclosure payload body.
+                  </CollapsibleContent>
+                </Collapsible>
+              </div>
+            </TabsContent>
+            <TabsContent value="second">
+              <ScrollArea className="h-28 rounded-lg border border-border p-3">
+                <div className="w-[460px] space-y-1 text-ui-xs text-muted-foreground">
+                  {['#1', '#2', '#3', '#4', '#5', '#6', '#7', '#8'].map((rowLabel) => (
+                    <div key={rowLabel} className="flex items-center gap-2">
+                      <Badge variant="outline" size="sm">
+                        {rowLabel}
+                      </Badge>
+                      <span>Styled horizontal and vertical ScrollArea viewport content.</span>
+                    </div>
+                  ))}
+                </div>
+                <ScrollBar orientation="horizontal" />
+              </ScrollArea>
+            </TabsContent>
+            <TabsContent value="third">
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="size-8 rounded-full" />
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-3.5 w-1/3" />
+                    <Skeleton className="h-3 w-2/3" />
+                  </div>
+                </div>
+                <div className="flex h-5 items-center gap-2 pt-1 text-ui-2xs text-muted-foreground">
+                  <span>Left item</span>
+                  <Separator orientation="vertical" />
+                  <span>Right item</span>
+                </div>
+              </div>
+            </TabsContent>
+          </Tabs>
+        </GallerySection>
+      ) : null}
+
+      {matches('dialog sheet popover dropdown menu tooltip toast overlays') ? (
+        <GallerySection
+          id="overlays"
+          title="Dialog, Sheet, Popover, DropdownMenu, Tooltip & Toast"
+          description="dialog.tsx, sheet.tsx, popover.tsx, dropdown-menu.tsx, tooltip.tsx, and toast.tsx."
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setDialogSize('default')}>
+              Open Dialog
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setDialogSize('wide')}>
+              Open Wide Dialog
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setSheetSide('right')}>
+              Open Right Sheet
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setSheetSide('bottom')}>
+              Open Bottom Sheet
+            </Button>
+
+            <Popover>
+              <PopoverTrigger variant="outline" size="sm" className="gap-1.5">
+                <span>Open Popover</span>
+                <CaretDown size={12} aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent variant="default" className="w-64 space-y-2">
+                <div className="text-ui-sm font-medium">Viewport-clamped Popover</div>
+                <p className="text-ui-xs text-muted-foreground">
+                  Escapes cleanly or closes via PopoverClose.
+                </p>
+                <div className="flex justify-end">
+                  <PopoverClose>Close</PopoverClose>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" size="sm" className="gap-1.5">
+                  <span>Open Menu</span>
+                  <CaretDown size={12} aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuPortal>
+                <DropdownMenuContent className="w-48">
+                  <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onSelect={() => toast.push('Selected Rename', 'info')}>
+                      <FolderSimple size={14} aria-hidden="true" />
+                      <span>Open folder</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <span>Export as…</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>
+                        <DropdownMenuItem>Markdown</DropdownMenuItem>
+                        <DropdownMenuItem>JSON</DropdownMenuItem>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => toast.push('Triggered Delete', 'warning')}
+                  >
+                    <Trash size={14} aria-hidden="true" />
+                    <span>Delete</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenuPortal>
+            </DropdownMenu>
+
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="ghost" size="sm">
+                    Hover Tooltip
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Tooltip using --z-popover</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TOAST_VARIANTS.map((variant) => (
+                <Button
+                  key={variant}
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => toast.push(`Triggered ${variant} toast`, variant)}
+                >
+                  {`Trigger ${variant} toast`}
+                </Button>
+              ))}
+            </div>
+            <ToastViewport className="static left-auto top-auto grid w-full max-w-none translate-x-0 gap-2 sm:grid-cols-2">
+              {TOAST_VARIANTS.map((variant) => (
+                <Toast key={variant} variant={variant} onDismiss={() => {}}>
+                  {`Toast variant="${variant}" preview`}
+                </Toast>
+              ))}
+            </ToastViewport>
+          </div>
+
+          <Dialog
+            open={dialogSize !== null}
+            size={dialogSize ?? 'default'}
+            onOpenChange={(open) => {
+              if (!open) setDialogSize(null);
+            }}
+            aria-label="Gallery Dialog Preview"
+          >
+            <DialogHeader>
+              <div className="min-w-0 flex-1">
+                <DialogTitle>{dialogSize === 'wide' ? 'Wide Dialog' : 'Default Dialog'}</DialogTitle>
+                <DialogDescription>
+                  Native top-layer dialog with bottom-sheet adaptation on mobile.
+                </DialogDescription>
+              </div>
+              <DialogClose onClick={() => setDialogSize(null)} />
+            </DialogHeader>
+            <DialogBody>
+              <p className="text-ui-sm text-muted-foreground">
+                DialogBody content stays scrollable inside bounds.
+              </p>
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setDialogSize(null)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </Dialog>
+
+          <Sheet
+            open={sheetSide !== null}
+            side={sheetSide ?? 'right'}
+            onOpenChange={(open) => {
+              if (!open) setSheetSide(null);
+            }}
+            aria-label="Gallery Sheet Preview"
+          >
+            <SheetHeader variant="default">
+              <div className="min-w-0 flex-1">
+                <SheetTitle>{`Sheet (${sheetSide ?? 'right'})`}</SheetTitle>
+                <SheetDescription>Drawer backed by native modal dialog.</SheetDescription>
+              </div>
+              <SheetClose onClick={() => setSheetSide(null)} />
+            </SheetHeader>
+            <SheetBody>
+              <p className="text-ui-sm text-muted-foreground">SheetBody scrollable region.</p>
+            </SheetBody>
+            <SheetFooter>
+              <Button type="button" variant="outline" onClick={() => setSheetSide(null)}>
+                Done
+              </Button>
+            </SheetFooter>
+          </Sheet>
+        </GallerySection>
+      ) : null}
+    </div>
+  );
+}

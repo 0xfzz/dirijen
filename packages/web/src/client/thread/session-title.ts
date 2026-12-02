@@ -1,5 +1,6 @@
 import type { Message, Session } from '../../shared/api.ts';
 import { deriveTitleFromText } from '../lib/format.ts';
+import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '../lib/storage.ts';
 
 const TITLE_CACHE_KEY = 'dirijen:session-titles:v1';
 const memoryCache = new Map<string, string>();
@@ -8,16 +9,10 @@ let loadedFromStorage = false;
 function ensureLoaded(): void {
   if (loadedFromStorage) return;
   loadedFromStorage = true;
-  if (typeof window === 'undefined') return;
-  try {
-    const raw = window.localStorage.getItem(TITLE_CACHE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    for (const [id, title] of Object.entries(parsed)) {
-      if (typeof title === 'string' && title.trim() !== '') memoryCache.set(id, title);
-    }
-  } catch {
-    // Storage may be unavailable or malformed; ignore.
+  const parsed = readJsonStorage<unknown>(createBrowserStorage(), TITLE_CACHE_KEY);
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
+  for (const [id, title] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof title === 'string' && title.trim() !== '') memoryCache.set(id, title);
   }
 }
 
@@ -26,13 +21,8 @@ export function rememberSessionTitle(sessionId: string, title: string): void {
   const trimmed = title.trim();
   if (trimmed === '' || memoryCache.get(sessionId) === trimmed) return;
   memoryCache.set(sessionId, trimmed);
-  if (typeof window === 'undefined') return;
-  try {
-    const entries = [...memoryCache.entries()].slice(-200);
-    window.localStorage.setItem(TITLE_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
-  } catch {
-    // Ignore quota/storage failures.
-  }
+  const entries = [...memoryCache.entries()].slice(-200);
+  writeJsonStorage(createBrowserStorage(), TITLE_CACHE_KEY, Object.fromEntries(entries));
 }
 
 export function cachedSessionTitle(sessionId: string): string | undefined {

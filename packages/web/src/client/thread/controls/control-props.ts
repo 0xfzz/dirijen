@@ -1,9 +1,15 @@
 import type { AdapterInfo, Session } from '../../../shared/api.ts';
-import type { WireClient } from '../../lib/api.ts';
+import type { AdapterApi, SessionApi } from '../../lib/api.ts';
 
-/** What every per-session control needs: the client, the session, and its adapter. */
-export interface ControlProps {
-  client: WireClient;
+export type SessionControlClient = Pick<
+  SessionApi,
+  'setModel' | 'setMode' | 'setConfig' | 'shell' | 'stopTask' | 'messages' | 'rollback' | 'exportSession'
+> &
+  Pick<AdapterApi, 'adapterModels'>;
+
+/** What every per-session control needs: its client port, the session, and its adapter. */
+export interface ControlProps<TClient = SessionControlClient> {
+  client: TClient;
   session: Session;
   /**
    * The harness declaration. `undefined` while it is being read — a control

@@ -1,21 +1,23 @@
 import {
-  ArrowClockwise,
   ArrowsClockwise,
-  ChatCircleDots,
+  ArrowUp,
+  ClockCounterClockwise,
   FolderSimple,
-  PaperPlaneTilt,
   Plus,
   SlidersHorizontal,
+  Sparkle,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
+import { ChoiceChipGroup } from '@/components/choice-chips.tsx';
 import { EmptyState } from '@/components/empty-state.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
+import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
+import { Label } from '@/components/ui/label.tsx';
+import { Select, SelectItem } from '@/components/ui/select.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
-import { cn } from '@/lib/utils.ts';
 import type { AdapterSummary, Session } from '../../shared/api.ts';
-import { useApp } from '../hooks/app-context.tsx';
+import { useSessionApi } from '../hooks/app-context.tsx';
 import { deriveTitleFromText, folderName } from '../lib/format.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { NewSessionDialog } from './new-session-dialog.tsx';
@@ -51,7 +53,8 @@ export function OnboardingState({
   onResume,
   onSessionCreated,
 }: OnboardingProps) {
-  const { client } = useApp();
+  const client = useSessionApi();
+  const toast = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogTab, setDialogTab] = useState<'new' | 'resume'>('new');
 
@@ -83,13 +86,19 @@ export function OnboardingState({
   if (adapters.length === 0) {
     return (
       <EmptyState
-        icon={<ArrowsClockwise size={22} aria-hidden="true" />}
-        title="No harnesses detected"
-        hint="Install and sign in to a coding agent (Claude, Codex, Gemini, or OpenCode), then refresh to list it here."
+        icon={<Sparkle size={20} aria-hidden="true" />}
+        title="No AI assistants detected"
+        hint="Install and sign in to a coding assistant (Claude, Codex, Gemini, OpenCode, or Pi), then click Refresh."
         action={
-          <Button type="button" variant="outline" onClick={onRefresh} disabled={refreshing}>
-            <ArrowsClockwise size={15} aria-hidden="true" />
-            {refreshing ? 'Refreshing…' : 'Refresh'}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="gap-1.5"
+          >
+            <ArrowsClockwise size={14} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
           </Button>
         }
       />
@@ -116,6 +125,7 @@ export function OnboardingState({
       }
       setPrompt('');
       onSessionCreated?.(created);
+      toast.push('Conversation started.', 'success');
     } catch (caught) {
       setRefusal(refusalOf(caught));
     } finally {
@@ -138,130 +148,141 @@ export function OnboardingState({
 
   return (
     <>
-      <div className="mx-auto w-full max-w-xl px-4 py-8">
-        <div className="mb-5 text-center">
-          <div className="mx-auto mb-3 flex size-10 items-center justify-center rounded-xl border border-border bg-muted/40 text-muted-foreground">
-            <ChatCircleDots size={20} aria-hidden="true" />
+      <div className="mx-auto w-full max-w-xl px-3 py-4 @[440px]/thread:px-4 @[440px]/thread:py-8">
+        <div className="mb-4 flex flex-col items-center text-center @[440px]/thread:mb-6">
+          <div className="mb-3 flex size-10 items-center justify-center rounded-xl border border-border bg-card text-foreground shadow-xs">
+            <Sparkle size={20} aria-hidden="true" />
           </div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">
-            {sessions.length === 0 ? 'Start your first conversation' : 'Start or resume a conversation'}
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">
+            {sessions.length === 0 ? 'Welcome — start your first chat' : 'What should we work on?'}
           </h2>
           <p className="mt-1 text-ui-sm text-muted-foreground">
-            Pick a harness and working folder below, or select a conversation from the sidebar.
+            Pick an AI assistant, choose your folder, and write your message below.
           </p>
         </div>
 
-        <div className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-composer">
+        <div className="space-y-4 rounded-2xl border border-border bg-card p-3.5 shadow-composer @[440px]/thread:p-5">
           <RefusalNotice refusal={refusal} />
 
-          <fieldset className="flex flex-wrap items-center gap-1.5 border-0 p-0" aria-label="Select harness">
-            {adapters.map((adapter) => {
-              const active = adapter.id === adapterId;
-              return (
-                <button
-                  key={adapter.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setAdapterId(adapter.id)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-ui-sm font-medium transition-colors',
-                    active
-                      ? 'border-ring bg-accent text-accent-foreground'
-                      : 'border-border/80 bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-                  )}
-                >
-                  <span>{adapter.name}</span>
-                  {adapter.tier === 'T0' ? null : (
-                    <Badge variant="secondary" size="sm" className="text-[10px]">
-                      {adapter.tier}
-                    </Badge>
-                  )}
-                </button>
-              );
-            })}
-          </fieldset>
-
           <div className="space-y-1.5">
-            <Input
-              value={cwd}
-              onChange={(event) => setCwd(event.target.value)}
-              placeholder="/path/to/project"
-              aria-label="Working folder"
-              spellCheck={false}
-              autoComplete="off"
-              className="h-8 font-mono text-ui-xs"
+            <Label className="block text-ui-xs font-medium text-foreground">1. AI assistant</Label>
+            <ChoiceChipGroup
+              aria-label="Select harness"
+              selectedId={adapterId}
+              onSelect={setAdapterId}
+              showCheckWhenSelected
+              items={adapters.map((adapter) => ({
+                id: adapter.id,
+                label: adapter.name,
+                badge: adapter.tier === 'T0' ? undefined : adapter.tier,
+              }))}
             />
-            {folderChoices.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {folderChoices.map((path) => {
-                  const active = cwd.trim() === path;
-                  return (
-                    <button
-                      key={path}
-                      type="button"
-                      title={path}
-                      onClick={() => setCwd(path)}
-                      className={cn(
-                        'inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 text-ui-2xs transition-colors',
-                        active
-                          ? 'border-ring bg-accent text-accent-foreground'
-                          : 'border-border/80 bg-muted/40 text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-                      )}
-                    >
-                      <FolderSimple size={11} aria-hidden="true" className="shrink-0" />
-                      <span className="truncate">{folderName(path)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
           </div>
 
-          <div className="rounded-lg border border-border/80 bg-background/60 px-3 pt-2.5 pb-2 focus-within:border-ring/60">
-            <Textarea
-              variant="bare"
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && prompt.trim() !== '') {
-                  event.preventDefault();
-                  void startQuick();
-                }
-              }}
-              placeholder="Ask anything to start right away (Enter to send)…"
-              aria-label="First prompt"
-              rows={2}
-              className="min-h-12 max-h-36 text-ui-md"
-            />
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button type="button" variant="outline" size="xs" onClick={() => openModal('resume')}>
-                  <ArrowClockwise size={13} aria-hidden="true" />
-                  Resume existing…
-                </Button>
-                <Button type="button" variant="ghost" size="xs" onClick={() => openModal('new')}>
-                  <SlidersHorizontal size={13} aria-hidden="true" />
-                  Options…
+          <div className="space-y-1.5">
+            <Label className="block text-ui-xs font-medium text-foreground">2. Project folder</Label>
+            <div className="flex flex-col gap-2 @[420px]/thread:flex-row @[420px]/thread:items-center">
+              <div className="relative flex min-w-0 flex-1 items-center">
+                <FolderSimple
+                  size={14}
+                  className="pointer-events-none absolute left-2.5 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  value={cwd}
+                  onChange={(event) => setCwd(event.target.value)}
+                  placeholder="/path/to/project"
+                  aria-label="Working folder"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="h-8 pl-8 font-mono text-ui-xs max-compact:text-base"
+                />
+              </div>
+              {folderChoices.length > 1 ? (
+                <div className="w-full shrink-0 @[420px]/thread:w-36">
+                  <Select
+                    aria-label="Recent folders"
+                    placeholder="Recent…"
+                    value={folderChoices.includes(cwd.trim()) ? cwd.trim() : ''}
+                    onValueChange={(next) => {
+                      if (next !== '') setCwd(next);
+                    }}
+                    className="h-8 min-h-8 py-0.5 text-ui-xs"
+                  >
+                    <SelectItem value="">Recent…</SelectItem>
+                    {folderChoices.map((path) => (
+                      <SelectItem key={path} value={path} title={path}>
+                        {folderName(path)}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="block text-ui-xs font-medium text-foreground">3. Your first message</Label>
+            <div className="rounded-xl border border-border/80 bg-background/60 px-3 pt-2.5 pb-2 focus-within:border-ring/60">
+              <Textarea
+                variant="bare"
+                value={prompt}
+                onChange={(event) => setPrompt(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && prompt.trim() !== '') {
+                    event.preventDefault();
+                    void startQuick();
+                  }
+                }}
+                placeholder="Ask a question or describe a task… (press Enter to send)"
+                aria-label="First prompt"
+                rows={2}
+                className="min-h-12 max-h-36 text-ui-md"
+              />
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => openModal('resume')}
+                    className="gap-1.5"
+                  >
+                    <ClockCounterClockwise size={13} aria-hidden="true" />
+                    <span>Resume past chat…</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => openModal('new')}
+                    className="gap-1.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <SlidersHorizontal size={13} aria-hidden="true" />
+                    <span>Model &amp; options…</span>
+                  </Button>
+                </div>
+                <Button
+                  type="button"
+                  size="xs"
+                  shape="pill"
+                  disabled={submitting || adapterId === '' || cwd.trim() === ''}
+                  onClick={() => void startQuick()}
+                  className="gap-1.5 px-3"
+                >
+                  {prompt.trim() === '' ? (
+                    <>
+                      <Plus size={13} weight="bold" aria-hidden="true" />
+                      <span>{submitting ? 'Starting…' : 'Open blank chat'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <ArrowUp size={13} weight="bold" aria-hidden="true" />
+                      <span>{submitting ? 'Starting…' : 'Send & start'}</span>
+                    </>
+                  )}
                 </Button>
               </div>
-              <Button
-                type="button"
-                size="xs"
-                disabled={submitting || adapterId === '' || cwd.trim() === ''}
-                onClick={() => void startQuick()}
-              >
-                {prompt.trim() === '' ? (
-                  <>
-                    <Plus size={13} aria-hidden="true" />
-                    {submitting ? 'Starting…' : 'New blank thread'}
-                  </>
-                ) : (
-                  <>
-                    <PaperPlaneTilt size={13} aria-hidden="true" />
-                    {submitting ? 'Starting…' : 'Send & start'}
-                  </>
-                )}
-              </Button>
             </div>
           </div>
         </div>

@@ -24,17 +24,18 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { createAgyAdapter } from '@dirijen/adapter-agy';
-import { claudeSpec } from '@dirijen/adapter-claude';
-import { createCodexAppServer } from '@dirijen/adapter-codex';
-import { createOpencodeAdapter } from '@dirijen/adapter-opencode';
 import { CONTRACT_VERSION, createDirijen, type Dirijen } from '@dirijen/core';
 import type { AgentAdapter } from '@dirijen/core/adapter';
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
 import { createClientState } from './src/server/client-state.ts';
+import {
+  createDefaultHarnessProviders,
+  type HarnessProvider,
+  resolveHarnessProviders,
+} from './src/server/harness-registry.ts';
 import { HttpError, sendError } from './src/server/http.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
-import { createWire } from './src/server/wire.ts';
+import { createWire, type WireModule } from './src/server/wire.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -51,6 +52,10 @@ export interface StartOptions {
   quiet?: boolean;
   /** Replace the default wrappers (an empty list runs with only `adapterSpecs`). */
   wrappers?: { adapters: AgentAdapter[]; adapterSpecs: AdapterSpec[] };
+  /** Pluggable harness provider registry (used when `wrappers` is not supplied). */
+  providers?: readonly HarnessProvider[];
+  /** Additional Hono wire route modules mounted onto the API server. */
+  extraModules?: readonly WireModule[];
   /**
    * Extra typed specs, registered after the wrappers.
    *
@@ -67,13 +72,6 @@ export interface Running {
   dirijen: Dirijen;
   close(): Promise<void>;
 }
-
-/** The harnesses this client offers. Each is its own wrapper package. */
-const WRAPPERS = (): { adapters: AgentAdapter[]; adapterSpecs: AdapterSpec[] } => ({
-  // Codex runs over its app server: one long-lived thread per session.
-  adapters: [createAgyAdapter(), createCodexAppServer(), createOpencodeAdapter()],
-  adapterSpecs: [claudeSpec],
-});
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'localhost']);
 
@@ -115,7 +113,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   const detachLogTap = tapStderrLogs(logBuffer);
 
   try {
-    const wrappers = opts.wrappers ?? WRAPPERS();
+    const wrappers = opts.wrappers
+      ? { adapters: opts.wrappers.adapters ?? [], adapterSpecs: opts.wrappers.adapterSpecs ?? [] }
+      : await resolveHarnessProviders(opts.providers ?? createDefaultHarnessProviders());
     const specs = [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])].map((spec) =>
       defineExecAdapter(spec),
     );
@@ -138,6 +138,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       version: '0.1.0',
       startedAt: Date.now(),
       turnTimeoutMs,
+      ...(opts.extraModules ? { extraModules: opts.extraModules } : {}),
     });
 
     const server = createServer((req, res) => {
@@ -203,6 +204,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     const close = (): Promise<void> => {
       closing ??= (async () => {
         detachLogTap();
+        wire.dispose?.();
         await new Promise<void>((done) => {
           server.close(() => done());
           // An open SSE connection would otherwise keep `close` waiting forever.

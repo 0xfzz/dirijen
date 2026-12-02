@@ -1,0 +1,431 @@
+import { ArrowCounterClockwise, At, CaretRight, Copy, File, Folder, SpinnerGap } from '@phosphor-icons/react';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { formatFileSize } from '@/components/attachment-strip.tsx';
+import { EmptyState } from '@/components/empty-state.tsx';
+import { SearchInput } from '@/components/search-input.tsx';
+import { useToast } from '@/components/toast-provider.tsx';
+import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
+import { Button } from '@/components/ui/button.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Label } from '@/components/ui/label.tsx';
+import { mentionInComposer } from '@/lib/composer-mention.ts';
+import { copyToClipboard } from '@/lib/format.ts';
+import { cn } from '@/lib/utils.ts';
+import { classifyFile } from '../../shared/file-kind.ts';
+import type { SessionDirEntry, SessionFilesListData } from '../../shared/git-types.ts';
+import { buildPromptReference, referencePath } from '../../shared/prompt-reference.ts';
+import { useFilesApi } from '../hooks/app-context.tsx';
+import { type FileRef, fileKindIcon } from './file-preview.tsx';
+
+interface FileBrowserProps {
+  sessionId: string;
+  root: string;
+  selectedPath?: string | null | undefined;
+  path: string;
+  onPathChange: (path: string) => void;
+  hidden: boolean;
+  onHiddenChange: (hidden: boolean) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
+  onOpenFile: (file: FileRef) => void;
+}
+
+function breadcrumbParts(path: string): Array<{ label: string; path: string }> {
+  if (path === '') return [];
+  return path.split('/').map((segment, index, parts) => ({
+    label: segment,
+    path: parts.slice(0, index + 1).join('/'),
+  }));
+}
+
+export function FileBrowser({
+  sessionId,
+  root,
+  selectedPath,
+  path,
+  onPathChange,
+  hidden,
+  onHiddenChange,
+  query,
+  onQueryChange,
+  onOpenFile,
+}: FileBrowserProps) {
+  const client = useFilesApi();
+  const toast = useToast();
+  const hiddenId = useId();
+  const [listing, setListing] = useState<SessionFilesListData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [matches, setMatches] = useState<Array<{ path: string; name: string }>>([]);
+  const [searchPending, setSearchPending] = useState(false);
+  const [searchTruncated, setSearchTruncated] = useState(false);
+
+  const loadDirectory = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await client.sessionFilesList(sessionId, { path, hidden });
+      setListing(res);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to list files');
+      setListing(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [client, hidden, path, sessionId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void client
+      .sessionFilesList(sessionId, { path, hidden })
+      .then((res) => {
+        if (!cancelled) setListing(res);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Unable to list files');
+          setListing(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, hidden, path, sessionId]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed === '') {
+      setMatches([]);
+      setSearchPending(false);
+      setSearchTruncated(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchPending(true);
+    const timer = setTimeout(() => {
+      void client
+        .sessionFilesSearch(sessionId, trimmed)
+        .then((res) => {
+          if (cancelled) return;
+          setMatches(res.matches);
+          setSearchTruncated(res.truncated);
+        })
+        .catch(() => {
+          if (!cancelled) setMatches([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchPending(false);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [client, query, sessionId]);
+
+  const searching = query.trim() !== '';
+  const crumbs = breadcrumbParts(path);
+
+  const openEntryFile = (entry: SessionDirEntry): void => {
+    onOpenFile({
+      path: entry.path,
+      name: entry.name,
+      fileKind: entry.fileKind ?? classifyFile(entry.name),
+      size: entry.size,
+      mtimeMs: entry.mtimeMs,
+    });
+  };
+
+  const quickMention = (relPath: string, name: string): void => {
+    const ref = buildPromptReference({
+      kind: 'file',
+      label: referencePath(root, relPath),
+      name,
+      token: `@${relPath}`,
+    });
+    if (ref === null) return;
+    mentionInComposer(ref);
+    toast.push(`Added ${name} to prompt`, 'info');
+  };
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-sidebar/40" data-ui="files-browser">
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2.5 py-1.5">
+        <nav
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-0.5"
+          aria-label="Current directory"
+        >
+          <Button
+            type="button"
+            variant={path === '' ? 'secondary' : 'ghost'}
+            size="xs"
+            onClick={() => onPathChange('')}
+            className="shrink-0 gap-1 touch-or-compact:min-h-8"
+          >
+            <Folder size={13} aria-hidden="true" />
+            <span>Root</span>
+          </Button>
+          {crumbs.map((crumb) => (
+            <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
+              <CaretRight size={10} className="text-muted-foreground" aria-hidden="true" />
+              <Button
+                type="button"
+                variant={crumb.path === path ? 'secondary' : 'ghost'}
+                size="xs"
+                onClick={() => onPathChange(crumb.path)}
+                className="max-w-32 truncate font-mono touch-or-compact:min-h-8"
+                title={crumb.path}
+              >
+                {crumb.label}
+              </Button>
+            </span>
+          ))}
+        </nav>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Copy path: ${path || '/'}`}
+          title={`Copy path: ${path || '/'}`}
+          className="shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+          onClick={() => {
+            void copyToClipboard(path || root).then((ok) => {
+              if (ok) toast.push('Copied directory path', 'info');
+            });
+          }}
+        >
+          <Copy size={13} aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Refresh files"
+          title="Refresh files"
+          className="shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+          onClick={() => void loadDirectory()}
+        >
+          <ArrowCounterClockwise size={13} aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-2">
+        <SearchInput
+          value={query}
+          onValueChange={onQueryChange}
+          placeholder="Search filenames…"
+          aria-label="Search filenames"
+          clearLabel="Clear file search"
+          wrapperClassName="min-w-0 flex-1"
+          className="h-8 text-ui-xs"
+        />
+        <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-background/60 px-2 py-1">
+          <Checkbox
+            id={hiddenId}
+            checked={hidden}
+            onCheckedChange={(checked) => onHiddenChange(checked === true)}
+          />
+          <Label htmlFor={hiddenId} className="cursor-pointer text-ui-2xs text-muted-foreground">
+            Hidden
+          </Label>
+        </div>
+      </div>
+
+      {searching ? (
+        <div
+          className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5"
+          role="listbox"
+          aria-label="Search results"
+        >
+          {searchPending ? (
+            <div className="flex items-center justify-center gap-2 px-3 py-6 text-ui-xs text-muted-foreground">
+              <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
+              <span>Searching workspace files…</span>
+            </div>
+          ) : matches.length === 0 ? (
+            <EmptyState
+              title="No matching files"
+              hint={`No files matched "${query.trim()}".`}
+              className="py-8"
+            />
+          ) : (
+            <div className="space-y-0.5">
+              {matches.map((match) => {
+                const active = selectedPath === match.path;
+                const kind = classifyFile(match.name);
+                return (
+                  <div
+                    key={match.path}
+                    className={cn(
+                      'group/row flex items-center gap-1 rounded-lg pr-1 transition-colors',
+                      active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/55',
+                    )}
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => onOpenFile({ path: match.path, name: match.name, fileKind: kind })}
+                      className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent"
+                      title={match.path}
+                    >
+                      <span className="shrink-0 text-muted-foreground">{fileKindIcon(kind, 14)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-ui-xs font-medium text-foreground">
+                          {match.name}
+                        </span>
+                        <span className="block truncate font-mono text-ui-2xs text-muted-foreground">
+                          {match.path}
+                        </span>
+                      </span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Mention ${match.name}`}
+                      title={`Mention ${match.path}`}
+                      onClick={() => quickMention(match.path, match.name)}
+                      className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:min-h-8 touch-or-compact:min-w-8 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                    >
+                      <At size={12} aria-hidden="true" />
+                    </Button>
+                  </div>
+                );
+              })}
+              {searchTruncated ? (
+                <div className="border-t border-border/60 px-2.5 py-2 text-ui-2xs text-muted-foreground">
+                  Search limited to the first {matches.length} matches.
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5" role="listbox" aria-label="Files">
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 px-3 py-8 text-ui-xs text-muted-foreground">
+              <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
+              <span>Loading files…</span>
+            </div>
+          ) : error !== null ? (
+            <div className="p-2">
+              <Alert variant="destructive">
+                <AlertDescription className="text-ui-xs">{error}</AlertDescription>
+              </Alert>
+            </div>
+          ) : listing !== null && listing.entries.length === 0 ? (
+            <EmptyState title="Empty directory" hint="No visible files in this folder." className="py-8" />
+          ) : listing !== null ? (
+            <div className="space-y-0.5">
+              {listing.entries.map((entry) => {
+                if (entry.kind === 'directory') {
+                  return (
+                    <Button
+                      key={entry.path}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      role="option"
+                      aria-selected={false}
+                      onClick={() => onPathChange(entry.path)}
+                      className="h-auto min-h-8 w-full justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-accent/55"
+                      title={entry.path}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Folder
+                          size={15}
+                          weight="duotone"
+                          className="shrink-0 text-info"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate text-ui-xs font-medium text-foreground">{entry.name}</span>
+                      </span>
+                      <CaretRight size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                  );
+                }
+
+                if (entry.kind === 'file') {
+                  const active = selectedPath === entry.path;
+                  const kind = entry.fileKind ?? classifyFile(entry.name);
+                  const sizeLabel = formatFileSize(entry.size);
+                  return (
+                    <div
+                      key={entry.path}
+                      className={cn(
+                        'group/row flex items-center gap-1 rounded-lg pr-1 transition-colors',
+                        active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/55',
+                      )}
+                    >
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => openEntryFile(entry)}
+                        className="h-auto min-h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent"
+                        title={entry.path}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 text-muted-foreground">{fileKindIcon(kind, 14)}</span>
+                          <span className="truncate text-ui-xs font-medium text-foreground">
+                            {entry.name}
+                          </span>
+                        </span>
+                        {sizeLabel ? (
+                          <span className="shrink-0 font-mono text-ui-2xs tabular-nums text-muted-foreground">
+                            {sizeLabel}
+                          </span>
+                        ) : null}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Mention ${entry.name}`}
+                        title={`Mention ${entry.path}`}
+                        onClick={() => quickMention(entry.path, entry.name)}
+                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:min-h-8 touch-or-compact:min-w-8 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                      >
+                        <At size={12} aria-hidden="true" />
+                      </Button>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={entry.path}
+                    role="presentation"
+                    className="flex min-h-8 items-center justify-between gap-2 px-2 py-1.5 text-ui-xs text-muted-foreground/70"
+                    title={entry.path}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <File size={14} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{entry.name}</span>
+                    </span>
+                    <span className="shrink-0 text-ui-2xs">symlink</span>
+                  </div>
+                );
+              })}
+              {listing.truncated ? (
+                <div className="border-t border-border/60 px-2.5 py-2 text-ui-2xs text-muted-foreground">
+                  Showing first {listing.entries.length} of {listing.total} entries.
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}

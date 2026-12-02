@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AdapterSummary, Session, StreamItem, Workspace } from '../../shared/api.ts';
-import type { WireClient } from '../lib/api.ts';
+import type { SessionApi, SystemApi, WorkspaceApi } from '../lib/api.ts';
 import { describeError } from './errors.ts';
 import type { EventHub } from './event-hub.ts';
+
+export type SessionsClient = Pick<SystemApi, 'info'> &
+  Pick<SessionApi, 'sessions' | 'session'> &
+  Pick<WorkspaceApi, 'workspaces'>;
 
 export interface SessionsState {
   /** Active (non-archived) conversations, newest updated first. */
@@ -19,6 +23,7 @@ export interface SessionsState {
   upsertSession: (session: Session) => void;
   removeSession: (sessionId: string) => void;
   upsertWorkspace: (workspace: Workspace) => void;
+  removeWorkspace: (workspaceId: string) => void;
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -101,7 +106,7 @@ function patchSessionFromEvent(session: Session, item: StreamItem): Session | nu
  * title, model, mode, config, and commands update immediately with zero
  * debounce or polling roundtrips.
  */
-export function useSessions(client: WireClient, events: EventHub): SessionsState {
+export function useSessions(client: SessionsClient, events: EventHub): SessionsState {
   const [allSessions, setAllSessions] = useState<Session[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [adapters, setAdapters] = useState<AdapterSummary[]>([]);
@@ -139,6 +144,10 @@ export function useSessions(client: WireClient, events: EventHub): SessionsState
       next[idx] = workspace;
       return next;
     });
+  }, []);
+
+  const removeWorkspace = useCallback((workspaceId: string): void => {
+    setWorkspaces((prev) => prev.filter((w) => w.id !== workspaceId));
   }, []);
 
   const fetchCreated = useCallback(
@@ -283,5 +292,6 @@ export function useSessions(client: WireClient, events: EventHub): SessionsState
     upsertSession,
     removeSession,
     upsertWorkspace,
+    removeWorkspace,
   };
 }

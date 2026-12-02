@@ -1,4 +1,4 @@
-import { Copy, DownloadSimple } from '@phosphor-icons/react';
+import { Copy } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -11,11 +11,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog.tsx';
 import type { Session } from '../../../shared/api.ts';
-import type { WireClient } from '../../lib/api.ts';
+import type { SessionApi } from '../../lib/api.ts';
 import type { ControlProps } from './control-props.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 export type ExportFormat = 'json' | 'markdown';
+export type ExportClient = Pick<SessionApi, 'exportSession'>;
 
 /**
  * The export as text the dialog can render.
@@ -26,7 +27,7 @@ export function exportTextFor(result: unknown): string {
 }
 
 /** Shared hook so both header menus and the inspector can export a session. */
-export function useSessionExport(client: WireClient, sessionId: string | undefined) {
+export function useSessionExport(client: ExportClient, sessionId: string | undefined) {
   const toast = useToast();
   const [pending, setPending] = useState<ExportFormat | null>(null);
   const [format, setFormat] = useState<ExportFormat>('json');
@@ -97,9 +98,9 @@ export function ExportDialog({
         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
           Close
         </Button>
-        <Button type="button" onClick={onCopy}>
+        <Button type="button" onClick={onCopy} className="gap-1.5">
           <Copy size={14} aria-hidden="true" />
-          Copy
+          <span>Copy</span>
         </Button>
       </DialogFooter>
     </Dialog>
@@ -109,7 +110,7 @@ export function ExportDialog({
 /**
  * The transcript as a file the user can keep.
  */
-export function ExportControl({ client, session }: ControlProps) {
+export function ExportControl({ client, session }: ControlProps<ExportClient>) {
   const exp = useSessionExport(client, session.id);
 
   return (
@@ -122,7 +123,6 @@ export function ExportControl({ client, session }: ControlProps) {
           onClick={() => exp.load('json')}
           disabled={exp.pending !== null}
         >
-          <DownloadSimple size={14} aria-hidden="true" />
           {exp.pending === 'json' ? 'Exporting…' : 'Export JSON'}
         </Button>
         <Button
@@ -132,7 +132,6 @@ export function ExportControl({ client, session }: ControlProps) {
           onClick={() => exp.load('markdown')}
           disabled={exp.pending !== null}
         >
-          <DownloadSimple size={14} aria-hidden="true" />
           {exp.pending === 'markdown' ? 'Exporting…' : 'Export Markdown'}
         </Button>
       </div>

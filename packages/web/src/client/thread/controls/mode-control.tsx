@@ -1,11 +1,13 @@
-import { CaretDown, Check, ShieldCheck } from '@phosphor-icons/react';
+import { CaretDown, ShieldCheck } from '@phosphor-icons/react';
 import { useState } from 'react';
+import { OptionListItem } from '@/components/option-item.tsx';
 import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.tsx';
 import { cn } from '@/lib/utils.ts';
 import { useSessionSync } from '../../hooks/app-context.tsx';
+import type { SessionApi } from '../../lib/api.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -15,7 +17,7 @@ import { RefusalNotice } from './refusal.tsx';
 /**
  * Compact composer toolbar chip + popover for switching the autonomy mode.
  */
-export function ModeChip({ client, session, adapter }: ControlProps) {
+export function ModeChip({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setMode'>>) {
   const toast = useToast();
   const { upsertSession } = useSessionSync();
   const [open, setOpen] = useState(false);
@@ -52,16 +54,19 @@ export function ModeChip({ client, session, adapter }: ControlProps) {
       <PopoverTrigger
         variant="ghost"
         size="xs"
-        title={blocked && gate.reason !== null ? gate.reason : `Mode: ${displayLabel}`}
-        className={cn('max-w-40 text-muted-foreground hover:text-foreground', blocked ? 'opacity-70' : '')}
+        title={blocked && gate.reason !== null ? gate.reason : `Permission mode: ${displayLabel}`}
+        className={cn(
+          'min-w-0 max-w-36 @[420px]/thread:max-w-44 text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground',
+          blocked ? 'opacity-70' : '',
+        )}
       >
-        <ShieldCheck size={13} aria-hidden="true" className="shrink-0" />
+        <ShieldCheck size={13} className="shrink-0 text-subtle-foreground" aria-hidden="true" />
         <span className="truncate">{displayLabel}</span>
-        <CaretDown size={11} aria-hidden="true" className="shrink-0 opacity-70" />
+        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="start" className="w-64 space-y-2.5 p-3">
-        <div className="text-ui-xs font-medium text-foreground">Permission mode</div>
+      <PopoverContent side="top" align="start" className="w-[min(16rem,calc(100vw-16px))] space-y-2.5 p-3">
+        <div className="text-ui-xs font-medium text-foreground">Approval mode</div>
 
         {reported !== null && reported !== current ? (
           <div className="text-ui-2xs text-muted-foreground">
@@ -73,43 +78,22 @@ export function ModeChip({ client, session, adapter }: ControlProps) {
           <DisabledReason reason={gate.reason} />
         ) : hasChoices ? (
           <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
-            <button
-              type="button"
+            <OptionListItem
+              label="Harness default"
+              selected={current === null}
               disabled={busy}
               onClick={() => apply(null)}
-              className={cn(
-                'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-sm transition-colors hover:bg-accent',
-                current === null ? 'bg-accent/70 font-medium text-foreground' : 'text-foreground',
-              )}
-            >
-              <span className="min-w-0 flex-1 truncate">Harness default</span>
-              {current === null ? <Check size={13} aria-hidden="true" className="shrink-0" /> : null}
-            </button>
-            {modes.map((mode) => {
-              const active = current === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => apply(mode.id)}
-                  className={cn(
-                    'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-ui-sm transition-colors hover:bg-accent',
-                    active ? 'bg-accent/70 font-medium text-foreground' : 'text-foreground',
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate">{mode.name}</div>
-                    {mode.detail === undefined ? null : (
-                      <div className="line-clamp-2 text-ui-2xs font-normal text-muted-foreground">
-                        {mode.detail}
-                      </div>
-                    )}
-                  </div>
-                  {active ? <Check size={13} aria-hidden="true" className="mt-0.5 shrink-0" /> : null}
-                </button>
-              );
-            })}
+            />
+            {modes.map((mode) => (
+              <OptionListItem
+                key={mode.id}
+                label={mode.name ?? mode.id}
+                description={mode.detail}
+                selected={current === mode.id}
+                disabled={busy}
+                onClick={() => apply(mode.id)}
+              />
+            ))}
           </div>
         ) : (
           <div className="space-y-2">

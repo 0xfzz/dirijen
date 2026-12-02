@@ -1,4 +1,3 @@
-import { Broom, Warning } from '@phosphor-icons/react';
 import { Separator } from '@/components/ui/separator.tsx';
 import type { Block } from '../../shared/api.ts';
 import { usageNumber } from './status.ts';
@@ -19,12 +18,7 @@ export function CompactionBlockView({ block }: { block: CompactionBlock }) {
   return (
     <div data-block="compaction" className="flex items-center gap-2 py-1 text-muted-foreground">
       <Separator className="flex-1" />
-      <span className="flex shrink-0 items-center gap-1.5 text-ui-2xs">
-        {block.status === 'failed' ? (
-          <Warning size={12} aria-hidden="true" />
-        ) : (
-          <Broom size={12} aria-hidden="true" />
-        )}
+      <span className="shrink-0 text-ui-2xs">
         {WORD[block.status]}
         {parts.length > 0 ? ` · ${parts.join(' · ')}` : ''}
       </span>

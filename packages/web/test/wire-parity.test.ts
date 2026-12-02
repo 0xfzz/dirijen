@@ -1,134 +1,147 @@
 /**
- * The mechanical-map guard (PLAN §6, §10 M2 done-condition).
+ * Structural parity checks over the modular `src/server/routes/*.ts` router.
  *
- * Interface C is only honest if **every route is one core call**. That is rule
- * R2: the moment a route needs real logic, the logic belongs in core. This test
- * is what stops that rule from decaying into a comment — it reads the actual
- * route table out of `src/server/wire.ts` and asserts every entry has interface B
- * behind it.
- *
- * It is deliberately a *source* check, not a behavioural one: it must fail when
- * someone adds a route, not only when a test happens to exercise it.
+ * Interface B is a contract; Interface C (`wire.ts` + `src/server/routes/*.ts`)
+ * is meant to stay a thin HTTP/SSE projection over it. These tests statically
+ * extract every Hono route registration and assert:
+ *   1. All 61 Interface C routes are registered without duplicates.
+ *   2. Non-client-owned routes delegate to `dirijen.<ns>.<method>`.
+ *   3. `GET /api/events` uses both `dirijen.events.history(` and `dirijen.events.subscribe(`.
+ *   4. No wire/route module reaches past `@dirijen/core` into deep core subpaths.
  */
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const WIRE = join(HERE, '..', 'src', 'server', 'wire.ts');
+const SERVER_DIR = join(HERE, '..', 'src', 'server');
+const ROUTES_DIR = join(SERVER_DIR, 'routes');
+const WIRE = join(SERVER_DIR, 'wire.ts');
+const ROUTER = join(SERVER_DIR, 'router.ts');
 
-/**
- * Routes that legitimately make no core call.
- *
- * - `GET /api/health` reports the *server's* own facts (uptime, version). Core
- *   has no opinion about a process that hosts it, so there is nothing to call.
- * - `GET /api/events` is the SSE stream; its handler is the named `streamEvents`
- *   function rather than an inline arrow, and it calls `events.history()` then
- *   `events.subscribe()` — asserted separately below.
- */
-const NO_DIRECT_CALL = new Set([
-  'GET /api/health',
-  'GET /api/events',
+const CLIENT_OWNED_ROUTES = new Set<string>([
+  'GET /api/fs/dirs',
+  'GET /api/fs/files',
+  'GET /api/workspaces',
+  'GET /api/workspaces/:id',
+  'POST /api/workspaces',
+  'PATCH /api/workspaces/:id',
+  'DELETE /api/workspaces/:id',
+  'POST /api/workspaces/:id/worktrees',
+  'DELETE /api/workspaces/:id/worktrees',
+  'POST /api/attachments',
+  'GET /api/attachments/:id',
+  'DELETE /api/attachments/:id',
   'GET /api/logs',
   'GET /api/logs/stream',
 ]);
 
-/** Routes that manage web client UI/workspace state rather than core protocol state. */
-const CLIENT_OWNED_CALLS = new Set([
-  'GET /api/workspaces',
-  'GET /api/workspaces/:id',
-  'POST /api/workspaces',
-  'POST /api/sessions/:id/rename',
-  'POST /api/sessions/:id/archive',
-  'POST /api/sessions/:id/seen',
-]);
+const NO_DIRECT_CALL = new Set<string>(['GET /api/health']);
 
-interface Declared {
-  method: string;
-  path: string;
-  calls: string[];
+interface ParsedRoute {
+  key: string;
+  file: string;
+  body: string;
 }
 
-function readRoutes(): { routes: Declared[]; source: string } {
-  const source = readFileSync(WIRE, 'utf8');
+function readRouteModules(): {
+  files: Array<{ name: string; path: string; source: string }>;
+  routes: ParsedRoute[];
+} {
+  const entries = readdirSync(ROUTES_DIR)
+    .filter((name) => name.endsWith('.ts'))
+    .sort();
 
-  // Everything from the route table declaration onwards, split per `route(...)`.
-  const tableStart = source.indexOf('const routes: Route[] = [');
-  assert.ok(tableStart >= 0, 'wire.ts must declare `const routes: Route[]`');
-  const table = source.slice(tableStart);
-
-  const chunks = table.split(/\n\s*(?=route\()/).filter((chunk) => chunk.trimStart().startsWith('route('));
-
-  const routes = chunks.map((chunk) => {
-    const head = /^route\('([A-Z]+)',\s*'([^']+)'/.exec(chunk.trimStart());
-    assert.ok(head, `unparsable route declaration: ${chunk.slice(0, 80)}`);
-    const [, method, path] = head as unknown as [string, string, string];
-    const calls = [
-      ...chunk.matchAll(/dirijen\.(adapters|workspaces|sessions|attention|policy|events)\.(\w+)/g),
-    ].map((match) => `${match[1]}.${match[2]}`);
-    return { method, path, calls: [...new Set(calls)] };
+  const files = entries.map((name) => {
+    const path = join(ROUTES_DIR, name);
+    return { name, path, source: readFileSync(path, 'utf8') };
   });
 
-  return { routes, source };
+  const routes: ParsedRoute[] = [];
+  const pattern = /\bapp\.(get|post|patch|delete)\(\s*'([^']+)'\s*,/g;
+
+  for (const file of files) {
+    const matches = [...file.source.matchAll(pattern)];
+    for (let i = 0; i < matches.length; i += 1) {
+      const match = matches[i];
+      if (!match) continue;
+      const method = (match[1] ?? '').toUpperCase();
+      const routePath = match[2] ?? '';
+      const start = match.index ?? 0;
+      const end = matches[i + 1]?.index ?? file.source.length;
+      routes.push({
+        key: `${method} ${routePath}`,
+        file: file.name,
+        body: file.source.slice(start, end),
+      });
+    }
+  }
+
+  return { files, routes };
 }
 
 test('the route table declares the expected number of routes', () => {
-  const { routes } = readRoutes();
+  const { routes } = readRouteModules();
   assert.equal(
     routes.length,
-    44,
-    `expected 44 interface C routes (PLAN §6 + web logs), found ${routes.length}: ${routes
-      .map((route) => `${route.method} ${route.path}`)
+    61,
+    `expected 61 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+      .map((r) => r.key)
       .join(', ')}`,
   );
 });
 
-test('every route has exactly one core call behind it (the mechanical-map rule)', () => {
-  const { routes } = readRoutes();
-  const offenders: string[] = [];
+test('every route has a core call behind it (the mechanical-map rule)', () => {
+  const { routes } = readRouteModules();
+  const missing: string[] = [];
 
   for (const route of routes) {
-    const key = `${route.method} ${route.path}`;
-    if (NO_DIRECT_CALL.has(key) || CLIENT_OWNED_CALLS.has(key)) continue;
-    if (route.calls.length === 0) offenders.push(`${key} → no core call`);
+    if (NO_DIRECT_CALL.has(route.key) || CLIENT_OWNED_ROUTES.has(route.key)) continue;
+    if (!/\bdirijen\.[a-z]+\s*\.\s*[a-zA-Z]+\(/.test(route.body)) {
+      missing.push(`${route.key} (${route.file})`);
+    }
   }
 
-  assert.deepEqual(
-    offenders,
-    [],
-    `these routes do not map onto interface B, so they contain logic that belongs in core (R2):\n  ${offenders.join('\n  ')}`,
-  );
+  assert.deepEqual(missing, [], `routes without a dirijen.<ns>.<method> call: ${missing.join(', ')}`);
 });
 
 test('the SSE route backfills and follows through events.history + events.subscribe', () => {
-  const { source } = readRoutes();
-  // The handler is named, so assert its body separately rather than skip it.
-  const handler = source.slice(source.indexOf('const streamEvents: Handler'));
-  assert.match(handler, /dirijen\.events\.history\(/, 'the stream must backfill from history()');
-  assert.match(handler, /dirijen\.events\.subscribe\(/, 'the stream must follow subscribe()');
+  const { routes } = readRouteModules();
+  const sse = routes.find((r) => r.key === 'GET /api/events');
+  assert.ok(sse, 'GET /api/events must be registered');
+  assert.match(sse.body, /dirijen\.events\s*\.history\(/);
+  assert.match(sse.body, /dirijen\.events\s*\.subscribe\(/);
 });
 
-test('no route reaches past interface B into a deep core import', () => {
-  const { source } = readRoutes();
-  const deepImports = [...source.matchAll(/from\s+'@dirijen\/core\/([^']+)'/g)].map((match) => match[1]);
+test('no wire or route module reaches past interface B into a deep core import', () => {
+  const { files } = readRouteModules();
+  const targets = [WIRE, ROUTER, ...files.map((f) => f.path)];
+  const deepImports: string[] = [];
+
+  for (const filePath of targets) {
+    const source = readFileSync(filePath, 'utf8');
+    const matches = source.matchAll(/from\s+['"]@dirijen\/core\/[^'"]+['"]/g);
+    for (const m of matches) {
+      deepImports.push(`${filePath}: ${m[0]}`);
+    }
+  }
+
   assert.deepEqual(
     deepImports,
     [],
-    `wire.ts must import only the @dirijen/core entrypoint (rule R1); found: ${deepImports.join(', ')}`,
+    `wire layer must import only the @dirijen/core entrypoint (rule R1); found: ${deepImports.join(', ')}`,
   );
 });
 
 test('every route in the table is unique (no shadowed handler)', () => {
-  const { routes } = readRoutes();
-  const seen = new Set<string>();
-  const duplicates: string[] = [];
+  const { routes } = readRouteModules();
+  const counts = new Map<string, number>();
   for (const route of routes) {
-    const key = `${route.method} ${route.path}`;
-    if (seen.has(key)) duplicates.push(key);
-    seen.add(key);
+    counts.set(route.key, (counts.get(route.key) ?? 0) + 1);
   }
-  assert.deepEqual(duplicates, [], `duplicate route declarations: ${duplicates.join(', ')}`);
+  const duplicates = [...counts.entries()].filter(([, n]) => n > 1).map(([key]) => key);
+  assert.deepEqual(duplicates, [], `duplicate routes found: ${duplicates.join(', ')}`);
 });

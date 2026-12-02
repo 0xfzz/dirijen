@@ -1,19 +1,13 @@
-import {
-  ArrowDown,
-  CaretDown,
-  CaretRight,
-  Check,
-  CircleNotch,
-  Copy,
-  Robot,
-  Wrench,
-} from '@phosphor-icons/react';
+import { ArrowDown, CaretRight } from '@phosphor-icons/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AttachmentStrip } from '@/components/attachment-strip.tsx';
+import { CopyButton } from '@/components/copy-button.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
+import { Skeleton } from '@/components/ui/skeleton.tsx';
 import type { Block, Message } from '../../shared/api.ts';
-import { copyToClipboard, formatRelativeTime } from '../lib/format.ts';
+import { formatRelativeTime } from '../lib/format.ts';
 import { BlockView } from '../transcript/block-view.tsx';
 import { usageNumber } from '../transcript/status.ts';
 
@@ -24,6 +18,7 @@ interface TranscriptViewProps {
   hasOlder?: boolean | undefined;
   loadingOlder?: boolean | undefined;
   onLoadOlder?: (() => void) | undefined;
+  resolveAttachmentUrl?: ((url: string) => string) | undefined;
 }
 
 /** Distance from the bottom, in px, that still counts as "pinned". */
@@ -113,14 +108,16 @@ function ActivityGroup({ blocks }: { blocks: readonly Block[] }) {
       data-block="activity_group"
       className="overflow-hidden rounded-lg border border-border/70 bg-muted/20"
     >
-      <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/40">
-        <span className="shrink-0 text-muted-foreground">
-          {running ? (
-            <CircleNotch size={14} aria-hidden="true" className="animate-spin text-info" />
-          ) : (
-            <Wrench size={14} aria-hidden="true" />
-          )}
-        </span>
+      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/40">
+        {running ? (
+          <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
+        ) : (
+          <CaretRight
+            size={13}
+            className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trig:rotate-90"
+            aria-hidden="true"
+          />
+        )}
         <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
           {running ? 'Running steps' : 'Steps'} · {summaryParts.join(', ')}
         </span>
@@ -133,9 +130,6 @@ function ActivityGroup({ blocks }: { blocks: readonly Block[] }) {
             {blocks.length} done
           </Badge>
         ) : null}
-        <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-          {open ? <CaretDown size={12} /> : <CaretRight size={12} />}
-        </span>
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-1.5 border-t border-border/50 p-2">
         {blocks.map((block, offset) => (
@@ -171,10 +165,19 @@ function formatUsageSummary(block: Extract<Block, { type: 'usage' }>): string | 
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
-const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
+const MessageRow = memo(function MessageRow({
+  message,
+  resolveAttachmentUrl,
+}: {
+  message: Message;
+  resolveAttachmentUrl?: ((url: string) => string) | undefined;
+}) {
   const isUser = message.role === 'user';
   const isSubagent = message.agentId !== undefined;
-  const [copied, setCopied] = useState(false);
+
+  const attachments = message.attachments ?? [];
+  const hasAttachments = attachments.length > 0;
+  const hideSyntheticBody = isUser && hasAttachments && message.syntheticText === true;
 
   const plainText = messagePlainText(message);
   const trailingBlock = message.blocks.at(-1);
@@ -185,15 +188,6 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
   const usageText = trailingUsage === null ? null : formatUsageSummary(trailingUsage);
   const timeText = message.at > 0 ? formatRelativeTime(message.at) : '';
 
-  const copyMessage = (): void => {
-    if (plainText === '') return;
-    void copyToClipboard(plainText).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
   return (
     <div
       data-role={message.role}
@@ -203,40 +197,58 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
       <div
         className={[
           'min-w-0',
-          isUser ? 'max-w-[85%]' : 'w-full',
+          isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
           isSubagent ? 'border-l-2 border-border pl-3' : '',
         ].join(' ')}
       >
         {isSubagent ? (
           <div className="mb-1 flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-            <Robot size={11} aria-hidden="true" />
+            <Badge variant="outline">Agent</Badge>
             <span className="truncate font-mono">{message.agentId}</span>
-            <Badge variant="outline">subagent</Badge>
           </div>
         ) : null}
 
-        <div
-          className={
-            isUser
-              ? 'space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-card'
-              : 'space-y-2.5'
-          }
-        >
-          {message.blocks.length === 0 ? (
-            <div className="text-ui-sm text-muted-foreground">(empty message)</div>
-          ) : isUser || segments === null ? (
-            // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
-            message.blocks.map((block, index) => <BlockView key={index} block={block} plain />)
-          ) : (
-            segments.map((seg) =>
-              seg.kind === 'activity_group' ? (
-                <ActivityGroup key={`grp-${seg.startIndex}`} blocks={seg.blocks} />
-              ) : (
-                <BlockView key={`blk-${seg.startIndex}`} block={seg.block} />
-              ),
-            )
-          )}
-        </div>
+        {hasAttachments ? (
+          <AttachmentStrip
+            variant="transcript"
+            align={isUser ? 'end' : 'start'}
+            resolveUrl={resolveAttachmentUrl}
+            items={attachments.map((att, index) => ({
+              key: att.id ?? `${message.id}-att-${index}`,
+              name: att.name,
+              mediaType: att.mediaType,
+              size: att.size,
+              previewUrl:
+                att.previewUrl ??
+                (att.uri?.startsWith('data:') || att.uri?.startsWith('http') ? att.uri : undefined),
+            }))}
+          />
+        ) : null}
+
+        {hideSyntheticBody ? null : (
+          <div
+            className={
+              isUser
+                ? 'space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-card'
+                : 'space-y-2.5'
+            }
+          >
+            {message.blocks.length === 0 ? (
+              <div className="text-ui-sm text-muted-foreground">(empty message)</div>
+            ) : isUser || segments === null ? (
+              // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
+              message.blocks.map((block, index) => <BlockView key={index} block={block} plain />)
+            ) : (
+              segments.map((seg) =>
+                seg.kind === 'activity_group' ? (
+                  <ActivityGroup key={`grp-${seg.startIndex}`} blocks={seg.blocks} />
+                ) : (
+                  <BlockView key={`blk-${seg.startIndex}`} block={seg.block} />
+                ),
+              )
+            )}
+          </div>
+        )}
 
         {!isUser &&
         (usageText !== null || message.model !== undefined || plainText !== '' || timeText !== '') ? (
@@ -249,23 +261,16 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
             ) : null}
             {timeText !== '' ? <span>{timeText}</span> : null}
             {plainText !== '' ? (
-              <button
-                type="button"
-                onClick={copyMessage}
-                aria-label="Copy message"
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground"
-              >
-                {copied ? (
-                  <Check size={11} aria-hidden="true" className="text-positive" />
-                ) : (
-                  <Copy size={11} aria-hidden="true" />
-                )}
-                {copied ? 'Copied' : 'Copy'}
-              </button>
+              <CopyButton
+                text={plainText}
+                label="Copy message"
+                iconSize={12}
+                className="text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+              />
             ) : null}
           </div>
         ) : isUser && timeText !== '' ? (
-          <div className="mt-1 flex justify-end text-ui-2xs text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="mt-1 flex justify-end text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100">
             {timeText}
           </div>
         ) : null}
@@ -288,6 +293,7 @@ export function TranscriptView({
   hasOlder = false,
   loadingOlder = false,
   onLoadOlder,
+  resolveAttachmentUrl,
 }: TranscriptViewProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -351,17 +357,29 @@ export function TranscriptView({
             </div>
           ) : null}
           {loading && messages.length === 0 ? (
-            <div className="py-12 text-center text-ui-sm text-muted-foreground">Loading conversation…</div>
+            <div className="space-y-4 py-8">
+              <div className="flex justify-end">
+                <Skeleton className="h-10 w-56 rounded-2xl" />
+              </div>
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+              <div className="text-center text-ui-xs text-muted-foreground">Loading conversation…</div>
+            </div>
           ) : messages.length === 0 ? (
             <div className="py-12 text-center text-ui-sm text-muted-foreground">
               No messages yet. Send a prompt below to get started.
             </div>
           ) : (
-            messages.map((message) => <MessageRow key={message.id} message={message} />)
+            messages.map((message) => (
+              <MessageRow key={message.id} message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
+            ))
           )}
           {busy ? (
             <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-              <CircleNotch size={13} aria-hidden="true" className="animate-spin text-info" />
+              <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
               <span>Working…</span>
             </div>
           ) : null}
@@ -374,15 +392,15 @@ export function TranscriptView({
             size="sm"
             variant="outline"
             shape="pill"
-            className="pointer-events-auto bg-background/95 shadow-raised backdrop-blur-xs"
+            className="pointer-events-auto gap-1.5 bg-background/95 shadow-raised backdrop-blur-xs"
             onClick={() => {
               pinnedRef.current = true;
               setPinned(true);
               scrollToBottom();
             }}
           >
-            <ArrowDown size={13} aria-hidden="true" />
-            Jump to latest
+            <ArrowDown size={13} weight="bold" aria-hidden="true" />
+            <span>Jump to latest</span>
           </Button>
         </div>
       )}

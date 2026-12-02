@@ -1,9 +1,8 @@
-import { CaretDown, CaretRight } from '@phosphor-icons/react';
 import { type ReactNode, useState } from 'react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
 import { Separator } from '@/components/ui/separator.tsx';
 import type { Message, Session } from '../../../shared/api.ts';
-import type { WireClient } from '../../lib/api.ts';
+import type { AdapterApi, SessionApi } from '../../lib/api.ts';
 import { useAdapterInfo } from './adapter-info.ts';
 import { availability } from './capability.ts';
 import { ConfigControl } from './config-control.tsx';
@@ -12,6 +11,13 @@ import { ControlSection } from './control-section.tsx';
 import { OperationsControl } from './operations-control.tsx';
 import { RefusalNotice } from './refusal.tsx';
 import { RollbackControl } from './rollback-control.tsx';
+
+export type SessionControlsBodyClient = Pick<
+  SessionApi,
+  'setConfig' | 'shell' | 'stopTask' | 'messages' | 'rollback'
+>;
+
+export type SessionControlsClient = SessionControlsBodyClient & Pick<AdapterApi, 'adapter'>;
 
 /**
  * Advanced per-session harness tools (shown inside the Inspector's Tools tab).
@@ -23,7 +29,7 @@ export function SessionControlsBody({
   session,
   adapter,
   messages,
-}: ControlProps & { messages?: readonly Message[] | undefined }) {
+}: ControlProps<SessionControlsBodyClient> & { messages?: readonly Message[] | undefined }) {
   const [showUnsupported, setShowUnsupported] = useState(false);
 
   const sections: Array<{ key: string; title: string; supported: boolean; node: ReactNode }> = [
@@ -68,13 +74,11 @@ export function SessionControlsBody({
           onOpenChange={setShowUnsupported}
           className="rounded-lg border border-border/70 bg-muted/20"
         >
-          <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-ui-xs font-medium text-muted-foreground hover:text-foreground">
-            {showUnsupported ? (
-              <CaretDown size={13} aria-hidden="true" />
-            ) : (
-              <CaretRight size={13} aria-hidden="true" />
-            )}
+          <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-ui-xs font-medium text-muted-foreground hover:text-foreground">
             <span>Not declared by this harness ({unsupported.length})</span>
+            <span aria-hidden="true" className="shrink-0 text-ui-2xs">
+              {showUnsupported ? 'Hide' : 'Show'}
+            </span>
           </CollapsibleTrigger>
           <CollapsibleContent className="space-y-4 border-t border-border/60 p-3">
             {unsupported.map((section, index) => (
@@ -98,7 +102,7 @@ export function SessionControls({
   session,
   messages,
 }: {
-  client: WireClient;
+  client: SessionControlsClient;
   session: Session;
   messages?: readonly Message[] | undefined;
 }) {

@@ -1,7 +1,6 @@
-import { Check, Copy } from '@phosphor-icons/react';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
+import { CopyButton } from '@/components/copy-button.tsx';
 import { cn } from '@/lib/utils.ts';
-import { copyToClipboard } from '../lib/format.ts';
 
 export interface FactItem {
   label: string;
@@ -15,16 +14,6 @@ export interface FactItem {
  * Keeps labels scannable without burning vertical space.
  */
 export function FactList({ items, className }: { items: readonly FactItem[]; className?: string }) {
-  const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
-
-  const copy = (item: FactItem): void => {
-    void copyToClipboard(item.value).then((ok) => {
-      if (!ok) return;
-      setCopiedLabel(item.label);
-      setTimeout(() => setCopiedLabel((cur) => (cur === item.label ? null : cur)), 1500);
-    });
-  };
-
   return (
     <dl
       className={cn(
@@ -44,18 +33,7 @@ export function FactList({ items, className }: { items: readonly FactItem[]; cla
           >
             <span className="truncate">{item.value}</span>
             {item.copyable ? (
-              <button
-                type="button"
-                aria-label={`Copy ${item.label}`}
-                onClick={() => copy(item)}
-                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                {copiedLabel === item.label ? (
-                  <Check size={12} aria-hidden="true" className="text-status-success" />
-                ) : (
-                  <Copy size={12} aria-hidden="true" />
-                )}
-              </button>
+              <CopyButton text={item.value} label={`Copy ${item.label}`} className="shrink-0" />
             ) : null}
           </dd>
         </div>

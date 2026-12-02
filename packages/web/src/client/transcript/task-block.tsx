@@ -1,4 +1,4 @@
-import { CaretDown, CaretRight, CircleNotch, Clock } from '@phosphor-icons/react';
+import { CaretRight } from '@phosphor-icons/react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
 import type { Block } from '../../shared/api.ts';
@@ -12,12 +12,10 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
   const hasOutput = (block.output ?? '') !== '';
   return (
     <Collapsible data-block="task" className="overflow-hidden rounded-lg border border-border bg-card">
-      <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50">
+      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50">
         {block.status === 'running' ? (
-          <CircleNotch size={14} aria-hidden="true" className="shrink-0 animate-spin text-info" />
-        ) : (
-          <Clock size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-        )}
+          <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
+        ) : null}
         <span className="min-w-0 flex-1 truncate text-ui-sm font-medium">{block.title ?? block.taskId}</span>
         <Badge variant="outline" className="shrink-0">
           {block.kind ?? 'task'}
@@ -26,10 +24,11 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
           {status.label}
         </Badge>
         {hasOutput ? (
-          <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-            <CaretRight size={12} className="[[data-state=open]_&]:hidden" />
-            <CaretDown size={12} className="hidden [[data-state=open]_&]:inline" />
-          </span>
+          <CaretRight
+            size={13}
+            className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trig:rotate-90"
+            aria-hidden="true"
+          />
         ) : null}
       </CollapsibleTrigger>
       {hasOutput ? (

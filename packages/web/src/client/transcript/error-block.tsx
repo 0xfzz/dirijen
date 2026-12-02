@@ -1,4 +1,4 @@
-import { Warning } from '@phosphor-icons/react';
+import { WarningCircle } from '@phosphor-icons/react';
 import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import type { Block } from '../../shared/api.ts';
@@ -9,7 +9,7 @@ type ErrorBlock = Extract<Block, { type: 'error' }>;
 export function ErrorBlockView({ block }: { block: ErrorBlock }) {
   return (
     <Alert data-block="error" variant="destructive">
-      <Warning size={16} aria-hidden="true" />
+      <WarningCircle size={15} className="shrink-0 text-destructive" aria-hidden="true" />
       <AlertDescription>
         <div className="flex items-center gap-2">
           <span className="text-ui-sm whitespace-pre-wrap break-words">{block.message}</span>

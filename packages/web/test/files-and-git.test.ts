@@ -1,0 +1,524 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { buildSplitPairs, changedSpanBetween, parseGitPatches } from '../src/client/git/patch-parser.ts';
+import {
+  COMPACT_PIN_LIMIT,
+  DEFAULT_PINNED_PANELS,
+  MAX_PINNED_PANELS,
+  PIN_LIMIT_MESSAGE,
+  pinRightPanel,
+  seedPinnedPanels,
+  unpinRightPanel,
+  visiblePinnedPanels,
+} from '../src/client/thread/panel-pins.ts';
+import type {
+  GitPanelBlobOutcome,
+  GitPanelHistoryOutcome,
+  GitPanelPatchesOutcome,
+  GitPanelStatusOutcome,
+  SessionFilesListData,
+  SessionFilesSearchData,
+  SessionFilesTextData,
+} from '../src/shared/git-types.ts';
+import {
+  buildPromptReference,
+  composePromptWithReferences,
+  insertReferenceToken,
+  removeReferenceToken,
+} from '../src/shared/prompt-reference.ts';
+import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { demoSpec } from './fixtures/spec.ts';
+import { boot, post } from './helpers.ts';
+
+const execFileAsync = promisify(execFile);
+
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', ['-C', cwd, ...args]);
+  return stdout;
+}
+
+async function initRepoWithCommit(dir: string): Promise<string> {
+  await git(dir, 'init');
+  await git(dir, 'config', 'user.email', 'test@example.com');
+  await git(dir, 'config', 'user.name', 'Test User');
+  await mkdir(join(dir, 'src'), { recursive: true });
+  await writeFile(
+    join(dir, 'src', 'app.ts'),
+    'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n',
+    'utf8',
+  );
+  await writeFile(join(dir, 'README.md'), '# Project\n\nInitial readme.\n', 'utf8');
+  await git(dir, 'add', '.');
+  await git(dir, 'commit', '-m', 'Initial commit');
+  return (await git(dir, 'rev-parse', 'HEAD')).trim();
+}
+
+test('parseGitPatches, buildSplitPairs, and changedSpanBetween handle multi-file diffs', () => {
+  const raw = [
+    'diff --git a/src/app.ts b/src/app.ts',
+    'index 1111111..2222222 100644',
+    '--- a/src/app.ts',
+    '+++ b/src/app.ts',
+    '@@ -1,3 +1,4 @@',
+    ' export const a = 1;',
+    '-export const b = 2;',
+    '+export const b = 42;',
+    '+export const extra = true;',
+    ' export const c = 3;',
+  ].join('\n');
+
+  const parsed = parseGitPatches(raw);
+  assert.equal(parsed.length, 1);
+  const file = parsed[0];
+  assert.ok(file);
+  assert.equal(file.name, 'src/app.ts');
+  assert.equal(file.hunks.length, 1);
+  const hunk = file.hunks[0];
+  assert.ok(hunk);
+  assert.equal(hunk.rows.length, 5);
+
+  const pairs = buildSplitPairs(hunk.rows);
+  assert.equal(pairs.length, 4);
+  assert.equal(pairs[1]?.left?.text, 'export const b = 2;');
+  assert.equal(pairs[1]?.right?.text, 'export const b = 42;');
+  assert.equal(pairs[2]?.left, null);
+  assert.equal(pairs[2]?.right?.text, 'export const extra = true;');
+
+  const span = changedSpanBetween('export const b = 2;', 'export const b = 99;');
+  assert.ok(span);
+  assert.equal('export const b = 2;'.slice(span.aStart, span.aEnd), '2');
+  assert.equal('export const b = 99;'.slice(span.bStart, span.bEnd), '99');
+});
+
+test('prompt-reference helpers build, insert, remove, and compose rich mentions', () => {
+  const ref = buildPromptReference({
+    kind: 'git-diff',
+    label: '/repo/src/app.ts',
+    range: { start: 10, end: 12 },
+    context: 'commit abc1234',
+    text: '+const b = 42;',
+  });
+  assert.ok(ref);
+  assert.equal(ref.name, 'app.ts:10-12');
+  assert.equal(ref.detail, '/repo/src/app.ts:10-12 in commit abc1234');
+  assert.equal(ref.token, '@app.ts:10-12');
+
+  const inserted = insertReferenceToken('Explain', ref, 7);
+  assert.equal(inserted.text, 'Explain @app.ts:10-12 ');
+  const composed = composePromptWithReferences(inserted.text, [ref]);
+  assert.match(composed, /^Explain app\.ts:10-12\n\n\/repo\/src\/app\.ts:10-12 in commit abc1234/);
+  assert.match(composed, /\+const b = 42;/);
+
+  const removed = removeReferenceToken(inserted.text, ref);
+  assert.equal(removed.trim(), 'Explain');
+});
+
+test('panel-pins policy seeds defaults, enforces MAX_PINNED_PANELS=3, and filters rail visibility', () => {
+  assert.equal(MAX_PINNED_PANELS, 3);
+  assert.deepEqual(seedPinnedPanels(null), DEFAULT_PINNED_PANELS);
+  assert.deepEqual(seedPinnedPanels([]), []);
+  assert.deepEqual(seedPinnedPanels(['logs', 'unknown', 'files', 'logs']), ['logs', 'files']);
+
+  const refused = pinRightPanel(['files', 'git', 'overview'], 'logs');
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.equal(refused.error, PIN_LIMIT_MESSAGE);
+
+  const afterUnpin = unpinRightPanel(['files', 'git', 'overview'], 'git');
+  assert.deepEqual(afterUnpin, ['files', 'overview']);
+
+  const pinned = pinRightPanel(afterUnpin, 'logs');
+  assert.equal(pinned.ok, true);
+  if (pinned.ok) assert.deepEqual(pinned.pinned, ['files', 'overview', 'logs']);
+
+  // Without a session, session-only pins ('files') are hidden from the rail
+  assert.deepEqual(
+    visiblePinnedPanels(['files', 'overview', 'logs'], false, null, MAX_PINNED_PANELS).map((p) => p.id),
+    ['overview', 'logs'],
+  );
+
+  // Compact limit keeps active pinned panel reachable
+  assert.deepEqual(
+    visiblePinnedPanels(['files', 'git', 'overview'], true, 'overview', COMPACT_PIN_LIMIT).map((p) => p.id),
+    ['files', 'overview'],
+  );
+});
+
+test('session files routes list, read, search, stream ranges, and reject traversal/symlinks', async (t) => {
+  const projectDir = await mkdtemp(join(tmpdir(), 'dirijen-files-api-'));
+  const outsideFile = join(tmpdir(), `dirijen-outside-${Date.now()}.txt`);
+  t.after(async () => {
+    await rm(projectDir, { recursive: true, force: true });
+    await rm(outsideFile, { force: true });
+  });
+
+  await mkdir(join(projectDir, 'src'), { recursive: true });
+  await writeFile(join(projectDir, '.secret'), 'hidden\n', 'utf8');
+  await writeFile(join(projectDir, 'src', 'hello.ts'), 'export const msg = "hello world";\n', 'utf8');
+  await writeFile(join(projectDir, 'src', 'page.html'), '<script>alert(1)</script>', 'utf8');
+  await writeFile(join(projectDir, 'src', 'bin.dat'), Buffer.from([0, 1, 2, 3, 0]));
+  await writeFile(outsideFile, 'outside secret', 'utf8');
+  await symlink(outsideFile, join(projectDir, 'escape-link.txt'));
+
+  const booted = await boot({ wrappers: { adapters: [], adapterSpecs: [] } });
+  t.after(() => booted.dispose());
+
+  const created = await booted.call<{ id: string }>(
+    '/api/sessions',
+    post({ adapterId: 'demo', cwd: projectDir }),
+  );
+  assert.equal(created.status, 201);
+  const sid = created.body.id;
+
+  // List hides dotfiles by default
+  const listDefault = await booted.call<SessionFilesListData>(`/api/sessions/${sid}/files`);
+  assert.equal(listDefault.status, 200);
+  assert.ok(!listDefault.body.entries.some((e) => e.name === '.secret'));
+  assert.equal(listDefault.body.entries.find((e) => e.name === 'escape-link.txt')?.kind, 'symlink');
+
+  // List with hidden=1 includes dotfiles
+  const listHidden = await booted.call<SessionFilesListData>(`/api/sessions/${sid}/files?hidden=1`);
+  assert.equal(listHidden.status, 200);
+  assert.ok(listHidden.body.entries.some((e) => e.name === '.secret'));
+
+  // Read text file
+  const readTs = await booted.call<SessionFilesTextData>(`/api/sessions/${sid}/files/read?path=src/hello.ts`);
+  assert.equal(readTs.status, 200);
+  assert.equal(readTs.body.binary, false);
+  assert.match(readTs.body.text, /hello world/);
+
+  // Binary file detection
+  const readBin = await booted.call<SessionFilesTextData>(`/api/sessions/${sid}/files/read?path=src/bin.dat`);
+  assert.equal(readBin.status, 200);
+  assert.equal(readBin.body.binary, true);
+
+  // Search files
+  const search = await booted.call<SessionFilesSearchData>(`/api/sessions/${sid}/files/search?q=hello`);
+  assert.equal(search.status, 200);
+  assert.equal(search.body.matches[0]?.path, 'src/hello.ts');
+
+  // Download with byte Range
+  const rangeRes = await booted.fetch(`/api/sessions/${sid}/files/download?path=src/hello.ts`, {
+    headers: { range: 'bytes=0-5' },
+  });
+  assert.equal(rangeRes.status, 206);
+  assert.equal(await rangeRes.text(), 'export');
+
+  // HTML download forces attachment disposition
+  const htmlRes = await booted.fetch(`/api/sessions/${sid}/files/download?path=src/page.html`);
+  assert.equal(htmlRes.status, 200);
+  assert.match(htmlRes.headers.get('content-disposition') ?? '', /^attachment;/);
+
+  // Traversal & symlink rejection
+  const traversal = await booted.call(`/api/sessions/${sid}/files/read?path=../etc/passwd`);
+  assert.equal(traversal.status, 400);
+  const symlinkRead = await booted.call(`/api/sessions/${sid}/files/read?path=escape-link.txt`);
+  assert.equal(symlinkRead.status, 403);
+});
+
+test('session git routes read history, uncommitted + commit status/patch/blob, and handle unborn HEAD', async (t) => {
+  const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-git-api-'));
+  const unbornDir = await mkdtemp(join(tmpdir(), 'dirijen-git-unborn-'));
+  t.after(async () => {
+    await rm(repoDir, { recursive: true, force: true });
+    await rm(unbornDir, { recursive: true, force: true });
+  });
+
+  const firstSha = await initRepoWithCommit(repoDir);
+  await writeFile(
+    join(repoDir, 'src', 'app.ts'),
+    'export const a = 1;\nexport const b = 99;\nexport const c = 3;\n',
+    'utf8',
+  );
+  await writeFile(join(repoDir, 'notes.txt'), 'untracked note\n', 'utf8');
+
+  await git(unbornDir, 'init');
+  await writeFile(join(unbornDir, 'fresh.txt'), 'hello\n', 'utf8');
+
+  const booted = await boot({ wrappers: { adapters: [], adapterSpecs: [] } });
+  t.after(() => booted.dispose());
+
+  const s1 = (await booted.call<{ id: string }>('/api/sessions', post({ adapterId: 'demo', cwd: repoDir })))
+    .body.id;
+
+  const history = await booted.call<GitPanelHistoryOutcome>(`/api/sessions/${s1}/git/history`);
+  assert.equal(history.status, 200);
+  assert.equal(history.body.state, 'ok');
+  if (history.body.state === 'ok') {
+    assert.equal(history.body.commits[0]?.sha, firstSha);
+  }
+
+  const status = await booted.call<GitPanelStatusOutcome>(`/api/sessions/${s1}/git/status?mode=uncommitted`);
+  assert.equal(status.status, 200);
+  assert.equal(status.body.state, 'ok');
+  if (status.body.state === 'ok') {
+    assert.ok(status.body.files.some((f) => f.path === 'src/app.ts' && f.status === 'M'));
+    assert.ok(status.body.files.some((f) => f.path === 'notes.txt' && f.untracked));
+  }
+
+  const patch = await booted.call<GitPanelPatchesOutcome>(
+    `/api/sessions/${s1}/git/patch?mode=uncommitted&path=src/app.ts&path=notes.txt`,
+  );
+  assert.equal(patch.status, 200);
+  assert.equal(patch.body.state, 'ok');
+  if (patch.body.state === 'ok') {
+    assert.match(patch.body.patches, /\+export const b = 99;/);
+    assert.match(patch.body.patches, /\+untracked note/);
+  }
+
+  const blob = await booted.call<GitPanelBlobOutcome>(
+    `/api/sessions/${s1}/git/blob?mode=uncommitted&side=old&path=src/app.ts`,
+  );
+  assert.equal(blob.status, 200);
+  assert.equal(blob.body.state, 'ok');
+  if (blob.body.state === 'ok') {
+    assert.match(blob.body.text, /export const b = 2;/);
+  }
+
+  const commitStatus = await booted.call<GitPanelStatusOutcome>(
+    `/api/sessions/${s1}/git/status?mode=commit&commit=${firstSha}`,
+  );
+  assert.equal(commitStatus.status, 200);
+  assert.equal(commitStatus.body.state, 'ok');
+  if (commitStatus.body.state === 'ok') {
+    assert.ok(commitStatus.body.files.some((f) => f.path === 'src/app.ts' && f.status === 'A'));
+  }
+
+  // Unborn HEAD repo should not error on history or status
+  const s2 = (await booted.call<{ id: string }>('/api/sessions', post({ adapterId: 'demo', cwd: unbornDir })))
+    .body.id;
+
+  const unbornHistory = await booted.call<GitPanelHistoryOutcome>(`/api/sessions/${s2}/git/history`);
+  assert.equal(unbornHistory.status, 200);
+  assert.deepEqual(unbornHistory.body, { state: 'ok', commits: [] });
+
+  const unbornStatus = await booted.call<GitPanelStatusOutcome>(
+    `/api/sessions/${s2}/git/status?mode=uncommitted`,
+  );
+  assert.equal(unbornStatus.status, 200);
+  assert.equal(unbornStatus.body.state, 'ok');
+  if (unbornStatus.body.state === 'ok') {
+    assert.ok(unbornStatus.body.files.some((f) => f.path === 'fresh.txt' && f.untracked));
+  }
+});
+
+test('browser e2e: Files and Git Changes panels preview content and mention selected lines into composer', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-files-git-'));
+  t.after(() => rm(repoDir, { recursive: true, force: true }));
+  await initRepoWithCommit(repoDir);
+  await writeFile(
+    join(repoDir, 'src', 'app.ts'),
+    'export const a = 1;\nexport const b = 777;\nexport const c = 3;\n',
+    'utf8',
+  );
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.fillSelector('#new-session-cwd', repoDir);
+    await browser.clickButtonByText('Create conversation');
+
+    // 1. Verify top bar launcher uses icon-only pinned buttons + ⋯, and right panel shows only one view (no tabs)
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]').length === 3 && document.querySelector('[data-ui="panel-launcher-more"]') !== null`,
+        ),
+      { label: 'Three icon-only pinned buttons and ⋯ menu visible in top bar' },
+    );
+    const iconsAreLabelFree = await browser.evaluate<boolean>(`
+      Array.from(document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]')).every((el) => (el.textContent ?? '').trim() === '')
+    `);
+    assert.equal(iconsAreLabelFree, true);
+
+    await browser.clickSelector('button[aria-label="Workspace files"]');
+    const rightPanelSingleView = await browser.evaluate<boolean>(`
+      (() => {
+        const aside = document.querySelector('aside[aria-label="Inspector"]');
+        return aside !== null && aside.getAttribute('data-panel-active') === 'files' && aside.querySelector('[role="tablist"]') === null;
+      })()
+    `);
+    assert.equal(rightPanelSingleView, true);
+
+    // Open src directory and src/app.ts
+    await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('README.md')`), {
+      label: 'Files browser lists workspace entries',
+    });
+    await browser.clickButtonByText('src', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('app.ts')`), {
+      label: 'Files browser navigates into src/',
+    });
+    await browser.clickButtonByText('app.ts', { rootSelector: '[data-ui="files-browser"]' });
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('button[aria-label="Select line 2"]') !== null`),
+      { label: 'Code preview renders line numbers' },
+    );
+
+    // Confirm file preview sits on the left and file browser list sits on the right when wide
+    const filesSideOrder = await browser.evaluate<boolean>(`
+      (() => {
+        const preview = document.querySelector('[data-ui="files-preview"]');
+        const browserEl = document.querySelector('[data-ui="files-browser"]');
+        if (!(preview instanceof HTMLElement) || !(browserEl instanceof HTMLElement)) return false;
+        return preview.getBoundingClientRect().left < browserEl.getBoundingClientRect().left;
+      })()
+    `);
+    assert.equal(filesSideOrder, true);
+
+    // Verify file header actions and code toolbar options render as clean dropdowns
+    assert.equal(
+      await browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="file-preview-actions"]') !== null && document.querySelector('[data-ui="code-preview-options"]') !== null`,
+      ),
+      true,
+    );
+    await browser.clickSelector('[data-ui="code-preview-options"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('Find in file')`),
+      { label: 'Code options dropdown opens with Find, Wrap, and Copy actions' },
+    );
+    await browser.clickSelector('[data-ui="code-find-toggle"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('input[aria-label="Find text in file"]') !== null`),
+      { label: 'Find bar opens from Code options dropdown' },
+    );
+
+    // Select line 2 via gutter and click Mention
+    await browser.clickSelector('button[aria-label="Select line 2"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="code-mention-pill"]') !== null`),
+      { label: 'Code line mention pill appears' },
+    );
+    await browser.clickButtonByText('Mention', { rootSelector: '[data-ui="code-mention-pill"]' });
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('app.ts:2')`,
+        ),
+      { label: 'Code line mention chip added to composer' },
+    );
+
+    // 2. Switch to Git Changes panel from ThreadHeader
+    await browser.clickSelector('button[aria-label="Git changes"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="git-panel"]')?.textContent?.includes('app.ts') ?? false`,
+        ),
+      { label: 'Git panel shows modified src/app.ts' },
+    );
+    await browser.clickButtonByText('app.ts', { rootSelector: '[data-ui="git-files-rail"]' });
+
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="git-panel-diff-row"]') !== null`),
+      { label: 'Git diff rows rendered' },
+    );
+
+    // Confirm git diff content sits on the left, changed files rail sits on the right, Options dropdown exists, and unified gutter uses a single line-number column
+    const gitSideOrder = await browser.evaluate<boolean>(`
+      (() => {
+        const diffRow = document.querySelector('[data-ui="git-panel-diff-row"]');
+        const rail = document.querySelector('[data-ui="git-files-rail"]');
+        const options = document.querySelector('[data-ui="git-diff-options"]');
+        if (!(diffRow instanceof HTMLElement) || !(rail instanceof HTMLElement) || options === null) return false;
+        const singleGutter = diffRow.querySelectorAll('[data-ui="git-diff-line-num"]').length === 1;
+        return singleGutter && diffRow.getBoundingClientRect().left < rail.getBoundingClientRect().left;
+      })()
+    `);
+    assert.equal(gitSideOrder, true);
+
+    // Click the added diff row containing 777 and click Mention
+    await browser.evaluate(`(() => {
+      const rows = Array.from(document.querySelectorAll('[data-ui="git-panel-diff-row"]'));
+      const target = rows.find((el) => (el.textContent ?? '').includes('777'));
+      if (!(target instanceof HTMLElement)) throw new Error('missing diff row with 777');
+      target.click();
+    })()`);
+
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="git-panel-mention"]') !== null`),
+      { label: 'Git diff mention floating pill appears' },
+    );
+    await browser.clickSelector('[data-ui="git-panel-mention-button"]');
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelectorAll('[data-ui="composer-references"] button').length >= 2)`,
+        ),
+      { label: 'Both file and git diff mentions present in composer' },
+    );
+
+    // Send prompt and verify transcript contains both references
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.body.innerText.includes('src/app.ts:2') && document.body.innerText.includes('The tree has 42 TypeScript files')`,
+        ),
+      { timeoutMs: 8_000, label: 'Sent prompt with file & git mentions completes turn' },
+    );
+
+    // 3. Test pin/unpin via ⋯ menu: attempting a 4th pin explains limit, unpinning Changes + pinning Logs updates top bar icons
+    await browser.clickSelector('button[aria-label="More panels"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="logs"]') !== null`,
+        ),
+      { label: 'Pin toggles rendered in ⋯ menu' },
+    );
+    await browser.clickSelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="logs"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('You can pin up to 3 panels')`),
+      { label: 'Attempting 4th pin displays cap message' },
+    );
+    await browser.clickSelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="git"]');
+    await browser.clickSelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="logs"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="git"]') === null && document.querySelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="logs"]') !== null`,
+        ),
+      { label: 'Top bar icons update after unpinning Changes and pinning Logs' },
+    );
+
+    // Clicking Tools in ⋯ occupies the right panel exclusively with Tools
+    await browser.clickSelector('[data-ui="panel-launcher-open"][data-panel-id="tools"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'tools' && document.querySelector('aside[aria-label="Inspector"] [role="tablist"]') === null`,
+        ),
+      { label: 'Right panel exclusively displays Tools without tab bar' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});

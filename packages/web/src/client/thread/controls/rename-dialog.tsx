@@ -1,3 +1,4 @@
+import { Field } from '@/components/field.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -10,7 +11,7 @@ import {
 import { Input } from '@/components/ui/input.tsx';
 import type { Session } from '../../../shared/api.ts';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import type { WireClient } from '../../lib/api.ts';
+import type { SessionApi } from '../../lib/api.ts';
 import { rememberSessionTitle } from '../session-title.ts';
 import { useAction, useStaged } from './action.ts';
 import { RefusalNotice } from './refusal.tsx';
@@ -28,7 +29,7 @@ export function RenameDialog({
   onOpenChange,
   onRenamed,
 }: {
-  client: WireClient;
+  client: Pick<SessionApi, 'rename'>;
   session: Session;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -60,26 +61,26 @@ export function RenameDialog({
       </DialogHeader>
       <DialogBody>
         <div className="space-y-2">
-          <label htmlFor="rename-title" className="text-ui-sm font-medium text-foreground">
-            Title
-          </label>
-          <Input
-            id="rename-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                rename();
-              }
-            }}
-            placeholder={session.title ?? 'A name you will recognise'}
-            disabled={action.pending}
-            autoFocus
-          />
-          <p className="text-ui-2xs text-muted-foreground">
-            A name you give is kept: the harness's own suggestion never replaces it.
-          </p>
+          <Field
+            label="Title"
+            htmlFor="rename-title"
+            hint="A name you give is kept: the harness's own suggestion never replaces it."
+          >
+            <Input
+              id="rename-title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  rename();
+                }
+              }}
+              placeholder={session.title ?? 'A name you will recognise'}
+              disabled={action.pending}
+              autoFocus
+            />
+          </Field>
           <RefusalNotice refusal={action.refusal} />
         </div>
       </DialogBody>

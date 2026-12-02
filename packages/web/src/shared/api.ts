@@ -18,16 +18,17 @@
 import type {
   Acceptance,
   AdapterInfo,
+  Attachment,
   AttentionFilter,
   AttentionOutcome,
   AttentionRequest,
   Command,
+  Message as CoreMessage,
   Session as CoreSession,
   CreateSession,
   Dirijen,
   ForkOptions,
   LoginResult,
-  Message,
   MessageOpts,
   Model,
   PolicyIntent,
@@ -36,11 +37,89 @@ import type {
   Turn,
 } from '@dirijen/core';
 
+export interface Subworkspace {
+  /** Normalized folder path on disk for this root folder or linked git worktree. */
+  cwd: string;
+  /** Short display label (git branch for a linked worktree, or folder basename). */
+  name: string;
+  /** Whether this entry is a directly attached folder or a discovered linked git worktree. */
+  kind: 'folder' | 'worktree';
+  /** Repository primary worktree root when inside a git repository. */
+  repoRoot?: string;
+  /** Checked-out branch name when inside a git worktree on a branch. */
+  branch?: string;
+  /** True when HEAD is detached in git. */
+  detached?: boolean;
+  /** True when this path is git's main working tree for its repository. */
+  isMainWorktree?: boolean;
+}
+
 export interface Workspace {
   id: string;
   name: string;
+  /** Primary / default folder for starting new sessions in this workspace. */
   cwd: string;
+  /** All explicit folders belonging to this workspace (normalized, deduplicated, includes `cwd`). */
+  folders: string[];
+  /** Resolved subworkspaces: explicit folders plus linked git worktrees under them. */
+  subworkspaces?: Subworkspace[];
+  /** True when auto-created for a single ad-hoc folder before explicit workspace grouping. */
+  isAuto?: boolean;
   createdAt: number;
+}
+
+export interface FsDirEntry {
+  name: string;
+  path: string;
+  isGitRepo: boolean;
+  isWorktree: boolean;
+}
+
+export interface FsDirsResponse {
+  path: string;
+  parent: string | null;
+  home: string;
+  entries: FsDirEntry[];
+}
+
+export interface FsFileEntry {
+  name: string;
+  relPath: string;
+  mentionPath: string;
+  fullPath: string;
+  rootLabel?: string;
+}
+
+export interface FsFilesResponse {
+  root: string;
+  query: string;
+  files: FsFileEntry[];
+  truncated: boolean;
+}
+
+export interface MessageAttachment {
+  id?: string;
+  name: string;
+  mediaType?: string;
+  size?: number;
+  previewUrl?: string;
+  uri?: string;
+}
+
+export interface UploadedAttachment {
+  id: string;
+  name: string;
+  mediaType: string;
+  size: number;
+  uri: string;
+  previewUrl: string;
+}
+
+export interface Message extends CoreMessage {
+  /** Client-owned attachment metadata for user prompts staged or submitted from the web UI. */
+  attachments?: MessageAttachment[];
+  /** True when fallback prompt copy was generated because the user sent attachments with no prose. */
+  syntheticText?: boolean;
 }
 
 export interface Session extends Omit<CoreSession, 'state'> {
@@ -161,16 +240,45 @@ export type PolicyExplainResponse = Result<B['policy']['explain']>;
 // --- request bodies ----------------------------------------------------------
 
 export interface CreateWorkspaceBody {
-  cwd: string;
+  cwd?: string;
+  folders?: string[];
   name?: string;
 }
 
+export interface UpdateWorkspaceBody {
+  name?: string;
+  cwd?: string;
+  folders?: string[];
+}
+
+export interface CreateWorktreeBody {
+  /** Path of a git folder belonging to the workspace (defaults to the workspace's first git folder). */
+  repoCwd?: string;
+  /** New branch name to create and check out in the new worktree. */
+  branch: string;
+  /** Optional starting point ref (e.g. `main`). */
+  baseBranch?: string;
+}
+
+export interface DeleteWorktreeBody {
+  worktreeCwd: string;
+  force?: boolean;
+}
+
+export interface PromptAttachmentInput {
+  id?: string;
+  uri?: string;
+  name?: string;
+  mediaType?: string;
+}
+
 export interface PromptBody {
-  text: string;
+  text?: string;
   interactive?: boolean;
   timeoutMs?: number;
   effort?: string;
   onBusy?: NonNullable<PromptOpts['onBusy']>;
+  attachments?: PromptAttachmentInput[];
 }
 
 export interface ResumeLatestBody {
@@ -250,9 +358,29 @@ export interface WireErrorBody {
 
 // --- re-exports the client and UI want by name --------------------------------
 
+export type { FileKind } from './file-kind.ts';
+export type {
+  GitPanelBlobOutcome,
+  GitPanelCommit,
+  GitPanelFileRow,
+  GitPanelHistoryOutcome,
+  GitPanelMode,
+  GitPanelPatchesOutcome,
+  GitPanelPatchFragment,
+  GitPanelPatchOutcome,
+  GitPanelScope,
+  GitPanelSide,
+  GitPanelStatusOutcome,
+  GitPanelViewMode,
+  SessionDirEntry,
+  SessionFilesListData,
+  SessionFilesSearchData,
+  SessionFilesTextData,
+} from './git-types.ts';
 export type {
   Acceptance,
   AdapterInfo,
+  Attachment,
   AttentionFilter,
   AttentionOutcome,
   AttentionRequest,
@@ -260,7 +388,6 @@ export type {
   CreateSession,
   ForkOptions,
   LoginResult,
-  Message,
   MessageOpts,
   Model,
   PolicyIntent,

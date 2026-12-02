@@ -10,21 +10,7 @@
  * looks like HTML or markdown reads as the literal characters the agent sent.
  */
 
-import {
-  ArrowSquareOut,
-  CaretDown,
-  CaretRight,
-  ClipboardText,
-  ClockCountdown,
-  Gauge,
-  Handshake,
-  Info,
-  ListChecks,
-  Question,
-  ShieldCheck,
-  SignIn,
-  Warning,
-} from '@phosphor-icons/react';
+import { CaretRight, WarningCircle } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -56,28 +42,6 @@ export const KIND_LABEL: Record<AttentionKind, string> = {
 
 export function kindLabel(kind: AttentionKind | string): string {
   return (KIND_LABEL as Record<string, string>)[kind] ?? String(kind);
-}
-
-function KindIcon({ kind, size = 15 }: { kind: string; size?: number }) {
-  const props = { size, 'aria-hidden': true as const, className: 'shrink-0' };
-  switch (kind) {
-    case 'permission':
-      return <ShieldCheck {...props} />;
-    case 'question':
-      return <Question {...props} />;
-    case 'form':
-      return <ClipboardText {...props} />;
-    case 'plan':
-      return <ListChecks {...props} />;
-    case 'auth':
-      return <SignIn {...props} />;
-    case 'trust':
-      return <Handshake {...props} />;
-    case 'limit':
-      return <Gauge {...props} />;
-    default:
-      return <Warning {...props} />;
-  }
 }
 
 // --- untrusted text ----------------------------------------------------------
@@ -130,11 +94,14 @@ function NativeDisclosure({ native }: { native: unknown }) {
     <Collapsible className="text-ui-2xs text-muted-foreground">
       <CollapsibleTrigger
         variant="subtle"
-        className="mb-0 inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
+        className="group/trig mb-0 inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
       >
-        <CaretRight size={11} aria-hidden="true" className="[[data-state=open]_&]:hidden" />
-        <CaretDown size={11} aria-hidden="true" className="hidden [[data-state=open]_&]:inline" />
-        Raw harness payload (untrusted)
+        <CaretRight
+          size={11}
+          className="shrink-0 transition-transform group-data-[state=open]/trig:rotate-90"
+          aria-hidden="true"
+        />
+        <span>Raw harness payload (untrusted)</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <pre
@@ -176,9 +143,12 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
     >
       <CardHeader className="gap-1.5 p-3 pb-2">
         <div className="flex items-center gap-2">
-          <span className={cn('shrink-0', dangerous ? 'text-destructive' : 'text-warning')}>
-            <KindIcon kind={request.kind} />
-          </span>
+          <WarningCircle
+            size={15}
+            weight="fill"
+            className={dangerous ? 'shrink-0 text-destructive' : 'shrink-0 text-warning'}
+            aria-hidden="true"
+          />
           <h3 className="min-w-0 flex-1 truncate text-ui-lg font-medium text-foreground">{request.title}</h3>
           <Badge variant={dangerous ? 'destructive-subtle' : 'warning-subtle'} className="shrink-0">
             {kindLabel(request.kind)}
@@ -269,10 +239,7 @@ export function OptionList({ request, gates, answer, busy }: KindCardProps) {
               )}
               onClick={() => answer({ kind: 'option', optionId: option.id })}
             >
-              <span className="flex items-center gap-1.5 font-medium">
-                {dangerous ? <Warning size={12} weight="bold" aria-hidden="true" /> : null}
-                {optionControlLabel(option, gates)}
-              </span>
+              <span className="font-medium">{optionControlLabel(option, gates)}</span>
               {option.detail === undefined ? null : (
                 <span
                   data-untrusted="text"
@@ -344,22 +311,18 @@ export function DecisionControls({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {offered.map((spec) => {
-        const dangerous = spec.tone === 'dangerous';
-        return (
-          <Button
-            key={`${intentOutcome(spec.intent)}:${spec.label}`}
-            type="button"
-            size="sm"
-            variant={decisionVariant(spec.tone)}
-            disabled={busy}
-            onClick={() => answer(spec.intent)}
-          >
-            {dangerous ? <Warning size={12} weight="bold" aria-hidden="true" /> : null}
-            {spec.label}
-          </Button>
-        );
-      })}
+      {offered.map((spec) => (
+        <Button
+          key={`${intentOutcome(spec.intent)}:${spec.label}`}
+          type="button"
+          size="sm"
+          variant={decisionVariant(spec.tone)}
+          disabled={busy}
+          onClick={() => answer(spec.intent)}
+        >
+          {spec.label}
+        </Button>
+      ))}
     </div>
   );
 }
@@ -382,20 +345,16 @@ export function standardDecisions(request: AttentionRequest): DecisionSpec[] {
 export function BehaviourNote({ request }: { request: AttentionRequest }) {
   if (request.behaviour === 'turn-ending') {
     return (
-      <p className="flex items-start gap-1.5 text-ui-2xs text-foreground">
-        <ArrowSquareOut size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
-        <span>
-          The agent has finished this turn.{' '}
-          <strong className="font-medium">Your answer starts the next turn</strong> — it does not resume this
-          one.
-        </span>
+      <p className="text-ui-2xs text-foreground">
+        The agent has finished this turn.{' '}
+        <strong className="font-medium">Your answer starts the next turn</strong> — it does not resume this
+        one.
       </p>
     );
   }
   return (
-    <p className="flex items-start gap-1.5 text-ui-2xs text-muted-foreground">
-      <Info size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-      <span>The turn is paused here. Your answer resumes it in place.</span>
+    <p className="text-ui-2xs text-muted-foreground">
+      The turn is paused here. Your answer resumes it in place.
     </p>
   );
 }
@@ -406,13 +365,10 @@ export function BehaviourNote({ request }: { request: AttentionRequest }) {
  */
 export function NoAnswerNote({ request }: { request: AttentionRequest }) {
   return (
-    <p className="flex items-start gap-1.5 text-ui-2xs text-muted-foreground">
-      <ClockCountdown size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-      <span>
-        If nobody answers, this is <strong className="font-medium text-foreground">denied by default</strong>{' '}
-        — the turn's timeout bounds the wait, so it never hangs.
-        {request.canDefer ? ' You can also defer — the turn carries on without a decision.' : ''}
-      </span>
+    <p className="text-ui-2xs text-muted-foreground">
+      If nobody answers, this is <strong className="font-medium text-foreground">denied by default</strong> —
+      the turn's timeout bounds the wait, so it never hangs.
+      {request.canDefer ? ' You can also defer — the turn carries on without a decision.' : ''}
     </p>
   );
 }
@@ -423,17 +379,15 @@ export function ExpiryNote({ request, now }: { request: AttentionRequest; now: n
   const remainingMs = request.expiresAt - now;
   if (remainingMs <= 0) {
     return (
-      <p className="flex items-start gap-1.5 text-ui-2xs text-destructive">
-        <Warning size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-        <span>This request expired before it was answered — it is denied by default.</span>
+      <p className="text-ui-2xs text-destructive">
+        This request expired before it was answered — it is denied by default.
       </p>
     );
   }
   const seconds = Math.ceil(remainingMs / 1000);
   return (
-    <p className="flex items-start gap-1.5 text-ui-2xs text-muted-foreground">
-      <ClockCountdown size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-      <span>Expires in {seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`}.</span>
+    <p className="text-ui-2xs text-muted-foreground">
+      Expires in {seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`}.
     </p>
   );
 }
@@ -460,10 +414,7 @@ export function CardLifecycleFooter({ request, now }: { request: AttentionReques
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/40 pt-2 text-ui-2xs text-muted-foreground">
       {request.behaviour === 'turn-ending' ? (
-        <span className="inline-flex items-center gap-1 font-medium text-foreground">
-          <ArrowSquareOut size={11} aria-hidden="true" className="text-warning" />
-          Starts next turn
-        </span>
+        <span className="font-medium text-foreground">Starts next turn</span>
       ) : (
         <span>Resumes in place</span>
       )}
@@ -503,13 +454,10 @@ export function InformationOnlyCard({
           ))}
         </div>
       )}
-      <p className="flex items-start gap-1.5 text-ui-2xs text-foreground">
-        <Info size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
-        <span>
-          This harness has no structured ask/answer channel
-          {gates.known ? ' (adapter.attention.structured is false)' : ''}, so this is shown for information
-          only — there is nothing here to answer.
-        </span>
+      <p className="text-ui-2xs text-foreground">
+        This harness has no structured ask/answer channel
+        {gates.known ? ' (adapter.attention.structured is false)' : ''}, so this is shown for information only
+        — there is nothing here to answer.
       </p>
       <ExpiryNote request={request} now={Date.now()} />
     </AttentionFrame>

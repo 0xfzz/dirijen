@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Message, StreamItem } from '../../shared/api.ts';
-import type { WireClient } from '../lib/api.ts';
+import type { SessionApi } from '../lib/api.ts';
 import { createFolder, type Folder, maxMessageSeq } from '../thread/fold.ts';
 import { describeError } from './errors.ts';
 import type { EventHub } from './event-hub.ts';
+
+export type ThreadClient = Pick<SessionApi, 'messagesSnapshot' | 'nativeHistory'>;
 
 export interface ThreadState {
   messages: Message[];
@@ -32,7 +34,7 @@ export interface ThreadState {
  *     re-syncs the snapshot.
  */
 export function useThread(
-  client: WireClient,
+  client: ThreadClient,
   events: EventHub,
   sessionId: string | null,
   /** An adopted session has a past the core log does not hold; only it pages history. */

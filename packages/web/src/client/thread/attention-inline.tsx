@@ -11,7 +11,6 @@
  * non-`accepted` value as success.
  */
 
-import { CircleNotch } from '@phosphor-icons/react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { cn } from '@/lib/utils.ts';
@@ -137,7 +136,7 @@ export function AttentionInline({ block }: { block: AttentionBlock }) {
     <div className="space-y-2" data-live="true">
       {busy ? (
         <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-          <CircleNotch size={12} className="animate-spin" aria-hidden="true" />
+          <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
           Sending your answer…
         </div>
       ) : null}

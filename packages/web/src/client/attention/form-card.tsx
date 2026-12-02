@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Label } from '@/components/ui/label.tsx';
-import { Select } from '@/components/ui/select.tsx';
+import { Select, SelectItem } from '@/components/ui/select.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { canOffer } from './capabilities.ts';
 import {
@@ -187,13 +187,13 @@ function FieldControl({
         value={typeof value === 'string' ? value : ''}
         disabled={disabled}
         aria-label={field.label}
-        onChange={(event) => onChange(event.target.value)}
+        onValueChange={onChange}
       >
-        <option value="">(choose…)</option>
+        <SelectItem value="">(choose…)</SelectItem>
         {field.options.map((option) => (
-          <option key={option} value={option}>
+          <SelectItem key={option} value={option}>
             {option}
-          </option>
+          </SelectItem>
         ))}
       </Select>
     );

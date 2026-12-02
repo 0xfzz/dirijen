@@ -1,0 +1,95 @@
+import { useMemo, useState } from 'react';
+import { SegmentedControl } from '@/components/segmented-control.tsx';
+import { parseCsvRows } from '@/lib/engines/csv.ts';
+import { MENTION_LABEL_ATTRIBUTE } from '../../../shared/prompt-reference.ts';
+import { CodePreview } from '../code-preview.tsx';
+
+export function CsvPreview({
+  text,
+  filename,
+  mentionLabel,
+}: {
+  text: string;
+  filename: string;
+  mentionLabel: string;
+}) {
+  const [mode, setMode] = useState<'table' | 'source'>('table');
+  const delimiter: ',' | '\t' = filename.toLowerCase().endsWith('.tsv') ? '\t' : ',';
+  const table = useMemo(() => {
+    const rawRows = parseCsvRows(text, { delimiter, maxRows: 500 });
+    const rawHeader = rawRows[0] ?? [];
+    const headerCols = rawHeader.map((label, pos) => ({ key: `h-${pos + 1}`, label }));
+    const dataRows = rawRows.slice(1).map((cells, rPos) => ({
+      rowNumber: rPos + 1,
+      key: `r-${rPos + 1}`,
+      cells: headerCols.map((col, cPos) => ({
+        key: `c-${rPos + 1}-${col.key}`,
+        value: cells[cPos] ?? '',
+      })),
+    }));
+    return { headerCols, dataRows };
+  }, [text, delimiter]);
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1.5">
+        <SegmentedControl
+          size="xs"
+          aria-label="CSV view mode"
+          value={mode}
+          onValueChange={setMode}
+          options={[
+            { value: 'table', label: 'Table' },
+            { value: 'source', label: 'Source' },
+          ]}
+        />
+        <span className="font-mono text-ui-2xs text-muted-foreground tabular-nums">
+          {table.dataRows.length} rows · {table.headerCols.length} cols
+        </span>
+      </div>
+      {mode === 'source' ? (
+        <CodePreview key={filename} text={text} filename={filename} mentionLabel={mentionLabel} />
+      ) : (
+        <div
+          className="min-h-0 flex-1 overflow-auto bg-background"
+          {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
+        >
+          <table className="w-full border-collapse text-left font-mono text-ui-xs">
+            <thead className="sticky top-0 z-10 bg-muted">
+              <tr className="border-b border-border">
+                <th className="w-10 border-r border-border/60 px-2 py-1.5 text-right text-ui-2xs font-medium text-muted-foreground">
+                  #
+                </th>
+                {table.headerCols.map((col) => (
+                  <th
+                    key={col.key}
+                    className="border-r border-border/50 px-3 py-1.5 font-semibold text-foreground"
+                  >
+                    {col.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {table.dataRows.map((row) => (
+                <tr key={row.key} className="hover:bg-accent/30">
+                  <td className="border-r border-border/50 px-2 py-1 text-right text-ui-2xs tabular-nums text-muted-foreground">
+                    {row.rowNumber}
+                  </td>
+                  {row.cells.map((cell) => (
+                    <td
+                      key={cell.key}
+                      className="max-w-72 truncate border-r border-border/40 px-3 py-1 text-foreground"
+                    >
+                      {cell.value}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

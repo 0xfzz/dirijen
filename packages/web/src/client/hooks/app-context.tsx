@@ -1,6 +1,19 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { Session, Workspace } from '../../shared/api.ts';
-import type { WireClient } from '../lib/api.ts';
+import type {
+  AdapterApi,
+  AttachmentsApi,
+  AttentionApi,
+  EventsApi,
+  FilesApi,
+  GitApi,
+  LogsApi,
+  PolicyApi,
+  SessionApi,
+  SystemApi,
+  WireClient,
+  WorkspaceApi,
+} from '../lib/api.ts';
 import type { EventHub } from './event-hub.ts';
 
 /**
@@ -23,6 +36,50 @@ export function useApp(): AppServices {
   const services = useContext(AppContext);
   if (services === null) throw new Error('useApp must be used inside <AppProvider>');
   return services;
+}
+
+export function useSystemApi(): SystemApi {
+  return useApp().client;
+}
+
+export function useAdapterApi(): AdapterApi {
+  return useApp().client;
+}
+
+export function useWorkspaceApi(): WorkspaceApi {
+  return useApp().client;
+}
+
+export function useAttachmentsApi(): AttachmentsApi {
+  return useApp().client;
+}
+
+export function useSessionApi(): SessionApi {
+  return useApp().client;
+}
+
+export function useFilesApi(): FilesApi {
+  return useApp().client;
+}
+
+export function useGitApi(): GitApi {
+  return useApp().client;
+}
+
+export function useAttentionApi(): AttentionApi {
+  return useApp().client;
+}
+
+export function usePolicyApi(): PolicyApi {
+  return useApp().client;
+}
+
+export function useLogsApi(): LogsApi {
+  return useApp().client;
+}
+
+export function useEventsApi(): EventsApi {
+  return useApp().client;
 }
 
 /**

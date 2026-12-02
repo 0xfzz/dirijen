@@ -38,7 +38,7 @@ function Content({
       data-slot="dropdown-menu-content"
       sideOffset={sideOffset}
       className={cn(
-        "z-(--z-popover) min-w-32 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) min-w-32 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
         className,
       )}
       {...props}
@@ -99,7 +99,7 @@ function SubContent({
       data-slot="dropdown-menu-sub-content"
       sideOffset={sideOffset}
       className={cn(
-        "z-(--z-popover) min-w-32 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) min-w-32 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
         className,
       )}
       {...props}

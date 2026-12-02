@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import type { Block } from '../../shared/api.ts';
 import { AttentionBlockView } from './attention-block.tsx';
 import { CompactionBlockView } from './compaction-block.tsx';
@@ -35,48 +36,43 @@ export const BLOCK_TYPES = [
   'error',
 ] as const satisfies readonly Block['type'][];
 
+type BlockRendererMap = {
+  readonly [K in Block['type']]: ComponentType<{
+    block: Extract<Block, { type: K }>;
+    plain?: boolean;
+  }>;
+};
+
+export const BLOCK_RENDERERS: BlockRendererMap = {
+  text: TextBlockView,
+  thinking: ThinkingBlockView,
+  tool_call: ToolCallBlockView,
+  diff: DiffBlockView,
+  subagent: SubagentBlockView,
+  task: TaskBlockView,
+  compaction: CompactionBlockView,
+  notice: NoticeBlockView,
+  retry: RetryBlockView,
+  attention: AttentionBlockView,
+  plan: PlanBlockView,
+  usage: UsageBlockView,
+  error: ErrorBlockView,
+};
+
 /**
- * The one place a block type is chosen. Exhaustive over the union, with a
- * `default` arm so a block type this build has never seen is *rendered as data*
- * rather than dropped or thrown (FR-6).
+ * Render a transcript `Block` using the typed `BLOCK_RENDERERS` map, with a
+ * safe fallback to `UnknownBlockView` for malformed or future payloads.
  */
 export function BlockView({ block, plain = false }: { block: Block; plain?: boolean }) {
-  // A block arrives off the wire, and the wire is not a type system: a malformed
-  // payload (`null`, a bare string) must not take the whole thread down. Anything
-  // that is not an object goes to the same renderer as an unknown type — shown as
-  // data. This is the one guard the criterion "never crashes the thread" needs.
   if (typeof block !== 'object' || block === null) {
     return <UnknownBlockView block={block} />;
   }
 
-  switch (block.type) {
-    case 'text':
-      return <TextBlockView block={block} plain={plain} />;
-    case 'thinking':
-      return <ThinkingBlockView block={block} />;
-    case 'tool_call':
-      return <ToolCallBlockView block={block} />;
-    case 'diff':
-      return <DiffBlockView block={block} />;
-    case 'subagent':
-      return <SubagentBlockView block={block} />;
-    case 'task':
-      return <TaskBlockView block={block} />;
-    case 'compaction':
-      return <CompactionBlockView block={block} />;
-    case 'notice':
-      return <NoticeBlockView block={block} />;
-    case 'retry':
-      return <RetryBlockView block={block} />;
-    case 'attention':
-      return <AttentionBlockView block={block} />;
-    case 'plan':
-      return <PlanBlockView block={block} />;
-    case 'usage':
-      return <UsageBlockView block={block} />;
-    case 'error':
-      return <ErrorBlockView block={block} />;
-    default:
-      return <UnknownBlockView block={block} />;
+  const Renderer = BLOCK_RENDERERS[block.type] as
+    | ComponentType<{ block: Block; plain?: boolean }>
+    | undefined;
+  if (Renderer === undefined) {
+    return <UnknownBlockView block={block} />;
   }
+  return <Renderer block={block} plain={plain} />;
 }

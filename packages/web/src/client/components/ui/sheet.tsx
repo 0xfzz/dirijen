@@ -17,7 +17,7 @@ const sheetVariants = cva(
         responsive:
           "m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl touch-or-compact:top-auto touch-or-compact:bottom-[calc(100dvh-var(--app-viewport-top,0px)-var(--app-viewport-height,100dvh))] touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:max-h-[calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top)))] touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none",
         right:
-          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(420px,100vw)] max-w-none rounded-none border-y-0 border-r-0 shadow-panel-left",
+          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] max-w-none rounded-none border-y-0 border-r-0 shadow-panel-left",
         left:
           "top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-y-0 border-l-0 shadow-panel",
       },
@@ -45,12 +45,14 @@ function Sheet({
   ...props
 }: SheetProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
+  const returnFocusRef = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
     const node = ref.current;
     if (node === null) return;
     if (open) {
       if (!node.open) {
+        returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         node.showModal();
         if (document.activeElement?.closest('[data-slot="sheet-header"]') !== null) {
           node.focus({ preventScroll: true });
@@ -58,12 +60,25 @@ function Sheet({
       }
     } else if (node.open) {
       node.close();
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (target !== null && target.isConnected) {
+        requestAnimationFrame(() => target.focus({ preventScroll: true }));
+      }
     }
     const handleBackdropClick = (event: MouseEvent): void => {
       if (dismissible && event.target === node) onOpenChange(false);
     };
     node.addEventListener("click", handleBackdropClick);
-    return () => node.removeEventListener("click", handleBackdropClick);
+    return () => {
+      node.removeEventListener("click", handleBackdropClick);
+      if (node.open) node.close();
+      const target = returnFocusRef.current;
+      if (!open && target !== null && target.isConnected) {
+        returnFocusRef.current = null;
+        requestAnimationFrame(() => target.focus({ preventScroll: true }));
+      }
+    };
   }, [dismissible, onOpenChange, open]);
 
   if (!open) return null;
@@ -167,13 +182,14 @@ function SheetClose({
     <Button
       type="button"
       variant="ghost"
-      size="icon"
+      size="icon-sm"
       aria-label={label}
+      title={label}
       data-slot="sheet-close"
       onClick={onClick}
       {...props}
     >
-      <X size={16} aria-hidden="true" />
+      <X size={15} aria-hidden="true" />
     </Button>
   );
 }

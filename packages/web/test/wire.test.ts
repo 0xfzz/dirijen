@@ -6,6 +6,9 @@
  */
 
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, post, subscribe, waitForState } from './helpers.ts';
@@ -25,7 +28,7 @@ test('health, info and adapter listing describe the runtime', async (t) => {
   assert.ok(info.body.contractVersion, 'contractVersion is exposed');
   assert.ok(info.body.cwd, 'cwd is exposed so the form can prefill');
   const ids = info.body.adapters.map((adapter: any) => adapter.id);
-  for (const wrapper of ['agy', 'claude', 'codex', 'opencode']) {
+  for (const wrapper of ['agy', 'claude', 'codex', 'opencode', 'pi']) {
     assert.ok(ids.includes(wrapper), `the ${wrapper} wrapper is installed by this client`);
   }
   assert.ok(ids.includes('demo'), 'the fixture spec is registered as a user adapter');
@@ -345,4 +348,215 @@ test('closing a session releases it and refuses further prompts', async (t) => {
   const gone = await b.call(`/api/sessions/${id}`);
   assert.equal(gone.status, 404);
   assert.equal(gone.body.error.code, 'SESSION_NOT_FOUND');
+});
+
+test('attachments: upload, preview, prompt submission, persistence, capability gating, and cleanup', async (t) => {
+  const attachBase = demoSpec({ fast: true, noPermission: true });
+  const attachSpec = {
+    ...attachBase,
+    id: 'demo-attach',
+    launch: {
+      ...attachBase.launch,
+      attach: { flag: '--image', repeat: true },
+    },
+  };
+  const b = await boot({ specs: [demoSpec({ fast: true, noPermission: true }), attachSpec] });
+  t.after(() => b.dispose());
+
+  // Valid 1x1 transparent PNG bytes.
+  const pngBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+
+  // 1. Stage binary attachment and read it back via GET /api/attachments/:id.
+  const upRes = await b.fetch('/api/attachments?name=screen%20shot.png', {
+    method: 'POST',
+    headers: { 'content-type': 'image/png' },
+    body: pngBytes,
+  });
+  assert.equal(upRes.status, 201);
+  const uploaded = (await upRes.json()) as {
+    id: string;
+    name: string;
+    mediaType: string;
+    size: number;
+    uri: string;
+    previewUrl: string;
+  };
+  assert.ok(uploaded.id.startsWith('att_'));
+  assert.equal(uploaded.name, 'screen shot.png');
+  assert.equal(uploaded.mediaType, 'image/png');
+  assert.equal(uploaded.size, pngBytes.length);
+  assert.ok(uploaded.uri.startsWith('file://'));
+  assert.equal(uploaded.previewUrl, `/api/attachments/${uploaded.id}`);
+
+  const preview = await b.fetch(uploaded.previewUrl);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), pngBytes);
+
+  // 2. Deleting an unreferenced draft removes it immediately.
+  const delDraft = await b.call(uploaded.previewUrl, { method: 'DELETE' });
+  assert.equal(delDraft.status, 204);
+  const missingPreview = await b.fetch(uploaded.previewUrl);
+  assert.equal(missingPreview.status, 404);
+
+  // 3. Re-upload and submit an attachment-only prompt on the attach-capable adapter.
+  const up2Res = await b.fetch('/api/attachments?name=diagram.png', {
+    method: 'POST',
+    headers: { 'content-type': 'image/png' },
+    body: pngBytes,
+  });
+  assert.equal(up2Res.status, 201);
+  const uploaded2 = (await up2Res.json()) as typeof uploaded;
+
+  const created = await b.call('/api/sessions', post({ adapterId: 'demo-attach', cwd: process.cwd() }));
+  assert.equal(created.status, 201);
+  const sessionId = created.body.id as string;
+
+  const events = subscribe(b.server.url, `sessionId=${sessionId}`);
+  t.after(() => events.close());
+
+  const prompted = await b.call(
+    `/api/sessions/${sessionId}/prompt`,
+    post({ attachments: [{ id: uploaded2.id }] }),
+  );
+  assert.equal(prompted.status, 202);
+  assert.ok(prompted.body.turnId);
+
+  const submitted = await events.waitFor(
+    (item) => item.stream === 'runtime' && item.event.type === 'prompt.submitted',
+  );
+  assert.equal(submitted.event.syntheticText, true);
+  assert.equal(submitted.event.attachments?.[0]?.id, uploaded2.id);
+  assert.equal(submitted.event.attachments?.[0]?.name, 'diagram.png');
+
+  await waitForState(b, sessionId, ['idle', 'done']);
+
+  // 4. Transcript snapshot includes persisted user message attachments.
+  const messages = await b.call(`/api/sessions/${sessionId}/messages`);
+  assert.equal(messages.status, 200);
+  const userMsg = messages.body.find((m: any) => m.role === 'user');
+  assert.ok(userMsg);
+  assert.equal(userMsg.syntheticText, true);
+  assert.equal(userMsg.attachments?.[0]?.id, uploaded2.id);
+  assert.equal(userMsg.attachments?.[0]?.previewUrl, uploaded2.previewUrl);
+
+  // 5. Adapter without `capabilities.images` refuses attachments cleanly.
+  const noImagesSession = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  assert.equal(noImagesSession.status, 201);
+  const refused = await b.call(
+    `/api/sessions/${noImagesSession.body.id}/prompt`,
+    post({ text: 'inspect', attachments: [{ id: uploaded2.id }] }),
+  );
+  assert.ok(refused.status >= 400);
+
+  // 6. Deleting the session cleans up its orphaned attachment file.
+  const delSession = await b.call(`/api/sessions/${sessionId}`, { method: 'DELETE' });
+  assert.equal(delSession.status, 204);
+  const afterSessionDelete = await b.fetch(uploaded2.previewUrl);
+  assert.equal(afterSessionDelete.status, 404);
+});
+
+test('GET /api/fs/files lists and ranks files while skipping ignored directories', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-files-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  await mkdir(join(dir, 'src', 'ui'), { recursive: true });
+  await mkdir(join(dir, 'node_modules', 'pkg'), { recursive: true });
+  await writeFile(join(dir, 'README.md'), '# hello\n', 'utf8');
+  await writeFile(join(dir, 'src', 'ui', 'composer.tsx'), 'export {}\n', 'utf8');
+  await writeFile(join(dir, 'node_modules', 'pkg', 'composer-ignored.js'), 'module.exports = {}\n', 'utf8');
+
+  const queryRes = await b.call(`/api/fs/files?cwd=${encodeURIComponent(dir)}&q=comp`);
+  assert.equal(queryRes.status, 200);
+  const paths = (queryRes.body.files as Array<{ relPath: string }>).map((f) => f.relPath);
+  assert.ok(paths.includes('src/ui/composer.tsx'));
+  assert.ok(!paths.some((p) => p.includes('node_modules')));
+
+  const allRes = await b.call(`/api/fs/files?cwd=${encodeURIComponent(dir)}`);
+  assert.equal(allRes.status, 200);
+  const allPaths = (allRes.body.files as Array<{ relPath: string }>).map((f) => f.relPath);
+  assert.ok(allPaths.includes('README.md'));
+});
+
+test('attachments stay bound to original prompt seq and never leak onto turn_1 after restart', async (t) => {
+  const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-attach-restart-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+
+  const attachBase = demoSpec({ fast: true, noPermission: true });
+  const attachSpec = {
+    ...attachBase,
+    id: 'demo-attach',
+    launch: {
+      ...attachBase.launch,
+      attach: { flag: '--image', repeat: true },
+    },
+  };
+
+  const pngBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+
+  // Run 1: send prompt with attachment (`turn_1`) without an active SSE subscriber.
+  const b1 = await boot({ specs: [attachSpec], stateDir });
+  const upRes = await b1.fetch('/api/attachments?name=bug.png', {
+    method: 'POST',
+    headers: { 'content-type': 'image/png' },
+    body: pngBytes,
+  });
+  assert.equal(upRes.status, 201);
+  const uploaded = (await upRes.json()) as { id: string };
+
+  const created = await b1.call('/api/sessions', post({ adapterId: 'demo-attach', cwd: process.cwd() }));
+  assert.equal(created.status, 201);
+  const sessionId = created.body.id as string;
+
+  const firstPrompt = await b1.call(
+    `/api/sessions/${sessionId}/prompt`,
+    post({ text: 'bug', attachments: [{ id: uploaded.id }] }),
+  );
+  assert.equal(firstPrompt.status, 202);
+  assert.equal(firstPrompt.body.turnId, 'turn_1');
+  await waitForState(b1, sessionId, ['idle', 'done']);
+  await b1.dispose();
+
+  // Run 2 (restarted server): core resets `turnId` back to `turn_1`; `/compact` must NOT inherit `bug.png`.
+  const b2 = await boot({ specs: [attachSpec], stateDir });
+  t.after(() => b2.dispose());
+
+  const events = subscribe(b2.server.url, `sessionId=${sessionId}`);
+  t.after(() => events.close());
+
+  const compactPrompt = await b2.call(`/api/sessions/${sessionId}/prompt`, post({ text: '/compact' }));
+  assert.equal(compactPrompt.status, 202);
+  assert.equal(compactPrompt.body.turnId, 'turn_1');
+
+  const submittedBug = await events.waitFor(
+    (item) =>
+      item.stream === 'runtime' && item.event.type === 'prompt.submitted' && item.event.text === 'bug',
+  );
+  assert.equal(submittedBug.event.attachments?.[0]?.id, uploaded.id);
+
+  const submittedCompact = await events.waitFor(
+    (item) =>
+      item.stream === 'runtime' && item.event.type === 'prompt.submitted' && item.event.text === '/compact',
+  );
+  assert.equal(submittedCompact.event.attachments, undefined);
+
+  await waitForState(b2, sessionId, ['idle', 'done']);
+
+  const messages = await b2.call(`/api/sessions/${sessionId}/messages`);
+  assert.equal(messages.status, 200);
+  const userMessages = (messages.body as Array<any>).filter((m) => m.role === 'user');
+  assert.equal(userMessages.length, 2);
+  assert.equal(userMessages[0].blocks[0].text, 'bug');
+  assert.equal(userMessages[0].attachments?.[0]?.id, uploaded.id);
+  assert.equal(userMessages[1].blocks[0].text, '/compact');
+  assert.equal(userMessages[1].attachments, undefined);
 });

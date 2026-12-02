@@ -1,10 +1,10 @@
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import { Select } from '@/components/ui/select.tsx';
+import { Select, SelectItem } from '@/components/ui/select.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
 import type { Session } from '../../../shared/api.ts';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import type { WireClient } from '../../lib/api.ts';
+import type { SessionApi } from '../../lib/api.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -15,7 +15,7 @@ import { NoteLine, RefusalNotice } from './refusal.tsx';
 type ConfigOption = NonNullable<Session['configOptions']>[number];
 
 interface RowProps {
-  client: WireClient;
+  client: Pick<SessionApi, 'setConfig'>;
   session: Session;
   option: ConfigOption;
   /** Set when the whole section is unavailable; the row still renders, greyed. */
@@ -64,13 +64,13 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
           <Select
             aria-label={`${option.name} (${option.id})`}
             value={staged}
-            onChange={(event) => setStaged(event.target.value)}
+            onValueChange={setStaged}
             disabled={busy}
           >
             {(option.choices ?? []).map((choice) => (
-              <option key={choice.value} value={choice.value} title={choice.detail ?? undefined}>
+              <SelectItem key={choice.value} value={choice.value} title={choice.detail ?? undefined}>
                 {choice.name} ({choice.value})
-              </option>
+              </SelectItem>
             ))}
           </Select>
           <Button type="button" onClick={() => apply(staged)} disabled={busy || staged === option.current}>
@@ -105,7 +105,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
  * Options arrive with the session's first handshake, so an empty list is
  * explained rather than shown as an empty box.
  */
-export function ConfigControl({ client, session, adapter }: ControlProps) {
+export function ConfigControl({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setConfig'>>) {
   const gate = availability(adapter, 'config');
   const idle = idleAvailability(session.state);
   const blockReason = firstReason(gate, idle);

@@ -40,12 +40,14 @@ function Dialog({
   ...props
 }: DialogProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
+  const returnFocusRef = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
     const node = ref.current;
     if (node === null) return;
     if (open) {
       if (!node.open) {
+        returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         node.showModal();
         // If no body control grabbed focus on open (e.g. touch pickers), move
         // initial modal focus off header buttons onto the dialog container.
@@ -55,12 +57,25 @@ function Dialog({
       }
     } else if (node.open) {
       node.close();
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (target !== null && target.isConnected) {
+        requestAnimationFrame(() => target.focus({ preventScroll: true }));
+      }
     }
     const handleBackdropClick = (event: MouseEvent): void => {
       if (dismissible && event.target === node) onOpenChange(false);
     };
     node.addEventListener("click", handleBackdropClick);
-    return () => node.removeEventListener("click", handleBackdropClick);
+    return () => {
+      node.removeEventListener("click", handleBackdropClick);
+      if (node.open) node.close();
+      const target = returnFocusRef.current;
+      if (!open && target !== null && target.isConnected) {
+        returnFocusRef.current = null;
+        requestAnimationFrame(() => target.focus({ preventScroll: true }));
+      }
+    };
   }, [dismissible, onOpenChange, open]);
 
   if (!open) return null;
@@ -149,13 +164,14 @@ function DialogClose({
     <Button
       type="button"
       variant="ghost"
-      size="icon"
+      size="icon-sm"
       aria-label={label}
+      title={label}
       data-slot="dialog-close"
       onClick={onClick}
       {...props}
     >
-      <X size={16} aria-hidden="true" />
+      <X size={15} aria-hidden="true" />
     </Button>
   );
 }

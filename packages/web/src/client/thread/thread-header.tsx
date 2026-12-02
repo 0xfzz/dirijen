@@ -1,15 +1,12 @@
 import {
-  Archive,
-  Broom,
-  DotsThree,
-  DownloadSimple,
+  CaretDown,
+  DotsThreeVertical,
+  FolderSimple,
   GitBranch,
   PencilSimple,
   SidebarSimple,
-  SlidersHorizontal,
-  Terminal,
+  Sparkle,
   Trash,
-  Tray,
 } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { IconButton } from '@/components/icon-button.tsx';
@@ -26,7 +23,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
 import { cn } from '@/lib/utils.ts';
 import type { Session } from '../../shared/api.ts';
-import { useApp, useSessionSync } from '../hooks/app-context.tsx';
+import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import { copyToClipboard, shortPath } from '../lib/format.ts';
 import { ThemeControl } from '../theme/theme-control.tsx';
@@ -36,6 +33,8 @@ import { availability, firstReason, idleAvailability } from './controls/capabili
 import { ExportDialog, useSessionExport } from './controls/export-control.tsx';
 import { RefusalNotice } from './controls/refusal.tsx';
 import { RenameDialog } from './controls/rename-dialog.tsx';
+import { PanelLauncher } from './panel-launcher.tsx';
+import type { RightPanelId } from './panel-pins.ts';
 import { sessionStateLabel } from './session-title.ts';
 
 interface ThreadHeaderProps {
@@ -43,12 +42,11 @@ interface ThreadHeaderProps {
   title: string;
   status: EventHubStatus;
   waitingCount?: number;
+  compact?: boolean;
   sessionsOpen?: boolean;
-  detailOpen?: boolean;
-  logsOpen?: boolean;
+  activePanel?: RightPanelId | null | undefined;
   onToggleSessions?: (() => void) | undefined;
-  onToggleDetail?: (() => void) | undefined;
-  onToggleLogs?: (() => void) | undefined;
+  onTogglePanel?: ((panel: RightPanelId) => void) | undefined;
   onDelete?: ((session: Session) => void) | undefined;
 }
 
@@ -81,13 +79,15 @@ function ConnectionIndicator({ status }: { status: EventHubStatus }) {
  * A menu entry that can be disabled with its reason shown inside the menu.
  */
 function MenuItem({
-  label,
   icon,
+  label,
+  hint,
   reason,
   onSelect,
 }: {
+  icon?: ReactNode;
   label: string;
-  icon: ReactNode;
+  hint?: string;
   reason: string | null;
   onSelect: () => void;
 }) {
@@ -98,14 +98,20 @@ function MenuItem({
         if (reason === null) onSelect();
       }}
     >
-      <div className="flex w-full min-w-0 flex-col gap-0.5">
-        <span className="flex items-center gap-2 text-ui-sm">
-          {icon}
-          {label}
-        </span>
-        {reason === null ? null : (
-          <span className="text-ui-2xs font-normal text-muted-foreground">{reason}</span>
+      <div className="flex w-full min-w-0 items-start gap-2.5">
+        {icon === undefined ? null : (
+          <span className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true">
+            {icon}
+          </span>
         )}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-ui-sm">{label}</span>
+          {reason !== null ? (
+            <span className="text-ui-2xs font-normal text-muted-foreground">{reason}</span>
+          ) : hint === undefined ? null : (
+            <span className="text-ui-2xs font-normal text-muted-foreground">{hint}</span>
+          )}
+        </div>
       </div>
     </DropdownMenuItem>
   );
@@ -120,18 +126,18 @@ export function ThreadHeader({
   title,
   status,
   waitingCount = 0,
+  compact: isCompact = false,
   sessionsOpen = false,
-  detailOpen = false,
-  logsOpen = false,
+  activePanel = null,
   onToggleSessions,
-  onToggleDetail,
-  onToggleLogs,
+  onTogglePanel,
   onDelete,
 }: ThreadHeaderProps) {
-  const { client } = useApp();
+  const client = useSessionApi();
+  const adapterApi = useAdapterApi();
   const { upsertSession } = useSessionSync();
   const toast = useToast();
-  const { adapter } = useAdapterInfo(client, session?.adapterId);
+  const { adapter } = useAdapterInfo(adapterApi, session?.adapterId);
   const action = useAction();
   const exp = useSessionExport(client, session?.id);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -188,74 +194,101 @@ export function ThreadHeader({
 
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background px-3">
+      <header className="flex h-12 shrink-0 items-center gap-1.5 @[440px]/thread:gap-2 overflow-hidden border-b border-border bg-background px-2 @[440px]/thread:px-3">
         {onToggleSessions === undefined ? null : (
-          <IconButton
-            label={sessionsOpen ? 'Hide conversations' : 'Show conversations'}
-            size="icon-sm"
-            onClick={onToggleSessions}
-            className={cn(sessionsOpen ? 'text-foreground' : 'text-muted-foreground')}
-          >
-            <SidebarSimple size={17} aria-hidden="true" />
-          </IconButton>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant={sessionsOpen ? 'secondary' : 'ghost'}
+                size="xs"
+                aria-label={sessionsOpen ? 'Hide conversations' : 'Show conversations'}
+                onClick={onToggleSessions}
+                className={cn(
+                  'size-8 shrink-0 gap-1.5 px-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8 @[520px]/thread:h-7 @[520px]/thread:w-auto @[520px]/thread:px-2',
+                  sessionsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <SidebarSimple size={15} aria-hidden="true" />
+                <span className="hidden @[520px]/thread:inline">Chats</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {sessionsOpen ? 'Hide conversations (⌘B)' : 'Show conversations (⌘B)'}
+            </TooltipContent>
+          </Tooltip>
         )}
 
-        <div className="min-w-0 flex-1 pl-0.5">
+        <div className="min-w-0 flex-1 overflow-hidden pl-0.5">
           {session === undefined ? (
-            <div className="truncate text-ui-lg font-semibold leading-tight text-foreground">{title}</div>
+            <h1 className="m-0 truncate text-ui-lg font-semibold leading-tight text-foreground">{title}</h1>
           ) : (
-            <button
-              type="button"
-              onClick={() => setRenameOpen(true)}
-              title="Click to rename conversation"
-              className="group/title flex max-w-full items-center gap-1 text-left"
-            >
-              <span className="truncate text-ui-lg font-semibold leading-tight text-foreground group-hover/title:underline">
-                {title}
-              </span>
-              <PencilSimple
-                size={12}
-                aria-hidden="true"
-                className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100"
-              />
-            </button>
+            <div className="group/title flex max-w-full min-w-0 items-center gap-1 overflow-hidden">
+              <h1 className="m-0 flex min-w-0 flex-1 items-center overflow-hidden text-ui-lg font-semibold leading-tight">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setRenameOpen(true)}
+                  title="Click to rename conversation"
+                  className="h-auto min-h-0 touch-or-compact:min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left text-ui-lg font-semibold leading-tight text-foreground hover:bg-transparent group-hover/title:underline"
+                >
+                  <span className="truncate">{title}</span>
+                </Button>
+              </h1>
+              <IconButton
+                label="Rename conversation"
+                size="icon-sm"
+                onClick={() => setRenameOpen(true)}
+                className="hidden @[400px]/thread:inline-flex size-5 min-h-0 touch-or-compact:min-h-0 min-w-0 touch-or-compact:min-w-0 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+              >
+                <PencilSimple size={12} aria-hidden="true" />
+              </IconButton>
+            </div>
           )}
           {session === undefined ? null : (
-            <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-              <span className="shrink-0">{session.adapterId}</span>
-              <span aria-hidden="true">·</span>
-              <button
+            <div className="flex min-w-0 max-w-full items-center gap-1 overflow-hidden text-ui-2xs text-muted-foreground">
+              <span className="min-w-0 truncate font-medium text-foreground/80">{session.adapterId}</span>
+              <span aria-hidden="true" className="shrink-0">
+                ·
+              </span>
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 onClick={copyPath}
-                title={`Copy path: ${session.cwd}`}
-                className="min-w-0 truncate font-mono hover:text-foreground"
+                title={`Copy folder path: ${session.cwd}`}
+                className="h-auto min-h-0 touch-or-compact:min-h-0 min-w-0 max-w-full flex-1 shrink overflow-hidden justify-start gap-1 p-0 font-mono text-ui-2xs font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
               >
-                {shortPath(session.cwd)}
-              </button>
+                <FolderSimple size={11} className="shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate">{shortPath(session.cwd)}</span>
+              </Button>
             </div>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 @[440px]/thread:gap-1">
           {showStateBadge ? (
             <>
               <StatusBadge
                 tone={sessionTone(session.state)}
                 pulse={activeTurn}
-                className="hidden compact:inline-flex"
+                className="hidden @[500px]/thread:inline-flex"
               >
                 {sessionStateLabel(session.state)}
               </StatusBadge>
               <span
                 title={sessionStateLabel(session.state)}
-                className="inline-flex size-5 items-center justify-center compact:hidden"
+                className="inline-flex size-4 items-center justify-center @[500px]/thread:hidden"
               >
                 <StatusDot tone={sessionTone(session.state)} pulse={activeTurn} />
               </span>
             </>
           ) : null}
 
-          <ConnectionIndicator status={status} />
+          <span className={status.connected ? 'hidden @[380px]/thread:inline-flex' : 'inline-flex'}>
+            <ConnectionIndicator status={status} />
+          </span>
 
           {session === undefined ? null : (
             <DropdownMenu>
@@ -265,106 +298,94 @@ export function ThreadHeader({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-sm"
+                      size="xs"
                       aria-label="Conversation actions"
-                      className="text-muted-foreground"
+                      className="size-8 gap-1 px-0 text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 @[460px]/thread:h-7 @[460px]/thread:w-auto @[460px]/thread:px-2 hover:text-foreground"
                     >
-                      <DotsThree size={18} weight="bold" aria-hidden="true" />
+                      <DotsThreeVertical
+                        size={15}
+                        weight="bold"
+                        className="@[460px]/thread:hidden"
+                        aria-hidden="true"
+                      />
+                      <span className="hidden @[460px]/thread:inline">Actions</span>
+                      <CaretDown size={11} className="hidden @[460px]/thread:inline" aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
-                <TooltipContent>Conversation actions</TooltipContent>
+                <TooltipContent>Rename, fork, compact, export, or delete this chat</TooltipContent>
               </Tooltip>
-              <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuContent align="end" className="w-[min(18rem,calc(100vw-16px))]">
                 <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
-                  <span className="flex items-center gap-2 text-ui-sm">
-                    <PencilSimple size={14} aria-hidden="true" />
-                    Rename…
-                  </span>
+                  <div className="flex items-start gap-2.5">
+                    <PencilSimple
+                      size={14}
+                      className="mt-0.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-ui-sm">Rename conversation…</span>
+                      <span className="text-ui-2xs font-normal text-muted-foreground">
+                        Give this chat a custom name
+                      </span>
+                    </div>
+                  </div>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <MenuItem
-                  label="Fork"
-                  icon={<GitBranch size={14} aria-hidden="true" />}
+                  icon={<GitBranch size={14} />}
+                  label="Duplicate from here (Fork)"
+                  hint="Start a new chat branch keeping this history"
                   reason={forkReason}
                   onSelect={fork}
                 />
                 <MenuItem
-                  label="Compact"
-                  icon={<Broom size={14} aria-hidden="true" />}
+                  icon={<Sparkle size={14} />}
+                  label="Summarize older messages (Compact)"
+                  hint="Free up memory without losing context"
                   reason={compactReason}
                   onSelect={compact}
                 />
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => exp.load('json')}>
-                  <span className="flex items-center gap-2 text-ui-sm">
-                    <DownloadSimple size={14} aria-hidden="true" />
-                    Export JSON
-                  </span>
+                  <span className="text-ui-sm">Export as JSON…</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => exp.load('markdown')}>
-                  <span className="flex items-center gap-2 text-ui-sm">
-                    <DownloadSimple size={14} aria-hidden="true" />
-                    Export Markdown
-                  </span>
+                  <span className="text-ui-sm">Export as Markdown…</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <MenuItem
-                  label={archived ? 'Restore' : 'Archive'}
-                  icon={
-                    archived ? (
-                      <Tray size={14} aria-hidden="true" />
-                    ) : (
-                      <Archive size={14} aria-hidden="true" />
-                    )
+                  label={archived ? 'Restore to active list' : 'Archive'}
+                  hint={
+                    archived ? 'Move back into your active chats' : 'Hide from active list without deleting'
                   }
                   reason={null}
                   onSelect={archive}
                 />
                 {onDelete === undefined ? null : (
                   <DropdownMenuItem variant="destructive" onSelect={() => onDelete(session)}>
-                    <span className="flex items-center gap-2 text-ui-sm">
-                      <Trash size={14} aria-hidden="true" />
-                      Delete…
-                    </span>
+                    <Trash size={14} className="shrink-0" aria-hidden="true" />
+                    <span className="text-ui-sm">Delete permanently…</span>
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
 
-          {onToggleDetail === undefined ? null : (
-            <IconButton
-              label={detailOpen ? 'Hide inspector' : 'Show inspector'}
-              size="icon-sm"
-              onClick={onToggleDetail}
-              className={cn(
-                'relative',
-                detailOpen ? 'bg-accent text-accent-foreground' : 'text-muted-foreground',
-              )}
-            >
-              <SlidersHorizontal size={16} aria-hidden="true" />
-              {waitingCount > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1 right-1 size-1.5 rounded-full bg-status-warning"
-                />
-              ) : null}
-            </IconButton>
+          {onTogglePanel === undefined ? null : (
+            <PanelLauncher
+              hasSession={session !== undefined}
+              activePanel={activePanel}
+              waitingCount={waitingCount}
+              compact={isCompact}
+              onToggle={onTogglePanel}
+            />
           )}
 
-          {onToggleLogs === undefined ? null : (
-            <IconButton
-              label="Web logs"
-              size="icon-sm"
-              onClick={onToggleLogs}
-              className={logsOpen ? 'bg-accent text-accent-foreground' : 'text-muted-foreground'}
-            >
-              <Terminal size={16} aria-hidden="true" />
-            </IconButton>
-          )}
-
-          <ThemeControl />
+          <ThemeControl
+            labelClassName="hidden @[580px]/thread:inline"
+            triggerClassName="@[580px]/thread:h-7 @[580px]/thread:w-auto @[580px]/thread:px-2"
+          />
         </div>
       </header>
 

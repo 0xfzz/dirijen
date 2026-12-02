@@ -1,47 +1,34 @@
-import { Check, Copy, FileCode } from '@phosphor-icons/react';
-import { Fragment, type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { CopyButton } from '@/components/copy-button.tsx';
 import { useToast } from '@/components/toast-provider.tsx';
+import { Button } from '@/components/ui/button.tsx';
+import { Separator } from '@/components/ui/separator.tsx';
+import {
+  isFileUrl,
+  isSafeHttpUrl,
+  lexMarkdown,
+  type MarkdownToken,
+  type MarkdownTokenShapes,
+} from '@/lib/engines/markdown.ts';
 import { copyToClipboard } from '../lib/format.ts';
 
 /**
- * Pure-React Markdown renderer.
+ * Pure-React Markdown AST renderer powered by `marked.lexer()`.
  *
  * Security invariant (PLAN §8): NEVER builds HTML strings and NEVER uses
- * `dangerouslySetInnerHTML`. Every token is emitted directly as React elements
- * with React text nodes, and link schemes are strictly allowlisted (`https://`,
- * `http://`, or `file://` rendered as a safe non-navigable file chip).
+ * `dangerouslySetInnerHTML`. Raw HTML tokens are emitted as literal plain text,
+ * and link schemes are strictly allowlisted (`https://`, `http://`, or
+ * `file://` rendered as a safe non-navigable file chip).
  */
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const onCopy = (): void => {
-    void copyToClipboard(code).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    });
-  };
-
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-code">
       <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-1.5">
         <span className="font-mono text-ui-2xs font-medium text-muted-foreground">
           {language !== '' ? language : 'code'}
         </span>
-        <button
-          type="button"
-          onClick={onCopy}
-          aria-label="Copy code"
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-ui-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          {copied ? (
-            <Check size={11} aria-hidden="true" className="text-positive" />
-          ) : (
-            <Copy size={11} aria-hidden="true" />
-          )}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        <CopyButton text={code} label="Copy code" />
       </div>
       <pre className="overflow-x-auto p-3 font-mono text-ui-sm leading-relaxed text-foreground">
         <code>{code}</code>
@@ -54,341 +41,276 @@ function FileChip({ label, url }: { label: string; url: string }) {
   const toast = useToast();
   const rawPath = url.replace(/^file:\/\//, '');
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="xs"
       title={`Copy path: ${rawPath}`}
       onClick={() => {
         void copyToClipboard(rawPath).then((ok) => {
           if (ok) toast.push(`Copied ${rawPath}`, 'info');
         });
       }}
-      className="inline-flex max-w-full items-center gap-1 rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] text-foreground transition-colors hover:bg-accent"
+      className="inline-flex h-auto min-h-0 max-w-full items-center rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal text-foreground hover:bg-accent"
     >
-      <FileCode size={12} aria-hidden="true" className="shrink-0 text-muted-foreground" />
       <span className="truncate">{label}</span>
-    </button>
+    </Button>
   );
 }
 
-function isSafeHttpUrl(url: string): boolean {
-  return /^https?:\/\/[^\s<>]+$/i.test(url);
-}
-
-function isFileUrl(url: string): boolean {
-  return /^file:\/\/[^\s<>]+$/i.test(url);
-}
-
-/** Parse inline markdown: `code`, **bold**, *italic*, ~~strike~~, [label](url). */
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let cursor = 0;
-  let tokenIndex = 0;
-
-  // Match inline code, links, bold, italic, strikethrough, or bare http(s) URLs.
-  const pattern =
-    /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|\*([^*\n]+)\*|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?"'])/g;
-
-  for (const match of text.matchAll(pattern)) {
-    const index = match.index ?? 0;
-    if (index > cursor) {
-      out.push(text.slice(cursor, index));
-    }
-
-    const key = `${keyPrefix}-${tokenIndex++}`;
-    const [full, code, linkLabel, linkHref, boldStar, boldUnder, strike, italic, bareUrl] = match;
-
-    if (code !== undefined) {
-      out.push(
-        <code
-          key={key}
-          className="rounded bg-inline-code-bg px-1.5 py-0.5 font-mono text-[0.88em] text-foreground"
-        >
-          {code}
-        </code>,
-      );
-    } else if (linkLabel !== undefined && linkHref !== undefined) {
-      if (isSafeHttpUrl(linkHref)) {
-        out.push(
-          <a
+function renderInlineTokens(tokens: readonly MarkdownToken[], keyPrefix: string): ReactNode[] {
+  return tokens.map((token, idx) => {
+    const key = `${keyPrefix}-${idx}`;
+    switch (token.type) {
+      case 'codespan': {
+        const t = token as MarkdownTokenShapes.Codespan;
+        return (
+          <code
             key={key}
-            href={linkHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
+            className="rounded bg-inline-code-bg px-1.5 py-0.5 font-mono text-[0.88em] text-foreground"
           >
-            {renderInline(linkLabel, `${key}-l`)}
-          </a>,
+            {t.text}
+          </code>
         );
-      } else if (isFileUrl(linkHref)) {
-        out.push(<FileChip key={key} label={linkLabel} url={linkHref} />);
-      } else {
-        out.push(full);
       }
-    } else if (boldStar !== undefined || boldUnder !== undefined) {
-      const inner = boldStar ?? boldUnder ?? '';
-      out.push(
-        <strong key={key} className="font-semibold text-foreground">
-          {renderInline(inner, `${key}-b`)}
-        </strong>,
-      );
-    } else if (strike !== undefined) {
-      out.push(
-        <del key={key} className="text-muted-foreground line-through">
-          {renderInline(strike, `${key}-s`)}
-        </del>,
-      );
-    } else if (italic !== undefined) {
-      out.push(
-        <em key={key} className="italic">
-          {renderInline(italic, `${key}-i`)}
-        </em>,
-      );
-    } else if (bareUrl !== undefined) {
-      out.push(
-        <a
-          key={key}
-          href={bareUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
-        >
-          {bareUrl}
-        </a>,
-      );
-    } else {
-      out.push(full);
-    }
-
-    cursor = index + full.length;
-  }
-
-  if (cursor < text.length) {
-    out.push(text.slice(cursor));
-  }
-
-  return out;
-}
-
-function splitTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((cell) => cell.trim());
-}
-
-function isTableSeparator(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.includes('|')) return false;
-  const cells = splitTableRow(trimmed);
-  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
-}
-
-function isBlockStart(line: string): boolean {
-  return (
-    /^\s*```/.test(line) ||
-    /^\s*#{1,4}\s+/.test(line) ||
-    /^\s*>\s?/.test(line) ||
-    /^\s*([-*_])\1{2,}\s*$/.test(line) ||
-    /^\s*[-*+]\s+/.test(line) ||
-    /^\s*\d+\.\s+/.test(line)
-  );
-}
-
-export function Markdown({ text }: { text: string }) {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const blocks: ReactNode[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i] ?? '';
-
-    if (line.trim() === '') {
-      i += 1;
-      continue;
-    }
-
-    // Fenced code block (supports unclosed fences during live streaming)
-    const fenceMatch = line.match(/^\s*```(.*)$/);
-    if (fenceMatch) {
-      const lang = (fenceMatch[1] ?? '').trim();
-      const body: string[] = [];
-      i += 1;
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i] ?? '')) {
-        body.push(lines[i] ?? '');
-        i += 1;
+      case 'strong': {
+        const t = token as MarkdownTokenShapes.Strong;
+        return (
+          <strong key={key} className="font-semibold text-foreground">
+            {renderInlineTokens(t.tokens, `${key}-b`)}
+          </strong>
+        );
       }
-      if (i < lines.length) i += 1;
-      blocks.push(<CodeBlock key={`code-${i}`} language={lang} code={body.join('\n')} />);
-      continue;
+      case 'em': {
+        const t = token as MarkdownTokenShapes.Em;
+        return (
+          <em key={key} className="italic">
+            {renderInlineTokens(t.tokens, `${key}-i`)}
+          </em>
+        );
+      }
+      case 'del': {
+        const t = token as MarkdownTokenShapes.Del;
+        return (
+          <del key={key} className="text-muted-foreground line-through">
+            {renderInlineTokens(t.tokens, `${key}-s`)}
+          </del>
+        );
+      }
+      case 'br':
+        return <br key={key} />;
+      case 'escape':
+        return <Fragment key={key}>{(token as MarkdownTokenShapes.Escape).text}</Fragment>;
+      case 'link': {
+        const t = token as MarkdownTokenShapes.Link;
+        const inner = t.tokens.length > 0 ? renderInlineTokens(t.tokens, `${key}-l`) : t.text;
+        if (isSafeHttpUrl(t.href)) {
+          return (
+            <a
+              key={key}
+              href={t.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
+            >
+              {inner}
+            </a>
+          );
+        }
+        if (isFileUrl(t.href)) {
+          return <FileChip key={key} label={t.text || t.href} url={t.href} />;
+        }
+        return <Fragment key={key}>{t.raw}</Fragment>;
+      }
+      case 'checkbox': {
+        const t = token as MarkdownTokenShapes.Checkbox;
+        return (
+          <span
+            key={key}
+            aria-hidden="true"
+            className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-[10px] text-foreground"
+          >
+            {t.checked ? '✓' : ' '}
+          </span>
+        );
+      }
+      case 'image':
+        return <Fragment key={key}>{(token as MarkdownTokenShapes.Image).raw}</Fragment>;
+      case 'html':
+        // Security invariant: raw HTML is emitted strictly as text, never parsed.
+        return <Fragment key={key}>{token.raw}</Fragment>;
+      case 'text': {
+        const t = token as MarkdownTokenShapes.Text;
+        if (t.tokens && t.tokens.length > 0) {
+          return <Fragment key={key}>{renderInlineTokens(t.tokens, `${key}-t`)}</Fragment>;
+        }
+        return <Fragment key={key}>{t.text}</Fragment>;
+      }
+      default:
+        return <Fragment key={key}>{token.raw}</Fragment>;
     }
+  });
+}
 
-    // Horizontal rule
-    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
-      blocks.push(<hr key={`hr-${i}`} className="my-3 border-border" />);
-      i += 1;
-      continue;
+function renderListItemTokens(tokens: readonly MarkdownToken[], keyPrefix: string): ReactNode {
+  return tokens.map((token, idx) => {
+    const key = `${keyPrefix}-${idx}`;
+    if (token.type === 'text') {
+      const t = token as MarkdownTokenShapes.Text;
+      return t.tokens && t.tokens.length > 0 ? (
+        <Fragment key={key}>{renderInlineTokens(t.tokens, `${key}-li`)}</Fragment>
+      ) : (
+        <Fragment key={key}>{t.text}</Fragment>
+      );
     }
+    if (token.type === 'paragraph') {
+      const t = token as MarkdownTokenShapes.Paragraph;
+      return <Fragment key={key}>{renderInlineTokens(t.tokens, `${key}-lp`)}</Fragment>;
+    }
+    return renderBlockToken(token, key);
+  });
+}
 
-    // Heading (# .. ####)
-    const headingMatch = line.match(/^\s*(#{1,4})\s+(.+)$/);
-    if (headingMatch) {
-      const level = headingMatch[1]?.length ?? 1;
-      const content = headingMatch[2] ?? '';
+function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
+  switch (token.type) {
+    case 'space':
+    case 'def':
+      return null;
+    case 'code': {
+      const t = token as MarkdownTokenShapes.Code;
+      return <CodeBlock key={key} language={t.lang ?? ''} code={t.text} />;
+    }
+    case 'hr':
+      return <Separator key={key} className="my-3" />;
+    case 'heading': {
+      const t = token as MarkdownTokenShapes.Heading;
+      const level = Math.min(4, Math.max(1, t.depth));
       const cls =
         level === 1
           ? 'mt-4 mb-1.5 text-ui-xl font-semibold tracking-tight text-foreground first:mt-0'
           : level === 2
             ? 'mt-3.5 mb-1.5 text-ui-lg font-semibold text-foreground first:mt-0'
             : 'mt-3 mb-1 text-ui-md font-semibold text-foreground first:mt-0';
-      const inner = renderInline(content, `h-${i}`);
+      const inner = t.tokens.length > 0 ? renderInlineTokens(t.tokens, `${key}-h`) : t.text;
       const Tag = level === 1 ? 'h1' : level === 2 ? 'h2' : level === 3 ? 'h3' : 'h4';
-      blocks.push(
-        <Tag key={`h-${i}`} className={cls}>
+      return (
+        <Tag key={key} className={cls}>
           {inner}
-        </Tag>,
+        </Tag>
       );
-      i += 1;
-      continue;
     }
-
-    // Table (header line + separator line)
-    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1] ?? '')) {
-      const headers = splitTableRow(line);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length) {
-        const rowLine = lines[i] ?? '';
-        if (rowLine.trim() === '' || !rowLine.includes('|')) break;
-        rows.push(splitTableRow(rowLine));
-        i += 1;
-      }
-      blocks.push(
-        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-lg border border-border">
+    case 'table': {
+      const t = token as MarkdownTokenShapes.Table;
+      return (
+        <div key={key} className="my-2 overflow-x-auto rounded-lg border border-border">
           <table className="w-full border-collapse text-left text-ui-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40">
-                {headers.map((head, col) => (
+                {t.header.map((head, col) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: table header position is identity
                   <th key={col} className="px-3 py-1.5 font-semibold text-foreground">
-                    {renderInline(head, `th-${i}-${col}`)}
+                    {renderInlineTokens(head.tokens, `${key}-th-${col}`)}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {rows.map((row, rowIdx) => (
+              {t.rows.map((row, rowIdx) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: table row position is identity
                 <tr key={rowIdx} className="hover:bg-muted/20">
-                  {headers.map((_, col) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: cell position is identity
-                    <td key={col} className="px-3 py-1.5 text-foreground/90">
-                      {renderInline(row[col] ?? '', `td-${i}-${rowIdx}-${col}`)}
-                    </td>
-                  ))}
+                  {t.header.map((_, col) => {
+                    const cell = row[col];
+                    return (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: cell position is identity
+                      <td key={col} className="px-3 py-1.5 text-foreground/90">
+                        {cell ? renderInlineTokens(cell.tokens, `${key}-td-${rowIdx}-${col}`) : null}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>,
+        </div>
       );
-      continue;
     }
-
-    // Blockquote
-    if (/^\s*>\s?/.test(line)) {
-      const quoteLines: string[] = [];
-      const start = i;
-      while (i < lines.length && /^\s*>\s?/.test(lines[i] ?? '')) {
-        quoteLines.push((lines[i] ?? '').replace(/^\s*>\s?/, ''));
-        i += 1;
-      }
-      blocks.push(
+    case 'blockquote': {
+      const t = token as MarkdownTokenShapes.Blockquote;
+      return (
         <blockquote
-          key={`bq-${start}`}
-          className="my-2 border-l-2 border-border pl-3 text-ui-md text-muted-foreground"
+          key={key}
+          className="my-2 space-y-1 border-l-2 border-border pl-3 text-ui-md text-muted-foreground"
         >
-          {quoteLines.map((qLine, idx) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: positional blockquote lines
-            <p key={idx} className="leading-relaxed">
-              {renderInline(qLine, `bq-${start}-${idx}`)}
-            </p>
-          ))}
-        </blockquote>,
+          {t.tokens.map((inner, idx) => renderBlockToken(inner, `${key}-bq-${idx}`))}
+        </blockquote>
       );
-      continue;
     }
-
-    // Unordered or ordered list
-    const ulMatch = line.match(/^(\s*)[-*+]\s+(.+)$/);
-    const olMatch = line.match(/^(\s*)\d+\.\s+(.+)$/);
-    if (ulMatch || olMatch) {
-      const ordered = Boolean(olMatch);
-      const start = i;
-      const items: { indent: number; text: string }[] = [];
-      while (i < lines.length) {
-        const cur = lines[i] ?? '';
-        const match = ordered ? cur.match(/^(\s*)\d+\.\s+(.+)$/) : cur.match(/^(\s*)[-*+]\s+(.+)$/);
-        if (match) {
-          items.push({ indent: Math.min(2, Math.floor((match[1]?.length ?? 0) / 2)), text: match[2] ?? '' });
-          i += 1;
-          continue;
-        }
-        // Continuation line indented inside the previous list item
-        if (cur.trim() !== '' && /^\s{2,}\S/.test(cur) && !isBlockStart(cur) && items.length > 0) {
-          const prev = items[items.length - 1];
-          if (prev) prev.text += ` ${cur.trim()}`;
-          i += 1;
-          continue;
-        }
-        break;
-      }
-      const Tag = ordered ? 'ol' : 'ul';
-      blocks.push(
+    case 'list': {
+      const t = token as MarkdownTokenShapes.List;
+      const Tag = t.ordered ? 'ol' : 'ul';
+      const startAttr = t.ordered && typeof t.start === 'number' && t.start !== 1 ? t.start : undefined;
+      return (
         <Tag
-          key={`list-${start}`}
+          key={key}
+          start={startAttr}
           className={`my-1.5 space-y-1 pl-5 text-ui-lg leading-relaxed ${
-            ordered ? 'list-decimal' : 'list-disc'
+            t.ordered ? 'list-decimal' : 'list-disc'
           }`}
         >
-          {items.map((item, idx) => (
-            <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: list item position
-              key={idx}
-              style={item.indent > 0 ? { marginLeft: `${item.indent * 16}px` } : undefined}
-              className="break-words [overflow-wrap:anywhere]"
-            >
-              {renderInline(item.text, `li-${start}-${idx}`)}
+          {t.items.map((item, idx) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: list item position
+            <li key={idx} className="break-words [overflow-wrap:anywhere]">
+              {item.task ? (
+                <span
+                  aria-hidden="true"
+                  className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-[10px] text-foreground"
+                >
+                  {item.checked ? '✓' : ' '}
+                </span>
+              ) : null}
+              {renderListItemTokens(item.tokens, `${key}-li-${idx}`)}
             </li>
           ))}
-        </Tag>,
+        </Tag>
       );
-      continue;
     }
-
-    // Paragraph: collect contiguous plain lines until blank line or next block syntax
-    const paraLines: string[] = [];
-    const start = i;
-    while (i < lines.length) {
-      const cur = lines[i] ?? '';
-      if (cur.trim() === '' || isBlockStart(cur)) break;
-      if (cur.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1] ?? '')) break;
-      paraLines.push(cur);
-      i += 1;
+    case 'paragraph': {
+      const t = token as MarkdownTokenShapes.Paragraph;
+      return (
+        <p key={key} className="text-ui-lg leading-relaxed break-words [overflow-wrap:anywhere]">
+          {t.tokens.length > 0 ? renderInlineTokens(t.tokens, `${key}-p`) : t.text}
+        </p>
+      );
     }
-    blocks.push(
-      <p key={`p-${start}`} className="text-ui-lg leading-relaxed break-words [overflow-wrap:anywhere]">
-        {paraLines.map((pLine, idx) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: paragraph line position
-          <Fragment key={idx}>
-            {idx > 0 ? <br /> : null}
-            {renderInline(pLine, `p-${start}-${idx}`)}
-          </Fragment>
-        ))}
-      </p>,
-    );
+    case 'html':
+      // Security invariant: raw HTML blocks render strictly as literal escaped text.
+      return (
+        <p
+          key={key}
+          className="text-ui-lg leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+        >
+          {token.raw}
+        </p>
+      );
+    default: {
+      const generic = token as MarkdownTokenShapes.Generic;
+      if (Array.isArray(generic.tokens) && generic.tokens.length > 0) {
+        return <Fragment key={key}>{renderInlineTokens(generic.tokens, `${key}-g`)}</Fragment>;
+      }
+      return (
+        <p key={key} className="text-ui-lg leading-relaxed break-words [overflow-wrap:anywhere]">
+          {token.raw}
+        </p>
+      );
+    }
   }
+}
 
+export function Markdown({ text }: { text: string }) {
+  const tokens = lexMarkdown(text);
   return (
     <div data-block="text" className="space-y-2 text-foreground">
-      {blocks}
+      {tokens.map((token, idx) => renderBlockToken(token, `b-${idx}`))}
     </div>
   );
 }

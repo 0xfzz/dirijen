@@ -12,7 +12,6 @@
  *
  * An unrecognised kind falls through to `GenericCard`, never to nothing.
  */
-import { Info, Warning } from '@phosphor-icons/react';
 import { Badge } from '@/components/ui/badge.tsx';
 import type { AttentionRequest } from '../../shared/api.ts';
 import { AuthCard } from './auth-card.tsx';
@@ -39,12 +38,9 @@ function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
   return (
     <AttentionFrame request={request} tone="danger">
       {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
-      <p className="flex items-start gap-1.5 text-ui-2xs text-foreground">
-        <Warning size={12} weight="bold" aria-hidden="true" className="mt-0.5 shrink-0 text-destructive" />
-        <span>
-          This harness does not emit “{kindLabel(request.kind)}” requests, so there is nothing here it can
-          accept an answer for.
-        </span>
+      <p className="text-ui-2xs text-destructive">
+        This harness does not emit “{kindLabel(request.kind)}” requests, so there is nothing here it can
+        accept an answer for.
       </p>
     </AttentionFrame>
   );
@@ -56,10 +52,7 @@ function ExpiredCard({ request }: { request: AttentionRequest }) {
     <AttentionFrame request={request}>
       {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
       <ExpiryNote request={request} now={Date.now()} />
-      <p className="flex items-start gap-1.5 text-ui-2xs text-muted-foreground">
-        <Info size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-        <span>This request can no longer be answered.</span>
-      </p>
+      <p className="text-ui-2xs text-muted-foreground">This request can no longer be answered.</p>
       <Badge variant="outline" className="w-fit">
         expired
       </Badge>

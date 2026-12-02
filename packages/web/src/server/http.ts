@@ -65,6 +65,19 @@ export function sendText(
   res.end(text);
 }
 
+export function sendBytes(
+  res: ServerResponse,
+  status: number,
+  bytes: Buffer,
+  headers: Record<string, string>,
+): void {
+  res.writeHead(status, {
+    'content-length': bytes.length,
+    ...headers,
+  });
+  res.end(bytes);
+}
+
 export function sendNoContent(res: ServerResponse, status = 204): void {
   res.writeHead(status);
   res.end();
@@ -101,20 +114,25 @@ export function sendError(res: ServerResponse, error: unknown): void {
 /** A prompt or a rule set, not a file upload. */
 const MAX_BODY_BYTES = 1 << 20;
 
-export async function readJson<T = Record<string, unknown>>(req: IncomingMessage): Promise<T> {
+export async function readBytes(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
 
   for await (const chunk of req) {
     const buf = chunk as Buffer;
     size += buf.length;
-    if (size > MAX_BODY_BYTES) {
-      throw new HttpError(413, 'BODY_TOO_LARGE', `request body exceeds ${MAX_BODY_BYTES} bytes`);
+    if (size > maxBytes) {
+      throw new HttpError(413, 'BODY_TOO_LARGE', `request body exceeds ${maxBytes} bytes`);
     }
     chunks.push(buf);
   }
 
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return Buffer.concat(chunks);
+}
+
+export async function readJson<T = Record<string, unknown>>(req: IncomingMessage): Promise<T> {
+  const buf = await readBytes(req, MAX_BODY_BYTES);
+  const raw = buf.toString('utf8').trim();
   if (raw === '') return {} as T;
 
   try {

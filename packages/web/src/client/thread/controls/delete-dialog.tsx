@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog.tsx';
 import type { Session } from '../../../shared/api.ts';
-import type { WireClient } from '../../lib/api.ts';
+import type { SessionApi } from '../../lib/api.ts';
 import { sessionListTitle } from '../session-title.ts';
 import { useAction } from './action.ts';
 import { RefusalNotice } from './refusal.tsx';
@@ -25,7 +25,7 @@ export function DeleteSessionDialog({
   onOpenChange,
   onDeleted,
 }: {
-  client: WireClient;
+  client: Pick<SessionApi, 'deleteSession'>;
   session: Session;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -65,9 +65,15 @@ export function DeleteSessionDialog({
         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={action.pending}>
           Cancel
         </Button>
-        <Button type="button" variant="destructive" onClick={remove} disabled={action.pending}>
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={remove}
+          disabled={action.pending}
+          className="gap-1.5"
+        >
           <Trash size={14} aria-hidden="true" />
-          {action.pending ? 'Deleting…' : 'Delete'}
+          <span>{action.pending ? 'Deleting…' : 'Delete'}</span>
         </Button>
       </DialogFooter>
     </Dialog>

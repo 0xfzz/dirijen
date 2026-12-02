@@ -1,8 +1,7 @@
-import { Check, Copy, ListChecks, MagnifyingGlass } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
+import { CopyButton } from '@/components/copy-button.tsx';
+import { SearchInput } from '@/components/search-input.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { copyToClipboard } from '../../lib/format.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
@@ -11,11 +10,10 @@ import { DisabledReason } from './control-section.tsx';
  * The harness's command catalogue (`/name` commands typed in the composer),
  * with quick search and click-to-copy.
  */
-export function CommandsList({ session, adapter }: ControlProps) {
+export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, 'session' | 'adapter'>) {
   const gate = availability(adapter, 'commands');
   const commands = session.commands;
   const [filter, setFilter] = useState('');
-  const [copiedName, setCopiedName] = useState<string | null>(null);
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -24,14 +22,6 @@ export function CommandsList({ session, adapter }: ControlProps) {
       (cmd) => cmd.name.toLowerCase().includes(q) || cmd.description.toLowerCase().includes(q),
     );
   }, [commands, filter]);
-
-  const copyCommand = (name: string): void => {
-    void copyToClipboard(`/${name}`).then((ok) => {
-      if (!ok) return;
-      setCopiedName(name);
-      setTimeout(() => setCopiedName((cur) => (cur === name ? null : cur)), 1500);
-    });
-  };
 
   return (
     <div className="space-y-2">
@@ -47,28 +37,19 @@ export function CommandsList({ session, adapter }: ControlProps) {
       {gate.available ? null : <DisabledReason reason={gate.reason} />}
 
       {commands.length > 6 ? (
-        <div className="relative">
-          <MagnifyingGlass
-            size={12}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Filter commands…"
-            aria-label="Filter commands"
-            className="h-7 pl-7 text-ui-xs"
-          />
-        </div>
+        <SearchInput
+          value={filter}
+          onValueChange={setFilter}
+          placeholder="Filter commands…"
+          aria-label="Filter commands"
+          clearLabel="Clear command filter"
+          className="h-7 text-ui-xs"
+        />
       ) : null}
 
       {commands.length === 0 ? (
         gate.available ? (
-          <p className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
-            <ListChecks size={13} aria-hidden="true" className="shrink-0" />
-            <span>None advertised yet.</span>
-          </p>
+          <p className="text-ui-xs text-muted-foreground">None advertised yet.</p>
         ) : null
       ) : visible.length === 0 ? (
         <p className="text-ui-xs text-muted-foreground">No matching commands.</p>
@@ -85,18 +66,11 @@ export function CommandsList({ session, adapter }: ControlProps) {
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  aria-label={`Copy /${command.name}`}
-                  onClick={() => copyCommand(command.name)}
-                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-accent hover:text-foreground"
-                >
-                  {copiedName === command.name ? (
-                    <Check size={12} aria-hidden="true" className="text-status-success" />
-                  ) : (
-                    <Copy size={12} aria-hidden="true" />
-                  )}
-                </button>
+                <CopyButton
+                  text={`/${command.name}`}
+                  label={`Copy /${command.name}`}
+                  className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                />
               </div>
               {command.description === '' ? null : (
                 <p className="mt-0.5 text-ui-2xs text-muted-foreground">{command.description}</p>

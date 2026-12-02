@@ -1,10 +1,12 @@
-import { Warning, WarningCircle } from '@phosphor-icons/react';
+import { WarningCircle } from '@phosphor-icons/react';
+import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import type { Message, Session } from '../../shared/api.ts';
 import { useApp } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import { Composer } from './composer.tsx';
 import { OnboardingState } from './onboarding-state.tsx';
+import type { RightPanelId } from './panel-pins.ts';
 import { sessionIsBusy } from './session-title.ts';
 import { ThreadHeader } from './thread-header.tsx';
 import { TranscriptView } from './transcript-view.tsx';
@@ -17,6 +19,7 @@ interface ThreadPaneProps {
   error: string | null;
   status: EventHubStatus;
   waitingCount?: number;
+  compact?: boolean;
   hasOlder?: boolean;
   loadingOlder?: boolean;
   onLoadOlder?: (() => void) | undefined;
@@ -35,11 +38,9 @@ interface ThreadPaneProps {
     onSessionCreated: Parameters<typeof OnboardingState>[0]['onSessionCreated'];
   };
   sessionsOpen?: boolean;
-  detailOpen?: boolean;
-  logsOpen?: boolean;
+  activePanel?: RightPanelId | null | undefined;
   onToggleSessions?: (() => void) | undefined;
-  onToggleDetail?: (() => void) | undefined;
-  onToggleLogs?: (() => void) | undefined;
+  onTogglePanel?: ((panel: RightPanelId) => void) | undefined;
   onDeleteSession?: ((session: Session) => void) | undefined;
 }
 
@@ -54,49 +55,54 @@ export function ThreadPane({
   error,
   status,
   waitingCount = 0,
+  compact = false,
   hasOlder,
   loadingOlder,
   onLoadOlder,
   hasSessions,
   onboarding,
   sessionsOpen = false,
-  detailOpen = false,
-  logsOpen = false,
+  activePanel = null,
   onToggleSessions,
-  onToggleDetail,
-  onToggleLogs,
+  onTogglePanel,
   onDeleteSession,
 }: ThreadPaneProps) {
   const { client } = useApp();
 
   if (session === undefined) {
     return (
-      <div className="flex h-full min-h-0 flex-col bg-background">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        aria-label="Workspace"
+        className="@container/thread flex h-full min-h-0 flex-col bg-background outline-none"
+      >
         <ThreadHeader
           session={undefined}
           title={hasSessions ? 'Dirijen' : 'Welcome'}
           status={status}
+          compact={compact}
           sessionsOpen={sessionsOpen}
-          detailOpen={detailOpen}
-          logsOpen={logsOpen}
+          activePanel={activePanel}
           onToggleSessions={onToggleSessions}
-          onToggleDetail={onToggleDetail}
-          onToggleLogs={onToggleLogs}
+          onTogglePanel={onTogglePanel}
         />
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
-          <OnboardingState
-            adapters={onboarding.adapters}
-            sessions={onboarding.sessions}
-            serverCwd={onboarding.serverCwd}
-            recentFolders={onboarding.recentFolders}
-            refreshing={onboarding.refreshing}
-            onRefresh={onboarding.onRefresh}
-            onCreate={onboarding.onCreate}
-            onResume={onboarding.onResume}
-            onSessionCreated={onboarding.onSessionCreated}
-          />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+          <div className="my-auto w-full">
+            <OnboardingState
+              adapters={onboarding.adapters}
+              sessions={onboarding.sessions}
+              serverCwd={onboarding.serverCwd}
+              recentFolders={onboarding.recentFolders}
+              refreshing={onboarding.refreshing}
+              onRefresh={onboarding.onRefresh}
+              onCreate={onboarding.onCreate}
+              onResume={onboarding.onResume}
+              onSessionCreated={onboarding.onSessionCreated}
+            />
+          </div>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -111,23 +117,29 @@ export function ThreadPane({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      aria-label="Workspace"
+      className="@container/thread flex h-full min-h-0 flex-col bg-background outline-none"
+    >
       <ThreadHeader
         session={session}
         title={title}
         status={status}
         waitingCount={waitingCount}
+        compact={compact}
         sessionsOpen={sessionsOpen}
-        detailOpen={detailOpen}
-        logsOpen={logsOpen}
+        activePanel={activePanel}
         onToggleSessions={onToggleSessions}
-        onToggleDetail={onToggleDetail}
-        onToggleLogs={onToggleLogs}
+        onTogglePanel={onTogglePanel}
         onDelete={onDeleteSession}
       />
       {error === null ? null : (
-        <div role="alert" className="border-b border-destructive/40 px-4 py-2 text-ui-sm text-destructive">
-          {error}
+        <div className="shrink-0 border-b border-destructive/40 px-4 py-2 max-compact:px-3">
+          <Alert variant="destructive" className="mx-auto max-w-[var(--chat-content-max-width)] py-2">
+            <AlertDescription className="text-ui-sm">{error}</AlertDescription>
+          </Alert>
         </div>
       )}
       <TranscriptView
@@ -135,36 +147,54 @@ export function ThreadPane({
         loading={loading}
         busy={busy}
         hasOlder={hasOlder}
+        resolveAttachmentUrl={client.attachmentUrl}
         loadingOlder={loadingOlder}
         onLoadOlder={onLoadOlder}
       />
 
       {waitingCount > 0 ? (
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
-          <div className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] items-center justify-between gap-2 rounded-lg border border-warning/50 bg-status-warning-soft px-3 py-1.5 text-ui-xs">
-            <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-              <Warning size={14} aria-hidden="true" className="shrink-0 text-status-warning" />
-              <span className="truncate">
+          <Alert
+            variant="warning"
+            className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center justify-between gap-2 px-3 py-1.5 text-ui-xs"
+          >
+            <WarningCircle
+              size={14}
+              weight="fill"
+              className="mt-0 shrink-0 text-warning"
+              aria-hidden="true"
+            />
+            <AlertDescription className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-ui-xs">
+              <span className="min-w-0 flex-1 font-medium text-foreground">
                 {waitingCount === 1
-                  ? '1 request waiting for your response'
-                  : `${waitingCount} requests waiting for your response`}
+                  ? 'Action needed: 1 request is waiting for your answer'
+                  : `Action needed: ${waitingCount} requests are waiting for your answer`}
               </span>
-            </span>
-            <Button type="button" size="xs" variant="outline" onClick={jumpToAttention}>
-              Jump to request
-            </Button>
-          </div>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={jumpToAttention}
+                className="shrink-0"
+              >
+                Jump to request
+              </Button>
+            </AlertDescription>
+          </Alert>
         </div>
       ) : session.state === 'errored' || session.state === 'exited' ? (
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
-          <div className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-ui-xs text-muted-foreground">
-            <WarningCircle size={14} aria-hidden="true" className="shrink-0 text-destructive" />
-            <span>
+          <Alert
+            variant="destructive"
+            className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center gap-1.5 border-destructive/30 bg-muted/40 px-3 py-1.5 text-ui-xs text-muted-foreground"
+          >
+            <WarningCircle size={14} className="mt-0 shrink-0 text-destructive" aria-hidden="true" />
+            <AlertDescription className="text-ui-xs text-muted-foreground">
               {session.state === 'errored'
-                ? 'The last turn ended with an error — send a follow-up prompt to continue.'
-                : 'The harness process exited — sending a prompt will resume the conversation.'}
-            </span>
-          </div>
+                ? 'The last turn ended with an error — send a follow-up message to continue.'
+                : 'This session stopped — sending a message below will pick back up automatically.'}
+            </AlertDescription>
+          </Alert>
         </div>
       ) : null}
 
@@ -176,6 +206,6 @@ export function ThreadPane({
         messages={messages}
         busy={busy}
       />
-    </div>
+    </main>
   );
 }

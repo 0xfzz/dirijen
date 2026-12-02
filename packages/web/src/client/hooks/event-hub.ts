@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { StreamItem } from '../../shared/api.ts';
-import type { WireClient } from '../lib/api.ts';
+import type { EventsApi } from '../lib/api.ts';
 
 /**
  * One SSE connection for the whole app, fanned out to whoever cares.
@@ -33,7 +33,7 @@ function describe(error: unknown): string {
   return String(error);
 }
 
-export function createEventHub(client: WireClient): EventHub {
+export function createEventHub(client: EventsApi): EventHub {
   const listeners = new Set<(item: StreamItem) => void>();
   const statusListeners = new Set<() => void>();
   const recentItems: StreamItem[] = [];

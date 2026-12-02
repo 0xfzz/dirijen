@@ -85,7 +85,7 @@ function PopoverTrigger({
 }
 
 const popoverContentVariants = cva(
-  "fixed top-(--popover-top) left-(--popover-left) z-(--z-popover) min-w-52 rounded-md border border-border bg-popover text-popover-foreground shadow-panel-lg outline-none",
+  "fixed top-(--popover-top) left-(--popover-left) z-(--z-popover) min-w-52 max-w-[calc(100vw-16px)] max-h-[calc(var(--app-viewport-height,100dvh)-16px)] overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-panel-lg outline-none",
   {
     variants: {
       variant: {
@@ -235,12 +235,19 @@ function PopoverContent({
   );
 }
 
-function PopoverClose({ onClick, ...props }: React.ComponentProps<"button">) {
+function PopoverClose({
+  variant = "ghost",
+  size = "xs",
+  onClick,
+  ...props
+}: React.ComponentProps<typeof Button>) {
   const ctx = React.useContext(PopoverContext);
   if (ctx === null) throw new Error("PopoverClose must be rendered inside Popover");
   return (
-    <button
+    <Button
       type="button"
+      variant={variant}
+      size={size}
       data-slot="popover-close"
       onClick={(event) => {
         onClick?.(event);

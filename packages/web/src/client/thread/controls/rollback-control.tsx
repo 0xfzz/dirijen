@@ -1,9 +1,11 @@
-import { ArrowUUpLeft } from '@phosphor-icons/react';
+import { ClockCounterClockwise } from '@phosphor-icons/react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
-import { Select } from '@/components/ui/select.tsx';
+import { Label } from '@/components/ui/label.tsx';
+import { Select, SelectItem } from '@/components/ui/select.tsx';
 import type { Message } from '../../../shared/api.ts';
+import type { SessionApi } from '../../lib/api.ts';
 import { useAction } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -67,7 +69,9 @@ export function RollbackControl({
   session,
   adapter,
   messages,
-}: ControlProps & { messages?: readonly Message[] | undefined }) {
+}: ControlProps<Pick<SessionApi, 'messages' | 'rollback'>> & {
+  messages?: readonly Message[] | undefined;
+}) {
   const gate = availability(adapter, 'rollback');
   const idle = idleAvailability(session.state);
   const blockReason = firstReason(gate, idle);
@@ -141,21 +145,21 @@ export function RollbackControl({
         <Select
           aria-label="Turn to roll back to"
           value={chosen}
-          onChange={(event) => {
-            setSelected(event.target.value);
+          onValueChange={(next) => {
+            setSelected(next);
             setConfirmed(false);
           }}
           disabled={busy}
         >
           {turns.map((turn) => (
-            <option key={turn.turnId} value={turn.turnId}>
+            <SelectItem key={turn.turnId} value={turn.turnId}>
               {`${turn.turnId} — ${turn.label}`}
-            </option>
+            </SelectItem>
           ))}
         </Select>
       ) : (
         <Select aria-label="Turn to roll back to" value="" disabled>
-          <option value="">{loading ? 'Reading turns…' : 'No turns yet'}</option>
+          <SelectItem value="">{loading ? 'Reading turns…' : 'No turns yet'}</SelectItem>
         </Select>
       )}
 
@@ -167,11 +171,11 @@ export function RollbackControl({
           disabled={busy || !hasTurns}
           aria-label="Confirm the rollback"
         />
-        <label htmlFor={confirmId}>
+        <Label htmlFor={confirmId} className="text-ui-2xs font-normal leading-snug text-muted-foreground">
           {`Discard this turn and every later one from the conversation${
             chosenLabel === null ? '' : ` (“${chosenLabel}”)`
           }.`}
-        </label>
+        </Label>
       </div>
 
       <Button
@@ -180,9 +184,10 @@ export function RollbackControl({
         size="sm"
         onClick={rollback}
         disabled={busy || !confirmed || chosen === ''}
+        className="gap-1.5"
       >
-        <ArrowUUpLeft size={14} aria-hidden="true" />
-        Roll back
+        <ClockCounterClockwise size={14} aria-hidden="true" />
+        <span>Roll back</span>
       </Button>
 
       {hasTurns || blocked ? null : (

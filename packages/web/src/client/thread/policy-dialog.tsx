@@ -1,4 +1,3 @@
-import { ShieldWarning } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -25,12 +24,9 @@ export function PolicyDialog({ open, onOpenChange, sessionId }: PolicyDialogProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange} aria-label="Policy rules">
       <DialogHeader>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <ShieldWarning size={18} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <DialogTitle>Policy rules</DialogTitle>
-            <DialogDescription>Inspect decisions or add approval rules for harnesses.</DialogDescription>
-          </div>
+        <div className="min-w-0 flex-1">
+          <DialogTitle>Policy rules</DialogTitle>
+          <DialogDescription>Inspect decisions or add approval rules for AI assistants.</DialogDescription>
         </div>
         <DialogClose label="Close policy rules" onClick={() => onOpenChange(false)} />
       </DialogHeader>

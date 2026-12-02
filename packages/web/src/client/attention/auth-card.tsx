@@ -6,7 +6,6 @@
  * `rel="noopener noreferrer nofollow"` so the external page cannot reach back
  * into the app. Approving here tells the harness the person has signed in.
  */
-import { ArrowSquareOut } from '@phosphor-icons/react';
 import type { AttentionRequest } from '../../shared/api.ts';
 import { canOffer } from './capabilities.ts';
 import {
@@ -46,8 +45,7 @@ function SignInLink({ request }: { request: AttentionRequest }) {
           rel="noopener noreferrer nofollow"
           className="inline-flex items-center gap-1 text-ui-sm text-primary underline underline-offset-4"
         >
-          Open sign-in page
-          <ArrowSquareOut size={12} aria-hidden="true" />
+          Open sign-in page ↗
         </a>
       )}
     </div>

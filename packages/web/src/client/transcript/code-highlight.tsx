@@ -1,0 +1,212 @@
+import { Fragment, type ReactNode } from 'react';
+import { CopyButton } from '@/components/copy-button.tsx';
+import { highlightEngine } from '@/lib/engines/highlight.ts';
+import { cn } from '@/lib/utils.ts';
+import type { DiffLine, FileChangeEntry } from './file-change-parser.ts';
+
+/** Tokenize a single line of source code into pure React spans using theme tokens. */
+export function tokenizeCodeLine(line: string, language: string): ReactNode[] {
+  if (line === '') return [' '];
+
+  const tokens = highlightEngine.tokenizeLine(line, language);
+  return tokens.map((token, index) => {
+    const key = `t${index}`;
+    const cls = highlightEngine.classNameFor(token.kind, language);
+    return cls !== '' ? (
+      <span key={key} className={cls}>
+        {token.text}
+      </span>
+    ) : (
+      <Fragment key={key}>{token.text}</Fragment>
+    );
+  });
+}
+
+export function DiffStats({ added, removed }: { added: number; removed: number }) {
+  if (added === 0 && removed === 0) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-ui-2xs font-medium">
+      {added > 0 ? <span className="text-positive">{`+${added}`}</span> : null}
+      {removed > 0 ? <span className="text-destructive">{`-${removed}`}</span> : null}
+    </span>
+  );
+}
+
+/** Highlighted unified/edit diff rows with +/- backgrounds, line numbers, and token colors. */
+export function DiffLinesView({
+  lines,
+  language,
+  maxHeightClass = 'max-h-80',
+}: {
+  lines: readonly DiffLine[];
+  language: string;
+  maxHeightClass?: string | undefined;
+}) {
+  const rows = lines.map((line, seq) => ({ ...line, rowKey: `${line.kind}-${seq + 1}` }));
+  const hasLineNumbers = rows.some((line) => line.oldLine !== undefined || line.newLine !== undefined);
+  return (
+    <div
+      className={cn(
+        'overflow-auto rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
+        maxHeightClass,
+      )}
+    >
+      <div className="min-w-max pr-14">
+        {rows.map((line) => {
+          if (line.kind === 'hunk') {
+            return (
+              <div
+                key={line.rowKey}
+                className="border-y border-border/50 bg-muted/60 px-2.5 py-0.5 text-ui-2xs text-info select-none first:border-t-0"
+              >
+                {line.text}
+              </div>
+            );
+          }
+          if (line.kind === 'meta') {
+            return (
+              <div key={line.rowKey} className="px-2.5 py-0.5 text-ui-2xs text-muted-foreground select-none">
+                {line.text}
+              </div>
+            );
+          }
+
+          const isAdd = line.kind === 'add';
+          const isRemove = line.kind === 'remove';
+          const marker = isAdd ? '+' : isRemove ? '-' : ' ';
+          const lineNumber = isRemove ? (line.oldLine ?? line.newLine) : (line.newLine ?? line.oldLine);
+
+          return (
+            <div
+              key={line.rowKey}
+              data-diff-kind={line.kind}
+              className={cn(
+                'flex items-stretch px-2',
+                isAdd && 'bg-diff-add-bg',
+                isRemove && 'bg-diff-remove-bg',
+              )}
+            >
+              {hasLineNumbers ? (
+                <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-muted-foreground/60 select-none">
+                  {lineNumber ?? ''}
+                </span>
+              ) : null}
+              <span
+                className={cn(
+                  'w-5 shrink-0 text-center leading-5 font-semibold select-none',
+                  isAdd && 'text-positive',
+                  isRemove && 'text-destructive',
+                  !isAdd && !isRemove && 'text-muted-foreground/40',
+                )}
+              >
+                {marker}
+              </span>
+              <span className="whitespace-pre pr-3 leading-5 text-foreground">
+                {tokenizeCodeLine(line.text, language)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Line-numbered syntax-highlighted code surface for Write/Create tool calls. */
+export function CodeWriteView({
+  content,
+  language,
+  maxHeightClass = 'max-h-80',
+}: {
+  content: string;
+  language: string;
+  maxHeightClass?: string | undefined;
+}) {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  const rows = lines.map((text, pos) => ({ lineNumber: pos + 1, text }));
+
+  return (
+    <div
+      data-slot="code-write-view"
+      className={cn(
+        'overflow-auto rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
+        maxHeightClass,
+      )}
+    >
+      <div className="min-w-max py-1 pr-14">
+        {rows.map((row) => (
+          <div key={row.lineNumber} className="flex items-stretch bg-diff-add-bg/45 px-2">
+            <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-muted-foreground/60 select-none">
+              {row.lineNumber}
+            </span>
+            <span className="whitespace-pre pr-3 pl-2.5 leading-5 text-foreground">
+              {tokenizeCodeLine(row.text, language)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function FileChangeSurface({
+  entry,
+  showHeader = true,
+}: {
+  entry: FileChangeEntry;
+  showHeader?: boolean | undefined;
+}) {
+  const copyPayload =
+    entry.content ??
+    (entry.diffLines
+      ? entry.diffLines
+          .map((l) =>
+            l.kind === 'add'
+              ? `+${l.text}`
+              : l.kind === 'remove'
+                ? `-${l.text}`
+                : l.kind === 'context'
+                  ? ` ${l.text}`
+                  : l.text,
+          )
+          .join('\n')
+      : '');
+
+  return (
+    <div className="space-y-1.5" data-file-change={entry.mode}>
+      {showHeader ? (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-mono text-ui-xs font-medium text-foreground" title={entry.path}>
+              {entry.path}
+            </span>
+            <DiffStats added={entry.addedLines} removed={entry.removedLines} />
+          </div>
+          {copyPayload !== '' ? (
+            <CopyButton
+              text={copyPayload}
+              label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="relative">
+        {!showHeader && copyPayload !== '' ? (
+          <div className="absolute top-1.5 right-1.5 z-10">
+            <CopyButton
+              text={copyPayload}
+              label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
+            />
+          </div>
+        ) : null}
+        {entry.mode === 'write' && entry.content !== undefined ? (
+          <CodeWriteView content={entry.content} language={entry.language} />
+        ) : entry.diffLines && entry.diffLines.length > 0 ? (
+          <DiffLinesView lines={entry.diffLines} language={entry.language} />
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,3 @@
-import { Info } from '@phosphor-icons/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { cn } from '@/lib/utils.ts';
@@ -35,12 +34,7 @@ export function DisabledReason({
   className?: string | undefined;
 }) {
   if (reason === null) return null;
-  return (
-    <p className={cn('flex items-start gap-1.5 text-ui-2xs text-muted-foreground', className)}>
-      <Info size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-      <span>{reason}</span>
-    </p>
-  );
+  return <p className={cn('text-ui-2xs text-muted-foreground', className)}>{reason}</p>;
 }
 
 /**

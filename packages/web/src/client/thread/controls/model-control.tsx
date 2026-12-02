@@ -1,6 +1,5 @@
-import { ArrowsClockwise, CaretDown, Sparkle } from '@phosphor-icons/react';
+import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { IconButton } from '@/components/icon-button.tsx';
 import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
@@ -8,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils.ts';
 import type { Model } from '../../../shared/api.ts';
 import { useSessionSync } from '../../hooks/app-context.tsx';
+import type { AdapterApi, SessionApi } from '../../lib/api.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -16,7 +16,7 @@ import { ModelSearchList } from './model-picker.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 function useModelsList(
-  client: ControlProps['client'],
+  client: Pick<AdapterApi, 'adapterModels'>,
   adapterId: string,
   listable: boolean,
   enabled: boolean,
@@ -65,7 +65,11 @@ function useModelsList(
 /**
  * Compact composer toolbar chip + popover for choosing the next turn's model.
  */
-export function ModelChip({ client, session, adapter }: ControlProps) {
+export function ModelChip({
+  client,
+  session,
+  adapter,
+}: ControlProps<Pick<SessionApi, 'setModel'> & Pick<AdapterApi, 'adapterModels'>>) {
   const toast = useToast();
   const { upsertSession } = useSessionSync();
   const [open, setOpen] = useState(false);
@@ -121,20 +125,31 @@ export function ModelChip({ client, session, adapter }: ControlProps) {
         variant="ghost"
         size="xs"
         title={blocked && gate.reason !== null ? gate.reason : `Model: ${displayLabel}`}
-        className={cn('max-w-44 text-muted-foreground hover:text-foreground', blocked ? 'opacity-70' : '')}
+        className={cn(
+          'min-w-0 max-w-36 @[420px]/thread:max-w-52 text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground',
+          blocked ? 'opacity-70' : '',
+        )}
       >
-        <Sparkle size={13} aria-hidden="true" className="shrink-0" />
-        <span className="truncate">{displayLabel}</span>
-        <CaretDown size={11} aria-hidden="true" className="shrink-0 opacity-70" />
+        <span className="truncate font-medium text-foreground">{displayLabel}</span>
+        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="start" className="w-72 space-y-2.5 p-3">
+      <PopoverContent side="top" align="start" className="w-[min(18rem,calc(100vw-16px))] space-y-2.5 p-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-ui-xs font-medium text-foreground">Model for future turns</span>
+          <span className="text-ui-xs font-medium text-foreground">AI model for next message</span>
           {listable ? (
-            <IconButton label="Refresh models" size="icon-sm" disabled={listing} onClick={refresh}>
-              <ArrowsClockwise size={13} aria-hidden="true" className={listing ? 'animate-spin' : ''} />
-            </IconButton>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label="Refresh models"
+              disabled={listing}
+              onClick={refresh}
+              className="h-6 gap-1 px-2 text-ui-2xs text-muted-foreground hover:text-foreground"
+            >
+              <ArrowsClockwise size={12} className={listing ? 'animate-spin' : ''} aria-hidden="true" />
+              <span>{listing ? 'Refreshing…' : 'Refresh'}</span>
+            </Button>
           ) : null}
         </div>
 

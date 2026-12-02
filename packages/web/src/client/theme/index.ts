@@ -4,6 +4,13 @@
 // loads; packages/web/index.html carries the matching storage key, query and
 // class, so the pre-paint script and this module cannot drift.
 
+import {
+  createBrowserStorage,
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from '../lib/storage.ts';
+
 export type Theme = 'light' | 'dark';
 export type ThemePreference = Theme | 'system';
 
@@ -13,12 +20,8 @@ const LIGHT_QUERY = '(prefers-color-scheme: light)';
 const DARK_CLASS = 'dark';
 
 export function storedThemePreference(): ThemePreference | null {
-  try {
-    const value = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return value === 'light' || value === 'dark' ? value : null;
-  } catch {
-    return null;
-  }
+  const value = readStorageItem(createBrowserStorage(), THEME_STORAGE_KEY);
+  return value === 'light' || value === 'dark' ? value : null;
 }
 
 export function systemTheme(): Theme {
@@ -45,12 +48,9 @@ export function applyTheme(theme: Theme): void {
 }
 
 export function setThemePreference(preference: ThemePreference): void {
-  try {
-    if (preference === 'system') window.localStorage.removeItem(THEME_STORAGE_KEY);
-    else window.localStorage.setItem(THEME_STORAGE_KEY, preference);
-  } catch {
-    // Private-mode storage failures just make the choice non-persistent.
-  }
+  const storage = createBrowserStorage();
+  if (preference === 'system') removeStorageItem(storage, THEME_STORAGE_KEY);
+  else writeStorageItem(storage, THEME_STORAGE_KEY, preference);
   applyTheme(resolveTheme(preference, systemTheme()));
 }
 

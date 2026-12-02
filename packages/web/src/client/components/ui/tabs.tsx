@@ -41,15 +41,56 @@ function Tabs({ value: controlledValue, defaultValue = "", onValueChange, classN
   );
 }
 
-function TabsList({ className, ...props }: React.ComponentProps<"div">) {
+function TabsList({ className, onKeyDown, ...props }: React.ComponentProps<"div">) {
+  const listRef = React.useRef<HTMLDivElement>(null);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    onKeyDown?.(event);
+    if (event.defaultPrevented) return;
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+
+    const list = listRef.current;
+    if (list === null) return;
+    const triggers = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([disabled])')];
+    if (triggers.length === 0) return;
+
+    const currentIndex = triggers.findIndex((el) => el === document.activeElement);
+    let nextIndex = 0;
+    if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = triggers.length - 1;
+    } else if (event.key === "ArrowRight") {
+      nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % triggers.length;
+    } else {
+      nextIndex = currentIndex === -1 ? triggers.length - 1 : (currentIndex - 1 + triggers.length) % triggers.length;
+    }
+
+    const next = triggers[nextIndex];
+    if (next !== undefined) {
+      event.preventDefault();
+      next.focus();
+      next.click();
+    }
+  };
+
   return (
     <div
+      ref={listRef}
       data-slot="tabs-list"
       role="tablist"
       className={cn(
         "inline-flex w-fit items-center justify-center gap-1 rounded-lg bg-muted p-1 text-muted-foreground",
         className,
       )}
+      onKeyDown={handleKeyDown}
       {...props}
     />
   );
@@ -59,7 +100,7 @@ interface TabsTriggerProps extends Omit<React.ComponentProps<"button">, "value">
   value: string;
 }
 
-function TabsTrigger({ value, className, onClick, ...props }: TabsTriggerProps) {
+function TabsTrigger({ value, className, onClick, tabIndex, ...props }: TabsTriggerProps) {
   const ctx = React.useContext(TabsContext);
   if (ctx === null) throw new Error("TabsTrigger must be rendered inside Tabs");
   const active = ctx.value === value;
@@ -69,6 +110,7 @@ function TabsTrigger({ value, className, onClick, ...props }: TabsTriggerProps) 
       type="button"
       role="tab"
       id={`${ctx.baseId}-tab-${value}`}
+      tabIndex={tabIndex ?? (active ? 0 : -1)}
       aria-selected={active}
       aria-controls={`${ctx.baseId}-panel-${value}`}
       data-slot="tabs-trigger"

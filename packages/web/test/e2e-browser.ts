@@ -363,13 +363,15 @@ export class BrowserPage {
     }
     this.proc.kill('SIGKILL');
     await new Promise<void>((resolve) => {
-      if (this.proc.exitCode !== null || this.proc.killed) {
+      if (this.proc.exitCode !== null || this.proc.signalCode !== null) {
         resolve();
         return;
       }
       this.proc.once('exit', () => resolve());
       setTimeout(resolve, 1_000);
     });
-    await rm(this.profileDir, { recursive: true, force: true });
+    await rm(this.profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(
+      () => {},
+    );
   }
 }

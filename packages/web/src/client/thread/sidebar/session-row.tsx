@@ -1,0 +1,165 @@
+import { DotsThree, FolderSimple, GitBranch, PencilSimple, Trash } from '@phosphor-icons/react';
+import { StatusBadge, StatusDot, sessionTone } from '@/components/status-badge.tsx';
+import { Button } from '@/components/ui/button.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu.tsx';
+import { cn } from '@/lib/utils.ts';
+import type { Session, Subworkspace, Workspace } from '../../../shared/api.ts';
+import { folderName, formatRelativeTime } from '../../lib/format.ts';
+import { sessionListTitle, sessionStateLabel } from '../session-title.ts';
+import { findSessionSubworkspace } from '../workspace-grouping.ts';
+import type { WorkspaceTone } from '../workspace-tone.ts';
+
+interface SessionRowItemProps {
+  readonly session: Session;
+  readonly workspace: Workspace;
+  readonly attentionCount: number;
+  readonly selected: boolean;
+  readonly showSubBadge: boolean;
+  readonly tone: WorkspaceTone;
+  readonly onSelect: (sessionId: string) => void;
+  readonly onNavigated?: (() => void) | undefined;
+  readonly onRenameSession?: ((session: Session) => void) | undefined;
+  readonly onArchiveSession?: ((session: Session) => void) | undefined;
+  readonly onDeleteSession?: ((session: Session) => void) | undefined;
+}
+
+export function SessionRowItem({
+  session,
+  workspace,
+  attentionCount,
+  selected,
+  showSubBadge,
+  tone,
+  onSelect,
+  onNavigated,
+  onRenameSession,
+  onArchiveSession,
+  onDeleteSession,
+}: SessionRowItemProps) {
+  const isActive = session.state === 'working' || session.state === 'starting';
+  const showStateWord = session.state !== 'idle';
+  const title = sessionListTitle(session);
+  const time = formatRelativeTime(session.updatedAt ?? session.createdAt);
+  const sub: Subworkspace | undefined = showSubBadge
+    ? findSessionSubworkspace(session, workspace)
+    : undefined;
+  const subLabel = sub?.name ?? folderName(session.cwd);
+  const hasMenu =
+    onRenameSession !== undefined || onArchiveSession !== undefined || onDeleteSession !== undefined;
+
+  return (
+    <li className="group/row relative">
+      <Button
+        type="button"
+        variant="ghost"
+        aria-current={selected ? 'true' : undefined}
+        onClick={() => {
+          onSelect(session.id);
+          onNavigated?.();
+        }}
+        style={selected ? { backgroundColor: tone.active } : undefined}
+        className={cn(
+          'h-auto min-h-10.5 w-full flex-col items-stretch justify-start gap-0.5 rounded-lg px-2 py-1.5 text-left font-normal whitespace-normal',
+          hasMenu ? 'pr-7' : '',
+          selected
+            ? 'text-foreground shadow-2xs hover:brightness-98 dark:hover:brightness-105'
+            : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.05]',
+        )}
+      >
+        <span className="flex w-full items-center gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-ui-md font-medium">{title}</span>
+          {attentionCount > 0 ? (
+            <StatusBadge
+              tone="warning"
+              pulse
+              data-pending-attention={attentionCount}
+              title={`${attentionCount} attention request${attentionCount === 1 ? '' : 's'} waiting`}
+            >
+              {`${attentionCount} waiting`}
+            </StatusBadge>
+          ) : null}
+        </span>
+        <span className="flex w-full items-center gap-1.5 text-ui-2xs text-muted-foreground">
+          <StatusDot tone={sessionTone(session.state)} pulse={isActive} className="size-1.5" />
+          {showStateWord ? (
+            <>
+              <span>{sessionStateLabel(session.state)}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
+          <span className="truncate">{session.adapterId}</span>
+          {showSubBadge ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span
+                className="inline-flex min-w-0 flex-1 items-center gap-1 truncate font-mono text-[10px]"
+                title={session.cwd}
+              >
+                {sub?.kind === 'worktree' || sub?.branch ? (
+                  <GitBranch size={10} className="shrink-0" aria-hidden="true" />
+                ) : (
+                  <FolderSimple size={10} className="shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">{subLabel}</span>
+              </span>
+            </>
+          ) : (
+            <span className="min-w-0 flex-1" />
+          )}
+          {time !== '' ? <span className="shrink-0 font-mono">{time}</span> : null}
+        </span>
+      </Button>
+
+      {hasMenu ? (
+        <div
+          className={cn(
+            'absolute top-1.5 right-1.5 opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-within:opacity-100',
+            selected ? 'opacity-100' : '',
+          )}
+        >
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Actions for ${title}`}
+                className="size-6 text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+              >
+                <DotsThree size={15} weight="bold" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              {onRenameSession === undefined ? null : (
+                <DropdownMenuItem onSelect={() => onRenameSession(session)}>
+                  <PencilSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span>Rename…</span>
+                </DropdownMenuItem>
+              )}
+              {onArchiveSession === undefined ? null : (
+                <DropdownMenuItem onSelect={() => onArchiveSession(session)}>
+                  <span>{session.archived === true ? 'Restore' : 'Archive'}</span>
+                </DropdownMenuItem>
+              )}
+              {onDeleteSession === undefined ? null : (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
+                    <Trash size={14} className="shrink-0" aria-hidden="true" />
+                    <span>Delete…</span>
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ) : null}
+    </li>
+  );
+}

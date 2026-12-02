@@ -7,7 +7,8 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { extname, resolve, sep } from 'node:path';
+import { extname, resolve } from 'node:path';
+import { isPathInside } from './fs-safety.ts';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -41,7 +42,7 @@ export function createStatic(root: string) {
     if (decoded.includes('\0')) return false;
 
     const target = resolve(base, `.${decoded.startsWith('/') ? decoded : `/${decoded}`}`);
-    if (target !== base && !target.startsWith(base + sep)) return false;
+    if (!isPathInside(base, target)) return false;
 
     let filePath = target;
     try {

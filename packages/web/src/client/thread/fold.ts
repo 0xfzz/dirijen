@@ -39,7 +39,11 @@ interface Where {
 type AnyBlock = Block | { type: string; [key: string]: unknown };
 
 function cloneMessage(message: Message): Message {
-  return { ...message, blocks: message.blocks.map((block) => ({ ...block })) };
+  return {
+    ...message,
+    blocks: message.blocks.map((block) => ({ ...block })),
+    ...(message.attachments ? { attachments: message.attachments.map((att) => ({ ...att })) } : {}),
+  };
 }
 
 export interface Folder {
@@ -196,6 +200,16 @@ export function createFolder(seed: readonly Message[]): Folder {
         turnStart.set(event.turnId, where.seq);
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
+        const enriched = event as typeof event & {
+          attachments?: Message['attachments'];
+          syntheticText?: boolean;
+        };
+        if (Array.isArray(enriched.attachments) && enriched.attachments.length > 0) {
+          message.attachments = enriched.attachments;
+        }
+        if (enriched.syntheticText) {
+          message.syntheticText = true;
+        }
         open.clear();
         model = event.model;
         return;

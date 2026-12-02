@@ -19,7 +19,7 @@ import type {
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import type { AttentionCapabilities } from '../attention/capabilities.ts';
 import type { AttentionRequestView } from '../attention/types.ts';
-import type { WireClient } from '../lib/api.ts';
+import type { AttentionApi } from '../lib/api.ts';
 import { describeError } from './errors.ts';
 import type { EventHub } from './event-hub.ts';
 
@@ -67,7 +67,7 @@ function applyAttentionEvent(
 }
 
 export function useAttention(
-  client: WireClient,
+  client: AttentionApi,
   events: EventHub,
   adapters: readonly AdapterSummary[],
   sessions: readonly Session[],

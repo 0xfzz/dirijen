@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AdapterInfo } from '../../../shared/api.ts';
-import type { WireClient } from '../../lib/api.ts';
+import type { AdapterApi } from '../../lib/api.ts';
 import { type Refusal, refusalOf } from './refusal.tsx';
+
+export type AdapterInfoClient = Pick<AdapterApi, 'adapter'>;
 
 export interface AdapterInfoState {
   adapter: AdapterInfo | undefined;
@@ -15,9 +17,9 @@ interface CacheEntry {
   inflight?: Promise<AdapterInfo>;
 }
 
-const adapterCache = new WeakMap<WireClient, Map<string, CacheEntry>>();
+const adapterCache = new WeakMap<AdapterInfoClient, Map<string, CacheEntry>>();
 
-function cacheFor(client: WireClient): Map<string, CacheEntry> {
+function cacheFor(client: AdapterInfoClient): Map<string, CacheEntry> {
   let map = adapterCache.get(client);
   if (map === undefined) {
     map = new Map();
@@ -26,7 +28,7 @@ function cacheFor(client: WireClient): Map<string, CacheEntry> {
   return map;
 }
 
-function readAdapter(client: WireClient, adapterId: string, force: boolean): Promise<AdapterInfo> {
+function readAdapter(client: AdapterInfoClient, adapterId: string, force: boolean): Promise<AdapterInfo> {
   const map = cacheFor(client);
   const existing = map.get(adapterId);
   if (!force) {
@@ -53,7 +55,7 @@ function readAdapter(client: WireClient, adapterId: string, force: boolean): Pro
  * What one harness declares, straight from `GET /api/adapters/:id` (shared and
  * deduplicated per `(client, adapterId)` across header, composer, and inspector).
  */
-export function useAdapterInfo(client: WireClient, adapterId: string | undefined): AdapterInfoState {
+export function useAdapterInfo(client: AdapterInfoClient, adapterId: string | undefined): AdapterInfoState {
   const cached = adapterId === undefined ? undefined : cacheFor(client).get(adapterId)?.value;
   const [adapter, setAdapter] = useState<AdapterInfo | undefined>(cached);
   const [loading, setLoading] = useState(adapterId !== undefined && cached === undefined);
