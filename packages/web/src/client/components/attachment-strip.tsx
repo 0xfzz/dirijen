@@ -197,7 +197,7 @@ export function AttachmentStrip({
                     onClick={() => onRemove(item.key)}
                     aria-label={`Remove ${item.name}`}
                     title={`Remove ${item.name}`}
-                    className="absolute top-1 right-1 size-5 bg-image-overlay-bg p-0 text-on-overlay opacity-90 shadow-card transition-opacity hover:bg-image-overlay-bg hover:text-on-overlay hover:opacity-100"
+                    className="absolute top-1 right-1 size-5 bg-image-overlay-bg p-0 text-on-overlay opacity-90 shadow-card transition-opacity touch-or-compact:size-6 hover:bg-image-overlay-bg hover:text-on-overlay hover:opacity-100"
                   >
                     <X size={11} weight="bold" aria-hidden="true" />
                   </Button>
@@ -255,7 +255,7 @@ export function AttachmentStrip({
                   onClick={() => onRemove(item.key)}
                   aria-label={`Remove ${item.name}`}
                   title={`Remove ${item.name}`}
-                  className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 hover:text-foreground"
                 >
                   <X size={12} weight="bold" aria-hidden="true" />
                 </Button>
@@ -265,7 +265,7 @@ export function AttachmentStrip({
                   variant="ghost"
                   size="icon-sm"
                   shape="pill"
-                  className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 hover:text-foreground"
                 >
                   <a
                     href={src}

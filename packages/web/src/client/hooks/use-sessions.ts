@@ -151,6 +151,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
 
   const removeWorkspace = useCallback((workspaceId: string): void => {
     setWorkspaces((prev) => prev.filter((w) => w.id !== workspaceId));
+    setAllSessions((prev) => prev.filter((s) => s.workspaceId !== workspaceId));
   }, []);
 
   const fetchCreated = useCallback(

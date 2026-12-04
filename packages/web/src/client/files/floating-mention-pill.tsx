@@ -54,7 +54,7 @@ export function FloatingMentionPill({
         variant="default"
         size="xs"
         shape="pill"
-        className="gap-1 px-2.5 touch-or-compact:min-h-7"
+        className="gap-1 px-2.5"
         onPointerDown={(event) => event.preventDefault()}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
@@ -74,7 +74,7 @@ export function FloatingMentionPill({
         shape="pill"
         aria-label={clearAriaLabel}
         onClick={onClear}
-        className="size-6 text-muted-foreground touch-or-compact:min-h-7 touch-or-compact:min-w-7 hover:text-foreground"
+        className="size-6 text-muted-foreground hover:text-foreground"
       >
         <X size={12} aria-hidden="true" />
       </Button>

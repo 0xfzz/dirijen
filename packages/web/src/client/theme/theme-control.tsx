@@ -57,7 +57,7 @@ export function ThemeControl({
               variant="ghost"
               size="xs"
               className={cn(
-                'app-theme-toggle size-8 gap-1.5 px-0 text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground',
+                'app-theme-toggle size-8 gap-1.5 px-0 text-muted-foreground hover:text-foreground',
                 triggerClassName ?? 'wide:h-7 wide:w-auto wide:px-2',
               )}
               aria-label={`Theme: ${preference}`}

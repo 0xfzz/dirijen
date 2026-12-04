@@ -104,7 +104,7 @@ async function clean() {
   for (const name of STALE) {
     await rm(join(PUBLIC, name), { recursive: true, force: true });
   }
-  for (const name of ['app.js', 'app.js.map', 'globals.css', 'index.html']) {
+  for (const name of ['app.js', 'app.js.map', 'globals.css', 'index.html', 'theme-init.js']) {
     await rm(join(PUBLIC, name), { force: true });
   }
 }
@@ -142,7 +142,8 @@ async function main() {
   await esbuild.build(js);
   buildCss();
 
-  // The HTML entry is a source file; the server only ever sees the copy.
+  // The HTML entry and pre-paint theme helper are served statically (strict CSP: no inline scripts).
+  await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
   await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
 
   const bundle = await sizeOf(join(PUBLIC, 'app.js'));

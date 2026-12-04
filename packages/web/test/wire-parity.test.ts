@@ -23,6 +23,10 @@ const WIRE = join(SERVER_DIR, 'wire.ts');
 const ROUTER = join(SERVER_DIR, 'router.ts');
 
 const CLIENT_OWNED_ROUTES = new Set<string>([
+  'GET /api/auth/status',
+  'POST /api/auth/login',
+  'POST /api/auth/refresh',
+  'POST /api/auth/logout',
   'GET /api/fs/dirs',
   'GET /api/fs/files',
   'GET /api/workspaces',
@@ -37,6 +41,10 @@ const CLIENT_OWNED_ROUTES = new Set<string>([
   'DELETE /api/attachments/:id',
   'GET /api/logs',
   'GET /api/logs/stream',
+  'GET /api/sessions/:id/draft',
+  'PUT /api/sessions/:id/draft',
+  'DELETE /api/sessions/:id/draft',
+  'GET /api/prompts/history',
 ]);
 
 const NO_DIRECT_CALL = new Set<string>(['GET /api/health']);
@@ -61,7 +69,7 @@ function readRouteModules(): {
   });
 
   const routes: ParsedRoute[] = [];
-  const pattern = /\bapp\.(get|post|patch|delete)\(\s*'([^']+)'\s*,/g;
+  const pattern = /\bapp\.(get|post|put|patch|delete)\(\s*'([^']+)'\s*,/g;
 
   for (const file of files) {
     const matches = [...file.source.matchAll(pattern)];
@@ -87,8 +95,8 @@ test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
   assert.equal(
     routes.length,
-    63,
-    `expected 63 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    71,
+    `expected 71 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

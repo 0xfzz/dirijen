@@ -116,7 +116,7 @@ function TabsTrigger({ value, className, onClick, tabIndex, ...props }: TabsTrig
       data-slot="tabs-trigger"
       data-state={active ? "active" : "inactive"}
       className={cn(
-        "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 touch-or-compact:px-2.5",
+        "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 touch-or-compact:px-2 touch-or-compact:text-ui-md",
         active ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
         className,
       )}

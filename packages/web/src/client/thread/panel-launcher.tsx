@@ -132,7 +132,7 @@ export function PanelLauncher({
                 data-panel-id={entry.id}
                 onClick={() => onToggle(entry.id)}
                 className={cn(
-                  'relative size-7 touch-or-compact:min-h-7 touch-or-compact:min-w-7 rounded-md',
+                  'relative size-7 rounded-md',
                   containerHideCls,
                   active
                     ? 'bg-background text-foreground shadow-xs'
@@ -171,7 +171,7 @@ export function PanelLauncher({
                 aria-haspopup="menu"
                 data-ui="panel-launcher-more"
                 className={cn(
-                  'relative size-7 touch-or-compact:min-h-7 touch-or-compact:min-w-7 rounded-md',
+                  'relative size-7 rounded-md',
                   unpinnedActive
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',

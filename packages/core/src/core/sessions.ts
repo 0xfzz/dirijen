@@ -118,6 +118,8 @@ export interface Sessions {
   agentEvents(id: string): DirijenEvent[];
   /** Called once at startup: nothing from a previous process is still true. */
   recover(): Promise<void>;
+  /** Settle a `blocked` session back to `idle` once its `turn-ending` attention settles. */
+  settleTurnEnding(sessionId: string): void;
   dispose(): Promise<void>;
 }
 
@@ -610,6 +612,14 @@ export function createSessions(opts: SessionsOptions): Sessions {
           session.updatedAt = now();
         }
         store.putSession(session);
+      }
+    },
+
+    settleTurnEnding(sessionId) {
+      const session = store.getSession(sessionId);
+      if (!session || turns.isRunning(sessionId)) return;
+      if (session.pendingAttention.length === 0 && session.state === 'blocked') {
+        lifecycle.settleState(session, 'idle');
       }
     },
 

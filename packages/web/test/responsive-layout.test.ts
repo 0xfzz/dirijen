@@ -9,10 +9,12 @@ import {
   COMPACT_VIEWPORT_WIDTH,
   isCompactViewport,
   SHORT_LANDSCAPE_HEIGHT,
+  shouldSubmitPromptOnEnter,
+  TOUCH_OR_COMPACT_MEDIA_QUERY,
 } from '../src/client/lib/responsive.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
-import { boot, post } from './helpers.ts';
+import { boot, createTestSession, post } from './helpers.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -21,6 +23,10 @@ test('responsive breakpoints stay synchronized between responsive.ts and globals
   assert.match(css, new RegExp(`--breakpoint-compact:\\s*${COMPACT_VIEWPORT_WIDTH + 1}px;`));
   assert.match(css, new RegExp(`\\(max-width:\\s*${COMPACT_VIEWPORT_WIDTH}px\\)`));
   assert.match(css, new RegExp(`\\(max-height:\\s*${SHORT_LANDSCAPE_HEIGHT}px\\)`));
+  assert.ok(
+    css.includes(TOUCH_OR_COMPACT_MEDIA_QUERY),
+    `Expected globals.css to include TOUCH_OR_COMPACT_MEDIA_QUERY: ${TOUCH_OR_COMPACT_MEDIA_QUERY}`,
+  );
 
   assert.equal(isCompactViewport(320, 568, 'portrait'), true);
   assert.equal(isCompactViewport(720, 1000, 'portrait'), true);
@@ -28,6 +34,37 @@ test('responsive breakpoints stay synchronized between responsive.ts and globals
   assert.equal(isCompactViewport(900, 480, 'landscape'), true);
   assert.equal(isCompactViewport(721, 900, 'portrait'), false);
   assert.equal(isCompactViewport(1024, 768, 'landscape'), false);
+
+  // Desktop: Enter submits, Shift+Enter adds newline, IME composing never submits.
+  assert.equal(
+    shouldSubmitPromptOnEnter({ key: 'Enter', shiftKey: false, metaKey: false, ctrlKey: false }, false),
+    true,
+  );
+  assert.equal(
+    shouldSubmitPromptOnEnter({ key: 'Enter', shiftKey: true, metaKey: false, ctrlKey: false }, false),
+    false,
+  );
+  assert.equal(
+    shouldSubmitPromptOnEnter(
+      { key: 'Enter', shiftKey: false, metaKey: false, ctrlKey: false, isComposing: true },
+      false,
+    ),
+    false,
+  );
+
+  // Mobile / touch / compact: plain Enter inserts newline; Cmd/Ctrl+Enter submits.
+  assert.equal(
+    shouldSubmitPromptOnEnter({ key: 'Enter', shiftKey: false, metaKey: false, ctrlKey: false }, true),
+    false,
+  );
+  assert.equal(
+    shouldSubmitPromptOnEnter({ key: 'Enter', shiftKey: false, metaKey: true, ctrlKey: false }, true),
+    true,
+  );
+  assert.equal(
+    shouldSubmitPromptOnEnter({ key: 'Enter', shiftKey: false, metaKey: false, ctrlKey: true }, true),
+    true,
+  );
 });
 
 const CHECK_LAYOUT_EXPR = `(() => {
@@ -104,7 +141,10 @@ const CHECK_LAYOUT_EXPR = `(() => {
   const promptInput = document.querySelector('textarea[aria-label="Prompt"]');
   if (promptInput) {
     const fs = parseFloat(getComputedStyle(promptInput).fontSize);
-    if (fs > 14.5) {
+    const isTouchOrCompact = vw <= 720 || (vh <= 500 && vw > vh);
+    if (isTouchOrCompact && fs < 15.5) {
+      issues.push('composer-font-too-small-for-ios:' + fs);
+    } else if (!isTouchOrCompact && fs > 14.5) {
       issues.push('composer-font-oversized:' + fs);
     }
   }
@@ -156,14 +196,11 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
   }
 
   try {
-    const created = await booted.call<{ id: string }>(
-      '/api/sessions',
-      post({
-        adapterId: 'demo',
-        cwd: workDir,
-        title: 'Extremely Long Conversation Title Checking Every Responsive Breakpoint',
-      }),
-    );
+    const created = await createTestSession(booted, {
+      adapterId: 'demo',
+      cwd: workDir,
+      title: 'Extremely Long Conversation Title Checking Every Responsive Breakpoint',
+    });
 
     await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(created.body.id)}`);
     await assertClean('phone-320 thread');
@@ -189,6 +226,212 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
       `Expected phone-390 header title >= 140px, got ${phone390Header.titleWidth}`,
     );
     assert.equal(phone390Header.panelPinCount, 1);
+
+    // Mobile composer: real Enter keypress inserts a newline instead of submitting
+    await browser.clickSelector('textarea[aria-label="Prompt"]');
+    await browser.send('Input.insertText', { text: 'first line' });
+    await browser.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: 'Enter',
+      code: 'Enter',
+      windowsVirtualKeyCode: 13,
+      nativeVirtualKeyCode: 13,
+      text: '\r',
+    });
+    await browser.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Enter',
+      code: 'Enter',
+      windowsVirtualKeyCode: 13,
+      nativeVirtualKeyCode: 13,
+    });
+    await browser.send('Input.insertText', { text: 'second line' });
+    const mobileDraft = await browser.evaluate<{ value: string; enterKeyHint: string }>(`(() => {
+      const el = document.querySelector('textarea[aria-label="Prompt"]');
+      return el instanceof HTMLTextAreaElement
+        ? { value: el.value, enterKeyHint: el.enterKeyHint }
+        : { value: '', enterKeyHint: '' };
+    })()`);
+    assert.equal(mobileDraft.value, 'first line\nsecond line');
+    assert.equal(mobileDraft.enterKeyHint, 'enter');
+    await browser.fillSelector('textarea[aria-label="Prompt"]', '');
+
+    // iOS virtual keyboard simulation: offsetTop > 0 + shrunk visualViewport keeps shell + composer pinned cleanly
+    const vvCheck = await browser.evaluate<{
+      shellTop: number;
+      shellBottom: number;
+      composerBottom: number;
+    }>(`(() => {
+      const root = document.documentElement;
+      const prevTop = root.style.getPropertyValue('--app-viewport-top');
+      const prevHeight = root.style.getPropertyValue('--app-viewport-height');
+      root.style.setProperty('--app-viewport-top', '240px');
+      root.style.setProperty('--app-viewport-height', '400px');
+      const shell = document.querySelector('[data-slot="app-shell"]');
+      const composer = document.querySelector('section[aria-label="Message composer"]');
+      const sr = shell ? shell.getBoundingClientRect() : null;
+      const cr = composer ? composer.getBoundingClientRect() : null;
+      root.style.setProperty('--app-viewport-top', prevTop || '0px');
+      root.style.setProperty('--app-viewport-height', prevHeight || '844px');
+      return {
+        shellTop: sr ? Math.round(sr.top) : -1,
+        shellBottom: sr ? Math.round(sr.bottom) : -1,
+        composerBottom: cr ? Math.round(cr.bottom) : -1,
+      };
+    })()`);
+    assert.equal(vvCheck.shellTop, 240);
+    assert.equal(vvCheck.shellBottom, 640);
+    assert.ok(vvCheck.composerBottom <= 640 && vvCheck.composerBottom > 400);
+
+    // Mobile Conversations drawer: opening does not focus-ring "+ New chat", and row actions never overlap titles
+    await browser.clickSelector('button[aria-label="Show conversations"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-session-id]'))`,
+      ),
+    );
+    const drawerCheck = await browser.evaluate<{ focusedNewChat: boolean; overlappedRows: number }>(`(() => {
+      const activeLabel = document.activeElement?.getAttribute('aria-label') ?? '';
+      let overlappedRows = 0;
+      for (const row of document.querySelectorAll('dialog[data-slot="sheet"][open] [data-session-id]')) {
+        const titleSpan = row.querySelector('button span.truncate');
+        const actionBtn = row.querySelector('button[aria-label^="Actions for "]');
+        if (titleSpan && actionBtn) {
+          const tr = titleSpan.getBoundingClientRect();
+          const ar = actionBtn.getBoundingClientRect();
+          if (tr.right > ar.left + 1) overlappedRows += 1;
+        }
+      }
+      return { focusedNewChat: activeLabel === 'New conversation', overlappedRows };
+    })()`);
+    assert.equal(drawerCheck.focusedNewChat, false);
+    assert.equal(drawerCheck.overlappedRows, 0);
+    await browser.clickSelector('button[aria-label="Close conversations"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`!document.querySelector('dialog[data-slot="sheet"][open]')`),
+    );
+
+    // Send a prompt referencing a file link via markdown and verify inline FileChip stays compact (not 44px button bloat)
+    await booted.call(
+      `/api/sessions/${created.body.id}/prompt`,
+      post({ text: 'See [packages/web/README.md](file:///workspace/packages/web/README.md) for setup.' }),
+    );
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-block="text"] button[title^="Copy path:"]'))`,
+      ),
+    );
+    const fileChipHeight = await browser.evaluate<number>(
+      `Math.round(document.querySelector('[data-block="text"] button[title^="Copy path:"]').getBoundingClientRect().height)`,
+    );
+    assert.ok(
+      fileChipHeight <= 28,
+      `Expected inline FileChip height <= 28px on mobile, got ${fileChipHeight}`,
+    );
+
+    // Jump to latest: create overflow, scroll away, verify tap lands at bottom even with queued inertia, and switching sessions resets pin
+    const secondary = await createTestSession(booted, {
+      adapterId: 'demo',
+      cwd: workDir,
+      title: 'Short Followup Session',
+    });
+    await booted.call(
+      `/api/sessions/${created.body.id}/prompt`,
+      post({
+        text: Array.from(
+          { length: 40 },
+          (_, i) => `Line ${i + 1}: checking transcript overflow on mobile.`,
+        ).join('\n\n'),
+      }),
+    );
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`(() => {
+        const el = document.querySelector('[data-slot="transcript"]');
+        return Boolean(el && el.scrollHeight > el.clientHeight + 200);
+      })()`),
+    );
+    await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event('scroll'));
+    })()`);
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`(() => {
+        const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+          (b.textContent ?? '').includes('Jump to latest'),
+        );
+        if (!btn) return false;
+        const r = btn.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return btn.contains(hit);
+      })()`),
+    );
+    await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+        (b.textContent ?? '').includes('Jump to latest'),
+      );
+      btn.click();
+      // Simulate a delayed WebKit momentum scroll tick fighting the synchronous jump.
+      el.scrollTop = 40;
+      el.dispatchEvent(new Event('scroll'));
+    })()`);
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`(() => {
+        const el = document.querySelector('[data-slot="transcript"]');
+        const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+          (b.textContent ?? '').includes('Jump to latest'),
+        );
+        const dist = el ? el.scrollHeight - el.scrollTop - el.clientHeight : 999;
+        return !btn && dist <= 4;
+      })()`),
+    );
+
+    // Switching from a scrolled-up session to a non-overflowing session never leaves Jump to latest stuck
+    await new Promise((r) => setTimeout(r, 80));
+    await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event('scroll'));
+    })()`);
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(Array.from(document.querySelectorAll('button')).find((b) => (b.textContent ?? '').includes('Jump to latest')))`,
+      ),
+    );
+    await browser.clickSelector('button[aria-label="Show conversations"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-session-id]'))`,
+      ),
+    );
+    await browser.clickSelector(
+      `dialog[data-slot="sheet"][open] [data-session-id="${secondary.body.id}"] button`,
+    );
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`(() => {
+        const sheetOpen = Boolean(document.querySelector('dialog[data-slot="sheet"][open]'));
+        const el = document.querySelector('[data-slot="transcript"]');
+        const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+          (b.textContent ?? '').includes('Jump to latest'),
+        );
+        return !sheetOpen && Boolean(el) && !btn;
+      })()`),
+    );
+    await browser.clickSelector('button[aria-label="Show conversations"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-session-id]'))`,
+      ),
+    );
+    await browser.clickSelector(
+      `dialog[data-slot="sheet"][open] [data-session-id="${created.body.id}"] button`,
+    );
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `!document.querySelector('dialog[data-slot="sheet"][open]') && Boolean(document.querySelector('[data-block="text"] button[title^="Copy path:"]'))`,
+      ),
+    );
 
     await browser.send('Emulation.setDeviceMetricsOverride', {
       width: 320,
@@ -306,6 +549,78 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     );
     await assertClean('tight-desktop-1040 git split');
 
+    // Gallery at phone-390 (390x844): verify form primitives stay compact (~36px, not 44px) while inputs keep >= 16px
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await browser.goto(`${booted.server.url}/__ui-gallery`);
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.getElementById('gallery-input-default') !== null`),
+      { label: 'Gallery inputs mounted' },
+    );
+    await assertClean('gallery phone-390');
+    const mobileFormMetrics = await browser.evaluate<{
+      inputHeight: number;
+      inputFont: number;
+      selectHeight: number;
+      selectFont: number;
+      textareaFont: number;
+      tabHeight: number;
+      searchHeight: number;
+      searchFont: number;
+    }>(`(() => {
+      const input = document.getElementById('gallery-input-default');
+      const select = document.getElementById('gallery-select');
+      const textarea = document.getElementById('gallery-textarea');
+      const tab = document.querySelector('[data-slot="tabs-trigger"]');
+      const search = document.querySelector('input[aria-label="Filter gallery"]');
+      return {
+        inputHeight: input ? Math.round(input.getBoundingClientRect().height) : 0,
+        inputFont: input ? parseFloat(getComputedStyle(input).fontSize) : 0,
+        selectHeight: select ? Math.round(select.getBoundingClientRect().height) : 0,
+        selectFont: select ? parseFloat(getComputedStyle(select).fontSize) : 0,
+        textareaFont: textarea ? parseFloat(getComputedStyle(textarea).fontSize) : 0,
+        tabHeight: tab ? Math.round(tab.getBoundingClientRect().height) : 0,
+        searchHeight: search ? Math.round(search.getBoundingClientRect().height) : 0,
+        searchFont: search ? parseFloat(getComputedStyle(search).fontSize) : 0,
+      };
+    })()`);
+    assert.ok(
+      mobileFormMetrics.inputHeight > 0 && mobileFormMetrics.inputHeight <= 38,
+      `Expected mobile Input height <= 38px, got ${mobileFormMetrics.inputHeight}`,
+    );
+    assert.ok(
+      mobileFormMetrics.selectHeight > 0 && mobileFormMetrics.selectHeight <= 38,
+      `Expected mobile Select height <= 38px, got ${mobileFormMetrics.selectHeight}`,
+    );
+    assert.ok(
+      mobileFormMetrics.tabHeight > 0 && mobileFormMetrics.tabHeight <= 36,
+      `Expected mobile TabsTrigger height <= 36px, got ${mobileFormMetrics.tabHeight}`,
+    );
+    assert.ok(
+      mobileFormMetrics.searchHeight > 0 && mobileFormMetrics.searchHeight <= 34,
+      `Expected mobile SearchInput height <= 34px, got ${mobileFormMetrics.searchHeight}`,
+    );
+    assert.ok(
+      mobileFormMetrics.inputFont >= 15.5,
+      `Expected mobile Input font >= 16px, got ${mobileFormMetrics.inputFont}`,
+    );
+    assert.ok(
+      mobileFormMetrics.textareaFont >= 15.5,
+      `Expected mobile Textarea font >= 16px, got ${mobileFormMetrics.textareaFont}`,
+    );
+    assert.ok(
+      mobileFormMetrics.searchFont >= 15.5,
+      `Expected mobile SearchInput font >= 16px, got ${mobileFormMetrics.searchFont}`,
+    );
+    assert.ok(
+      mobileFormMetrics.selectFont <= 14.5,
+      `Expected mobile Select font <= 14.5px, got ${mobileFormMetrics.selectFont}`,
+    );
+
     // Gallery at phone-landscape (667x375)
     await browser.send('Emulation.setDeviceMetricsOverride', {
       width: 667,
@@ -313,7 +628,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
       deviceScaleFactor: 1,
       mobile: true,
     });
-    await browser.goto(`${booted.server.url}/__ui-gallery`);
+    await new Promise((r) => setTimeout(r, 80));
     await assertClean('gallery phone-landscape');
 
     assert.deepEqual(browser.errors, []);

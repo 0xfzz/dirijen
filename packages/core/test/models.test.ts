@@ -5,9 +5,10 @@
 
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { createDirijen, type Dirijen } from '@dirijen/core';
@@ -251,10 +252,14 @@ test('M10 — the model selection survives a restart; the change is in the event
     await a.sessions.setModel(s.id, 'swift-1');
     await a.close();
 
-    const log = (await readFile(join(dir, 'state', 'events.ndjson'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((l) => JSON.parse(l) as { stream: string; event: { type: string; model?: string } });
+    const db = new DatabaseSync(join(dir, 'state', 'dirijen.db'), { readOnly: true });
+    const rows = db.prepare('SELECT data_json FROM core_events ORDER BY seq ASC').all() as Array<{
+      data_json: string;
+    }>;
+    db.close();
+    const log = rows.map(
+      (r) => JSON.parse(r.data_json) as { stream: string; event: { type: string; model?: string } },
+    );
     assert.ok(
       log.some(
         (i) => i.stream === 'runtime' && i.event.type === 'session.model' && i.event.model === 'swift-1',

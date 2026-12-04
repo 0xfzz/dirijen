@@ -4,6 +4,7 @@ import {
   FolderPlus,
   Plus,
   ShieldCheck,
+  SignOut,
   Sparkle,
   X,
 } from '@phosphor-icons/react';
@@ -37,9 +38,9 @@ interface SessionsSidebarProps {
   onCreateWorkspace?: (() => void) | undefined;
   onEditWorkspace?: ((workspace: Workspace) => void) | undefined;
   onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
-  onMergeIntoWorkspace?: ((sourceWorkspace: Workspace, targetWorkspaceId: string) => void) | undefined;
   onOpenPolicy?: (() => void) | undefined;
   onOpenGallery?: (() => void) | undefined;
+  onLogout?: (() => void) | undefined;
   onRenameSession?: ((session: Session) => void) | undefined;
   onArchiveSession?: ((session: Session) => void) | undefined;
   onDeleteSession?: ((session: Session) => void) | undefined;
@@ -68,9 +69,9 @@ export function SessionsSidebar({
   onCreateWorkspace,
   onEditWorkspace,
   onCreateWorktree,
-  onMergeIntoWorkspace,
   onOpenPolicy,
   onOpenGallery,
+  onLogout,
   onRenameSession,
   onArchiveSession,
   onDeleteSession,
@@ -79,7 +80,6 @@ export function SessionsSidebar({
 }: SessionsSidebarProps) {
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<'active' | 'archived'>('active');
-  const [subFilterByWorkspace, setSubFilterByWorkspace] = useState<Record<string, string>>({});
   const [draggingSession, setDraggingSession] = useState<DraggedSessionPayload | null>(null);
   const [dragOverWorkspaceId, setDragOverWorkspaceId] = useState<string | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -97,12 +97,6 @@ export function SessionsSidebar({
   const moveSession = (sessionId: string, targetWorkspaceId: string): void => {
     setDraggingSession(null);
     setDragOverWorkspaceId(null);
-    setSubFilterByWorkspace((prev) => {
-      if (!prev[targetWorkspaceId]) return prev;
-      const next = { ...prev };
-      delete next[targetWorkspaceId];
-      return next;
-    });
     onMoveSessionToWorkspace?.(sessionId, targetWorkspaceId);
   };
 
@@ -140,7 +134,10 @@ export function SessionsSidebar({
       aria-label="Conversations"
       className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground"
     >
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 @[200px]/sidebar:gap-1.5 @[200px]/sidebar:px-3">
+      <div
+        data-slot="sidebar-header"
+        className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 @[200px]/sidebar:gap-1.5 @[200px]/sidebar:px-3"
+      >
         <span className="min-w-0 flex-1 truncate text-ui-lg font-semibold tracking-tight">Dirijen</span>
         {onCreate === undefined ? null : (
           <Button
@@ -149,7 +146,7 @@ export function SessionsSidebar({
             size="xs"
             aria-label="New conversation"
             onClick={onCreate}
-            className="gap-1 px-1.5 font-medium touch-or-compact:min-h-8 @[210px]/sidebar:px-2"
+            className="gap-1 px-1.5 font-medium @[210px]/sidebar:px-2"
           >
             <Plus size={13} weight="bold" aria-hidden="true" />
             <span className="hidden @[210px]/sidebar:inline">New chat</span>
@@ -160,7 +157,7 @@ export function SessionsSidebar({
             label="New workspace"
             size="icon-sm"
             onClick={onCreateWorkspace}
-            className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground"
           >
             <FolderPlus size={14} aria-hidden="true" />
           </IconButton>
@@ -169,7 +166,7 @@ export function SessionsSidebar({
           label="Refresh conversations"
           size="icon-sm"
           onClick={onRefresh}
-          className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+          className="text-muted-foreground hover:text-foreground"
         >
           <ArrowsClockwise size={14} aria-hidden="true" />
         </IconButton>
@@ -178,7 +175,7 @@ export function SessionsSidebar({
             label="Close conversations"
             size="icon-sm"
             onClick={onNavigated}
-            className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground"
           >
             <X size={14} aria-hidden="true" />
           </IconButton>
@@ -198,7 +195,7 @@ export function SessionsSidebar({
               ⌘K
             </kbd>
           }
-          className="bg-background/60 text-ui-md"
+          className="bg-background/60 compact:text-ui-md"
         />
 
         {archivedSessions.length > 0 || view === 'archived' ? (
@@ -262,23 +259,15 @@ export function SessionsSidebar({
                 workspaces={workspaces}
                 tone={workspaceTones.get(group.workspace.id) ?? workspaceToneByIndex(groupIndex)}
                 view={view}
-                activeSubKey={subFilterByWorkspace[group.workspace.id] ?? ''}
                 selectedId={selectedId}
                 attentionBySession={attentionBySession}
                 draggingSession={draggingSession}
                 isDropTarget={dragOverWorkspaceId === group.workspace.id}
-                onSubFilterChange={(workspaceId, nextSubKey) =>
-                  setSubFilterByWorkspace((prev) => ({
-                    ...prev,
-                    [workspaceId]: nextSubKey,
-                  }))
-                }
                 onSelect={onSelect}
                 onNavigated={onNavigated}
                 onCreateInWorkspace={onCreateInWorkspace}
                 onEditWorkspace={onEditWorkspace}
                 onCreateWorktree={onCreateWorktree}
-                onMergeIntoWorkspace={onMergeIntoWorkspace}
                 onRenameSession={onRenameSession}
                 onArchiveSession={onArchiveSession}
                 onDeleteSession={onDeleteSession}
@@ -306,8 +295,8 @@ export function SessionsSidebar({
         </nav>
       </ScrollArea>
 
-      {onOpenPolicy !== undefined || onOpenGallery !== undefined ? (
-        <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border p-2">
+      {onOpenPolicy !== undefined || onOpenGallery !== undefined || onLogout !== undefined ? (
+        <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {onOpenPolicy === undefined ? null : (
             <Button
               type="button"
@@ -326,9 +315,19 @@ export function SessionsSidebar({
               label="UI components gallery"
               size="icon-sm"
               onClick={onOpenGallery}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
+              className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
             >
               <Sparkle size={14} aria-hidden="true" />
+            </IconButton>
+          )}
+          {onLogout === undefined ? null : (
+            <IconButton
+              label="Sign out"
+              size="icon-sm"
+              onClick={onLogout}
+              className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <SignOut size={14} aria-hidden="true" />
             </IconButton>
           )}
         </div>

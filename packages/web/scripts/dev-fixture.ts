@@ -54,9 +54,12 @@ async function main(): Promise<void> {
     askQuestion: flag('ask'),
   });
 
+  const password = process.argv.includes('--password') ? arg('password', '') : process.env.DIRIJEN_WEB_PASSWORD;
+
   const server = await startServer({
     port,
     stateDir,
+    ...(password ? { password } : { noAuth: true }),
     // Replace the real wrappers entirely: this server offers exactly one harness,
     // and it is the fixture. Nothing here is special-cased in the wire or core.
     wrappers: { adapters: [], adapterSpecs: [] },

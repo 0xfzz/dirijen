@@ -38,7 +38,7 @@ export function SearchInput({
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
         className={cn(
-          'h-8 pl-8 text-ui-sm max-compact:text-base',
+          'h-8 pl-8 compact:text-ui-sm touch-or-compact:text-base',
           value !== '' || showHint ? 'pr-9' : 'pr-3',
           className,
         )}

@@ -59,7 +59,7 @@ export function ChoiceChipGroup({
               'max-w-full shadow-none transition-colors',
               density === 'compact'
                 ? 'h-6 min-h-0 gap-1 rounded-md px-2 py-0.5 text-ui-2xs font-normal'
-                : 'h-7.5 min-h-0 gap-1.5 rounded-lg px-2.5 py-1 text-ui-sm font-medium',
+                : 'h-7.5 min-h-0 gap-1.5 rounded-lg px-2.5 py-1 text-ui-sm font-medium touch-or-compact:h-8',
               active
                 ? 'border-ring bg-accent text-accent-foreground hover:bg-accent'
                 : 'border-border/80 bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',

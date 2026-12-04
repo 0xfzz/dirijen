@@ -5,6 +5,7 @@
  * of its own: every harness arrives through an `AgentAdapter` the caller passes in.
  */
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { AgentAdapter } from './contract/adapter.ts';
 import type { Dirijen, DirijenOptions } from './contract/api.ts';
 import { createAttentionRouter } from './core/attention.ts';
@@ -16,8 +17,7 @@ import { createSessions } from './core/sessions.ts';
 import { createStore } from './core/store.ts';
 import { createFacade } from './facade.ts';
 
-const DEFAULT_STATE_DIR = (): string =>
-  process.env.XDG_STATE_HOME ? `${process.env.XDG_STATE_HOME}/dirijen` : `${homedir()}/.local/state/dirijen`;
+const DEFAULT_STATE_DIR = (): string => join(homedir(), '.dirijen');
 
 export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen> {
   const ctx = createCtx();
@@ -61,11 +61,15 @@ export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen>
   });
 
   // A settled request leaves the session's pending list, so a UI badge clears.
+  // For turn-ending asks (no live turn in flight), also unblock the session.
   router.onSettled = (record) => {
     const session = store.getSession(record.request.sessionId);
     if (!session) return;
     session.pendingAttention = session.pendingAttention.filter((id) => id !== record.request.id);
     store.putSession(session);
+    if (record.request.behaviour === 'turn-ending') {
+      sessions.settleTurnEnding(session.id);
+    }
   };
 
   // Nothing from a previous process is still true (ch. 9 §9.8).

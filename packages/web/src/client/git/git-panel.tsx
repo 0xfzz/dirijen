@@ -179,7 +179,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
           size="xs"
           onClick={refreshAll}
           title="Refresh git status and history"
-          className="gap-1 text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground"
+          className="gap-1 text-muted-foreground hover:text-foreground"
         >
           <ArrowCounterClockwise
             size={13}

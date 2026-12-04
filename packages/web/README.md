@@ -29,20 +29,30 @@ core's API is complete rather than merely plausible.
 
 ```bash
 npm install
-npm run build      # esbuild → public/app.js, Tailwind v4 CLI → public/globals.css
-npm start          # http://127.0.0.1:8788
+cp ../../.env.example .env         # configure DIRIJEN_WEB_* in .env (loaded automatically via Node process.loadEnvFile)
+npm run build                      # esbuild → public/app.js, Tailwind v4 CLI → public/globals.css
+npm start                          # http://127.0.0.1:8788
 
-# non-loopback requires a token; it will refuse to start without one
-node server.ts --port 9000 --host 0.0.0.0 --token "$(openssl rand -hex 16)"
+# behind an HTTPS reverse proxy / tunnel on port 9000
+DIRIJEN_WEB_PASSWORD="$(openssl rand -hex 24)" node server.ts --port 9000 --host 0.0.0.0 --trust-proxy
+
+# explicit local loopback opt-out (dev only; forbidden on non-loopback binds)
+node server.ts --no-auth
 ```
 
-| Flag | Default | Meaning |
-|---|---|---|
-| `--port` | `8788` | TCP port |
-| `--host` | `127.0.0.1` | Any non-loopback host **requires** `--token` |
-| `--token` | — | Bearer token; also read from `DIRIJEN_WEB_TOKEN` |
-| `--state-dir` | `./.state` | Where core persists sessions/logs and `client-state` writes `workspaces.json` + `ui-sessions.json` (`DIRIJEN_STATE_DIR`) |
-| `--turn-timeout` | `300000` | A turn that asks and is never answered must not hang forever (`DIRIJEN_WEB_TURN_TIMEOUT_MS`) |
+| Flag | Env var (`.env`) | Default | Meaning |
+|---|---|---|---|
+| `--port` | `DIRIJEN_WEB_PORT` | `8788` | TCP port |
+| `--host` | `DIRIJEN_WEB_HOST` | `127.0.0.1` | Bind host (`--no-auth` is refused on non-loopback binds) |
+| `--password` | `DIRIJEN_WEB_PASSWORD` | — | Login passphrase (also `--token` / `DIRIJEN_WEB_TOKEN`); required unless `--no-auth` on loopback |
+| `--password-file` | `DIRIJEN_WEB_PASSWORD_FILE` | — | File holding the login passphrase |
+| `--no-auth` | `DIRIJEN_WEB_NO_AUTH` | `false` | Explicitly disable auth on loopback only (`true` / `1`) |
+| `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Respect `X-Forwarded-Proto`/`X-Forwarded-Host`/`X-Forwarded-For` behind an HTTPS reverse proxy |
+| `--state-dir` | `DIRIJEN_STATE_DIR` | `./.state` | Where core persists sessions/logs and `client-state` writes `workspaces.json`, `ui-sessions.json`, and `auth-state.json` |
+| `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in ms |
+| `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`); defaults to `.env` in cwd, package root, or repo root |
+
+Token lifetime & rate-limit tuning variables (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`, `DIRIJEN_WEB_REFRESH_TTL_SECONDS`, `DIRIJEN_WEB_MAX_SESSION_SECONDS`, `DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP`, `DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL`, `DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS`, `DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS`) are documented in the root [`.env.example`](../../.env.example).
 
 For local UI work with no external CLI or API key, `node scripts/dev-fixture.ts` boots the
 server on port `8792` against the deterministic fixture harness (supports `--port`,
@@ -85,11 +95,12 @@ contains **zero core code**.
 
 ## Interface C & UI surfaces
 
-61 HTTP/SSE routes mounted through `src/server/wire.ts` and `src/server/routes/*`.
+67 HTTP/SSE routes mounted through `src/server/wire.ts` and `src/server/routes/*`.
 Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
-which explicitly exempts utility/client-owned routes for `/api/health`, `/api/logs*`,
-`/api/fs/*`, `/api/workspaces*`, and `/api/attachments*`). Notable additions beyond basic
-session CRUD include `POST /api/sessions/resume-native` (`importNative`),
+which explicitly exempts utility/client-owned routes for `/api/health`, `/api/auth/*`,
+`/api/logs*`, `/api/fs/*`, `/api/workspaces*`, and `/api/attachments*`). Notable additions
+beyond basic session CRUD include `POST /api/auth/{login,refresh,logout}` and
+`GET /api/auth/status`, `POST /api/sessions/resume-native` (`importNative`),
 `GET /api/sessions/:id/history` (`nativeHistory`), `GET /api/sessions/:id/mcp`
 (`mcpServers`), `GET /api/sessions/:id/files/*`, `GET /api/sessions/:id/git/*`,
 `x-dirijen-seq` on `GET /api/sessions/:id/messages`, and live diagnostics at
@@ -105,8 +116,8 @@ SSE framing rules that matter (used by both `/api/events` and `/api/logs/stream`
 missed), `id:` carries the `seq` (or log entry `id`), a `: connected` comment then
 15 s `: ping` heartbeats, and `Last-Event-ID`/`?since=` (or `?afterId=`) are honoured so
 reconnects are gap-free and duplicate-free. The browser client uses streaming `fetch()`
-with `Authorization: Bearer` headers and query cursors (no `EventSource` header limit),
-while the server also honours `Last-Event-ID` and `?token=` for standard SSE clients.
+with `Authorization: Bearer` headers, proactive + reactive refresh on `401`, and
+`HttpOnly` cookies (never placing auth tokens in URL query strings).
 
 Key UI workflows in `src/client/`:
 - **Three-region shell**: resizable sessions sidebar (grouped by workspace & git worktrees, `Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, `New` / `Policy` dialogs), main thread (`TranscriptView` with `Load older` native history paging, slash-command & `@file` mention autocomplete, attachment uploads/previews, `ModelChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, **Files** (virtualized code, Markdown, CSV, image/media previews), **Changes** (staged/unstaged/untracked diffs with expandable context), **MCP**, and live **Logs** (`LogsPanel` streaming `/api/logs/stream` runtime stderr logs and `/api/events` core events).
@@ -127,16 +138,16 @@ no PostCSS, no `tailwind.config.js` — the same zero-extra-tooling route the re
 takes. `@dirijen/web` is the package in the repo with a frontend build step (`packages/core`
 has none).
 
-## Security (v1)
+## Security
 
-- Binds `127.0.0.1` by default; **refuses to start** on a non-loopback host without a token.
-- Token compared in constant time; accepted as `Authorization: Bearer` or `?token=`
-  (SSE cannot set headers), and the query token is stripped before routing.
-- Same origin for UI and API: no CORS surface, no cookies, no CSRF story.
-- Static serving resolved and confined to `public/`; traversal and file-looking
-  unknown paths get `404`, never the app shell.
-- Every agent-emitted string renders as a text node. No `dangerouslySetInnerHTML`, no
-  HTML parsing of model output.
+- **Fail-closed by default**: binds `127.0.0.1` by default and **refuses to start without authentication** on any host (safe behind reverse proxies / tunnels) unless `--no-auth` is explicitly passed on loopback.
+- **Passphrase + scrypt verification**: configured passphrase is hashed per-boot with `scrypt` and compared in constant time (`timingSafeEqual`); it is only accepted at `POST /api/auth/login`, never directly as a route Bearer token or query parameter.
+- **Short-lived JWT access tokens + rotating refresh tokens**:
+  - Access tokens are `HS256` JWTs (`hono/jwt`, 15 min default TTL) with immediate family revocation on logout or compromise.
+  - Refresh tokens are opaque 256-bit secrets stored SHA-256 hashed in `<stateDir>/auth-state.json`, rotated single-use on every `/api/auth/refresh`, with reuse detection that revokes the entire session family.
+  - Browser clients receive strict `HttpOnly` cookies (`dirijen_rt` `SameSite=Strict` on `/api/auth`, `dirijen_at` `SameSite=Lax` on `/api`, `Secure` when HTTPS / `--trust-proxy`) with CSRF same-origin / `Sec-Fetch-Site` enforcement on cookie mutations and single-flight multi-tab refresh coordination (`BroadcastChannel` + Web Locks); non-browser API callers can request explicit `tokenDelivery: 'json'` separation.
+- **Login rate limiting & hardened headers**: per-IP + global failed-attempt rate limiting (`429 RATE_LIMITED`), strict CSP (`script-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/*`.
+- **Same origin & safe rendering**: all routes under `/api/*` (including unknown paths) are gated before routing so `404` probing is impossible; static serving is confined to `public/`; agent-emitted strings render strictly as text nodes.
 
 ## Tests
 
@@ -172,6 +183,6 @@ parity guard.
 
 ## Deliberately not here
 
-Accounts/auth · multi-user teams · in-browser file editing · orchestration views · plugin marketplace · WebSocket transport.
+Multi-user RBAC · in-browser file editing · orchestration views · plugin marketplace · WebSocket transport.
 
 Core opens **no listeners**. This package owns the web HTTP/SSE server.

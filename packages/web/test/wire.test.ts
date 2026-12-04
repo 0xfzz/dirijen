@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { demoSpec } from './fixtures/spec.ts';
-import { boot, post, subscribe, waitForState } from './helpers.ts';
+import { boot, createTestSession, post, subscribe, waitForState } from './helpers.ts';
 
 test('health, info and adapter listing describe the runtime', async (t) => {
   const b = await boot();
@@ -84,10 +84,11 @@ test('the wire exposes the permission modes an adapter really offers', async (t)
   assert.equal(demo.probe, null, 'list() still never spawns');
 
   // The mode reaches core, so the UI's value is not merely cosmetic.
-  const created = await b.call(
-    '/api/sessions',
-    post({ adapterId: 'demo', cwd: process.cwd(), permissionMode: 'plan' }),
-  );
+  const created = await createTestSession(b, {
+    adapterId: 'demo',
+    cwd: process.cwd(),
+    permissionMode: 'plan',
+  });
   assert.equal(created.status, 201);
   assert.equal(created.body.permissionMode, 'plan');
 });
@@ -96,7 +97,7 @@ test('a prompt returns 202 and the turn streams to completion', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());
 
-  const created = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'demo', cwd: process.cwd() });
   assert.equal(created.status, 201);
   assert.equal(created.body.state, 'idle');
   const id = created.body.id;
@@ -145,7 +146,7 @@ test('history backfills an SSE subscriber that asks for it', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());
 
-  const created = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'demo', cwd: process.cwd() });
   const id = created.body.id;
   await b.call(`/api/sessions/${id}/prompt`, post({ text: 'backfill me' }));
   await waitForState(b, id, ['done']);
@@ -164,7 +165,7 @@ test('attention: the ask becomes answerable, and answering is idempotent', async
   const b = await boot({ spec: demoSpec({ fast: true }) });
   t.after(() => b.dispose());
 
-  const created = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'demo', cwd: process.cwd() });
   const id = created.body.id;
 
   const events = subscribe(b.server.url);
@@ -218,7 +219,7 @@ test('a stale answer is refused without disturbing the session', async (t) => {
   const b = await boot({ spec: demoSpec({ fast: true }) });
   t.after(() => b.dispose());
 
-  const created = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'demo', cwd: process.cwd() });
   const id = created.body.id;
 
   const events = subscribe(b.server.url);
@@ -247,7 +248,7 @@ test('prompt refuses a missing session and an empty prompt', async (t) => {
 
   // A blank prompt is a caller mistake, so the wire answers 400 without ever
   // moving the session into a turn.
-  const created = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'demo', cwd: process.cwd() });
   const empty = await b.call(`/api/sessions/${created.body.id}/prompt`, post({ text: '   ' }));
   assert.equal(empty.status, 400);
   assert.equal(empty.body.error.code, 'INVALID_BODY');
@@ -313,8 +314,8 @@ test('the wire maps core errors onto status codes', async (t) => {
   }
 });
 
-test('a token is required, and only a token, when one is configured', async (t) => {
-  const b = await boot({ token: 'sekret-token' });
+test('authentication gates the API surface when enabled and issues bearer JWTs cleanly', async (t) => {
+  const b = await boot({ password: 'sekret-password' });
   t.after(() => b.dispose());
 
   const anonymous = await fetch(`${b.server.url}/api/health`);
@@ -322,24 +323,26 @@ test('a token is required, and only a token, when one is configured', async (t) 
   const body = (await anonymous.json()) as { error: { code: string } };
   assert.equal(body.error.code, 'UNAUTHORIZED');
 
-  // Even the UI is behind it — this is not an API-only guard.
+  // Public login shell loads so browsers can sign in, without exposing any secrets or data.
   const shell = await fetch(`${b.server.url}/`);
-  assert.equal(shell.status, 401);
+  assert.equal(shell.status, 200);
+  const html = await shell.text();
+  assert.ok(!html.includes('sekret-password'));
+
+  // Raw passphrase & query-string tokens are never accepted on API routes.
+  const viaQuery = await fetch(`${b.server.url}/api/health?token=sekret-password`);
+  assert.equal(viaQuery.status, 401);
 
   const authorised = await b.call('/api/health');
   assert.equal(authorised.status, 200);
   assert.equal(authorised.body.ok, true);
-
-  // SSE cannot send headers from the browser, so the query form must work.
-  const viaQuery = await fetch(`${b.server.url}/api/health?token=sekret-token`);
-  assert.equal(viaQuery.status, 200);
 });
 
 test('closing a session releases it and refuses further prompts', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());
 
-  const created = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'demo', cwd: process.cwd() });
   const id = created.body.id;
 
   const deleted = await b.call(`/api/sessions/${id}`, { method: 'DELETE' });
@@ -411,7 +414,7 @@ test('attachments: upload, preview, prompt submission, persistence, capability g
   assert.equal(up2Res.status, 201);
   const uploaded2 = (await up2Res.json()) as typeof uploaded;
 
-  const created = await b.call('/api/sessions', post({ adapterId: 'demo-attach', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'demo-attach', cwd: process.cwd() });
   assert.equal(created.status, 201);
   const sessionId = created.body.id as string;
 
@@ -444,7 +447,7 @@ test('attachments: upload, preview, prompt submission, persistence, capability g
   assert.equal(userMsg.attachments?.[0]?.previewUrl, uploaded2.previewUrl);
 
   // 5. Adapter without `capabilities.images` refuses attachments cleanly.
-  const noImagesSession = await b.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd() }));
+  const noImagesSession = await createTestSession(b, { adapterId: 'demo', cwd: process.cwd() });
   assert.equal(noImagesSession.status, 201);
   const refused = await b.call(
     `/api/sessions/${noImagesSession.body.id}/prompt`,
@@ -513,7 +516,7 @@ test('attachments stay bound to original prompt seq and never leak onto turn_1 a
   assert.equal(upRes.status, 201);
   const uploaded = (await upRes.json()) as { id: string };
 
-  const created = await b1.call('/api/sessions', post({ adapterId: 'demo-attach', cwd: process.cwd() }));
+  const created = await createTestSession(b1, { adapterId: 'demo-attach', cwd: process.cwd() });
   assert.equal(created.status, 201);
   const sessionId = created.body.id as string;
 
@@ -603,7 +606,7 @@ test('GET /api/sessions/:id/mcp discovers config, validates ?refresh=, and merge
   const b = await boot({ specs: [mcpWireSpec] });
   t.after(() => b.dispose());
 
-  const created = await b.call('/api/sessions', post({ adapterId: 'mcp-wire', cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId: 'mcp-wire', cwd: process.cwd() });
   assert.equal(created.status, 201);
   const sessionId = created.body.id as string;
 

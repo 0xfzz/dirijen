@@ -301,7 +301,7 @@ export function GitDiffView({
                               size="xs"
                               data-ui="git-diff-expand-above"
                               onClick={() => expand('above', hunk.index, Math.min(20, remainingBefore))}
-                              className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                              className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
                             >
                               <ArrowUp size={11} aria-hidden="true" />
                               <span>
@@ -320,7 +320,7 @@ export function GitDiffView({
                             size="xs"
                             data-ui="git-diff-expand-gap"
                             onClick={() => expand('above', hunk.index, remainingBefore)}
-                            className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                            className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
                           >
                             <ArrowUp size={11} aria-hidden="true" />
                             <span>
@@ -337,7 +337,7 @@ export function GitDiffView({
                                   size="xs"
                                   data-ui="git-diff-expand-below"
                                   onClick={() => expand('below', prevHunkIndex, 20)}
-                                  className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                                  className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
                                 >
                                   <ArrowDown size={11} aria-hidden="true" />
                                   <span>Show 20 below</span>
@@ -349,7 +349,7 @@ export function GitDiffView({
                                 size="xs"
                                 data-ui="git-diff-expand-above"
                                 onClick={() => expand('above', hunk.index, 20)}
-                                className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                                className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
                               >
                                 <ArrowUp size={11} aria-hidden="true" />
                                 <span>Show 20 above</span>
@@ -400,7 +400,7 @@ export function GitDiffView({
                               remainingAfter !== null ? Math.min(20, remainingAfter) : 20,
                             )
                           }
-                          className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground"
+                          className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
                         >
                           <ArrowDown size={11} aria-hidden="true" />
                           <span>

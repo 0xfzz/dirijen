@@ -13,6 +13,7 @@ import type { Dirijen } from '@dirijen/core';
 import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { type AuthService, createDisabledAuthService } from './auth.ts';
 import type { ClientState } from './client-state.ts';
 import { HttpError } from './http.ts';
 import { LogBuffer } from './log-buffer.ts';
@@ -20,6 +21,7 @@ import { DEFAULT_TURN_TIMEOUT_MS, statusForErrorCode, type WireModule, type Wire
 import { adapterRoutes } from './routes/adapters.ts';
 import { attachmentRoutes } from './routes/attachments.ts';
 import { attentionRoutes } from './routes/attention.ts';
+import { authRoutes } from './routes/auth.ts';
 import { attachEventLogBridge, eventRoutes } from './routes/events.ts';
 import { policyRoutes } from './routes/policy.ts';
 import { sessionFileRoutes } from './routes/session-files.ts';
@@ -27,6 +29,7 @@ import { sessionGitRoutes } from './routes/session-git.ts';
 import { sessionRoutes } from './routes/sessions.ts';
 import { systemRoutes } from './routes/system.ts';
 import { workspaceRoutes } from './routes/workspaces.ts';
+import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
 import { createStatic } from './static.ts';
 
 export type { WireModule, WireServices } from './router.ts';
@@ -35,6 +38,7 @@ export interface WireDeps {
   readonly dirijen: Dirijen;
   readonly clientState: ClientState;
   readonly logBuffer?: LogBuffer;
+  readonly auth?: AuthService;
   readonly webRoot?: string;
   readonly version: string;
   readonly startedAt?: number;
@@ -45,6 +49,7 @@ export interface WireDeps {
 }
 
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
+  authRoutes,
   systemRoutes,
   adapterRoutes,
   workspaceRoutes,
@@ -62,6 +67,7 @@ function extractErrorShape(err: unknown): {
   code: string;
   message: string;
   hint?: string;
+  headers?: Record<string, string>;
 } {
   if (err instanceof HttpError) {
     return {
@@ -69,6 +75,7 @@ function extractErrorShape(err: unknown): {
       code: err.code,
       message: err.message,
       ...(err.hint !== undefined ? { hint: err.hint } : {}),
+      ...(err.headers !== undefined ? { headers: err.headers } : {}),
     };
   }
   if (err !== null && typeof err === 'object' && 'code' in err && typeof err.code === 'string') {
@@ -102,10 +109,12 @@ function isSpaFallbackCandidate(pathname: string): boolean {
 /** Build the Hono application for `Interface C` routes (useful for direct app tests or node wrapping). */
 export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void } {
   const logBuffer = deps.logBuffer ?? new LogBuffer();
+  const auth = deps.auth ?? createDisabledAuthService();
   const services: WireServices = {
     dirijen: deps.dirijen,
     clientState: deps.clientState,
     logBuffer,
+    auth,
     version: deps.version,
     startedAt: deps.startedAt ?? Date.now(),
     cwd: deps.cwd ?? process.cwd(),
@@ -114,8 +123,29 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
 
   const app = new Hono();
 
+  app.use('*', async (c, next) => {
+    await next();
+    for (const [name, value] of Object.entries(SECURITY_RESPONSE_HEADERS)) {
+      c.header(name, value);
+    }
+    if (c.req.path.startsWith('/api/')) {
+      c.header('cache-control', 'no-store');
+    }
+  });
+
+  app.use('/api/*', auth.middleware());
+
   app.onError((err, c) => {
     const shaped = extractErrorShape(err);
+    for (const [name, value] of Object.entries(SECURITY_RESPONSE_HEADERS)) {
+      c.header(name, value);
+    }
+    c.header('cache-control', 'no-store');
+    if (shaped.headers) {
+      for (const [name, value] of Object.entries(shaped.headers)) {
+        c.header(name, value);
+      }
+    }
     if (shaped.status >= 400) {
       logBuffer.push({
         level: shaped.status >= 500 ? 'error' : 'warn',
@@ -177,7 +207,10 @@ export function createWire(deps: WireDeps): WireHandler {
         ) {
           return;
         }
-        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.writeHead(404, {
+          ...SECURITY_RESPONSE_HEADERS,
+          'content-type': 'text/plain; charset=utf-8',
+        });
         res.end('not found');
         return;
       }

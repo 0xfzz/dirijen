@@ -56,6 +56,7 @@ Requires Node 22.18 or later. TypeScript runs directly for the libraries, adapte
 
 ```bash
 npm install
+cp .env.example .env               # edit DIRIJEN_WEB_PASSWORD (and proxy/port settings) in .env
 npm test                           # Biome check + builds/typechecks/tests for workspaces with test scripts
 npm run check                      # Biome lint and format check on packages/*/src, test, and examples
 npm --prefix packages/web run build && npm --prefix packages/web start   # http://127.0.0.1:8788

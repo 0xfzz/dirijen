@@ -51,7 +51,7 @@ function FileChip({ label, url }: { label: string; url: string }) {
           if (ok) toast.push(`Copied ${rawPath}`, 'info');
         });
       }}
-      className="inline-flex h-auto min-h-0 max-w-full items-center rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal text-foreground hover:bg-accent"
+      className="inline-flex h-auto min-h-0 max-w-full items-center rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal leading-snug text-foreground hover:bg-accent"
     >
       <span className="truncate">{label}</span>
     </Button>

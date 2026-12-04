@@ -123,7 +123,7 @@ export function FilePreview({
             size="icon-sm"
             aria-label="Back to files"
             onClick={onBack}
-            className="shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+            className="shrink-0"
           >
             <ArrowLeft size={15} aria-hidden="true" />
           </Button>
@@ -163,7 +163,7 @@ export function FilePreview({
               size="xs"
               aria-label="File actions"
               data-ui="file-preview-actions"
-              className="shrink-0 gap-1 touch-or-compact:min-h-8"
+              className="shrink-0 gap-1"
             >
               <span>Actions</span>
               <CaretDown size={11} aria-hidden="true" />

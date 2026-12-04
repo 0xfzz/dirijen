@@ -281,7 +281,7 @@ export function McpServersList({
           placeholder="Filter MCP servers…"
           aria-label="Filter MCP servers"
           clearLabel="Clear MCP filter"
-          className="h-7 text-ui-xs"
+          className="h-7 compact:text-ui-xs touch-or-compact:h-8"
         />
       ) : null}
 
@@ -335,7 +335,7 @@ export function McpChip({
         data-ui="mcp-chip"
         title="Inspect MCP servers for this session"
         className={cn(
-          'gap-1 px-1.5 @[480px]/thread:gap-1.5 @[480px]/thread:px-2 text-ui-xs text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground',
+          'gap-1 px-1.5 @[480px]/thread:gap-1.5 @[480px]/thread:px-2 text-ui-xs text-muted-foreground hover:text-foreground',
           issueCount > 0 && 'text-warning',
         )}
       >

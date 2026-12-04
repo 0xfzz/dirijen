@@ -9,6 +9,7 @@ import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve } from 'node:path';
 import { isPathInside } from './fs-safety.ts';
+import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -60,6 +61,7 @@ export function createStatic(root: string) {
     }
 
     res.writeHead(200, {
+      ...SECURITY_RESPONSE_HEADERS,
       'content-type': TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
       'content-length': data.length,
       // The UI is a dev surface: always revalidate, never cache a stale bundle.

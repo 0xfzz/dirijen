@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +10,7 @@ import type {
   UploadedAttachment,
 } from '../shared/api.ts';
 import { HttpError } from './http.ts';
+import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
 
 /** 20 MiB per uploaded file — ample for screenshots, PDFs, and code files without unbounded RAM. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -90,37 +91,88 @@ function basenameFromUri(uri: string): string {
   }
 }
 
-export async function createAttachmentStore(stateDir?: string): Promise<AttachmentStore> {
+export async function createAttachmentStore(
+  stateDir?: string,
+  injectedDb?: WebDatabase,
+): Promise<AttachmentStore> {
   const ownedTmp = stateDir === undefined;
   const dir = stateDir
     ? join(stateDir, 'attachments')
     : await mkdtemp(join(tmpdir(), 'dirijen-web-attachments-'));
   const resolvedRoot = resolve(dir);
-  const indexFile = join(resolvedRoot, 'index.json');
+  const legacyIndexFile = join(resolvedRoot, 'index.json');
   const records = new Map<string, StoredAttachment>();
 
   await mkdir(resolvedRoot, { recursive: true, mode: 0o700 });
-  if (stateDir) {
-    try {
-      const saved = JSON.parse(await readFile(indexFile, 'utf8')) as StoredAttachment[];
-      for (const item of saved) {
-        if (item && typeof item.id === 'string' && typeof item.filePath === 'string') {
-          records.set(item.id, item);
-        }
+  const webDb = injectedDb ?? (stateDir ? await openWebDatabase(stateDir, true) : null);
+
+  if (webDb) {
+    const rows = webDb.db.prepare('SELECT * FROM attachments').all() as Array<{
+      id: string;
+      name: string;
+      media_type: string;
+      size: number;
+      file_path: string;
+      created_at: number;
+    }>;
+    if (rows.length > 0) {
+      for (const row of rows) {
+        records.set(row.id, {
+          id: row.id,
+          name: row.name,
+          mediaType: row.media_type,
+          size: row.size,
+          filePath: row.file_path,
+          createdAt: row.created_at,
+        });
       }
-    } catch {
-      /* first run */
+    } else if (stateDir) {
+      // One-time import from legacy `attachments/index.json`
+      try {
+        const saved = JSON.parse(await readFile(legacyIndexFile, 'utf8')) as StoredAttachment[];
+        const insertStmt = webDb.db.prepare(
+          `INSERT OR REPLACE INTO attachments (id, name, media_type, size, file_path, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        );
+        webDb.db.exec('BEGIN IMMEDIATE;');
+        try {
+          for (const item of saved) {
+            if (item && typeof item.id === 'string' && typeof item.filePath === 'string') {
+              records.set(item.id, item);
+              insertStmt.run(
+                item.id,
+                item.name,
+                item.mediaType,
+                item.size,
+                item.filePath,
+                item.createdAt ?? Date.now(),
+              );
+            }
+          }
+          webDb.db.exec('COMMIT;');
+        } catch (err) {
+          webDb.db.exec('ROLLBACK;');
+          throw err;
+        }
+      } catch {
+        /* first run */
+      }
     }
   }
 
-  let writeChain = Promise.resolve();
-  const persistIndex = async (): Promise<void> => {
-    writeChain = writeChain.then(async () => {
-      const tmp = `${indexFile}.tmp`;
-      await writeFile(tmp, JSON.stringify([...records.values()], null, 2), { mode: 0o600 });
-      await rename(tmp, indexFile);
-    });
-    await writeChain;
+  const persistRecord = (record: StoredAttachment): void => {
+    if (!webDb) return;
+    webDb.db
+      .prepare(
+        `INSERT OR REPLACE INTO attachments (id, name, media_type, size, file_path, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(record.id, record.name, record.mediaType, record.size, record.filePath, record.createdAt);
+  };
+
+  const deleteRecord = (id: string): void => {
+    if (!webDb) return;
+    webDb.db.prepare('DELETE FROM attachments WHERE id = ?').run(id);
   };
 
   const ensureContained = (filePath: string): string => {
@@ -155,7 +207,7 @@ export async function createAttachmentStore(stateDir?: string): Promise<Attachme
         createdAt: Date.now(),
       };
       records.set(id, record);
-      await persistIndex();
+      persistRecord(record);
 
       return {
         id,
@@ -191,7 +243,7 @@ export async function createAttachmentStore(stateDir?: string): Promise<Attachme
       records.delete(id);
       const safePath = ensureContained(record.filePath);
       await unlink(safePath).catch(() => {});
-      await persistIndex();
+      deleteRecord(id);
     },
 
     async resolvePromptInputs(inputs) {
@@ -256,6 +308,9 @@ export async function createAttachmentStore(stateDir?: string): Promise<Attachme
     },
 
     async dispose() {
+      if (webDb && !injectedDb) {
+        await webDb.close();
+      }
       if (ownedTmp) {
         await rm(resolvedRoot, { recursive: true, force: true }).catch(() => {});
       }

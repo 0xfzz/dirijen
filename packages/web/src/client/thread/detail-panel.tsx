@@ -75,7 +75,7 @@ export function DetailPanel({
               title={maximized ? 'Restore chat beside panel' : 'Expand panel'}
               aria-pressed={maximized}
               onClick={onToggleMaximize}
-              className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground"
             >
               {maximized ? (
                 <ArrowsIn size={15} aria-hidden="true" />
@@ -92,7 +92,7 @@ export function DetailPanel({
               aria-label="Close inspector"
               title="Close panel"
               onClick={onClose}
-              className="text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground"
             >
               <X size={15} aria-hidden="true" />
             </Button>

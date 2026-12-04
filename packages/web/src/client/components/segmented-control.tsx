@@ -101,7 +101,7 @@ export function SegmentedControl<T extends string>({
             title={option.title}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              'min-h-0 touch-or-compact:min-h-8 rounded-sm font-medium transition-colors',
+              'min-h-0 rounded-sm font-medium transition-colors',
               size === 'xs'
                 ? 'h-6 touch-or-compact:h-7 px-2 py-0.5 text-ui-2xs'
                 : 'h-7 touch-or-compact:h-8 px-2.5 py-1 text-ui-xs',

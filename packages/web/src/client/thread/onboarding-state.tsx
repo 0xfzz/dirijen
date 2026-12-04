@@ -4,14 +4,17 @@ import {
   CaretRight,
   Check,
   ClockCounterClockwise,
+  FolderPlus,
   FolderSimple,
   Plus,
   SlidersHorizontal,
   Terminal,
+  X,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChoiceChipGroup } from '@/components/choice-chips.tsx';
 import { EmptyState } from '@/components/empty-state.tsx';
+import { IconButton } from '@/components/icon-button.tsx';
 import { StatusDot, sessionTone } from '@/components/status-badge.tsx';
 import { useToast } from '@/components/toast-provider.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -19,9 +22,11 @@ import { Input } from '@/components/ui/input.tsx';
 import { Select, SelectItem } from '@/components/ui/select.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { cn } from '@/lib/utils.ts';
-import type { AdapterSummary, Session } from '../../shared/api.ts';
-import { useSessionApi } from '../hooks/app-context.tsx';
+import type { AdapterSummary, Session, Workspace } from '../../shared/api.ts';
+import { useSessionApi, useWorkspaceApi } from '../hooks/app-context.tsx';
+import { useTouchOrCompact } from '../hooks/use-compact-viewport.ts';
 import { deriveTitleFromText, folderName, formatRelativeTime, shortPath } from '../lib/format.ts';
+import { shouldSubmitPromptOnEnter } from '../lib/responsive.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { NewSessionDialog } from './new-session-dialog.tsx';
 import { rememberSessionTitle, sessionListTitle } from './session-title.ts';
@@ -59,6 +64,7 @@ const STARTER_PROMPTS = [
 export interface OnboardingProps {
   adapters: readonly AdapterSummary[];
   sessions: readonly Session[];
+  workspaces?: readonly Workspace[];
   serverCwd?: string;
   recentFolders?: readonly string[];
   refreshing: boolean;
@@ -69,17 +75,20 @@ export interface OnboardingProps {
   onResume?: (() => void) | undefined;
   /** Optional: jump directly to an existing conversation from the workbench. */
   onSelectSession?: ((sessionId: string) => void) | undefined;
+  /** Called if a new workspace is created inline from the onboarding form. */
+  onWorkspaceCreated?: ((workspace: Workspace) => void) | undefined;
   /** Called with the session the form just created or imported. */
   onSessionCreated?: ((session: Session) => void) | undefined;
 }
 
 /**
- * First-run and no-selection workbench: full-width composer with harness &
- * directory selectors plus quick folder, recent session, and starter shortcuts.
+ * First-run and no-selection workbench: full-width composer with harness,
+ * workspace, & folder selectors plus quick folder, recent session, and starter shortcuts.
  */
 export function OnboardingState({
   adapters,
   sessions,
+  workspaces = [],
   serverCwd = '',
   recentFolders = [],
   refreshing,
@@ -87,15 +96,21 @@ export function OnboardingState({
   onCreate,
   onResume,
   onSelectSession,
+  onWorkspaceCreated,
   onSessionCreated,
 }: OnboardingProps) {
   const client = useSessionApi();
+  const workspaceClient = useWorkspaceApi();
   const toast = useToast();
+  const touchOrCompact = useTouchOrCompact();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogTab, setDialogTab] = useState<'new' | 'resume'>('new');
 
   const [adapterId, setAdapterId] = useState(() => adapters[0]?.id ?? '');
+  const [workspaceId, setWorkspaceId] = useState(() => workspaces[0]?.id ?? '');
+  const [creatingWorkspace, setCreatingWorkspace] = useState(() => workspaces.length === 0);
+  const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [cwd, setCwd] = useState(serverCwd);
   const [prompt, setPrompt] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -104,6 +119,17 @@ export function OnboardingState({
   useEffect(() => {
     if (adapterId === '' && adapters[0] !== undefined) setAdapterId(adapters[0].id);
   }, [adapterId, adapters]);
+
+  useEffect(() => {
+    if (workspaces.length === 0) {
+      setWorkspaceId('');
+      setCreatingWorkspace(true);
+      setNewWorkspaceName((curr) => (curr === '' ? 'Default' : curr));
+    } else if (workspaceId === '' || !workspaces.some((w) => w.id === workspaceId)) {
+      const firstId = workspaces[0]?.id;
+      if (firstId !== undefined) setWorkspaceId(firstId);
+    }
+  }, [workspaceId, workspaces]);
 
   useEffect(() => {
     if (cwd.trim() === '' && serverCwd !== '') setCwd(serverCwd);
@@ -152,18 +178,28 @@ export function OnboardingState({
     );
   }
 
+  const hasWorkspaceTarget =
+    workspaces.length === 0 || creatingWorkspace ? newWorkspaceName.trim() !== '' : workspaceId !== '';
+
   const startQuick = async (): Promise<void> => {
     const targetCwd = cwd.trim();
     const trimmedPrompt = prompt.trim();
-    if (adapterId === '' || targetCwd === '' || submitting) return;
+    if (adapterId === '' || targetCwd === '' || !hasWorkspaceTarget || submitting) return;
 
     setSubmitting(true);
     setRefusal(null);
     try {
+      let resolvedWsId = workspaceId;
+      if (workspaces.length === 0 || creatingWorkspace) {
+        const createdWs = await workspaceClient.createWorkspace({ name: newWorkspaceName.trim() });
+        onWorkspaceCreated?.(createdWs);
+        resolvedWsId = createdWs.id;
+      }
       const derived = trimmedPrompt === '' ? null : deriveTitleFromText(trimmedPrompt, 72);
       const created = await client.createSession({
         adapterId,
         cwd: targetCwd,
+        workspaceId: resolvedWsId,
         ...(derived !== null ? { title: derived } : {}),
       });
       if (derived !== null) rememberSessionTitle(created.id, derived);
@@ -171,6 +207,7 @@ export function OnboardingState({
         await client.prompt(created.id, { text: trimmedPrompt });
       }
       setPrompt('');
+      setNewWorkspaceName('');
       onSessionCreated?.(created);
       toast.push('Conversation started.', 'success');
     } catch (caught) {
@@ -265,7 +302,62 @@ export function OnboardingState({
               />
             </div>
 
-            <div className="flex flex-col gap-2 @[520px]/thread:flex-row @[520px]/thread:items-center @[520px]/thread:gap-3">
+            <div className="flex flex-col gap-2 @[480px]/thread:flex-row @[480px]/thread:items-center @[480px]/thread:gap-3">
+              <span className="text-ui-xs font-medium text-muted-foreground @[480px]/thread:w-16 @[480px]/thread:shrink-0">
+                Workspace
+              </span>
+              {workspaces.length === 0 || creatingWorkspace ? (
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <Input
+                    value={newWorkspaceName}
+                    onChange={(event) => setNewWorkspaceName(event.target.value)}
+                    placeholder="Workspace name (e.g. Work, Personal)"
+                    aria-label="New workspace name"
+                    autoComplete="off"
+                    className="h-7.5 min-w-0 flex-1 compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
+                  />
+                  {workspaces.length > 0 ? (
+                    <IconButton
+                      label="Choose existing workspace"
+                      variant="outline"
+                      size="icon-sm"
+                      onClick={() => setCreatingWorkspace(false)}
+                      className="size-7.5 shrink-0 touch-or-compact:size-8"
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </IconButton>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Select
+                      aria-label="Workspace"
+                      value={workspaceId}
+                      onValueChange={setWorkspaceId}
+                      className="h-7.5 min-h-7.5 py-0.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:min-h-8"
+                    >
+                      {workspaces.map((ws) => (
+                        <SelectItem key={ws.id} value={ws.id}>
+                          {ws.name}
+                        </SelectItem>
+                      ))}
+                    </Select>
+                  </div>
+                  <IconButton
+                    label="New workspace"
+                    variant="outline"
+                    size="icon-sm"
+                    onClick={() => setCreatingWorkspace(true)}
+                    className="size-7.5 shrink-0 touch-or-compact:size-8"
+                  >
+                    <FolderPlus size={13} aria-hidden="true" />
+                  </IconButton>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2 @[480px]/thread:flex-row @[480px]/thread:items-center @[480px]/thread:gap-3">
               <span className="text-ui-xs font-medium text-muted-foreground @[480px]/thread:w-16 @[480px]/thread:shrink-0">
                 Folder
               </span>
@@ -283,7 +375,7 @@ export function OnboardingState({
                     aria-label="Working folder"
                     spellCheck={false}
                     autoComplete="off"
-                    className="h-7.5 pl-8 font-mono text-ui-xs max-compact:text-base"
+                    className="h-7.5 pl-8 font-mono compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
                   />
                 </div>
                 {folderChoices.length > 1 ? (
@@ -295,7 +387,7 @@ export function OnboardingState({
                       onValueChange={(next) => {
                         if (next !== '') setCwd(next);
                       }}
-                      className="h-7.5 min-h-7.5 py-0.5 text-ui-xs"
+                      className="h-7.5 min-h-7.5 py-0.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:min-h-8"
                     >
                       <SelectItem value="">Recent folders…</SelectItem>
                       {folderChoices.map((path) => (
@@ -323,30 +415,47 @@ export function OnboardingState({
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && prompt.trim() !== '') {
+                if (
+                  prompt.trim() !== '' &&
+                  shouldSubmitPromptOnEnter(
+                    {
+                      key: event.key,
+                      shiftKey: event.shiftKey,
+                      metaKey: event.metaKey,
+                      ctrlKey: event.ctrlKey,
+                      isComposing: event.nativeEvent.isComposing,
+                    },
+                    touchOrCompact,
+                  )
+                ) {
                   event.preventDefault();
                   void startQuick();
                 }
               }}
+              enterKeyHint={touchOrCompact ? 'enter' : 'send'}
               placeholder="Ask a question, describe a task, or choose a starter below…"
               aria-label="First prompt"
               rows={3}
-              className="min-h-24 max-h-56 text-ui-md @[540px]/thread:min-h-28"
+              className="min-h-24 max-h-56 text-ui-md touch-or-compact:text-base @[540px]/thread:min-h-28"
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-muted/15 px-3.5 py-2 @[480px]/thread:px-4">
             <div className="flex min-w-0 items-center gap-2 font-mono text-ui-2xs text-subtle-foreground">
               <span className="truncate">{activeFolderLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span className="hidden @[440px]/thread:inline">⏎ Send · ⇧⏎ Newline</span>
-              <span className="@[440px]/thread:hidden">⏎ Send</span>
+              {touchOrCompact ? null : (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="hidden @[440px]/thread:inline">⏎ Send · ⇧⏎ Newline</span>
+                  <span className="@[440px]/thread:hidden">⏎ Send</span>
+                </>
+              )}
             </div>
             <Button
               type="button"
               size="xs"
               variant={prompt.trim() === '' ? 'secondary' : 'default'}
-              disabled={submitting || adapterId === '' || cwd.trim() === ''}
+              disabled={submitting || adapterId === '' || cwd.trim() === '' || !hasWorkspaceTarget}
               onClick={() => void startQuick()}
               className="gap-1.5 px-3"
             >
@@ -502,7 +611,9 @@ export function OnboardingState({
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         defaultTab={dialogTab}
+        workspaces={workspaces}
         recentFolders={recentFolders}
+        onWorkspaceCreated={onWorkspaceCreated}
         onCreated={onSessionCreated}
       />
     </>

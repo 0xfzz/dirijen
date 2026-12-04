@@ -1,21 +1,29 @@
 /**
- * Multi-folder workspace CRUD and linked git-worktree management routes.
+ * Folderless workspace CRUD (name-only containers) and git-worktree management routes.
  */
 
+import { resolve } from 'node:path';
 import * as v from 'valibot';
+import { createGitWorktree, inspectGitWorktrees, removeGitWorktree } from '../git-worktree.ts';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, requireDirectory, type WireModule } from '../router.ts';
 
 const createWorkspaceSchema = v.object({
-  cwd: v.optional(v.string()),
-  folders: v.optional(v.array(v.string())),
-  name: v.optional(v.string()),
+  name: v.pipe(
+    v.string(),
+    v.transform((val) => val.trim()),
+    v.minLength(1),
+  ),
 });
 
 const updateWorkspaceSchema = v.object({
-  name: v.optional(v.string()),
-  cwd: v.optional(v.string()),
-  folders: v.optional(v.array(v.string())),
+  name: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((val) => val.trim()),
+      v.minLength(1),
+    ),
+  ),
 });
 
 const createWorktreeSchema = v.object({
@@ -35,59 +43,98 @@ const deleteWorktreeSchema = v.object({
 
 export const workspaceRoutes: WireModule = {
   name: 'workspaces',
-  register(app, { clientState }) {
-    app.get('/api/workspaces', async (c) => c.json(await clientState.resolveWorkspaces()));
+  register(app, { dirijen, clientState }) {
+    app.get('/api/workspaces', (c) => c.json(clientState.listWorkspaces()));
 
-    app.get('/api/workspaces/:id', async (c) =>
-      c.json(await clientState.resolveWorkspace(c.req.param('id'))),
-    );
+    app.get('/api/workspaces/:id', (c) => c.json(clientState.getWorkspace(c.req.param('id'))));
 
     app.post('/api/workspaces', async (c) => {
       const body = await parseJsonBody(c, createWorkspaceSchema);
-      const candidates = [...(body.cwd ? [body.cwd] : []), ...(body.folders ?? [])];
-      if (candidates.length === 0) {
-        throw new HttpError(400, 'INVALID_BODY', "workspace requires 'cwd' or non-empty 'folders'");
-      }
-      for (const dir of candidates) await requireDirectory(dir);
-
-      const created = await clientState.createWorkspace({
-        ...(body.cwd !== undefined ? { cwd: body.cwd } : {}),
-        ...(body.folders !== undefined ? { folders: body.folders } : {}),
-        ...(body.name !== undefined ? { name: body.name } : {}),
-      });
+      const created = await clientState.createWorkspace({ name: body.name });
       return c.json(created, 201);
     });
 
     app.patch('/api/workspaces/:id', async (c) => {
       const body = await parseJsonBody(c, updateWorkspaceSchema);
-      const candidates = [...(body.cwd ? [body.cwd] : []), ...(body.folders ?? [])];
-      for (const dir of candidates) await requireDirectory(dir);
-
       const updated = await clientState.updateWorkspace(c.req.param('id'), {
         ...(body.name !== undefined ? { name: body.name } : {}),
-        ...(body.cwd !== undefined ? { cwd: body.cwd } : {}),
-        ...(body.folders !== undefined ? { folders: body.folders } : {}),
       });
       return c.json(updated, 200);
     });
 
     app.delete('/api/workspaces/:id', async (c) => {
-      await clientState.deleteWorkspace(c.req.param('id'));
+      const id = c.req.param('id');
+      const ws = clientState.getWorkspace(id);
+
+      // Cascade delete all sessions dependent on this workspace so none are orphaned.
+      const sessionIds = clientState.sessionIdsInWorkspace(ws.id);
+      for (const sessionId of sessionIds) {
+        try {
+          await dirijen.sessions.delete(sessionId);
+        } catch {
+          /* session already removed in core */
+        }
+        await clientState.onDeleted(sessionId);
+      }
+
+      await clientState.deleteWorkspace(ws.id);
       return c.body(null, 204);
     });
 
     app.post('/api/workspaces/:id/worktrees', async (c) => {
+      const id = c.req.param('id');
+      const ws = clientState.getWorkspace(id);
       const body = await parseJsonBody(c, createWorktreeSchema);
-      if (body.repoCwd !== undefined) await requireDirectory(body.repoCwd);
-      const result = await clientState.createWorkspaceWorktree(c.req.param('id'), {
-        ...(body.repoCwd !== undefined ? { repoCwd: body.repoCwd } : {}),
+
+      let repoCwd = body.repoCwd?.trim() ? resolve(body.repoCwd.trim()) : undefined;
+      if (repoCwd !== undefined) {
+        await requireDirectory(repoCwd);
+      } else {
+        const wsSessionIds = new Set(clientState.sessionIdsInWorkspace(ws.id));
+        const allSessions = await dirijen.sessions.list();
+        const wsSessions = allSessions
+          .filter((s) => wsSessionIds.has(s.id))
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+        for (const session of wsSessions) {
+          const inspected = await inspectGitWorktrees(session.cwd);
+          if (inspected.length > 0) {
+            repoCwd = inspected[0]?.repoRoot ?? session.cwd;
+            break;
+          }
+        }
+      }
+
+      if (!repoCwd) {
+        throw new HttpError(
+          400,
+          'INVALID_BODY',
+          "'repoCwd' is required when the workspace has no git-repository sessions",
+        );
+      }
+
+      const created = await createGitWorktree(repoCwd, {
         branch: body.branch,
-        ...(body.baseBranch !== undefined ? { baseBranch: body.baseBranch } : {}),
+        ...(body.baseBranch ? { baseBranch: body.baseBranch } : {}),
       });
-      return c.json(result, 201);
+      return c.json(
+        {
+          workspace: ws,
+          subworkspace: {
+            cwd: created.cwd,
+            name: created.name,
+            kind: 'worktree' as const,
+            repoRoot: created.repoRoot,
+            ...(created.branch ? { branch: created.branch } : {}),
+            isMainWorktree: false,
+          },
+        },
+        201,
+      );
     });
 
     app.delete('/api/workspaces/:id/worktrees', async (c) => {
+      const id = c.req.param('id');
+      const ws = clientState.getWorkspace(id);
       const body = await parseJsonBody(c, deleteWorktreeSchema, { optional: true });
       const worktreeCwd = body.worktreeCwd ?? c.req.query('worktreeCwd');
       if (!worktreeCwd || worktreeCwd.trim() === '') {
@@ -95,11 +142,8 @@ export const workspaceRoutes: WireModule = {
       }
       const forceParam = c.req.query('force');
       const force = body.force ?? (forceParam === '1' || forceParam === 'true');
-      const updated = await clientState.removeWorkspaceWorktree(c.req.param('id'), {
-        worktreeCwd,
-        force,
-      });
-      return c.json(updated, 200);
+      await removeGitWorktree(resolve(worktreeCwd), force);
+      return c.json(ws, 200);
     });
   },
 };

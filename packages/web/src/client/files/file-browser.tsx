@@ -165,7 +165,7 @@ export function FileBrowser({
             variant={path === '' ? 'secondary' : 'ghost'}
             size="xs"
             onClick={() => onPathChange('')}
-            className="shrink-0 gap-1 touch-or-compact:min-h-8"
+            className="shrink-0 gap-1"
           >
             <Folder size={13} aria-hidden="true" />
             <span>Root</span>
@@ -178,7 +178,7 @@ export function FileBrowser({
                 variant={crumb.path === path ? 'secondary' : 'ghost'}
                 size="xs"
                 onClick={() => onPathChange(crumb.path)}
-                className="max-w-32 truncate font-mono touch-or-compact:min-h-8"
+                className="max-w-32 truncate font-mono"
                 title={crumb.path}
               >
                 {crumb.label}
@@ -192,7 +192,7 @@ export function FileBrowser({
           size="icon-sm"
           aria-label={`Copy path: ${path || '/'}`}
           title={`Copy path: ${path || '/'}`}
-          className="shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+          className="shrink-0"
           onClick={() => {
             void copyToClipboard(path || root).then((ok) => {
               if (ok) toast.push('Copied directory path', 'info');
@@ -207,7 +207,7 @@ export function FileBrowser({
           size="icon-sm"
           aria-label="Refresh files"
           title="Refresh files"
-          className="shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+          className="shrink-0"
           onClick={() => void loadDirectory()}
         >
           <ArrowCounterClockwise size={13} aria-hidden="true" />
@@ -222,7 +222,7 @@ export function FileBrowser({
           aria-label="Search filenames"
           clearLabel="Clear file search"
           wrapperClassName="min-w-0 flex-1"
-          className="h-8 text-ui-xs"
+          className="h-8 compact:text-ui-xs"
         />
         <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-background/60 px-2 py-1">
           <Checkbox
@@ -295,7 +295,7 @@ export function FileBrowser({
                       aria-label={`Mention ${match.name}`}
                       title={`Mention ${match.path}`}
                       onClick={() => quickMention(match.path, match.name)}
-                      className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:min-h-8 touch-or-compact:min-w-8 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                      className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-7 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                     >
                       <At size={12} aria-hidden="true" />
                     </Button>
@@ -402,7 +402,7 @@ export function FileBrowser({
                         aria-label={`Mention ${entry.name}`}
                         title={`Mention ${entry.path}`}
                         onClick={() => quickMention(entry.path, entry.name)}
-                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:min-h-8 touch-or-compact:min-w-8 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-7 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                       >
                         <At size={12} aria-hidden="true" />
                       </Button>

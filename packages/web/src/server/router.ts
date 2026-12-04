@@ -10,6 +10,7 @@ import { streamSSE } from 'hono/streaming';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import * as v from 'valibot';
 import type { GitPanelScope } from '../shared/git-types.ts';
+import type { AuthService } from './auth.ts';
 import type { ClientState } from './client-state.ts';
 import { HttpError } from './http.ts';
 import type { LogBuffer } from './log-buffer.ts';
@@ -22,6 +23,7 @@ export interface WireServices {
   readonly dirijen: Dirijen;
   readonly clientState: ClientState;
   readonly logBuffer: LogBuffer;
+  readonly auth: AuthService;
   readonly version: string;
   readonly startedAt: number;
   readonly cwd: string;

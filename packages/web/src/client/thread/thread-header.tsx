@@ -205,7 +205,7 @@ export function ThreadHeader({
                 aria-label={sessionsOpen ? 'Hide conversations' : 'Show conversations'}
                 onClick={onToggleSessions}
                 className={cn(
-                  'size-8 shrink-0 gap-1.5 px-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8 @[520px]/thread:h-7 @[520px]/thread:w-auto @[520px]/thread:px-2',
+                  'size-8 shrink-0 gap-1.5 px-0 @[520px]/thread:h-7 @[520px]/thread:w-auto @[520px]/thread:px-2',
                   sessionsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -231,7 +231,7 @@ export function ThreadHeader({
                   size="xs"
                   onClick={() => setRenameOpen(true)}
                   title="Click to rename conversation"
-                  className="h-auto min-h-0 touch-or-compact:min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left text-ui-lg font-semibold leading-tight text-foreground hover:bg-transparent group-hover/title:underline"
+                  className="h-auto min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left text-ui-lg font-semibold leading-tight text-foreground hover:bg-transparent group-hover/title:underline"
                 >
                   <span className="truncate">{title}</span>
                 </Button>
@@ -240,7 +240,7 @@ export function ThreadHeader({
                 label="Rename conversation"
                 size="icon-sm"
                 onClick={() => setRenameOpen(true)}
-                className="hidden @[400px]/thread:inline-flex size-5 min-h-0 touch-or-compact:min-h-0 min-w-0 touch-or-compact:min-w-0 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                className="hidden @[400px]/thread:inline-flex size-5 min-h-0 min-w-0 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:text-foreground"
               >
                 <PencilSimple size={12} aria-hidden="true" />
               </IconButton>
@@ -258,7 +258,7 @@ export function ThreadHeader({
                 size="xs"
                 onClick={copyPath}
                 title={`Copy folder path: ${session.cwd}`}
-                className="h-auto min-h-0 touch-or-compact:min-h-0 min-w-0 max-w-full flex-1 shrink overflow-hidden justify-start gap-1 p-0 font-mono text-ui-2xs font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+                className="h-auto min-h-0 min-w-0 max-w-full flex-1 shrink overflow-hidden justify-start gap-1 p-0 font-mono text-ui-2xs font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
               >
                 <FolderSimple size={11} className="shrink-0" aria-hidden="true" />
                 <span className="min-w-0 truncate">{shortPath(session.cwd)}</span>
@@ -300,7 +300,7 @@ export function ThreadHeader({
                       variant="ghost"
                       size="xs"
                       aria-label="Conversation actions"
-                      className="size-8 gap-1 px-0 text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 @[460px]/thread:h-7 @[460px]/thread:w-auto @[460px]/thread:px-2 hover:text-foreground"
+                      className="size-8 gap-1 px-0 text-muted-foreground @[460px]/thread:h-7 @[460px]/thread:w-auto @[460px]/thread:px-2 hover:text-foreground"
                     >
                       <DotsThreeVertical
                         size={15}

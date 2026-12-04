@@ -60,7 +60,7 @@ export function OperationsControl({
             placeholder="e.g. pwd"
             onChange={(event) => setCommand(event.target.value)}
             disabled={shellBlock !== null || shellAction.pending}
-            className="h-8 text-ui-sm max-compact:text-base"
+            className="h-8 compact:text-ui-sm touch-or-compact:text-base"
           />
           <Button
             type="button"
@@ -86,7 +86,7 @@ export function OperationsControl({
             placeholder="task id"
             onChange={(event) => setTaskId(event.target.value)}
             disabled={tasksBlock !== null || taskAction.pending}
-            className="h-8 text-ui-sm max-compact:text-base"
+            className="h-8 compact:text-ui-sm touch-or-compact:text-base"
           />
           <Button
             type="button"

@@ -54,10 +54,23 @@ export function capabilitiesFor(
 
 export function attentionFor(attention: AttentionSpec | undefined): AgentAdapter['attention'] {
   const structured = attention?.structured === true;
+  const kinds = attention?.kinds ?? ['permission'];
+  const outcomes: AgentAdapter['attention']['outcomes'] = structured
+    ? [
+        'selected',
+        ...(kinds.includes('question') ? (['answers'] as const) : []),
+        ...(kinds.includes('form') ? (['submitted'] as const) : []),
+        'approved',
+        'rejected',
+        'cancelled',
+        'timed_out',
+        'deferred',
+      ]
+    : [];
   return {
     structured,
-    kinds: attention?.kinds ?? ['permission'],
-    outcomes: structured ? ['selected', 'approved', 'rejected', 'cancelled', 'timed_out', 'deferred'] : [],
+    kinds,
+    outcomes,
     persistence: attention?.persistence ?? 'none',
     policyBinding: attention?.policyBinding ?? false,
     policyIntercept: attention?.policyIntercept ?? structured,

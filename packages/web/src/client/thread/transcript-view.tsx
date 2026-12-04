@@ -1,4 +1,4 @@
-import { ArrowDown, CaretRight, ChatCircleDots } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, ArrowDown, CaretRight, ChatCircleDots } from '@phosphor-icons/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AttachmentStrip } from '@/components/attachment-strip.tsx';
 import { CopyButton } from '@/components/copy-button.tsx';
@@ -9,6 +9,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import type { Block, Message } from '../../shared/api.ts';
 import { formatRelativeTime } from '../lib/format.ts';
+import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { BlockView } from '../transcript/block-view.tsx';
 import { usageNumber } from '../transcript/status.ts';
 
@@ -24,6 +25,10 @@ interface TranscriptViewProps {
 
 /** Distance from the bottom, in px, that still counts as "pinned". */
 const PIN_THRESHOLD = 48;
+
+function distanceFromBottom(node: HTMLElement): number {
+  return node.scrollHeight - node.scrollTop - node.clientHeight;
+}
 
 const ACTIVITY_TYPES = new Set<Block['type']>(['tool_call', 'thinking', 'task', 'subagent']);
 
@@ -270,9 +275,22 @@ const MessageRow = memo(function MessageRow({
               />
             ) : null}
           </div>
-        ) : isUser && timeText !== '' ? (
-          <div className="mt-1 flex justify-end text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100">
-            {timeText}
+        ) : isUser && (timeText !== '' || plainText !== '') ? (
+          <div className="mt-1 flex items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+            {plainText !== '' ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Reuse prompt in composer"
+                title="Reuse in composer"
+                onClick={() => loadPromptInComposer(plainText)}
+                className="size-6 text-subtle-foreground hover:text-foreground"
+              >
+                <ArrowBendUpLeft size={12} aria-hidden="true" />
+              </Button>
+            ) : null}
+            {timeText !== '' ? <span>{timeText}</span> : null}
           </div>
         ) : null}
       </div>
@@ -300,43 +318,156 @@ export function TranscriptView({
   const innerRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const [pinned, setPinned] = useState(true);
+  const metricsRef = useRef({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 });
+  const jumpingRef = useRef(false);
+  const jumpRafRef = useRef<number | null>(null);
 
-  const scrollToBottom = useCallback((): void => {
+  const snapToBottom = useCallback((stopMomentum = false): void => {
     const node = scrollerRef.current;
     if (node === null) return;
+    if (stopMomentum && typeof node.scrollTo === 'function') {
+      // `instant` aborts active WebKit touch momentum / smooth scrolls instead of gliding back up.
+      node.scrollTo({ top: node.scrollHeight, behavior: 'instant' });
+    }
     node.scrollTop = node.scrollHeight;
+    metricsRef.current = {
+      scrollTop: node.scrollTop,
+      clientHeight: node.clientHeight,
+      scrollHeight: node.scrollHeight,
+    };
   }, []);
+
+  const cancelJump = useCallback((): void => {
+    jumpingRef.current = false;
+    if (jumpRafRef.current !== null) {
+      cancelAnimationFrame(jumpRafRef.current);
+      jumpRafRef.current = null;
+    }
+  }, []);
+
+  const jumpToLatest = useCallback((): void => {
+    cancelJump();
+    pinnedRef.current = true;
+    setPinned(true);
+    const node = scrollerRef.current;
+    if (node === null) return;
+
+    jumpingRef.current = true;
+    snapToBottom(true);
+
+    // Re-apply across frames until mobile inertia and layout clamping settle at the bottom.
+    let settledFrames = 0;
+    let attempts = 0;
+    const settle = (): void => {
+      jumpRafRef.current = null;
+      if (!jumpingRef.current) return;
+      const current = scrollerRef.current;
+      if (current === null) {
+        jumpingRef.current = false;
+        return;
+      }
+      attempts += 1;
+      if (distanceFromBottom(current) > 2) {
+        settledFrames = 0;
+        snapToBottom(true);
+      } else {
+        settledFrames += 1;
+      }
+      if (settledFrames >= 2 || attempts >= 12) {
+        jumpingRef.current = false;
+        return;
+      }
+      jumpRafRef.current = requestAnimationFrame(settle);
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      jumpRafRef.current = requestAnimationFrame(settle);
+    } else {
+      jumpingRef.current = false;
+    }
+  }, [cancelJump, snapToBottom]);
 
   const onScroll = useCallback((): void => {
     const node = scrollerRef.current;
     if (node === null) return;
-    const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+    const prev = metricsRef.current;
+    const { scrollTop, clientHeight, scrollHeight } = node;
+    const distance = scrollHeight - scrollTop - clientHeight;
+    metricsRef.current = { scrollTop, clientHeight, scrollHeight };
+
+    if (jumpingRef.current) {
+      if (distance > 2) snapToBottom(true);
+      return;
+    }
+
+    // Shrinking viewport (mobile keyboard / multi-line composer) or streaming growth can emit
+    // a transient scroll event before ResizeObserver re-pins; don't unpin unless user scrolled up.
+    if (
+      pinnedRef.current &&
+      distance > PIN_THRESHOLD &&
+      scrollTop >= prev.scrollTop - 2 &&
+      (clientHeight < prev.clientHeight || scrollHeight > prev.scrollHeight)
+    ) {
+      snapToBottom();
+      return;
+    }
+
     const next = distance <= PIN_THRESHOLD;
     pinnedRef.current = next;
     setPinned(next);
-  }, []);
+  }, [snapToBottom]);
 
   // Re-pin after new content only when the user has not scrolled away.
   useLayoutEffect(() => {
     void messages;
-    if (pinned) scrollToBottom();
-  }, [messages, pinned, scrollToBottom]);
+    if (pinned) snapToBottom();
+  }, [messages, pinned, snapToBottom]);
 
-  // Keep pinned when async blocks (e.g. inline attention cards) resize in place.
+  // Keep pinned when async blocks or viewport/keyboard resizes change transcript height.
   useEffect(() => {
     const inner = innerRef.current;
-    if (inner === null || typeof ResizeObserver === 'undefined') return;
+    const scroller = scrollerRef.current;
+    if ((inner === null && scroller === null) || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      if (pinnedRef.current) scrollToBottom();
+      const node = scrollerRef.current;
+      if (node === null) return;
+      if (pinnedRef.current) {
+        snapToBottom();
+        return;
+      }
+      if (distanceFromBottom(node) <= PIN_THRESHOLD) {
+        pinnedRef.current = true;
+        setPinned(true);
+      }
+      metricsRef.current = {
+        scrollTop: node.scrollTop,
+        clientHeight: node.clientHeight,
+        scrollHeight: node.scrollHeight,
+      };
     });
-    observer.observe(inner);
+    if (inner !== null) observer.observe(inner);
+    if (scroller !== null) observer.observe(scroller);
     return () => observer.disconnect();
-  }, [scrollToBottom]);
+  }, [snapToBottom]);
 
   // The first paint of a loaded thread should start at the bottom.
   useEffect(() => {
-    if (!loading) scrollToBottom();
-  }, [loading, scrollToBottom]);
+    if (!loading && pinnedRef.current) snapToBottom();
+  }, [loading, snapToBottom]);
+
+  useEffect(() => {
+    const node = scrollerRef.current;
+    if (node === null) return cancelJump;
+    node.addEventListener('touchmove', cancelJump, { passive: true });
+    node.addEventListener('wheel', cancelJump, { passive: true });
+    node.addEventListener('mousedown', cancelJump);
+    return () => {
+      cancelJump();
+      node.removeEventListener('touchmove', cancelJump);
+      node.removeEventListener('wheel', cancelJump);
+      node.removeEventListener('mousedown', cancelJump);
+    };
+  }, [cancelJump]);
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -348,7 +479,7 @@ export function TranscriptView({
       >
         <div
           ref={innerRef}
-          className="mx-auto w-full max-w-[var(--chat-content-max-width)] space-y-6 px-4 pt-6 pb-14 max-compact:px-3"
+          className="mx-auto w-full max-w-[var(--chat-content-max-width)] space-y-6 px-4 pt-6 pb-16 max-compact:px-3"
         >
           {hasOlder ? (
             <div className="flex justify-center">
@@ -393,18 +524,18 @@ export function TranscriptView({
         </div>
       </div>
       {pinned ? null : (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-(--z-sticky) flex justify-center">
           <Button
             type="button"
             size="sm"
             variant="outline"
             shape="pill"
-            className="pointer-events-auto gap-1.5 bg-background/95 shadow-raised backdrop-blur-xs"
-            onClick={() => {
-              pinnedRef.current = true;
-              setPinned(true);
-              scrollToBottom();
+            onMouseDown={(event) => {
+              // Keep composer focus intact so tapping Jump to latest doesn't trigger keyboard-dismiss churn.
+              event.preventDefault();
             }}
+            onClick={jumpToLatest}
+            className="pointer-events-auto h-8 gap-1.5 bg-background/95 px-3 text-ui-xs shadow-raised backdrop-blur-xs touch-manipulation"
           >
             <ArrowDown size={13} weight="bold" aria-hidden="true" />
             <span>Jump to latest</span>

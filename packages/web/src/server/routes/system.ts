@@ -22,7 +22,7 @@ const fsFilesQuerySchema = v.object({
 
 export const systemRoutes: WireModule = {
   name: 'system',
-  register(app, { dirijen, clientState, logBuffer, version, startedAt, cwd }) {
+  register(app, { dirijen, logBuffer, version, startedAt, cwd }) {
     app.get('/api/health', (c) =>
       c.json({
         ok: true,
@@ -50,12 +50,10 @@ export const systemRoutes: WireModule = {
     app.get('/api/fs/files', async (c) => {
       const q = parseQuery(c, fsFilesQuerySchema);
       const limit = parseOptionalIntQuery(q.limit, 'limit');
-      const ws = q.workspaceId !== undefined ? clientState.getWorkspace(q.workspaceId) : undefined;
-      const targetCwd = q.cwd?.trim() || ws?.cwd;
+      const targetCwd = q.cwd?.trim();
       if (!targetCwd) {
-        throw new HttpError(400, 'INVALID_BODY', "either 'cwd' or 'workspaceId' is required");
+        throw new HttpError(400, 'INVALID_BODY', "'cwd' is required");
       }
-      const extraRoots = ws?.folders.filter((folder) => folder !== targetCwd);
       logBuffer.push({
         level: 'debug',
         source: 'web',
@@ -65,7 +63,6 @@ export const systemRoutes: WireModule = {
       return c.json(
         await listWorkspaceFiles({
           cwd: targetCwd,
-          ...(extraRoots && extraRoots.length > 0 ? { extraRoots } : {}),
           ...(q.q !== undefined ? { query: q.q } : {}),
           ...(limit !== undefined ? { limit } : {}),
         }),

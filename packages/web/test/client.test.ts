@@ -96,7 +96,8 @@ test('the client reads server facts, creates and lists sessions', async (t) => {
 
   assert.deepEqual(await client.sessions(), []);
 
-  const created = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const created = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   assert.equal(created.adapterId, 'demo');
 
   const listed = await client.sessions();
@@ -137,7 +138,8 @@ test('prompt returns 202 semantics while the turn runs on the stream', async (t)
   t.after(() => b.dispose());
   const client = createClient({ baseUrl: b.server.url });
 
-  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   const accepted = await client.prompt(session.id, { text: 'say hi' });
 
   assert.equal(accepted.accepted, true);
@@ -159,7 +161,8 @@ test('the event stream backfills in order, with id lines and a liveness comment'
   t.after(() => b.dispose());
   const client = createClient({ baseUrl: b.server.url });
 
-  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   await client.prompt(session.id, { text: 'hello' });
   await waitForState(b, session.id, ['done', 'idle']);
 
@@ -194,7 +197,8 @@ test('resuming with since=N is exclusive: no duplicate, no gap', async (t) => {
   t.after(() => b.dispose());
   const client = createClient({ baseUrl: b.server.url });
 
-  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   await client.prompt(session.id, { text: 'hello' });
   await waitForState(b, session.id, ['done', 'idle']);
 
@@ -226,7 +230,8 @@ test('the client accumulates stream items and exposes its resume point', async (
   t.after(() => b.dispose());
   const client = createClient({ baseUrl: b.server.url });
 
-  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   await client.prompt(session.id, { text: 'hello' });
   await waitForState(b, session.id, ['done', 'idle']);
 
@@ -267,7 +272,8 @@ test('answering attention yields an acceptance value, never an exception', async
   t.after(() => b.dispose());
   const client = createClient({ baseUrl: b.server.url });
 
-  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   await client.prompt(session.id, { text: 'ask me' });
 
   const pending = await client.attention({ pending: true });
@@ -304,7 +310,8 @@ test('the default fixture answers a permission ask end to end', async (t) => {
 
   // `boot()` uses the fast, no-permission fixture; this test only needs a prompt
   // to complete, which proves the client's prompt→stream→done path.
-  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   await client.prompt(session.id, { text: 'do a thing' });
 
   const finished = await waitForState(b, session.id, ['done', 'idle'], 15_000);
@@ -356,7 +363,8 @@ test('messagesSnapshot reports exact x-dirijen-seq watermark alongside messages'
   t.after(() => b.dispose());
   const client = createClient({ baseUrl: b.server.url });
 
-  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir });
+  const ws = await client.createWorkspace({ name: 'Default' });
+  const session = await client.createSession({ adapterId: 'demo', cwd: b.stateDir, workspaceId: ws.id });
   await client.prompt(session.id, { text: 'snapshot check' });
   await waitForState(b, session.id, ['done', 'idle']);
 

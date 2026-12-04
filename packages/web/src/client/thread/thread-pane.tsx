@@ -28,6 +28,7 @@ interface ThreadPaneProps {
   onboarding: {
     adapters: Parameters<typeof OnboardingState>[0]['adapters'];
     sessions: Parameters<typeof OnboardingState>[0]['sessions'];
+    workspaces?: Parameters<typeof OnboardingState>[0]['workspaces'];
     serverCwd?: string;
     recentFolders?: readonly string[];
     refreshing: boolean;
@@ -35,6 +36,7 @@ interface ThreadPaneProps {
     onCreate?: (() => void) | undefined;
     onResume?: (() => void) | undefined;
     onSelectSession?: Parameters<typeof OnboardingState>[0]['onSelectSession'];
+    onWorkspaceCreated?: Parameters<typeof OnboardingState>[0]['onWorkspaceCreated'];
     /** Select a session the onboarding form just created. */
     onSessionCreated: Parameters<typeof OnboardingState>[0]['onSessionCreated'];
   };
@@ -145,6 +147,7 @@ export function ThreadPane({
         </div>
       )}
       <TranscriptView
+        key={`transcript:${session.id}`}
         messages={messages}
         loading={loading}
         busy={busy}
@@ -201,7 +204,7 @@ export function ThreadPane({
       ) : null}
 
       <Composer
-        key={session.id}
+        key={`composer:${session.id}`}
         client={client}
         sessionId={session.id}
         session={session}

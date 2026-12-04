@@ -15,7 +15,31 @@ export const SHORT_LANDSCAPE_HEIGHT = 500;
 
 export type ViewportOrientation = 'portrait' | 'landscape';
 
+/** Matches `@custom-variant touch-or-compact` in `styles/globals.css`. */
+export const TOUCH_OR_COMPACT_MEDIA_QUERY = `(pointer: coarse), (max-width: ${COMPACT_VIEWPORT_WIDTH}px), (max-height: ${SHORT_LANDSCAPE_HEIGHT}px) and (orientation: landscape)`;
+
 /** Compact viewports use overlay drawers instead of docked resizable panels. */
 export function isCompactViewport(width: number, height: number, orientation: ViewportOrientation): boolean {
   return width <= COMPACT_VIEWPORT_WIDTH || (orientation === 'landscape' && height <= SHORT_LANDSCAPE_HEIGHT);
+}
+
+/**
+ * Determine whether pressing Enter in a multi-line prompt textarea should submit.
+ * On mobile/touch/compact viewports, plain Enter inserts a newline (like native
+ * mobile messaging/AI apps) while Cmd/Ctrl+Enter still submits if a hardware keyboard is used.
+ */
+export function shouldSubmitPromptOnEnter(
+  event: {
+    key: string;
+    shiftKey: boolean;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    isComposing?: boolean | undefined;
+  },
+  touchOrCompact: boolean,
+): boolean {
+  if (event.key !== 'Enter' || event.isComposing === true) return false;
+  if (event.metaKey || event.ctrlKey) return true;
+  if (touchOrCompact) return false;
+  return !event.shiftKey;
 }

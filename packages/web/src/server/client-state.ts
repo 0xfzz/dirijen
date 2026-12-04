@@ -2,14 +2,14 @@
  * Client-owned UI & workspace state for `@dirijen/web`.
  *
  * `@dirijen/core` owns only protocol lifecycle (`idle`, `working`, `blocked`,
- * `cancelled`, `errored`, `exited`, `unknown`) and raw session `cwd`. Project
- * grouping (`workspaces`), unread indicators (`seen` / `done`), custom user
- * labels (`rename` / `titleSource`), sidebar visibility (`archive`), inbox
- * attention ranking, and UI mode labels live here in the web client server.
+ * `cancelled`, `errored`, `exited`, `unknown`) and raw session `cwd`. Strict
+ * folderless workspace ownership (`workspaces`), unread indicators (`seen` /
+ * `done`), custom user labels (`rename` / `titleSource`), sidebar visibility
+ * (`archive`), per-session composer drafts, prompt history, and attachment
+ * bindings live here backed by SQLite.
  */
 
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import type {
   AdapterInfo,
   Message as CoreMessage,
@@ -19,13 +19,14 @@ import type {
 } from '@dirijen/core';
 import type {
   MessageAttachment,
-  Subworkspace,
+  PromptHistoryEntry,
+  SessionDraft,
   Message as WebMessage,
   Session as WebSession,
   Workspace,
 } from '../shared/api.ts';
+import type { PromptReference } from '../shared/prompt-reference.ts';
 import { type AttachmentStore, createAttachmentStore } from './attachments.ts';
-import { createGitWorktree, removeGitWorktree, type WorktreeMemo } from './git-worktree.ts';
 import { HttpError } from './http.ts';
 import {
   attachmentMapsOf,
@@ -34,12 +35,9 @@ import {
   type PendingTurnEntry,
   savePromptAttachmentRecord,
 } from './state/attachment-correlator.ts';
-import { createJsonFileStateStore, type StateStore } from './state/store.ts';
-import {
-  createWorkspaceRegistry,
-  toPublicWorkspace,
-  type WorkspaceRecord,
-} from './state/workspace-service.ts';
+import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
+import { createSqliteStateStore, type StateStore } from './state/store.ts';
+import { createWorkspaceRegistry, type WorkspaceRecord } from './state/workspace-service.ts';
 
 interface StoredTurnAttachments {
   attachments: MessageAttachment[];
@@ -47,12 +45,12 @@ interface StoredTurnAttachments {
 }
 
 interface SessionMeta {
+  workspaceId: string;
   seen?: boolean;
   unreadTurn?: boolean;
   archived?: boolean;
   customTitle?: string;
   titleSource?: 'user' | 'harness';
-  workspaceId?: string;
   /** Keyed by monotonic event `seq` (`String(seq)`) so attachments never collide when `turnId` resets across restarts. */
   promptAttachments?: Record<string, StoredTurnAttachments>;
   /** Legacy turnId-keyed map from earlier state files; ignored whenever a `turnId` appears more than once. */
@@ -134,26 +132,28 @@ export async function readPolicyRulesFile(file: string): Promise<unknown[]> {
 export interface ClientState {
   readonly attachments: AttachmentStore;
   listWorkspaces(): Workspace[];
-  resolveWorkspaces(): Promise<Workspace[]>;
   getWorkspace(id: string): Workspace;
-  resolveWorkspace(id: string): Promise<Workspace>;
-  ensureWorkspace(cwd: string, name?: string): Promise<Workspace>;
-  createWorkspace(input: { cwd?: string; folders?: string[]; name?: string }): Promise<Workspace>;
-  updateWorkspace(id: string, input: { name?: string; cwd?: string; folders?: string[] }): Promise<Workspace>;
+  createWorkspace(input: { name: string }): Promise<Workspace>;
+  updateWorkspace(id: string, input: { name?: string }): Promise<Workspace>;
   deleteWorkspace(id: string): Promise<void>;
-  createWorkspaceWorktree(
-    id: string,
-    input: { repoCwd?: string; branch: string; baseBranch?: string },
-  ): Promise<{ workspace: Workspace; subworkspace: Subworkspace }>;
-  removeWorkspaceWorktree(id: string, input: { worktreeCwd: string; force?: boolean }): Promise<Workspace>;
-  onSessionCreated(session: CoreSession, workspaceId?: string): Promise<WebSession>;
-  onPromptSubmitted(id: string): Promise<void>;
+  sessionIdsInWorkspace(workspaceId: string): string[];
+  onSessionCreated(session: CoreSession, workspaceId: string): Promise<WebSession>;
+  onPromptSubmitted(id: string, rawText?: string): Promise<void>;
   onResumed(session: CoreSession): Promise<WebSession>;
   onDeleted(id: string): Promise<void>;
   markSeen(session: CoreSession): Promise<WebSession>;
   rename(session: CoreSession, title: string): Promise<WebSession>;
   archive(session: CoreSession, archived: boolean): Promise<WebSession>;
-  setWorkspace(session: CoreSession, workspaceId: string | null): Promise<WebSession>;
+  setWorkspace(session: CoreSession, workspaceId: string): Promise<WebSession>;
+  getDraft(sessionId: string): SessionDraft | null;
+  saveDraft(sessionId: string, text: string, references: readonly PromptReference[]): SessionDraft | null;
+  clearDraft(sessionId: string): void;
+  listPromptHistory(opts?: {
+    sessionId?: string;
+    workspaceId?: string;
+    q?: string;
+    limit?: number;
+  }): PromptHistoryEntry[];
   preparePromptAttachments(
     sessionId: string,
     afterSeq: number,
@@ -170,15 +170,19 @@ export interface ClientState {
   ): WebSession[];
   decorateMessages(sessionId: string, messages: readonly CoreMessage[]): WebMessage[];
   decorateStreamItem(item: StreamItem): StreamItem;
+  close(): Promise<void>;
 }
 
 export async function createClientState(
   stateDir?: string,
-  store: StateStore<WorkspaceRecord, SessionMeta> = createJsonFileStateStore<WorkspaceRecord, SessionMeta>(
-    stateDir,
-  ),
+  injectedStore?: StateStore<WorkspaceRecord, SessionMeta>,
+  injectedDb?: WebDatabase,
 ): Promise<ClientState> {
-  const attachments = await createAttachmentStore(stateDir);
+  const ownedDb = injectedDb ? null : await openWebDatabase(stateDir, true);
+  const webDb = injectedDb ?? ownedDb ?? undefined;
+  const store = injectedStore ?? createSqliteStateStore<WorkspaceRecord, SessionMeta>(stateDir, webDb);
+  const attachments = await createAttachmentStore(stateDir, webDb);
+
   const meta = new Map<string, SessionMeta>();
   const pendingTurns = new Map<string, PendingTurnEntry[]>();
 
@@ -191,26 +195,33 @@ export async function createClientState(
 
   const workspaceRegistry = createWorkspaceRegistry({
     persist,
-    clearWorkspaceAssignment(workspaceId) {
-      for (const entry of meta.values()) {
-        if (entry.workspaceId === workspaceId) delete entry.workspaceId;
+    onWorkspaceDeleted(workspaceId) {
+      for (const [sessionId, entry] of meta.entries()) {
+        if (entry.workspaceId === workspaceId) {
+          pendingTurns.delete(sessionId);
+          meta.delete(sessionId);
+        }
       }
     },
   });
 
-  const {
-    map: workspaces,
-    repoRootByDir,
-    indexDirWorktrees,
-    indexWorkspaceWorktrees,
-    getOrCreateForCwdSync: getOrCreateWorkspaceSync,
-  } = workspaceRegistry;
+  const { map: workspaces, requireWorkspaceRecord } = workspaceRegistry;
 
   const loaded = await store.load();
-  for (const [id, entry] of Object.entries(loaded.meta)) meta.set(id, entry);
-  await workspaceRegistry.seedFromLoaded(
-    loaded.workspaces as Array<Partial<WorkspaceRecord> & { id: string; cwd: string }>,
-  );
+  workspaceRegistry.seedFromLoaded(loaded.workspaces);
+  for (const [id, entry] of Object.entries(loaded.meta)) {
+    if (entry.workspaceId && workspaces.has(entry.workspaceId)) {
+      meta.set(id, entry);
+    }
+  }
+
+  const requireSessionMeta = (sessionId: string): SessionMeta => {
+    const entry = meta.get(sessionId);
+    if (!entry || !workspaces.has(entry.workspaceId)) {
+      throw new HttpError(409, 'WORKSPACE_NOT_FOUND', `session '${sessionId}' has no valid workspace`);
+    }
+    return entry;
+  };
 
   const stateFor = (sessionId: string, rawState: CoreSession['state']): WebSession['state'] => {
     const entry = meta.get(sessionId);
@@ -220,8 +231,10 @@ export async function createClientState(
 
   const decorateSession = (session: CoreSession): WebSession => {
     const entry = meta.get(session.id);
-    const explicitWs = entry?.workspaceId ? workspaces.get(entry.workspaceId) : undefined;
-    const ws = explicitWs ?? getOrCreateWorkspaceSync(session.cwd, undefined, true).ws;
+    const ws = entry?.workspaceId ? workspaces.get(entry.workspaceId) : undefined;
+    if (!ws) {
+      throw new HttpError(409, 'WORKSPACE_NOT_FOUND', `session '${session.id}' has no valid workspace`);
+    }
     const title = entry?.customTitle ?? session.title;
     const titleSource = entry?.titleSource ?? (session.title ? 'harness' : undefined);
     const seen = entry?.seen ?? false;
@@ -244,7 +257,10 @@ export async function createClientState(
     seq: number,
     list: readonly MessageAttachment[],
     syntheticText?: boolean,
-  ): boolean => savePromptAttachmentRecord(meta, sessionId, seq, list, syntheticText);
+  ): boolean => {
+    if (!meta.has(sessionId)) return false;
+    return savePromptAttachmentRecord(meta, sessionId, seq, list, syntheticText);
+  };
 
   const resolvePromptAttachmentsForEvent = (
     sessionId: string,
@@ -256,101 +272,44 @@ export async function createClientState(
   return {
     attachments,
     listWorkspaces: workspaceRegistry.listWorkspaces,
-    resolveWorkspaces: workspaceRegistry.resolveWorkspaces,
     getWorkspace: workspaceRegistry.getWorkspace,
-    resolveWorkspace: workspaceRegistry.resolveWorkspace,
-    ensureWorkspace: workspaceRegistry.ensureWorkspace,
     createWorkspace: workspaceRegistry.createWorkspace,
     updateWorkspace: workspaceRegistry.updateWorkspace,
     deleteWorkspace: workspaceRegistry.deleteWorkspace,
 
-    async createWorkspaceWorktree(id, input) {
-      const ws = workspaces.get(id);
-      if (!ws) throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no workspace '${id}'`);
-
-      const currentSubs = await indexWorkspaceWorktrees(ws);
-      let repoCwd = input.repoCwd ? resolve(input.repoCwd) : undefined;
-      if (repoCwd) {
-        const belongs =
-          ws.folders.includes(repoCwd) ||
-          currentSubs.some((sub) => sub.cwd === repoCwd || sub.repoRoot === repoCwd);
-        if (!belongs) {
-          throw new HttpError(
-            400,
-            'INVALID_BODY',
-            `folder '${repoCwd}' does not belong to workspace '${ws.name}'`,
-          );
-        }
-      } else {
-        repoCwd = currentSubs.find((sub) => sub.repoRoot)?.repoRoot ?? ws.cwd;
+    sessionIdsInWorkspace(workspaceId) {
+      const trimmed = workspaceId.trim();
+      const out: string[] = [];
+      for (const [sessionId, entry] of meta.entries()) {
+        if (entry.workspaceId === trimmed) out.push(sessionId);
       }
-
-      const created = await createGitWorktree(repoCwd, {
-        branch: input.branch,
-        ...(input.baseBranch ? { baseBranch: input.baseBranch } : {}),
-      });
-      repoRootByDir.set(created.cwd, created.repoRoot);
-      const nextSubs = await indexWorkspaceWorktrees(ws);
-      const subworkspace = nextSubs.find((sub) => sub.cwd === created.cwd) ?? {
-        cwd: created.cwd,
-        name: created.name,
-        kind: 'worktree',
-        repoRoot: created.repoRoot,
-        ...(created.branch ? { branch: created.branch } : {}),
-        isMainWorktree: false,
-      };
-      return { workspace: toPublicWorkspace(ws, nextSubs), subworkspace };
-    },
-
-    async removeWorkspaceWorktree(id, input) {
-      const ws = workspaces.get(id);
-      if (!ws) throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no workspace '${id}'`);
-
-      const target = resolve(input.worktreeCwd);
-      const currentSubs = await indexWorkspaceWorktrees(ws);
-      const match = currentSubs.find((sub) => sub.cwd === target && sub.kind === 'worktree');
-      if (!match) {
-        throw new HttpError(404, 'INVALID_BODY', `no linked worktree '${target}' in workspace '${ws.name}'`);
-      }
-
-      await removeGitWorktree(target, input.force ?? false);
-      repoRootByDir.delete(target);
-      if (ws.folders.includes(target) && ws.folders.length > 1) {
-        ws.folders = ws.folders.filter((dir) => dir !== target);
-        ws.cwd = ws.folders[0] ?? ws.cwd;
-        await persist();
-      }
-      return toPublicWorkspace(ws, await indexWorkspaceWorktrees(ws));
+      return out;
     },
 
     async onSessionCreated(session, workspaceId) {
-      const memo: WorktreeMemo = new Map();
-      await indexDirWorktrees(session.cwd, memo);
-      const targetWs = workspaceId ? workspaces.get(workspaceId) : undefined;
-      if (!targetWs) {
-        for (const ws of workspaces.values()) {
-          await indexWorkspaceWorktrees(ws, memo);
-        }
-        getOrCreateWorkspaceSync(session.cwd, undefined, true);
-      }
+      const targetWs = requireWorkspaceRecord(workspaceId);
       meta.set(session.id, {
+        workspaceId: targetWs.id,
         seen: false,
         unreadTurn: false,
         ...(session.title ? { titleSource: 'user' as const } : {}),
-        ...(targetWs ? { workspaceId: targetWs.id } : {}),
       });
       await persist();
       return decorateSession(session);
     },
 
-    async onPromptSubmitted(id) {
-      const prev = meta.get(id) ?? {};
+    async onPromptSubmitted(id, rawText) {
+      const prev = requireSessionMeta(id);
       meta.set(id, { ...prev, seen: false, unreadTurn: true });
       await persist();
+      if (rawText !== undefined && rawText.trim() !== '') {
+        store.recordPromptHistory?.(id, prev.workspaceId, rawText);
+      }
+      store.clearDraft?.(id);
     },
 
     async onResumed(session) {
-      const prev = meta.get(session.id) ?? {};
+      const prev = requireSessionMeta(session.id);
       meta.set(session.id, { ...prev, seen: false, unreadTurn: false });
       await persist();
       return decorateSession(session);
@@ -358,6 +317,7 @@ export async function createClientState(
 
     async onDeleted(id) {
       pendingTurns.delete(id);
+      store.clearDraft?.(id);
       const removedMeta = meta.get(id);
       const orphanIds = new Set<string>();
       if (removedMeta) {
@@ -430,7 +390,7 @@ export async function createClientState(
     isAttachmentReferenced,
 
     async markSeen(session) {
-      const prev = meta.get(session.id) ?? {};
+      const prev = requireSessionMeta(session.id);
       meta.set(session.id, { ...prev, seen: true, unreadTurn: false });
       await persist();
       return decorateSession(session);
@@ -439,14 +399,14 @@ export async function createClientState(
     async rename(session, title) {
       const trimmed = title.trim();
       if (!trimmed) throw new HttpError(400, 'INVALID_BODY', 'a session needs a non-empty title');
-      const prev = meta.get(session.id) ?? {};
+      const prev = requireSessionMeta(session.id);
       meta.set(session.id, { ...prev, customTitle: trimmed, titleSource: 'user' });
       await persist();
       return decorateSession(session);
     },
 
     async archive(session, archived) {
-      const prev = meta.get(session.id) ?? {};
+      const prev = requireSessionMeta(session.id);
       const next = { ...prev };
       if (archived) next.archived = true;
       else delete next.archived;
@@ -456,30 +416,39 @@ export async function createClientState(
     },
 
     async setWorkspace(session, workspaceId) {
-      const prev = meta.get(session.id) ?? {};
-      const next: SessionMeta = { ...prev };
-      if (workspaceId === null) {
-        delete next.workspaceId;
-      } else {
-        const trimmed = workspaceId.trim();
-        if (trimmed === '') {
-          throw new HttpError(400, 'INVALID_BODY', 'workspaceId must be a non-empty string or null');
-        }
-        const targetWs = workspaces.get(trimmed);
-        if (!targetWs) {
-          throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no workspace '${trimmed}'`);
-        }
-        next.workspaceId = targetWs.id;
-      }
-      meta.set(session.id, next);
+      const targetWs = requireWorkspaceRecord(workspaceId);
+      const prev = requireSessionMeta(session.id);
+      meta.set(session.id, { ...prev, workspaceId: targetWs.id });
       await persist();
       return decorateSession(session);
+    },
+
+    getDraft(sessionId) {
+      return store.getDraft?.(sessionId) ?? null;
+    },
+
+    saveDraft(sessionId, text, references) {
+      requireSessionMeta(sessionId);
+      return store.saveDraft?.(sessionId, text, references) ?? null;
+    },
+
+    clearDraft(sessionId) {
+      store.clearDraft?.(sessionId);
+    },
+
+    listPromptHistory(opts) {
+      return store.listPromptHistory?.(opts) ?? [];
     },
 
     decorateSession,
 
     listSessions(sessions, filter = {}) {
-      let decorated = sessions.map(decorateSession);
+      let decorated = sessions
+        .filter((s) => {
+          const entry = meta.get(s.id);
+          return entry !== undefined && workspaces.has(entry.workspaceId);
+        })
+        .map(decorateSession);
       if (filter.workspaceId) decorated = decorated.filter((s) => s.workspaceId === filter.workspaceId);
       if (filter.state) decorated = decorated.filter((s) => s.state === filter.state);
       if (filter.archived !== undefined) {
@@ -535,8 +504,8 @@ export async function createClientState(
         );
         let changed = boundChanged;
 
-        const latest = meta.get(item.sessionId) ?? {};
-        if (!latest.unreadTurn || latest.seen !== false) {
+        const latest = meta.get(item.sessionId);
+        if (latest && (!latest.unreadTurn || latest.seen !== false)) {
           meta.set(item.sessionId, { ...latest, seen: false, unreadTurn: true });
           changed = true;
         }
@@ -567,6 +536,12 @@ export async function createClientState(
         }
       }
       return item;
+    },
+
+    async close() {
+      await attachments.dispose();
+      await store.close?.();
+      if (ownedDb) await ownedDb.close();
     },
   };
 }

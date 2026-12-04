@@ -54,7 +54,9 @@ function Sheet({
       if (!node.open) {
         returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         node.showModal();
-        if (document.activeElement?.closest('[data-slot="sheet-header"]') !== null) {
+        if (
+          document.activeElement?.closest('[data-slot="sheet-header"], [data-slot="sidebar-header"]') !== null
+        ) {
           node.focus({ preventScroll: true });
         }
       }

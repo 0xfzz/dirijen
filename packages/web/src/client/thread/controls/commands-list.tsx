@@ -41,7 +41,7 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
           placeholder="Filter commands…"
           aria-label="Filter commands"
           clearLabel="Clear command filter"
-          className="h-7 text-ui-xs"
+          className="h-7 compact:text-ui-xs touch-or-compact:h-8"
         />
       ) : null}
 

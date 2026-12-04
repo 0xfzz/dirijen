@@ -22,21 +22,23 @@ const nonNulString = v.pipe(
 
 const onNoAnswerSchema = v.picklist(['deny', 'cancel', 'defer', 'allow_once']);
 
+const nonBlankString = v.pipe(
+  nonNulString,
+  v.transform((s) => s.trim()),
+  v.minLength(1),
+);
+
 const createSessionSchema = v.object({
   adapterId: v.pipe(
     v.string(),
     v.transform((s) => s.trim()),
     v.minLength(1),
   ),
-  cwd: v.pipe(
-    nonNulString,
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
+  cwd: nonBlankString,
   model: v.optional(v.string()),
   permissionMode: v.optional(v.string()),
   title: v.optional(v.string()),
-  workspaceId: v.optional(v.string()),
+  workspaceId: nonBlankString,
   onNoAnswer: v.optional(onNoAnswerSchema),
 });
 
@@ -56,13 +58,9 @@ const resumeNativeSchema = v.object({
     v.transform((s) => s.trim()),
     v.minLength(1),
   ),
-  cwd: v.pipe(
-    nonNulString,
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
+  cwd: nonBlankString,
   title: v.optional(v.string()),
-  workspaceId: v.optional(v.string()),
+  workspaceId: nonBlankString,
 });
 
 const setModelSchema = v.object({
@@ -106,7 +104,19 @@ const archiveSchema = v.object({
 });
 
 const setWorkspaceSchema = v.object({
-  workspaceId: v.nullable(v.string()),
+  workspaceId: nonBlankString,
+});
+
+const updateDraftSchema = v.object({
+  text: nonNulString,
+  references: v.optional(v.array(v.record(v.string(), v.unknown()))),
+});
+
+const promptHistoryQuerySchema = v.object({
+  sessionId: v.optional(v.string()),
+  workspaceId: v.optional(v.string()),
+  q: v.optional(v.string()),
+  limit: v.optional(v.string()),
 });
 
 const shellSchema = v.object({
@@ -190,7 +200,7 @@ export const sessionRoutes: WireModule = {
     app.post('/api/sessions', async (c) => {
       const body = await parseJsonBody(c, createSessionSchema);
       await requireDirectory(body.cwd);
-      await clientState.ensureWorkspace(body.cwd);
+      const workspace = clientState.getWorkspace(body.workspaceId);
 
       const session = await dirijen.sessions.create({
         adapterId: body.adapterId,
@@ -201,7 +211,7 @@ export const sessionRoutes: WireModule = {
         ...(body.onNoAnswer !== undefined ? { onNoAnswer: body.onNoAnswer } : {}),
       });
 
-      const decorated = await clientState.onSessionCreated(session, body.workspaceId);
+      const decorated = await clientState.onSessionCreated(session, workspace.id);
       return c.json(decorated, 201);
     });
 
@@ -225,13 +235,13 @@ export const sessionRoutes: WireModule = {
     app.post('/api/sessions/resume-native', async (c) => {
       const body = await parseJsonBody(c, resumeNativeSchema);
       await requireDirectory(body.cwd);
-      await clientState.ensureWorkspace(body.cwd);
+      const workspace = clientState.getWorkspace(body.workspaceId);
 
       const imported = await dirijen.sessions.importNative(body.adapterId, body.nativeId, {
         cwd: body.cwd,
         ...(body.title !== undefined ? { title: body.title } : {}),
       });
-      const decorated = await clientState.onSessionCreated(imported, body.workspaceId);
+      const decorated = await clientState.onSessionCreated(imported, workspace.id);
       return c.json(decorated, 201);
     });
 
@@ -285,14 +295,16 @@ export const sessionRoutes: WireModule = {
     });
 
     app.post('/api/sessions/:id/fork', async (c) => {
+      const parentId = c.req.param('id');
       const body = await parseJsonBody(c, forkSchema, { optional: true });
-      const forked = await dirijen.sessions.fork(c.req.param('id'), {
+      const parentDecorated = clientState.decorateSession(await dirijen.sessions.get(parentId));
+      const forked = await dirijen.sessions.fork(parentId, {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.model !== undefined ? { model: body.model } : {}),
         ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
         ...(body.onNoAnswer !== undefined ? { onNoAnswer: body.onNoAnswer } : {}),
       });
-      return c.json(await clientState.onSessionCreated(forked), 201);
+      return c.json(await clientState.onSessionCreated(forked, parentDecorated.workspaceId), 201);
     });
 
     app.post('/api/sessions/:id/compact', async (c) => {
@@ -407,7 +419,7 @@ export const sessionRoutes: WireModule = {
             new Promise<'queued'>((resolveRace) => setImmediate(() => resolveRace('queued'))),
           ]);
           if (early === 'queued') {
-            await clientState.onPromptSubmitted(id);
+            await clientState.onPromptSubmitted(id, rawText);
             return c.json({ sessionId: id, queued: true, accepted: true, state: before.state }, 202);
           }
           if ('error' in early) throw early.error;
@@ -433,7 +445,7 @@ export const sessionRoutes: WireModule = {
         }
       }
 
-      await clientState.onPromptSubmitted(id);
+      await clientState.onPromptSubmitted(id, rawText);
       const session = clientState.decorateSession(await dirijen.sessions.get(id));
       return c.json(
         {
@@ -486,6 +498,41 @@ export const sessionRoutes: WireModule = {
       const contentType =
         format === 'markdown' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8';
       return c.text(text, 200, { 'content-type': contentType });
+    });
+
+    app.get('/api/sessions/:id/draft', async (c) => {
+      const id = c.req.param('id');
+      await dirijen.sessions.get(id);
+      const draft = clientState.getDraft(id);
+      return c.json(draft ?? { sessionId: id, text: '', references: [], updatedAt: 0 }, 200);
+    });
+
+    app.put('/api/sessions/:id/draft', async (c) => {
+      const id = c.req.param('id');
+      await dirijen.sessions.get(id);
+      const body = await parseJsonBody(c, updateDraftSchema);
+      const refs = (body.references ?? []) as unknown as Parameters<typeof clientState.saveDraft>[2];
+      const saved = clientState.saveDraft(id, body.text, refs);
+      return c.json(saved ?? { sessionId: id, text: '', references: [], updatedAt: 0 }, 200);
+    });
+
+    app.delete('/api/sessions/:id/draft', async (c) => {
+      const id = c.req.param('id');
+      await dirijen.sessions.get(id);
+      clientState.clearDraft(id);
+      return c.body(null, 204);
+    });
+
+    app.get('/api/prompts/history', async (c) => {
+      const q = parseQuery(c, promptHistoryQuerySchema);
+      const limit = parseOptionalIntQuery(q.limit, 'limit');
+      const items = clientState.listPromptHistory({
+        ...(q.sessionId ? { sessionId: q.sessionId } : {}),
+        ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
+        ...(q.q !== undefined ? { q: q.q } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      });
+      return c.json(items, 200);
     });
   },
 };

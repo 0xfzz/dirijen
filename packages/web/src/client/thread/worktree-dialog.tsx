@@ -22,18 +22,20 @@ export interface WorktreeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspace: Workspace | null;
+  candidateFolders?: readonly string[];
   defaultRepoCwd?: string | undefined;
   onCreated?: ((workspace: Workspace, subworkspace: Subworkspace) => void) | undefined;
 }
 
 /**
- * Create a new linked git worktree (and branch) under one of a workspace's git
+ * Create a new linked git worktree (and branch) under one of a session's git
  * repositories so parallel conversations do not step on each other's files.
  */
 export function WorktreeDialog({
   open,
   onOpenChange,
   workspace,
+  candidateFolders = [],
   defaultRepoCwd,
   onCreated,
 }: WorktreeDialogProps) {
@@ -41,24 +43,17 @@ export function WorktreeDialog({
   const toast = useToast();
 
   const gitRoots = useMemo(() => {
-    if (!workspace) return [];
     const roots: Array<{ cwd: string; label: string }> = [];
     const seen = new Set<string>();
-    for (const sub of workspace.subworkspaces ?? []) {
-      const root = sub.repoRoot ?? (sub.branch !== undefined ? sub.cwd : undefined);
-      if (!root || seen.has(root)) continue;
-      seen.add(root);
-      roots.push({ cwd: root, label: folderName(root) });
-    }
-    if (roots.length === 0) {
-      for (const folder of workspace.folders.length > 0 ? workspace.folders : [workspace.cwd]) {
-        if (seen.has(folder)) continue;
-        seen.add(folder);
-        roots.push({ cwd: folder, label: folderName(folder) });
-      }
+    for (const folder of [defaultRepoCwd, ...candidateFolders]) {
+      if (!folder) continue;
+      const trimmed = folder.trim();
+      if (trimmed === '' || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      roots.push({ cwd: trimmed, label: folderName(trimmed) });
     }
     return roots;
-  }, [workspace]);
+  }, [candidateFolders, defaultRepoCwd]);
 
   const [repoCwd, setRepoCwd] = useState('');
   const [branch, setBranch] = useState('');
@@ -100,8 +95,8 @@ export function WorktreeDialog({
     <Dialog open={open} onOpenChange={onOpenChange} aria-label="New git worktree">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
-          <GitBranch size={16} className="text-muted-foreground" aria-hidden="true" />
-          <span>New isolated branch worktree</span>
+          <GitBranch size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">New isolated branch worktree</span>
         </DialogTitle>
         <DialogClose label="Close new git worktree dialog" onClick={() => onOpenChange(false)} />
       </DialogHeader>
@@ -146,7 +141,7 @@ export function WorktreeDialog({
               placeholder="e.g. feat/auth-flow"
               spellCheck={false}
               autoComplete="off"
-              className="font-mono text-ui-sm"
+              className="font-mono compact:text-ui-sm"
             />
           </Field>
 
@@ -164,7 +159,7 @@ export function WorktreeDialog({
               placeholder="e.g. main"
               spellCheck={false}
               autoComplete="off"
-              className="font-mono text-ui-sm"
+              className="font-mono compact:text-ui-sm"
             />
           </Field>
         </div>

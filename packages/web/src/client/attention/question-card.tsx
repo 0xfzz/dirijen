@@ -177,7 +177,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
           </Button>
         ) : (
           <p className="text-ui-2xs text-muted-foreground">
-            This harness does not accept free-form answers, so they are not offered.
+            This harness does not accept question answers, so they are not offered.
           </p>
         )}
 

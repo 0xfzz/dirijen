@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils.ts";
 
 const textareaVariants = cva(
-  "placeholder:text-muted-foreground flex field-sizing-content w-full text-base outline-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+  "placeholder:text-muted-foreground flex field-sizing-content w-full text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50 touch-or-compact:text-base",
   {
     variants: {
       variant: {

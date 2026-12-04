@@ -1,13 +1,17 @@
 /**
- * The session store: sessions, attention, and the event log.
+ * The session store: sessions, attention, and the event log backed by built-in
+ * SQLite (`node:sqlite` `DatabaseSync` in WAL mode).
  *
- * All mutable state lives here and is *passed in* — there is no module-level
- * mutable state anywhere in core (ch. 7 §8.11).
- *
- * The event log is the durable record. The transcript is rebuilt by replaying it
- * through the projector, so the two can never disagree (FR-9).
+ * All mutable state lives inside each `Store` instance — there is no shared
+ * database handle across runtimes. The event log is the durable record; the
+ * transcript is rebuilt by replaying it through the projector, so the two can
+ * never disagree (FR-9).
  */
 
+import { chmod, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import type { Session } from '../contract/api.ts';
 import type { PendingAttention } from '../contract/attention.ts';
 import type { StreamItem } from '../contract/events.ts';
@@ -24,11 +28,11 @@ export interface Store {
   getRequest(id: string): PendingAttention | undefined;
   sessionRequests(sessionId: string): PendingAttention[];
 
-  /** Append to the durable log. Fire-and-forget; ordered. */
+  /** Append to the durable log. Synchronous in WAL mode; ordered. */
   append(item: StreamItem): void;
   /**
-   * Read the log back — how a transcript is rebuilt. Streams the file and keeps
-   * only the newest `retain` items, so memory is bounded however large it grows.
+   * Read the log back — how a transcript is rebuilt. Returns only the newest
+   * `retain` items in ascending `seq` order, so memory stays bounded.
    */
   readLog(): Promise<StreamItem[]>;
 
@@ -40,24 +44,23 @@ export interface Store {
 export interface StoreOptions {
   dir: string;
   flushDelayMs?: number;
-  /** Newest log items kept in memory and on compaction. Default 20 000. */
+  /** Newest log items kept in SQLite and memory. Default 20 000. */
   retain?: number;
-  /** Compact the log at startup once it exceeds this. Default 64 MiB. */
+  /** Compact legacy logs at migration time once they exceed this. Default 64 MiB. */
   maxLogBytes?: number;
   /** Skip the stateDir lock (tests that deliberately share a dir). */
   unlocked?: boolean;
 }
 
-const SESSIONS = 'sessions.json';
-const ATTENTION = 'attention.json';
-const LOG = 'events.ndjson';
+const DB_FILE = 'dirijen.db';
+const LEGACY_SESSIONS = 'sessions.json';
+const LEGACY_ATTENTION = 'attention.json';
+const LEGACY_LOG = 'events.ndjson';
 const LOCK = 'dirijen.lock';
 
 /**
  * State dirs locked by THIS process. The pid in a lock file cannot distinguish
  * two runtimes in one process, so same-pid ownership is checked here instead.
- * (The single module-level state in core, and deliberately so: a lock is a
- * process-wide fact.)
  */
 const HELD = new Set<string>();
 
@@ -72,21 +75,47 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
+export function defaultStateDir(): string {
+  return join(homedir(), '.dirijen');
+}
+
+async function chmodIfExists(path: string, mode: number): Promise<void> {
+  try {
+    await stat(path);
+    await chmod(path, mode);
+  } catch {
+    /* file absent (e.g. -wal/-shm cleaned after checkpoint) */
+  }
+}
+
+async function secureDbPermissions(dbPath: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  await chmodIfExists(dbPath, 0o600);
+  await chmodIfExists(`${dbPath}-wal`, 0o600);
+  await chmodIfExists(`${dbPath}-shm`, 0o600);
+}
+
 export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
   const { dir } = opts;
   const file = (name: string): string => `${dir}/${name}`;
 
   const sessions = new Map<string, Session>();
   const requests = new Map<string, PendingAttention>();
+  const retain = Math.max(1, opts.retain ?? 20_000);
+  const pruneInterval = Math.max(50, Math.floor(retain / 2));
 
-  let logHandle: Promise<void> = Promise.resolve();
-  let flushChain: Promise<void> = Promise.resolve();
-  let dirty = false;
-  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  let db: DatabaseSync | null = null;
   let closed = false;
   let locked = false;
-  const retain = opts.retain ?? 20_000;
-  const maxLogBytes = opts.maxLogBytes ?? 64 * 1024 * 1024;
+  let appendsSincePrune = 0;
+
+  let upsertSessionStmt: StatementSync | null = null;
+  let deleteSessionStmt: StatementSync | null = null;
+  let upsertAttentionStmt: StatementSync | null = null;
+  let deleteAttentionForSessionStmt: StatementSync | null = null;
+  let insertEventStmt: StatementSync | null = null;
+  let readLogStmt: StatementSync | null = null;
+  let pruneEventsStmt: StatementSync | null = null;
 
   /**
    * One runtime per stateDir. A lock left by a dead process is stale and taken
@@ -97,8 +126,8 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
     const mine = JSON.stringify({ pid: process.pid, at: ctx.clock.now() });
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (await ctx.fs.createExclusive(path, mine)) {
-        locked = true;
         HELD.add(path);
+        locked = true;
         return;
       }
       let holder = 0;
@@ -125,130 +154,236 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
     await ctx.fs.remove(file(LOCK)).catch(() => undefined);
   };
 
-  const streamLog = async (): Promise<{ items: StreamItem[]; total: number }> => {
-    const path = file(LOG);
-    if (!(await ctx.fs.exists(path))) return { items: [], total: 0 };
-    // A ring of the newest `retain` items: O(retain) memory for any log size.
-    const ring: StreamItem[] = [];
-    let total = 0;
-    for await (const line of ctx.fs.readLines(path)) {
-      if (!line.trim()) continue;
-      try {
-        ring.push(JSON.parse(line) as StreamItem);
-        total += 1;
-        if (ring.length > retain) ring.shift();
-      } catch {
-        ctx.log.warn({ msg: 'skipping malformed log line', length: line.length });
-      }
-    }
-    return { items: ring, total };
-  };
-
-  const readJson = async <T>(name: string, fallback: T): Promise<T> => {
+  const readLegacyJson = async <T>(name: string, fallback: T): Promise<T> => {
     const path = file(name);
     if (!(await ctx.fs.exists(path))) return fallback;
     try {
       return JSON.parse(await ctx.fs.read(path)) as T;
     } catch (error) {
-      ctx.log.warn({ msg: `could not read ${name}`, error: String(error) });
+      ctx.log.warn({ msg: `could not read legacy ${name}`, error: String(error) });
       return fallback;
     }
   };
 
-  const snapshot = (): void => {
-    dirty = true;
-    if (flushTimer || closed) return;
-    flushTimer = setTimeout(() => {
-      flushTimer = null;
-      store.flush().catch(() => undefined); // logged in flush()
-    }, opts.flushDelayMs ?? 25);
+  const streamLegacyLog = async (): Promise<StreamItem[]> => {
+    const path = file(LEGACY_LOG);
+    if (!(await ctx.fs.exists(path))) return [];
+    const ring: StreamItem[] = [];
+    for await (const line of ctx.fs.readLines(path)) {
+      if (!line.trim()) continue;
+      try {
+        ring.push(JSON.parse(line) as StreamItem);
+        if (ring.length > retain) ring.shift();
+      } catch {
+        ctx.log.warn({ msg: 'skipping malformed legacy log line', length: line.length });
+      }
+    }
+    return ring;
   };
+
+  const eventMeta = (item: StreamItem): { sessionId: string | null; eventType: string } => ({
+    sessionId: item.sessionId ?? null,
+    eventType: String((item.event as { type?: unknown } | undefined)?.type ?? ''),
+  });
 
   const store: Store = {
     putSession(session) {
       sessions.set(session.id, session);
-      snapshot();
+      if (!closed && upsertSessionStmt) {
+        upsertSessionStmt.run(session.id, JSON.stringify(session), session.updatedAt);
+      }
     },
     getSession: (id) => sessions.get(id),
     allSessions: () => [...sessions.values()],
     deleteSession(id) {
       sessions.delete(id);
-      snapshot();
+      for (const [reqId, record] of requests) {
+        if (record.request.sessionId === id) requests.delete(reqId);
+      }
+      if (!closed && deleteSessionStmt && deleteAttentionForSessionStmt) {
+        deleteAttentionForSessionStmt.run(id);
+        deleteSessionStmt.run(id);
+      }
     },
 
     putRequest(record) {
       requests.set(record.request.id, record);
-      snapshot();
+      if (!closed && upsertAttentionStmt) {
+        upsertAttentionStmt.run(record.request.id, record.request.sessionId, JSON.stringify(record));
+      }
     },
     getRequest: (id) => requests.get(id),
     sessionRequests: (sessionId) => [...requests.values()].filter((r) => r.request.sessionId === sessionId),
 
     append(item) {
-      const line = `${JSON.stringify(item)}\n`;
-      // Serialise appends so a burst of events cannot interleave mid-line.
-      logHandle = logHandle
-        .then(() => ctx.fs.append(file(LOG), line))
-        .catch((error) => {
-          ctx.log.error({ msg: 'event log append failed', error: String(error) });
-        });
+      if (closed || !insertEventStmt) return;
+      const { sessionId, eventType } = eventMeta(item);
+      insertEventStmt.run(item.seq, sessionId, item.stream, eventType, JSON.stringify(item));
+      appendsSincePrune += 1;
+      if (appendsSincePrune >= pruneInterval && pruneEventsStmt) {
+        appendsSincePrune = 0;
+        pruneEventsStmt.run(retain);
+      }
     },
 
     async readLog() {
-      await logHandle;
-      return (await streamLog()).items;
+      if (!readLogStmt) return [];
+      const rows = readLogStmt.all(retain) as Array<{ data_json: string }>;
+      const items: StreamItem[] = [];
+      for (const row of rows) {
+        try {
+          items.push(JSON.parse(row.data_json) as StreamItem);
+        } catch {
+          ctx.log.warn({ msg: 'skipping malformed SQLite event row' });
+        }
+      }
+      return items;
     },
 
     async load() {
       await ctx.fs.mkdir(dir);
       if (!opts.unlocked) await acquireLock();
-      // Compact an oversized log down to what we would retain anyway. Atomic, so
-      // a crash mid-compaction leaves the old log intact.
-      if ((await ctx.fs.size(file(LOG))) > maxLogBytes) {
-        const { items, total } = await streamLog();
-        await ctx.fs.write(file(LOG), items.map((item) => `${JSON.stringify(item)}\n`).join(''));
-        ctx.log.info({ msg: 'compacted event log', kept: items.length, dropped: total - items.length });
+
+      const dbPath = file(DB_FILE);
+      db = new DatabaseSync(dbPath);
+      db.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA busy_timeout = 5000;
+        PRAGMA temp_store = MEMORY;
+        CREATE TABLE IF NOT EXISTS core_sessions (
+          id TEXT PRIMARY KEY,
+          data_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS core_attention (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          data_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_core_attention_session ON core_attention(session_id);
+        CREATE TABLE IF NOT EXISTS core_events (
+          seq INTEGER PRIMARY KEY,
+          session_id TEXT,
+          stream TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          data_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_core_events_session ON core_events(session_id, seq);
+      `);
+      await secureDbPermissions(dbPath);
+
+      upsertSessionStmt = db.prepare(
+        'INSERT OR REPLACE INTO core_sessions (id, data_json, updated_at) VALUES (?, ?, ?)',
+      );
+      deleteSessionStmt = db.prepare('DELETE FROM core_sessions WHERE id = ?');
+      upsertAttentionStmt = db.prepare(
+        'INSERT OR REPLACE INTO core_attention (id, session_id, data_json) VALUES (?, ?, ?)',
+      );
+      deleteAttentionForSessionStmt = db.prepare('DELETE FROM core_attention WHERE session_id = ?');
+      insertEventStmt = db.prepare(
+        'INSERT OR REPLACE INTO core_events (seq, session_id, stream, event_type, data_json) VALUES (?, ?, ?, ?, ?)',
+      );
+      readLogStmt = db.prepare(
+        'SELECT data_json FROM (SELECT seq, data_json FROM core_events ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC',
+      );
+      pruneEventsStmt = db.prepare(
+        'DELETE FROM core_events WHERE seq NOT IN (SELECT seq FROM core_events ORDER BY seq DESC LIMIT ?)',
+      );
+
+      // One-time import from legacy JSON / NDJSON files when SQLite is fresh.
+      const sessionCount = (db.prepare('SELECT COUNT(*) AS n FROM core_sessions').get() as { n: number }).n;
+      const attentionCount = (db.prepare('SELECT COUNT(*) AS n FROM core_attention').get() as { n: number })
+        .n;
+      const eventCount = (db.prepare('SELECT COUNT(*) AS n FROM core_events').get() as { n: number }).n;
+
+      if (sessionCount === 0 && attentionCount === 0 && eventCount === 0) {
+        const legacySessions = await readLegacyJson<Session[]>(LEGACY_SESSIONS, []);
+        const legacyAttention = await readLegacyJson<PendingAttention[]>(LEGACY_ATTENTION, []);
+        const legacyLog = await streamLegacyLog();
+
+        if (legacySessions.length > 0 || legacyAttention.length > 0 || legacyLog.length > 0) {
+          db.exec('BEGIN IMMEDIATE;');
+          try {
+            for (const s of legacySessions) {
+              const normalized: Session = {
+                ...s,
+                commands: s.commands ?? [],
+                forkFrom: s.forkFrom ?? null,
+              };
+              upsertSessionStmt.run(normalized.id, JSON.stringify(normalized), normalized.updatedAt);
+            }
+            for (const r of legacyAttention) {
+              upsertAttentionStmt.run(r.request.id, r.request.sessionId, JSON.stringify(r));
+            }
+            for (const item of legacyLog) {
+              const { sessionId, eventType } = eventMeta(item);
+              insertEventStmt.run(item.seq, sessionId, item.stream, eventType, JSON.stringify(item));
+            }
+            db.exec('COMMIT;');
+          } catch (error) {
+            db.exec('ROLLBACK;');
+            throw error;
+          }
+          ctx.log.info({
+            msg: 'migrated legacy core state to sqlite',
+            sessions: legacySessions.length,
+            attention: legacyAttention.length,
+            events: legacyLog.length,
+          });
+        }
       }
-      for (const s of await readJson<Session[]>(SESSIONS, [])) {
-        // Fields added after these sessions were written. Normalised once here so
-        // every consumer can read them without a `??` at each access.
-        sessions.set(s.id, { ...s, commands: s.commands ?? [], forkFrom: s.forkFrom ?? null });
+
+      pruneEventsStmt.run(retain);
+
+      const sessionRows = db.prepare('SELECT data_json FROM core_sessions').all() as Array<{
+        data_json: string;
+      }>;
+      for (const row of sessionRows) {
+        try {
+          const s = JSON.parse(row.data_json) as Session;
+          // Fields added after older sessions were written. Normalised once here.
+          sessions.set(s.id, { ...s, commands: s.commands ?? [], forkFrom: s.forkFrom ?? null });
+        } catch {
+          ctx.log.warn({ msg: 'skipping malformed SQLite session row' });
+        }
       }
-      for (const r of await readJson<PendingAttention[]>(ATTENTION, [])) {
-        requests.set(r.request.id, r);
+
+      const attentionRows = db.prepare('SELECT data_json FROM core_attention').all() as Array<{
+        data_json: string;
+      }>;
+      for (const row of attentionRows) {
+        try {
+          const r = JSON.parse(row.data_json) as PendingAttention;
+          requests.set(r.request.id, r);
+        } catch {
+          ctx.log.warn({ msg: 'skipping malformed SQLite attention row' });
+        }
       }
     },
 
-    flush() {
-      // Serialised: two overlapping flushes could otherwise finish out of order
-      // and leave an OLDER snapshot on disk. Each waits for the previous one.
-      const run = flushChain.then(async () => {
-        // Appends are serialised behind `logHandle`; a caller that flushes
-        // expects the log to be complete, so drain it before writing snapshots.
-        await logHandle;
-        if (!dirty) return;
-        dirty = false;
-        await Promise.all([
-          ctx.fs.write(file(SESSIONS), JSON.stringify([...sessions.values()], null, 2)),
-          ctx.fs.write(file(ATTENTION), JSON.stringify([...requests.values()], null, 2)),
-        ]);
-      });
-      flushChain = run.catch((error) => {
-        dirty = true; // retry on the next flush rather than losing the state
-        ctx.log.error({ msg: 'snapshot flush failed', error: String(error) });
-      });
-      return run;
+    async flush() {
+      if (!db || closed) return;
+      pruneEventsStmt?.run(retain);
+      db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+      await secureDbPermissions(file(DB_FILE));
     },
 
     async close() {
+      if (closed) return;
       closed = true;
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushTimer = null;
-      }
-      await logHandle;
-      dirty = true;
       try {
-        await store.flush();
+        if (db) {
+          pruneEventsStmt?.run(retain);
+          try {
+            db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+          } catch {
+            /* another shared connection in tests may still hold a lock; db.close() handles cleanup */
+          }
+          db.close();
+          db = null;
+        }
+        await secureDbPermissions(file(DB_FILE));
       } finally {
         await releaseLock();
       }

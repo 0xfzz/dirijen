@@ -60,14 +60,6 @@ export interface Subworkspace {
 export interface Workspace {
   id: string;
   name: string;
-  /** Primary / default folder for starting new sessions in this workspace. */
-  cwd: string;
-  /** All explicit folders belonging to this workspace (normalized, deduplicated, includes `cwd`). */
-  folders: string[];
-  /** Resolved subworkspaces: explicit folders plus linked git worktrees under them. */
-  subworkspaces?: Subworkspace[];
-  /** True when auto-created for a single ad-hoc folder before explicit workspace grouping. */
-  isAuto?: boolean;
   createdAt: number;
 }
 
@@ -210,8 +202,27 @@ export type AdapterModelsResponse = Result<B['adapters']['models']>;
 export type AdapterNativeResponse = Result<B['adapters']['listNative']>;
 export type LoginResponse = LoginResult;
 
+import type { PromptReference } from './prompt-reference.ts';
+
 export type WorkspaceCreateResponse = Workspace;
 export type WorkspacesListResponse = Workspace[];
+
+export interface SessionDraft {
+  sessionId: string;
+  text: string;
+  references: PromptReference[];
+  updatedAt: number;
+}
+
+export interface PromptHistoryEntry {
+  id: number;
+  sessionId: string | null;
+  workspaceId: string;
+  text: string;
+  createdAt: number;
+}
+
+export type PromptHistoryResponse = PromptHistoryEntry[];
 
 export type SessionsListResponse = Session[];
 export type SessionResponse = Session;
@@ -244,15 +255,11 @@ export type PolicyExplainResponse = Result<B['policy']['explain']>;
 // --- request bodies ----------------------------------------------------------
 
 export interface CreateWorkspaceBody {
-  cwd?: string;
-  folders?: string[];
-  name?: string;
+  name: string;
 }
 
 export interface UpdateWorkspaceBody {
   name?: string;
-  cwd?: string;
-  folders?: string[];
 }
 
 export interface CreateWorktreeBody {
@@ -310,7 +317,12 @@ export interface ArchiveBody {
 }
 
 export interface SetSessionWorkspaceBody {
-  workspaceId: string | null;
+  workspaceId: string;
+}
+
+export interface UpdateSessionDraftBody {
+  text: string;
+  references?: PromptReference[];
 }
 
 export interface ShellBody {
@@ -345,6 +357,28 @@ export interface AttentionAnswerBody {
 
 export interface PolicyLoadBody {
   file: string;
+}
+
+export interface AuthStatusResponse {
+  authEnabled: boolean;
+  authenticated: boolean;
+  expiresAt?: number;
+}
+
+export interface AuthLoginBody {
+  password: string;
+  tokenDelivery?: 'cookie' | 'json';
+}
+
+export interface AuthTokenResponse {
+  accessToken: string;
+  expiresAt: number;
+  expiresInSeconds: number;
+}
+
+export interface AuthJsonTokenResponse extends AuthTokenResponse {
+  refreshToken: string;
+  refreshExpiresAt: number;
 }
 
 // --- errors ------------------------------------------------------------------

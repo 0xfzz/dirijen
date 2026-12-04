@@ -471,7 +471,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
               title={
                 truncated && jsonFormattedText === null ? 'Cannot format a truncated JSON preview' : undefined
               }
-              className="shrink-0 gap-1 touch-or-compact:min-h-8"
+              className="shrink-0 gap-1"
               onClick={toggleFormatJson}
             >
               <BracketsCurly size={12} aria-hidden="true" />
@@ -487,7 +487,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 size="xs"
                 aria-label="Code options"
                 data-ui="code-preview-options"
-                className="shrink-0 gap-1 text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground"
+                className="shrink-0 gap-1 text-muted-foreground hover:text-foreground"
               >
                 <SlidersHorizontal size={12} aria-hidden="true" />
                 <span>Options</span>
@@ -621,7 +621,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             }}
             placeholder="Find text in file…"
             aria-label="Find text in file"
-            className="h-7 min-w-0 flex-1 text-ui-xs"
+            className="h-7 min-w-0 flex-1 compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
           />
           {findQuery.trim() === '' ? null : (
             <span className="shrink-0 text-right font-mono text-ui-2xs tabular-nums text-muted-foreground">
@@ -636,7 +636,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             size="icon-sm"
             disabled={matchLineNumbers.length === 0}
             aria-label="Previous match"
-            className="size-7 shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+            className="size-7 shrink-0"
             onClick={() =>
               setActiveMatchIdx((idx) => (idx - 1 + matchLineNumbers.length) % matchLineNumbers.length)
             }
@@ -649,7 +649,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             size="icon-sm"
             disabled={matchLineNumbers.length === 0}
             aria-label="Next match"
-            className="size-7 shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+            className="size-7 shrink-0"
             onClick={() => setActiveMatchIdx((idx) => (idx + 1) % matchLineNumbers.length)}
           >
             <ArrowDown size={12} aria-hidden="true" />
@@ -659,7 +659,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             variant="ghost"
             size="icon-sm"
             aria-label="Close find"
-            className="size-7 shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+            className="size-7 shrink-0"
             onClick={() => {
               setFindOpen(false);
               setFindQuery('');
@@ -737,7 +737,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     extendGutterDrag(lineNum, event.buttons, event.currentTarget);
                   }}
                   className={cn(
-                    'h-auto min-h-0 touch-or-compact:min-h-0 touch-or-compact:min-w-0 shrink-0 justify-end rounded-none border-r border-border/35 px-2 py-0 font-mono text-[10px] leading-5 tabular-nums select-none hover:bg-accent/60',
+                    'h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border/35 px-2 py-0 font-mono text-[10px] leading-5 tabular-nums select-none hover:bg-accent/60',
                     lineGutterClass,
                     selected ? 'font-semibold text-info' : 'text-subtle-foreground',
                   )}

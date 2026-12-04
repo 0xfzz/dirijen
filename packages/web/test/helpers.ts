@@ -22,6 +22,8 @@ export interface Reply<T = any> {
 export interface Booted {
   server: Running;
   stateDir: string;
+  accessToken?: string;
+  refreshToken?: string;
   call<T = any>(path: string, init?: RequestInit): Promise<Reply<T>>;
   fetch(path: string, init?: RequestInit): Promise<Response>;
   dispose(): Promise<void>;
@@ -34,7 +36,14 @@ export interface BootOptions {
   specs?: ExecAdapterSpec[];
   /** Override the default wrappers (pass empty arrays to run fixture specs alone). */
   wrappers?: StartOptions['wrappers'];
+  /** Enable auth with this passphrase (logs in cleanly so `call`/`fetch` hold a bearer JWT). */
+  password?: string;
+  /** Backwards alias for `password`. */
   token?: string;
+  auth?: StartOptions['auth'];
+  trustProxy?: boolean;
+  /** Explicitly opt out of auth (defaults to `true` when neither `password` nor `token` is passed). */
+  noAuth?: boolean;
   /** Reuse a state directory (a restart). The caller then owns its cleanup. */
   stateDir?: string;
   turnTimeoutMs?: number;
@@ -44,6 +53,8 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
   const owned = options.stateDir === undefined;
   const stateDir = options.stateDir ?? (await mkdtemp(join(tmpdir(), 'dirijen-web-test-')));
   const spec = options.spec ?? demoSpec({ fast: true, noPermission: true });
+  const passphrase = options.password ?? options.token;
+  const noAuth = options.noAuth ?? passphrase === undefined;
 
   const server = await startServer({
     port: 0,
@@ -52,20 +63,40 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     turnTimeoutMs: options.turnTimeoutMs ?? 10_000,
     ...(options.wrappers === undefined ? {} : { wrappers: options.wrappers }),
     adapterSpecs: options.specs ?? [spec],
-    ...(options.token ? { token: options.token } : {}),
+    ...(passphrase !== undefined ? { password: passphrase } : {}),
+    ...(options.auth ? { auth: options.auth } : {}),
+    ...(options.trustProxy ? { trustProxy: true } : {}),
+    ...(noAuth ? { noAuth: true } : {}),
   });
 
-  const auth: Record<string, string> = options.token ? { authorization: `Bearer ${options.token}` } : {};
+  let accessToken: string | undefined;
+  let refreshToken: string | undefined;
+  if (!noAuth && passphrase !== undefined) {
+    const loginRes = await fetch(`${server.url}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: passphrase, tokenDelivery: 'json' }),
+    });
+    if (loginRes.ok) {
+      const issued = (await loginRes.json()) as { accessToken: string; refreshToken: string };
+      accessToken = issued.accessToken;
+      refreshToken = issued.refreshToken;
+    }
+  }
 
-  const doFetch = (path: string, init: RequestInit = {}): Promise<Response> =>
-    fetch(`${server.url}${path}`, {
+  const doFetch = (path: string, init: RequestInit = {}): Promise<Response> => {
+    const auth: Record<string, string> = accessToken ? { authorization: `Bearer ${accessToken}` } : {};
+    return fetch(`${server.url}${path}`, {
       ...init,
       headers: { 'content-type': 'application/json', ...auth, ...(init.headers ?? {}) },
     });
+  };
 
   return {
     server,
     stateDir,
+    ...(accessToken ? { accessToken } : {}),
+    ...(refreshToken ? { refreshToken } : {}),
     fetch: doFetch,
     async call<T = any>(path: string, init: RequestInit = {}): Promise<Reply<T>> {
       const res = await doFetch(path, init);
@@ -89,6 +120,39 @@ export const post = (body: unknown): RequestInit => ({
   method: 'POST',
   body: JSON.stringify(body),
 });
+
+const defaultWorkspaceCache = new WeakMap<Booted, Promise<string>>();
+
+/** Create (or reuse) a workspace for tests calling `POST /api/sessions`. */
+export async function ensureTestWorkspace(booted: Booted, name = 'Default'): Promise<string> {
+  if (name === 'Default') {
+    let pending = defaultWorkspaceCache.get(booted);
+    if (!pending) {
+      pending = (async () => {
+        const list = await booted.call<Array<{ id: string }>>('/api/workspaces');
+        if (list.status === 200 && Array.isArray(list.body) && list.body[0]?.id) {
+          return list.body[0].id;
+        }
+        const created = await booted.call<{ id: string }>('/api/workspaces', post({ name }));
+        return created.body.id;
+      })();
+      defaultWorkspaceCache.set(booted, pending);
+    }
+    return pending;
+  }
+  const created = await booted.call<{ id: string }>('/api/workspaces', post({ name }));
+  return created.body.id;
+}
+
+/** Create a session inside a test workspace (`Default` if `workspaceId` omitted). */
+export async function createTestSession(
+  booted: Booted,
+  body: Record<string, unknown> = {},
+): Promise<Reply<any>> {
+  const workspaceId =
+    typeof body.workspaceId === 'string' ? body.workspaceId : await ensureTestWorkspace(booted);
+  return booted.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd(), ...body, workspaceId }));
+}
 
 /** A live SSE subscriber that the test can wait on. */
 export interface Subscription {

@@ -9,12 +9,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { demoSpec } from './fixtures/spec.ts';
-import { type Booted, boot, post, subscribe, waitForState } from './helpers.ts';
+import {
+  type Booted,
+  boot,
+  createTestSession,
+  ensureTestWorkspace,
+  post,
+  subscribe,
+  waitForState,
+} from './helpers.ts';
 
 const quiet = { fast: true, noPermission: true } as const;
 
 async function newSession(b: Booted, adapterId = 'demo'): Promise<string> {
-  const created = await b.call('/api/sessions', post({ adapterId, cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId, cwd: process.cwd() });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   return created.body.id;
 }
@@ -383,22 +391,28 @@ test('malformed requests get a clear 4xx, never a 500 or a crash', async (t) => 
   const b = await boot();
   t.after(() => b.dispose());
   const id = await newSession(b);
+  const wsId = await ensureTestWorkspace(b);
 
   const cases: Array<[string, string, RequestInit, number]> = [
     ['invalid JSON', '/api/sessions', { method: 'POST', body: '{nope' }, 400],
     ['array body', '/api/sessions', { method: 'POST', body: '[]' }, 400],
-    ['wrong type', '/api/sessions', post({ adapterId: 42, cwd: process.cwd() }), 400],
+    ['wrong type', '/api/sessions', post({ adapterId: 42, cwd: process.cwd(), workspaceId: wsId }), 400],
     [
       'relative-looking cwd that is missing',
       '/api/sessions',
-      post({ adapterId: 'demo', cwd: '/definitely/not/here' }),
+      post({ adapterId: 'demo', cwd: '/definitely/not/here', workspaceId: wsId }),
       400,
     ],
-    ['unknown adapter', '/api/sessions', post({ adapterId: 'ghost', cwd: process.cwd() }), 404],
+    [
+      'unknown adapter',
+      '/api/sessions',
+      post({ adapterId: 'ghost', cwd: process.cwd(), workspaceId: wsId }),
+      404,
+    ],
     [
       'bad onNoAnswer',
       '/api/sessions',
-      post({ adapterId: 'demo', cwd: process.cwd(), onNoAnswer: 'maybe' }),
+      post({ adapterId: 'demo', cwd: process.cwd(), workspaceId: wsId, onNoAnswer: 'maybe' }),
       400,
     ],
     ['negative timeout', `/api/sessions/${id}/prompt`, post({ text: 'x', timeoutMs: -5 }), 400],
@@ -460,21 +474,29 @@ test('a NUL byte in a prompt is refused up front, not after a 202', async (t) =>
   assert.equal(session.body.state, 'idle', 'the refusal did not move the session into a turn');
 });
 
-test('a token is not accepted in the wrong place and does not leak', async (t) => {
-  const b = await boot({ token: 's3cret-token' });
+test('credentials are not accepted via query string or raw bearer passphrase and never leak', async (t) => {
+  const b = await boot({ password: 's3cret-password' });
   t.after(() => b.dispose());
 
   const raw = await fetch(`${b.server.url}/api/health`);
   assert.equal(raw.status, 401);
-  const wrong = await fetch(`${b.server.url}/api/health`, {
-    headers: { authorization: 'Bearer s3cret-tokeN' },
+
+  // Raw passphrase is only accepted at `/api/auth/login`, never directly as Bearer.
+  const rawPassphraseBearer = await fetch(`${b.server.url}/api/health`, {
+    headers: { authorization: 'Bearer s3cret-password' },
   });
-  assert.equal(wrong.status, 401);
-  const shorter = await fetch(`${b.server.url}/api/health?token=s3cret`);
-  assert.equal(shorter.status, 401);
-  const viaQuery = await fetch(`${b.server.url}/api/health?token=s3cret-token`);
-  assert.equal(viaQuery.status, 200);
-  assert.ok(!(await raw.text()).includes('s3cret-token'));
+  assert.equal(rawPassphraseBearer.status, 401);
+
+  // Query-string tokens are never accepted and never reflected.
+  const viaQuery = await fetch(`${b.server.url}/api/health?token=${encodeURIComponent(b.accessToken ?? '')}`);
+  assert.equal(viaQuery.status, 401);
+  assert.ok(!(await viaQuery.text()).includes('s3cret-password'));
+
+  // Issued short-lived JWT Bearer token IS accepted cleanly.
+  const authed = await fetch(`${b.server.url}/api/health`, {
+    headers: { authorization: `Bearer ${b.accessToken}` },
+  });
+  assert.equal(authed.status, 200);
 });
 
 // --- the rest of interface B --------------------------------------------------

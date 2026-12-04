@@ -20,11 +20,9 @@ import type {
   Model,
   ServerInfo,
   Session,
-  Subworkspace,
   Workspace,
 } from '../../shared/api.ts';
-import { useAdapterApi, useSessionApi, useSystemApi } from '../hooks/app-context.tsx';
-import { folderName } from '../lib/format.ts';
+import { useAdapterApi, useSessionApi, useSystemApi, useWorkspaceApi } from '../hooks/app-context.tsx';
 import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '../lib/storage.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { ModelModeSelectors } from './new-session/model-mode-selectors.tsx';
@@ -40,12 +38,12 @@ export interface NewSessionDialogProps {
   defaultCwd?: string;
   /** Optional initial workspace id override. */
   defaultWorkspaceId?: string;
-  /** Configured workspaces (with resolved folders + git worktree subworkspaces). */
+  /** Configured workspaces. */
   workspaces?: readonly Workspace[];
-  /** Folders from recent sessions/workspaces for 1-click selection. */
+  /** Folders from recent sessions for 1-click selection. */
   recentFolders?: readonly string[];
-  /** Open the workspace creation dialog directly from here. */
-  onCreateWorkspace?: (() => void) | undefined;
+  /** Called if a new workspace is created inline from this dialog. */
+  onWorkspaceCreated?: ((workspace: Workspace) => void) | undefined;
   /** Open the new git branch worktree dialog for the chosen workspace. */
   onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
   /** Called with the created or resumed session. */
@@ -71,8 +69,8 @@ function saveLastTarget(workspaceId: string, cwd: string): void {
 }
 
 /**
- * Start or resume a conversation: pick a harness, choose a workspace & folder
- * (including multi-folder subworkspaces and git worktrees), or browse past native conversations.
+ * Start or resume a conversation: pick a harness, choose a workspace & working folder,
+ * or browse past native conversations.
  */
 export function NewSessionDialog({
   open,
@@ -82,13 +80,14 @@ export function NewSessionDialog({
   defaultWorkspaceId,
   workspaces = [],
   recentFolders = [],
-  onCreateWorkspace,
+  onWorkspaceCreated,
   onCreateWorktree,
   onCreated,
 }: NewSessionDialogProps) {
   const systemApi = useSystemApi();
   const adapterApi = useAdapterApi();
   const sessionApi = useSessionApi();
+  const workspaceApi = useWorkspaceApi();
   const toast = useToast();
 
   const [tab, setTab] = useState<'new' | 'resume'>(defaultTab);
@@ -103,7 +102,8 @@ export function NewSessionDialog({
 
   const [cwd, setCwd] = useState('');
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState('');
-  const [customCwdMode, setCustomCwdMode] = useState(false);
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [browserOpen, setBrowserOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [model, setModel] = useState('');
@@ -132,19 +132,24 @@ export function NewSessionDialog({
       setMode('');
       setFreeMode('');
       setBrowserOpen(false);
-      setCustomCwdMode(false);
+      setCreatingWorkspace(false);
+      setNewWorkspaceName('');
       setRefusal(null);
       return;
     }
     setTab(defaultTab);
     setRefusal(null);
     setBrowserOpen(false);
-    setCustomCwdMode(false);
     const saved = readLastTarget();
     const initialWsId =
-      defaultWorkspaceId ??
-      (saved.workspaceId && workspaces.some((ws) => ws.id === saved.workspaceId) ? saved.workspaceId : '');
+      defaultWorkspaceId && workspaces.some((ws) => ws.id === defaultWorkspaceId)
+        ? defaultWorkspaceId
+        : saved.workspaceId && workspaces.some((ws) => ws.id === saved.workspaceId)
+          ? saved.workspaceId
+          : (workspaces[0]?.id ?? '');
     setSelectedWorkspaceId(initialWsId);
+    setCreatingWorkspace(workspaces.length === 0);
+    setNewWorkspaceName(workspaces.length === 0 ? 'Default' : '');
     if (defaultCwd && defaultCwd.trim() !== '') {
       setCwd(defaultCwd);
     } else if (!defaultWorkspaceId && saved.cwd && saved.cwd.trim() !== '') {
@@ -239,19 +244,6 @@ export function NewSessionDialog({
     [selectedWorkspaceId, workspaces],
   );
 
-  const subworkspaceChoices = useMemo((): Subworkspace[] => {
-    if (!selectedWorkspace) return [];
-    if (selectedWorkspace.subworkspaces && selectedWorkspace.subworkspaces.length > 0) {
-      return selectedWorkspace.subworkspaces;
-    }
-    const roots = selectedWorkspace.folders.length > 0 ? selectedWorkspace.folders : [selectedWorkspace.cwd];
-    return roots.map((path) => ({
-      cwd: path,
-      name: folderName(path),
-      kind: 'folder',
-    }));
-  }, [selectedWorkspace]);
-
   const folderChoices = useMemo(() => {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -265,19 +257,24 @@ export function NewSessionDialog({
 
   const chooseWorkspace = (nextId: string): void => {
     setSelectedWorkspaceId(nextId);
-    setCustomCwdMode(false);
+    setCreatingWorkspace(false);
     setBrowserOpen(false);
-    if (nextId === '') return;
-    const target = workspaces.find((ws) => ws.id === nextId);
-    if (!target) return;
-    const candidateDirs = new Set([
-      target.cwd,
-      ...(target.folders ?? []),
-      ...(target.subworkspaces ?? []).map((sub) => sub.cwd),
-    ]);
-    if (!candidateDirs.has(cwd.trim())) {
-      setCwd(target.cwd);
+  };
+
+  const resolveTargetWorkspaceId = async (): Promise<string> => {
+    if (workspaces.length === 0 || creatingWorkspace) {
+      const wsName = newWorkspaceName.trim();
+      if (wsName === '') {
+        throw new Error('Please enter a workspace name.');
+      }
+      const createdWs = await workspaceApi.createWorkspace({ name: wsName });
+      onWorkspaceCreated?.(createdWs);
+      return createdWs.id;
     }
+    if (selectedWorkspaceId === '') {
+      throw new Error('Please select a workspace.');
+    }
+    return selectedWorkspaceId;
   };
 
   const filteredPast = useMemo(() => {
@@ -297,15 +294,18 @@ export function NewSessionDialog({
     if (resumingId !== null || targetCwd === '') return;
     setResumingId(nativeId);
     setRefusal(null);
-    void sessionApi
-      .resumeNative({
-        adapterId,
-        nativeId,
-        cwd: targetCwd,
-        ...(nativeTitle ? { title: nativeTitle } : {}),
-        ...(selectedWorkspaceId !== '' ? { workspaceId: selectedWorkspaceId } : {}),
-      })
+    void resolveTargetWorkspaceId()
+      .then((workspaceId) =>
+        sessionApi.resumeNative({
+          adapterId,
+          nativeId,
+          cwd: targetCwd,
+          workspaceId,
+          ...(nativeTitle ? { title: nativeTitle } : {}),
+        }),
+      )
       .then((opened) => {
+        saveLastTarget(opened.workspaceId, targetCwd);
         onCreated?.(opened);
         onOpenChange(false);
         toast.push('Conversation resumed.', 'success');
@@ -338,24 +338,31 @@ export function NewSessionDialog({
   const chosenModel = usesFreeModel ? freeModel.trim() : model;
   const chosenMode = usesFreeMode ? freeMode.trim() : mode;
 
+  const hasWorkspaceTarget =
+    workspaces.length === 0 || creatingWorkspace
+      ? newWorkspaceName.trim() !== ''
+      : selectedWorkspaceId !== '';
+
   const create = (): void => {
-    if (adapterId === '' || cwd.trim() === '' || pending) return;
+    if (adapterId === '' || cwd.trim() === '' || !hasWorkspaceTarget || pending) return;
     setPending(true);
     setRefusal(null);
 
     const targetCwd = cwd.trim();
     const trimmedTitle = title.trim();
-    void sessionApi
-      .createSession({
-        adapterId,
-        cwd: targetCwd,
-        ...(selectedWorkspaceId === '' ? {} : { workspaceId: selectedWorkspaceId }),
-        ...(trimmedTitle === '' ? {} : { title: trimmedTitle }),
-        ...(chosenModel === '' ? {} : { model: chosenModel }),
-        ...(chosenMode === '' ? {} : { permissionMode: chosenMode }),
-      })
+    void resolveTargetWorkspaceId()
+      .then((workspaceId) =>
+        sessionApi.createSession({
+          adapterId,
+          cwd: targetCwd,
+          workspaceId,
+          ...(trimmedTitle === '' ? {} : { title: trimmedTitle }),
+          ...(chosenModel === '' ? {} : { model: chosenModel }),
+          ...(chosenMode === '' ? {} : { permissionMode: chosenMode }),
+        }),
+      )
       .then((created) => {
-        saveLastTarget(selectedWorkspaceId || created.workspaceId, targetCwd);
+        saveLastTarget(created.workspaceId, targetCwd);
         setTitle('');
         onCreated?.(created);
         onOpenChange(false);
@@ -425,19 +432,19 @@ export function NewSessionDialog({
                 workspaces={workspaces}
                 selectedWorkspaceId={selectedWorkspaceId}
                 selectedWorkspace={selectedWorkspace}
-                subworkspaceChoices={subworkspaceChoices}
+                creatingWorkspace={creatingWorkspace}
+                newWorkspaceName={newWorkspaceName}
                 folderChoices={folderChoices}
                 cwd={cwd}
                 serverCwd={info?.cwd}
-                customCwdMode={customCwdMode}
                 browserOpen={browserOpen}
                 loadDirs={loadDirs}
                 onChooseWorkspace={chooseWorkspace}
+                onToggleCreateWorkspace={setCreatingWorkspace}
+                onNewWorkspaceNameChange={setNewWorkspaceName}
                 onCwdChange={setCwd}
-                onSetCustomCwdMode={setCustomCwdMode}
                 onToggleBrowser={(next) => setBrowserOpen((prev) => (next === undefined ? !prev : next))}
                 onSubmitEnter={create}
-                onCreateWorkspace={onCreateWorkspace}
                 onCreateWorktree={onCreateWorktree}
               />
 
@@ -502,7 +509,11 @@ export function NewSessionDialog({
           Cancel
         </Button>
         {tab === 'new' ? (
-          <Button type="button" onClick={create} disabled={pending || adapterId === '' || cwd.trim() === ''}>
+          <Button
+            type="button"
+            onClick={create}
+            disabled={pending || adapterId === '' || cwd.trim() === '' || !hasWorkspaceTarget}
+          >
             {pending ? 'Creating…' : 'Create conversation'}
           </Button>
         ) : null}

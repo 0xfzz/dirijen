@@ -2,7 +2,7 @@
  * Unit tests for Phase 2 server adapter boundaries & plugin extensibility:
  *   - `fs-safety.ts` (`isPathInside`, `splitSafeSubpath`, `readBoundedFile`)
  *   - `git-runner.ts` (`createCliGitRunner` error & truncate modes)
- *   - `state/store.ts` (`createJsonFileStateStore` atomic queue & round-trip)
+ *   - `state/store.ts` (`createSqliteStateStore` atomic queue & round-trip)
  *   - `harness-registry.ts` (`resolveHarnessProviders` plugin composition)
  *   - `wire.ts` (`createWireApp` custom `extraModules` mount)
  */
@@ -19,7 +19,7 @@ import { createClientState } from '../src/server/client-state.ts';
 import { isPathInside, readBoundedFile, splitSafeSubpath } from '../src/server/fs-safety.ts';
 import { createCliGitRunner } from '../src/server/git-runner.ts';
 import { resolveHarnessProviders } from '../src/server/harness-registry.ts';
-import { createJsonFileStateStore } from '../src/server/state/store.ts';
+import { createSqliteStateStore } from '../src/server/state/store.ts';
 import { createWireApp, type WireModule } from '../src/server/wire.ts';
 
 const execFileAsync = promisify(execFile);
@@ -83,22 +83,37 @@ test('git-runner supports bounded output erroring and truncation modes', async (
   }
 });
 
-test('JsonFileStateStore persists and reloads snapshots atomically in order', async (t) => {
+test('SqliteStateStore persists and reloads workspaces and session metadata atomically', async (t) => {
   const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-store-'));
   t.after(() => rm(stateDir, { recursive: true, force: true }));
 
-  const store = createJsonFileStateStore<{ id: string; cwd: string }, { seen: boolean }>(stateDir);
+  const store = createSqliteStateStore<
+    { id: string; name: string; createdAt: number },
+    { workspaceId: string; seen: boolean }
+  >(stateDir);
   const initial = await store.load();
   assert.deepEqual(initial, { workspaces: [], meta: {} });
 
   await Promise.all([
-    store.save({ workspaces: [{ id: 'ws_1', cwd: '/a' }], meta: { s1: { seen: false } } }),
-    store.save({ workspaces: [{ id: 'ws_1', cwd: '/b' }], meta: { s1: { seen: true } } }),
+    store.save({
+      workspaces: [{ id: 'ws_1', name: 'Alpha', createdAt: 100 }],
+      meta: { s1: { workspaceId: 'ws_1', seen: false } },
+    }),
+    store.save({
+      workspaces: [{ id: 'ws_1', name: 'Beta', createdAt: 100 }],
+      meta: { s1: { workspaceId: 'ws_1', seen: true } },
+    }),
   ]);
+  await store.close?.();
 
-  const reloaded = await store.load();
-  assert.deepEqual(reloaded.workspaces, [{ id: 'ws_1', cwd: '/b' }]);
-  assert.deepEqual(reloaded.meta, { s1: { seen: true } });
+  const reloadedStore = createSqliteStateStore<
+    { id: string; name: string; createdAt: number },
+    { workspaceId: string; seen: boolean }
+  >(stateDir);
+  const reloaded = await reloadedStore.load();
+  assert.deepEqual(reloaded.workspaces, [{ id: 'ws_1', name: 'Beta', createdAt: 100 }]);
+  assert.deepEqual(reloaded.meta, { s1: { workspaceId: 'ws_1', seen: true, unreadTurn: false } });
+  await reloadedStore.close?.();
 });
 
 test('HarnessProvider registry and extraModules plugin seam compose cleanly', async () => {
@@ -140,5 +155,6 @@ test('HarnessProvider registry and extraModules plugin seam compose cleanly', as
     assert.deepEqual(await res.json(), { plugin: 'ok' });
   } finally {
     dispose();
+    await clientState.close();
   }
 });

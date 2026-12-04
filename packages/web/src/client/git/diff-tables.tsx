@@ -92,7 +92,7 @@ function DiffLineButton({
       }}
       onClick={(event) => onRowClick(row.key, event)}
       className={cn(
-        'flex h-auto min-h-0 touch-or-compact:min-h-0 w-full items-stretch justify-start gap-0 rounded-none px-0 py-0 text-left font-mono text-ui-xs font-normal leading-5 whitespace-normal select-none',
+        'flex h-auto min-h-0 w-full items-stretch justify-start gap-0 rounded-none px-0 py-0 text-left font-mono text-ui-xs font-normal leading-5 whitespace-normal select-none',
         rowToneCls,
       )}
       data-ui={variant === 'unified' ? 'git-panel-diff-row' : undefined}
@@ -269,14 +269,14 @@ export function GitDiffHeader({
   const badge = gitPanelFileBadge(file);
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-3 py-2">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 compact:gap-2">
         {showBack ? (
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
             aria-label="Back to changed files"
-            className="shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8"
+            className="shrink-0"
             onClick={onBack}
           >
             <ArrowLeft size={15} aria-hidden="true" />
@@ -311,7 +311,7 @@ export function GitDiffHeader({
               size="xs"
               aria-label="Diff options"
               data-ui="git-diff-options"
-              className="gap-1 touch-or-compact:min-h-8"
+              className="gap-1"
             >
               <span>Options</span>
               <CaretDown size={10} aria-hidden="true" />
@@ -356,7 +356,6 @@ export function GitDiffHeader({
             disabled={!hasPrev}
             aria-label="Previous changed file"
             title="Previous changed file"
-            className="touch-or-compact:min-h-8 touch-or-compact:min-w-8"
             onClick={onPrev}
           >
             <CaretUp size={13} aria-hidden="true" />
@@ -368,7 +367,6 @@ export function GitDiffHeader({
             disabled={!hasNext}
             aria-label="Next changed file"
             title="Next changed file"
-            className="touch-or-compact:min-h-8 touch-or-compact:min-w-8"
             onClick={onNext}
           >
             <CaretDown size={13} aria-hidden="true" />

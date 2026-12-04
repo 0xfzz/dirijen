@@ -83,7 +83,6 @@ export function FolderBrowser({
           label="Parent folder"
           size="icon-sm"
           disabled={loading || data?.parent === null || data === null}
-          className="touch-or-compact:min-h-8 touch-or-compact:min-w-8"
           onClick={() => {
             if (data?.parent) visit(data.parent);
           }}
@@ -94,7 +93,6 @@ export function FolderBrowser({
           label="Home folder"
           size="icon-sm"
           disabled={loading || data === null}
-          className="touch-or-compact:min-h-8 touch-or-compact:min-w-8"
           onClick={() => {
             if (data) visit(data.home);
           }}
@@ -113,7 +111,7 @@ export function FolderBrowser({
             variant={currentSelected ? 'secondary' : 'outline'}
             size="xs"
             onClick={() => onSelect(data.path)}
-            className="shrink-0 gap-1 touch-or-compact:min-h-8"
+            className="shrink-0 gap-1"
           >
             {currentSelected ? <Check size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />}
             <span>{currentSelected ? 'Added' : selectCurrentLabel}</span>
@@ -157,7 +155,7 @@ export function FolderBrowser({
                   size="xs"
                   onClick={() => visit(entry.path)}
                   title={`Open ${entry.path}`}
-                  className="h-7 min-h-0 touch-or-compact:min-h-9 min-w-0 flex-1 justify-start gap-1.5 px-1.5 text-left font-normal"
+                  className="h-7 min-h-0 min-w-0 flex-1 justify-start gap-1.5 px-1.5 text-left font-normal"
                 >
                   {entry.isWorktree ? (
                     <GitBranch size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -182,7 +180,7 @@ export function FolderBrowser({
                   size="icon-sm"
                   onClick={() => onSelect(entry.path)}
                   className={cn(
-                    'size-6 shrink-0 touch-or-compact:min-h-8 touch-or-compact:min-w-8',
+                    'size-6 shrink-0 touch-or-compact:size-7',
                     isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >

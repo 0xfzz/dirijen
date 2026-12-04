@@ -38,7 +38,7 @@ import {
 } from '../src/shared/prompt-reference.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
-import { boot, post } from './helpers.ts';
+import { boot, createTestSession } from './helpers.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -221,10 +221,7 @@ test('session files routes list, read, search, stream ranges, and reject travers
   const booted = await boot({ wrappers: { adapters: [], adapterSpecs: [] } });
   t.after(() => booted.dispose());
 
-  const created = await booted.call<{ id: string }>(
-    '/api/sessions',
-    post({ adapterId: 'demo', cwd: projectDir }),
-  );
+  const created = await createTestSession(booted, { adapterId: 'demo', cwd: projectDir });
   assert.equal(created.status, 201);
   const sid = created.body.id;
 
@@ -296,8 +293,7 @@ test('session git routes read history, uncommitted + commit status/patch/blob, a
   const booted = await boot({ wrappers: { adapters: [], adapterSpecs: [] } });
   t.after(() => booted.dispose());
 
-  const s1 = (await booted.call<{ id: string }>('/api/sessions', post({ adapterId: 'demo', cwd: repoDir })))
-    .body.id;
+  const s1 = (await createTestSession(booted, { adapterId: 'demo', cwd: repoDir })).body.id as string;
 
   const history = await booted.call<GitPanelHistoryOutcome>(`/api/sessions/${s1}/git/history`);
   assert.equal(history.status, 200);
@@ -343,8 +339,7 @@ test('session git routes read history, uncommitted + commit status/patch/blob, a
   }
 
   // Unborn HEAD repo should not error on history or status
-  const s2 = (await booted.call<{ id: string }>('/api/sessions', post({ adapterId: 'demo', cwd: unbornDir })))
-    .body.id;
+  const s2 = (await createTestSession(booted, { adapterId: 'demo', cwd: unbornDir })).body.id as string;
 
   const unbornHistory = await booted.call<GitPanelHistoryOutcome>(`/api/sessions/${s2}/git/history`);
   assert.equal(unbornHistory.status, 200);

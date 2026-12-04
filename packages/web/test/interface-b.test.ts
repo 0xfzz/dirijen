@@ -10,12 +10,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { demoSpec } from './fixtures/spec.ts';
-import { type Booted, boot, post, subscribe, waitForState } from './helpers.ts';
+import { type Booted, boot, createTestSession, post, subscribe, waitForState } from './helpers.ts';
 
 const quiet = { fast: true, noPermission: true } as const;
 
 async function newSession(b: Booted, adapterId = 'demo'): Promise<string> {
-  const created = await b.call('/api/sessions', post({ adapterId, cwd: process.cwd() }));
+  const created = await createTestSession(b, { adapterId, cwd: process.cwd() });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   return created.body.id;
 }
@@ -178,12 +178,12 @@ test('a workspace can be read back by id, and an unknown one is a 404', async (t
   const b = await boot();
   t.after(() => b.dispose());
 
-  const created = await b.call('/api/workspaces', post({ cwd: process.cwd(), name: 'here' }));
+  const created = await b.call('/api/workspaces', post({ name: 'here' }));
   assert.equal(created.status, 201);
 
   const got = await b.call(`/api/workspaces/${created.body.id}`);
   assert.equal(got.status, 200);
-  assert.equal(got.body.cwd, process.cwd());
+  assert.equal(got.body.name, 'here');
 
   const missing = await b.call('/api/workspaces/ws_nope');
   assert.equal(missing.status, 404);

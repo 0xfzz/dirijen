@@ -71,7 +71,7 @@ test('S4 — a lock left by a dead process is taken over', async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-test('S5 — the log is streamed, retained to a bound, and compacted when oversized', async () => {
+test('S5 — the log is bounded by retain in SQLite and migrates legacy NDJSON cleanly', async () => {
   const dir = await tmp();
   const item = (seq: number): StreamItem => ({
     stream: 'agent',
@@ -87,13 +87,13 @@ test('S5 — the log is streamed, retained to a bound, and compacted when oversi
   await writeFile(join(dir, 'events.ndjson'), `${lines}{"stream":"ag`);
 
   const ctx = createCtx({ quiet: true });
-  const store = createStore(ctx, { dir, retain: 100, maxLogBytes: 64 * 1024 });
+  const store = createStore(ctx, { dir, retain: 100 });
   await store.load();
   const log = await store.readLog();
   assert.equal(log.length, 100, 'only the newest `retain` items are held');
   assert.equal(log[0]!.seq, 4901);
   assert.equal(log.at(-1)!.seq, 5000);
-  assert.ok((await stat(join(dir, 'events.ndjson'))).size < 64 * 1024, 'compacted on disk');
   await store.close();
+  assert.ok((await stat(join(dir, 'dirijen.db'))).size < 128 * 1024, 'bounded sqlite database');
   await rm(dir, { recursive: true, force: true });
 });

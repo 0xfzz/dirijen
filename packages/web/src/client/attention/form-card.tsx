@@ -203,19 +203,26 @@ function FieldControl({
     const selected = Array.isArray(value) ? value : [];
     return (
       <div className="space-y-1.5">
-        {field.options.map((option) => (
-          <Label key={option} className="flex items-start gap-2 font-normal">
-            <Checkbox
-              checked={selected.includes(option)}
-              disabled={disabled}
-              aria-label={option}
-              onCheckedChange={(checked) =>
-                onChange(checked ? [...selected, option] : selected.filter((item) => item !== option))
-              }
-            />
-            <span className="text-ui-sm">{option}</span>
-          </Label>
-        ))}
+        {field.options.map((option) => {
+          const isChecked = selected.includes(option);
+          return (
+            <Label
+              key={option}
+              className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-background/50 px-2.5 py-2 font-normal transition-colors hover:bg-accent/35"
+            >
+              <Checkbox
+                checked={isChecked}
+                disabled={disabled}
+                aria-label={option}
+                className="mt-0.5"
+                onCheckedChange={(checked) =>
+                  onChange(checked ? [...selected, option] : selected.filter((item) => item !== option))
+                }
+              />
+              <span className="text-ui-sm">{option}</span>
+            </Label>
+          );
+        })}
       </div>
     );
   }

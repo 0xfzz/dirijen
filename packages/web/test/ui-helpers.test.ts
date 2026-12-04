@@ -13,10 +13,7 @@ import {
   sessionListTitle,
   sessionTitle,
 } from '../src/client/thread/session-title.ts';
-import {
-  findSessionSubworkspace,
-  groupSessionsByWorkspace,
-} from '../src/client/thread/workspace-grouping.ts';
+import { groupSessionsByWorkspace } from '../src/client/thread/workspace-grouping.ts';
 import type { Message, Session, Workspace } from '../src/shared/api.ts';
 
 function makeSession(overrides: Partial<Session> = {}): Session {
@@ -129,31 +126,15 @@ test('filterModels searches both id and display name case-insensitively', () => 
   assert.equal(modelDisplayName(catalogue, 'custom-id'), 'custom-id');
 });
 
-test('groupSessionsByWorkspace groups multi-folder workspaces and git worktrees cleanly', () => {
+test('groupSessionsByWorkspace groups sessions strictly under folderless workspaces', () => {
   const platform: Workspace = {
     id: 'ws_platform',
     name: 'Platform',
-    cwd: '/repos/api',
-    folders: ['/repos/api', '/repos/web'],
-    subworkspaces: [
-      { cwd: '/repos/api', name: 'api', kind: 'folder', branch: 'main', repoRoot: '/repos/api' },
-      {
-        cwd: '/repos/api-feat',
-        name: 'feat/ws',
-        kind: 'worktree',
-        branch: 'feat/ws',
-        repoRoot: '/repos/api',
-      },
-      { cwd: '/repos/web', name: 'web', kind: 'folder' },
-    ],
     createdAt: 1_000,
   };
   const solo: Workspace = {
     id: 'ws_solo',
     name: 'Notes',
-    cwd: '/notes',
-    folders: ['/notes'],
-    subworkspaces: [{ cwd: '/notes', name: 'notes', kind: 'folder' }],
     createdAt: 2_000,
   };
 
@@ -166,32 +147,25 @@ test('groupSessionsByWorkspace groups multi-folder workspaces and git worktrees 
   });
   const sWeb = makeSession({ id: 'ses_web', workspaceId: 'ws_platform', cwd: '/repos/web', title: 'UI' });
   const sSolo = makeSession({ id: 'ses_solo', workspaceId: 'ws_solo', cwd: '/notes', title: 'Memo' });
+  const sOrphan = makeSession({
+    id: 'ses_orphan',
+    workspaceId: 'ws_missing',
+    cwd: '/orphan',
+    title: 'Orphan',
+  });
 
-  const grouped = groupSessionsByWorkspace([sApi, sWt, sWeb, sSolo], [platform, solo], '', true);
-  assert.equal(grouped.length, 2);
+  const grouped = groupSessionsByWorkspace([sApi, sWt, sWeb, sSolo, sOrphan], [platform, solo], '', true);
+  assert.equal(grouped.length, 2, 'orphan sessions without an existing workspace are never auto-grouped');
   assert.equal(grouped[0]?.workspace.id, 'ws_platform');
-  assert.equal(grouped[0]?.hasMultipleSubworkspaces, true);
+  assert.equal(grouped[0]?.hasMultipleFolders, true);
   assert.equal(grouped[0]?.totalCount, 3);
-  assert.deepEqual(
-    grouped[0]?.subworkspaces.map((b) => [b.subworkspace.name, b.subworkspace.kind, b.sessions.length]),
-    [
-      ['api', 'folder', 1],
-      ['feat/ws', 'worktree', 1],
-      ['web', 'folder', 1],
-    ],
-  );
-  assert.equal(grouped[1]?.hasMultipleSubworkspaces, false);
+  assert.equal(grouped[1]?.hasMultipleFolders, false);
   assert.equal(grouped[1]?.totalCount, 1);
 
-  const byBranchFilter = groupSessionsByWorkspace(
-    [sApi, sWt, sWeb, sSolo],
-    [platform, solo],
-    'feat/ws',
-    true,
-  );
-  assert.equal(byBranchFilter.length, 1);
-  assert.equal(byBranchFilter[0]?.totalCount, 1);
-  assert.equal(byBranchFilter[0]?.subworkspaces[0]?.sessions[0]?.id, 'ses_wt');
+  const byCwdFilter = groupSessionsByWorkspace([sApi, sWt, sWeb, sSolo], [platform, solo], 'api-feat', true);
+  assert.equal(byCwdFilter.length, 1);
+  assert.equal(byCwdFilter[0]?.totalCount, 1);
+  assert.equal(byCwdFilter[0]?.allSessions[0]?.id, 'ses_wt');
 
   const focusedOnly = groupSessionsByWorkspace(
     [sApi, sWt, sWeb, sSolo],
@@ -203,6 +177,4 @@ test('groupSessionsByWorkspace groups multi-folder workspaces and git worktrees 
   assert.equal(focusedOnly.length, 1);
   assert.equal(focusedOnly[0]?.workspace.id, 'ws_platform');
   assert.equal(focusedOnly[0]?.allSessions.length, 3);
-
-  assert.equal(findSessionSubworkspace(sWt, platform)?.kind, 'worktree');
 });

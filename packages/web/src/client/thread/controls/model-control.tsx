@@ -126,7 +126,7 @@ export function ModelChip({
         size="xs"
         title={blocked && gate.reason !== null ? gate.reason : `Model: ${displayLabel}`}
         className={cn(
-          'min-w-0 max-w-32 px-1.5 @[440px]/thread:max-w-52 @[440px]/thread:px-2 text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground',
+          'min-w-0 max-w-32 px-1.5 @[440px]/thread:max-w-52 @[440px]/thread:px-2 text-muted-foreground hover:text-foreground',
           blocked ? 'opacity-70' : '',
         )}
       >
@@ -184,7 +184,7 @@ export function ModelChip({
                 placeholder={hasChoices ? 'or a full model name' : 'model id'}
                 onChange={(event) => setFreeText(event.target.value)}
                 disabled={busy || listing}
-                className="h-8 text-ui-sm max-compact:text-base"
+                className="h-8 compact:text-ui-sm touch-or-compact:text-base"
               />
               <Button
                 type="button"

@@ -23,6 +23,12 @@ test('HttpTransport normalizes baseUrl, injects bearer auth, invokes fetch unbou
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     calls.push({ url, init, thisVal: this });
 
+    if (url.endsWith('/api/auth/refresh')) {
+      return new Response(
+        JSON.stringify({ error: { code: 'AUTH_INVALID_REFRESH', message: 'no refresh session' } }),
+        { status: 401, headers: { 'content-type': 'application/json' } },
+      );
+    }
     if (url.endsWith('/api/fail-json')) {
       return new Response(
         JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'bad token', hint: 'check token' } }),
@@ -89,12 +95,9 @@ test('HttpTransport normalizes baseUrl, injects bearer auth, invokes fetch unbou
   );
 
   assert.equal(transport.tokenizedUrl(''), '');
-  assert.equal(transport.tokenizedUrl('/api/a'), 'https://example.test:8443/api/a?token=tok%2F1%2B2');
-  assert.equal(transport.tokenizedUrl('/api/a?x=1'), 'https://example.test:8443/api/a?x=1&token=tok%2F1%2B2');
-  assert.equal(
-    transport.tokenizedUrl('https://cdn.example/f.png'),
-    'https://cdn.example/f.png?token=tok%2F1%2B2',
-  );
+  assert.equal(transport.tokenizedUrl('/api/a'), 'https://example.test:8443/api/a');
+  assert.equal(transport.tokenizedUrl('/api/a?x=1'), 'https://example.test:8443/api/a?x=1');
+  assert.equal(transport.tokenizedUrl('https://cdn.example/f.png'), 'https://cdn.example/f.png');
 });
 
 test('Segregated domain API adapters encode routes, query params, and snapshot headers', async () => {
@@ -128,7 +131,7 @@ test('Segregated domain API adapters encode routes, query params, and snapshot h
   await files.sessionFilesList('s/1', { path: 'src/dir', hidden: true });
   assert.equal(
     files.sessionFileDownloadUrl('s/1', 'src/a.txt', true),
-    'http://127.0.0.1:4321/api/sessions/s%2F1/files/download?path=src%2Fa.txt&download=1&token=secret',
+    'http://127.0.0.1:4321/api/sessions/s%2F1/files/download?path=src%2Fa.txt&download=1',
   );
 
   const git = createGitApi(transport);
@@ -141,10 +144,7 @@ test('Segregated domain API adapters encode routes, query params, and snapshot h
 
   const attachments = createAttachmentsApi(transport);
   const { attachmentUrl } = attachments;
-  assert.equal(
-    attachmentUrl('/api/attachments/1/raw'),
-    'http://127.0.0.1:4321/api/attachments/1/raw?token=secret',
-  );
+  assert.equal(attachmentUrl('/api/attachments/1/raw'), 'http://127.0.0.1:4321/api/attachments/1/raw');
   const blob = new Blob(['hello'], { type: 'text/plain' });
   await attachments.uploadAttachment(blob, { name: 'note.txt' });
 
@@ -216,4 +216,50 @@ test('EventsApi and LogsApi track cursors across SSE frames without duplication'
   assert.deepEqual(receivedLogs, [12]);
   assert.equal(urls[0], 'http://127.0.0.1:4321/api/events?sessionId=s1&backfill=0');
   assert.equal(urls[1], 'http://127.0.0.1:4321/api/logs/stream?level=info&limit=50');
+});
+
+test('HttpTransport performs single-flight token refresh and retries concurrent 401 calls once', async () => {
+  let refreshCount = 0;
+  let currentToken = 'stale-token';
+
+  const transport = createHttpTransport({
+    baseUrl: 'https://example.test',
+    token: currentToken,
+    fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/auth/refresh')) {
+        refreshCount += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        currentToken = 'fresh-token';
+        return new Response(
+          JSON.stringify({
+            accessToken: 'fresh-token',
+            expiresAt: Date.now() + 900_000,
+            expiresInSeconds: 900,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const headers = init?.headers as Record<string, string> | undefined;
+      if (headers?.authorization !== 'Bearer fresh-token') {
+        return new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: url.split('/').pop() }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch,
+  });
+
+  const [a, b] = await Promise.all([
+    transport.call<{ ok: string }>('GET', '/api/one'),
+    transport.call<{ ok: string }>('GET', '/api/two'),
+  ]);
+
+  assert.equal(refreshCount, 1, 'concurrent 401s must deduplicate into one single-flight refresh');
+  assert.deepEqual(a, { ok: 'one' });
+  assert.deepEqual(b, { ok: 'two' });
 });

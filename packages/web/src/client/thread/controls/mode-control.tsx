@@ -57,7 +57,7 @@ export function ModeChip({ client, session, adapter }: ControlProps<Pick<Session
         aria-label={`Permission mode: ${displayLabel}`}
         title={blocked && gate.reason !== null ? gate.reason : `Permission mode: ${displayLabel}`}
         className={cn(
-          'min-w-0 max-w-32 gap-0.5 px-1.5 @[480px]/thread:max-w-44 @[480px]/thread:gap-1 @[480px]/thread:px-2 text-muted-foreground touch-or-compact:min-h-7 hover:text-foreground',
+          'min-w-0 max-w-32 gap-0.5 px-1.5 @[480px]/thread:max-w-44 @[480px]/thread:gap-1 @[480px]/thread:px-2 text-muted-foreground hover:text-foreground',
           blocked ? 'opacity-70' : '',
         )}
       >
@@ -105,7 +105,7 @@ export function ModeChip({ client, session, adapter }: ControlProps<Pick<Session
                 placeholder="mode id"
                 onChange={(event) => setFreeText(event.target.value)}
                 disabled={busy}
-                className="h-8 text-ui-sm max-compact:text-base"
+                className="h-8 compact:text-ui-sm touch-or-compact:text-base"
               />
               <Button
                 type="button"

@@ -1,4 +1,4 @@
-import { DotsThree, FolderSimple, Folders, GitBranch, PencilSimple, Trash } from '@phosphor-icons/react';
+import { DotsThreeVertical, FolderSimple, Folders, PencilSimple, Trash } from '@phosphor-icons/react';
 import { StatusBadge, StatusDot, sessionTone } from '@/components/status-badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -13,10 +13,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
 import { cn } from '@/lib/utils.ts';
-import type { Session, Subworkspace, Workspace } from '../../../shared/api.ts';
+import type { Session, Workspace } from '../../../shared/api.ts';
 import { folderName, formatRelativeTime } from '../../lib/format.ts';
 import { sessionListTitle, sessionStateLabel } from '../session-title.ts';
-import { findSessionSubworkspace } from '../workspace-grouping.ts';
 import type { WorkspaceTone } from '../workspace-tone.ts';
 import { type DraggedSessionPayload, writeDraggedSession } from './session-drag.ts';
 
@@ -61,10 +60,7 @@ export function SessionRowItem({
   const showStateWord = session.state !== 'idle';
   const title = sessionListTitle(session);
   const time = formatRelativeTime(session.updatedAt ?? session.createdAt);
-  const sub: Subworkspace | undefined = showSubBadge
-    ? findSessionSubworkspace(session, workspace)
-    : undefined;
-  const subLabel = sub?.name ?? folderName(session.cwd);
+  const subLabel = folderName(session.cwd);
   const otherWorkspaces =
     workspaces === undefined || onMoveSessionToWorkspace === undefined
       ? []
@@ -110,7 +106,7 @@ export function SessionRowItem({
         className={cn(
           'h-auto min-h-10.5 w-full flex-col items-stretch justify-start gap-0.5 rounded-lg px-2 py-1.5 text-left font-normal whitespace-normal',
           canDrag ? 'active:cursor-grabbing' : '',
-          hasMenu ? 'pr-7' : '',
+          hasMenu ? 'pr-8 touch-or-compact:pr-9' : '',
           selected
             ? 'text-foreground shadow-2xs hover:brightness-98 dark:hover:brightness-105'
             : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.05]',
@@ -138,18 +134,14 @@ export function SessionRowItem({
             </>
           ) : null}
           <span className="truncate">{session.adapterId}</span>
-          {showSubBadge ? (
+          {showSubBadge && subLabel !== '' ? (
             <>
               <span aria-hidden="true">·</span>
               <span
                 className="inline-flex min-w-0 flex-1 items-center gap-1 truncate font-mono text-[10px]"
                 title={session.cwd}
               >
-                {sub?.kind === 'worktree' || sub?.branch ? (
-                  <GitBranch size={10} className="shrink-0" aria-hidden="true" />
-                ) : (
-                  <FolderSimple size={10} className="shrink-0" aria-hidden="true" />
-                )}
+                <FolderSimple size={10} className="shrink-0" aria-hidden="true" />
                 <span className="truncate">{subLabel}</span>
               </span>
             </>
@@ -163,7 +155,7 @@ export function SessionRowItem({
       {hasMenu ? (
         <div
           className={cn(
-            'absolute top-1.5 right-1.5 opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-within:opacity-100',
+            'absolute top-1.5 right-1 opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-within:opacity-100',
             selected ? 'opacity-100' : '',
           )}
         >
@@ -174,9 +166,9 @@ export function SessionRowItem({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Actions for ${title}`}
-                className="size-6 text-muted-foreground touch-or-compact:min-h-8 touch-or-compact:min-w-8 hover:text-foreground"
+                className="size-6 text-muted-foreground touch-or-compact:size-7 hover:text-foreground"
               >
-                <DotsThree size={15} weight="bold" aria-hidden="true" />
+                <DotsThreeVertical size={15} weight="bold" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">

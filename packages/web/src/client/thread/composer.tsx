@@ -8,8 +8,16 @@ import { cn } from '@/lib/utils.ts';
 import type { AdapterInfo, Message, Session } from '../../shared/api.ts';
 import { composePromptWithReferences } from '../../shared/prompt-reference.ts';
 import { useSessionSync } from '../hooks/app-context.tsx';
+import { useTouchOrCompact } from '../hooks/use-compact-viewport.ts';
 import type { AdapterApi, AttachmentsApi, SessionApi, SystemApi } from '../lib/api.ts';
 import { deriveTitleFromText } from '../lib/format.ts';
+import {
+  clearCachedDraft,
+  readCachedDraft,
+  subscribeComposerPromptLoad,
+  writeCachedDraft,
+} from '../lib/prompt-drafts.ts';
+import { shouldSubmitPromptOnEnter } from '../lib/responsive.ts';
 import { AutocompletePopover } from './composer/autocomplete-popover.tsx';
 import {
   createSlashCommandProvider,
@@ -28,7 +36,19 @@ import { rememberSessionTitle } from './session-title.ts';
 export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
   AttachmentsApi &
   Pick<AdapterApi, 'adapter' | 'adapterModels'> &
-  Pick<SessionApi, 'rename' | 'prompt' | 'interrupt' | 'setModel' | 'setMode' | 'mcpServers'>;
+  Pick<
+    SessionApi,
+    | 'rename'
+    | 'prompt'
+    | 'interrupt'
+    | 'setModel'
+    | 'setMode'
+    | 'mcpServers'
+    | 'getDraft'
+    | 'saveDraft'
+    | 'deleteDraft'
+    | 'promptHistory'
+  >;
 
 interface ComposerProps {
   client: ComposerClient;
@@ -55,17 +75,54 @@ export function Composer({
   adapter: injectedAdapter,
 }: ComposerProps) {
   const toast = useToast();
+  const touchOrCompact = useTouchOrCompact();
   const { upsertSession } = useSessionSync();
-  const [text, setText] = useState('');
-  const [cursorPos, setCursorPos] = useState(0);
+  const initialDraft = useMemo(() => readCachedDraft(sessionId), [sessionId]);
+  const [text, setText] = useState(() => initialDraft.text);
+  const [cursorPos, setCursorPos] = useState(() => initialDraft.text.length);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [sending, setSending] = useState<BusyBehaviour | 'send' | null>(null);
   const [stopping, setStopping] = useState(false);
   const [mentionQuery, setMentionQuery] = useState('');
+  const [pastPrompts, setPastPrompts] = useState<string[]>([]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const focusTextareaOnMenuCloseRef = useRef(false);
+  const localDirtyRef = useRef(false);
+  const draftStateRef = useRef({
+    text: initialDraft.text,
+    references: initialDraft.references,
+  });
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const historyIndexRef = useRef(-1);
+  const historyStashRef = useRef('');
+
+  const persistDraftServer = useCallback(
+    (nextText: string, nextRefs: readonly import('../../shared/prompt-reference.ts').PromptReference[]) => {
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        void client.saveDraft(sessionId, { text: nextText, references: [...nextRefs] }).catch(() => {});
+      }, 300);
+    },
+    [client, sessionId],
+  );
+
+  const commitDraftText = useCallback(
+    (nextText: string): void => {
+      localDirtyRef.current = true;
+      historyIndexRef.current = -1;
+      draftStateRef.current.text = nextText;
+      setText(nextText);
+      writeCachedDraft(sessionId, nextText, draftStateRef.current.references);
+      persistDraftServer(nextText, draftStateRef.current.references);
+    },
+    [persistDraftServer, sessionId],
+  );
 
   const resizeTextarea = useCallback((el: HTMLTextAreaElement | null = textareaRef.current): void => {
     if (el === null) return;
@@ -76,7 +133,7 @@ export function Composer({
 
   const focusWithCaret = useCallback(
     (nextText: string, nextCaret: number): void => {
-      setText(nextText);
+      commitDraftText(nextText);
       setCursorPos(nextCaret);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
@@ -87,7 +144,7 @@ export function Composer({
         }
       });
     },
-    [resizeTextarea],
+    [commitDraftText, resizeTextarea],
   );
 
   const directAdapter = useAdapterInfo(
@@ -116,16 +173,78 @@ export function Composer({
     handleDrop,
   } = useAttachmentDrafts(client, sessionId, imagesAvail, clearError);
 
-  const { references, removePromptReference, clearReferences } = useComposerMentions(
+  const { references, removePromptReference, clearReferences, replaceReferences } = useComposerMentions(
     sessionId,
     text,
     textareaRef,
-    useCallback((nextText: string, nextCaret: number) => {
-      setText(nextText);
-      setCursorPos(nextCaret);
-      setRefusal(null);
-    }, []),
+    useCallback(
+      (nextText: string, nextCaret: number) => {
+        commitDraftText(nextText);
+        setCursorPos(nextCaret);
+        setRefusal(null);
+      },
+      [commitDraftText],
+    ),
+    initialDraft.references,
+    useCallback(
+      (nextRefs: readonly import('../../shared/prompt-reference.ts').PromptReference[]) => {
+        localDirtyRef.current = true;
+        draftStateRef.current.references = nextRefs;
+        writeCachedDraft(sessionId, draftStateRef.current.text, nextRefs);
+        persistDraftServer(draftStateRef.current.text, nextRefs);
+      },
+      [persistDraftServer, sessionId],
+    ),
   );
+
+  // Hydrate server-persisted draft + past prompt list on mount, and flush pending draft edits on unmount.
+  useEffect(() => {
+    let live = true;
+    void client
+      .getDraft(sessionId)
+      .then((remote) => {
+        if (!live || localDirtyRef.current) return;
+        const cached = readCachedDraft(sessionId);
+        if (remote.updatedAt > cached.updatedAt && (remote.text !== '' || remote.references.length > 0)) {
+          draftStateRef.current = { text: remote.text, references: remote.references };
+          writeCachedDraft(sessionId, remote.text, remote.references, remote.updatedAt);
+          setText(remote.text);
+          setCursorPos(remote.text.length);
+          replaceReferences(remote.references);
+        }
+      })
+      .catch(() => {});
+
+    void client
+      .promptHistory({ sessionId, limit: 40 })
+      .then((entries) => {
+        if (!live) return;
+        setPastPrompts(entries.map((entry) => entry.text));
+      })
+      .catch(() => {});
+
+    return () => {
+      live = false;
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        if (localDirtyRef.current) {
+          void client
+            .saveDraft(sessionId, {
+              text: draftStateRef.current.text,
+              references: [...draftStateRef.current.references],
+            })
+            .catch(() => {});
+        }
+      }
+    };
+  }, [client, replaceReferences, sessionId]);
+
+  useEffect(() => {
+    return subscribeComposerPromptLoad((incomingText) => {
+      focusWithCaret(incomingText, incomingText.length);
+    });
+  }, [focusWithCaret]);
 
   const commands = useMemo(() => session?.commands ?? [], [session?.commands]);
   const slashProvider = useMemo(() => createSlashCommandProvider(commands), [commands]);
@@ -243,9 +362,21 @@ export function Composer({
           : {}),
       })
       .then((accepted) => {
+        if (saveTimerRef.current !== null) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        localDirtyRef.current = false;
+        historyIndexRef.current = -1;
+        draftStateRef.current = { text: '', references: [] };
+        clearCachedDraft(sessionId);
         setText('');
+        setCursorPos(0);
         clearReferences();
         consumeSubmittedDrafts(submittedKeys);
+        if (trimmed !== '') {
+          setPastPrompts((prev) => (prev[0] === trimmed ? prev : [trimmed, ...prev.slice(0, 39)]));
+        }
         if (accepted.queued === true) toast.push('Queued behind current turn.', 'info');
         else if (onBusy === 'steer') toast.push('Sent into the running turn.', 'info');
       })
@@ -366,7 +497,7 @@ export function Composer({
                 setCursorPos(event.currentTarget.selectionStart ?? text.length);
               }}
               onChange={(event) => {
-                setText(event.target.value);
+                commitDraftText(event.target.value);
                 setCursorPos(event.target.selectionStart ?? event.target.value.length);
                 slashMenu.reset();
                 mentionMenu.reset();
@@ -374,15 +505,91 @@ export function Composer({
               onKeyDown={(event) => {
                 if (slashMenu.handleKeyDown(event)) return;
                 if (mentionMenu.handleKeyDown(event)) return;
-                if (event.key === 'Enter' && !event.shiftKey) {
+
+                if (
+                  (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+                  !event.shiftKey &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.altKey
+                ) {
+                  const caret = event.currentTarget.selectionStart ?? 0;
+                  const selEnd = event.currentTarget.selectionEnd ?? caret;
+                  const items =
+                    pastPrompts.length > 0
+                      ? pastPrompts
+                      : messages
+                          .filter((m) => m.role === 'user')
+                          .flatMap((m) =>
+                            m.blocks
+                              .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
+                              .map((b) => b.text.trim())
+                              .filter((t) => t !== ''),
+                          )
+                          .reverse();
+                  if (event.key === 'ArrowUp' && caret === 0 && selEnd === 0 && items.length > 0) {
+                    event.preventDefault();
+                    if (historyIndexRef.current === -1) {
+                      historyStashRef.current = text;
+                      historyIndexRef.current = 0;
+                    } else if (historyIndexRef.current + 1 < items.length) {
+                      historyIndexRef.current += 1;
+                    }
+                    const chosen = items[historyIndexRef.current] ?? '';
+                    draftStateRef.current.text = chosen;
+                    setText(chosen);
+                    setCursorPos(0);
+                    writeCachedDraft(sessionId, chosen, draftStateRef.current.references);
+                    requestAnimationFrame(() => {
+                      const el = textareaRef.current;
+                      if (el) {
+                        el.setSelectionRange(0, 0);
+                        resizeTextarea(el);
+                      }
+                    });
+                    return;
+                  }
+                  if (event.key === 'ArrowDown' && historyIndexRef.current >= 0) {
+                    event.preventDefault();
+                    const nextIdx = historyIndexRef.current - 1;
+                    historyIndexRef.current = nextIdx;
+                    const restored = nextIdx < 0 ? historyStashRef.current : (items[nextIdx] ?? '');
+                    draftStateRef.current.text = restored;
+                    setText(restored);
+                    setCursorPos(restored.length);
+                    writeCachedDraft(sessionId, restored, draftStateRef.current.references);
+                    requestAnimationFrame(() => {
+                      const el = textareaRef.current;
+                      if (el) {
+                        el.setSelectionRange(restored.length, restored.length);
+                        resizeTextarea(el);
+                      }
+                    });
+                    return;
+                  }
+                }
+
+                if (
+                  shouldSubmitPromptOnEnter(
+                    {
+                      key: event.key,
+                      shiftKey: event.shiftKey,
+                      metaKey: event.metaKey,
+                      ctrlKey: event.ctrlKey,
+                      isComposing: event.nativeEvent.isComposing,
+                    },
+                    touchOrCompact,
+                  )
+                ) {
                   event.preventDefault();
                   send(busy ? 'queue' : undefined);
                 }
               }}
+              enterKeyHint={touchOrCompact ? 'enter' : 'send'}
               placeholder={placeholder}
               rows={1}
               aria-label="Prompt"
-              className="min-h-6 max-h-48 text-ui-lg md:text-ui-lg @[520px]/thread:min-h-8"
+              className="min-h-6 max-h-48 text-ui-lg touch-or-compact:text-base @[520px]/thread:min-h-8"
             />
           </div>
 
@@ -408,6 +615,7 @@ export function Composer({
             focusTextareaOnMenuCloseRef={focusTextareaOnMenuCloseRef}
             onTriggerMention={triggerMentionAtCursor}
             onTriggerSlash={triggerSlashMenu}
+            onSelectPastPrompt={(chosenText) => focusWithCaret(chosenText, chosenText.length)}
             onSend={send}
             onStop={stop}
           />

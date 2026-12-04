@@ -1,25 +1,22 @@
 /**
  * The browser entry — the module `build.mjs` compiles to `/app.js`.
  *
- * It does four things and nothing else: apply the stored theme, build the typed
- * wire client, open the one event stream, and render the shell into `#root`.
- * All state below is shell-level (which conversation is open); everything else
- * is a hook under `hooks/`.
+ * Applies stored theme listeners, verifies/refreshes authentication state before
+ * opening `/api/events`, renders the Login gate when unauthenticated, and mounts
+ * the workspace shell once signed in.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ToastProvider } from '@/components/toast-provider.tsx';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { createClient } from '@/lib/api.ts';
+import { LoginScreen } from './auth/login-screen.tsx';
 import { GalleryPage } from './gallery/gallery-page.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
-import { createEventHub } from './hooks/event-hub.ts';
+import { createEventHub, type EventHub } from './hooks/event-hub.ts';
 import { useVisualViewportSync } from './hooks/use-visual-viewport.ts';
 import { Shell } from './shell.tsx';
 import { initTheme } from './theme/index.ts';
-
-const client = createClient();
-const events = createEventHub(client);
 
 const GALLERY_PATHS = new Set(['/__ui-gallery', '/gallery']);
 
@@ -46,11 +43,95 @@ function writeUrlState(pathname: string, sessionId: string | null, push = false)
   }
 }
 
+type AuthPhase = 'checking' | 'login' | 'ready';
+
 function App() {
+  const onExpireRef = useRef<() => void>(() => {});
+
+  const client = useMemo(
+    () =>
+      createClient({
+        onUnauthenticated: () => {
+          onExpireRef.current();
+        },
+      }),
+    [],
+  );
+
+  const [authPhase, setAuthPhase] = useState<AuthPhase>('checking');
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [events, setEvents] = useState<EventHub | null>(null);
+
   const [galleryOpen, setGalleryOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? isGalleryPath(window.location.pathname) : false,
   );
   const [selectedId, setSelectedId] = useState<string | null>(() => readUrlSessionId());
+
+  useEffect(() => {
+    onExpireRef.current = () => {
+      setSessionExpired(true);
+      setAuthPhase('login');
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const status = await client.authStatus();
+        if (!active) return;
+        setAuthEnabled(status.authEnabled);
+        if (!status.authEnabled) {
+          setSessionExpired(false);
+          setAuthPhase('ready');
+          return;
+        }
+        // Always obtain a fresh in-memory Bearer access token (and rotate refresh cookie)
+        // when boot starts with an existing HttpOnly refresh session.
+        const refreshed = await client.refreshSession({ silent: true });
+        if (!active) return;
+        if (refreshed || status.authenticated) {
+          setSessionExpired(false);
+          setAuthPhase('ready');
+        } else {
+          setSessionExpired(false);
+          setAuthPhase('login');
+        }
+      } catch {
+        if (!active) return;
+        setAuthPhase('login');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  useEffect(() => {
+    if (authPhase !== 'ready') {
+      setEvents(null);
+      return;
+    }
+    const hub = createEventHub(client);
+    setEvents(hub);
+    return () => {
+      hub.close();
+    };
+  }, [authPhase, client]);
+
+  const handleAuthenticated = useCallback(() => {
+    setSessionExpired(false);
+    setAuthEnabled(true);
+    setAuthPhase('ready');
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    void client.logout().finally(() => {
+      setSessionExpired(false);
+      setAuthPhase('login');
+    });
+  }, [client]);
 
   const onSelect = useCallback((sessionId: string | null) => {
     setSelectedId(sessionId);
@@ -76,8 +157,7 @@ function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // The theme module owns `.dark`; index.html already applied it pre-paint, so
-  // this only starts following the OS while the user has no explicit choice.
+  // The theme module owns `.dark`; prepaint script already applied it before CSS.
   useEffect(() => {
     initTheme();
   }, []);
@@ -87,13 +167,28 @@ function App() {
   return (
     <TooltipProvider delayDuration={350}>
       <ToastProvider>
-        <AppProvider services={{ client, events }}>
-          {galleryOpen ? (
-            <GalleryPage onBack={closeGallery} />
-          ) : (
-            <Shell selectedId={selectedId} onSelect={onSelect} onOpenGallery={openGallery} />
-          )}
-        </AppProvider>
+        {authPhase === 'login' ? (
+          <LoginScreen
+            authApi={client}
+            sessionExpired={sessionExpired}
+            onAuthenticated={handleAuthenticated}
+          />
+        ) : authPhase === 'checking' || events === null ? (
+          <div data-slot="auth-booting" className="min-h-dvh bg-background text-foreground" />
+        ) : (
+          <AppProvider services={{ client, events }}>
+            {galleryOpen ? (
+              <GalleryPage onBack={closeGallery} />
+            ) : (
+              <Shell
+                selectedId={selectedId}
+                onSelect={onSelect}
+                onOpenGallery={openGallery}
+                onLogout={authEnabled ? handleLogout : undefined}
+              />
+            )}
+          </AppProvider>
+        )}
       </ToastProvider>
     </TooltipProvider>
   );

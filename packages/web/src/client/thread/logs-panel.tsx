@@ -180,7 +180,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
             variant={following ? 'secondary' : 'outline'}
             onClick={() => setFollowing((current) => !current)}
             title={following ? 'Pause auto-scroll' : 'Resume auto-scroll'}
-            className="gap-1.5 touch-or-compact:min-h-8"
+            className="gap-1.5"
           >
             {following ? (
               <span className="size-1.5 animate-pulse rounded-full bg-positive" aria-hidden="true" />
@@ -194,7 +194,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
             aria-label="Clear view"
             title="Clear displayed logs"
             onClick={() => (sourceMode === 'runtime' ? setEntries([]) : setEventsLog([]))}
-            className="gap-1 text-muted-foreground touch-or-compact:min-h-8 hover:text-foreground"
+            className="gap-1 text-muted-foreground hover:text-foreground"
           >
             <Trash size={12} aria-hidden="true" />
             <span>Clear</span>
@@ -219,7 +219,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
         }
         spellCheck={false}
         autoComplete="off"
-        className="h-7.5 text-ui-xs"
+        className="h-7.5 compact:text-ui-xs touch-or-compact:h-8"
       />
 
       {sourceMode === 'runtime' ? (

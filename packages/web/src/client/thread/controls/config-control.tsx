@@ -60,7 +60,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
           </span>
         </div>
       ) : option.type === 'select' ? (
-        <div className="flex items-end gap-2">
+        <div className="flex items-center gap-2">
           <Select
             aria-label={`${option.name} (${option.id})`}
             value={staged}
@@ -78,7 +78,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
           </Button>
         </div>
       ) : (
-        <div className="flex items-end gap-2">
+        <div className="flex items-center gap-2">
           <Input
             aria-label={`${option.name} (${option.id})`}
             value={text}

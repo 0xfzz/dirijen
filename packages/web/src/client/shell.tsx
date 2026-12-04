@@ -55,6 +55,7 @@ interface ShellProps {
   selectedId: string | null;
   onSelect: (sessionId: string | null) => void;
   onOpenGallery?: (() => void) | undefined;
+  onLogout?: (() => void) | undefined;
 }
 
 /**
@@ -67,7 +68,7 @@ interface ShellProps {
  * from the header and resizable with persisted widths. On compact viewports,
  * both side regions become overlay sheets.
  */
-export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
+export function Shell({ selectedId, onSelect, onOpenGallery, onLogout }: ShellProps) {
   const { client, events } = useApp();
   const toast = useToast();
   const compact = useCompactViewport();
@@ -223,22 +224,13 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
   const recentFolders = useMemo(() => {
     const seen = new Set<string>();
     const out: string[] = [];
-    const workspaceFolders = sessionsState.workspaces.flatMap((w) => [
-      w.cwd,
-      ...(w.folders ?? []),
-      ...(w.subworkspaces ?? []).map((sub) => sub.cwd),
-    ]);
-    for (const candidate of [
-      sessionsState.serverCwd,
-      ...sessionsState.sessions.map((s) => s.cwd),
-      ...workspaceFolders,
-    ]) {
+    for (const candidate of [sessionsState.serverCwd, ...allSessions.map((s) => s.cwd)]) {
       if (!candidate || candidate.trim() === '' || seen.has(candidate)) continue;
       seen.add(candidate);
       out.push(candidate);
     }
     return out;
-  }, [sessionsState.serverCwd, sessionsState.sessions, sessionsState.workspaces]);
+  }, [allSessions, sessionsState.serverCwd]);
 
   const rememberLayout = useCallback(
     (next: Record<string, number>) => {
@@ -267,30 +259,6 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
         });
     },
     [client, sessionsState.upsertSession, toast],
-  );
-
-  const mergeIntoWorkspace = useCallback(
-    (source: Workspace, targetId: string) => {
-      const target = sessionsState.workspaces.find((ws) => ws.id === targetId);
-      if (!target) return;
-      const mergedFolders = Array.from(
-        new Set([
-          ...(target.folders.length > 0 ? target.folders : [target.cwd]),
-          ...(source.folders.length > 0 ? source.folders : [source.cwd]),
-        ]),
-      );
-      void client
-        .updateWorkspace(targetId, { folders: mergedFolders })
-        .then((updated) => {
-          sessionsState.upsertWorkspace(updated);
-          sessionsState.refresh();
-          toast.push(`Grouped “${source.name}” into “${updated.name}”.`, 'success');
-        })
-        .catch((error: unknown) => {
-          toast.push(refusalOf(error).message, 'destructive');
-        });
-    },
-    [client, sessionsState, toast],
   );
 
   const moveSessionToWorkspace = useCallback(
@@ -331,6 +299,7 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
   const onboarding = {
     adapters: sessionsState.adapters,
     sessions: sessionsState.sessions as Session[],
+    workspaces: sessionsState.workspaces,
     serverCwd: sessionsState.serverCwd,
     recentFolders,
     refreshing: sessionsState.loading,
@@ -338,6 +307,9 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
     onCreate: () => openNewSession('new'),
     onResume: () => openNewSession('resume'),
     onSelectSession: onSelect,
+    onWorkspaceCreated: (created: Workspace) => {
+      sessionsState.upsertWorkspace(created);
+    },
     onSessionCreated: (created: Session) => {
       forgetSessionTitle(created.id);
       sessionsState.upsertSession(created);
@@ -429,9 +401,9 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
       onCreateWorkspace={() => setWorkspaceDialog({ open: true, workspace: null })}
       onEditWorkspace={(target) => setWorkspaceDialog({ open: true, workspace: target })}
       onCreateWorktree={(target) => setWorktreeTarget(target)}
-      onMergeIntoWorkspace={mergeIntoWorkspace}
       onOpenPolicy={() => setPolicyOpen(true)}
       onOpenGallery={onOpenGallery}
+      onLogout={onLogout}
       onRenameSession={(target) => setRenameTarget(target)}
       onArchiveSession={archiveSession}
       onDeleteSession={(target) => setDeleteTarget(target)}
@@ -474,7 +446,10 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
         <output aria-live="polite" aria-atomic="true" className="sr-only">
           {liveAnnouncement}
         </output>
-        <div className="flex h-(--app-viewport-height,100dvh) w-full flex-col overflow-hidden bg-background text-foreground">
+        <div
+          data-slot="app-shell"
+          className="fixed inset-x-0 top-(--app-viewport-top,0px) flex h-(--app-viewport-height,100dvh) w-full flex-col overflow-hidden bg-background text-foreground"
+        >
           {compact ? (
             <>
               <div className="min-h-0 flex-1">{mainPane}</div>
@@ -553,10 +528,7 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
           defaultWorkspaceId={newSessionDefaults.workspaceId}
           workspaces={sessionsState.workspaces}
           recentFolders={recentFolders}
-          onCreateWorkspace={() => {
-            setNewSessionOpen(false);
-            setWorkspaceDialog({ open: true, workspace: null });
-          }}
+          onWorkspaceCreated={(createdWs) => sessionsState.upsertWorkspace(createdWs)}
           onCreateWorktree={(target) => {
             setNewSessionOpen(false);
             setWorktreeTarget(target);
@@ -579,15 +551,20 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
           open={workspaceDialog.open}
           onOpenChange={(open) => setWorkspaceDialog((prev) => ({ ...prev, open }))}
           workspace={workspaceDialog.workspace}
-          recentFolders={recentFolders}
-          browseStartPath={sessionsState.serverCwd}
-          onOpenNewWorktree={(target) => setWorktreeTarget(target)}
+          sessionCount={
+            workspaceDialog.workspace
+              ? allSessions.filter((s) => s.workspaceId === workspaceDialog.workspace?.id).length
+              : 0
+          }
           onSaved={(saved) => {
             sessionsState.upsertWorkspace(saved);
             sessionsState.refresh();
           }}
           onDeleted={(deletedId) => {
             sessionsState.removeWorkspace(deletedId);
+            if (selectedId && allSessions.some((s) => s.id === selectedId && s.workspaceId === deletedId)) {
+              onSelect(null);
+            }
             sessionsState.refresh();
           }}
         />
@@ -598,6 +575,11 @@ export function Shell({ selectedId, onSelect, onOpenGallery }: ShellProps) {
             if (!open) setWorktreeTarget(null);
           }}
           workspace={worktreeTarget}
+          candidateFolders={
+            worktreeTarget
+              ? allSessions.filter((s) => s.workspaceId === worktreeTarget.id).map((s) => s.cwd)
+              : []
+          }
           onCreated={(updatedWorkspace, subworkspace) => {
             sessionsState.upsertWorkspace(updatedWorkspace);
             sessionsState.refresh();

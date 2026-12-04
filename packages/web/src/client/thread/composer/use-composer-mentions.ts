@@ -12,16 +12,33 @@ export function useComposerMentions(
   text: string,
   textareaRef: RefObject<HTMLTextAreaElement | null>,
   onApplyText: (nextText: string, nextCaret: number) => void,
+  initialReferences: readonly PromptReference[] = [],
+  onReferencesChange?: (next: readonly PromptReference[]) => void,
 ) {
-  const [references, setReferences] = useState<PromptReference[]>([]);
+  const [references, setReferences] = useState<PromptReference[]>(() => [...initialReferences]);
   const textRef = useRef(text);
   textRef.current = text;
   const referencesRef = useRef<readonly PromptReference[]>(references);
   referencesRef.current = references;
+  const onReferencesChangeRef = useRef(onReferencesChange);
+  onReferencesChangeRef.current = onReferencesChange;
+
+  const updateReferences = useCallback((next: PromptReference[]): void => {
+    referencesRef.current = next;
+    setReferences(next);
+    onReferencesChangeRef.current?.(next);
+  }, []);
+
+  const replaceReferences = useCallback((next: readonly PromptReference[]): void => {
+    const copy = [...next];
+    referencesRef.current = copy;
+    setReferences(copy);
+  }, []);
 
   useEffect(() => {
     void sessionId;
     return () => {
+      referencesRef.current = [];
       setReferences([]);
     };
   }, [sessionId]);
@@ -32,9 +49,8 @@ export function useComposerMentions(
       const caret = textareaRef.current?.selectionStart ?? textRef.current.length;
       const inserted = insertReferenceToken(textRef.current, nextRef, caret);
       const nextRefs = [...referencesRef.current, nextRef];
-      referencesRef.current = nextRefs;
       textRef.current = inserted.text;
-      setReferences(nextRefs);
+      updateReferences(nextRefs);
       onApplyText(inserted.text, inserted.caret);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
@@ -44,7 +60,7 @@ export function useComposerMentions(
         }
       });
     },
-    [onApplyText, textareaRef],
+    [onApplyText, textareaRef, updateReferences],
   );
 
   const removePromptReference = useCallback(
@@ -56,16 +72,14 @@ export function useComposerMentions(
         onApplyText(nextText, nextText.length);
       }
       const nextRefs = referencesRef.current.filter((item) => item.id !== id);
-      referencesRef.current = nextRefs;
-      setReferences(nextRefs);
+      updateReferences(nextRefs);
     },
-    [onApplyText],
+    [onApplyText, updateReferences],
   );
 
   const clearReferences = useCallback((): void => {
-    referencesRef.current = [];
-    setReferences([]);
-  }, []);
+    updateReferences([]);
+  }, [updateReferences]);
 
   useEffect(() => {
     const flushPending = (): void => {
@@ -83,5 +97,6 @@ export function useComposerMentions(
     addPromptReference,
     removePromptReference,
     clearReferences,
+    replaceReferences,
   };
 }

@@ -77,13 +77,7 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
       <header className="sticky top-0 z-(--z-sticky) border-b border-border bg-background/95 backdrop-blur-xs">
         <div className="mx-auto flex min-h-12 w-full max-w-5xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 compact:flex-nowrap compact:gap-3 compact:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2 compact:gap-2.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={onBack}
-              className="shrink-0 gap-1.5 touch-or-compact:min-h-8"
-            >
+            <Button type="button" variant="ghost" size="xs" onClick={onBack} className="shrink-0 gap-1.5">
               <ArrowLeft size={14} aria-hidden="true" />
               <span className="hidden wide:inline">Back to workspace</span>
               <span className="wide:hidden">Back</span>
@@ -104,7 +98,7 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
               placeholder="Filter components…"
               clearLabel="Clear gallery filter"
               wrapperClassName="min-w-0 flex-1 compact:w-52 compact:flex-none"
-              className="h-7.5 text-ui-xs"
+              className="h-7.5 compact:text-ui-xs"
             />
             <ThemeControl labelClassName="hidden wide:inline" />
           </div>

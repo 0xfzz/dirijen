@@ -129,7 +129,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
           Test whether an attention intent would be allowed, denied, or deferred by the active policy.
         </p>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 compact:grid-cols-2">
           <Field label="Kind">
             <Select
               aria-label="Attention kind"
@@ -229,7 +229,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
               '[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'
             }
             spellCheck={false}
-            className="text-ui-sm"
+            className="font-mono compact:text-ui-sm"
           />
         </Field>
 

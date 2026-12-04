@@ -184,7 +184,7 @@ export function GitFileList({
             placeholder="Filter changed files…"
             aria-label="Filter changed files"
             clearLabel="Clear changed file filter"
-            className="h-7.5 text-ui-xs"
+            className="h-7.5 compact:text-ui-xs touch-or-compact:h-8"
           />
         </div>
       ) : null}
@@ -294,7 +294,7 @@ export function GitFileList({
                         aria-label={`Mention ${gitFileName(file.path)}`}
                         title={`Mention ${file.path}`}
                         onClick={() => onMentionFile(file)}
-                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:min-h-8 touch-or-compact:min-w-8 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-7 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                       >
                         <At size={12} aria-hidden="true" />
                       </Button>

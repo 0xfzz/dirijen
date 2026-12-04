@@ -2,7 +2,12 @@
  * Pending attention queue and response submission routes.
  */
 
-import { ATTENTION_KINDS, type AttentionKind, type AttentionOutcome } from '@dirijen/core';
+import {
+  ATTENTION_KINDS,
+  type AttentionKind,
+  type AttentionOutcome,
+  type AttentionRequest,
+} from '@dirijen/core';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
@@ -65,9 +70,52 @@ function buildAttentionOutcome(body: v.InferOutput<typeof answerAttentionSchema>
   throw new HttpError(400, 'INVALID_BODY', 'valid attention outcome is required');
 }
 
+function optionLabelFor(
+  options: readonly { id: string; label: string }[] | undefined,
+  optionId: string,
+): string {
+  return options?.find((opt) => opt.id === optionId)?.label ?? optionId;
+}
+
+/**
+ * Format an accepted `turn-ending` response as the follow-up user prompt that
+ * delivers the human's answer back to the agent on the next turn.
+ */
+function formatTurnEndingAnswerPrompt(request: AttentionRequest, outcome: AttentionOutcome): string | null {
+  if (outcome.type === 'selected') {
+    return optionLabelFor(request.options, outcome.optionId);
+  }
+  if (outcome.type === 'submitted') {
+    return JSON.stringify(outcome.values, null, 2);
+  }
+  if (outcome.type !== 'answers') return null;
+
+  const questions = request.questions ?? [];
+  if (questions.length > 0) {
+    const parts: string[] = [];
+    for (const [index, question] of questions.entries()) {
+      const raw = outcome.values[question.id];
+      if (raw === undefined) continue;
+      const formatted = Array.isArray(raw)
+        ? raw.map((id) => optionLabelFor(question.options, id)).join(', ')
+        : optionLabelFor(question.options, raw);
+      if (formatted.trim() === '') continue;
+      if (questions.length === 1) return formatted;
+      parts.push(`${index + 1}. ${question.prompt}\nAnswer: ${formatted}`);
+    }
+    if (parts.length > 0) return parts.join('\n\n');
+  }
+
+  const fallback = Object.entries(outcome.values)
+    .map(([key, val]) => `${key}: ${Array.isArray(val) ? val.join(', ') : val}`)
+    .filter((line) => line.trim() !== '')
+    .join('\n');
+  return fallback !== '' ? fallback : null;
+}
+
 export const attentionRoutes: WireModule = {
   name: 'attention',
-  register(app, { dirijen }) {
+  register(app, { dirijen, clientState }) {
     app.get('/api/attention', async (c) => {
       const q = parseQuery(c, attentionQuerySchema);
       const pending = !(q.pending === 'false' || q.pending === '0');
@@ -91,11 +139,12 @@ export const attentionRoutes: WireModule = {
       const body = await parseJsonBody(c, answerAttentionSchema);
       const outcome = buildAttentionOutcome(body);
 
+      const known = await dirijen.attention.list({ pending: false });
+      const found = known.find((item) => item.id === requestId);
+
       let sessionId = body.sessionId;
       let generation = body.generation;
       if (sessionId === undefined || generation === undefined) {
-        const known = await dirijen.attention.list({ pending: false });
-        const found = known.find((item) => item.id === requestId);
         if (!found) {
           throw new HttpError(404, 'ATTENTION_INVALID', `unknown attention request '${requestId}'`);
         }
@@ -104,6 +153,13 @@ export const attentionRoutes: WireModule = {
       }
 
       const acceptance = await dirijen.attention.answer(sessionId, requestId, generation, outcome);
+      if (acceptance === 'accepted' && found?.behaviour === 'turn-ending') {
+        const nextPrompt = formatTurnEndingAnswerPrompt(found, outcome);
+        if (nextPrompt !== null) {
+          await dirijen.sessions.prompt(sessionId, nextPrompt, { await: false });
+          await clientState.onPromptSubmitted(sessionId);
+        }
+      }
       return c.json({ acceptance, requestId, sessionId }, 200);
     });
   },

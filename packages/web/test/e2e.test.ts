@@ -4,18 +4,14 @@
  */
 
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import type { ExecAdapterSpec } from '@dirijen/exec';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
-import { boot, post } from './helpers.ts';
-
-const execFileAsync = promisify(execFile);
+import { boot, createTestSession, post } from './helpers.ts';
 
 function e2eSpec(opts: { noPermission?: boolean } = {}): ExecAdapterSpec {
   return {
@@ -374,7 +370,7 @@ test('browser e2e: component gallery covers all primitives and accessibility lan
     await booted.dispose();
   }
 });
-test('browser e2e: multi-folder workspace and git worktree subworkspaces group cleanly in sidebar', async (t) => {
+test('browser e2e: folderless workspaces own sessions across arbitrary folders and cascade delete cleanly', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
     if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
@@ -388,16 +384,7 @@ test('browser e2e: multi-folder workspace and git worktree subworkspaces group c
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const mainDir = await mkdtemp(join(root, 'core-repo-'));
-  const worktreeDir = join(root, 'core-wt');
   const docsDir = await mkdtemp(join(root, 'docs-repo-'));
-  await execFileAsync('git', ['init', '-b', 'main', mainDir]);
-  await execFileAsync('git', ['-C', mainDir, 'config', 'user.email', 'test@example.com']);
-  await execFileAsync('git', ['-C', mainDir, 'config', 'user.name', 'Test User']);
-  await writeFile(join(mainDir, 'README.md'), 'workspace\n', 'utf8');
-  await execFileAsync('git', ['-C', mainDir, 'add', 'README.md']);
-  await execFileAsync('git', ['-C', mainDir, 'commit', '-m', 'init']);
-  await execFileAsync('git', ['-C', mainDir, 'worktree', 'add', '-b', 'feat/e2e', worktreeDir]);
-
   const realMain = await realpath(mainDir);
   const realDocs = await realpath(docsDir);
   const booted = await boot({
@@ -414,54 +401,49 @@ test('browser e2e: multi-folder workspace and git worktree subworkspaces group c
       { label: 'New workspace button visible' },
     );
 
+    // 1. Create a folderless workspace (name only; no folder fields).
     await browser.clickSelector('button[aria-label="New workspace"]');
     await browser.fillSelector('#workspace-name', 'Platform');
-    await browser.clickButtonByText('Browse', { rootSelector: 'dialog', exact: true });
-    await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="folder-browser"]') !== null`),
-      { label: 'FolderBrowser opened inside WorkspaceDialog' },
-    );
-    await browser.fillSelector('#workspace-add-folder', realMain);
-    await browser.clickButtonByText('Add', { rootSelector: 'dialog', exact: true });
-    await browser.fillSelector('#workspace-add-folder', realDocs);
     await browser.clickButtonByText('Create workspace', { exact: true });
 
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('button[aria-label="Platform folder filter"]') !== null`,
+          `document.querySelector('button[aria-label="New chat in Platform"]') !== null`,
         ),
-      { label: 'Multi-folder workspace and git worktree filter dropdown rendered in sidebar' },
+      { label: 'Folderless Platform workspace renders in sidebar' },
     );
 
-    // Open the custom dropdown for Platform, verify worktree + extra folder items render, then pick feat/e2e.
-    await browser.clickSelector('button[aria-label="Platform folder filter"]');
+    // 2. Start two conversations inside Platform on different session folders using NewSessionDialog + FolderBrowser.
+    await browser.clickSelector('button[aria-label="New chat in Platform"]');
+    await browser.clickButtonByText('Browse', { rootSelector: 'dialog', exact: true });
     await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(`(() => {
-          const menu = document.querySelector('[data-slot="select-content"]');
-          const text = menu?.textContent ?? '';
-          return text.includes('feat/e2e') && text.includes(${JSON.stringify(basename(realDocs))});
-        })()`),
-      { label: 'Custom Select listbox displays workspace folders and git worktrees' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="folder-browser"]') !== null`),
+      { label: 'FolderBrowser opened inside NewSessionDialog' },
     );
-    await browser.clickButtonByText('feat/e2e', { rootSelector: '[data-slot="select-content"]' });
-    await browser.clickSelector('button[aria-label="New chat in feat/e2e"]');
-    await browser.fillSelector('#new-session-title', 'Worktree feature work');
+    await browser.clickButtonByText('Browse', { rootSelector: 'dialog', exact: true });
+    await browser.fillSelector('#new-session-cwd', realMain);
+    await browser.fillSelector('#new-session-title', 'Core task');
     await browser.clickButtonByText('Create conversation', { exact: true });
-
-    await browser.waitFor(() => browser.evaluate<boolean>(`${headerTitleExpr} === 'Worktree feature work'`), {
-      label: 'Session created inside git worktree subworkspace',
+    await browser.waitFor(() => browser.evaluate<boolean>(`${headerTitleExpr} === 'Core task'`), {
+      label: 'First session created inside Platform',
     });
 
-    // Open Inspector Overview and confirm Worktree fact is shown.
-    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.clickSelector('button[aria-label="New chat in Platform"]');
+    await browser.fillSelector('#new-session-cwd', realDocs);
+    await browser.fillSelector('#new-session-title', 'Docs task');
+    await browser.clickButtonByText('Create conversation', { exact: true });
+    await browser.waitFor(() => browser.evaluate<boolean>(`${headerTitleExpr} === 'Docs task'`), {
+      label: 'Second session created inside Platform with different folder',
+    });
+
+    // Multi-folder badge appears automatically once Platform holds sessions with 2+ distinct folders.
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('aside[aria-label="Inspector"]')?.innerText.includes('feat/e2e') ?? false`,
+          `document.body.innerText.includes(${JSON.stringify(basename(realMain))}) && document.body.innerText.includes(${JSON.stringify(basename(realDocs))})`,
         ),
-      { label: 'Inspector displays git worktree subworkspace' },
+      { label: 'Distinct session folders shown under Platform workspace' },
     );
 
     assert.deepEqual(browser.errors, []);
@@ -1069,21 +1051,22 @@ test('browser e2e: drag-and-drop and menu move sessions across workspaces and pe
   const root = await mkdtemp(join(tmpdir(), 'dirijen-e2e-dnd-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dirA = await realpath(await mkdtemp(join(root, 'alpha-')));
-  const dirB = await realpath(await mkdtemp(join(root, 'beta-')));
 
   const booted = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
     spec: e2eSpec({ noPermission: true }),
   });
 
-  const wsA = await booted.call('/api/workspaces', post({ name: 'Alpha', folders: [dirA] }));
-  const wsB = await booted.call('/api/workspaces', post({ name: 'Beta', folders: [dirB] }));
+  const wsA = await booted.call('/api/workspaces', post({ name: 'Alpha' }));
+  const wsB = await booted.call('/api/workspaces', post({ name: 'Beta' }));
   assert.equal(wsA.status, 201);
   assert.equal(wsB.status, 201);
-  const created = await booted.call(
-    '/api/sessions',
-    post({ adapterId: 'demo', cwd: dirA, title: 'Cross-workspace chat' }),
-  );
+  const created = await createTestSession(booted, {
+    adapterId: 'demo',
+    cwd: dirA,
+    workspaceId: wsA.body.id,
+    title: 'Cross-workspace chat',
+  });
   assert.equal(created.status, 201);
   const alphaId = wsA.body.id as string;
   const betaId = wsB.body.id as string;
@@ -1203,6 +1186,223 @@ test('browser e2e: drag-and-drop and menu move sessions across workspaces and pe
           `document.querySelector(${JSON.stringify(`[data-workspace-id="${alphaId}"] [data-session-id="${sessionId}"]`)}) !== null && document.querySelector(${JSON.stringify(`[data-workspace-id="${betaId}"] [data-session-id="${sessionId}"]`)}) === null`,
         ),
       { label: 'Session moved back to Alpha via Move to menu' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: login gate guards workspace, survives reload via refresh cookie, and revokes on sign out', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true }),
+    password: 'e2e-browser-password',
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+
+    // Must land cleanly on the Login screen without opening workspace shell.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-slot="auth-login-screen"]') !== null && document.querySelector('#dirijen-passphrase') !== null`,
+        ),
+      { label: 'Login screen mounted for unauthenticated browser' },
+    );
+
+    // Wrong passphrase displays inline error cleanly.
+    await browser.fillSelector('#dirijen-passphrase', 'wrong-passphrase');
+    await browser.clickButtonByText('Sign in');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('invalid passphrase')`),
+      { label: 'Wrong passphrase alert shown' },
+    );
+
+    // Correct passphrase signs in and renders workspace shell + Sign out button.
+    await browser.fillSelector('#dirijen-passphrase', 'e2e-browser-password');
+    await browser.clickButtonByText('Sign in');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('button[aria-label="New conversation"]') !== null && document.querySelector('button[aria-label="Sign out"]') !== null`,
+        ),
+      { label: 'Authenticated workspace shell rendered' },
+    );
+
+    // Reload page: silent HttpOnly refresh rotation keeps user signed in without re-entering passphrase.
+    await browser.send('Page.reload', { ignoreCache: true });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('button[aria-label="New conversation"]') !== null`),
+      { timeoutMs: 8_000, label: 'Workspace stays authenticated after reload via refresh token' },
+    );
+
+    // Clicking Sign out returns to Login screen and revokes session.
+    await browser.clickSelector('button[aria-label="Sign out"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="auth-login-screen"]') !== null`),
+      { label: 'Returned to Login screen after sign out' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: prompt draft persists across session switches and reload, and past prompts can be recalled', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true }),
+  });
+
+  const ws = await booted.call<{ id: string }>('/api/workspaces', post({ name: 'Notes' }));
+  const s1 = await createTestSession(booted, {
+    adapterId: 'demo',
+    cwd: process.cwd(),
+    workspaceId: ws.body.id,
+    title: 'First Thread',
+  });
+  await createTestSession(booted, {
+    adapterId: 'demo',
+    cwd: process.cwd(),
+    workspaceId: ws.body.id,
+    title: 'Second Thread',
+  });
+  await booted.call(`/api/sessions/${s1.body.id}/prompt`, post({ text: 'earlier sent prompt alpha' }));
+
+  const browser = await BrowserPage.launch(binary);
+  try {
+    await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(s1.body.id)}`);
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[aria-label="Prompt"]') !== null`),
+      { label: 'Composer rendered for First Thread' },
+    );
+
+    // 1. Type an unsent draft in First Thread, switch to Second Thread, then switch back.
+    await browser.fillSelector('[aria-label="Prompt"]', 'draft retained across switches');
+    await browser.clickButtonByText('Second Thread');
+    await browser.waitFor(() => browser.evaluate<boolean>(`${headerTitleExpr} === 'Second Thread'`), {
+      label: 'Switched to Second Thread',
+    });
+
+    await browser.clickButtonByText('First Thread');
+    await browser.waitFor(() => browser.evaluate<boolean>(`${headerTitleExpr} === 'First Thread'`), {
+      label: 'Switched back to First Thread',
+    });
+    const retainedAfterSwitch = await browser.evaluate<string>(
+      `document.querySelector('[aria-label="Prompt"]')?.value ?? ''`,
+    );
+    assert.equal(retainedAfterSwitch, 'draft retained across switches');
+
+    // Wait briefly for debounced SQLite save, then full page reload preserves draft too.
+    await new Promise((r) => setTimeout(r, 450));
+    await browser.send('Page.reload', { ignoreCache: true });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[aria-label="Prompt"]')?.value === 'draft retained across switches'`,
+        ),
+      { label: 'Draft restored after browser reload' },
+    );
+
+    // 2. Open Past prompts popover and select earlier sent prompt.
+    await browser.clickSelector('button[aria-label="Past prompts"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-slot="popover-content"]')?.textContent ?? '').includes('earlier sent prompt alpha')`,
+        ),
+      { label: 'Past prompts popover displays sent prompt history' },
+    );
+    await browser.clickButtonByText('earlier sent prompt alpha', {
+      rootSelector: '[data-slot="popover-content"]',
+    });
+    const recalled = await browser.evaluate<string>(
+      `document.querySelector('[aria-label="Prompt"]')?.value ?? ''`,
+    );
+    assert.equal(recalled, 'earlier sent prompt alpha');
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: turn-ending question card choices are selectable and Send answer starts the next turn', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, askQuestion: true }),
+  });
+
+  const ses = await createTestSession(booted, {
+    adapterId: 'demo',
+    cwd: process.cwd(),
+    title: 'Question UX',
+  });
+  await booted.call(`/api/sessions/${ses.body.id}/prompt`, post({ text: 'pick storage' }));
+
+  const browser = await BrowserPage.launch(binary);
+  try {
+    await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(ses.body.id)}`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-block="attention"][data-kind="question"]') !== null &&
+           document.body.innerText.includes('Send answer')`,
+        ),
+      { label: 'Question attention card renders enabled Send answer button' },
+    );
+
+    // Radios must be enabled (regression test for missing 'answers' capability outcome).
+    const radioDisabled = await browser.evaluate<boolean>(
+      `Boolean(document.querySelector('[data-block="attention"] input[type="radio"]')?.disabled)`,
+    );
+    assert.equal(radioDisabled, false, 'question choice options must be enabled and selectable');
+
+    await browser.clickSelector('[data-block="attention"] input[type="radio"]');
+    await browser.clickButtonByText('Send answer', { exact: true });
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.body.innerText.includes('answered') && document.querySelectorAll('[data-role="user"]').length >= 2`,
+        ),
+      { label: 'Question answered and next turn automatically triggered' },
     );
 
     assert.deepEqual(browser.errors, []);

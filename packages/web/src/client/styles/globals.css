@@ -513,6 +513,7 @@
   #root {
     max-width: 100%;
     overflow-x: clip;
+    overscroll-behavior: none;
   }
   body {
     @apply bg-background text-foreground;

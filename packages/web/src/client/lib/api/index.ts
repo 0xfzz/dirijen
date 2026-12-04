@@ -9,6 +9,7 @@ import {
 import { type AdapterApi, createAdapterApi } from './adapters.ts';
 import { type AttachmentsApi, createAttachmentsApi } from './attachments.ts';
 import { type AttentionApi, createAttentionApi } from './attention.ts';
+import { type AuthApi, createAuthApi } from './auth.ts';
 import {
   createEventsApi,
   type EventStreamHandlers,
@@ -27,6 +28,7 @@ export type {
   AdapterApi,
   AttachmentsApi,
   AttentionApi,
+  AuthApi,
   ClientOptions,
   EventStream,
   EventStreamHandlers,
@@ -47,6 +49,7 @@ export {
   createAdapterApi,
   createAttachmentsApi,
   createAttentionApi,
+  createAuthApi,
   createEventsApi,
   createFilesApi,
   createGitApi,
@@ -67,7 +70,8 @@ export {
  * than requiring the entire `WireClient` surface.
  */
 export interface WireClient
-  extends SystemApi,
+  extends AuthApi,
+    SystemApi,
     AdapterApi,
     WorkspaceApi,
     AttachmentsApi,
@@ -86,6 +90,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
   const transport = createHttpTransport(options);
   return {
     baseUrl: transport.baseUrl,
+    ...createAuthApi(transport),
     ...createSystemApi(transport),
     ...createAdapterApi(transport),
     ...createWorkspaceApi(transport),

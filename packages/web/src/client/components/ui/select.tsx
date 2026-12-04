@@ -368,7 +368,7 @@ function Select({
   } as React.CSSProperties;
 
   return (
-    <div data-slot="select" className="relative flex w-full items-center">
+    <div data-slot="select" className="relative flex w-full min-w-0 items-center">
       <button
         ref={triggerRef}
         id={id}
@@ -398,7 +398,7 @@ function Select({
           }
         }}
         className={cn(
-          "flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background py-1.5 pl-3 pr-2.5 text-left text-sm text-foreground shadow-xs transition-[color,box-shadow,border-color] duration-(--duration-fast) ease-(--ease-standard) outline-none hover:border-ring/50 focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 coarse:text-base max-md:text-base dark:bg-input/30",
+          "flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background py-1.5 pl-3 pr-2.5 text-left text-sm text-foreground shadow-xs transition-[color,box-shadow,border-color] duration-(--duration-fast) ease-(--ease-standard) outline-none hover:border-ring/50 focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 disabled:pointer-events-none disabled:opacity-50 dark:bg-input/30",
           className,
         )}
       >
@@ -455,7 +455,7 @@ function Select({
                       if (!item.disabled) commitValue(item.value);
                     }}
                     className={cn(
-                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui-sm transition-colors outline-none select-none disabled:pointer-events-none disabled:opacity-45",
+                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui-sm transition-colors outline-none select-none disabled:pointer-events-none disabled:opacity-45 touch-or-compact:py-2",
                       isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
                       isSelected && "font-medium",
                     )}

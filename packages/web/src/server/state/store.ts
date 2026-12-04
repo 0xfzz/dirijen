@@ -1,13 +1,17 @@
 /**
- * Persistence adapter for web UI workspaces and per-session overlay metadata.
+ * SQLite-backed persistence adapter for `@dirijen/web` workspaces, strict
+ * non-orphan session metadata, per-session composer drafts, and prompt history.
  *
- * `JsonFileStateStore` is the default disk implementation (atomic tmp+rename
- * writes serialized via a write queue). Tests or custom embeddings can supply
- * an in-memory or alternate `StateStore` adapter without touching callers.
+ * Uses built-in `node:sqlite` (`DatabaseSync`, WAL + foreign keys) with
+ * one-time automatic migration from legacy `workspaces.json` / `ui-sessions.json`
+ * files when first opened on an existing state directory.
  */
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { PromptHistoryEntry, SessionDraft } from '../../shared/api.ts';
+import type { PromptReference } from '../../shared/prompt-reference.ts';
+import { openWebDatabase, type WebDatabase } from './sqlite-db.ts';
 
 export interface StateSnapshot<W, M> {
   readonly workspaces: readonly W[];
@@ -17,55 +21,379 @@ export interface StateSnapshot<W, M> {
 export interface StateStore<W, M> {
   load(): Promise<{ readonly workspaces: W[]; readonly meta: Record<string, M> }>;
   save(snapshot: StateSnapshot<W, M>): Promise<void>;
+  getDraft?(sessionId: string): SessionDraft | null;
+  saveDraft?(sessionId: string, text: string, references: readonly PromptReference[]): SessionDraft | null;
+  clearDraft?(sessionId: string): void;
+  recordPromptHistory?(sessionId: string, workspaceId: string, text: string, createdAt?: number): void;
+  listPromptHistory?(opts?: {
+    sessionId?: string;
+    workspaceId?: string;
+    q?: string;
+    limit?: number;
+  }): PromptHistoryEntry[];
+  close?(): Promise<void>;
 }
 
-/**
- * Create a JSON-on-disk `StateStore` under `stateDir` (or a no-op in-memory
- * store when `stateDir` is omitted).
- */
-export function createJsonFileStateStore<W, M>(stateDir?: string): StateStore<W, M> {
-  const workspacesFile = stateDir ? join(stateDir, 'workspaces.json') : null;
-  const metaFile = stateDir ? join(stateDir, 'ui-sessions.json') : null;
-  let writeChain = Promise.resolve();
+interface SqliteMetaLike {
+  workspaceId: string;
+  seen?: boolean;
+  unreadTurn?: boolean;
+  archived?: boolean;
+  customTitle?: string;
+  titleSource?: 'user' | 'harness';
+  promptAttachments?: unknown;
+  turnAttachments?: unknown;
+}
+
+interface SqliteWorkspaceLike {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+async function readLegacyJson<T>(filePath: string, fallback: T): Promise<T> {
+  try {
+    return JSON.parse(await readFile(filePath, 'utf8')) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends SqliteMetaLike>(
+  stateDir?: string,
+  injectedDb?: WebDatabase,
+): StateStore<W, M> {
+  let webDb: WebDatabase | null = injectedDb ?? null;
+
+  const ensureDb = async (): Promise<WebDatabase> => {
+    if (!webDb) {
+      webDb = await openWebDatabase(stateDir, true);
+    }
+    return webDb;
+  };
 
   return {
     async load() {
-      if (!stateDir || !workspacesFile || !metaFile) {
-        return { workspaces: [], meta: {} };
-      }
-      await mkdir(stateDir, { recursive: true, mode: 0o700 });
+      const { db } = await ensureDb();
 
-      let workspaces: W[] = [];
-      try {
-        workspaces = JSON.parse(await readFile(workspacesFile, 'utf8')) as W[];
-      } catch {
-        // First run or unreadable file starts empty.
+      const wsCount = (db.prepare('SELECT COUNT(*) AS n FROM workspaces').get() as { n: number }).n;
+      const metaCount = (db.prepare('SELECT COUNT(*) AS n FROM session_meta').get() as { n: number }).n;
+
+      // One-time import from legacy `workspaces.json` + `ui-sessions.json` when tables are fresh.
+      if (wsCount === 0 && metaCount === 0 && stateDir) {
+        const legacyWs = await readLegacyJson<Array<{ id?: string; name?: string; createdAt?: number }>>(
+          join(stateDir, 'workspaces.json'),
+          [],
+        );
+        const legacyMeta = await readLegacyJson<Record<string, Partial<M>>>(
+          join(stateDir, 'ui-sessions.json'),
+          {},
+        );
+        if (legacyWs.length > 0 || Object.keys(legacyMeta).length > 0) {
+          db.exec('BEGIN IMMEDIATE;');
+          try {
+            const insertWs = db.prepare(
+              'INSERT OR IGNORE INTO workspaces (id, name, created_at) VALUES (?, ?, ?)',
+            );
+            const knownIds = new Set<string>();
+            for (const w of legacyWs) {
+              if (!w?.id || typeof w.id !== 'string') continue;
+              const id = w.id.trim();
+              if (!id) continue;
+              const name = typeof w.name === 'string' && w.name.trim() !== '' ? w.name.trim() : id;
+              insertWs.run(id, name, typeof w.createdAt === 'number' ? w.createdAt : Date.now());
+              knownIds.add(id);
+            }
+
+            let fallbackId: string | null = null;
+            const ensureFallbackWorkspace = (): string => {
+              if (fallbackId) return fallbackId;
+              fallbackId = knownIds.has('ws_imported') ? `ws_imported_${Date.now()}` : 'ws_imported';
+              insertWs.run(fallbackId, 'Imported', Date.now());
+              knownIds.add(fallbackId);
+              return fallbackId;
+            };
+
+            const insertMeta = db.prepare(
+              `INSERT OR REPLACE INTO session_meta (
+                session_id, workspace_id, seen, unread_turn, archived,
+                custom_title, title_source, prompt_attachments_json
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            );
+            for (const [sessionId, entry] of Object.entries(legacyMeta)) {
+              const rawWsId = typeof entry.workspaceId === 'string' ? entry.workspaceId.trim() : '';
+              const wsId = rawWsId !== '' && knownIds.has(rawWsId) ? rawWsId : ensureFallbackWorkspace();
+              const attPayload =
+                entry.promptAttachments !== undefined || entry.turnAttachments !== undefined
+                  ? JSON.stringify({
+                      ...(entry.promptAttachments !== undefined
+                        ? { promptAttachments: entry.promptAttachments }
+                        : {}),
+                      ...(entry.turnAttachments !== undefined
+                        ? { turnAttachments: entry.turnAttachments }
+                        : {}),
+                    })
+                  : null;
+              insertMeta.run(
+                sessionId,
+                wsId,
+                entry.seen ? 1 : 0,
+                entry.unreadTurn ? 1 : 0,
+                entry.archived ? 1 : 0,
+                entry.customTitle ?? null,
+                entry.titleSource ?? null,
+                attPayload,
+              );
+            }
+            db.exec('COMMIT;');
+          } catch (error) {
+            db.exec('ROLLBACK;');
+            throw error;
+          }
+        }
       }
 
-      let meta: Record<string, M> = {};
-      try {
-        meta = JSON.parse(await readFile(metaFile, 'utf8')) as Record<string, M>;
-      } catch {
-        // First run or unreadable file starts empty.
+      const wsRows = db
+        .prepare('SELECT id, name, created_at FROM workspaces ORDER BY created_at ASC, rowid ASC')
+        .all() as Array<{ id: string; name: string; created_at: number }>;
+      const workspaces = wsRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        createdAt: row.created_at,
+      })) as W[];
+
+      const metaRows = db.prepare('SELECT * FROM session_meta').all() as Array<{
+        session_id: string;
+        workspace_id: string;
+        seen: number;
+        unread_turn: number;
+        archived: number;
+        custom_title: string | null;
+        title_source: string | null;
+        prompt_attachments_json: string | null;
+      }>;
+      const meta: Record<string, M> = {};
+      for (const row of metaRows) {
+        let extraAttachments: Record<string, unknown> = {};
+        if (row.prompt_attachments_json) {
+          try {
+            extraAttachments = JSON.parse(row.prompt_attachments_json) as Record<string, unknown>;
+          } catch {
+            extraAttachments = {};
+          }
+        }
+        meta[row.session_id] = {
+          workspaceId: row.workspace_id,
+          ...(row.seen === 1 ? { seen: true } : { seen: false }),
+          ...(row.unread_turn === 1 ? { unreadTurn: true } : { unreadTurn: false }),
+          ...(row.archived === 1 ? { archived: true } : {}),
+          ...(row.custom_title !== null ? { customTitle: row.custom_title } : {}),
+          ...(row.title_source === 'user' || row.title_source === 'harness'
+            ? { titleSource: row.title_source }
+            : {}),
+          ...extraAttachments,
+        } as M;
       }
 
       return { workspaces, meta };
     },
 
     async save(snapshot) {
-      if (!workspacesFile || !metaFile) return;
-      const wsPayload = JSON.stringify(snapshot.workspaces, null, 2);
-      const metaPayload = JSON.stringify(snapshot.meta, null, 2);
+      const { db } = await ensureDb();
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        const wsIds = new Set(snapshot.workspaces.map((w) => w.id));
+        const upsertWs = db.prepare(
+          `INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             name = excluded.name,
+             created_at = excluded.created_at`,
+        );
+        for (const ws of snapshot.workspaces) {
+          upsertWs.run(ws.id, ws.name, ws.createdAt);
+        }
 
-      writeChain = writeChain.then(async () => {
-        const wsTmp = `${workspacesFile}.tmp`;
-        const metaTmp = `${metaFile}.tmp`;
-        await writeFile(wsTmp, wsPayload, { mode: 0o600 });
-        await rename(wsTmp, workspacesFile);
-        await writeFile(metaTmp, metaPayload, { mode: 0o600 });
-        await rename(metaTmp, metaFile);
-      });
-      await writeChain;
+        // Deleting absent workspaces triggers ON DELETE CASCADE to session_meta / prompt_drafts / prompt_history.
+        const existingWs = db.prepare('SELECT id FROM workspaces').all() as Array<{ id: string }>;
+        const deleteWs = db.prepare('DELETE FROM workspaces WHERE id = ?');
+        for (const row of existingWs) {
+          if (!wsIds.has(row.id)) deleteWs.run(row.id);
+        }
+
+        const metaEntries = Object.entries(snapshot.meta);
+        const sessionIds = new Set(metaEntries.map(([id]) => id));
+        const existingSessions = db.prepare('SELECT session_id FROM session_meta').all() as Array<{
+          session_id: string;
+        }>;
+        const deleteSession = db.prepare('DELETE FROM session_meta WHERE session_id = ?');
+        for (const row of existingSessions) {
+          if (!sessionIds.has(row.session_id)) deleteSession.run(row.session_id);
+        }
+
+        const upsertMeta = db.prepare(
+          `INSERT INTO session_meta (
+            session_id, workspace_id, seen, unread_turn, archived,
+            custom_title, title_source, prompt_attachments_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(session_id) DO UPDATE SET
+            workspace_id = excluded.workspace_id,
+            seen = excluded.seen,
+            unread_turn = excluded.unread_turn,
+            archived = excluded.archived,
+            custom_title = excluded.custom_title,
+            title_source = excluded.title_source,
+            prompt_attachments_json = excluded.prompt_attachments_json`,
+        );
+        for (const [sessionId, entry] of metaEntries) {
+          if (!wsIds.has(entry.workspaceId)) continue;
+          const attPayload =
+            entry.promptAttachments !== undefined || entry.turnAttachments !== undefined
+              ? JSON.stringify({
+                  ...(entry.promptAttachments !== undefined
+                    ? { promptAttachments: entry.promptAttachments }
+                    : {}),
+                  ...(entry.turnAttachments !== undefined ? { turnAttachments: entry.turnAttachments } : {}),
+                })
+              : null;
+          upsertMeta.run(
+            sessionId,
+            entry.workspaceId,
+            entry.seen ? 1 : 0,
+            entry.unreadTurn ? 1 : 0,
+            entry.archived ? 1 : 0,
+            entry.customTitle ?? null,
+            entry.titleSource ?? null,
+            attPayload,
+          );
+        }
+
+        db.exec('COMMIT;');
+      } catch (error) {
+        db.exec('ROLLBACK;');
+        throw error;
+      }
+    },
+
+    getDraft(sessionId) {
+      if (!webDb) return null;
+      const row = webDb.db
+        .prepare(
+          'SELECT session_id, text, references_json, updated_at FROM prompt_drafts WHERE session_id = ?',
+        )
+        .get(sessionId) as
+        | { session_id: string; text: string; references_json: string; updated_at: number }
+        | undefined;
+      if (!row) return null;
+      let references: PromptReference[] = [];
+      try {
+        const parsed = JSON.parse(row.references_json) as unknown;
+        if (Array.isArray(parsed)) references = parsed as PromptReference[];
+      } catch {
+        references = [];
+      }
+      return {
+        sessionId: row.session_id,
+        text: row.text,
+        references,
+        updatedAt: row.updated_at,
+      };
+    },
+
+    saveDraft(sessionId, text, references) {
+      if (!webDb) return null;
+      if (text === '' && references.length === 0) {
+        webDb.db.prepare('DELETE FROM prompt_drafts WHERE session_id = ?').run(sessionId);
+        return null;
+      }
+      const updatedAt = Date.now();
+      webDb.db
+        .prepare(
+          `INSERT INTO prompt_drafts (session_id, text, references_json, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(session_id) DO UPDATE SET
+             text = excluded.text,
+             references_json = excluded.references_json,
+             updated_at = excluded.updated_at`,
+        )
+        .run(sessionId, text, JSON.stringify(references), updatedAt);
+      return {
+        sessionId,
+        text,
+        references: [...references],
+        updatedAt,
+      };
+    },
+
+    clearDraft(sessionId) {
+      if (!webDb) return;
+      webDb.db.prepare('DELETE FROM prompt_drafts WHERE session_id = ?').run(sessionId);
+    },
+
+    recordPromptHistory(sessionId, workspaceId, text, createdAt = Date.now()) {
+      if (!webDb) return;
+      const trimmed = text.trim();
+      if (trimmed === '') return;
+      // Avoid duplicate consecutive entries on the same session.
+      const latest = webDb.db
+        .prepare('SELECT text FROM prompt_history WHERE session_id = ? ORDER BY id DESC LIMIT 1')
+        .get(sessionId) as { text: string } | undefined;
+      if (latest && latest.text === text) return;
+      webDb.db
+        .prepare(
+          'INSERT INTO prompt_history (session_id, workspace_id, text, created_at) VALUES (?, ?, ?, ?)',
+        )
+        .run(sessionId, workspaceId, text, createdAt);
+    },
+
+    listPromptHistory(opts = {}) {
+      if (!webDb) return [];
+      const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
+      const conditions: string[] = [];
+      const params: Array<string | number> = [];
+
+      if (opts.sessionId) {
+        conditions.push('session_id = ?');
+        params.push(opts.sessionId);
+      }
+      if (opts.workspaceId) {
+        conditions.push('workspace_id = ?');
+        params.push(opts.workspaceId);
+      }
+      if (opts.q && opts.q.trim() !== '') {
+        conditions.push('LOWER(text) LIKE ?');
+        params.push(`%${opts.q.trim().toLowerCase()}%`);
+      }
+
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const rows = webDb.db
+        .prepare(
+          `SELECT id, session_id, workspace_id, text, created_at
+           FROM prompt_history ${where}
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?`,
+        )
+        .all(...params, limit) as Array<{
+        id: number;
+        session_id: string | null;
+        workspace_id: string;
+        text: string;
+        created_at: number;
+      }>;
+
+      return rows.map((row) => ({
+        id: row.id,
+        sessionId: row.session_id,
+        workspaceId: row.workspace_id,
+        text: row.text,
+        createdAt: row.created_at,
+      }));
+    },
+
+    async close() {
+      if (webDb && !injectedDb) {
+        await webDb.close();
+        webDb = null;
+      }
     },
   };
 }

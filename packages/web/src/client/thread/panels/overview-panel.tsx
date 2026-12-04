@@ -10,7 +10,6 @@ import { CommandsList } from '../controls/commands-list.tsx';
 import { ExportControl } from '../controls/export-control.tsx';
 import { McpServersList } from '../controls/mcp-servers-list.tsx';
 import { sessionStateLabel } from '../session-title.ts';
-import { findSessionSubworkspace } from '../workspace-grouping.ts';
 
 interface OverviewPanelProps {
   session: Session | undefined;
@@ -49,25 +48,12 @@ export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: Ove
     );
   }
 
-  const subworkspace = findSessionSubworkspace(session, workspace);
   const facts: FactItem[] = [
     { label: 'Adapter', value: session.adapterId },
     { label: 'State', value: sessionStateLabel(session.state), mono: false },
     { label: 'Model', value: session.model ?? session.activeModel ?? 'harness default' },
     { label: 'Mode', value: session.permissionMode ?? session.modeCurrent ?? 'default' },
     { label: 'Workspace', value: workspace?.name ?? session.workspaceId, mono: false },
-    ...(subworkspace && (subworkspace.kind === 'worktree' || subworkspace.branch)
-      ? [
-          {
-            label: subworkspace.kind === 'worktree' ? 'Worktree' : 'Branch',
-            value:
-              subworkspace.branch && subworkspace.branch !== subworkspace.name
-                ? `${subworkspace.name} (${subworkspace.branch})`
-                : (subworkspace.branch ?? subworkspace.name),
-            mono: false,
-          } satisfies FactItem,
-        ]
-      : []),
     { label: 'Folder', value: session.cwd, copyable: true },
     { label: 'Native id', value: session.nativeId ?? 'none yet', copyable: session.nativeId !== null },
   ];

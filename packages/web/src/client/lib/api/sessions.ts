@@ -7,9 +7,11 @@ import type {
   NativeHistoryResponse,
   PromptAccepted,
   PromptBody,
+  PromptHistoryResponse,
   RenameBody,
   ResumeLatestBody,
   RollbackBody,
+  SessionDraft,
   SessionFilter,
   SessionResponse,
   SessionsListResponse,
@@ -19,6 +21,7 @@ import type {
   SetSessionWorkspaceBody,
   ShellBody,
   SteerBody,
+  UpdateSessionDraftBody,
 } from '../../../shared/api.ts';
 import { enc, type HttpTransport, query } from '../http-transport.ts';
 
@@ -63,10 +66,19 @@ export interface SessionApi {
     adapterId: string;
     nativeId: string;
     cwd: string;
+    workspaceId: string;
     title?: string;
-    workspaceId?: string;
   }): Promise<SessionResponse>;
   exportSession(id: string, format?: 'json' | 'markdown'): Promise<string>;
+  getDraft(id: string): Promise<SessionDraft>;
+  saveDraft(id: string, body: UpdateSessionDraftBody): Promise<SessionDraft>;
+  deleteDraft(id: string): Promise<void>;
+  promptHistory(opts?: {
+    sessionId?: string;
+    workspaceId?: string;
+    q?: string;
+    limit?: number;
+  }): Promise<PromptHistoryResponse>;
 }
 
 export function createSessionApi(transport: HttpTransport): SessionApi {
@@ -139,5 +151,18 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
     resumeNative: (body) => transport.call('POST', '/api/sessions/resume-native', body),
     exportSession: (id, format = 'json') =>
       transport.call('GET', `/api/sessions/${enc(id)}/export${query({ format })}`, undefined, true),
+    getDraft: (id) => transport.call('GET', `/api/sessions/${enc(id)}/draft`),
+    saveDraft: (id, body) => transport.call('PUT', `/api/sessions/${enc(id)}/draft`, body),
+    deleteDraft: (id) => transport.call('DELETE', `/api/sessions/${enc(id)}/draft`),
+    promptHistory: (opts = {}) =>
+      transport.call(
+        'GET',
+        `/api/prompts/history${query({
+          sessionId: opts.sessionId,
+          workspaceId: opts.workspaceId,
+          q: opts.q,
+          limit: opts.limit,
+        })}`,
+      ),
   };
 }
