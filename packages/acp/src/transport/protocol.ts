@@ -5,18 +5,22 @@
  * Nothing here touches a process or a clock, so every mapper is unit-testable with
  * a literal. The transport (`../acp.ts`) is the only place that does I/O.
  */
-import type {
-  AgentEvent,
-  Attachment,
-  AttentionOption,
-  AttentionOptionKind,
-  AttentionOutcome,
-  AttentionRequestDraft,
-  Command,
-  McpServerSpec,
-  Model,
-  PermissionMode,
-  PlanStep,
+import {
+  type AgentEvent,
+  type Attachment,
+  type AttentionOption,
+  type AttentionOptionKind,
+  type AttentionOutcome,
+  type AttentionRequestDraft,
+  type Command,
+  type McpServerSpec,
+  type Model,
+  type PermissionMode,
+  type PlanStep,
+  TOOL_KINDS,
+  type ToolKind,
+  type ToolLocation,
+  type ToolStatus,
 } from '@dirijen/core/adapter';
 
 export interface AcpModels {
@@ -174,6 +178,65 @@ export function optionForOutcome(
   }
 }
 
+const VALID_TOOL_KINDS = new Set<string>(TOOL_KINDS);
+
+function toolKindFrom(raw: unknown): ToolKind | undefined {
+  return typeof raw === 'string' && VALID_TOOL_KINDS.has(raw) ? (raw as ToolKind) : undefined;
+}
+
+function toolLocationsFrom(raw: unknown): ToolLocation[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: ToolLocation[] = [];
+  for (const item of raw) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const path = typeof rec.path === 'string' ? rec.path : undefined;
+    if (!path) continue;
+    const line = typeof rec.line === 'number' && Number.isFinite(rec.line) ? rec.line : undefined;
+    out.push(line !== undefined ? { path, line } : { path });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function isEmptyPlainObject(value: unknown): boolean {
+  const rec = asRecord(value);
+  return rec !== undefined && Object.keys(rec).length === 0;
+}
+
+function toolInputFrom(record: Record<string, unknown>): unknown {
+  const raw = record.rawInput ?? record.args;
+  if (raw === undefined) return undefined;
+  // OpenCode ACP sends `{}` on initial pending/final frames before/after real input arrives.
+  return isEmptyPlainObject(raw) ? undefined : raw;
+}
+
+function toolResultFrom(record: Record<string, unknown>): unknown {
+  const rawOutput = record.rawOutput;
+  const content = record.content;
+  const hasStructuredDiff = Array.isArray(content) && content.some((item) => asRecord(item)?.type === 'diff');
+
+  if (rawOutput === undefined || (isEmptyPlainObject(rawOutput) && content !== undefined)) {
+    return content;
+  }
+  if (hasStructuredDiff) {
+    const outRec = asRecord(rawOutput);
+    if (outRec && outRec.content === undefined) {
+      return { ...outRec, content };
+    }
+    if (!outRec) return content;
+  }
+  return rawOutput;
+}
+
+function terminalToolStatus(status: string): ToolStatus | undefined {
+  if (status === 'completed') return 'ok';
+  if (status === 'failed') return 'failed';
+  if (status === 'cancelled' || status === 'canceled' || status === 'declined' || status === 'rejected') {
+    return 'declined';
+  }
+  return undefined;
+}
+
 /** Map one `session/update` onto normalized events. */
 export function eventsFromUpdate(update: unknown): AgentEvent[] {
   const record = asRecord(update);
@@ -197,31 +260,70 @@ export function eventsFromUpdate(update: unknown): AgentEvent[] {
     }
     case 'tool_call': {
       const id = String(record.toolCallId ?? '');
-      const name = String(record.name ?? record.title ?? 'tool');
+      const title = typeof record.title === 'string' && record.title !== '' ? record.title : undefined;
+      const name = typeof record.name === 'string' && record.name !== '' ? record.name : (title ?? 'tool');
+      const input = toolInputFrom(record);
+      const kind = toolKindFrom(record.kind);
+      const locations = toolLocationsFrom(record.locations);
       return [
         {
           type: 'tool.call',
           id,
           name,
-          input: record.rawInput ?? record.args,
-          title: typeof record.title === 'string' ? record.title : undefined,
+          ...(input !== undefined ? { input } : {}),
+          ...(title !== undefined ? { title } : {}),
+          ...(kind !== undefined ? { kind } : {}),
+          ...(locations !== undefined ? { locations } : {}),
         },
       ];
     }
     case 'tool_call_update': {
       const id = String(record.toolCallId ?? '');
       const status = String(record.status ?? '');
-      // `pending`/`in_progress` are not results yet.
-      if (status !== 'completed' && status !== 'failed') {
-        return [];
+      const title = typeof record.title === 'string' && record.title !== '' ? record.title : undefined;
+      const explicitName = typeof record.name === 'string' && record.name !== '' ? record.name : undefined;
+      const input = toolInputFrom(record);
+      const kind = toolKindFrom(record.kind);
+      const locations = toolLocationsFrom(record.locations);
+      const resolvedStatus = terminalToolStatus(status);
+
+      // Non-terminal updates (`pending`, `in_progress`) often carry the real input,
+      // locations, kind, or title after an empty initial `tool_call` frame.
+      if (resolvedStatus === undefined) {
+        if (
+          explicitName === undefined &&
+          title === undefined &&
+          input === undefined &&
+          kind === undefined &&
+          locations === undefined
+        ) {
+          return [];
+        }
+        return [
+          {
+            type: 'tool.call',
+            id,
+            name: explicitName ?? title ?? 'tool',
+            ...(input !== undefined ? { input } : {}),
+            ...(title !== undefined ? { title } : {}),
+            ...(kind !== undefined ? { kind } : {}),
+            ...(locations !== undefined ? { locations } : {}),
+          },
+        ];
       }
+
+      const result = toolResultFrom(record);
       return [
         {
           type: 'tool.result',
           id,
-          status: status === 'completed' ? 'ok' : 'failed',
-          result: record.rawOutput ?? record.content,
-          title: typeof record.title === 'string' ? record.title : undefined,
+          status: resolvedStatus,
+          ...(result !== undefined ? { result } : {}),
+          ...(title !== undefined ? { title } : {}),
+          ...(explicitName !== undefined ? { name: explicitName } : {}),
+          ...(input !== undefined ? { input } : {}),
+          ...(kind !== undefined ? { kind } : {}),
+          ...(locations !== undefined ? { locations } : {}),
         },
       ];
     }

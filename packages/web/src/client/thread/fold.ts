@@ -145,6 +145,14 @@ export function createFolder(seed: readonly Message[]): Folder {
     message.blocks.push(kind === 'text' ? { type: 'text', text } : { type: 'thinking', text });
   }
 
+  function hasMeaningfulInput(value: unknown): boolean {
+    if (value === undefined) return false;
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      return Object.keys(value).length > 0;
+    }
+    return true;
+  }
+
   function findToolBlock(id: string): Extract<Block, { type: 'tool_call' }> | undefined {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const candidate = messages[index];
@@ -278,10 +286,17 @@ export function createFolder(seed: readonly Message[]): Folder {
       case 'tool.call': {
         const existing = findToolBlock(event.id);
         if (existing !== undefined) {
-          if (event.input !== undefined) existing.input = event.input;
-          if (event.title !== undefined) existing.title = event.title;
+          if (
+            event.input !== undefined &&
+            (existing.input === undefined || hasMeaningfulInput(event.input))
+          ) {
+            existing.input = event.input;
+          }
+          if (event.title !== undefined && event.title !== '') existing.title = event.title;
           if (event.kind !== undefined) existing.kind = event.kind;
-          if (event.locations !== undefined) existing.locations = event.locations;
+          if (event.locations !== undefined && event.locations.length > 0) {
+            existing.locations = event.locations;
+          }
           return;
         }
         assistantFor(where).blocks.push({
@@ -290,9 +305,11 @@ export function createFolder(seed: readonly Message[]): Folder {
           name: event.name,
           status: 'in_progress',
           ...(event.input !== undefined ? { input: event.input } : {}),
-          ...(event.title !== undefined ? { title: event.title } : {}),
+          ...(event.title !== undefined && event.title !== '' ? { title: event.title } : {}),
           ...(event.kind !== undefined ? { kind: event.kind } : {}),
-          ...(event.locations !== undefined ? { locations: event.locations } : {}),
+          ...(event.locations !== undefined && event.locations.length > 0
+            ? { locations: event.locations }
+            : {}),
         });
         return;
       }
@@ -316,11 +333,15 @@ export function createFolder(seed: readonly Message[]): Folder {
         if (block !== undefined) {
           block.status = event.status;
           if (event.result !== undefined) block.result = event.result;
-          if (event.title !== undefined) block.title = event.title;
-          if (event.name !== undefined) block.name = event.name;
-          if (event.input !== undefined) block.input = event.input;
+          if (event.title !== undefined && event.title !== '') block.title = event.title;
+          if (event.name !== undefined && event.name !== '') block.name = event.name;
+          if (event.input !== undefined && (block.input === undefined || hasMeaningfulInput(event.input))) {
+            block.input = event.input;
+          }
           if (event.kind !== undefined) block.kind = event.kind;
-          if (event.locations !== undefined) block.locations = event.locations;
+          if (event.locations !== undefined && event.locations.length > 0) {
+            block.locations = event.locations;
+          }
           return;
         }
         assistantFor(where).blocks.push({
@@ -328,10 +349,13 @@ export function createFolder(seed: readonly Message[]): Folder {
           id: event.id,
           name: event.name ?? event.title ?? event.id,
           status: event.status,
+          ...(event.title !== undefined && event.title !== '' ? { title: event.title } : {}),
           ...(event.input !== undefined ? { input: event.input } : {}),
           ...(event.result !== undefined ? { result: event.result } : {}),
           ...(event.kind !== undefined ? { kind: event.kind } : {}),
-          ...(event.locations !== undefined ? { locations: event.locations } : {}),
+          ...(event.locations !== undefined && event.locations.length > 0
+            ? { locations: event.locations }
+            : {}),
         });
         return;
       }

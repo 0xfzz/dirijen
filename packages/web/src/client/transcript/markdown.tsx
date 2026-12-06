@@ -125,7 +125,7 @@ function renderInlineTokens(tokens: readonly MarkdownToken[], keyPrefix: string)
           <span
             key={key}
             aria-hidden="true"
-            className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-[10px] text-foreground"
+            className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-ui-2xs text-foreground"
           >
             {t.checked ? '✓' : ' '}
           </span>
@@ -260,7 +260,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
               {item.task ? (
                 <span
                   aria-hidden="true"
-                  className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-[10px] text-foreground"
+                  className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-ui-2xs text-foreground"
                 >
                   {item.checked ? '✓' : ' '}
                 </span>

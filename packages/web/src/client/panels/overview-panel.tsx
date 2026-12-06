@@ -72,7 +72,7 @@ export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: Ove
               {waiting.map((request) => (
                 <li
                   key={request.id}
-                  className="rounded-lg border border-warning/50 bg-status-warning-soft px-3 py-2"
+                  className="rounded-lg border border-warning/50 bg-warning-soft px-3 py-2"
                 >
                   <div className="text-ui-sm font-medium text-foreground">{request.title}</div>
                   <div className="text-ui-2xs text-muted-foreground">{request.kind}</div>

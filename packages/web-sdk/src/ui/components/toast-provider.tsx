@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Toast, ToastViewport } from './ui/toast.tsx';
+import { Toast, type ToastAction, ToastViewport } from './ui/toast.tsx';
 
 export type ToastVariant = 'default' | 'info' | 'success' | 'warning' | 'destructive';
 
@@ -16,15 +16,17 @@ interface ToastEntry {
   id: number;
   message: string;
   variant: ToastVariant;
+  action?: ToastAction | undefined;
 }
 
 interface ToastContextValue {
-  push: (message: string, variant?: ToastVariant) => void;
+  push: (message: string, variant?: ToastVariant, action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-const AUTO_DISMISS_MS = 3800;
+const AUTO_DISMISS_MS = 4000;
+const MAX_VISIBLE_TOASTS = 2;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastEntry[]>([]);
@@ -41,9 +43,30 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const push = useCallback(
-    (message: string, variant: ToastVariant = 'default') => {
+    (message: string, variant: ToastVariant = 'default', action?: ToastAction) => {
       const id = nextId.current++;
-      setItems((current) => [...current.slice(-3), { id, message, variant }]);
+      setItems((current) => {
+        const deduped = current.filter((item) => {
+          const isDuplicate = item.message === message && item.variant === variant;
+          if (isDuplicate) {
+            const oldTimer = timers.current.get(item.id);
+            if (oldTimer !== undefined) {
+              clearTimeout(oldTimer);
+              timers.current.delete(item.id);
+            }
+          }
+          return !isDuplicate;
+        });
+        const kept = deduped.slice(-(MAX_VISIBLE_TOASTS - 1));
+        for (const dropped of deduped.slice(0, Math.max(0, deduped.length - (MAX_VISIBLE_TOASTS - 1)))) {
+          const oldTimer = timers.current.get(dropped.id);
+          if (oldTimer !== undefined) {
+            clearTimeout(oldTimer);
+            timers.current.delete(dropped.id);
+          }
+        }
+        return [...kept, { id, message, variant, action }];
+      });
       const timer = setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
       timers.current.set(id, timer);
     },
@@ -65,7 +88,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <ToastViewport>
         {items.map((item) => (
-          <Toast key={item.id} variant={item.variant} onDismiss={() => dismiss(item.id)}>
+          <Toast key={item.id} variant={item.variant} action={item.action} onDismiss={() => dismiss(item.id)}>
             {item.message}
           </Toast>
         ))}

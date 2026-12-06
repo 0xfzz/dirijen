@@ -427,7 +427,7 @@ function Select({
           }
         }}
         className={cn(
-          `flex min-h-9 w-full cursor-pointer select-none items-center justify-between gap-2 py-1.5 pl-3 pr-2.5 text-left text-sm outline-none active:scale-[0.995] data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none ${FIELD_CONTROL_SURFACE}`,
+          `flex min-h-9 w-full cursor-pointer select-none items-center justify-between gap-2 py-1.5 pl-3 pr-2.5 text-left text-ui-md outline-none coarse:min-h-11 data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none ${FIELD_CONTROL_SURFACE}`,
           className,
         )}
       >
@@ -436,6 +436,7 @@ function Select({
         </span>
         <CaretDown
           size={13}
+          weight="duotone"
           aria-hidden="true"
           className={cn(
             "shrink-0 text-muted-foreground transition-transform duration-(--duration-fast)",
@@ -457,7 +458,7 @@ function Select({
               data-state="open"
               style={menuStyle}
               className={cn(
-                "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) overflow-y-auto rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-panel-lg backdrop-blur-md outline-none",
+                "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 outline-none",
                 contentClassName,
               )}
             >
@@ -484,14 +485,14 @@ function Select({
                       if (!item.disabled) commitValue(item.value);
                     }}
                     className={cn(
-                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui-sm transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 touch-or-compact:min-h-10 touch-or-compact:py-2",
+                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui-md transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2",
                       isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
                       isSelected && "font-medium",
                     )}
                   >
                     <span className="min-w-0 flex-1 truncate">{item.content}</span>
                     {isSelected ? (
-                      <Check size={13} weight="bold" className="shrink-0 text-foreground" aria-hidden="true" />
+                      <Check size={14} weight="duotone" className="shrink-0 text-foreground" aria-hidden="true" />
                     ) : null}
                   </button>
                 );

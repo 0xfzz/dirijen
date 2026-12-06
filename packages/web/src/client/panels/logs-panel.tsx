@@ -1,5 +1,13 @@
 import type { LogEntry, LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
-import { Badge, Button, CopyButton, EmptyState, SearchInput, SegmentedControl } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  CopyButton,
+  EmptyState,
+  SearchInput,
+  SegmentedControl,
+  StatusDot,
+} from '@dirijen/web-sdk/ui';
 import { Terminal, Trash } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
@@ -178,9 +186,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
             title={following ? 'Pause auto-scroll' : 'Resume auto-scroll'}
             className="gap-1.5"
           >
-            {following ? (
-              <span className="size-1.5 animate-pulse rounded-full bg-positive" aria-hidden="true" />
-            ) : null}
+            {following ? <StatusDot tone="success" pulse className="size-1.5" /> : null}
             <span>{following ? 'Live' : 'Paused'}</span>
           </Button>
           <Button
@@ -243,7 +249,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
 
       <div
         ref={listRef}
-        className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-background/60 p-1.5 font-mono text-[11px]"
+        className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-background/60 p-1.5 font-mono text-ui-2xs"
       >
         {sourceMode === 'runtime' ? (
           filteredEntries.length === 0 ? (
@@ -276,19 +282,19 @@ export function LogsPanel({ active }: LogsPanelProps) {
                   fallback={
                     <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                        <span className="shrink-0 text-ui-2xs text-muted-foreground">
                           {formatClock(entry.ts)}
                         </span>
-                        <Badge variant={levelVariant(entry.level)} className="shrink-0 px-1 py-0 text-[10px]">
+                        <Badge variant={levelVariant(entry.level)} className="shrink-0 px-1 py-0 text-ui-2xs">
                           {entry.level}
                         </Badge>
-                        <span className="shrink-0 rounded bg-muted px-1 py-0 text-[10px] text-muted-foreground">
+                        <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
                           {entry.source}
                         </span>
                       </div>
                       <div className="break-all text-foreground">{entry.message}</div>
                       {entry.data === undefined ? null : (
-                        <div className="break-all text-[10px] text-muted-foreground">
+                        <div className="break-all text-ui-2xs text-muted-foreground">
                           {JSON.stringify(entry.data)}
                         </div>
                       )}
@@ -314,13 +320,13 @@ export function LogsPanel({ active }: LogsPanelProps) {
             {filteredEvents.map((item) => (
               <div key={item.seq} className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="shrink-0 text-[10px] text-muted-foreground">#{item.seq}</span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">{formatClock(item.at)}</span>
-                  <span className="shrink-0 rounded bg-muted px-1 py-0 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 text-ui-2xs text-muted-foreground">#{item.seq}</span>
+                  <span className="shrink-0 text-ui-2xs text-muted-foreground">{formatClock(item.at)}</span>
+                  <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
                     {item.stream}
                   </span>
                   {item.sessionId === undefined ? null : (
-                    <span className="truncate text-[10px] text-muted-foreground">{item.sessionId}</span>
+                    <span className="truncate text-ui-2xs text-muted-foreground">{item.sessionId}</span>
                   )}
                 </div>
                 <div className="break-all text-foreground">{formatEventSummary(item)}</div>

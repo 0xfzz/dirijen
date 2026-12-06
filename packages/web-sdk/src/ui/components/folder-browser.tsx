@@ -102,10 +102,7 @@ export function FolderBrowser({
   };
 
   return (
-    <div
-      data-slot="folder-browser"
-      className={cn('rounded-lg border border-border bg-background/80 p-2.5 space-y-2', className)}
-    >
+    <div data-slot="folder-browser" className={cn('space-y-2.5', className)}>
       <div className="flex flex-wrap items-center gap-1.5">
         <IconButton
           label="Parent folder"
@@ -115,7 +112,7 @@ export function FolderBrowser({
             if (data?.parent) visit(data.parent);
           }}
         >
-          <ArrowUp size={13} aria-hidden="true" />
+          <ArrowUp size={14} weight="duotone" aria-hidden="true" />
         </IconButton>
         <IconButton
           label="Home folder"
@@ -125,10 +122,10 @@ export function FolderBrowser({
             if (data) visit(data.home);
           }}
         >
-          <House size={13} aria-hidden="true" />
+          <House size={14} weight="duotone" aria-hidden="true" />
         </IconButton>
         <div
-          className="min-w-[8rem] flex-1 rounded-md bg-muted/50 px-2 py-1 font-mono text-ui-xs text-muted-foreground"
+          className="min-w-[8rem] flex-1 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 font-mono text-ui-xs text-muted-foreground"
           title={data?.path ?? initialPath ?? ''}
         >
           <span className="line-clamp-2 break-all">{data ? data.path : 'Loading…'}</span>
@@ -141,7 +138,11 @@ export function FolderBrowser({
             onClick={() => onSelect(data.path)}
             className="shrink-0 gap-1"
           >
-            {currentSelected ? <Check size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />}
+            {currentSelected ? (
+              <Check size={12} weight="duotone" aria-hidden="true" />
+            ) : (
+              <Plus size={12} weight="duotone" aria-hidden="true" />
+            )}
             <span>{currentSelected ? 'Added' : selectCurrentLabel}</span>
           </Button>
         )}
@@ -160,7 +161,7 @@ export function FolderBrowser({
           <Button
             type="button"
             variant="outline"
-            size="xs"
+            size="sm"
             aria-expanded={creating}
             aria-label={creating ? 'Cancel new folder' : 'New folder'}
             disabled={loading || data === null || creatingBusy}
@@ -169,9 +170,13 @@ export function FolderBrowser({
               setNewName('');
               setError(null);
             }}
-            className="h-8 shrink-0 gap-1 px-2"
+            className="shrink-0 gap-1.5 coarse:h-11"
           >
-            {creating ? <X size={12} aria-hidden="true" /> : <FolderPlus size={12} aria-hidden="true" />}
+            {creating ? (
+              <X size={13} weight="duotone" aria-hidden="true" />
+            ) : (
+              <FolderPlus size={13} weight="duotone" aria-hidden="true" />
+            )}
             <span>{creating ? 'Cancel' : 'New folder'}</span>
           </Button>
         )}
@@ -227,33 +232,43 @@ export function FolderBrowser({
           {filter.trim() !== '' ? 'No matching subfolders.' : 'No subfolders inside this directory.'}
         </div>
       ) : (
-        <ul className="max-h-64 divide-y divide-border/60 overflow-y-auto rounded-md border border-border/80">
+        <ul className="max-h-64 divide-y divide-border/60 overflow-y-auto overscroll-contain rounded-xl bg-card">
           {visibleEntries.map((entry) => {
             const isPicked = selectedSet.has(entry.path);
             return (
-              <li key={entry.path} className="flex items-center gap-1.5 px-1.5 py-1">
+              <li key={entry.path} className="flex items-center gap-1.5 px-2 py-1">
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
+                  size="sm"
                   onClick={() => visit(entry.path)}
                   title={`Open ${entry.path}`}
-                  className="h-7 min-h-0 min-w-0 flex-1 justify-start gap-1.5 px-1.5 text-left font-normal"
+                  className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
                 >
                   {entry.isWorktree ? (
-                    <GitBranch size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <GitBranch
+                      size={14}
+                      weight="duotone"
+                      className="shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <FolderSimple size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <FolderSimple
+                      size={14}
+                      weight="duotone"
+                      className="shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                   )}
-                  <span className="min-w-0 flex-1 truncate text-ui-xs font-medium text-foreground">
+                  <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
                     {entry.name}
                   </span>
                   {entry.isWorktree ? (
-                    <Badge variant="outline" size="sm" className="shrink-0 text-[10px]">
+                    <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs">
                       worktree
                     </Badge>
                   ) : entry.isGitRepo ? (
-                    <Badge variant="secondary" size="sm" className="shrink-0 text-[10px]">
+                    <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs">
                       git
                     </Badge>
                   ) : null}
@@ -263,14 +278,14 @@ export function FolderBrowser({
                   size="icon-sm"
                   onClick={() => onSelect(entry.path)}
                   className={cn(
-                    'size-6 shrink-0 touch-or-compact:size-7',
+                    'shrink-0',
                     isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
                   {isPicked ? (
-                    <Check size={12} weight="bold" aria-hidden="true" />
+                    <Check size={13} weight="duotone" aria-hidden="true" />
                   ) : (
-                    <Plus size={12} aria-hidden="true" />
+                    <Plus size={13} weight="duotone" aria-hidden="true" />
                   )}
                 </IconButton>
               </li>

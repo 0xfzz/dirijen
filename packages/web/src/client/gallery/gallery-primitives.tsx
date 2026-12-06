@@ -102,10 +102,37 @@ const TOKEN_SWATCHES = [
   { name: '--primary', className: 'bg-primary text-primary-foreground border-transparent' },
   { name: '--destructive', className: 'bg-destructive text-destructive-foreground border-transparent' },
   { name: '--sidebar', className: 'bg-sidebar text-sidebar-foreground border-sidebar-border' },
-  { name: '--positive-soft', className: 'bg-positive-soft text-foreground border-positive/40' },
-  { name: '--status-warning-soft', className: 'bg-status-warning-soft text-foreground border-warning/40' },
-  { name: '--info-soft', className: 'bg-info-soft text-foreground border-info/40' },
-  { name: '--danger-soft', className: 'bg-danger-soft text-foreground border-destructive/40' },
+  { name: '--positive-soft', className: 'bg-positive-soft text-foreground border-transparent' },
+  { name: '--warning-soft', className: 'bg-warning-soft text-foreground border-transparent' },
+  { name: '--info-soft', className: 'bg-info-soft text-foreground border-transparent' },
+  { name: '--destructive-soft', className: 'bg-destructive-soft text-foreground border-transparent' },
+] as const;
+
+/** One name per intent; `-soft` and `-border` derive from the solid via color-mix. */
+const INTENT_SWATCHES = [
+  { name: '--info', label: 'Info', soft: 'bg-info-soft', fg: 'text-info', solid: 'bg-info' },
+  {
+    name: '--positive',
+    label: 'Positive',
+    soft: 'bg-positive-soft',
+    fg: 'text-positive',
+    solid: 'bg-positive',
+  },
+  { name: '--warning', label: 'Warning', soft: 'bg-warning-soft', fg: 'text-warning', solid: 'bg-warning' },
+  {
+    name: '--destructive',
+    label: 'Destructive',
+    soft: 'bg-destructive-soft',
+    fg: 'text-destructive',
+    solid: 'bg-destructive',
+  },
+] as const;
+
+/** The whole shadow vocabulary: three magnitudes, plus two edge-anchored variants. */
+const ELEVATION = [
+  { token: '--elev-1', use: 'Cards, inputs, buttons at rest', className: 'shadow-elev-1' },
+  { token: '--elev-2', use: 'Popovers, menus, hover surfaces', className: 'shadow-elev-2' },
+  { token: '--elev-3', use: 'Dialogs, sheets, toasts', className: 'shadow-elev-3' },
 ] as const;
 
 export function GallerySection({
@@ -135,7 +162,7 @@ export function FoundationsSection() {
     <GallerySection
       id="foundations"
       title="Foundations & Tokens"
-      description="Neutral light/dark surfaces, semantic status tokens, type scale, and monochrome elevation defined in globals.css."
+      description="Warm neutral surfaces, a four-intent palette with derived tints, an 11px type floor, and a three-rung elevation ladder — one separation mechanism per surface."
     >
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {TOKEN_SWATCHES.map((swatch) => (
@@ -147,14 +174,33 @@ export function FoundationsSection() {
 
       <Separator />
 
+      <div className="space-y-2">
+        <div className="text-ui-xs font-medium text-muted-foreground">
+          Intent palette — one name per intent; the soft and border tints derive from the solid
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {INTENT_SWATCHES.map((intent) => (
+            <div key={intent.name} className={`space-y-1.5 rounded-lg p-2.5 ${intent.soft}`}>
+              <div className="font-mono text-ui-2xs font-medium">{intent.name}</div>
+              <div className={`text-ui-sm font-medium ${intent.fg}`}>{intent.label}</div>
+              <div className={`h-1.5 w-full rounded-full ${intent.solid}`} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Separator />
+
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
           <div className="text-ui-xs font-medium text-muted-foreground">Typography scale</div>
-          <div className="text-ui-2xs text-muted-foreground">ui-2xs (10px) · Metadata &amp; hints</div>
-          <div className="text-ui-xs text-muted-foreground">ui-xs (11px) · Labels &amp; chips</div>
-          <div className="text-ui-sm text-foreground">ui-sm (12px) · Compact body copy</div>
-          <div className="text-ui-md text-foreground">ui-md (13px) · Sidebar &amp; list items</div>
-          <div className="text-ui-lg font-semibold text-foreground">ui-lg (14px) · Panel headings</div>
+          <div className="text-ui-2xs text-muted-foreground">
+            ui-2xs (11px) · Floor: kbd &amp; dense table cells
+          </div>
+          <div className="text-ui-xs text-muted-foreground">ui-xs (12px) · Metadata &amp; captions</div>
+          <div className="text-ui-sm text-muted-foreground">ui-sm (13px) · Hints &amp; secondary body</div>
+          <div className="text-ui-md text-foreground">ui-md (14px) · Body &amp; list rows — the default</div>
+          <div className="text-ui-lg font-semibold text-foreground">ui-lg (15px) · Panel headings</div>
           <div className="text-ui-xl font-semibold text-foreground">ui-xl (16px) · Dialog titles</div>
         </div>
         <div className="space-y-2">
@@ -167,6 +213,33 @@ export function FoundationsSection() {
             <Badge variant="outline">rounded-2xl (16px)</Badge>
           </div>
         </div>
+      </div>
+
+      <Separator />
+
+      <div className="space-y-2">
+        <div className="text-ui-xs font-medium text-muted-foreground">
+          Elevation ladder — three rungs, solid offsets, no inset highlights
+        </div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {ELEVATION.map((step) => (
+            <div key={step.token} className={`rounded-lg bg-popover p-3 ${step.className}`}>
+              <div className="font-mono text-ui-2xs font-medium">{step.token}</div>
+              <div className="text-ui-2xs text-muted-foreground">{step.use}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Separator />
+
+      <div className="space-y-1">
+        <div className="text-ui-xs font-medium text-muted-foreground">Separation rule</div>
+        <p className="text-ui-sm text-foreground">
+          One mechanism per surface — fill, border, or shadow, never two. Base surfaces separate by fill
+          contrast; a border is for adjacent surfaces that share a fill, or a whisper hairline; only genuinely
+          floating surfaces add an elevation rung. No semantic text is smaller than the 11px floor.
+        </p>
       </div>
     </GallerySection>
   );
@@ -262,7 +335,7 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
             </Alert>
           </div>
 
-          <Card className="bg-muted/20">
+          <Card variant="outlined">
             <CardHeader>
               <CardTitle>Nested Card Surface</CardTitle>
               <CardDescription>
@@ -270,7 +343,8 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
               </CardDescription>
             </CardHeader>
             <CardContent className="text-ui-sm text-muted-foreground">
-              Consistent monochrome card surface with subtle elevation shadow.
+              Single-mechanism separation: tonal fill by default, hairline outline when resting on a matching
+              surface.
             </CardContent>
             <CardFooter className="border-t border-border/60 pt-3">
               <Button type="button" size="xs" variant="outline">
@@ -568,9 +642,14 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
                 </Button>
               ))}
             </div>
-            <ToastViewport className="static left-auto top-auto grid w-full max-w-none translate-x-0 gap-2 sm:grid-cols-2">
+            <ToastViewport className="static top-auto left-auto grid w-full max-w-none translate-x-0 items-stretch gap-2 sm:grid-cols-2">
               {TOAST_VARIANTS.map((variant) => (
-                <Toast key={variant} variant={variant} onDismiss={() => {}}>
+                <Toast
+                  key={variant}
+                  variant={variant}
+                  action={variant === 'info' ? { label: 'Undo', onClick: () => {} } : undefined}
+                  onDismiss={() => {}}
+                >
                   {`Toast variant="${variant}" preview`}
                 </Toast>
               ))}

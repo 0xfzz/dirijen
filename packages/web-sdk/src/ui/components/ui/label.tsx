@@ -8,7 +8,7 @@ function Label({ className, ...props }: React.ComponentProps<"label">) {
   return (
     <label
       data-slot="label"
-      className={cn("select-none text-sm font-medium leading-none", className)}
+      className={cn("select-none text-ui-sm font-medium leading-(--ui-leading-tight)", className)}
       {...props}
     />
   );

@@ -38,10 +38,13 @@ export const BLOCK_TYPES = [
   'error',
 ] as const satisfies readonly Block['type'][];
 
+type DiffBlock = Extract<Block, { type: 'diff' }>;
+
 type BlockRendererMap = {
   readonly [K in Block['type']]: ComponentType<{
     block: Extract<Block, { type: K }>;
     plain?: boolean;
+    linkedDiffs?: readonly DiffBlock[] | undefined;
   }>;
 };
 
@@ -69,14 +72,22 @@ export const BLOCK_RENDERERS: BlockRendererMap = {
  * translator delegates to, so a plugin translator registered at priority > 0
  * can intercept, wrap, or replace any block kind.
  */
-export function BuiltInBlockView({ block, plain = false }: { block: Block; plain?: boolean }) {
+export function BuiltInBlockView({
+  block,
+  plain = false,
+  linkedDiffs,
+}: {
+  block: Block;
+  plain?: boolean;
+  linkedDiffs?: readonly DiffBlock[] | undefined;
+}) {
   const Renderer = BLOCK_RENDERERS[block.type] as
-    | ComponentType<{ block: Block; plain?: boolean }>
+    | ComponentType<{ block: Block; plain?: boolean; linkedDiffs?: readonly DiffBlock[] | undefined }>
     | undefined;
   if (Renderer === undefined) {
     return <UnknownBlockView block={block} />;
   }
-  return <Renderer block={block} plain={plain} />;
+  return <Renderer block={block} plain={plain} linkedDiffs={linkedDiffs} />;
 }
 
 /**
@@ -84,16 +95,32 @@ export function BuiltInBlockView({ block, plain = false }: { block: Block; plain
  * to the built-in renderer when no translator claims it (malformed / future
  * payloads). `plain` is carried in the display context.
  */
-export function BlockView({ block, plain = false }: { block: Block; plain?: boolean }) {
+export function BlockView({
+  block,
+  plain = false,
+  linkedDiffs,
+}: {
+  block: Block;
+  plain?: boolean;
+  linkedDiffs?: readonly DiffBlock[] | undefined;
+}) {
   // A block arrives off the wire, and the wire is not a type system: a malformed
   // payload (`null`, a bare string) must not take the whole thread down.
   if (typeof block !== 'object' || block === null) {
     return <UnknownBlockView block={block} />;
   }
-  return <TranslatedBlockView block={block} plain={plain} />;
+  return <TranslatedBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} />;
 }
 
-function TranslatedBlockView({ block, plain }: { block: Block; plain: boolean }) {
+function TranslatedBlockView({
+  block,
+  plain,
+  linkedDiffs,
+}: {
+  block: Block;
+  plain: boolean;
+  linkedDiffs?: readonly DiffBlock[] | undefined;
+}) {
   const input = useMemo<DisplayInput>(
     () => ({
       id: `block:${block.type}`,
@@ -105,5 +132,10 @@ function TranslatedBlockView({ block, plain }: { block: Block; plain: boolean })
     }),
     [block, plain],
   );
-  return <DisplayTarget input={input} fallback={<BuiltInBlockView block={block} plain={plain} />} />;
+  return (
+    <DisplayTarget
+      input={input}
+      fallback={<BuiltInBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} />}
+    />
+  );
 }

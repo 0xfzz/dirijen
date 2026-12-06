@@ -85,7 +85,7 @@ function RadioGroupItem({ value, className, disabled, ...props }: RadioGroupItem
         data-slot="radio-group-item"
         data-state={checked ? "checked" : "unchecked"}
         className={cn(
-          "relative size-4 shrink-0 cursor-pointer appearance-none rounded-full border transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) ease-(--ease-standard) outline-none active:scale-90 focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 disabled:cursor-not-allowed disabled:opacity-50 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-3.5",
+          "relative size-4 shrink-0 cursor-pointer appearance-none rounded-full border transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) ease-(--ease-standard) outline-none coarse:active:scale-90 focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 disabled:cursor-not-allowed disabled:opacity-50 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-3.5",
           checked ? "border-primary bg-primary shadow-none hover:brightness-105" : CHOICE_CONTROL_SURFACE,
           className,
         )}

@@ -215,7 +215,7 @@ export function SessionsSidebar({
           aria-label="Filter conversations"
           clearLabel="Clear filter"
           trailingHint={
-            <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground wide:inline">
+            <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground wide:inline">
               ⌘K
             </kbd>
           }

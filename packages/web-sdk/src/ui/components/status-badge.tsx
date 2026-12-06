@@ -1,15 +1,24 @@
 import type { Session } from '@dirijen/web-sdk';
+import { CheckCircle, CircleNotch, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
 import { cn } from '../lib/utils.ts';
 import { Badge } from './ui/badge.tsx';
 
 export type StatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 
+const TONE_FG: Record<StatusTone, string> = {
+  neutral: 'text-muted-foreground',
+  info: 'text-info',
+  success: 'text-positive',
+  warning: 'text-warning',
+  danger: 'text-destructive',
+};
+
 const DOT_CLASS: Record<StatusTone, string> = {
-  neutral: 'bg-subtle-foreground/60',
+  neutral: 'bg-subtle-foreground',
   info: 'bg-info',
   success: 'bg-positive',
-  warning: 'bg-status-warning',
-  danger: 'bg-danger-bright',
+  warning: 'bg-warning',
+  danger: 'bg-destructive',
 };
 
 const BADGE_VARIANT: Record<
@@ -39,7 +48,41 @@ export function sessionTone(state: Session['state']): StatusTone {
   }
 }
 
-/** Small semantic status dot, optionally pulsing when active. */
+/**
+ * The state glyph carries what colour alone used to: a spinner while work is in
+ * flight, a check when it lands, a warning when it needs a person, an octagon
+ * when it failed. Idle stays quiet — no glyph, just the word, so shape *and*
+ * colour *and* text all agree and the pill never depends on colour alone.
+ */
+function StatusGlyph({ tone, pulse }: { tone: StatusTone; pulse: boolean }) {
+  const className = cn('shrink-0', TONE_FG[tone]);
+  switch (tone) {
+    case 'success':
+      return <CheckCircle size={13} weight="duotone" className={className} aria-hidden="true" />;
+    case 'warning':
+      return <WarningCircle size={13} weight="duotone" className={className} aria-hidden="true" />;
+    case 'danger':
+      return <WarningOctagon size={13} weight="duotone" className={className} aria-hidden="true" />;
+    case 'info':
+      return (
+        <CircleNotch
+          size={13}
+          weight="duotone"
+          className={cn(className, pulse && 'animate-spin')}
+          aria-hidden="true"
+        />
+      );
+    default:
+      return null;
+  }
+}
+
+/**
+ * Presence dot for avatars and live regions — the one place a bare dot is
+ * allowed, because it sits *on* a surface that carries its own label. `pulse`
+ * emits a scale-out halo rather than dimming the dot itself, so liveness never
+ * reads as a web loading shimmer.
+ */
 export function StatusDot({
   tone = 'neutral',
   pulse = false,
@@ -50,37 +93,32 @@ export function StatusDot({
   className?: string;
 }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'inline-block size-2 shrink-0 rounded-full',
-        DOT_CLASS[tone],
-        pulse ? 'animate-pulse' : '',
-        className,
-      )}
-    />
+    <span aria-hidden="true" className={cn('relative inline-flex size-2 shrink-0', className)}>
+      {pulse ? <span className={cn('pi-halo absolute inset-0 rounded-full', DOT_CLASS[tone])} /> : null}
+      <span className={cn('relative size-full rounded-full', DOT_CLASS[tone])} />
+    </span>
   );
 }
 
-/** Quiet, unified status pill with a leading semantic dot. */
+/** Unified status pill: a state glyph plus the word. */
 export function StatusBadge({
   tone = 'neutral',
   pulse = false,
-  size = 'sm',
+  size = 'status',
   children,
   className,
   title,
 }: {
   tone?: StatusTone;
   pulse?: boolean;
-  size?: 'default' | 'sm';
+  size?: 'status' | 'default' | 'sm';
   children: string;
   className?: string;
   title?: string;
 }) {
   return (
-    <Badge variant={BADGE_VARIANT[tone]} size={size} title={title} className={cn('gap-1.5', className)}>
-      <StatusDot tone={tone} pulse={pulse} className="size-1.5" />
+    <Badge variant={BADGE_VARIANT[tone]} size={size} title={title} className={cn(className)}>
+      <StatusGlyph tone={tone} pulse={pulse} />
       {children}
     </Badge>
   );

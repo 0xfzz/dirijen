@@ -4,7 +4,9 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { replayMapLine } from '@dirijen/exec';
 import { approvalDraft, decisionFor, eventsFromNotification } from '../src/app-server.ts';
+import { codexSpec } from '../src/codex.ts';
 
 test('turns — a turn ends with a stop reason the protocol can compare', () => {
   assert.deepEqual(eventsFromNotification('turn/completed', { turn: { id: 't', status: 'completed' } }), [
@@ -163,4 +165,75 @@ test('approvals — a request we do not model is refused, not guessed at', () =>
 
 test('unknown — a notification with no mapping yields nothing here (the session keeps it as raw)', () => {
   assert.deepEqual(eventsFromNotification('something/new', { threadId: 't' }), []);
+});
+
+test('mcp and array commands — mcp failures keep error body and array commands join cleanly', () => {
+  assert.deepEqual(
+    eventsFromNotification('item/started', {
+      item: { type: 'commandExecution', id: 'c_arr', command: ['/bin/bash', '-lc', 'pwd'] },
+    }),
+    [
+      {
+        type: 'tool.call',
+        id: 'c_arr',
+        name: 'shell',
+        input: { command: '/bin/bash -lc pwd' },
+        title: '/bin/bash -lc pwd',
+        kind: 'execute',
+      },
+    ],
+  );
+
+  assert.deepEqual(
+    eventsFromNotification('item/completed', {
+      item: { type: 'mcpToolCall', id: 'm1', error: { message: 'not found' } },
+    }),
+    [{ type: 'tool.result', id: 'm1', status: 'failed', result: { message: 'not found' } }],
+  );
+});
+
+test('codex exec — command_execution emits both tool.call and tool.result', async () => {
+  const mapLine = replayMapLine(codexSpec, { cwd: '/tmp/work' });
+  const started = await mapLine(
+    JSON.stringify({
+      type: 'item.started',
+      item: { id: 'cmd_1', type: 'command_execution', command: 'ls -la', status: 'in_progress' },
+    }),
+  );
+  assert.deepEqual(started, [
+    {
+      type: 'tool.call',
+      id: 'cmd_1',
+      name: 'shell',
+      input: { command: 'ls -la' },
+      title: 'ls -la',
+      kind: 'execute',
+    },
+  ]);
+
+  const completed = await mapLine(
+    JSON.stringify({
+      type: 'item.completed',
+      item: {
+        id: 'cmd_1',
+        type: 'command_execution',
+        command: 'ls -la',
+        status: 'completed',
+        exit_code: 2,
+        aggregated_output: 'err\n',
+      },
+    }),
+  );
+  assert.deepEqual(completed, [
+    {
+      type: 'tool.result',
+      id: 'cmd_1',
+      status: 'failed',
+      name: 'shell',
+      kind: 'execute',
+      input: { command: 'ls -la' },
+      title: 'ls -la',
+      result: { exitCode: 2, output: 'err\n' },
+    },
+  ]);
 });

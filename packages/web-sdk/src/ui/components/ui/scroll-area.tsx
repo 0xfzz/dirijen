@@ -10,8 +10,15 @@ function ScrollArea({
   ...props
 }: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {
   return (
-    <ScrollAreaPrimitive.Root data-slot="scroll-area" className={cn("relative overflow-hidden", className)} {...props}>
-      <ScrollAreaPrimitive.Viewport data-slot="scroll-area-viewport" className="size-full outline-none [&>div]:!block [&>div]:min-w-0">
+    <ScrollAreaPrimitive.Root
+      data-slot="scroll-area"
+      className={cn("group/scroll relative overflow-hidden", className)}
+      {...props}
+    >
+      <ScrollAreaPrimitive.Viewport
+        data-slot="scroll-area-viewport"
+        className="size-full overscroll-contain outline-none [&>div]:!block [&>div]:min-w-0"
+      >
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />
@@ -30,14 +37,14 @@ function ScrollBar({
       data-slot="scroll-area-scrollbar"
       orientation={orientation}
       className={cn(
-        "flex touch-none select-none p-px transition-colors",
-        orientation === "vertical" && "h-full w-2.5 border-transparent",
-        orientation === "horizontal" && "h-2.5 flex-col border-transparent",
+        "flex touch-none select-none p-px opacity-55 transition-opacity duration-(--duration-fast) hover:opacity-100 group-hover/scroll:opacity-100",
+        orientation === "vertical" && "h-full w-2 border-transparent",
+        orientation === "horizontal" && "h-2 flex-col border-transparent",
         className,
       )}
       {...props}
     >
-      <ScrollAreaPrimitive.ScrollAreaThumb data-slot="scroll-area-thumb" className="bg-border relative flex-1 rounded-full" />
+      <ScrollAreaPrimitive.ScrollAreaThumb data-slot="scroll-area-thumb" className="relative flex-1 rounded-full bg-border" />
     </ScrollAreaPrimitive.ScrollAreaScrollbar>
   );
 }

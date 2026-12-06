@@ -8,29 +8,29 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 
 const buttonVariants = cva(
-  "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium tracking-[-0.005em] select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive",
+  "relative inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg text-ui-md font-medium select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive",
   {
     variants: {
       variant: {
         default:
-          "border border-black/15 dark:border-white/12 bg-button-primary text-button-primary-foreground shadow-button-primary hover:bg-button-primary-hover active:translate-y-[0.5px] active:scale-[0.98] active:bg-button-primary-active active:shadow-button-pressed",
+          "border border-transparent bg-button-primary text-button-primary-foreground shadow-elev-1 hover:bg-button-primary-hover active:bg-button-primary-active active:opacity-90 coarse:active:scale-[0.97] active:shadow-none",
         destructive:
-          "border border-black/15 dark:border-white/12 bg-button-destructive text-button-destructive-foreground shadow-button-primary hover:bg-button-destructive-hover active:translate-y-[0.5px] active:scale-[0.98] active:bg-button-destructive-active active:shadow-button-pressed focus-visible:ring-destructive/25 dark:focus-visible:ring-destructive/35",
+          "border border-transparent bg-button-destructive text-button-destructive-foreground shadow-elev-1 hover:bg-button-destructive-hover active:bg-button-destructive-active active:opacity-90 coarse:active:scale-[0.97] active:shadow-none focus-visible:ring-destructive/25 dark:focus-visible:ring-destructive/35",
         outline:
-          "border border-button-border bg-button text-foreground shadow-button hover:border-button-border-hover hover:bg-button-hover active:translate-y-[0.5px] active:scale-[0.98] active:bg-button-active active:shadow-button-pressed aria-[expanded=true]:border-button-border-hover aria-[expanded=true]:bg-button-hover",
+          "border border-button-border bg-button text-foreground hover:border-button-border-hover hover:bg-button-hover active:bg-button-active active:opacity-90 coarse:active:scale-[0.97] aria-[expanded=true]:border-button-border-hover aria-[expanded=true]:bg-button-hover",
         secondary:
-          "border border-button-secondary-border bg-button-secondary text-secondary-foreground hover:bg-button-secondary-hover active:translate-y-[0.5px] active:scale-[0.98] active:bg-button-secondary-active aria-[expanded=true]:bg-button-secondary-hover",
+          "border border-button-secondary-border bg-button-secondary text-secondary-foreground hover:bg-button-secondary-hover active:bg-button-secondary-active active:opacity-90 coarse:active:scale-[0.97] aria-[expanded=true]:bg-button-secondary-hover",
         ghost:
-          "hover:bg-button-ghost-hover hover:text-foreground active:scale-[0.98] active:bg-button-ghost-active aria-[expanded=true]:bg-button-ghost-hover aria-[expanded=true]:text-foreground",
-        link: "text-primary underline-offset-4 hover:underline active:scale-100",
+          "hover:bg-button-ghost-hover hover:text-foreground active:bg-button-ghost-active active:opacity-90 coarse:active:scale-[0.97] aria-[expanded=true]:bg-button-ghost-hover aria-[expanded=true]:text-foreground",
+        link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-3.5 py-2 has-[>svg]:px-3",
-        sm: "h-8 gap-1.5 px-3 text-ui-md has-[>svg]:px-2.5",
-        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5",
+        default: "h-9 px-3.5 py-2 has-[>svg]:px-3 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
+        sm: "h-8 gap-1.5 px-3 text-ui-sm has-[>svg]:px-2.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
+        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2",
         lg: "h-10 px-5 has-[>svg]:px-4",
-        icon: "size-9",
-        "icon-sm": "size-7",
+        icon: "size-9 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-1",
+        "icon-sm": "size-7 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2",
       },
       shape: {
         default: "",

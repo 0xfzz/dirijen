@@ -9,6 +9,7 @@ import {
   CopyButton,
   EmptyState,
   Skeleton,
+  StatusDot,
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { ArrowBendUpLeft, ArrowDown, CaretRight, ChatCircleDots } from '@phosphor-icons/react';
@@ -89,7 +90,52 @@ function segmentBlocks(blocks: readonly Block[]): Segment[] {
   return segments;
 }
 
-function ActivityGroup({ blocks }: { blocks: readonly Block[] }) {
+type DiffBlock = Extract<Block, { type: 'diff' }>;
+
+/**
+ * Attach sibling `diff` blocks carrying a `toolId` to their owning `tool_call`
+ * inside the same message so harnesses like Codex render diffs inside one card
+ * while orphan/unlinked diffs remain standalone `DiffBlockView` cards.
+ */
+function foldLinkedDiffs(blocks: readonly Block[]): {
+  blocks: readonly Block[];
+  diffsByToolId: Map<string, DiffBlock[]>;
+} {
+  const toolIds = new Set<string>();
+  for (const block of blocks) {
+    if (typeof block === 'object' && block !== null && block.type === 'tool_call') {
+      toolIds.add(block.id);
+    }
+  }
+  if (toolIds.size === 0) return { blocks, diffsByToolId: new Map() };
+
+  const diffsByToolId = new Map<string, DiffBlock[]>();
+  const filtered: Block[] = [];
+  for (const block of blocks) {
+    if (
+      typeof block === 'object' &&
+      block !== null &&
+      block.type === 'diff' &&
+      block.toolId !== undefined &&
+      toolIds.has(block.toolId)
+    ) {
+      const existing = diffsByToolId.get(block.toolId);
+      if (existing) existing.push(block);
+      else diffsByToolId.set(block.toolId, [block]);
+      continue;
+    }
+    filtered.push(block);
+  }
+  return diffsByToolId.size > 0 ? { blocks: filtered, diffsByToolId } : { blocks, diffsByToolId };
+}
+
+function ActivityGroup({
+  blocks,
+  diffsByToolId,
+}: {
+  blocks: readonly Block[];
+  diffsByToolId: ReadonlyMap<string, readonly DiffBlock[]>;
+}) {
   const hasAttention = blocks.some(isActiveOrFailed);
   const [open, setOpen] = useState(hasAttention);
 
@@ -121,7 +167,7 @@ function ActivityGroup({ blocks }: { blocks: readonly Block[] }) {
     >
       <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/40">
         {running ? (
-          <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
+          <StatusDot tone="info" pulse />
         ) : (
           <CaretRight
             size={13}
@@ -144,8 +190,12 @@ function ActivityGroup({ blocks }: { blocks: readonly Block[] }) {
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-1.5 border-t border-border/50 p-2">
         {blocks.map((block, offset) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
-          <BlockView key={offset} block={block} />
+          <BlockView
+            // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
+            key={offset}
+            block={block}
+            linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
+          />
         ))}
       </CollapsibleContent>
     </Collapsible>
@@ -194,7 +244,10 @@ const MessageRow = memo(function MessageRow({
   const trailingBlock = message.blocks.at(-1);
   const trailingUsage =
     !isUser && trailingBlock !== undefined && trailingBlock.type === 'usage' ? trailingBlock : null;
-  const displayBlocks = trailingUsage === null ? message.blocks : message.blocks.slice(0, -1);
+  const rawDisplayBlocks = trailingUsage === null ? message.blocks : message.blocks.slice(0, -1);
+  const { blocks: displayBlocks, diffsByToolId } = isUser
+    ? { blocks: rawDisplayBlocks, diffsByToolId: new Map<string, DiffBlock[]>() }
+    : foldLinkedDiffs(rawDisplayBlocks);
   const segments = isUser ? null : segmentBlocks(displayBlocks);
   const usageText = trailingUsage === null ? null : formatUsageSummary(trailingUsage);
   const timeText = message.at > 0 ? formatRelativeTime(message.at) : '';
@@ -250,7 +303,7 @@ const MessageRow = memo(function MessageRow({
               <div
                 className={
                   isUser
-                    ? 'space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-card'
+                    ? 'space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-elev-1'
                     : 'space-y-2.5'
                 }
               >
@@ -262,9 +315,19 @@ const MessageRow = memo(function MessageRow({
                 ) : (
                   segments.map((seg) =>
                     seg.kind === 'activity_group' ? (
-                      <ActivityGroup key={`grp-${seg.startIndex}`} blocks={seg.blocks} />
+                      <ActivityGroup
+                        key={`grp-${seg.startIndex}`}
+                        blocks={seg.blocks}
+                        diffsByToolId={diffsByToolId}
+                      />
                     ) : (
-                      <BlockView key={`blk-${seg.startIndex}`} block={seg.block} />
+                      <BlockView
+                        key={`blk-${seg.startIndex}`}
+                        block={seg.block}
+                        linkedDiffs={
+                          seg.block.type === 'tool_call' ? diffsByToolId.get(seg.block.id) : undefined
+                        }
+                      />
                     ),
                   )
                 )}
@@ -534,7 +597,7 @@ export function TranscriptView({
           )}
           {busy ? (
             <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-              <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
+              <StatusDot tone="info" pulse />
               <span>Working…</span>
             </div>
           ) : null}
@@ -552,7 +615,7 @@ export function TranscriptView({
               event.preventDefault();
             }}
             onClick={jumpToLatest}
-            className="pointer-events-auto h-8 gap-1.5 bg-background/95 px-3 text-ui-xs shadow-raised backdrop-blur-xs touch-manipulation"
+            className="pointer-events-auto h-8 gap-1.5 bg-background/95 px-3 text-ui-xs shadow-elev-2 backdrop-blur-xs touch-manipulation"
           >
             <ArrowDown size={13} weight="bold" aria-hidden="true" />
             <span>Jump to latest</span>

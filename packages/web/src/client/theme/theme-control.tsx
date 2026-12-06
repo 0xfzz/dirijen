@@ -111,10 +111,10 @@ export function ThemeControl({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="text-ui-sm font-medium">{option.label}</div>
-                <div className="text-ui-2xs text-muted-foreground">{option.hint}</div>
+                <div className="text-ui-xs text-muted-foreground">{option.hint}</div>
               </div>
               {preference === option.value ? (
-                <Check size={14} weight="bold" className="shrink-0 text-primary" aria-hidden="true" />
+                <Check size={14} className="shrink-0 text-primary" aria-hidden="true" />
               ) : null}
             </div>
           </DropdownMenuItem>
@@ -130,10 +130,10 @@ export function ThemeControl({
                 <div className="flex flex-1 items-center gap-2.5">
                   <div className="min-w-0 flex-1">
                     <div className="text-ui-sm font-medium">{theme.name}</div>
-                    <div className="text-ui-2xs text-muted-foreground">Plugin theme</div>
+                    <div className="text-ui-xs text-muted-foreground">Plugin theme</div>
                   </div>
                   {registeredThemeId === theme.id ? (
-                    <Check size={14} weight="bold" className="shrink-0 text-primary" aria-hidden="true" />
+                    <Check size={14} className="shrink-0 text-primary" aria-hidden="true" />
                   ) : null}
                 </div>
               </DropdownMenuItem>

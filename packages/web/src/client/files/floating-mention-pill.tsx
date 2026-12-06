@@ -33,7 +33,7 @@ export function FloatingMentionPill({
 
   return (
     <div
-      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) flex max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 shadow-raised"
+      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) flex max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 shadow-elev-2"
       style={
         {
           '--mention-top': `${anchor.top}px`,

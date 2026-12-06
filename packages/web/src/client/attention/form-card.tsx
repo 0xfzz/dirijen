@@ -411,12 +411,12 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                       </span>
                     </Label>
                     {field.description === undefined ? null : (
-                      <SafeText id={shownError === null ? descId : undefined} className="text-ui-2xs pl-6">
+                      <SafeText id={shownError === null ? descId : undefined} className="text-ui-xs pl-6">
                         {field.description}
                       </SafeText>
                     )}
                     {shownError === null ? null : (
-                      <p id={descId} role="alert" className="pl-6 text-ui-2xs text-destructive">
+                      <p id={descId} role="alert" className="pl-6 text-ui-xs text-destructive">
                         {shownError}
                       </p>
                     )}
@@ -475,7 +475,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                       })}
                     </div>
                     {shownError === null ? null : (
-                      <p id={errorId} role="alert" className="text-ui-2xs text-destructive">
+                      <p id={errorId} role="alert" className="text-ui-xs text-destructive">
                         {shownError}
                       </p>
                     )}
@@ -512,7 +512,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
             Submit form
           </Button>
         ) : (
-          <p className="text-ui-2xs text-muted-foreground">
+          <p className="text-ui-xs text-muted-foreground">
             This harness does not accept form submissions, so they are not offered.
           </p>
         )}

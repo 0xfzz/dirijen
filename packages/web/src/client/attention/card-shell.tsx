@@ -11,16 +11,7 @@
  */
 
 import type { AttentionRequest } from '@dirijen/web-sdk';
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@dirijen/web-sdk/ui';
+import { Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, WarningCircle } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
@@ -139,46 +130,52 @@ interface AttentionFrameProps {
 }
 
 /** The bordered card in the thread: kind, title, untrusted detail, then actions. */
+/**
+ * An inline prompt, not a card. One hairline above and below is the *only*
+ * separation mechanism — no tint fill, no coloured border, no header band, no
+ * shadow, no icon tile — so it cannot read as a box-in-a-box inside the thread.
+ * Intent lives in exactly one element: the inline glyph, plus the title colour
+ * for a hard stop.
+ */
 export function AttentionFrame({ request, tone = 'default', children }: AttentionFrameProps) {
   const dangerous = tone === 'danger';
   return (
-    <Card
+    <div
       data-block="attention"
       data-kind={request.kind}
-      className={cn(
-        'gap-0 overflow-hidden py-0 shadow-card',
-        dangerous ? 'border-destructive/25 bg-danger-soft' : 'border-warning/25 bg-status-warning-soft',
-      )}
+      data-tone={tone}
+      className="border-y border-border py-2.5"
     >
-      <CardHeader className="gap-0 border-b border-border/40 bg-background/25 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <WarningCircle
-            size={14}
-            weight="fill"
-            className={dangerous ? 'shrink-0 text-destructive' : 'shrink-0 text-warning'}
-            aria-hidden="true"
-          />
-          <h3 className="min-w-0 flex-1 truncate text-ui-md font-semibold text-foreground">
-            {request.title}
-          </h3>
-          <Badge variant={dangerous ? 'destructive-subtle' : 'warning-subtle'} size="sm" className="shrink-0">
-            {kindLabel(request.kind)}
-          </Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2.5 p-3">
+      <div className="flex items-center gap-2">
+        <WarningCircle
+          size={15}
+          weight="duotone"
+          className={dangerous ? 'shrink-0 text-destructive' : 'shrink-0 text-warning'}
+          aria-hidden="true"
+        />
+        <h3
+          className={cn(
+            'min-w-0 flex-1 truncate text-ui-md font-semibold',
+            dangerous ? 'text-destructive' : 'text-foreground',
+          )}
+        >
+          {request.title}
+        </h3>
+        <span className="shrink-0 text-ui-xs text-muted-foreground">{kindLabel(request.kind)}</span>
+      </div>
+      <div className="mt-2 space-y-2.5">
         {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
         {request.meta?.command !== undefined ||
         request.meta?.path !== undefined ||
         request.meta?.tool !== undefined ? (
-          <div className="space-y-0.5 rounded-md border border-border/70 bg-background/70 px-2.5 py-1.5 font-mono text-ui-xs">
+          <div className="space-y-0.5 rounded-lg bg-muted/65 px-2.5 py-2 font-mono text-ui-xs">
             {request.meta.command === undefined ? null : (
               <div data-untrusted="text" className="break-all text-foreground">
                 {request.meta.command}
               </div>
             )}
             {request.meta.tool !== undefined || request.meta.path !== undefined ? (
-              <div className="flex flex-wrap gap-x-3 text-ui-2xs text-muted-foreground">
+              <div className="flex flex-wrap gap-x-3 text-ui-xs text-muted-foreground">
                 {request.meta.tool === undefined ? null : (
                   <span data-untrusted="text">{request.meta.tool}</span>
                 )}
@@ -191,8 +188,8 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
         ) : null}
         {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
         {children}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -229,54 +226,52 @@ export function OptionList({ request, gates, answer, busy }: KindCardProps) {
   const remembered = offered.some(
     (option) => option.kind === 'allow_always' || option.kind === 'allow_session',
   );
+  const firstPrimaryIndex = offered.findIndex((option) => !isDangerous(option) && !isReject(option));
 
   if (options.length === 0) return null;
 
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap gap-1.5">
-        {offered.map((option) => {
+      <div className="flex flex-col gap-1.5">
+        {offered.map((option, index) => {
           const dangerous = isDangerous(option);
           const reject = isReject(option);
+          const variant = dangerous
+            ? 'destructive'
+            : reject
+              ? 'outline'
+              : index === firstPrimaryIndex
+                ? 'default'
+                : 'outline';
           return (
-            <Button
-              key={option.id}
-              type="button"
-              size="xs"
-              variant={dangerous ? 'destructive' : reject ? 'outline' : 'default'}
-              disabled={busy}
-              data-severity={option.severity ?? 'normal'}
-              className={cn(
-                'h-auto min-h-7 max-w-full flex-col items-start gap-0.5 px-2.5 py-1 text-left whitespace-normal',
-                dangerous ? 'ring-1 ring-destructive/40' : '',
-              )}
-              onClick={() => answer({ kind: 'option', optionId: option.id })}
-            >
-              <span className="font-medium">{optionControlLabel(option, gates)}</span>
+            <div key={option.id} className="space-y-1">
+              <Button
+                type="button"
+                variant={variant}
+                disabled={busy}
+                data-severity={option.severity ?? 'normal'}
+                className="w-full justify-start text-left"
+                onClick={() => answer({ kind: 'option', optionId: option.id })}
+              >
+                <span className="truncate font-medium">{optionControlLabel(option, gates)}</span>
+              </Button>
               {option.detail === undefined ? null : (
-                <span
+                <p
                   data-untrusted="text"
-                  className={cn(
-                    'font-normal whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
-                    dangerous
-                      ? 'text-destructive-foreground/90'
-                      : reject
-                        ? 'text-muted-foreground'
-                        : 'text-primary-foreground/80',
-                  )}
+                  className="px-1 text-ui-xs whitespace-pre-wrap break-words text-muted-foreground [overflow-wrap:anywhere]"
                 >
                   {option.detail}
-                </span>
+                </p>
               )}
-            </Button>
+            </div>
           );
         })}
       </div>
       {remembered ? (
-        <p className="text-ui-2xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
+        <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
       ) : null}
       {!gates.canRemember && options.some((option) => option.kind === 'allow_always') ? (
-        <p className="text-ui-2xs text-muted-foreground">{persistenceExplanation('none')}</p>
+        <p className="text-ui-xs text-muted-foreground">{persistenceExplanation('none')}</p>
       ) : null}
     </div>
   );

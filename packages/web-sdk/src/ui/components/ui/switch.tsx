@@ -7,12 +7,12 @@ import { cva } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 
 const switchVariants = cva(
-  "group/switch inline-flex shrink-0 cursor-pointer items-center rounded-full border transition-[background-color,border-color,filter,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50",
+  "group/switch inline-flex shrink-0 cursor-pointer select-none items-center rounded-full border transition-[background-color,border-color,filter,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       checked: {
         true: "border-transparent bg-primary hover:brightness-105 dark:hover:brightness-95",
-        false: "border-black/5 bg-foreground/18 hover:bg-foreground/24 dark:border-white/10 dark:bg-white/16 dark:hover:bg-white/22",
+        false: "border-border/80 bg-foreground/18 hover:bg-foreground/24 dark:border-border dark:bg-foreground/20 dark:hover:bg-foreground/26",
       },
       size: {
         default: "h-5 w-9",
@@ -46,7 +46,7 @@ function Switch({ checked, onCheckedChange, className, onClick, ...props }: Swit
       <span
         data-slot="switch-thumb"
         className={cn(
-          "pointer-events-none block size-4 rounded-full shadow-sm transition-[transform,width,background-color] duration-(--duration-fast) ease-(--ease-standard) group-active/switch:w-4.5",
+          "pointer-events-none block size-4 rounded-full shadow-elev-1 transition-[transform,width,background-color] duration-(--duration-fast) ease-(--ease-standard) group-active/switch:w-4.5",
           checked
             ? "translate-x-4 bg-primary-foreground group-active/switch:translate-x-3.5"
             : "translate-x-0.5 bg-white dark:bg-foreground/95",

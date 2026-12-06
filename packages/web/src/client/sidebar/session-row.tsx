@@ -149,7 +149,7 @@ export function SessionRowItem({
                   <>
                     <span aria-hidden="true">·</span>
                     <span
-                      className="inline-flex min-w-0 flex-1 items-center gap-1 truncate font-mono text-[10px]"
+                      className="inline-flex min-w-0 flex-1 items-center gap-1 truncate font-mono text-ui-2xs"
                       title={session.cwd}
                     >
                       <FolderSimple size={10} className="shrink-0" aria-hidden="true" />

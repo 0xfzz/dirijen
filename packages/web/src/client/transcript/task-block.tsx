@@ -1,5 +1,5 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
+import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, StatusDot } from '@dirijen/web-sdk/ui';
 import { CaretRight } from '@phosphor-icons/react';
 import { lifecycleStatus } from './status.ts';
 
@@ -12,9 +12,7 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
   return (
     <Collapsible data-block="task" className="overflow-hidden rounded-lg border border-border bg-card">
       <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50">
-        {block.status === 'running' ? (
-          <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
-        ) : null}
+        {block.status === 'running' ? <StatusDot tone="info" pulse /> : null}
         <span className="min-w-0 flex-1 truncate text-ui-sm font-medium">{block.title ?? block.taskId}</span>
         <Badge variant="outline" className="shrink-0">
           {block.kind ?? 'task'}

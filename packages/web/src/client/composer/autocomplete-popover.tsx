@@ -41,7 +41,7 @@ export function AutocompletePopover<TItem>({
       aria-label={provider.ariaLabel}
       data-query={dataQuery}
       className={cn(
-        'mb-2 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg',
+        'mb-2 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-elev-3',
         provider.maxHeightClass ?? 'max-h-60',
         'max-h-[min(16rem,calc(var(--app-viewport-height,100dvh)-9rem))]',
       )}

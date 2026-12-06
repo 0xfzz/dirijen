@@ -16,10 +16,12 @@ export function ContextMeter({
   usage,
   messages,
   busy,
+  compact = false,
 }: {
   usage?: Usage | null;
   messages: readonly Message[];
   busy: boolean;
+  compact?: boolean | undefined;
 }) {
   const reading = liveContext(messages, busy, usage);
   if (reading === null) return null;
@@ -37,7 +39,7 @@ export function ContextMeter({
     view.level === 'critical'
       ? 'bg-destructive'
       : view.level === 'warning'
-        ? 'bg-status-warning'
+        ? 'bg-warning'
         : 'bg-muted-foreground/50';
 
   const estimate = busy ? ' (includes an estimate of the streaming reply)' : '';
@@ -47,7 +49,7 @@ export function ContextMeter({
 
   return (
     <span className="flex items-center gap-1.5" title={title} data-context-meter="">
-      {view.hasPercent ? (
+      {view.hasPercent && !compact ? (
         <span
           className="hidden h-1 w-10 overflow-hidden rounded-full bg-border @[440px]/thread:block"
           aria-hidden="true"
@@ -60,10 +62,14 @@ export function ContextMeter({
       ) : null}
       <span className={cn('whitespace-nowrap font-mono text-ui-2xs', tone)}>
         {view.hasPercent ? (
-          <>
-            <span className="@[440px]/thread:hidden">{view.percentLabel}</span>
-            <span className="hidden @[440px]/thread:inline">{view.compactLabel}</span>
-          </>
+          compact ? (
+            view.percentLabel
+          ) : (
+            <>
+              <span className="@[440px]/thread:hidden">{view.percentLabel}</span>
+              <span className="hidden @[440px]/thread:inline">{view.compactLabel}</span>
+            </>
+          )
         ) : (
           view.compactLabel
         )}

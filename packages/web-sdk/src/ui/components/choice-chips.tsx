@@ -49,30 +49,35 @@ export function ChoiceChipGroup({
           <Button
             key={item.id}
             type="button"
-            variant="outline"
+            variant="ghost"
             size="xs"
+            shape="pill"
             disabled={disabled}
             aria-pressed={active}
             title={item.title}
             onClick={() => onSelect(item.id)}
             className={cn(
-              'max-w-full shadow-none transition-[color,background-color,border-color,box-shadow,transform]',
+              'max-w-full border border-transparent shadow-none transition-[color,background-color,transform] coarse:before:-inset-y-1.5',
               density === 'compact'
-                ? 'h-6 min-h-0 gap-1 rounded-md px-2 py-0.5 text-ui-2xs font-normal'
-                : 'h-7.5 min-h-0 gap-1.5 rounded-lg px-2.5 py-1 text-ui-sm font-medium touch-or-compact:h-8',
+                ? 'h-7 min-h-0 gap-1 px-2.5 py-0.5 text-ui-xs font-medium'
+                : 'h-8 min-h-0 gap-1.5 px-3 py-1 text-ui-sm font-medium coarse:h-9',
               active
-                ? 'border-ring bg-accent text-accent-foreground shadow-xs hover:bg-accent active:translate-y-0 active:bg-accent active:shadow-xs'
-                : 'border-button-border bg-button text-muted-foreground shadow-button hover:border-button-border-hover hover:bg-button-hover hover:text-foreground',
+                ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/85'
+                : 'bg-secondary/75 text-muted-foreground hover:bg-secondary hover:text-foreground',
             )}
           >
             {showCheckWhenSelected && active ? (
-              <Check size={12} weight="bold" className="shrink-0" aria-hidden="true" />
+              <Check size={12} weight="duotone" className="shrink-0" aria-hidden="true" />
             ) : item.icon !== undefined ? (
               <span className="shrink-0 opacity-75">{item.icon}</span>
             ) : null}
             <span className="truncate">{item.label}</span>
             {item.badge === undefined ? null : (
-              <Badge variant="secondary" size="sm" className="text-[10px]">
+              <Badge
+                variant={active ? 'outline' : 'secondary'}
+                size="sm"
+                className={cn('text-ui-xs', active && 'border-primary-foreground/30 text-primary-foreground')}
+              >
                 {item.badge}
               </Badge>
             )}

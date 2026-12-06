@@ -137,14 +137,14 @@ export function PanelLauncher({
                   'relative size-7 rounded-md',
                   containerHideCls,
                   active
-                    ? 'bg-background text-foreground shadow-xs'
+                    ? 'bg-background text-foreground shadow-elev-1'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 {plugin?.renderIcon(15) ?? null}
                 {showWaiting ? (
                   <span
-                    className="absolute top-0.5 right-0.5 size-2 rounded-full bg-status-warning ring-1 ring-background"
+                    className="absolute top-0.5 right-0.5 size-2 rounded-full bg-warning ring-1 ring-background"
                     aria-hidden="true"
                   />
                 ) : null}
@@ -175,7 +175,7 @@ export function PanelLauncher({
                 className={cn(
                   'relative size-7 rounded-md',
                   unpinnedActive
-                    ? 'bg-background text-foreground shadow-xs'
+                    ? 'bg-background text-foreground shadow-elev-1'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -248,17 +248,12 @@ export function PanelLauncher({
                           </span>
                         ) : null}
                       </div>
-                      <span className="truncate text-ui-2xs font-normal text-muted-foreground">
+                      <span className="truncate text-ui-xs font-normal text-muted-foreground">
                         {available ? panel.description : 'Select a conversation first'}
                       </span>
                     </div>
                     {active ? (
-                      <Check
-                        size={14}
-                        weight="bold"
-                        className="mt-1 shrink-0 text-primary"
-                        aria-label="active"
-                      />
+                      <Check size={14} className="mt-1 shrink-0 text-primary" aria-label="active" />
                     ) : null}
                   </DropdownMenuItem>
 
@@ -281,7 +276,7 @@ export function PanelLauncher({
                   >
                     <PushPin
                       size={14}
-                      weight={pinned ? 'fill' : 'regular'}
+                      weight={pinned ? 'fill' : 'duotone'}
                       className={pinned ? 'text-primary' : 'text-muted-foreground'}
                       aria-hidden="true"
                     />

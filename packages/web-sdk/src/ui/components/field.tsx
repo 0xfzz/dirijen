@@ -103,12 +103,12 @@ export function Field({ label, hint, error, required = false, htmlFor, className
         </Label>
         {content}
         {hasHint ? (
-          <p id={hintId} className="text-ui-2xs text-muted-foreground">
+          <p id={hintId} className="text-ui-xs leading-snug text-muted-foreground">
             {hint}
           </p>
         ) : null}
         {hasError ? (
-          <p id={errorId} role="alert" className="text-ui-2xs text-destructive">
+          <p id={errorId} role="alert" className="text-ui-xs leading-snug text-destructive">
             {error}
           </p>
         ) : null}

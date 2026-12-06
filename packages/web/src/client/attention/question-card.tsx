@@ -146,9 +146,9 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                             key={option.id}
                             htmlFor={optionId}
                             className={cn(
-                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) active:scale-[0.995]',
+                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
                               selected
-                                ? 'border-ring bg-accent/65 shadow-xs'
+                                ? 'border-transparent bg-accent'
                                 : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
                             )}
                           >
@@ -201,9 +201,9 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                             key={option.id}
                             htmlFor={optionId}
                             className={cn(
-                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) active:scale-[0.995]',
+                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
                               selected
-                                ? 'border-ring bg-accent/65 shadow-xs'
+                                ? 'border-transparent bg-accent'
                                 : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
                             )}
                           >

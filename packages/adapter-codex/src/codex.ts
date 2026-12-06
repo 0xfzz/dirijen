@@ -6,11 +6,39 @@
  * the right long-lived transport and is deliberately left to a bespoke adapter,
  * since it is a different protocol from `exec`.
  */
-import { type ExecAdapterSpec, get, type Line, str } from '@dirijen/exec';
+import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/exec';
 import { listCodexMcpServers } from './codex-mcp.ts';
 
 const item = (line: Line): unknown => get(line, 'item');
 const itemType = (line: Line): unknown => get(item(line), 'type');
+
+const commandStringOf = (line: Line): string | undefined => {
+  const raw = get(item(line), 'command');
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) {
+    const parts = raw.filter((v): v is string => typeof v === 'string');
+    return parts.length > 0 ? parts.join(' ') : undefined;
+  }
+  return undefined;
+};
+
+const commandResultStatus = (line: Line): 'ok' | 'failed' | 'declined' => {
+  const status = str(get(item(line), 'status'));
+  if (status === 'declined' || status === 'cancelled') return 'declined';
+  const exitCode = num(get(item(line), 'exit_code')) ?? num(get(item(line), 'exitCode'));
+  if (status === 'failed' || (exitCode !== undefined && exitCode !== 0)) return 'failed';
+  return 'ok';
+};
+
+const commandResultOf = (line: Line): { exitCode?: number; output?: string } | undefined => {
+  const exitCode = num(get(item(line), 'exit_code')) ?? num(get(item(line), 'exitCode'));
+  const output = str(get(item(line), 'aggregated_output')) ?? str(get(item(line), 'aggregatedOutput'));
+  if (exitCode === undefined && output === undefined) return undefined;
+  return {
+    ...(exitCode !== undefined ? { exitCode } : {}),
+    ...(output !== undefined ? { output } : {}),
+  };
+};
 
 export const codexSpec: ExecAdapterSpec = {
   id: 'codex',
@@ -59,7 +87,29 @@ export const codexSpec: ExecAdapterSpec = {
       when: (l) => l.type === 'item.started' && itemType(l) === 'command_execution',
       set: {
         id: (l) => str(get(item(l), 'id')),
-        name: (l) => str(get(item(l), 'command')),
+        name: () => 'shell',
+        input: (l) => {
+          const command = commandStringOf(l);
+          return command === undefined ? undefined : { command };
+        },
+        title: (l) => commandStringOf(l),
+        kind: () => 'execute',
+      },
+    },
+    {
+      event: 'tool.result',
+      when: (l) => l.type === 'item.completed' && itemType(l) === 'command_execution',
+      set: {
+        id: (l) => str(get(item(l), 'id')),
+        status: (l) => commandResultStatus(l),
+        result: (l) => commandResultOf(l),
+        name: () => 'shell',
+        kind: () => 'execute',
+        input: (l) => {
+          const command = commandStringOf(l);
+          return command === undefined ? undefined : { command };
+        },
+        title: (l) => commandStringOf(l),
       },
     },
     {

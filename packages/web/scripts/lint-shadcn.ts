@@ -42,6 +42,30 @@ const BANNED_ICON_PACKAGES = new Set([
   '@radix-ui/react-icons',
 ]);
 
+/** Design-contract limits (audit F1/F5/F6/F7) that the component rules cannot see. */
+const TYPE_FLOOR_PX = 11;
+const MAX_SHADOW_TOKENS = 5;
+const INSET_HIGHLIGHT_RE = /inset[^;{}]*rgba\(\s*255\s*,\s*255\s*,\s*255/;
+/** `animate-pulse` is reserved for Skeleton; status liveness uses the halo ring. */
+const PULSE_ALLOWED_FILES = new Set(['skeleton.tsx']);
+/** Shadow utilities retired in favour of the single `--elev-*` ladder. */
+const LEGACY_SHADOW_UTILITIES = [
+  'shadow-card',
+  'shadow-control',
+  'shadow-raised',
+  'shadow-button',
+  'shadow-button-primary',
+  'shadow-button-pressed',
+  'shadow-composer',
+  'shadow-menu',
+  'shadow-toast',
+  'shadow-dialog',
+  'shadow-sheet',
+  'shadow-grant',
+  'shadow-pulse',
+  'shadow-panel',
+] as const;
+
 const COLOR_LITERAL_RE = /(?:^|[\s:'"`])(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|rgba?\()/;
 
 /** Providers mounted globally around the root app rather than instantiated inside gallery cards. */
@@ -351,6 +375,8 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
   );
   const galleryFiles = listTsx(galleryDir);
 
+  violations.push(...validateDesignContract(rootDir, sdkRoot, uiDir));
+
   const exportedPrimitives = new Set<string>();
   const exportedReusable = new Set<string>();
   const galleryRenderedTags = new Set<string>();
@@ -432,6 +458,170 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
       reusableCoverage,
     },
   };
+}
+
+function listSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listSourceFiles(full));
+    else if (entry.isFile() && (entry.name.endsWith('.tsx') || entry.name.endsWith('.ts'))) out.push(full);
+  }
+  return out.sort();
+}
+
+/**
+ * The token-level design contract: type floor, one shadow vocabulary, and the
+ * two idioms the audit retired (inset white highlights, translate-on-press).
+ * Component rules cannot see any of these, so they get their own pass.
+ */
+export function validateDesignContract(
+  rootDir: string,
+  sdkRoot: string | undefined,
+  uiDir: string,
+): LintViolation[] {
+  const violations: LintViolation[] = [];
+  const globalsRel = join('src', 'client', 'styles', 'globals.css');
+  const globalsPath = join(rootDir, globalsRel);
+
+  if (existsSync(globalsPath)) {
+    const css = readFileSync(globalsPath, 'utf8');
+    const shadowTokens = new Set<string>();
+    for (const match of css.matchAll(/--(shadow-[a-z0-9-]+)\s*:/g)) shadowTokens.add(match[1] as string);
+    if (shadowTokens.size > MAX_SHADOW_TOKENS) {
+      violations.push({
+        file: globalsRel,
+        line: 1,
+        rule: 'design/shadow-vocabulary',
+        message: `Found ${shadowTokens.size} --shadow-* tokens; the elevation ladder caps at ${MAX_SHADOW_TOKENS}.`,
+      });
+    }
+    if (css.includes('@layer base') && !css.includes('-webkit-tap-highlight-color: transparent')) {
+      violations.push({
+        file: globalsRel,
+        line: 1,
+        rule: 'design/pwa-tap-highlight',
+        message:
+          'Base styles must suppress browser tap flash via `-webkit-tap-highlight-color: transparent`.',
+      });
+    }
+    if (css.includes('window-controls-overlay') && !css.includes('no-drag')) {
+      violations.push({
+        file: globalsRel,
+        line: 1,
+        rule: 'design/pwa-titlebar-no-drag',
+        message: 'window-controls-overlay drag strips must exempt interactive controls with `no-drag`.',
+      });
+    }
+    css.split('\n').forEach((line, index) => {
+      const typeMatch = /--ui-text-[a-z0-9-]+\s*:\s*(\d+(?:\.\d+)?)px/.exec(line);
+      if (typeMatch !== null && Number(typeMatch[1]) < TYPE_FLOOR_PX) {
+        violations.push({
+          file: globalsRel,
+          line: index + 1,
+          rule: 'design/type-floor',
+          message: `Type token is ${typeMatch[1]}px; the floor is ${TYPE_FLOOR_PX}px.`,
+        });
+      }
+      if (INSET_HIGHLIGHT_RE.test(line)) {
+        violations.push({
+          file: globalsRel,
+          line: index + 1,
+          rule: 'design/no-inset-highlight',
+          message: 'Inset white highlights were retired; use a solid-offset --elev-* shadow.',
+        });
+      }
+    });
+  }
+
+  const roots = [join(rootDir, 'src')];
+  if (sdkRoot !== undefined) roots.push(join(sdkRoot, 'src'));
+  const sourceFiles: string[] = [];
+  for (const root of roots) {
+    if (existsSync(root)) sourceFiles.push(...listSourceFiles(root));
+  }
+
+  const reusableDir = dirname(uiDir);
+  for (const file of sourceFiles) {
+    const relPath = relative(rootDir, file);
+    const inUiPrimitive = file.startsWith(`${uiDir}/`);
+    const inSharedComponent = file.startsWith(`${reusableDir}/`);
+    const lines = readFileSync(file, 'utf8').split('\n');
+    lines.forEach((line, index) => {
+      for (const match of line.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)) {
+        if (Number(match[1]) < TYPE_FLOOR_PX) {
+          violations.push({
+            file: relPath,
+            line: index + 1,
+            rule: 'design/type-floor',
+            message: `text-[${match[1]}px] is below the ${TYPE_FLOOR_PX}px floor; use a text-ui-* token.`,
+          });
+        }
+      }
+      if (INSET_HIGHLIGHT_RE.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-inset-highlight',
+          message: 'Inset white highlights were retired; use a solid-offset --elev-* shadow.',
+        });
+      }
+      if (/\bactive:translate-y\b/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-press-translate',
+          message: 'Press feedback is fill/opacity, not a position shift; drop active:translate-y.',
+        });
+      }
+      if (/(?:^|[\s"'`])active:scale-/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/coarse-only-scale',
+          message:
+            'Scale press feedback must be gated behind `coarse:active:scale-*` so desktop pointers stay steady.',
+        });
+      }
+      for (const legacy of LEGACY_SHADOW_UTILITIES) {
+        if (new RegExp(`\\b${legacy}\\b`).test(line)) {
+          violations.push({
+            file: relPath,
+            line: index + 1,
+            rule: 'design/shadow-vocabulary',
+            message: `'${legacy}' was retired; use the --elev-* ladder (shadow-elev-1/2/3).`,
+          });
+          break;
+        }
+      }
+      if (/\banimate-pulse\b/.test(line) && !PULSE_ALLOWED_FILES.has(basename(file))) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/pulse-owner',
+          message: 'animate-pulse is reserved for <Skeleton>; status liveness uses the pi-halo ring.',
+        });
+      }
+      if (inSharedComponent && /\bbackdrop-blur\b/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-blur-surface',
+          message: 'Frosted blur on menus/dialogs/toasts was retired; use an opaque surface.',
+        });
+      }
+      if (inUiPrimitive && /(?:^|[\s"'`:])text-(?:xs|sm|base)\b/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/ui-type-tokens',
+          message: 'UI primitives must use text-ui-* tokens instead of raw text-xs/text-sm/text-base.',
+        });
+      }
+    });
+  }
+
+  return violations;
 }
 
 function runCli(): void {

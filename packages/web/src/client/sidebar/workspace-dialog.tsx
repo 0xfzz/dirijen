@@ -183,7 +183,9 @@ export function WorkspaceDialog({
                 onClick={remove}
                 disabled={pending}
                 className={
-                  confirmDelete ? undefined : 'text-destructive hover:bg-danger-subtle hover:text-destructive'
+                  confirmDelete
+                    ? undefined
+                    : 'text-destructive hover:bg-destructive-soft hover:text-destructive'
                 }
               >
                 {confirmDelete

@@ -585,7 +585,7 @@ export function OnboardingState({
           event.preventDefault();
           void startConversation();
         }}
-        className="overflow-hidden rounded-2xl border border-control-border bg-card shadow-composer transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15"
+        className="overflow-hidden rounded-2xl border border-control-border bg-card shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15"
       >
         {showTitleInput || title.trim() !== '' ? (
           <div className="flex items-center gap-2 border-b border-border/50 px-3.5 py-2 @[520px]/thread:px-4">

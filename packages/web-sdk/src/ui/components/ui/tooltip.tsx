@@ -21,7 +21,7 @@ function TooltipContent({
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        "z-(--z-popover) max-w-[calc(100vw-16px)] whitespace-normal rounded-md border bg-popover px-2 py-1 text-sm text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) hidden max-w-[calc(100vw-16px)] select-none whitespace-normal rounded-md border bg-popover px-2 py-1 text-ui-xs leading-(--ui-leading-tight) text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter) [@media(hover:hover)]:block",
         className,
       )}
       {...props}

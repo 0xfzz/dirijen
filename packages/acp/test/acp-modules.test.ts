@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import type { AgentEvent, AttentionOutcome } from '@dirijen/core/adapter';
 import { establishSession } from '../src/transport/handshake.ts';
 import { createInboundHandler } from '../src/transport/inbound.ts';
-import type { RpcMessage } from '../src/transport/protocol.ts';
+import { eventsFromUpdate, type RpcMessage } from '../src/transport/protocol.ts';
 import { createRpcClient } from '../src/transport/rpc.ts';
 
 type Reply = (params: Record<string, unknown>) => Record<string, unknown> | { error: unknown };
@@ -199,4 +199,90 @@ test('inbound — a notification becomes events; an unknown agent request gets a
   assert.deepEqual(events, [{ type: 'text.delta', text: 'hi' }]);
   await handle({ jsonrpc: '2.0', id: 3, method: 'fs/read_text_file', params: {} });
   assert.deepEqual(written[0], { jsonrpc: '2.0', id: 3, result: {} });
+});
+
+test('eventsFromUpdate — preserves kind/locations, forwards in_progress updates, and handles cancelled/diff content', () => {
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tc_1',
+      title: 'read',
+      kind: 'read',
+      status: 'pending',
+      locations: [],
+      rawInput: {},
+    }),
+    [
+      {
+        type: 'tool.call',
+        id: 'tc_1',
+        name: 'read',
+        title: 'read',
+        kind: 'read',
+      },
+    ],
+  );
+
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_1',
+      status: 'in_progress',
+      kind: 'read',
+      title: 'read',
+      locations: [{ path: '/work/.env', line: 2 }],
+      rawInput: { filePath: '/work/.env' },
+    }),
+    [
+      {
+        type: 'tool.call',
+        id: 'tc_1',
+        name: 'read',
+        input: { filePath: '/work/.env' },
+        title: 'read',
+        kind: 'read',
+        locations: [{ path: '/work/.env', line: 2 }],
+      },
+    ],
+  );
+
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_1',
+      status: 'completed',
+      title: 'work/.env',
+      content: [{ type: 'diff', path: '/work/.env', oldText: 'a', newText: 'b' }],
+      rawOutput: { output: 'updated' },
+    }),
+    [
+      {
+        type: 'tool.result',
+        id: 'tc_1',
+        status: 'ok',
+        title: 'work/.env',
+        result: {
+          output: 'updated',
+          content: [{ type: 'diff', path: '/work/.env', oldText: 'a', newText: 'b' }],
+        },
+      },
+    ],
+  );
+
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_2',
+      status: 'cancelled',
+      title: 'Cancelled by user',
+    }),
+    [
+      {
+        type: 'tool.result',
+        id: 'tc_2',
+        status: 'declined',
+        title: 'Cancelled by user',
+      },
+    ],
+  );
 });

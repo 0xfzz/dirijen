@@ -67,13 +67,23 @@ function blocksFromParts(parts: unknown[]): Block[] {
       const name =
         typeof part.name === 'string' ? part.name : typeof part.tool === 'string' ? part.tool : 'tool';
       const output = toolOutputFrom(state);
+      const title =
+        typeof state.title === 'string' && state.title !== ''
+          ? state.title
+          : typeof part.title === 'string' && part.title !== ''
+            ? part.title
+            : undefined;
+      const meta = isObj(state.metadata) ? state.metadata : undefined;
+      const filediff = meta && isObj(meta.filediff) ? meta.filediff : undefined;
       blocks.push({
         type: 'tool_call',
         id,
         name,
         input: state.input,
         status,
+        ...(title !== undefined ? { title } : {}),
         ...(output !== undefined ? { output } : {}),
+        ...(filediff !== undefined ? { result: { metadata: { filediff } } } : {}),
       });
     }
   }

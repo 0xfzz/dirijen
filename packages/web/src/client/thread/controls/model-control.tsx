@@ -72,7 +72,10 @@ export function ModelChip({
   client,
   session,
   adapter,
-}: ControlProps<Pick<SessionApi, 'setModel'> & Pick<AdapterApi, 'adapterModels'>>) {
+  compact = false,
+}: ControlProps<Pick<SessionApi, 'setModel'> & Pick<AdapterApi, 'adapterModels'>> & {
+  compact?: boolean | undefined;
+}) {
   const toast = useToast();
   const { upsertSession } = useSessionSync();
   const [open, setOpen] = useState(false);
@@ -146,8 +149,14 @@ export function ModelChip({
         )}
       >
         <span className="truncate font-medium text-foreground">
-          <span className="@[480px]/thread:hidden">{compactModelLabel(displayLabel)}</span>
-          <span className="hidden @[480px]/thread:inline">{displayLabel}</span>
+          {compact ? (
+            compactModelLabel(displayLabel)
+          ) : (
+            <>
+              <span className="@[560px]/thread:hidden">{compactModelLabel(displayLabel)}</span>
+              <span className="hidden @[560px]/thread:inline">{displayLabel}</span>
+            </>
+          )}
         </span>
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>

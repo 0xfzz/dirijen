@@ -54,7 +54,7 @@ function Collapsible({
 }
 
 const collapsibleTriggerVariants = cva(
-  "cursor-pointer outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]",
+  "relative cursor-pointer select-none outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px] coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
   {
     variants: {
       variant: {

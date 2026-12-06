@@ -68,7 +68,7 @@ export function ModePill({
             Permission mode
           </Label>
           {modes.length > 0 ? (
-            <kbd className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+            <kbd className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-ui-2xs leading-none text-muted-foreground">
               ⇧Tab
             </kbd>
           ) : null}

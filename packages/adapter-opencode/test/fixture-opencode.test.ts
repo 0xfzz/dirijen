@@ -215,3 +215,59 @@ test('opencode v2 run frames keep part.id, part.state.title, and error.message',
     assert.equal(events[1].message, 'Free usage limit reached.');
   }
 });
+
+test('opencode tool_use preserves error details and metadata.filediff', async () => {
+  const mapLine = replayMapLine(opencodeSpec, { cwd: '/tmp/dj-v2' });
+  const errEvents = await mapLine(
+    JSON.stringify({
+      type: 'tool_use',
+      sessionID: 'ses_v2',
+      part: {
+        type: 'tool',
+        id: 'call_err',
+        tool: 'bash',
+        state: {
+          status: 'error',
+          input: { command: 'false' },
+          error: 'Command failed with exit code 1',
+          title: 'false',
+        },
+      },
+    }),
+  );
+  assert.equal(errEvents[0]?.type, 'tool.result');
+  if (errEvents[0]?.type === 'tool.result') {
+    assert.equal(errEvents[0].status, 'failed');
+    assert.equal(errEvents[0].result, 'Command failed with exit code 1');
+  }
+
+  const editEvents = await mapLine(
+    JSON.stringify({
+      type: 'tool_use',
+      sessionID: 'ses_v2',
+      part: {
+        type: 'tool',
+        id: 'call_edit',
+        tool: 'edit',
+        state: {
+          status: 'completed',
+          input: { filePath: '/tmp/dj-v2/a.ts' },
+          output: 'Edit applied successfully.',
+          title: 'a.ts',
+          metadata: {
+            filediff: { file: '/tmp/dj-v2/a.ts', before: 'const a = 1;', after: 'const a = 2;' },
+          },
+        },
+      },
+    }),
+  );
+  assert.equal(editEvents[0]?.type, 'tool.result');
+  if (editEvents[0]?.type === 'tool.result') {
+    assert.deepEqual(editEvents[0].result, {
+      output: 'Edit applied successfully.',
+      metadata: {
+        filediff: { file: '/tmp/dj-v2/a.ts', before: 'const a = 1;', after: 'const a = 2;' },
+      },
+    });
+  }
+});

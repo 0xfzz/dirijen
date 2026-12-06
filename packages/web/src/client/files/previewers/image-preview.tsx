@@ -55,7 +55,7 @@ export function ImagePreview({ url, name }: { url: string; name: string }) {
             setErrored(true);
           }}
           className={cn(
-            'rounded-lg border border-border/70 bg-background shadow-card',
+            'rounded-lg border border-border/70 bg-background shadow-elev-1',
             loading ? 'invisible' : '',
             actualSize ? 'max-w-none' : 'max-h-full max-w-full object-contain',
           )}

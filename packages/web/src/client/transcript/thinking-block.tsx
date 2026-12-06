@@ -11,7 +11,7 @@ export function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
       data-block="thinking"
       className="overflow-hidden rounded-lg border border-border/70 bg-muted/25"
     >
-      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left text-ui-md text-muted-foreground hover:bg-accent/40 hover:text-foreground">
+      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left text-ui-sm text-muted-foreground hover:bg-accent/40 hover:text-foreground">
         <Sparkle size={14} className="shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 font-medium">Thinking</span>
         <CaretRight

@@ -198,7 +198,7 @@ function McpServerRow({ server }: { server: McpServerStatus }) {
         {hasDetails ? (
           <CollapsibleContent className="mt-1.5 space-y-1.5 pl-4">
             {server.error ? (
-              <p className="rounded bg-danger-soft px-2 py-1 font-mono text-ui-2xs text-destructive">
+              <p className="rounded bg-destructive-soft px-2 py-1 font-mono text-ui-2xs text-destructive">
                 {server.error}
               </p>
             ) : null}
@@ -328,11 +328,13 @@ export function McpChip({
   client,
   session,
   adapter,
+  compact = false,
   className,
 }: {
   client: McpClient;
   session: Session;
   adapter: AdapterInfo | undefined;
+  compact?: boolean | undefined;
   className?: string | undefined;
 }) {
   const { servers, loading } = useSessionMcp(client, session);
@@ -345,6 +347,7 @@ export function McpChip({
         size="xs"
         shape="pill"
         data-ui="mcp-chip"
+        aria-label={`MCP servers (${loading && servers.length === 0 ? 'loading' : servers.length})`}
         title="Inspect MCP servers for this session"
         className={cn(
           'gap-1 px-1.5 @[480px]/thread:gap-1.5 @[480px]/thread:px-2 text-ui-xs text-muted-foreground hover:text-foreground',
@@ -353,7 +356,7 @@ export function McpChip({
         )}
       >
         <PlugsConnected size={13} aria-hidden="true" />
-        <span className="hidden @[480px]/thread:inline">MCP</span>
+        {!compact ? <span className="hidden @[480px]/thread:inline">MCP</span> : null}
         <span
           className={cn('font-mono text-ui-2xs', issueCount > 0 ? 'text-warning' : 'text-muted-foreground')}
         >

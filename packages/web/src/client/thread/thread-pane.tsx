@@ -185,8 +185,8 @@ export function ThreadPane({
             className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center justify-between gap-2 px-3 py-1.5 text-ui-xs"
           >
             <WarningCircle
-              size={14}
-              weight="fill"
+              size={15}
+              weight="duotone"
               className="mt-0 shrink-0 text-warning"
               aria-hidden="true"
             />

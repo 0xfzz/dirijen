@@ -273,7 +273,7 @@ export function GitDiffView({
               Click or drag across diff lines to mention a range in your prompt.
             </div>
 
-            <section className="overflow-hidden rounded-lg border border-border/80 bg-background shadow-card">
+            <section className="overflow-hidden rounded-lg border border-border/80 bg-background shadow-elev-1">
               {sections.map(
                 ({
                   hunk,

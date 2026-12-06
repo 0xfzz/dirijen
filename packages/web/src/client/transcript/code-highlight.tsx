@@ -94,7 +94,7 @@ export function DiffLinesView({
               )}
             >
               {hasLineNumbers ? (
-                <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-subtle-foreground select-none">
+                <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
                   {lineNumber ?? ''}
                 </span>
               ) : null}
@@ -144,7 +144,7 @@ export function CodeWriteView({
       <div className="min-w-max py-1">
         {rows.map((row) => (
           <div key={row.lineNumber} className="flex items-stretch bg-diff-add-bg/45 px-2">
-            <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-[10px] leading-5 tabular-nums text-subtle-foreground select-none">
+            <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
               {row.lineNumber}
             </span>
             <span className="whitespace-pre pr-16 pl-2.5 leading-5 text-foreground">
@@ -205,7 +205,7 @@ export function FileChangeSurface({
             <CopyButton
               text={copyPayload}
               label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
-              className="border border-border/70 bg-card/85 shadow-2xs backdrop-blur-xs"
+              className="border border-border bg-card shadow-elev-1"
             />
           </div>
         ) : null}

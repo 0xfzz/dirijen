@@ -33,7 +33,7 @@ export function CopyButton({
   idleText = 'Copy',
   copiedText = 'Copied',
   toastMessage,
-  iconSize = 11,
+  iconSize = 12,
   disabled = false,
   className,
 }: CopyButtonProps) {
@@ -70,18 +70,18 @@ export function CopyButton({
       title={label}
       onClick={handleCopy}
       className={cn(
-        'h-6 min-h-0 gap-1 px-1.5 py-0.5 font-sans text-ui-2xs font-normal text-muted-foreground hover:text-foreground',
+        'h-7 min-h-0 gap-1 px-2 py-0.5 font-sans text-ui-xs font-normal text-muted-foreground hover:text-foreground',
         className,
       )}
     >
       {copied ? (
         <>
-          <Check size={iconSize} className="text-positive" aria-hidden="true" />
+          <Check size={iconSize} weight="duotone" className="text-positive" aria-hidden="true" />
           <span>{copiedText}</span>
         </>
       ) : (
         <>
-          <Copy size={iconSize} aria-hidden="true" />
+          <Copy size={iconSize} weight="duotone" aria-hidden="true" />
           <span>{idleText}</span>
         </>
       )}

@@ -18,7 +18,7 @@ function renderWithTruncationBanner(truncated: boolean, children: ReactNode): Re
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {truncated ? (
-        <div className="shrink-0 border-b border-border bg-status-warning-soft px-3 py-1 text-ui-2xs text-foreground">
+        <div className="shrink-0 border-b border-border bg-warning-soft px-3 py-1 text-ui-2xs text-foreground">
           File is large; showing the first 2 MiB.
         </div>
       ) : null}

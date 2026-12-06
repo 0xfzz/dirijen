@@ -1,4 +1,11 @@
-import { computeLineDiff, parseUnifiedDiff } from './change-extractors/diff-lines.ts';
+import type { Block } from '@dirijen/web-sdk';
+import {
+  computeLineDiff,
+  makeEditEntry,
+  makeWriteEntry,
+  parseUnifiedDiff,
+  splitLines,
+} from './change-extractors/diff-lines.ts';
 import {
   cleanPathFromTitle,
   defaultChangeExtractors,
@@ -16,8 +23,69 @@ import type {
   ToolCallBlock,
 } from './change-extractors/types.ts';
 
+type DiffBlock = Extract<Block, { type: 'diff' }>;
+
 export type { ChangeExtractor, DiffLine, FileChangeEntry, NormalizedToolCallContext };
 export { computeLineDiff, defaultChangeExtractors, isEditOrWriteTool, parseUnifiedDiff };
+
+/** Convert sibling `diff` blocks linked to a `tool_call` via `toolId` into `FileChangeEntry[]`. */
+export function fileChangesFromDiffBlocks(diffs: readonly DiffBlock[] | undefined): FileChangeEntry[] {
+  if (!diffs || diffs.length === 0) return [];
+  const entries: FileChangeEntry[] = [];
+  for (const diff of diffs) {
+    const unified = diff.unified ?? '';
+    if (unified !== '') {
+      const parsed = parseUnifiedDiff(unified);
+      if (parsed.length > 0) {
+        const isPureCreate =
+          diff.change === 'create' &&
+          parsed.some((line) => line.kind === 'add') &&
+          parsed.every((line) => line.kind === 'add' || line.kind === 'hunk' || line.kind === 'meta');
+        if (isPureCreate) {
+          entries.push(
+            makeWriteEntry(
+              diff.path,
+              parsed
+                .filter((line) => line.kind === 'add')
+                .map((line) => line.text)
+                .join('\n'),
+            ),
+          );
+          continue;
+        }
+        entries.push(makeEditEntry(diff.path, parsed));
+        continue;
+      }
+
+      // Codex and some harnesses emit `+line` / `-line` diff snippets without `@@` headers.
+      const rawLines = splitLines(unified);
+      if (rawLines.length > 0) {
+        if (diff.change === 'create') {
+          entries.push(
+            makeWriteEntry(
+              diff.path,
+              rawLines.map((line) => (line.startsWith('+') ? line.slice(1) : line)).join('\n'),
+            ),
+          );
+          continue;
+        }
+        const bareLines: DiffLine[] = rawLines.map((line) => {
+          if (line.startsWith('+')) return { kind: 'add', text: line.slice(1) };
+          if (line.startsWith('-')) return { kind: 'remove', text: line.slice(1) };
+          return { kind: 'context', text: line.startsWith(' ') ? line.slice(1) : line };
+        });
+        entries.push(makeEditEntry(diff.path, bareLines));
+        continue;
+      }
+    }
+    if (diff.change === 'create') {
+      entries.push(makeWriteEntry(diff.path, ''));
+    } else {
+      entries.push(makeEditEntry(diff.path, []));
+    }
+  }
+  return entries;
+}
 
 /**
  * Normalize a `tool_call` block emitted by any coding harness (Claude, Codex,
@@ -26,6 +94,7 @@ export { computeLineDiff, defaultChangeExtractors, isEditOrWriteTool, parseUnifi
 export function extractFileChangesFromToolCall(
   block: ToolCallBlock,
   extractors: readonly ChangeExtractor[] = defaultChangeExtractors,
+  linkedDiffs?: readonly DiffBlock[],
 ): FileChangeEntry[] {
   if (isExplicitlyNonFileTool(block)) return [];
 
@@ -43,5 +112,5 @@ export function extractFileChangesFromToolCall(
     const entries = extractor.extract(ctx);
     if (entries.length > 0) return entries;
   }
-  return [];
+  return fileChangesFromDiffBlocks(linkedDiffs);
 }

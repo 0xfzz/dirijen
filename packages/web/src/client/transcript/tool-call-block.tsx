@@ -1,6 +1,12 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
-import { shortPath } from '@dirijen/web-sdk/ui/format';
+import {
+  Badge,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  CopyButton,
+  StatusDot,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretRight,
@@ -20,36 +26,23 @@ import { useMemo } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { DiffStats, FileChangeSurface } from './code-highlight.tsx';
 import { stringifyUnknown } from './data.ts';
-import { extractFileChangesFromToolCall, isEditOrWriteTool } from './file-change-parser.ts';
+import {
+  extractFileChangesFromToolCall,
+  type FileChangeEntry,
+  isEditOrWriteTool,
+} from './file-change-parser.ts';
 import { toolStatus } from './status.ts';
+import {
+  extractReadableResult,
+  isDuplicateOutputAndResult,
+  isEmptyPlainObject,
+  resolvedKind,
+  resolveToolSummary,
+  type ToolCallBlock,
+  type ToolKind,
+} from './tool-call-summary.ts';
 
-type ToolCallBlock = Extract<Block, { type: 'tool_call' }>;
-type ToolKind = NonNullable<ToolCallBlock['kind']>;
-
-function resolvedKind(kind: ToolKind | undefined, name: string): ToolKind {
-  if (kind !== undefined) return kind;
-  const lower = name.toLowerCase();
-  if (lower.includes('command') || lower.includes('bash') || lower.includes('shell')) return 'execute';
-  if (
-    lower.includes('grep') ||
-    lower.includes('find') ||
-    lower.includes('glob') ||
-    lower.includes('search')
-  ) {
-    return 'search';
-  }
-  if (lower.includes('view') || lower.includes('read')) return 'read';
-  if (
-    lower.includes('edit') ||
-    lower.includes('write') ||
-    lower.includes('replace') ||
-    lower.includes('patch')
-  ) {
-    return 'edit';
-  }
-  if (lower.includes('url') || lower.includes('web') || lower.includes('fetch')) return 'fetch';
-  return 'other';
-}
+type DiffBlock = Extract<Block, { type: 'diff' }>;
 
 function KindIcon({
   kind,
@@ -75,7 +68,7 @@ function KindIcon({
     case 'move':
       return <PencilSimple size={14} className="shrink-0 text-info" aria-hidden="true" />;
     case 'delete':
-      return <Trash {...props} />;
+      return <Trash size={14} className="shrink-0 text-destructive" aria-hidden="true" />;
     case 'search':
       return <MagnifyingGlass {...props} />;
     case 'execute':
@@ -89,48 +82,13 @@ function KindIcon({
   }
 }
 
-const INPUT_PREVIEW_KEYS = [
-  'CommandLine',
-  'command',
-  'cmd',
-  'AbsolutePath',
-  'Path',
-  'TargetFile',
-  'targetFile',
-  'file_path',
-  'filePath',
-  'notebook_path',
-  'path',
-  'SearchPath',
-  'SearchDirectory',
-  'Query',
-  'query',
-  'pattern',
-  'Pattern',
-  'Url',
-  'url',
-  'Description',
-] as const;
-
-/** Extract a concise 1-line summary of what the tool did so rows are scannable without expanding. */
-export function summarizeToolInput(input: unknown): string | null {
-  if (input === undefined || input === null) return null;
-  if (typeof input === 'string') {
-    const clean = input.replace(/\s+/g, ' ').trim();
-    return clean === '' ? null : clean.length > 90 ? `${clean.slice(0, 89)}…` : clean;
-  }
-  if (typeof input !== 'object') return null;
-  const record = input as Record<string, unknown>;
-  for (const key of INPUT_PREVIEW_KEYS) {
-    const raw = record[key];
-    if (typeof raw !== 'string') continue;
-    const clean = raw.replace(/\s+/g, ' ').trim();
-    if (clean === '') continue;
-    const formatted =
-      key.toLowerCase().includes('path') || key.toLowerCase().includes('file') ? shortPath(clean, 3) : clean;
-    return formatted.length > 90 ? `${formatted.slice(0, 89)}…` : formatted;
-  }
-  return null;
+function hasRenderableFileChange(entries: readonly FileChangeEntry[]): boolean {
+  return (
+    entries.length > 1 ||
+    entries.some(
+      (entry) => entry.content !== undefined || (entry.diffLines !== undefined && entry.diffLines.length > 0),
+    )
+  );
 }
 
 /** A labelled, monospace JSON or text payload with copy button. Rendered as a text node, never HTML. */
@@ -143,7 +101,7 @@ function Payload({ label, value }: { label: string; value: unknown }) {
         <span className="text-ui-2xs font-medium text-muted-foreground">{label}</span>
         <CopyButton text={text} label={`Copy ${label}`} />
       </div>
-      <pre className="max-h-64 overflow-auto rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+      <pre className="max-h-64 overflow-auto rounded-md border border-border/70 bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
         {text}
       </pre>
     </div>
@@ -155,9 +113,18 @@ function Payload({ label, value }: { label: string; value: unknown }) {
  * Edit and write tool calls from any harness automatically surface a highlighted
  * diff / code view with line stats and file context.
  */
-export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
+export function ToolCallBlockView({
+  block,
+  linkedDiffs,
+}: {
+  block: ToolCallBlock;
+  linkedDiffs?: readonly DiffBlock[] | undefined;
+}) {
   const status = toolStatus(block.status);
-  const fileChanges = useMemo(() => extractFileChangesFromToolCall(block), [block]);
+  const fileChanges = useMemo(
+    () => extractFileChangesFromToolCall(block, undefined, linkedDiffs),
+    [block, linkedDiffs],
+  );
   const isFileChange = fileChanges.length > 0 || isEditOrWriteTool(block);
   const primaryChange = fileChanges[0];
   const changeItems = useMemo(
@@ -175,34 +142,23 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
     return { added, removed };
   }, [fileChanges]);
 
-  const hasBody =
-    fileChanges.length > 0 ||
-    block.input !== undefined ||
-    block.result !== undefined ||
-    (block.output ?? '') !== '';
-  const active = block.status === 'in_progress' || block.status === 'pending';
-  const heading = block.title ?? block.name;
-  const locationPreview =
-    block.locations !== undefined && block.locations.length > 0 ? block.locations[0]?.path : undefined;
-  const rawPreview =
-    primaryChange !== undefined && block.title === block.name
-      ? shortPath(primaryChange.path, 3)
-      : block.title !== undefined && block.title !== block.name
-        ? (locationPreview ?? (primaryChange ? shortPath(primaryChange.path, 3) : undefined))
-        : (summarizeToolInput(block.input) ??
-          locationPreview ??
-          (primaryChange ? shortPath(primaryChange.path, 3) : undefined));
-  const preview =
-    rawPreview !== undefined && rawPreview !== null && !heading.includes(rawPreview.replace(/^…\//, ''))
-      ? rawPreview
+  const displayInput = isEmptyPlainObject(block.input) ? undefined : block.input;
+  const displayOutput = (block.output ?? '') !== '' ? block.output : undefined;
+  const normalizedResult = useMemo(() => extractReadableResult(block.result), [block.result]);
+  const displayResult =
+    normalizedResult !== undefined &&
+    (displayOutput === undefined || !isDuplicateOutputAndResult(displayOutput, normalizedResult))
+      ? normalizedResult
       : undefined;
 
-  const surfaceTintClass =
-    primaryChange?.mode === 'write'
-      ? 'border-positive/20 bg-positive-soft/35'
-      : isFileChange
-        ? 'border-info/20 bg-info-soft/35'
-        : '';
+  const hasRenderableChanges = fileChanges.length > 0 && hasRenderableFileChange(fileChanges);
+  const hasBody =
+    hasRenderableChanges ||
+    (fileChanges.length === 0 && displayInput !== undefined) ||
+    displayResult !== undefined ||
+    displayOutput !== undefined;
+  const active = block.status === 'in_progress' || block.status === 'pending';
+  const { action, target } = resolveToolSummary(block, primaryChange?.path, fileChanges.length);
 
   return (
     <DisplayTarget
@@ -220,38 +176,49 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
           data-status={block.status}
           data-file-tool={isFileChange ? (primaryChange?.mode ?? 'edit') : undefined}
           defaultOpen={block.status === 'failed'}
-          className={cn('overflow-hidden rounded-lg border border-border/80 bg-card', surfaceTintClass)}
+          className={cn(
+            'overflow-hidden rounded-lg border bg-card',
+            block.status === 'failed' ? 'border-destructive/35' : 'border-border/80',
+          )}
         >
-          <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-accent/40">
-            {active ? (
-              <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
-            ) : (
-              <KindIcon kind={block.kind} name={block.name} writeMode={primaryChange?.mode} />
+          <CollapsibleTrigger
+            disabled={!hasBody}
+            className={cn(
+              'group/trig flex w-full items-center gap-2 px-3 py-2 text-left transition-colors',
+              hasBody ? 'hover:bg-accent/40' : 'cursor-default',
             )}
-            <span className="shrink-0 text-ui-md font-medium">{heading}</span>
-            {preview !== undefined && preview !== null ? (
+          >
+            <KindIcon kind={block.kind} name={block.name} writeMode={primaryChange?.mode} />
+            <span
+              className={cn(
+                'text-ui-sm font-medium text-foreground',
+                target !== undefined ? 'shrink-0' : 'min-w-0 flex-1 truncate',
+              )}
+            >
+              {action}
+            </span>
+            {target !== undefined ? (
               <span
                 className="min-w-0 flex-1 truncate font-mono text-ui-xs text-muted-foreground"
-                title={primaryChange?.path ?? preview}
+                title={primaryChange?.path ?? target}
               >
-                {preview}
+                {target}
               </span>
-            ) : (
-              <span className="flex-1" />
-            )}
+            ) : null}
             {fileChanges.length > 0 ? (
               <DiffStats added={totalStats.added} removed={totalStats.removed} />
             ) : null}
             {block.status === 'ok' ? (
-              <Check size={14} weight="bold" className="shrink-0 text-positive" aria-label={status.label} />
+              <Check size={14} className="shrink-0 text-positive" aria-label={status.label} />
             ) : block.status === 'failed' ? (
               <Badge variant="destructive-subtle" size="sm" className="shrink-0 gap-1">
                 <WarningCircle size={12} aria-hidden="true" />
                 <span>{status.label}</span>
               </Badge>
             ) : (
-              <Badge variant={status.variant} size="sm" className="shrink-0">
-                {status.label}
+              <Badge variant={status.variant} size="sm" className="shrink-0 gap-1.5">
+                {active ? <StatusDot tone="info" pulse /> : null}
+                <span>{status.label}</span>
               </Badge>
             )}
             {hasBody ? (
@@ -264,20 +231,23 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
           </CollapsibleTrigger>
           {hasBody ? (
             <CollapsibleContent className="space-y-2.5 border-t border-border/60 p-2.5">
-              {fileChanges.length > 0 ? (
+              {hasRenderableChanges ? (
                 <div className="space-y-2.5">
                   {changeItems.map(({ entry, itemKey }) => (
                     <FileChangeSurface key={itemKey} entry={entry} showHeader={changeItems.length > 1} />
                   ))}
-                  {block.status === 'failed' && block.result !== undefined ? (
-                    <Payload label="error" value={block.result} />
+                  {block.status === 'failed' && (displayResult ?? displayOutput) !== undefined ? (
+                    <Payload label="error" value={displayResult ?? displayOutput} />
                   ) : null}
                 </div>
               ) : (
                 <>
-                  <Payload label="input" value={block.input} />
-                  {(block.output ?? '') !== '' ? <Payload label="output" value={block.output} /> : null}
-                  <Payload label="result" value={block.result} />
+                  <Payload label="input" value={displayInput} />
+                  <Payload label="output" value={displayOutput} />
+                  <Payload
+                    label={block.status === 'failed' && displayOutput === undefined ? 'error' : 'result'}
+                    value={displayResult}
+                  />
                 </>
               )}
             </CollapsibleContent>

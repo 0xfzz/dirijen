@@ -44,8 +44,8 @@ export function MarkdownPreview({
             data-ui="files-markdown-large-guard"
             className="flex min-h-0 flex-1 items-center justify-center p-6"
           >
-            <div className="max-w-sm rounded-lg border border-border bg-card p-5 text-center shadow-xs">
-              <div className="mx-auto mb-3 flex size-9 items-center justify-center rounded-md bg-status-warning-soft text-warning">
+            <div className="max-w-sm rounded-lg border border-border bg-card p-5 text-center shadow-elev-1">
+              <div className="mx-auto mb-3 flex size-9 items-center justify-center rounded-md bg-warning-soft text-warning">
                 <Warning size={18} aria-hidden="true" />
               </div>
               <p className="text-ui-md font-medium text-foreground">Large Markdown document</p>

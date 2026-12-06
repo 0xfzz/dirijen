@@ -9,7 +9,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { lintFileSource, lintShadcn, validateComponentsConfig, WEB_ROOT } from '../scripts/lint-shadcn.ts';
+import {
+  lintFileSource,
+  lintShadcn,
+  validateComponentsConfig,
+  validateDesignContract,
+  WEB_ROOT,
+} from '../scripts/lint-shadcn.ts';
 
 test('shadcn lint passes across the entire @dirijen/web client with 100% gallery coverage', () => {
   const result = lintShadcn(WEB_ROOT);
@@ -111,4 +117,45 @@ test('shadcn lint catches raw HTML controls, raw alerts, hardcoded colors, banne
   assert.equal(missingGallery.summary.primitiveCoverage, 0);
   assert.equal(missingGallery.summary.reusableCoverage, 0);
   assert.equal(missingGallery.violations.filter((v) => v.rule === 'shadcn/gallery-coverage').length, 2);
+});
+
+test('design contract catches sub-floor type, shadow sprawl, inset highlights, press translate, stray pulse, and blurred menus', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'design-contract-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const stylesDir = join(dir, 'src', 'client', 'styles');
+  const uiDir = join(dir, 'src', 'client', 'components', 'ui');
+  await mkdir(stylesDir, { recursive: true });
+  await mkdir(uiDir, { recursive: true });
+
+  // 7 shadow tokens (cap is 5), a 10px type token (floor is 11), and an inset white highlight.
+  await writeFile(
+    join(stylesDir, 'globals.css'),
+    `:root {
+  --shadow-a: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-b: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-c: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-d: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-e: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-f: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --ui-text-2xs: 10px;
+  --shadow-glassy: 0 1px 2px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}`,
+  );
+  await writeFile(
+    join(uiDir, 'bad.tsx'),
+    `export function Bad() {
+  return <div data-slot="bad" className="bg-popover text-[10px] text-sm active:scale-95 active:translate-y-[1px] shadow-panel animate-pulse backdrop-blur-md" />;
+}`,
+  );
+
+  const rules = new Set(validateDesignContract(dir, undefined, uiDir).map((v) => v.rule));
+  assert.ok(rules.has('design/type-floor'));
+  assert.ok(rules.has('design/shadow-vocabulary'));
+  assert.ok(rules.has('design/no-inset-highlight'));
+  assert.ok(rules.has('design/no-press-translate'));
+  assert.ok(rules.has('design/coarse-only-scale'));
+  assert.ok(rules.has('design/pulse-owner'));
+  assert.ok(rules.has('design/no-blur-surface'));
+  assert.ok(rules.has('design/ui-type-tokens'));
 });

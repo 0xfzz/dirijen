@@ -173,6 +173,7 @@ export function ComposerToolbar({
   const [pastPromptsOpen, setPastPromptsOpen] = useState(false);
   const [modeDialogOpen, setModeDialogOpen] = useState(false);
   const modeLabel = liveModeLabel(session, declaredDefaultMode(session?.availableModes));
+  const showFollowUpActions = hasContent || sending === 'queue' || sending === 'steer';
 
   return (
     <div
@@ -197,7 +198,7 @@ export function ComposerToolbar({
                       draftCount > 0 ? 'gap-1 px-2' : '',
                     )}
                   >
-                    <Plus size={14} weight="bold" aria-hidden="true" />
+                    <Plus size={14} aria-hidden="true" />
                     {draftCount > 0 ? (
                       <span className="text-ui-2xs font-medium text-foreground">{draftCount}</span>
                     ) : null}
@@ -275,11 +276,11 @@ export function ComposerToolbar({
               ) : null}
               {session !== undefined ? (
                 <>
-                  <DropdownMenuSeparator className="@[480px]/thread:hidden" />
+                  <DropdownMenuSeparator className={busy ? undefined : '@[480px]/thread:hidden'} />
                   <DropdownMenuItem
                     disabled={sending !== null}
                     onSelect={() => setPastPromptsOpen(true)}
-                    className="@[480px]/thread:hidden"
+                    className={busy ? undefined : '@[480px]/thread:hidden'}
                   >
                     <ClockCounterClockwise
                       size={15}
@@ -291,7 +292,7 @@ export function ComposerToolbar({
                   <DropdownMenuItem
                     disabled={sending !== null}
                     onSelect={() => setModeDialogOpen(true)}
-                    className="@[480px]/thread:hidden"
+                    className={busy ? undefined : '@[480px]/thread:hidden'}
                   >
                     <ShieldCheck size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="flex-1 text-ui-sm">Approval mode</span>
@@ -306,13 +307,15 @@ export function ComposerToolbar({
         ) : null}
         {session === undefined ? null : (
           <>
-            <PastPromptsPopover
-              client={client}
-              session={session}
-              disabled={sending !== null}
-              onSelectPrompt={onSelectPastPrompt}
-              className="hidden @[480px]/thread:inline-flex"
-            />
+            {!busy ? (
+              <PastPromptsPopover
+                client={client}
+                session={session}
+                disabled={sending !== null}
+                onSelectPrompt={onSelectPastPrompt}
+                className="hidden @[480px]/thread:inline-flex"
+              />
+            ) : null}
             <PastPromptsDialog
               open={pastPromptsOpen}
               onOpenChange={setPastPromptsOpen}
@@ -327,14 +330,16 @@ export function ComposerToolbar({
               session={session}
               adapter={adapter}
             />
-            <ModelChip client={client} session={session} adapter={adapter} />
-            <ModeChip
-              client={client}
-              session={session}
-              adapter={adapter}
-              className="hidden @[480px]/thread:inline-flex"
-            />
-            <McpChip client={client} session={session} adapter={adapter} />
+            <ModelChip client={client} session={session} adapter={adapter} compact={busy} />
+            {!busy ? (
+              <ModeChip
+                client={client}
+                session={session}
+                adapter={adapter}
+                className="hidden @[480px]/thread:inline-flex"
+              />
+            ) : null}
+            <McpChip client={client} session={session} adapter={adapter} compact={busy} />
           </>
         )}
         <Slot
@@ -350,43 +355,55 @@ export function ComposerToolbar({
           context={{ sessionId: session?.id, session, busy, showStats: Boolean(session) }}
           className="flex items-center gap-1.5"
         />
-        <ContextMeter usage={session?.usage} messages={messages} busy={busy} />
+        <ContextMeter
+          usage={session?.usage}
+          messages={messages}
+          busy={busy}
+          compact={busy && showFollowUpActions}
+        />
         {busy ? (
           <>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              onClick={() => onSend('queue')}
-              disabled={!canSubmit}
-              title="Queue this prompt to run right after the current reply (Enter)"
-            >
-              {sending === 'queue' ? 'Queueing…' : 'Queue'}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => onSend('steer')}
-              disabled={!canSubmit || !steer.available}
-              title={
-                steer.available ? 'Send this guidance into the current reply' : (steer.reason ?? undefined)
-              }
-            >
-              {sending === 'steer' ? 'Steering…' : 'Steer'}
-            </Button>
+            {showFollowUpActions ? (
+              <>
+                <Button
+                  type="button"
+                  variant={canSubmit ? 'default' : 'secondary'}
+                  size="xs"
+                  shape="pill"
+                  onClick={() => onSend('queue')}
+                  disabled={!canSubmit}
+                  title="Queue this prompt to run right after the current reply (Enter)"
+                >
+                  {sending === 'queue' ? 'Queueing…' : 'Queue'}
+                </Button>
+                {steer.available ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    shape="pill"
+                    onClick={() => onSend('steer')}
+                    disabled={!canSubmit}
+                    title="Send this guidance into the current reply"
+                  >
+                    {sending === 'steer' ? 'Steering…' : 'Steer'}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
             <Button
               type="button"
               variant="destructive"
-              size="xs"
+              size={showFollowUpActions ? 'icon-sm' : 'xs'}
               shape="pill"
               onClick={onStop}
               disabled={stopping}
               aria-label="Stop the running turn"
-              className="gap-1.5 px-2.5"
+              title={stopping ? 'Stopping…' : 'Stop the running turn'}
+              className={showFollowUpActions ? undefined : 'gap-1.5 px-2.5'}
             >
-              <Stop size={11} weight="fill" aria-hidden="true" />
-              <span>{stopping ? 'Stopping…' : 'Stop'}</span>
+              <Stop size={12} aria-hidden="true" />
+              {showFollowUpActions ? null : <span>{stopping ? 'Stopping…' : 'Stop'}</span>}
             </Button>
           </>
         ) : (
@@ -408,7 +425,7 @@ export function ComposerToolbar({
                     : 'Send message (Enter)'
             }
           >
-            <ArrowUp size={15} weight="bold" aria-hidden="true" />
+            <ArrowUp size={15} aria-hidden="true" />
           </Button>
         )}
       </div>

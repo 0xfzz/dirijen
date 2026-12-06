@@ -322,7 +322,7 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
                 onValueChange={setSearch}
                 placeholder="Search items…"
                 trailingHint={
-                  <kbd className="rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  <kbd className="rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground">
                     ⌘K
                   </kbd>
                 }

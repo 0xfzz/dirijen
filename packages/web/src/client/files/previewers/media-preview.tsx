@@ -18,7 +18,7 @@ export function MediaPreview({ url, name, kind }: { url: string; name: string; k
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/20 p-6">
       {kind === 'audio' ? (
-        <div className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-card">
+        <div className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-elev-1">
           <div className="mb-3 truncate text-ui-sm font-medium text-foreground">{name}</div>
           <audio
             src={url}
@@ -38,7 +38,7 @@ export function MediaPreview({ url, name, kind }: { url: string; name: string; k
           preload="metadata"
           aria-label={name}
           onError={() => setErrored(true)}
-          className="max-h-full max-w-full rounded-lg border border-border bg-background shadow-card"
+          className="max-h-full max-w-full rounded-lg border border-border bg-background shadow-elev-1"
         >
           <track kind="captions" />
         </video>

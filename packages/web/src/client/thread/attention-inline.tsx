@@ -13,7 +13,7 @@
 
 import type { Acceptance, AttentionAnswerBody, Block } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Badge } from '@dirijen/web-sdk/ui';
+import { Badge, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
@@ -136,7 +136,7 @@ export function AttentionInline({ block }: { block: AttentionBlock }) {
     <div className="space-y-2" data-live="true">
       {busy ? (
         <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-          <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
+          <StatusDot tone="info" pulse />
           Sending your answer…
         </div>
       ) : null}

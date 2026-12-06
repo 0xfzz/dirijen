@@ -130,10 +130,10 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
       data-slot="auth-login-screen"
       className="flex min-h-(--app-viewport-height,100dvh) items-center justify-center bg-background px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-foreground"
     >
-      <Card className="w-full max-w-sm shadow-sm">
+      <Card variant="outlined" className="w-full max-w-sm">
         <CardHeader className="gap-2 pb-3">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+            <span className="inline-flex size-8 items-center justify-center rounded-lg bg-muted text-foreground">
               <LockKey size={16} aria-hidden="true" />
             </span>
             <div className="min-w-0">

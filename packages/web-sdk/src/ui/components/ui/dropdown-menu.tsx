@@ -17,12 +17,12 @@ function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
 }
 
 const itemVariants = cva(
-  "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+  "relative flex cursor-default select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-ui-md outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 coarse:min-h-11 coarse:py-2",
   {
     variants: {
       variant: {
         default: "",
-        destructive: "text-destructive focus:bg-destructive/10",
+        destructive: "text-destructive focus:bg-destructive-soft",
       },
     },
     defaultVariants: { variant: "default" },
@@ -93,7 +93,7 @@ function Content({
       collisionPadding={collisionPadding}
       collisionBoundary={collisionBoundary ?? modalBoundary}
       className={cn(
-        "z-(--z-popover) min-w-32 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) min-w-36 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
         className,
       )}
       {...props}
@@ -108,7 +108,7 @@ function Label({
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
-      className={cn("px-2 py-1.5 text-sm font-medium", className)}
+      className={cn("select-none px-2.5 py-1.5 text-ui-xs font-medium text-muted-foreground", className)}
       {...props}
     />
   );
@@ -136,7 +136,7 @@ function SubTrigger({
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       className={cn(
-        "flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent data-[state=open]:bg-accent",
+        "flex cursor-default select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-ui-md outline-none focus:bg-accent data-[state=open]:bg-accent coarse:min-h-11 coarse:py-2",
         className,
       )}
       {...props}
@@ -156,7 +156,7 @@ function SubContent({
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        "z-(--z-popover) min-w-32 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) min-w-36 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
         className,
       )}
       {...props}

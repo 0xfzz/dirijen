@@ -719,9 +719,9 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                   selected
                     ? 'bg-info-soft'
                     : isCurrentMatch
-                      ? 'bg-status-warning-soft'
+                      ? 'bg-warning-soft'
                       : isMatch
-                        ? 'bg-status-warning-soft/50'
+                        ? 'bg-warning-soft/50'
                         : 'hover:bg-accent/35',
                 )}
               >
@@ -750,7 +750,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     extendGutterDrag(lineNum, event.buttons, event.currentTarget);
                   }}
                   className={cn(
-                    'h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border/35 px-2 py-0 font-mono text-[10px] leading-5 tabular-nums select-none hover:bg-accent/60',
+                    'h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border/35 px-2 py-0 font-mono text-ui-2xs leading-5 tabular-nums select-none hover:bg-accent/60',
                     lineGutterClass,
                     selected ? 'font-semibold text-info' : 'text-subtle-foreground',
                   )}
@@ -771,7 +771,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                       size="xs"
                       data-ui="expand-long-line"
                       onClick={() => toggleExpandLongLine(lineNum)}
-                      className="ml-2 inline-flex h-4 px-1.5 py-0 align-middle font-mono text-[10px] leading-none text-muted-foreground"
+                      className="ml-2 inline-flex h-4 px-1.5 py-0 align-middle font-mono text-ui-2xs leading-none text-muted-foreground"
                     >
                       {`+${lineSlice.hiddenChars.toLocaleString()} chars · Show full line`}
                     </Button>

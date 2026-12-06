@@ -87,7 +87,7 @@ function TabsList({ className, onKeyDown, ...props }: React.ComponentProps<"div"
       data-slot="tabs-list"
       role="tablist"
       className={cn(
-        "inline-flex w-fit items-center justify-center gap-1 rounded-lg bg-muted p-1 text-muted-foreground",
+        "inline-flex w-fit max-w-full items-center justify-start gap-1 overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground",
         className,
       )}
       onKeyDown={handleKeyDown}
@@ -116,8 +116,8 @@ function TabsTrigger({ value, className, onClick, tabIndex, ...props }: TabsTrig
       data-slot="tabs-trigger"
       data-state={active ? "active" : "inactive"}
       className={cn(
-        "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 touch-or-compact:px-2 touch-or-compact:text-ui-md",
-        active ? "bg-control text-foreground shadow-control dark:bg-card" : "text-muted-foreground hover:text-foreground",
+        "inline-flex min-h-8 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-ui-md font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-10 touch-or-compact:px-2.5",
+        active ? "bg-control text-foreground shadow-elev-1 dark:bg-card" : "text-muted-foreground hover:text-foreground",
         className,
       )}
       onClick={(event) => {

@@ -80,8 +80,8 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={cn(
         fullWidth
-          ? 'grid gap-1 rounded-lg border border-border/75 bg-muted/65 p-0.5'
-          : 'inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/80 bg-muted/65 p-0.5',
+          ? 'grid gap-1 rounded-lg bg-muted p-1'
+          : 'inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1',
         className,
       )}
       style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
@@ -103,11 +103,11 @@ export function SegmentedControl<T extends string>({
             className={cn(
               'min-h-0 rounded-md font-medium transition-[color,background-color,box-shadow]',
               size === 'xs'
-                ? 'h-6 touch-or-compact:h-7 px-2 py-0.5 text-ui-2xs'
-                : 'h-7 touch-or-compact:h-8 px-2.5 py-1 text-ui-xs',
+                ? 'h-7 coarse:h-9 px-2.5 py-0.5 text-ui-xs'
+                : 'h-8 coarse:h-10 px-3 py-1 text-ui-sm',
               fullWidth ? 'w-full' : '',
               active
-                ? 'bg-control text-foreground shadow-control hover:bg-control dark:bg-card'
+                ? 'bg-control text-foreground shadow-elev-1 hover:bg-control dark:bg-card'
                 : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
             )}
           >

@@ -60,20 +60,21 @@ export function renderFileGlyph(
   size = 18,
   className?: string,
 ) {
-  if (isImageAttachment(item)) return <ImageIcon size={size} className={className} aria-hidden="true" />;
+  if (isImageAttachment(item))
+    return <ImageIcon size={size} weight="duotone" className={className} aria-hidden="true" />;
   if (item.mediaType === 'application/pdf' || /\.pdf$/i.test(item.name)) {
-    return <FilePdf size={size} className={className} aria-hidden="true" />;
+    return <FilePdf size={size} weight="duotone" className={className} aria-hidden="true" />;
   }
   if (item.mediaType === 'text/csv' || /\.csv$/i.test(item.name)) {
-    return <FileCsv size={size} className={className} aria-hidden="true" />;
+    return <FileCsv size={size} weight="duotone" className={className} aria-hidden="true" />;
   }
   if (CODE_EXT_RE.test(item.name) || item.mediaType === 'application/json') {
-    return <FileCode size={size} className={className} aria-hidden="true" />;
+    return <FileCode size={size} weight="duotone" className={className} aria-hidden="true" />;
   }
   if (TEXT_EXT_RE.test(item.name) || item.mediaType?.startsWith('text/')) {
-    return <FileText size={size} className={className} aria-hidden="true" />;
+    return <FileText size={size} weight="duotone" className={className} aria-hidden="true" />;
   }
-  return <File size={size} className={className} aria-hidden="true" />;
+  return <File size={size} weight="duotone" className={className} aria-hidden="true" />;
 }
 
 /**
@@ -126,7 +127,7 @@ export function AttachmentStrip({
                 data-attachment-key={item.key}
                 data-attachment-kind="image"
                 className={cn(
-                  'group/att relative overflow-hidden rounded-xl border bg-muted/30 shadow-card transition-[border-color,box-shadow] duration-(--duration-fast)',
+                  'group/att relative overflow-hidden rounded-xl border bg-muted/40 transition-colors duration-(--duration-fast)',
                   item.error ? 'border-destructive/75' : 'border-border/80 hover:border-ring/60',
                   isComposer
                     ? 'size-[74px]'
@@ -160,24 +161,29 @@ export function AttachmentStrip({
                 </Button>
 
                 {item.uploading ? (
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/65 backdrop-blur-[1px]">
-                    <SpinnerGap size={18} className="animate-spin text-foreground" aria-hidden="true" />
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80">
+                    <SpinnerGap
+                      size={18}
+                      weight="duotone"
+                      className="animate-spin text-foreground"
+                      aria-hidden="true"
+                    />
                   </div>
                 ) : null}
 
                 {item.error ? (
                   <div
-                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-destructive/90 px-1.5 py-0.5 text-ui-2xs font-medium text-destructive-foreground"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-destructive/90 px-1.5 py-0.5 text-ui-xs font-medium text-destructive-foreground"
                     title={item.error}
                   >
-                    <WarningCircle size={11} aria-hidden="true" />
+                    <WarningCircle size={12} weight="duotone" aria-hidden="true" />
                     <span className="truncate">Failed</span>
                   </div>
                 ) : (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-image-overlay-bg px-2 py-1 text-ui-2xs text-on-overlay opacity-0 transition-opacity duration-(--duration-fast) group-hover/att:opacity-100">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-image-overlay-bg px-2 py-1 text-ui-xs text-on-overlay opacity-0 transition-opacity duration-(--duration-fast) group-hover/att:opacity-100">
                     <span className="truncate font-medium">{item.name}</span>
                     {!isComposer ? (
-                      <ArrowsOutSimple size={11} className="shrink-0" aria-hidden="true" />
+                      <ArrowsOutSimple size={12} weight="duotone" className="shrink-0" aria-hidden="true" />
                     ) : null}
                   </div>
                 )}
@@ -191,9 +197,9 @@ export function AttachmentStrip({
                     onClick={() => onRemove(item.key)}
                     aria-label={`Remove ${item.name}`}
                     title={`Remove ${item.name}`}
-                    className="absolute top-1 right-1 size-5 bg-image-overlay-bg p-0 text-on-overlay opacity-90 shadow-card transition-opacity touch-or-compact:size-6 hover:bg-image-overlay-bg hover:text-on-overlay hover:opacity-100"
+                    className="absolute top-1 right-1 size-5 bg-image-overlay-bg p-0 text-on-overlay opacity-90 transition-opacity touch-or-compact:size-6 coarse:before:-inset-2.5 hover:bg-image-overlay-bg hover:text-on-overlay hover:opacity-100"
                   >
-                    <X size={11} weight="bold" aria-hidden="true" />
+                    <X size={11} weight="duotone" aria-hidden="true" />
                   </Button>
                 ) : null}
               </div>
@@ -206,20 +212,25 @@ export function AttachmentStrip({
               data-attachment-key={item.key}
               data-attachment-kind="file"
               className={cn(
-                'group/att flex max-w-[240px] min-w-[152px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 shadow-card transition-colors duration-(--duration-fast)',
-                item.error ? 'border-destructive/75 bg-danger-soft' : 'border-border/80 hover:border-ring/50',
+                'group/att flex max-w-[240px] min-w-[152px] items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 transition-colors duration-(--duration-fast)',
+                item.error ? 'bg-destructive-soft' : 'hover:bg-accent/55',
               )}
             >
               <div
                 className={cn(
-                  'flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/60',
+                  'flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/70',
                   item.error ? 'text-destructive' : 'text-muted-foreground',
                 )}
               >
                 {item.uploading ? (
-                  <SpinnerGap size={17} className="animate-spin text-foreground" aria-hidden="true" />
+                  <SpinnerGap
+                    size={17}
+                    weight="duotone"
+                    className="animate-spin text-foreground"
+                    aria-hidden="true"
+                  />
                 ) : item.error ? (
-                  <WarningCircle size={17} aria-hidden="true" />
+                  <WarningCircle size={17} weight="duotone" aria-hidden="true" />
                 ) : (
                   renderFileGlyph(item)
                 )}
@@ -231,7 +242,7 @@ export function AttachmentStrip({
                 </div>
                 <div
                   className={cn(
-                    'truncate text-ui-2xs',
+                    'truncate text-ui-xs',
                     item.error ? 'text-destructive' : 'text-muted-foreground',
                   )}
                   title={item.error ?? subtitle}
@@ -249,9 +260,9 @@ export function AttachmentStrip({
                   onClick={() => onRemove(item.key)}
                   aria-label={`Remove ${item.name}`}
                   title={`Remove ${item.name}`}
-                  className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 hover:text-foreground"
+                  className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 coarse:before:-inset-2.5 hover:text-foreground"
                 >
-                  <X size={12} weight="bold" aria-hidden="true" />
+                  <X size={12} weight="duotone" aria-hidden="true" />
                 </Button>
               ) : src !== undefined ? (
                 <Button
@@ -259,7 +270,7 @@ export function AttachmentStrip({
                   variant="ghost"
                   size="icon-sm"
                   shape="pill"
-                  className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 hover:text-foreground"
+                  className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 coarse:before:-inset-2.5 hover:text-foreground"
                 >
                   <a
                     href={src}
@@ -267,7 +278,7 @@ export function AttachmentStrip({
                     aria-label={`Download ${item.name}`}
                     title={`Download ${item.name}`}
                   >
-                    <DownloadSimple size={13} aria-hidden="true" />
+                    <DownloadSimple size={13} weight="duotone" aria-hidden="true" />
                   </a>
                 </Button>
               ) : null}
@@ -306,7 +317,7 @@ export function AttachmentStrip({
               <img
                 src={lightbox.src}
                 alt={lightbox.name}
-                className="max-h-[70vh] max-w-full rounded-lg border border-border/60 bg-background object-contain shadow-panel-soft"
+                className="max-h-[70vh] max-w-full rounded-lg border border-border/60 bg-background object-contain shadow-elev-2"
               />
             </DialogBody>
           </>

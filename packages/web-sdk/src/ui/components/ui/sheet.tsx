@@ -10,18 +10,18 @@ import { cn } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
 const sheetVariants = cva(
-  `flex flex-col overflow-hidden border border-border bg-card p-0 text-card-foreground shadow-sheet outline-none backdrop:bg-scrim ${BOTTOM_SHEET_SURFACE.formGuard}`,
+  `flex flex-col overflow-hidden bg-card p-0 text-card-foreground shadow-elev-sheet outline-none backdrop:bg-scrim ${BOTTOM_SHEET_SURFACE.formGuard}`,
   {
     variants: {
       side: {
         bottom:
-          `top-auto ${BOTTOM_SHEET_SURFACE.bottom} left-0 right-0 m-0 w-full max-w-none rounded-t-xl rounded-b-none`,
+          `top-auto ${BOTTOM_SHEET_SURFACE.bottom} left-0 right-0 m-0 w-full max-w-none rounded-t-xl rounded-b-none border-t border-border`,
         responsive:
-          `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none`,
+          `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0`,
         right:
-          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] max-w-none rounded-none border-y-0 border-r-0 shadow-panel-left",
+          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] max-w-none rounded-none border-l border-border shadow-elev-panel",
         left:
-          "top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-y-0 border-l-0 shadow-panel",
+          "top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-r border-border shadow-elev-3",
       },
     },
     defaultVariants: { side: "bottom" },
@@ -91,6 +91,9 @@ function Sheet({
 
   if (!open) return null;
 
+  const resolvedSide = side ?? "bottom";
+  const showGrabber = resolvedSide === "bottom" || resolvedSide === "responsive";
+
   return (
     <dialog
       ref={ref}
@@ -98,7 +101,7 @@ function Sheet({
       data-slot="sheet"
       data-modal-root
       data-state="open"
-      data-side={side ?? "bottom"}
+      data-side={resolvedSide}
       aria-modal="true"
       className={cn(sheetVariants({ side }), className)}
       onCancel={(event) => {
@@ -109,6 +112,18 @@ function Sheet({
       }}
       {...props}
     >
+      {showGrabber ? (
+        <div
+          aria-hidden="true"
+          data-slot="sheet-grabber"
+          className={cn(
+            "shrink-0 justify-center pt-2 pb-0.5",
+            resolvedSide === "responsive" ? "hidden touch-or-compact:flex" : "flex",
+          )}
+        >
+          <span className="h-1 w-9 rounded-full bg-border" />
+        </div>
+      ) : null}
       {children}
     </dialog>
   );
@@ -142,7 +157,7 @@ function SheetTitle({ className, ...props }: React.ComponentProps<"h2">) {
   return (
     <h2
       data-slot="sheet-title"
-      className={cn("m-0 min-w-0 flex-1 truncate text-ui-xl font-semibold text-foreground", className)}
+      className={cn("m-0 min-w-0 flex-1 select-none truncate text-ui-xl font-semibold text-foreground", className)}
       {...props}
     />
   );
@@ -197,7 +212,7 @@ function SheetClose({
       onClick={onClick}
       {...props}
     >
-      <X size={15} aria-hidden="true" />
+      <X size={15} weight="duotone" aria-hidden="true" />
     </Button>
   );
 }

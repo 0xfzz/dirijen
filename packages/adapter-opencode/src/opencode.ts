@@ -19,7 +19,7 @@
  * Turn end is `step_finish` with `part.reason`: `"stop"` ends the turn,
  * `"tool-calls"` means another step follows.
  */
-import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/exec';
+import { type ExecAdapterSpec, get, type Line, num, obj, str } from '@dirijen/exec';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
@@ -27,12 +27,27 @@ import { listOpencodeSessions } from './opencode-sessions.ts';
 const part = (line: Line): unknown => get(line, 'part');
 const status = (line: Line): unknown => get(part(line), 'state', 'status');
 
+const toolResultOf = (line: Line): unknown => {
+  const state = obj(get(part(line), 'state'));
+  if (!state) return undefined;
+  const output = state.output ?? state.error;
+  const meta = obj(state.metadata);
+  const filediff = meta ? obj(meta.filediff) : undefined;
+  if (filediff) {
+    return {
+      ...(output !== undefined ? { output } : {}),
+      metadata: { filediff },
+    };
+  }
+  return output;
+};
+
 /** Every field of a finished tool call: name + input + output arrive together. */
 const toolFields = {
   id: (l: Line) => str(get(part(l), 'id')) ?? str(get(part(l), 'callID')),
   name: (l: Line) => str(get(part(l), 'tool')),
   input: (l: Line) => get(part(l), 'state', 'input'),
-  result: (l: Line) => get(part(l), 'state', 'output'),
+  result: (l: Line) => toolResultOf(l),
   title: (l: Line) => str(get(part(l), 'state', 'title')) ?? str(get(part(l), 'title')),
 };
 

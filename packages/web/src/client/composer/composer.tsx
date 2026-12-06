@@ -405,7 +405,11 @@ export function Composer({
       .finally(() => setStopping(false));
   };
 
-  const placeholder = busy ? 'Queue a follow-up or steer…' : 'Ask anything…';
+  const placeholder = busy
+    ? steer.available
+      ? 'Queue a follow-up or steer…'
+      : 'Queue a follow-up…'
+    : 'Ask anything…';
 
   return (
     <div className="shrink-0 bg-background pb-[env(safe-area-inset-bottom)]">
@@ -448,7 +452,7 @@ export function Composer({
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               className={cn(
-                'relative rounded-2xl border bg-card shadow-composer transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15',
+                'relative rounded-2xl border bg-card shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15',
                 dragOver ? 'border-ring bg-accent/25' : 'border-control-border',
               )}
             >
@@ -467,7 +471,7 @@ export function Composer({
 
               {dragOver ? (
                 <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-ring bg-background/85 backdrop-blur-xs">
-                  <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-ui-sm font-medium text-foreground shadow-raised">
+                  <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-ui-sm font-medium text-foreground shadow-elev-2">
                     <UploadSimple size={16} aria-hidden="true" />
                     <span>
                       {imagesAvail.available
@@ -605,7 +609,7 @@ export function Composer({
                   placeholder={placeholder}
                   rows={1}
                   aria-label="Prompt"
-                  className="min-h-6 max-h-48 text-ui-lg touch-or-compact:text-base @[520px]/thread:min-h-8"
+                  className="min-h-6 max-h-48 text-ui-md touch-or-compact:text-base @[520px]/thread:min-h-8"
                 />
               </div>
 

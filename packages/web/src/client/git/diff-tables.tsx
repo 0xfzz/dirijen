@@ -100,7 +100,7 @@ function DiffLineButton({
     >
       <span
         data-ui={variant === 'unified' ? 'git-diff-line-num' : undefined}
-        className="w-10 shrink-0 self-stretch border-r border-border/40 pr-2 text-right text-[10px] leading-5 tabular-nums text-subtle-foreground"
+        className="w-10 shrink-0 self-stretch border-r border-border/40 pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground"
       >
         {lineNumber ?? '\u00a0'}
       </span>

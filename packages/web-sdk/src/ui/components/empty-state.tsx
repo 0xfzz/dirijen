@@ -26,16 +26,14 @@ export function EmptyState({
       className={cn(
         'mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col items-center text-center',
         isCompact ? 'gap-2 px-4 py-6' : 'gap-2.5 px-6 py-10',
-        surface === 'card'
-          ? 'rounded-xl border border-dashed border-border bg-card/70 text-card-foreground'
-          : '',
+        surface === 'card' ? 'rounded-xl bg-card text-card-foreground' : '',
         className,
       )}
     >
       {icon === undefined ? null : (
         <div
           className={cn(
-            'flex items-center justify-center border border-border bg-card text-foreground shadow-card',
+            'flex items-center justify-center bg-secondary text-foreground',
             isCompact ? 'size-9 rounded-lg' : 'size-10 rounded-xl',
           )}
         >

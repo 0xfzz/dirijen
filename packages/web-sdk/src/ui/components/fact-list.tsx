@@ -15,19 +15,14 @@ export interface FactItem {
  */
 export function FactList({ items, className }: { items: readonly FactItem[]; className?: string }) {
   return (
-    <dl
-      className={cn(
-        'divide-y divide-border/60 rounded-lg border border-border/80 bg-background/50',
-        className,
-      )}
-    >
+    <dl className={cn('divide-y divide-border/60 rounded-xl bg-card', className)}>
       {items.map((item) => (
         <div key={item.label} className="flex items-center justify-between gap-3 px-3 py-2">
           <dt className="shrink-0 text-ui-xs text-muted-foreground">{item.label}</dt>
           <dd
             title={item.value}
             className={cn(
-              'flex min-w-0 items-center justify-end gap-1.5 text-right text-ui-xs text-foreground',
+              'flex min-w-0 items-center justify-end gap-1.5 text-right text-ui-sm text-foreground',
               item.mono !== false ? 'font-mono' : '',
             )}
           >

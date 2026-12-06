@@ -36,17 +36,17 @@ export function OptionListItem({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'h-auto w-full items-start justify-start gap-2 rounded-md px-2 py-1.5 text-left font-normal whitespace-normal',
-        selected ? 'bg-accent/70 font-medium text-foreground' : 'text-foreground',
+        'h-auto min-h-9 w-full select-none items-start justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal whitespace-normal coarse:min-h-11 coarse:py-2',
+        selected ? 'bg-accent font-medium text-foreground' : 'text-foreground',
         className,
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="truncate text-ui-sm">{label}</div>
+        <div className="truncate text-ui-md">{label}</div>
         {description === undefined ? null : (
           <div
             className={cn(
-              'text-ui-2xs font-normal text-muted-foreground',
+              'text-ui-xs font-normal text-muted-foreground',
               descriptionMono ? 'truncate font-mono' : 'line-clamp-2',
             )}
           >
@@ -56,7 +56,7 @@ export function OptionListItem({
       </div>
       {trailing ??
         (selected ? (
-          <Check size={14} weight="bold" className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+          <Check size={14} weight="duotone" className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
         ) : null)}
     </Button>
   );

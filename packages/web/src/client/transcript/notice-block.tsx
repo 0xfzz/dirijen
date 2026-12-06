@@ -11,12 +11,12 @@ export function NoticeBlockView({ block }: { block: NoticeBlock }) {
     <Alert
       data-block="notice"
       variant={isWarning ? 'warning' : 'default'}
-      className={isWarning ? undefined : 'border-info/25 bg-info-soft [&>svg]:text-info'}
+      className={isWarning ? undefined : 'border-transparent bg-info-soft [&>svg]:text-info'}
     >
       {isWarning ? (
-        <Warning size={14} weight="fill" className="shrink-0 text-warning" aria-hidden="true" />
+        <Warning size={15} weight="duotone" className="shrink-0 text-warning" aria-hidden="true" />
       ) : (
-        <Info size={14} weight="fill" className="shrink-0 text-info" aria-hidden="true" />
+        <Info size={15} weight="duotone" className="shrink-0 text-info" aria-hidden="true" />
       )}
       <AlertDescription className="text-ui-sm whitespace-pre-wrap break-words">
         {block.message}

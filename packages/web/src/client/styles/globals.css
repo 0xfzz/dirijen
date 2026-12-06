@@ -30,15 +30,19 @@
   --ui-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --ui-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-mono: var(--ui-font-mono);
-  --ui-text-2xs: 10px;
-  --ui-text-xs: 11px;
-  --ui-text-sm: 12px;
-  --ui-text-md: 13px;
-  --ui-text-lg: 14px;
+  /* Type scale: floor 11, body 14. The interface default is `ui-md`; `ui-2xs`
+   * is the absolute floor and is reserved for kbd and dense table cells. */
+  --ui-text-2xs: 11px;
+  --ui-text-xs: 12px;
+  --ui-text-sm: 13px;
+  --ui-text-md: 14px;
+  --ui-text-lg: 15px;
   --ui-text-xl: 16px;
   --ui-text-2xl: 20px;
   --ui-text-display: 24px;
   --ui-text-hero: 32px;
+  --ui-leading-tight: 1.3;
+  --ui-leading-body: 1.5;
   --ui-space-1: 4px;
   --ui-space-2: 8px;
   --ui-space-3: 12px;
@@ -96,7 +100,6 @@
   --control-hover: #ffffff;
   --control-border: #d0cfc5;
   --control-border-hover: #b4b3a8;
-  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.75);
   --button: #ffffff;
   --button-hover: #faf9f6;
   --button-active: #efeee8;
@@ -116,9 +119,6 @@
   --button-secondary-border: rgba(36, 36, 33, 0.08);
   --button-ghost-hover: rgba(36, 36, 33, 0.06);
   --button-ghost-active: rgba(36, 36, 33, 0.115);
-  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.055), 0 0.5px 0 rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow-button-primary: 0 1px 2px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --shadow-button-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.16);
   --ring: #686862;
   --chart-1: #686862;
   --chart-2: #575751;
@@ -133,9 +133,7 @@
   --sidebar-accent-foreground: #242421;
   --sidebar-border: #d5d4cb;
   --sidebar-ring: #686862;
-  --success: #2a913e;
-  --success-foreground: #191919;
-  --warning: #976315;
+  --warning: #a16207;
   --warning-foreground: #f8f7f4;
   --info: #1d4ed8;
   --info-foreground: #f8f7f4;
@@ -161,47 +159,34 @@
   --thinking-rainbow-5: var(--code-function);
   --thinking-rainbow-6: var(--code-keyword);
   --mask-solid: #f1f0ec;
-  --shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.16);
-  --shadow-raised: 0 6px 18px rgba(0, 0, 0, 0.1);
-  --shadow-pulse: 0 6px 18px rgba(37, 99, 235, 0.22);
-  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.18);
-  --shadow-toast: 0 8px 24px rgba(0, 0, 0, 0.14);
+  /* Elevation ladder — three magnitudes plus two directional variants for
+   * edge-anchored surfaces. Solid offsets only: no insets and no white
+   * highlights. Depth is mostly carried by background steps; shadows are
+   * reserved for surfaces that genuinely float. */
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.1);
+  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.16);
+  --elev-sheet: 0 -12px 32px rgba(0, 0, 0, 0.16);
+  --elev-panel: -12px 0 32px rgba(0, 0, 0, 0.16);
   --diff-add-bg: rgba(42, 145, 62, 0.22);
   --diff-remove-bg: rgba(196, 71, 49, 0.19);
   --inline-code-bg: rgba(104, 104, 98, 0.16);
   --diagram-bg: #f6f5f1;
   --diagram-fg: #242421;
-  --shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.16);
-  --shadow-menu: 0 -8px 32px rgba(0, 0, 0, 0.14);
   --image-overlay-bg: rgba(0, 0, 0, 0.65);
   --on-overlay: #ffffff;
-  --info-soft: rgba(59, 130, 246, 0.1);
-  --info-border: rgba(59, 130, 246, 0.25);
+  /* One name per intent. Tints derive from the solid so `-soft` and `-border`
+   * cannot drift apart, or be hand-tuned into subtle mismatch. */
+  --info-soft: color-mix(in oklab, var(--info) 12%, var(--card));
+  --info-border: color-mix(in oklab, var(--info) 35%, transparent);
   --positive: #15803d;
-  --positive-soft: rgba(16, 185, 129, 0.1);
-  --positive-subtle: rgba(16, 185, 129, 0.08);
-  --positive-border: rgba(16, 185, 129, 0.2);
-  --positive-ring: rgba(16, 185, 129, 0.25);
-  --positive-edge: rgba(16, 185, 129, 0.35);
-  --status-warning: #f59e0b;
-  --status-warning-soft: rgba(245, 158, 11, 0.11);
-  --danger-bright: #ef4444;
-  --danger-soft: rgba(239, 68, 68, 0.1);
-  --danger-subtle: rgba(239, 68, 68, 0.08);
-  --danger-border: rgba(239, 68, 68, 0.2);
-  --danger-edge: rgba(239, 68, 68, 0.35);
-  --danger-alert: rgba(239, 68, 68, 0.4);
-  --toast-info: #ebf1f8;
-  --toast-success: #eaf5ef;
-  --toast-warning: #f8f1e2;
-  --toast-destructive: #f7eae7;
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06);
-  --shadow-panel-soft: 0 2px 10px rgba(0, 0, 0, 0.08);
-  --shadow-panel-raised: 0 4px 14px rgba(0, 0, 0, 0.12);
-  --shadow-panel-lg: 0 8px 24px rgba(0, 0, 0, 0.14);
-  --shadow-panel-left: -12px 0 32px rgba(0, 0, 0, 0.14);
-  --shadow-grant: 0 18px 60px rgba(0, 0, 0, 0.18);
+  --positive-foreground: #f8f7f4;
+  --positive-soft: color-mix(in oklab, var(--positive) 12%, var(--card));
+  --positive-border: color-mix(in oklab, var(--positive) 35%, transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) 12%, var(--card));
+  --warning-border: color-mix(in oklab, var(--warning) 35%, transparent);
+  --destructive-soft: color-mix(in oklab, var(--destructive) 12%, var(--card));
+  --destructive-border: color-mix(in oklab, var(--destructive) 35%, transparent);
   --brand: #2563eb;
 
   /* Soft, desaturated workspace tints calibrated to the warm light shell. */
@@ -248,7 +233,6 @@
   --control-hover: #1b1b19;
   --control-border: #383835;
   --control-border-hover: #4e4e4a;
-  --shadow-control: inset 0 1px 2px rgba(0, 0, 0, 0.28), 0 1px 0 rgba(255, 255, 255, 0.04);
   --button: #2a2a28;
   --button-hover: #333330;
   --button-active: #232321;
@@ -268,9 +252,6 @@
   --button-secondary-border: rgba(255, 255, 255, 0.08);
   --button-ghost-hover: rgba(255, 255, 255, 0.08);
   --button-ghost-active: rgba(255, 255, 255, 0.14);
-  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --shadow-button-primary: 0 1px 3px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --shadow-button-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.38);
   --ring: #8e8e89;
   --chart-1: #8e8e89;
   --chart-2: #adadaa;
@@ -286,14 +267,12 @@
   --sidebar-border: #303030;
   --sidebar-ring: #8e8e89;
   color-scheme: dark;
-  --success: #5ec269;
-  --success-foreground: #191919;
   --warning: #d9a03d;
   --warning-foreground: #191919;
   --info: #60a5fa;
   --info-foreground: #191919;
-  --info-soft: rgba(96, 165, 250, 0.11);
-  --info-border: rgba(96, 165, 250, 0.25);
+  --info-soft: color-mix(in oklab, var(--info) 14%, var(--card));
+  --info-border: color-mix(in oklab, var(--info) 35%, transparent);
   --subtle-foreground: #8e8e89;
   --scrim: rgba(0, 0, 0, 0.55);
   --code: #151515;
@@ -308,45 +287,27 @@
   --code-attribute: #e0af68;
   --code-punctuation: #adadaa;
   --mask-solid: #ffffff;
-  --shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.45);
-  --shadow-raised: 0 6px 18px rgba(0, 0, 0, 0.35);
-  --shadow-pulse: 0 6px 18px rgba(96, 165, 250, 0.35);
-  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.55);
-  --shadow-toast: 0 8px 24px rgba(0, 0, 0, 0.4);
+  /* Dark keeps the same geometry; only the alpha rises. */
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --elev-sheet: 0 -12px 32px rgba(0, 0, 0, 0.55);
+  --elev-panel: -12px 0 32px rgba(0, 0, 0, 0.55);
   --diff-add-bg: rgba(42, 145, 62, 0.22);
   --diff-remove-bg: rgba(196, 71, 49, 0.19);
   --inline-code-bg: rgba(255, 255, 255, 0.08);
   --diagram-bg: #202020;
   --diagram-fg: #e7e7e5;
-  --shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.2);
-  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.5);
-  --shadow-menu: 0 -8px 32px rgba(0, 0, 0, 0.45);
   --image-overlay-bg: rgba(0, 0, 0, 0.8);
   --on-overlay: #ffffff;
   --positive: #34d399;
-  --positive-soft: rgba(52, 211, 153, 0.11);
-  --positive-subtle: rgba(52, 211, 153, 0.08);
-  --positive-border: rgba(52, 211, 153, 0.22);
-  --positive-ring: rgba(52, 211, 153, 0.3);
-  --positive-edge: rgba(52, 211, 153, 0.4);
-  --status-warning: #fbbf24;
-  --status-warning-soft: rgba(251, 191, 36, 0.1);
-  --danger-bright: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.11);
-  --danger-subtle: rgba(248, 113, 113, 0.08);
-  --danger-border: rgba(248, 113, 113, 0.22);
-  --danger-edge: rgba(248, 113, 113, 0.35);
-  --danger-alert: rgba(248, 113, 113, 0.45);
-  --toast-info: #1d2531;
-  --toast-success: #1b2823;
-  --toast-warning: #2b251b;
-  --toast-destructive: #2d201f;
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
-  --shadow-panel-soft: 0 2px 10px rgba(0, 0, 0, 0.25);
-  --shadow-panel-raised: 0 4px 14px rgba(0, 0, 0, 0.32);
-  --shadow-panel-lg: 0 8px 24px rgba(0, 0, 0, 0.38);
-  --shadow-panel-left: -12px 0 32px rgba(0, 0, 0, 0.45);
-  --shadow-grant: 0 18px 60px rgba(0, 0, 0, 0.5);
+  --positive-foreground: #191919;
+  --positive-soft: color-mix(in oklab, var(--positive) 14%, var(--card));
+  --positive-border: color-mix(in oklab, var(--positive) 35%, transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) 14%, var(--card));
+  --warning-border: color-mix(in oklab, var(--warning) 35%, transparent);
+  --destructive-soft: color-mix(in oklab, var(--destructive) 14%, var(--card));
+  --destructive-border: color-mix(in oklab, var(--destructive) 35%, transparent);
   --brand: #60a5fa;
 
   /* Muted workspace tints tuned for dark neutral surfaces. */
@@ -380,6 +341,7 @@
     scroll-behavior: auto;
   }
 
+  .pi-halo,
   .loading-spinner-icon,
   .animate-pulse,
   .animate-spin,
@@ -422,7 +384,7 @@
 @keyframes pi-toast-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(-8px);
   }
   to {
     opacity: 1;
@@ -439,6 +401,23 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* Presence halo: a ring that expands and fades outward. The dot itself stays
+ * solid, so liveness never reads as the element dimming. */
+@keyframes pi-halo {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+.pi-halo {
+  animation: pi-halo var(--duration-ambient) var(--ease-standard) infinite;
 }
 
 @theme inline {
@@ -501,23 +480,20 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
-  --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-info-soft: var(--info-soft);
-  --color-status-warning: var(--status-warning);
-  --color-status-warning-soft: var(--status-warning-soft);
+  --color-info-border: var(--info-border);
   --color-positive: var(--positive);
+  --color-positive-foreground: var(--positive-foreground);
   --color-positive-soft: var(--positive-soft);
-  --color-danger-bright: var(--danger-bright);
-  --color-danger-soft: var(--danger-soft);
-  --color-toast-info: var(--toast-info);
-  --color-toast-success: var(--toast-success);
-  --color-toast-warning: var(--toast-warning);
-  --color-toast-destructive: var(--toast-destructive);
+  --color-positive-border: var(--positive-border);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-border: var(--warning-border);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-border: var(--destructive-border);
   --color-brand: var(--brand);
   --color-diagram-bg: var(--diagram-bg);
   --color-diagram-fg: var(--diagram-fg);
@@ -548,29 +524,21 @@
   --text-ui-2xl: var(--ui-text-2xl);
   --text-ui-display: var(--ui-text-display);
   --text-ui-hero: var(--ui-text-hero);
+  --leading-ui-tight: var(--ui-leading-tight);
+  --leading-ui-body: var(--ui-leading-body);
   --radius-ui-sm: var(--ui-radius-sm);
   --radius-ui-md: var(--ui-radius-md);
   --radius-ui-lg: var(--ui-radius-lg);
   --radius-ui-xl: var(--ui-radius-xl);
   --radius-ui-pill: var(--ui-radius-pill);
-  --shadow-card: var(--shadow-card);
-  --shadow-control: var(--shadow-control);
-  --shadow-button: var(--shadow-button);
-  --shadow-button-primary: var(--shadow-button-primary);
-  --shadow-button-pressed: var(--shadow-button-pressed);
-  --shadow-composer: var(--shadow-composer);
-  --shadow-raised: var(--shadow-raised);
-  --shadow-pulse: var(--shadow-pulse);
-  --shadow-panel: var(--shadow-panel);
-  --shadow-panel-soft: var(--shadow-panel-soft);
-  --shadow-panel-raised: var(--shadow-panel-raised);
-  --shadow-panel-lg: var(--shadow-panel-lg);
-  --shadow-panel-left: var(--shadow-panel-left);
-  --shadow-dialog: var(--shadow-dialog);
-  --shadow-sheet: var(--shadow-sheet);
-  --shadow-toast: var(--shadow-toast);
-  --shadow-menu: var(--shadow-menu);
-  --shadow-grant: var(--shadow-grant);
+  /* The elevation ladder is the only shadow vocabulary. Five aliases, nothing
+   * else: Tailwind's built-in shadow scale is deliberately left unmapped so a
+   * stray `shadow-sm` cannot reintroduce a shadow that is not on the ladder. */
+  --shadow-elev-1: var(--elev-1);
+  --shadow-elev-2: var(--elev-2);
+  --shadow-elev-3: var(--elev-3);
+  --shadow-elev-sheet: var(--elev-sheet);
+  --shadow-elev-panel: var(--elev-panel);
   --duration-instant: var(--duration-instant);
   --duration-fast: var(--duration-fast);
   --duration-normal: var(--duration-normal);
@@ -594,6 +562,9 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
   }
   html,
   body,
@@ -605,19 +576,71 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Installed PWA with a custom title bar (manifest `display_override`). The OS
+   * reserves a strip at the top for its window controls; inset our chrome by it
+   * and let that strip drag the window. Interactive controls inside the shell
+   * opt out of drag hit-testing so clicks and focus are never hijacked. */
+  @media (display-mode: window-controls-overlay) {
+    [data-slot="app-shell"] {
+      padding-top: max(env(safe-area-inset-top), env(titlebar-area-height, 0px));
+    }
+    [data-slot="app-shell"]::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: env(titlebar-area-x, 0px);
+      width: env(titlebar-area-width, 100%);
+      height: env(titlebar-area-height, 0px);
+      -webkit-app-region: drag;
+      app-region: drag;
+    }
+    [data-slot="app-shell"] :is(
+      button,
+      a,
+      input,
+      select,
+      textarea,
+      summary,
+      [role="button"],
+      [role="tab"],
+      [role="menuitem"],
+      [data-slot="popover-trigger"],
+      [data-slot="select-trigger"]
+    ) {
+      -webkit-app-region: no-drag;
+      app-region: no-drag;
+    }
+  }
   ::selection {
     background: color-mix(in srgb, var(--brand) 22%, transparent);
     color: var(--foreground);
   }
+  a,
+  button,
+  summary,
   input,
   textarea,
   select,
-  button,
+  [role="button"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
   [role="combobox"],
   [role="switch"],
   [role="checkbox"],
   [role="radio"] {
     touch-action: manipulation;
+  }
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  summary {
+    -webkit-user-select: none;
+    user-select: none;
   }
   input,
   textarea {
@@ -656,7 +679,7 @@
   dialog[data-slot="dialog"][open],
   dialog[data-slot="sheet"][open] {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
     transition:
       opacity var(--duration-slow) var(--ease-enter),
       transform var(--duration-slow) var(--ease-enter),
@@ -674,14 +697,39 @@
 
   @starting-style {
     dialog[data-slot="dialog"][open],
-    dialog[data-slot="sheet"][open] {
+    dialog[data-slot="sheet"][data-side="responsive"][open] {
       opacity: 0;
-      transform: translateY(8px) scale(0.98);
+      transform: translate3d(0, 8px, 0) scale(0.98);
+    }
+
+    dialog[data-slot="sheet"][data-side="bottom"][open] {
+      opacity: 0;
+      transform: translate3d(0, 100%, 0);
+    }
+
+    dialog[data-slot="sheet"][data-side="right"][open] {
+      opacity: 0;
+      transform: translate3d(100%, 0, 0);
+    }
+
+    dialog[data-slot="sheet"][data-side="left"][open] {
+      opacity: 0;
+      transform: translate3d(-100%, 0, 0);
     }
 
     dialog[data-slot="dialog"][open]::backdrop,
     dialog[data-slot="sheet"][open]::backdrop {
       opacity: 0;
+    }
+  }
+
+  @media (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+    @starting-style {
+      dialog[data-slot="dialog"][open],
+      dialog[data-slot="sheet"][data-side="responsive"][open] {
+        opacity: 0;
+        transform: translate3d(0, 100%, 0);
+      }
     }
   }
 

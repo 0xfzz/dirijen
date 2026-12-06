@@ -109,12 +109,20 @@ const KIND: Record<string, 'create' | 'edit' | 'delete' | 'move'> = {
   delete: 'delete',
 };
 
+function commandText(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) {
+    return raw.filter((v): v is string => typeof v === 'string').join(' ');
+  }
+  return '';
+}
+
 /** A thread item that just STARTED -> the tool call it opens, if it is one. */
 function callFromItem(item: Record<string, unknown>): AgentEvent[] {
   const id = str(item.id) ?? '';
   switch (item.type) {
     case 'commandExecution': {
-      const command = str(item.command) ?? '';
+      const command = commandText(item.command);
       return [{ type: 'tool.call', id, name: 'shell', input: { command }, title: command, kind: 'execute' }];
     }
     case 'fileChange': {
@@ -187,17 +195,27 @@ function closeFromItem(item: Record<string, unknown>): AgentEvent[] {
         };
       });
       const status = item.status === 'declined' ? 'declined' : item.status === 'failed' ? 'failed' : 'ok';
-      return [...diffs, { type: 'tool.result', id, status }];
+      const errDetail = item.error ?? str(item.reason) ?? undefined;
+      return [
+        ...diffs,
+        {
+          type: 'tool.result',
+          id,
+          status,
+          ...(errDetail !== undefined ? { result: errDetail } : {}),
+        },
+      ];
     }
     case 'mcpToolCall':
     case 'dynamicToolCall': {
       const failed = item.error !== null && item.error !== undefined;
+      const result = item.result ?? item.contentItems ?? (failed ? item.error : undefined);
       return [
         {
           type: 'tool.result',
           id,
           status: failed || item.success === false ? 'failed' : 'ok',
-          result: item.result ?? item.contentItems ?? undefined,
+          result,
         },
       ];
     }

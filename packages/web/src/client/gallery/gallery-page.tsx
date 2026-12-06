@@ -70,11 +70,11 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
     >
       <a
         href="#gallery-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-ui-sm focus:font-medium focus:text-foreground focus:shadow-raised focus:outline-none"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-ui-sm focus:font-medium focus:text-foreground focus:shadow-elev-2 focus:outline-none"
       >
         Skip to gallery content
       </a>
-      <header className="sticky top-0 z-(--z-sticky) border-b border-border bg-background/95 backdrop-blur-xs">
+      <header className="sticky top-0 z-(--z-sticky) border-b border-border bg-background">
         <div className="mx-auto flex min-h-12 w-full max-w-5xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 compact:flex-nowrap compact:gap-3 compact:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2 compact:gap-2.5">
             <Button type="button" variant="ghost" size="xs" onClick={onBack} className="shrink-0 gap-1.5">
@@ -83,8 +83,8 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
               <span className="wide:hidden">Back</span>
             </Button>
             <h1 className="min-w-0 truncate text-ui-lg font-semibold">UI Component Gallery</h1>
-            <Badge variant="success-subtle" size="sm" className="hidden gap-1 wide:inline-flex">
-              <Check size={11} weight="bold" aria-hidden="true" />
+            <Badge variant="success-subtle" size="status" className="hidden gap-1 wide:inline-flex">
+              <Check size={12} aria-hidden="true" />
               <span>
                 {GALLERY_PRIMITIVE_FILES.length} primitives · {GALLERY_COMPONENT_FILES.length} shared · 100%
               </span>

@@ -85,12 +85,12 @@ function PopoverTrigger({
 }
 
 const popoverContentVariants = cva(
-  "fixed inset-auto m-0 top-(--popover-top) left-(--popover-left) z-(--z-popover) min-w-52 max-w-(--popover-max-w,calc(100vw-16px)) max-h-(--popover-max-h,calc(var(--app-viewport-height,100dvh)-16px)) overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-panel-lg outline-none",
+  "fixed inset-auto m-0 top-(--popover-top) left-(--popover-left) z-(--z-popover) min-w-52 max-w-(--popover-max-w,calc(100vw-16px)) max-h-(--popover-max-h,calc(var(--app-viewport-height,100dvh)-16px)) overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-elev-2 outline-none",
   {
     variants: {
       variant: {
         default: "p-3",
-        menu: "flex max-h-64 flex-col gap-1 overflow-y-auto p-2",
+        menu: "flex max-h-64 flex-col gap-0.5 overflow-y-auto p-1.5",
       },
     },
     defaultVariants: { variant: "default" },

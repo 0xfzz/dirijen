@@ -13,7 +13,7 @@ import { cn } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
 const dialogVariants = cva(
-  `m-auto flex flex-col overflow-hidden border border-border bg-card p-0 text-card-foreground shadow-dialog outline-none backdrop:bg-scrim ${BOTTOM_SHEET_SURFACE.formGuard} touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:w-full touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:shadow-sheet`,
+  `m-auto flex flex-col overflow-hidden border border-border bg-card p-0 text-card-foreground shadow-elev-3 outline-none backdrop:bg-scrim ${BOTTOM_SHEET_SURFACE.formGuard} touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:w-full touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:shadow-elev-sheet`,
   {
     variants: {
       size: {
@@ -105,6 +105,15 @@ function Dialog({
       }}
       {...props}
     >
+      {children !== undefined ? (
+        <div
+          aria-hidden="true"
+          data-slot="dialog-grabber"
+          className="hidden shrink-0 justify-center pt-2 pb-0.5 touch-or-compact:flex"
+        >
+          <span className="h-1 w-9 rounded-full bg-border" />
+        </div>
+      ) : null}
       {children}
     </dialog>
   );
@@ -124,7 +133,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<"h2">) {
   return (
     <h2
       data-slot="dialog-title"
-      className={cn("m-0 min-w-0 flex-1 truncate text-ui-xl font-semibold text-foreground", className)}
+      className={cn("m-0 min-w-0 flex-1 select-none truncate text-ui-xl font-semibold text-foreground", className)}
       {...props}
     />
   );
@@ -155,7 +164,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex shrink-0 flex-row flex-wrap items-center justify-end gap-2 border-t border-border bg-muted/25 dark:bg-black/15 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] touch-or-compact:px-3 touch-or-compact:py-2 touch-or-compact:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+        "flex shrink-0 flex-row flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] touch-or-compact:px-3 touch-or-compact:py-2 touch-or-compact:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
         className,
       )}
       {...props}
@@ -179,7 +188,7 @@ function DialogClose({
       onClick={onClick}
       {...props}
     >
-      <X size={15} aria-hidden="true" />
+      <X size={15} weight="duotone" aria-hidden="true" />
     </Button>
   );
 }

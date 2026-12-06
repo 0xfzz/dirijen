@@ -180,6 +180,14 @@ const RUNTIME: Handlers<RuntimeEvent> = {
  * `raw`, `state`, `commands`, `session.info` and `rate_limit` are deliberately
  * absent: they are not part of the conversation. They stay in the event log.
  */
+function hasMeaningfulInput(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return Object.keys(value).length > 0;
+  }
+  return true;
+}
+
 const AGENT: Handlers<AgentEvent> = {
   'turn.started'(builder, _event, where) {
     if (!where.agentId) closeMainMessage(builder);
@@ -191,10 +199,12 @@ const AGENT: Handlers<AgentEvent> = {
   'tool.call'(builder, event, where) {
     const existing = builder.toolIndex.get(event.id)?.block;
     if (existing) {
-      existing.input = event.input ?? existing.input;
-      existing.title = event.title ?? existing.title;
-      existing.kind = event.kind ?? existing.kind;
-      existing.locations = event.locations ?? existing.locations;
+      if (event.input !== undefined && (existing.input === undefined || hasMeaningfulInput(event.input))) {
+        existing.input = event.input;
+      }
+      if (event.title !== undefined && event.title !== '') existing.title = event.title;
+      if (event.kind !== undefined) existing.kind = event.kind;
+      if (event.locations !== undefined && event.locations.length > 0) existing.locations = event.locations;
       return;
     }
     const owner = assistantFor(builder, where);
@@ -235,12 +245,14 @@ const AGENT: Handlers<AgentEvent> = {
     const existing = builder.toolIndex.get(event.id)?.block;
     if (existing) {
       existing.status = event.status;
-      existing.result = event.result;
-      existing.title = event.title ?? existing.title;
-      existing.name = event.name ?? existing.name;
-      existing.input = event.input ?? existing.input;
-      existing.kind = event.kind ?? existing.kind;
-      existing.locations = event.locations ?? existing.locations;
+      if (event.result !== undefined) existing.result = event.result;
+      if (event.title !== undefined && event.title !== '') existing.title = event.title;
+      if (event.name !== undefined && event.name !== '') existing.name = event.name;
+      if (event.input !== undefined && (existing.input === undefined || hasMeaningfulInput(event.input))) {
+        existing.input = event.input;
+      }
+      if (event.kind !== undefined) existing.kind = event.kind;
+      if (event.locations !== undefined && event.locations.length > 0) existing.locations = event.locations;
       return;
     }
     // A result with no call — never drop it. Prefer the name the adapter
@@ -250,6 +262,7 @@ const AGENT: Handlers<AgentEvent> = {
       type: 'tool_call',
       id: event.id,
       name: event.name ?? event.title ?? event.id,
+      ...(event.title !== undefined && event.title !== '' ? { title: event.title } : {}),
       input: event.input,
       status: event.status,
       result: event.result,

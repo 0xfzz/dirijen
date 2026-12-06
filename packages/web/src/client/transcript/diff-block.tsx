@@ -86,7 +86,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
               <CopyButton
                 text={unified}
                 label="Copy diff"
-                className="border border-border/70 bg-card/85 shadow-2xs backdrop-blur-xs"
+                className="border border-border bg-card shadow-elev-1"
               />
             </div>
             <DiffLinesView lines={parsedLines} language={language} />

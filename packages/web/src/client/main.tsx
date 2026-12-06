@@ -15,6 +15,7 @@ import * as WebSdkUi from '@dirijen/web-sdk/ui';
 import { Overridable, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
 import * as WebSdkUiFormat from '@dirijen/web-sdk/ui/format';
 import * as WebSdkUiUtils from '@dirijen/web-sdk/ui/utils';
+import { IconContext } from '@phosphor-icons/react';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as ReactJsxRuntime from 'react/jsx-runtime';
@@ -34,6 +35,7 @@ import { initTheme } from './theme/index.ts';
 
 const GALLERY_PATHS = new Set(['/__ui-gallery', '/gallery']);
 const PLUGINS_PATHS = new Set(['/plugins']);
+const ICON_CONTEXT_VALUE = { weight: 'duotone' } as const;
 
 function isGalleryPath(pathname: string): boolean {
   return GALLERY_PATHS.has(pathname);
@@ -225,61 +227,63 @@ function App() {
   useVisualViewportSync();
 
   return (
-    <TooltipProvider delayDuration={350}>
-      <ToastProvider>
-        {authPhase === 'login' ? (
-          <Overridable
-            id="app.login"
-            fallback={() => (
-              <LoginScreen
-                authApi={client}
-                sessionExpired={sessionExpired}
-                onAuthenticated={handleAuthenticated}
-              />
-            )}
-          />
-        ) : authPhase === 'checking' || events === null || !pluginsReady ? (
-          <div
-            data-slot="auth-booting"
-            className="min-h-dvh bg-background pt-[env(safe-area-inset-top)] text-foreground"
-          />
-        ) : (
-          <AppProvider services={{ client, events }}>
+    <IconContext.Provider value={ICON_CONTEXT_VALUE}>
+      <TooltipProvider delayDuration={350}>
+        <ToastProvider>
+          {authPhase === 'login' ? (
             <Overridable
-              id="app.root"
+              id="app.login"
               fallback={() => (
-                <>
-                  <Slot
-                    id="nav.pages"
-                    context={{
-                      selectedId,
-                      pluginsOpen,
-                      galleryOpen,
-                      openPlugins,
-                      openGallery,
-                      onSelect,
-                    }}
-                  />
-                  {galleryOpen ? (
-                    <GalleryPage onBack={closeGallery} />
-                  ) : pluginsOpen ? (
-                    <PluginsManagerPage onBack={closePlugins} />
-                  ) : (
-                    <Shell
-                      selectedId={selectedId}
-                      onSelect={onSelect}
-                      onOpenPlugins={openPlugins}
-                      onOpenGallery={openGallery}
-                      onLogout={authEnabled ? handleLogout : undefined}
-                    />
-                  )}
-                </>
+                <LoginScreen
+                  authApi={client}
+                  sessionExpired={sessionExpired}
+                  onAuthenticated={handleAuthenticated}
+                />
               )}
             />
-          </AppProvider>
-        )}
-      </ToastProvider>
-    </TooltipProvider>
+          ) : authPhase === 'checking' || events === null || !pluginsReady ? (
+            <div
+              data-slot="auth-booting"
+              className="min-h-dvh bg-background pt-[env(safe-area-inset-top)] text-foreground"
+            />
+          ) : (
+            <AppProvider services={{ client, events }}>
+              <Overridable
+                id="app.root"
+                fallback={() => (
+                  <>
+                    <Slot
+                      id="nav.pages"
+                      context={{
+                        selectedId,
+                        pluginsOpen,
+                        galleryOpen,
+                        openPlugins,
+                        openGallery,
+                        onSelect,
+                      }}
+                    />
+                    {galleryOpen ? (
+                      <GalleryPage onBack={closeGallery} />
+                    ) : pluginsOpen ? (
+                      <PluginsManagerPage onBack={closePlugins} />
+                    ) : (
+                      <Shell
+                        selectedId={selectedId}
+                        onSelect={onSelect}
+                        onOpenPlugins={openPlugins}
+                        onOpenGallery={openGallery}
+                        onLogout={authEnabled ? handleLogout : undefined}
+                      />
+                    )}
+                  </>
+                )}
+              />
+            </AppProvider>
+          )}
+        </ToastProvider>
+      </TooltipProvider>
+    </IconContext.Provider>
   );
 }
 
