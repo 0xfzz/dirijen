@@ -1,9 +1,6 @@
+import { Badge, Button, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger } from '@dirijen/web-sdk/ui';
 import { ArrowLeft, Check } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
-import { SearchInput } from '@/components/search-input.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
 import { ThemeControl } from '../theme/theme-control.tsx';
 import { ComposedShowcase, ReusableComponentsShowcase } from './gallery-components.tsx';
 import { FoundationsSection, PrimitivesShowcase } from './gallery-primitives.tsx';
@@ -67,7 +64,10 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
   }, [filter]);
 
   return (
-    <div data-slot="ui-gallery" className="flex min-h-dvh flex-col bg-background text-foreground">
+    <div
+      data-slot="ui-gallery"
+      className="flex min-h-dvh flex-col bg-background pt-[env(safe-area-inset-top)] text-foreground"
+    >
       <a
         href="#gallery-main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-ui-sm focus:font-medium focus:text-foreground focus:shadow-raised focus:outline-none"

@@ -12,11 +12,16 @@
  *
  * An unrecognised kind falls through to `GenericCard`, never to nothing.
  */
-import { Badge } from '@/components/ui/badge.tsx';
-import type { AttentionRequest } from '../../shared/api.ts';
+
+import type { AttentionRequest } from '@dirijen/web-sdk';
+import type { DisplayInput } from '@dirijen/web-sdk/display';
+import { Badge } from '@dirijen/web-sdk/ui';
+import { type ComponentType, useMemo } from 'react';
+import { DisplayTarget } from '../display/adapter.tsx';
 import { AuthCard } from './auth-card.tsx';
-import { type AttentionCapabilities, gatesFor } from './capabilities.ts';
+import { type AttentionCapabilities, type AttentionGates, gatesFor } from './capabilities.ts';
 import { AttentionFrame, ExpiryNote, InformationOnlyCard, kindLabel, SafeText } from './card-shell.tsx';
+import type { AttentionKind } from './contract.ts';
 import type { AnswerIntent } from './encoding.ts';
 import { FormCard } from './form-card.tsx';
 import { GenericCard } from './generic-card.tsx';
@@ -32,6 +37,22 @@ export interface AttentionCardProps {
   answer: (intent: AnswerIntent) => void;
   busy: boolean;
 }
+
+type BuiltInCardProps = Omit<AttentionCardProps, 'capabilities'> & { gates: AttentionGates };
+
+/**
+ * One registry for the built-in cards. Adding a new `AttentionKind` fails the
+ * build until a card is registered here — callers never edit this dispatcher.
+ */
+const CARDS = {
+  permission: PermissionCard,
+  question: QuestionCard,
+  form: FormCard,
+  plan: PlanCard,
+  auth: AuthCard,
+  trust: TrustCard,
+  limit: LimitCard,
+} satisfies Record<AttentionKind, ComponentType<BuiltInCardProps>>;
 
 /** The adapter does not emit this kind at all — say so instead of drawing dead buttons. */
 function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
@@ -60,7 +81,12 @@ function ExpiredCard({ request }: { request: AttentionRequest }) {
   );
 }
 
-export function AttentionCard({ request, capabilities, answer, busy }: AttentionCardProps) {
+/**
+ * The built-in card selection: expiry and capability gating first, then the kind
+ * switch. This is what the priority-0 `attention.request` translator delegates
+ * to; plugin translators at priority > 0 may wrap or replace it.
+ */
+export function BuiltInAttentionView({ request, capabilities, answer, busy }: AttentionCardProps) {
   const gates = gatesFor(capabilities);
 
   // Expiry is checked before capability gating: an expired request is over
@@ -78,23 +104,29 @@ export function AttentionCard({ request, capabilities, answer, busy }: Attention
   }
 
   const props = { request, gates, answer, busy };
+  // A plugin may hand us a kind core does not know; draw a generic card rather
+  // than nothing, but the registry above is exhaustive for every core kind.
+  const Card =
+    (CARDS as Partial<Record<string, ComponentType<BuiltInCardProps>>>)[request.kind] ?? GenericCard;
+  return <Card {...props} />;
+}
 
-  switch (request.kind) {
-    case 'permission':
-      return <PermissionCard {...props} />;
-    case 'question':
-      return <QuestionCard {...props} />;
-    case 'form':
-      return <FormCard {...props} />;
-    case 'plan':
-      return <PlanCard {...props} />;
-    case 'auth':
-      return <AuthCard {...props} />;
-    case 'trust':
-      return <TrustCard {...props} />;
-    case 'limit':
-      return <LimitCard {...props} />;
-    default:
-      return <GenericCard {...props} />;
-  }
+/**
+ * Route an attention request through the Unified Display Adapter, falling back
+ * to `BuiltInAttentionView` when no translator claims it.
+ */
+export function AttentionCard(props: AttentionCardProps) {
+  const { request, capabilities, answer, busy } = props;
+  const input = useMemo<DisplayInput>(
+    () => ({
+      id: `attention:${request.id}`,
+      domain: 'attention.request',
+      kind: request.kind,
+      surface: 'attention',
+      payload: { request, capabilities, answer, busy },
+      context: { compact: false, capabilities },
+    }),
+    [request, capabilities, answer, busy],
+  );
+  return <DisplayTarget input={input} fallback={<BuiltInAttentionView {...props} />} />;
 }

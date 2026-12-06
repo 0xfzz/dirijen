@@ -1,0 +1,165 @@
+/**
+ * `PluginServerContext` — the capability object the kernel injects into every
+ * plugin's server module (`onLoad` / `onStart` / `onStop`).
+ *
+ * This is the `/server` half of the dependency-inversion boundary: a plugin
+ * imports this one type from `@dirijen/web-sdk/server` and gets the whole host at
+ * runtime without importing `@dirijen/web` (which would be circular). The host
+ * implements the structural interfaces below; the SDK owns the contract.
+ */
+
+import type { DatabaseSync } from 'node:sqlite';
+import type { Dirijen, Message } from '@dirijen/core';
+import type { Hono, MiddlewareHandler } from 'hono';
+import type { GitPanelScope, LogLevel, LogSource, Session, Workspace } from '../contracts/api.ts';
+import type { HttpError } from '../shared/http-error.ts';
+import type { ServerHookPipeline } from './hooks.ts';
+
+export type { Dirijen, Session, Workspace };
+
+export interface PluginTranscriptMarkdown {
+  toMarkdown(messages: readonly Message[]): string;
+}
+
+/** Read-only file browsing a plugin may use; the host adapts its own service. */
+export interface PluginFilesService {
+  listDirectory(root: string, rel: string, includeHidden: boolean): Promise<unknown>;
+  readText(root: string, rel: string): Promise<unknown>;
+}
+
+/** Read-only git inspection a plugin may use; the host adapts its own service. */
+export interface PluginGitService {
+  readGitHistory(root: string): Promise<unknown>;
+  readGitStatus(root: string, scope: GitPanelScope): Promise<unknown>;
+}
+
+/** Runtime services the kernel hands to plugins (PRD §5.2). */
+export interface PluginHostServices {
+  readonly files: PluginFilesService;
+  readonly git: PluginGitService;
+  readonly transcriptMarkdown: PluginTranscriptMarkdown;
+}
+
+/** Read-only workspace view of the kernel's `ClientState` (no `@dirijen/web` import). */
+export interface PluginClientState {
+  listWorkspaces(): readonly Workspace[];
+  getWorkspace(id: string): Workspace;
+}
+
+/** Structural view of the kernel's `LogBuffer`. */
+export interface PluginLogBuffer {
+  push(entry: { level: LogLevel; source: LogSource; message: string; data?: Record<string, unknown> }): {
+    readonly id: number;
+  };
+  lastId(): number;
+  list(query?: { afterId?: number; level?: LogLevel; source?: LogSource; limit?: number }): readonly {
+    id: number;
+  }[];
+  subscribe(listener: (entry: { id: number }) => void): () => void;
+}
+
+/** Structural view of the kernel's `AuthService` (the middleware enables route auth). */
+export interface PluginAuthService {
+  readonly enabled: boolean;
+}
+
+/** Structural view of the kernel's shared SQLite handle. */
+export interface PluginDatabase {
+  readonly db: DatabaseSync;
+  readonly dbPath: string | null;
+  readonly owned: boolean;
+}
+
+/** Composite scopes a plugin may key KV data under (PRD §8.1). */
+export type PluginKvScope = 'global' | `workspace:${string}` | `session:${string}`;
+
+/**
+ * Per-plugin, namespaced SQLite access. Simpler plugins never open a connection
+ * of their own: they read/write `plugin_kv`, hydrate `plugin_settings`, and run
+ * versioned migrations, all scoped to their id by the kernel.
+ */
+export interface PluginScopedDb {
+  readonly pluginId: string;
+  get<T = unknown>(key: string, scope?: PluginKvScope): T | undefined;
+  set(key: string, value: unknown, scope?: PluginKvScope): void;
+  delete(key: string, scope?: PluginKvScope): boolean;
+  keys(scope?: PluginKvScope): string[];
+  all<T = unknown>(scope?: PluginKvScope): Record<string, T>;
+  /** The persisted, schema-validated settings for this plugin. */
+  settings<T = unknown>(): T;
+  /** Persist settings (validated against the manifest schema by the caller). */
+  saveSettings(settings: unknown): void;
+  /** Run `run(version)` once per plugin; returns `true` when it ran now. */
+  migrate(version: number, run: (db: DatabaseSync) => void): boolean;
+  /** Applied migration versions, ascending. */
+  appliedMigrations(): number[];
+  transaction<T>(fn: () => T): T;
+}
+
+/** The kernel's Hono `WireServices`, viewed structurally. */
+export interface PluginWireServices {
+  readonly dirijen: Dirijen;
+  readonly clientState: PluginClientState;
+  readonly logBuffer: PluginLogBuffer;
+  readonly auth: PluginAuthService;
+  readonly version: string;
+  readonly startedAt: number;
+  readonly cwd: string;
+  readonly defaultTurnTimeoutMs: number;
+}
+
+/** A harness provider a plugin may contribute (mirrors the kernel registry). */
+export interface PluginHarnessProvider {
+  readonly id: string;
+}
+
+export interface PluginHarnessAccess {
+  readonly providers: readonly PluginHarnessProvider[];
+  registerProvider?: (provider: PluginHarnessProvider) => () => void;
+}
+
+export interface PluginEventsAccess {
+  publish: (type: string, data: unknown, options?: { readonly sessionId?: string | null }) => void;
+}
+
+/**
+ * The kernel's route registrar. A plugin's `onStart` calls
+ * `ctx.routes.mount('/api/plugins/<id>', sub)` to add Hono handlers under its
+ * authenticated namespace; the host mounts the staged sub-app into the same
+ * wire (and therefore the same auth + CSRF middleware).
+ */
+export interface PluginRouteMount {
+  mount(path: string, app: Hono): void;
+  /** Stage a Hono middleware for an authenticated path pattern. */
+  use(path: string, middleware: MiddlewareHandler): void;
+}
+
+/**
+ * Everything a plugin's server module receives. Fields are optional-by-nature
+ * but present in the web kernel; a headless/embedded host may pass partial
+ * collaborators, which is why construction is done through the identity helper
+ * `definePluginServerContext` rather than a concrete class.
+ */
+export interface PluginServerContext {
+  readonly dirijen: Dirijen;
+  readonly clientState: PluginClientState;
+  readonly auth: PluginAuthService;
+  readonly logBuffer: PluginLogBuffer;
+  readonly db: PluginDatabase;
+  readonly scopedDb: PluginScopedDb;
+  readonly wire: PluginWireServices;
+  readonly hooks: ServerHookPipeline;
+  readonly harness: PluginHarnessAccess;
+  readonly events?: PluginEventsAccess;
+  readonly services: PluginHostServices;
+  /** Route registrar; the web kernel always provides one. */
+  readonly routes?: PluginRouteMount;
+}
+
+/** Identity helper so a host (or a test) can declare a typed context inline. */
+export function definePluginServerContext(context: PluginServerContext): PluginServerContext {
+  return context;
+}
+
+/** A plugin server route failure is an `HttpError`; re-exported for convenience. */
+export type { HttpError };

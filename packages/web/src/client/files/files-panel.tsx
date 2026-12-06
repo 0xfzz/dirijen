@@ -1,10 +1,9 @@
+import type { Session } from '@dirijen/web-sdk';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-split';
+import { EmptyState, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { FolderOpen } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { SegmentedControl } from '@/components/segmented-control.tsx';
-import type { Session } from '../../shared/api.ts';
-import { useCompactViewport } from '../hooks/use-compact-viewport.ts';
-import { useContainerSplit } from '../hooks/use-container-split.ts';
 import { FileBrowser } from './file-browser.tsx';
 import { FilePreview, type FileRef } from './file-preview.tsx';
 

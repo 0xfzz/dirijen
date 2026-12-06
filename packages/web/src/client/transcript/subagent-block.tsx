@@ -1,6 +1,6 @@
+import type { Block } from '@dirijen/web-sdk';
+import { Badge } from '@dirijen/web-sdk/ui';
 import { GitBranch } from '@phosphor-icons/react';
-import { Badge } from '@/components/ui/badge.tsx';
-import type { Block } from '../../shared/api.ts';
 import { lifecycleStatus } from './status.ts';
 
 type SubagentBlock = Extract<Block, { type: 'subagent' }>;

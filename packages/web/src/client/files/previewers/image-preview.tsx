@@ -1,8 +1,7 @@
+import { Button, EmptyState } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsInSimple, ArrowsOutSimple, FileImage, SpinnerGap } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { cn } from '@/lib/utils.ts';
 
 export function ImagePreview({ url, name }: { url: string; name: string }) {
   const [errored, setErrored] = useState(false);

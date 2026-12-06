@@ -1,7 +1,7 @@
+import { CopyButton } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Fragment, type ReactNode } from 'react';
-import { CopyButton } from '@/components/copy-button.tsx';
 import { highlightEngine } from '@/lib/engines/highlight.ts';
-import { cn } from '@/lib/utils.ts';
 import type { DiffLine, FileChangeEntry } from './file-change-parser.ts';
 
 /** Skip per-token regex syntax highlighting on ultra-long lines (e.g. minified JSON). */

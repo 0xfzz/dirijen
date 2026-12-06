@@ -1,7 +1,7 @@
+import { WireError } from '@dirijen/web-sdk/client';
+import { Alert, AlertDescription } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { WarningCircle } from '@phosphor-icons/react';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { cn } from '@/lib/utils.ts';
-import { WireError } from '../../lib/api.ts';
 
 /**
  * A refusal, as data.

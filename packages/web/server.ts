@@ -34,6 +34,13 @@ import {
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { openWebDatabase } from './src/server/state/sqlite-db.ts';
 import { createWire, type WireModule } from './src/server/wire.ts';
+import {
+  createPluginManager,
+  discoverPluginHarnessProviders,
+  type PluginManager,
+} from './src/server/plugins/manager.ts';
+import { defaultPluginSources, type PluginSource } from './src/server/plugins/discovery.ts';
+import { createPluginRoutesModule } from './src/server/routes/plugins.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -64,6 +71,12 @@ export interface StartOptions {
   providers?: readonly HarnessProvider[];
   /** Additional Hono wire route modules mounted onto the API server. */
   extraModules?: readonly WireModule[];
+  /** `--safe-mode`: boot only `layer === 'builtin'` plugins (PRD §8.3). */
+  safeMode?: boolean;
+  /** Explicit CLI/config plugin directories (each a plugin root or a dir of plugin roots). */
+  pluginDirs?: string[];
+  /** Override the discovered plugin sources entirely (embedding / tests). */
+  pluginSources?: readonly PluginSource[];
   /**
    * Extra typed specs, registered after the wrappers.
    *
@@ -78,6 +91,8 @@ export interface Running {
   port: number;
   host: string;
   dirijen: Dirijen;
+  /** The plugin manager, for tests and embedding (also reachable over HTTP). */
+  plugins: PluginManager;
   close(): Promise<void>;
 }
 
@@ -124,6 +139,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   let dirijen: Dirijen | null = null;
   let clientState: Awaited<ReturnType<typeof createClientState>> | null = null;
   let auth: Awaited<ReturnType<typeof createAuthService>> | null = null;
+  let pluginManager: PluginManager | null = null;
 
   try {
     webDb = await openWebDatabase(stateDir);
@@ -136,9 +152,22 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       ...(opts.auth ?? {}),
     });
 
+    const pluginSources =
+      opts.pluginSources ?? defaultPluginSources(process.cwd(), homedir(), opts.pluginDirs ?? []);
+    const pluginProviders = opts.wrappers
+      ? []
+      : await discoverPluginHarnessProviders({
+          db: webDb.db,
+          sources: pluginSources,
+          safeMode: opts.safeMode ?? false,
+        });
+    // Built-in wrappers are loaded only when no explicit provider list was supplied.
+    const configuredProviders = opts.providers;
+    const defaultProviders = configuredProviders === undefined ? await createDefaultHarnessProviders() : [];
+    const combinedProviders = [...defaultProviders, ...(configuredProviders ?? []), ...pluginProviders];
     const wrappers = opts.wrappers
       ? { adapters: opts.wrappers.adapters ?? [], adapterSpecs: opts.wrappers.adapterSpecs ?? [] }
-      : await resolveHarnessProviders(opts.providers ?? createDefaultHarnessProviders());
+      : await resolveHarnessProviders(combinedProviders);
     const specs = [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])].map((spec) =>
       defineExecAdapter(spec),
     );
@@ -153,6 +182,22 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     });
 
     clientState = await createClientState(stateDir, undefined, webDb);
+
+    pluginManager = await createPluginManager({
+      db: webDb.db,
+      dirijen,
+      clientState,
+      auth,
+      logBuffer,
+      version: '0.1.0',
+      startedAt: Date.now(),
+      cwd: process.cwd(),
+      defaultTurnTimeoutMs: turnTimeoutMs,
+      sources: pluginSources,
+      safeMode: opts.safeMode ?? false,
+      harnessProviders: combinedProviders.map((p) => ({ id: p.id })),
+    });
+
     const wire = createWire({
       dirijen,
       clientState,
@@ -162,7 +207,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       version: '0.1.0',
       startedAt: Date.now(),
       turnTimeoutMs,
-      ...(opts.extraModules ? { extraModules: opts.extraModules } : {}),
+      hooks: pluginManager.hooks,
+      pluginManager,
+      extraModules: [createPluginRoutesModule(pluginManager), ...(opts.extraModules ?? [])],
     });
 
     const server = createServer((req, res) => {
@@ -230,6 +277,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       closing ??= (async () => {
         detachLogTap();
         wire.dispose?.();
+        await pluginManager?.manager.shutdown();
         await new Promise<void>((done) => {
           server.close(() => done());
           // An open SSE connection would otherwise keep `close` waiting forever.
@@ -243,9 +291,10 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       return closing;
     };
 
-    return { url, port: actualPort, host, dirijen, close };
+    return { url, port: actualPort, host, dirijen, plugins: pluginManager, close };
   } catch (error) {
     detachLogTap();
+    await pluginManager?.manager.shutdown().catch(() => {});
     await dirijen?.close().catch(() => {});
     await clientState?.close().catch(() => {});
     await auth?.close().catch(() => {});
@@ -259,6 +308,15 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
 function argValue(argv: string[], flag: string): string | undefined {
   const i = argv.indexOf(flag);
   return i >= 0 ? argv[i + 1] : undefined;
+}
+
+/** Every value following a repeatable flag (e.g. `--plugin a --plugin b`). */
+function argValues(argv: string[], flag: string): string[] {
+  const values: string[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === flag && argv[i + 1] !== undefined) values.push(argv[i + 1] as string);
+  }
+  return values;
 }
 
 function envTruthy(value: string | undefined): boolean {
@@ -324,6 +382,12 @@ export function resolveCliStartOptions(
   const tokenArg = argValue(argv, '--token') ?? envNonEmpty(env.DIRIJEN_WEB_TOKEN);
   const noAuth = argv.includes('--no-auth') || envTruthy(env.DIRIJEN_WEB_NO_AUTH);
   const trustProxy = argv.includes('--trust-proxy') || envTruthy(env.DIRIJEN_WEB_TRUST_PROXY);
+  const safeMode = argv.includes('--safe-mode') || envTruthy(env.DIRIJEN_WEB_SAFE_MODE);
+  const pluginDirs = [
+    ...argValues(argv, '--plugin'),
+    ...(envNonEmpty(env.DIRIJEN_WEB_PLUGIN_DIRS)?.split(',').map((value) => value.trim()).filter(Boolean) ??
+      []),
+  ];
 
   const port = optionalInt(portRaw, 'DIRIJEN_WEB_PORT');
   const turnTimeoutMs = optionalInt(turnRaw, 'DIRIJEN_WEB_TURN_TIMEOUT_MS');
@@ -361,6 +425,8 @@ export function resolveCliStartOptions(
     ...(tokenArg !== undefined ? { token: tokenArg } : {}),
     ...(noAuth ? { noAuth: true } : {}),
     ...(trustProxy ? { trustProxy: true } : {}),
+    ...(safeMode ? { safeMode: true } : {}),
+    ...(pluginDirs.length > 0 ? { pluginDirs: pluginDirs.map((dir) => resolve(dir)) } : {}),
     ...(turnTimeoutMs !== undefined ? { turnTimeoutMs } : {}),
     ...(Object.keys(authOverrides).length > 0 ? { auth: authOverrides } : {}),
   };

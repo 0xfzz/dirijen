@@ -1,4 +1,4 @@
-import type { Block } from '../../../shared/api.ts';
+import type { Block } from '@dirijen/web-sdk';
 import type { UnifiedDiffLine } from '../../lib/engines/diff.ts';
 
 export type ToolCallBlock = Extract<Block, { type: 'tool_call' }>;

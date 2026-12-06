@@ -1,5 +1,5 @@
 /** Pure display helpers for the Git Changes panel. */
-import type { GitPanelCommit, GitPanelFileRow, GitPanelPatchFragment } from '../../shared/git-types.ts';
+import type { GitPanelCommit, GitPanelFileRow, GitPanelPatchFragment } from '@dirijen/web-sdk';
 
 export interface GitPanelSummary {
   files: number;

@@ -10,15 +10,30 @@
  * Legacy v1 (`{ info: { role, time, modelID }, parts }`) is kept as a fallback
  * for exports created before v2.
  */
-import { spawn } from 'node:child_process';
-import { closeSync, openSync } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
+import { pipeline } from 'node:stream/promises';
+import {
+  type Block,
+  type CoreCtx,
+  createCtx,
+  type Message,
+  type NativeHistoryPage,
+  type NativeHistoryRequest,
+} from '@dirijen/core/adapter';
 import { pageNewestFirst } from '@dirijen/exec';
 
 const EXPORT_TIMEOUT_MS = 60_000;
+
+/** A history request plus the runtime it runs on. */
+export interface ReadOpencodeHistoryOptions extends NativeHistoryRequest {
+  /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
+  ctx?: CoreCtx;
+  /** Cancels the export and stops the whole process tree. */
+  signal?: AbortSignal;
+}
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -115,56 +130,67 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
   return out;
 }
 
-function runToFile(
+/**
+ * Run the export with its stdout streamed to `file`, then report the exit status.
+ *
+ * `ctx.spawn` gives this the process-group stop the raw child lacked (a `kill`
+ * reached only the leader, orphaning anything `opencode` spawned) and a stdin
+ * guard. Streaming to a file keeps a multi-megabyte export off the heap.
+ */
+async function runToFile(
+  ctx: CoreCtx,
   cmd: string,
   args: string[],
-  fd: number,
+  file: string,
   env?: Record<string, string>,
-): Promise<number | null> {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, {
-      stdio: ['ignore', fd, 'ignore'],
-      env: { ...process.env, ...env },
-    });
-    let settled = false;
-    const done = (status: number | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(status);
-    };
-    const timer = setTimeout(() => {
-      child.kill();
-      done(null);
-    }, EXPORT_TIMEOUT_MS);
-    timer.unref();
-    child.on('error', () => done(null));
-    child.on('close', (code) => done(code));
-  });
+  signal?: AbortSignal,
+): Promise<number> {
+  const child = ctx.spawn(cmd, args, { env, ...(signal ? { signal } : {}) });
+  // Stays armed through the exit await: a process that closes stdout but lingers
+  // must still be stopped rather than waited on forever.
+  const timer = setTimeout(() => {
+    void child.stop();
+  }, EXPORT_TIMEOUT_MS);
+  timer.unref();
+  try {
+    await pipeline(child.stdout, createWriteStream(file));
+  } catch {
+    // stdout closed early or the write failed; the exit status is the real report.
+    await child.stop();
+  }
+  const status = await child.exited;
+  clearTimeout(timer);
+  // SIGTERM the group even after the leader exited: whatever it spawned shares it.
+  await child.stop();
+  return status;
 }
 
 /**
  * `opencode session export` runs with stdout redirected to a FILE, never a pipe,
  * avoiding pipe truncation on multi-megabyte exports.
  */
-export async function readOpencodeHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
+export async function readOpencodeHistory(opts: ReadOpencodeHistoryOptions): Promise<NativeHistoryPage> {
   // The id is passed as one argv element, but an id that is not a plain token is not ours.
   if (!/^[A-Za-z0-9_-]+$/.test(opts.nativeId)) return { messages: [] };
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
   const dir = await mkdtemp(join(tmpdir(), 'opencode-export-'));
   const file = join(dir, 'export.json');
   try {
-    const fd = openSync(file, 'w');
-    let status: number | null;
-    try {
-      status = await runToFile('opencode', ['session', 'export', opts.nativeId], fd, opts.env);
-    } finally {
-      closeSync(fd);
+    const status = await runToFile(
+      ctx,
+      'opencode',
+      ['session', 'export', opts.nativeId],
+      file,
+      opts.env,
+      opts.signal,
+    );
+    if (status !== 0) {
+      throw new Error(`opencode session export failed (exit status ${status})`);
     }
-    if (status !== 0) return { messages: [] };
     const doc: unknown = JSON.parse(await readFile(file, 'utf8'));
     return pageNewestFirst(messagesFromExport(doc, opts.nativeId), opts.cursor, opts.limit);
-  } catch {
-    return { messages: [] };
+  } catch (caught) {
+    throw caught instanceof Error ? caught : new Error(String(caught));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

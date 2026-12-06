@@ -1,5 +1,5 @@
+import { EmptyState } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
-import { EmptyState } from '@/components/empty-state.tsx';
 
 export function MediaPreview({ url, name, kind }: { url: string; name: string; kind: 'audio' | 'video' }) {
   const [errored, setErrored] = useState(false);

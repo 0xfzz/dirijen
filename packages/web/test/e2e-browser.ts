@@ -244,20 +244,49 @@ export class BrowserPage {
     throw new Error(`Timed out waiting for ${opts.label ?? 'condition'}${suffix}`);
   }
 
-  async clickSelector(selector: string, timeoutMs = 6_000): Promise<void> {
+  /**
+   * The UI animates dialogs/popovers into place (an opening `<dialog>` starts
+   * scaled and translated), so a box measured on the first frame can move before
+   * the synthetic mouse click lands. Wait for the rect to be identical across
+   * two polls, then click the settled coordinates.
+   */
+  private async clickStable(expression: string, label: string, timeoutMs: number): Promise<void> {
+    let previous: { x: number; y: number } | null = null;
     const box = await this.waitFor(
-      () =>
-        this.evaluate<{ x: number; y: number } | null>(`(() => {
-          const el = document.querySelector(${JSON.stringify(selector)});
-          if (!(el instanceof HTMLElement) || el.disabled) return null;
-          el.scrollIntoView({ block: 'center', inline: 'center' });
-          const r = el.getBoundingClientRect();
-          if (r.width === 0 || r.height === 0) return null;
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        })()`),
-      { timeoutMs, label: `clickable selector ${selector}` },
+      async () => {
+        const current = await this.evaluate<{ x: number; y: number } | null>(expression);
+        if (current === null) {
+          previous = null;
+          return null;
+        }
+        if (
+          previous !== null &&
+          Math.abs(current.x - previous.x) < 1 &&
+          Math.abs(current.y - previous.y) < 1
+        ) {
+          return current;
+        }
+        previous = current;
+        return null;
+      },
+      { timeoutMs, label: `${label} to settle` },
     );
     await this.mouseClick(box.x, box.y);
+  }
+
+  async clickSelector(selector: string, timeoutMs = 6_000): Promise<void> {
+    await this.clickStable(
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!(el instanceof HTMLElement) || el.disabled) return null;
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return null;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`,
+      `clickable selector ${selector}`,
+      timeoutMs,
+    );
   }
 
   async clickButtonByText(
@@ -269,27 +298,26 @@ export class BrowserPage {
         ? 'document'
         : `document.querySelector(${JSON.stringify(opts.rootSelector)})`;
     const exact = opts.exact ?? false;
-    const box = await this.waitFor(
-      () =>
-        this.evaluate<{ x: number; y: number } | null>(`(() => {
-          const root = ${rootExpr};
-          if (!root) return null;
-          const target = ${JSON.stringify(text)};
-          for (const el of root.querySelectorAll('button')) {
-            if (!(el instanceof HTMLButtonElement) || el.disabled) continue;
-            const content = (el.innerText || el.textContent || '').trim();
-            const match = ${exact ? 'content === target' : 'content.includes(target)'};
-            if (!match) continue;
-            el.scrollIntoView({ block: 'center', inline: 'center' });
-            const r = el.getBoundingClientRect();
-            if (r.width === 0 || r.height === 0) continue;
-            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-          }
-          return null;
-        })()`),
-      { timeoutMs: opts.timeoutMs ?? 6_000, label: `button matching "${text}"` },
+    await this.clickStable(
+      `(() => {
+        const root = ${rootExpr};
+        if (!root) return null;
+        const target = ${JSON.stringify(text)};
+        for (const el of root.querySelectorAll('button')) {
+          if (!(el instanceof HTMLButtonElement) || el.disabled) continue;
+          const content = (el.innerText || el.textContent || '').trim();
+          const match = ${exact ? 'content === target' : 'content.includes(target)'};
+          if (!match) continue;
+          el.scrollIntoView({ block: 'center', inline: 'center' });
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
+        return null;
+      })()`,
+      `button matching "${text}"`,
+      opts.timeoutMs ?? 6_000,
     );
-    await this.mouseClick(box.x, box.y);
   }
 
   async fillSelector(selector: string, value: string, timeoutMs = 6_000): Promise<void> {

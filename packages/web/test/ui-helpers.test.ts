@@ -4,17 +4,24 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deriveTitleFromText, folderName, formatRelativeTime, shortPath } from '../src/client/lib/format.ts';
-import { filterModels, modelDisplayName } from '../src/client/thread/controls/model-filter.ts';
+import type { Message, Session, Workspace } from '@dirijen/web-sdk';
+import { deriveTitleFromText, folderName, formatRelativeTime, shortPath } from '@dirijen/web-sdk/ui/format';
+import {
+  shouldShowFieldError,
+  validateGitBranchName,
+  validateJsonInput,
+  validateRequiredText,
+  validateSchemaValue,
+} from '../src/client/lib/form-validation.ts';
 import {
   cachedSessionTitle,
   forgetSessionTitle,
   rememberSessionTitle,
   sessionListTitle,
   sessionTitle,
-} from '../src/client/thread/session-title.ts';
-import { groupSessionsByWorkspace } from '../src/client/thread/workspace-grouping.ts';
-import type { Message, Session, Workspace } from '../src/shared/api.ts';
+} from '../src/client/sidebar/session-title.ts';
+import { groupSessionsByWorkspace } from '../src/client/sidebar/workspace-grouping.ts';
+import { filterModels, modelDisplayName } from '../src/client/thread/controls/model-filter.ts';
 
 function makeSession(overrides: Partial<Session> = {}): Session {
   return {
@@ -177,4 +184,55 @@ test('groupSessionsByWorkspace groups sessions strictly under folderless workspa
   assert.equal(focusedOnly.length, 1);
   assert.equal(focusedOnly[0]?.workspace.id, 'ws_platform');
   assert.equal(focusedOnly[0]?.allSessions.length, 3);
+});
+
+test('form-validation helpers validate required text, git branch names, JSON, and schema constraints', () => {
+  assert.equal(shouldShowFieldError(false, false, 'Field is required.'), null);
+  assert.equal(shouldShowFieldError(true, false, 'Field is required.'), 'Field is required.');
+  assert.equal(shouldShowFieldError(false, true, 'Field is required.'), 'Field is required.');
+
+  assert.equal(validateRequiredText('   ', 'Workspace name'), 'Workspace name is required.');
+  assert.equal(validateRequiredText('Platform', 'Workspace name'), null);
+
+  assert.equal(validateGitBranchName(''), 'Branch name is required.');
+  assert.equal(validateGitBranchName('', { required: false }), null);
+  assert.equal(validateGitBranchName('feat/auth flow'), 'Branch name cannot contain spaces.');
+  assert.equal(
+    validateGitBranchName('feat..main'),
+    'Branch name contains unsupported git reference characters.',
+  );
+  assert.equal(
+    validateGitBranchName('feat/branch.lock'),
+    'Branch name cannot contain "//" or end with "." or ".lock".',
+  );
+  assert.equal(validateGitBranchName('feat/auth-flow'), null);
+
+  assert.equal(validateJsonInput('', 'array', 'Rules'), 'Rules is required.');
+  assert.match(validateJsonInput('{bad', 'object', 'Form values') ?? '', /^Not valid JSON/);
+  assert.equal(validateJsonInput('{}', 'array', 'Rules'), 'Rules must be a JSON array.');
+  assert.equal(validateJsonInput('[]', 'object', 'Form values'), 'Form values must be a JSON object.');
+  assert.equal(validateJsonInput('[1]', 'array', 'Rules'), null);
+  assert.equal(validateJsonInput('{"ok":true}', 'object', 'Form values'), null);
+
+  assert.equal(
+    validateSchemaValue({ kind: 'boolean', required: true, requireTrueBoolean: true }, false),
+    'This field is required.',
+  );
+  assert.equal(validateSchemaValue({ kind: 'boolean', required: true }, false), null);
+  assert.equal(
+    validateSchemaValue({ kind: 'integer', minimum: 1, maximum: 5 }, '2.5'),
+    'Enter a whole number.',
+  );
+  assert.equal(validateSchemaValue({ kind: 'number', minimum: 10 }, '4'), 'Must be at least 10.');
+  assert.equal(
+    validateSchemaValue({ kind: 'string', format: 'email' }, 'not-an-email'),
+    'Enter a valid email address (e.g. user@example.com).',
+  );
+  assert.equal(validateSchemaValue({ kind: 'string', format: 'email' }, 'dev@example.com'), null);
+  assert.equal(validateSchemaValue({ kind: 'string', format: 'url' }, 'https://example.com'), null);
+  assert.equal(
+    validateSchemaValue({ kind: 'multi-enum', required: true }, []),
+    'Select at least one option.',
+  );
+  assert.equal(validateSchemaValue({ kind: 'multi-enum', required: true }, ['read']), null);
 });

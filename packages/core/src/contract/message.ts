@@ -106,5 +106,7 @@ export interface MessageOpts {
   limit?: number;
   /** Return only messages with `seq > after`. */
   afterSeq?: number;
+  /** Return only messages with `seq < before` (page older turns). */
+  beforeSeq?: number;
   roles?: MessageRole[];
 }

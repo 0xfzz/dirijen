@@ -5,6 +5,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import type {
+  GitPanelBlobOutcome,
+  GitPanelHistoryOutcome,
+  GitPanelPatchesOutcome,
+  GitPanelStatusOutcome,
+  SessionFilesListData,
+  SessionFilesSearchData,
+  SessionFilesTextData,
+} from '@dirijen/web-sdk';
+import {
+  buildPromptReference,
+  composePromptWithReferences,
+  insertReferenceToken,
+  removeReferenceToken,
+} from '@dirijen/web-sdk';
 import {
   buildExpandedRows,
   buildSplitPairs,
@@ -20,22 +35,7 @@ import {
   seedPinnedPanels,
   unpinRightPanel,
   visiblePinnedPanels,
-} from '../src/client/thread/panel-pins.ts';
-import type {
-  GitPanelBlobOutcome,
-  GitPanelHistoryOutcome,
-  GitPanelPatchesOutcome,
-  GitPanelStatusOutcome,
-  SessionFilesListData,
-  SessionFilesSearchData,
-  SessionFilesTextData,
-} from '../src/shared/git-types.ts';
-import {
-  buildPromptReference,
-  composePromptWithReferences,
-  insertReferenceToken,
-  removeReferenceToken,
-} from '../src/shared/prompt-reference.ts';
+} from '../src/client/panels/panel-pins.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession } from './helpers.ts';
@@ -383,8 +383,10 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
   try {
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
-    await browser.clickButtonByText('Create conversation');
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // 1. Verify top bar launcher uses icon-only pinned buttons + ⋯, and right panel shows only one view (no tabs)
     await browser.waitFor(
@@ -605,8 +607,10 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
   try {
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
-    await browser.clickButtonByText('Create conversation');
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     await browser.clickSelector('button[aria-label="Workspace files"]');
     await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('big.log')`), {
@@ -717,8 +721,10 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
   try {
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
-    await browser.clickButtonByText('Create conversation');
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     await browser.clickSelector('button[aria-label="Git changes"]');
     await browser.waitFor(
@@ -776,6 +782,103 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
       `document.querySelector('[data-ui="git-diff-expand-below"]') !== null`,
     );
     assert.equal(untrackedHasTrailingButton, false);
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: file preview and git diff viewers scroll inside the panel instead of growing it', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-scroll-'));
+  t.after(() => rm(repoDir, { recursive: true, force: true }));
+  await initRepoWithCommit(repoDir);
+  const manyLines = Array.from({ length: 400 }, (_, i) => `export const line${i + 1} = ${i + 1};`).join('\n');
+  // long.ts is a brand-new file; app.ts replaces a committed one with a large diff.
+  await writeFile(join(repoDir, 'src', 'long.ts'), manyLines, 'utf8');
+  await writeFile(join(repoDir, 'src', 'app.ts'), manyLines, 'utf8');
+  await writeFile(
+    join(repoDir, 'README.md'),
+    Array.from({ length: 300 }, (_, i) => `## Section ${i + 1}\n\nParagraph ${i + 1}.\n`).join('\n'),
+    'utf8',
+  );
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  const scrollGeometry = (selector: string) =>
+    browser.evaluate<{ client: number; scroll: number }>(`(() => {
+      const el = document.querySelector('${selector}');
+      return { client: el?.clientHeight ?? 0, scroll: el?.scrollHeight ?? 0 };
+    })()`);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-folder-trigger');
+    await browser.fillSelector('#new-session-cwd', repoDir);
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('src')`));
+    await browser.clickButtonByText('src', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.clickButtonByText('long.ts', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="code-preview-scroll"]') !== null`),
+    );
+
+    // The DisplayRenderer wrapper must not expand to the full content height.
+    const code = await scrollGeometry('[data-ui="code-preview-scroll"]');
+    assert.ok(code.scroll > code.client, 'code preview has overflow to scroll');
+    assert.ok(code.client < 840, 'code preview scroller is constrained by the panel');
+
+    await browser.evaluate(`document.querySelector('[data-ui="code-preview-scroll"]').scrollTop = 1000`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `Number(document.querySelector('[data-ui="code-preview-scroll"] [data-line-number]')?.getAttribute('data-line-number')) > 1`,
+        ),
+      { label: 'scrolling moves the rendered line window' },
+    );
+
+    // Rendered Markdown uses a different scroller but the same wrapper.
+    await browser.clickButtonByText('Root', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.clickButtonByText('README.md', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="files-markdown-rendered"]') !== null`),
+    );
+    const markdown = await scrollGeometry('[data-ui="files-markdown-rendered"]');
+    assert.ok(markdown.scroll > markdown.client, 'rendered markdown has overflow to scroll');
+    assert.ok(markdown.client < 840, 'rendered markdown scroller is constrained by the panel');
+
+    // The Git diff viewer goes through the same DisplayTarget wrapper.
+    await browser.clickSelector('button[aria-label="Git changes"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="git-panel"]')?.textContent?.includes('app.ts') ?? false`,
+      ),
+    );
+    await browser.clickButtonByText('app.ts', { rootSelector: '[data-ui="git-files-rail"]' });
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="git-diff-scroll"]') !== null`),
+    );
+
+    const diff = await scrollGeometry('[data-ui="git-diff-scroll"]');
+    assert.ok(diff.scroll > diff.client, 'git diff has overflow to scroll');
+    assert.ok(diff.client < 840, 'git diff scroller is constrained by the panel');
 
     assert.deepEqual(browser.errors, []);
   } finally {

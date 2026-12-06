@@ -1,7 +1,6 @@
+import type { Block } from '@dirijen/web-sdk';
+import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
 import { CaretRight } from '@phosphor-icons/react';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import type { Block } from '../../shared/api.ts';
 import { lifecycleStatus } from './status.ts';
 
 type TaskBlock = Extract<Block, { type: 'task' }>;

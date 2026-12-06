@@ -1,4 +1,4 @@
-import type { Block } from '../../shared/api.ts';
+import type { Block } from '@dirijen/web-sdk';
 import { usageNumber } from './status.ts';
 
 type UsageBlock = Extract<Block, { type: 'usage' }>;

@@ -24,14 +24,16 @@
  *      since a scope we cannot apply would otherwise filter to nothing and look
  *      exactly like "this harness has no sessions".
  */
-import { spawnSync } from 'node:child_process';
 import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { NativeSessionInfo } from '@dirijen/core/adapter';
+import { type CoreCtx, createCtx, type NativeSessionInfo } from '@dirijen/core/adapter';
 
 /** Two or more spaces separate columns, which keeps "42.3 MB" as one cell. */
 const COLUMN_GAP = /\s{2,}/;
+
+/** `agy conversations list` can take a while on a large store; stop it past this. */
+const LIST_TIMEOUT_MS = 30_000;
 
 /** The first column is a conversation id, and those are uuids. */
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -248,6 +250,41 @@ export function scopeByDirectory(
 }
 
 /**
+ * `agy conversations list` -> its stdout, or `undefined` when the CLI failed.
+ *
+ * Spawned through `ctx.spawn`, so the whole process group is stopped on timeout and
+ * the host event loop is never blocked: the previous `spawnSync` stalled every other
+ * session for up to 30 s, and its `timeout` reached only the leader.
+ */
+async function readConversationTable(
+  ctx: CoreCtx,
+  env?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  const child = ctx.spawn('agy', ['conversations', 'list', '--limit', '0', '--sort', 'age'], {
+    env,
+    ...(signal ? { signal } : {}),
+  });
+  // Stays armed through the exit await: a process that closes stdout but lingers
+  // must still be stopped rather than waited on forever.
+  const timer = setTimeout(() => {
+    void child.stop();
+  }, LIST_TIMEOUT_MS);
+  timer.unref();
+  let stdout = '';
+  try {
+    for await (const line of ctx.lines(child.stdout)) stdout += `${line}\n`;
+  } catch {
+    // The CLI exited while we were reading; the exit status is the real report.
+  }
+  const status = await child.exited;
+  clearTimeout(timer);
+  // SIGTERM the group even after the leader exited: whatever it spawned shares it.
+  await child.stop();
+  return status === 0 ? stdout : undefined;
+}
+
+/**
  * The conversations agy has saved, each with the directory it ran in.
  *
  * `--limit 0` means "all": the default is 20, which would hide most of the history
@@ -257,17 +294,18 @@ export function scopeByDirectory(
 export async function listAgyConversations(opts: {
   cwd?: string;
   env?: Record<string, string>;
+  /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
+  ctx?: CoreCtx;
+  /** Cancels the listing and stops the whole process tree. */
+  signal?: AbortSignal;
 }): Promise<NativeSessionInfo[]> {
-  const result = spawnSync('agy', ['conversations', 'list', '--limit', '0', '--sort', 'age'], {
-    encoding: 'utf8',
-    timeout: 30_000,
-    env: { ...process.env, ...opts.env },
-  });
-  if (result.error !== undefined || result.status !== 0) return [];
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const stdout = await readConversationTable(ctx, opts.env, opts.signal);
+  if (stdout === undefined) return [];
 
   const home = opts.env?.HOME ?? process.env.HOME ?? homedir();
   const dirs = await workspaceDirs(join(home, '.gemini'));
-  const enriched = conversationsFromTable(result.stdout ?? '').map((session) => {
+  const enriched = conversationsFromTable(stdout).map((session) => {
     const cwd = dirs.get(session.nativeId);
     return cwd === undefined ? session : { ...session, cwd };
   });

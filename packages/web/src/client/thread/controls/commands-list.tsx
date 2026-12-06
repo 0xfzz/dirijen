@@ -1,7 +1,5 @@
+import { Badge, CopyButton, SearchInput } from '@dirijen/web-sdk/ui';
 import { useMemo, useState } from 'react';
-import { CopyButton } from '@/components/copy-button.tsx';
-import { SearchInput } from '@/components/search-input.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';

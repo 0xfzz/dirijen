@@ -6,8 +6,9 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { type StreamItem as CoreStreamItem, project } from '@dirijen/core';
+import type { Message, StreamItem } from '@dirijen/web-sdk';
 import { createFolder } from '../src/client/thread/fold.ts';
-import type { Message, StreamItem } from '../src/shared/api.ts';
 
 test('live folder adopts main assistant across interleaved subagent messages', () => {
   const seed: Message[] = [
@@ -116,6 +117,53 @@ test('live folder handles session.rolledBack immediately without reload', () => 
   assert.equal(remaining.length, 2);
   assert.equal(remaining[0]?.turnId, 'turn_1');
   assert.equal(remaining[1]?.turnId, 'turn_1');
+});
+
+test('live folder matches core projection for a settled turn', () => {
+  const items: CoreStreamItem[] = [
+    {
+      stream: 'runtime',
+      seq: 1,
+      at: 100,
+      sessionId: 'ses_1',
+      event: { type: 'prompt.submitted', sessionId: 'ses_1', turnId: 'turn_1', text: 'hello' },
+    },
+    {
+      stream: 'agent',
+      seq: 2,
+      at: 101,
+      sessionId: 'ses_1',
+      adapterId: 'demo',
+      parentSessionId: null,
+      turnId: 'turn_1',
+      event: { type: 'text.delta', text: 'hi' },
+    },
+    {
+      stream: 'agent',
+      seq: 3,
+      at: 102,
+      sessionId: 'ses_1',
+      adapterId: 'demo',
+      parentSessionId: null,
+      turnId: 'turn_1',
+      event: { type: 'text.delta', text: ' there' },
+    },
+    {
+      stream: 'agent',
+      seq: 4,
+      at: 103,
+      sessionId: 'ses_1',
+      adapterId: 'demo',
+      parentSessionId: null,
+      turnId: 'turn_1',
+      event: { type: 'turn.completed', stopReason: 'end_turn' },
+    },
+  ];
+
+  const folder = createFolder([]);
+  for (const item of items) folder.apply(item);
+
+  assert.deepEqual(folder.messages(), project(items));
 });
 
 test('createFolder clears messages on session.deleted and session.created', () => {

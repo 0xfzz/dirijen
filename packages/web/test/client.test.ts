@@ -15,7 +15,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createClient, WireError } from '../src/client/lib/api.ts';
+import { createClient, WireError } from '@dirijen/web-sdk/client';
 import { boot, post, waitForState } from './helpers.ts';
 
 /**

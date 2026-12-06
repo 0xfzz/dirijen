@@ -302,7 +302,7 @@ test('the wire maps core errors onto status codes', async (t) => {
     {
       path: '/api/attention/nope/answer',
       init: post({ type: 'cancelled' }),
-      status: 404,
+      status: 400,
       code: 'ATTENTION_INVALID',
     },
   ];

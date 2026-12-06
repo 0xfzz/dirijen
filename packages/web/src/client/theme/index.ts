@@ -6,15 +6,17 @@
 
 import {
   createBrowserStorage,
+  getRegisteredThemes,
   readStorageItem,
   removeStorageItem,
   writeStorageItem,
-} from '../lib/storage.ts';
+} from '@dirijen/web-sdk/client';
 
 export type Theme = 'light' | 'dark';
 export type ThemePreference = Theme | 'system';
 
 export const THEME_STORAGE_KEY = 'dirijen-web:theme';
+export const REGISTERED_THEME_STORAGE_KEY = 'dirijen-web:registered-theme';
 
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
 const DARK_CLASS = 'dark';
@@ -22,6 +24,10 @@ const DARK_CLASS = 'dark';
 export function storedThemePreference(): ThemePreference | null {
   const value = readStorageItem(createBrowserStorage(), THEME_STORAGE_KEY);
   return value === 'light' || value === 'dark' ? value : null;
+}
+
+export function storedRegisteredThemeId(): string | null {
+  return readStorageItem(createBrowserStorage(), REGISTERED_THEME_STORAGE_KEY);
 }
 
 export function systemTheme(): Theme {
@@ -43,6 +49,23 @@ export function subscribeTheme(listener: () => void): () => void {
   return () => observer.disconnect();
 }
 
+export function applyRegisteredThemeClasses(selectedId: string | null): void {
+  const root = document.documentElement;
+  for (const theme of getRegisteredThemes()) {
+    if (theme.className) root.classList.remove(theme.className);
+  }
+  if (selectedId === null) return;
+  const active = getRegisteredThemes().find((t) => t.id === selectedId);
+  if (active?.className) root.classList.add(active.className);
+}
+
+export function setRegisteredTheme(themeId: string | null): void {
+  const storage = createBrowserStorage();
+  if (themeId === null) removeStorageItem(storage, REGISTERED_THEME_STORAGE_KEY);
+  else writeStorageItem(storage, REGISTERED_THEME_STORAGE_KEY, themeId);
+  applyRegisteredThemeClasses(themeId);
+}
+
 export function applyTheme(theme: Theme): void {
   document.documentElement.classList.toggle(DARK_CLASS, theme === 'dark');
 }
@@ -57,6 +80,7 @@ export function setThemePreference(preference: ThemePreference): void {
 /** Call once at startup, after the pre-paint script has already applied the class. */
 export function initTheme(): void {
   applyTheme(resolveTheme(storedThemePreference(), systemTheme()));
+  applyRegisteredThemeClasses(storedRegisteredThemeId());
   // Follow the OS only while the user has not made an explicit choice.
   const media = window.matchMedia(LIGHT_QUERY);
   media.addEventListener('change', () => {

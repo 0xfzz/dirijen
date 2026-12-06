@@ -10,6 +10,9 @@ coverage/
 # Runtime state written by the sample server (sessions, events, lock file)
 .state/
 
+# Local planning artifacts and PRDs
+.artifact/
+
 # Local environment and secrets
 .env
 .env.*

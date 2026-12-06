@@ -50,6 +50,8 @@ export interface DemoOptions {
   huge?: boolean;
   /** Multi-byte text, split across chunks. */
   unicode?: boolean;
+  /** Report a context window (and its occupancy) so the composer meter has a reading. */
+  contextWindow?: number;
   /** Override the adapter id, so two specs can coexist. */
   id?: string;
 }
@@ -71,6 +73,7 @@ export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
     ...(opts.garbage ? ['--garbage'] : []),
     ...(opts.huge ? ['--huge'] : []),
     ...(opts.unicode ? ['--unicode'] : []),
+    ...(opts.contextWindow === undefined ? [] : ['--context-window', String(opts.contextWindow)]),
   ];
 
   return {
@@ -158,6 +161,8 @@ export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
         set: {
           inputTokens: (line) => num(get(line, 'usage', 'input_tokens')),
           outputTokens: (line) => num(get(line, 'usage', 'output_tokens')),
+          contextTokens: (line) => num(get(line, 'usage', 'context_tokens')),
+          contextWindow: (line) => num(get(line, 'usage', 'context_window')),
         },
       },
       {

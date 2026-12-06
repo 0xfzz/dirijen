@@ -9,13 +9,10 @@
  * A question can arrive with no `options` at all, which means free text; the card
  * must not invent a choice list in that case.
  */
-import { useState } from 'react';
-import { Button } from '@/components/ui/button.tsx';
-import { Checkbox } from '@/components/ui/checkbox.tsx';
-import { Label } from '@/components/ui/label.tsx';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group.tsx';
-import { Textarea } from '@/components/ui/textarea.tsx';
-import { cn } from '@/lib/utils.ts';
+
+import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { type FormEvent, useId, useState } from 'react';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,
@@ -43,22 +40,34 @@ function isAnswered(_question: Question, value: QuestionValue | undefined): bool
 
 export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
   const questions = request.questions ?? [];
+  const cardId = useId();
   const [values, setValues] = useState<Record<string, QuestionValue>>(() => {
     const initial: Record<string, QuestionValue> = {};
     for (const question of questions) initial[question.id] = initialValue(question);
     return initial;
   });
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [attempted, setAttempted] = useState(false);
 
   const setValue = (id: string, value: QuestionValue): void => {
     setValues((previous) => ({ ...previous, [id]: value }));
   };
 
-  const complete =
-    questions.length > 0 && questions.every((question) => isAnswered(question, values[question.id]));
+  const answeredCount = questions.filter((question) => isAnswered(question, values[question.id])).length;
+  const complete = questions.length > 0 && answeredCount === questions.length;
   const canAnswer = canOffer(gates, 'answers');
 
-  const submit = (): void => {
-    if (!complete || !canAnswer) return;
+  const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (!canAnswer || busy || questions.length === 0) return;
+    setAttempted(true);
+    if (!complete) {
+      const firstMissing = questions.find((question) => !isAnswered(question, values[question.id]));
+      if (firstMissing !== undefined) {
+        document.getElementById(`${cardId}-${firstMissing.id}-control`)?.focus();
+      }
+      return;
+    }
     const encoded: Record<string, string | string[]> = {};
     for (const question of questions) {
       const value = values[question.id];
@@ -69,126 +78,190 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
 
   return (
     <AttentionFrame request={request}>
-      {questions.length === 0 ? (
-        <p className="text-ui-sm text-muted-foreground">This question arrived with no prompts.</p>
-      ) : (
-        <div className="space-y-3">
-          {questions.map((question) => {
-            const value = values[question.id];
-            return (
-              <div key={question.id} className="space-y-1.5">
-                {question.header === undefined ? null : (
-                  <div data-untrusted="text" className="text-ui-xs font-medium text-muted-foreground">
-                    {question.header}
-                  </div>
-                )}
-                <SafeText className="text-foreground">{question.prompt}</SafeText>
+      <form noValidate onSubmit={handleSubmit} className="space-y-3">
+        {questions.length > 1 ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ui-2xs text-muted-foreground">
+              Complete all questions to send your answer.
+            </span>
+            <Badge
+              variant={complete ? 'success-subtle' : 'outline'}
+              size="sm"
+              className="shrink-0 tabular-nums"
+            >
+              {answeredCount} of {questions.length} answered
+            </Badge>
+          </div>
+        ) : null}
 
-                {question.options === undefined ? (
-                  <Textarea
-                    value={typeof value === 'string' ? value : ''}
-                    onChange={(event) => setValue(question.id, event.target.value)}
-                    placeholder="Type your answer"
-                    aria-label={question.prompt}
-                    disabled={busy || !canAnswer}
-                  />
-                ) : question.multi === true ? (
-                  <div className="space-y-1.5">
-                    {question.options.map((option) => {
-                      const selected = Array.isArray(value) ? value.includes(option.id) : false;
-                      return (
-                        <Label
-                          key={option.id}
-                          className={cn(
-                            'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-colors',
-                            selected
-                              ? 'border-ring bg-accent/60'
-                              : 'border-border/70 bg-background/50 hover:bg-accent/35',
-                          )}
-                        >
-                          <Checkbox
-                            checked={selected}
-                            disabled={busy || !canAnswer}
-                            aria-label={option.label}
-                            className="mt-0.5"
-                            onCheckedChange={(checked) => {
-                              const current = Array.isArray(value) ? value : [];
-                              setValue(
-                                question.id,
-                                checked ? [...current, option.id] : current.filter((id) => id !== option.id),
-                              );
-                            }}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-ui-sm font-medium text-foreground">
-                              {option.label}
-                            </span>
-                            {option.detail === undefined ? null : (
-                              <SafeText className="text-ui-xs">{option.detail}</SafeText>
-                            )}
-                          </span>
-                        </Label>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <RadioGroup
-                    value={typeof value === 'string' ? value : ''}
-                    onValueChange={(next) => setValue(question.id, next)}
-                    disabled={busy || !canAnswer}
-                    className="gap-1.5"
-                  >
-                    {question.options.map((option) => {
-                      const selected = value === option.id;
-                      return (
-                        <Label
-                          key={option.id}
-                          className={cn(
-                            'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-colors',
-                            selected
-                              ? 'border-ring bg-accent/60'
-                              : 'border-border/70 bg-background/50 hover:bg-accent/35',
-                          )}
-                        >
-                          <RadioGroupItem value={option.id} aria-label={option.label} className="mt-0.5" />
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-ui-sm font-medium text-foreground">
-                              {option.label}
-                            </span>
-                            {option.detail === undefined ? null : (
-                              <SafeText className="text-ui-xs">{option.detail}</SafeText>
-                            )}
-                          </span>
-                        </Label>
-                      );
-                    })}
-                  </RadioGroup>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {canAnswer ? (
-          <Button type="button" size="xs" disabled={busy || !complete} onClick={submit}>
-            Send answer
-          </Button>
+        {questions.length === 0 ? (
+          <p className="text-ui-sm text-muted-foreground">This question arrived with no prompts.</p>
         ) : (
-          <p className="text-ui-2xs text-muted-foreground">
-            This harness does not accept question answers, so they are not offered.
-          </p>
+          <div className="space-y-3">
+            {questions.map((question, qIdx) => {
+              const value = values[question.id];
+              const answered = isAnswered(question, value);
+              const showError = (attempted || touched[question.id] === true) && !answered;
+              const promptId = `${cardId}-${question.id}-prompt`;
+              const errorId = showError ? `${cardId}-${question.id}-error` : undefined;
+              const controlId = `${cardId}-${question.id}-control`;
+
+              return (
+                <div key={question.id} className="space-y-1.5">
+                  {question.header === undefined ? null : (
+                    <div data-untrusted="text" className="text-ui-xs font-medium text-muted-foreground">
+                      {questions.length > 1 ? `${qIdx + 1}. ` : null}
+                      {question.header}
+                    </div>
+                  )}
+                  <SafeText id={promptId} className="text-foreground">
+                    {question.prompt}
+                  </SafeText>
+
+                  {question.options === undefined ? (
+                    <Textarea
+                      id={controlId}
+                      value={typeof value === 'string' ? value : ''}
+                      required
+                      aria-labelledby={promptId}
+                      aria-describedby={errorId}
+                      aria-invalid={showError ? true : undefined}
+                      onChange={(event) => setValue(question.id, event.target.value)}
+                      onBlur={() => setTouched((prev) => ({ ...prev, [question.id]: true }))}
+                      placeholder="Type your answer"
+                      enterKeyHint="done"
+                      disabled={busy || !canAnswer}
+                    />
+                  ) : question.multi === true ? (
+                    <fieldset
+                      aria-labelledby={promptId}
+                      aria-describedby={errorId}
+                      className="m-0 space-y-1.5 border-0 p-0"
+                    >
+                      {question.options.map((option, optIdx) => {
+                        const selected = Array.isArray(value) ? value.includes(option.id) : false;
+                        const optionId = `${controlId}-opt-${optIdx}`;
+                        return (
+                          <Label
+                            key={option.id}
+                            htmlFor={optionId}
+                            className={cn(
+                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) active:scale-[0.995]',
+                              selected
+                                ? 'border-ring bg-accent/65 shadow-xs'
+                                : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+                            )}
+                          >
+                            <Checkbox
+                              id={optionId}
+                              checked={selected}
+                              disabled={busy || !canAnswer}
+                              aria-invalid={showError ? true : undefined}
+                              className="mt-0.5"
+                              onCheckedChange={(checked) => {
+                                const current = Array.isArray(value) ? value : [];
+                                setValue(
+                                  question.id,
+                                  checked
+                                    ? [...current, option.id]
+                                    : current.filter((id) => id !== option.id),
+                                );
+                                setTouched((prev) => ({ ...prev, [question.id]: true }));
+                              }}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-ui-sm font-medium text-foreground">
+                                {option.label}
+                              </span>
+                              {option.detail === undefined ? null : (
+                                <SafeText className="text-ui-xs">{option.detail}</SafeText>
+                              )}
+                            </span>
+                          </Label>
+                        );
+                      })}
+                    </fieldset>
+                  ) : (
+                    <RadioGroup
+                      aria-labelledby={promptId}
+                      aria-describedby={errorId}
+                      value={typeof value === 'string' ? value : ''}
+                      onValueChange={(next) => {
+                        setValue(question.id, next);
+                        setTouched((prev) => ({ ...prev, [question.id]: true }));
+                      }}
+                      disabled={busy || !canAnswer}
+                      className="gap-1.5"
+                    >
+                      {question.options.map((option, optIdx) => {
+                        const selected = value === option.id;
+                        const optionId = `${controlId}-opt-${optIdx}`;
+                        return (
+                          <Label
+                            key={option.id}
+                            htmlFor={optionId}
+                            className={cn(
+                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) active:scale-[0.995]',
+                              selected
+                                ? 'border-ring bg-accent/65 shadow-xs'
+                                : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+                            )}
+                          >
+                            <RadioGroupItem
+                              id={optionId}
+                              value={option.id}
+                              aria-invalid={showError ? true : undefined}
+                              className="mt-0.5"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-ui-sm font-medium text-foreground">
+                                {option.label}
+                              </span>
+                              {option.detail === undefined ? null : (
+                                <SafeText className="text-ui-xs">{option.detail}</SafeText>
+                              )}
+                            </span>
+                          </Label>
+                        );
+                      })}
+                    </RadioGroup>
+                  )}
+
+                  {showError ? (
+                    <p id={errorId} role="alert" className="text-ui-2xs text-destructive">
+                      {question.options === undefined
+                        ? 'Please enter an answer.'
+                        : question.multi === true
+                          ? 'Select at least one option.'
+                          : 'Select an option.'}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         )}
 
-        <DecisionControls
-          request={request}
-          gates={gates}
-          answer={answer}
-          busy={busy}
-          specs={standardDecisions(request)}
-        />
-      </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {canAnswer ? (
+            <Button type="submit" size="xs" disabled={busy || questions.length === 0}>
+              Send answer
+            </Button>
+          ) : (
+            <p className="text-ui-2xs text-muted-foreground">
+              This harness does not accept question answers, so they are not offered.
+            </p>
+          )}
+
+          <DecisionControls
+            request={request}
+            gates={gates}
+            answer={answer}
+            busy={busy}
+            specs={standardDecisions(request)}
+          />
+        </div>
+      </form>
       <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );

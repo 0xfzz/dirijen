@@ -8,9 +8,8 @@
  * with `nextCursor`, and marks subagent child sessions in
  * `_meta['opencode/child-session']` so we can exclude them cleanly.
  */
-import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { NativeSessionInfo } from '@dirijen/core/adapter';
+import { type CoreCtx, createCtx, type NativeSessionInfo } from '@dirijen/core/adapter';
 
 const LIST_LIMIT = 200;
 const MAX_PAGES = 10;
@@ -64,17 +63,24 @@ export function sessionsFromAcpList(sessions: unknown, cwd?: string): NativeSess
 export async function listOpencodeSessions(opts: {
   cwd?: string;
   env?: Record<string, string>;
+  /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
+  ctx?: CoreCtx;
+  /** Cancels the listing and stops the whole process tree. */
+  signal?: AbortSignal;
 }): Promise<NativeSessionInfo[]> {
-  const child = spawn('opencode', ['acp'], {
-    env: { ...process.env, ...opts.env },
-    stdio: ['pipe', 'pipe', 'ignore'],
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const child = ctx.spawn('opencode', ['acp'], {
+    env: opts.env,
+    ...(opts.signal ? { signal: opts.signal } : {}),
   });
 
   let nextId = 1;
   const pending = new Map<number, { resolve: (msg: Obj) => void; reject: (err: Error) => void }>();
   const rl = createInterface({ input: child.stdout });
+  let dead = false;
 
   const failAll = (err: Error) => {
+    dead = true;
     for (const entry of pending.values()) entry.reject(err);
     pending.clear();
   };
@@ -94,23 +100,24 @@ export async function listOpencodeSessions(opts: {
     entry.resolve(parsed);
   });
 
-  child.on('error', (err) => failAll(err));
-  child.on('exit', () => failAll(new Error('opencode acp exited')));
+  // A dead child answers nothing, and `ctx.spawn` already installed the stdin 'error'
+  // guard that keeps a mid-write EPIPE from becoming an uncaught exception.
+  void child.exited.then(() => failAll(new Error('opencode acp exited')));
 
   const request = (method: string, params: unknown): Promise<Obj> =>
     new Promise((resolve, reject) => {
+      if (dead) {
+        reject(new Error('opencode acp exited'));
+        return;
+      }
       const id = nextId++;
       pending.set(id, { resolve, reject });
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`, (err) => {
-        if (!err) return;
-        pending.delete(id);
-        reject(err);
-      });
+      child.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });
 
   const timer = setTimeout(() => {
     failAll(new Error('opencode session/list timed out'));
-    child.kill();
+    void child.stop();
   }, LIST_TIMEOUT_MS);
   timer.unref();
 
@@ -150,7 +157,7 @@ export async function listOpencodeSessions(opts: {
   } finally {
     clearTimeout(timer);
     rl.close();
-    child.stdin.end();
-    child.kill();
+    child.end();
+    await child.stop();
   }
 }

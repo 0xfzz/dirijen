@@ -1,5 +1,5 @@
-import { Separator } from '@/components/ui/separator.tsx';
-import type { Block } from '../../shared/api.ts';
+import type { Block } from '@dirijen/web-sdk';
+import { Separator } from '@dirijen/web-sdk/ui';
 import { usageNumber } from './status.ts';
 
 type CompactionBlock = Extract<Block, { type: 'compaction' }>;

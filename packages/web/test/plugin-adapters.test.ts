@@ -9,6 +9,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  createSlashCommandProviderLogic,
+  createWorkspaceFileProviderLogic,
+  findMentionMatch,
+  findSlashMatch,
+  parentDirOf,
+} from '../src/client/composer/completion-logic.ts';
+import {
   createFilePreviewRegistry,
   defaultFilePreviewSpecs,
   type FilePreviewAdapterSpec,
@@ -17,24 +24,17 @@ import {
   unsupportedFilePreviewSpec,
 } from '../src/client/files/previewers/registry-types.ts';
 import {
-  createSlashCommandProviderLogic,
-  createWorkspaceFileProviderLogic,
-  findMentionMatch,
-  findSlashMatch,
-  parentDirOf,
-} from '../src/client/thread/composer/completion-logic.ts';
-import {
   availableRightPanels,
   pinRightPanel,
   type RightPanelMeta,
   seedPinnedPanels,
   unpinRightPanel,
   visiblePinnedPanels,
-} from '../src/client/thread/panel-pins.ts';
+} from '../src/client/panels/panel-pins.ts';
 import {
   createInspectorPanelRegistry,
   type InspectorPanelPlugin,
-} from '../src/client/thread/panels/plugin-registry.ts';
+} from '../src/client/panels/plugin-registry.ts';
 import {
   type ChangeExtractor,
   defaultChangeExtractors,

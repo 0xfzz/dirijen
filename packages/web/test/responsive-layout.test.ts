@@ -11,7 +11,8 @@ import {
   SHORT_LANDSCAPE_HEIGHT,
   shouldSubmitPromptOnEnter,
   TOUCH_OR_COMPACT_MEDIA_QUERY,
-} from '../src/client/lib/responsive.ts';
+} from '@dirijen/web-sdk/client';
+import { BOTTOM_SHEET_SURFACE } from '../../web-sdk/src/ui/lib/control-classes.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, post } from './helpers.ts';
@@ -65,6 +66,22 @@ test('responsive breakpoints stay synchronized between responsive.ts and globals
     shouldSubmitPromptOnEnter({ key: 'Enter', shiftKey: false, metaKey: false, ctrlKey: true }, true),
     true,
   );
+});
+
+test('bottom sheets lift clear of iOS Safari chrome and never collapse their body', () => {
+  // The offset is the larger of the browser-chrome gap (`100% - 100dvh`) and
+  // the visual-viewport gap (`100% - --app-viewport-top - --app-viewport-height`).
+  // Both primitives compose from this one definition; consumers only use flex-1.
+  const { formGuard, bottomOffset, maxHeight, bottom, compact } = BOTTOM_SHEET_SURFACE;
+  assert.equal(formGuard, '[&>form]:flex-auto');
+  assert.match(bottomOffset, /^max\(calc\(100%-100dvh\),calc\(100%-.+\)\)$/);
+  assert.match(maxHeight, /^calc\(var\(--app-viewport-height,100dvh\)-.+\)$/);
+  for (const classes of [bottom, compact]) {
+    assert.ok(classes.includes(`bottom-[${bottomOffset}]`), 'must lift by the larger chrome/keyboard gap');
+    assert.ok(classes.includes(`max-h-[${maxHeight}]`), 'must cap height against the visual viewport');
+    assert.doesNotMatch(classes, /bottom-\[calc\(100dvh-/);
+    assert.doesNotMatch(classes, /bottom-\[calc\(100%-var\(/);
+  }
 });
 
 const CHECK_LAYOUT_EXPR = `(() => {
@@ -204,6 +221,31 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
 
     await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(created.body.id)}`);
     await assertClean('phone-320 thread');
+
+    // Real computed layout: the shared form guard must override a consumer's
+    // `flex-1` inside an auto-height dialog, otherwise WebKit gives the body a
+    // zero flex basis and the dialog shows only its header.
+    const formGuardLayout = await browser.evaluate<{ basis: string; bodyHeight: number }>(`(() => {
+      const dialog = document.createElement('dialog');
+      dialog.className = ${JSON.stringify(`m-auto flex flex-col ${BOTTOM_SHEET_SURFACE.formGuard}`)};
+      const form = document.createElement('form');
+      form.className = 'flex min-h-0 flex-1 flex-col';
+      const body = document.createElement('div');
+      body.style.height = '120px';
+      form.appendChild(body);
+      dialog.appendChild(form);
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      const result = {
+        basis: getComputedStyle(form).flexBasis,
+        bodyHeight: Math.round(body.getBoundingClientRect().height),
+      };
+      dialog.close();
+      dialog.remove();
+      return result;
+    })()`);
+    assert.equal(formGuardLayout.basis, 'auto', 'direct form children must resolve to flex-auto');
+    assert.ok(formGuardLayout.bodyHeight >= 100, `dialog body collapsed: ${formGuardLayout.bodyHeight}px`);
 
     // Phone 390x844 (typical modern phone): title keeps plenty of room and connected dot stays hidden
     await browser.send('Emulation.setDeviceMetricsOverride', {

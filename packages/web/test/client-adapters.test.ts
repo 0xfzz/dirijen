@@ -10,7 +10,7 @@ import {
   createLogsApi,
   createSessionApi,
   WireError,
-} from '../src/client/lib/api.ts';
+} from '@dirijen/web-sdk/client';
 
 test('HttpTransport normalizes baseUrl, injects bearer auth, invokes fetch unbound, and shapes WireError', async () => {
   const calls: Array<{ url: string; init: RequestInit | undefined; thisVal: unknown }> = [];

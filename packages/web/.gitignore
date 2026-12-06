@@ -12,3 +12,6 @@ public/app.js.map
 public/globals.css
 public/index.html
 public/theme-init.js
+public/sw.js
+public/manifest.webmanifest
+public/icons/

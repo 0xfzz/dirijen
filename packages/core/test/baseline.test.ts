@@ -59,6 +59,8 @@ interface LiveOptions {
   rollback?: boolean;
   /** `listNativeSessions` is implemented. */
   list?: boolean;
+  /** `readNativeHistory` is implemented. */
+  history?: boolean;
   /** Each turn waits until released by the test. */
   hold?: boolean;
   /** A held turn ignores its abort signal and interrupt; only `close` ends it. */
@@ -209,6 +211,22 @@ function liveAdapter(o: LiveOptions = {}) {
             { nativeId: 'old-1', title: 'Yesterday', cwd: '/work', updatedAt: 1 },
             { nativeId: 'old-2', title: 'Last week', cwd: '/work', updatedAt: 0 },
           ],
+        }
+      : {}),
+    ...(o.history
+      ? {
+          readNativeHistory: async (req: { nativeId: string }) => ({
+            messages: [
+              {
+                id: 'native_1',
+                sessionId: req.nativeId,
+                seq: 0,
+                at: 1,
+                role: 'user' as const,
+                blocks: [{ type: 'text' as const, text: 'from the harness record' }],
+              },
+            ],
+          }),
         }
       : {}),
   });
@@ -606,6 +624,11 @@ test('G6 — context window and compaction are visible; a compact operation runs
     assert.equal(usage.contextWindow, 200000);
     assert.equal(usage.contextTokens, 40);
 
+    // The same numbers are live session telemetry, not just a transcript block:
+    // a client can read them without replaying (or even having) the log.
+    assert.equal((await d.sessions.get(session.id)).usage?.contextWindow, 200000);
+    assert.equal((await d.sessions.get(session.id)).usage?.contextTokens, 40);
+
     await d.sessions.compact(session.id);
     const compactions = (await d.sessions.messages(session.id))
       .flatMap((m) => m.blocks)
@@ -614,7 +637,10 @@ test('G6 — context window and compaction are visible; a compact operation runs
       compactions.map((b) => b.type === 'compaction' && b.status),
       ['started', 'completed'],
     );
-    assert.equal((await d.sessions.get(session.id)).state, 'idle');
+    const after = await d.sessions.get(session.id);
+    assert.equal(after.state, 'idle');
+    assert.equal(after.usage?.contextTokens, 10, 'a completed compaction is a fresh window reading');
+    assert.equal(after.usage?.contextWindow, 200000, 'the window itself is unchanged');
   } finally {
     await done();
   }
@@ -724,6 +750,19 @@ test('G9 — a harness session can be listed and imported, and the next prompt r
     assert.equal(imported.title, 'Imported');
     await d.sessions.prompt(imported.id, 'carry on');
     assert.deepEqual(s.resumes, ['old-1'], 'the harness was opened on the imported conversation');
+  } finally {
+    await done();
+  }
+});
+
+test('G9 — a session created here can page harness history once it has a native id', async () => {
+  const { d, cwd, done } = await world({ history: true });
+  try {
+    const session = await d.sessions.create({ adapterId: 'live', cwd, onNoAnswer: 'deny' });
+    await d.sessions.prompt(session.id, 'hello');
+    assert.ok(session.nativeId, 'the turn reported a native id');
+    const page = await d.sessions.nativeHistory(session.id);
+    assert.equal(page.messages.length, 1, 'a non-adopted session falls back to its own record');
   } finally {
     await done();
   }

@@ -7,7 +7,7 @@
  * rather than debounced HTTP reloads — so inline attention cards and sidebar
  * badges appear and clear on the exact frame the event lands, with zero flicker.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
 import type {
   Acceptance,
   AdapterSummary,
@@ -15,12 +15,13 @@ import type {
   AttentionRequest,
   Session,
   StreamItem,
-} from '../../shared/api.ts';
+} from '@dirijen/web-sdk';
+import type { AttentionApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import type { AttentionCapabilities } from '../attention/capabilities.ts';
 import type { AttentionRequestView } from '../attention/types.ts';
-import type { AttentionApi } from '../lib/api.ts';
-import { describeError } from './errors.ts';
 import type { EventHub } from './event-hub.ts';
 
 export interface AttentionState {
@@ -54,6 +55,7 @@ function applyAttentionEvent(
     return { next: [...list, req], changed: true };
   }
 
+  if (item.stream !== 'runtime') return { next: list, changed: false };
   const event = item.event;
   if (event.type === 'attention.answered' || event.type === 'attention.expired') {
     const next = list.filter((candidate) => candidate.id !== event.requestId);

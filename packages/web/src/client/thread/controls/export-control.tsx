@@ -1,17 +1,17 @@
-import { Copy } from '@phosphor-icons/react';
-import { useState } from 'react';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
+import type { Session } from '@dirijen/web-sdk';
+import type { SessionApi } from '@dirijen/web-sdk/client';
 import {
+  Button,
   Dialog,
   DialogBody,
   DialogClose,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog.tsx';
-import type { Session } from '../../../shared/api.ts';
-import type { SessionApi } from '../../lib/api.ts';
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import { Copy } from '@phosphor-icons/react';
+import { useState } from 'react';
 import type { ControlProps } from './control-props.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
@@ -95,7 +95,7 @@ export function ExportDialog({
         </pre>
       </DialogBody>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+        <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
           Close
         </Button>
         <Button type="button" onClick={onCopy} className="gap-1.5">

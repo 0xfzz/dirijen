@@ -1,10 +1,9 @@
+import type { PromptReference } from '@dirijen/web-sdk';
+import { Button, useToast } from '@dirijen/web-sdk/ui';
 import { At, X } from '@phosphor-icons/react';
 import type { CSSProperties } from 'react';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import type { FloatingAnchor } from '@/lib/mention-anchor.ts';
-import type { PromptReference } from '../../shared/prompt-reference.ts';
 
 interface FloatingMentionPillProps {
   reference: PromptReference | null;

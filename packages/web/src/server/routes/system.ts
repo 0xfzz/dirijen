@@ -5,12 +5,21 @@
 import { CONTRACT_VERSION } from '@dirijen/core';
 import * as v from 'valibot';
 import { decorateAdapterInfo } from '../client-state.ts';
-import { listDirectoryFolders, listWorkspaceFiles } from '../git-worktree.ts';
+import { createDirectory, listDirectoryFolders, listWorkspaceFiles } from '../files/workspace-fs.ts';
 import { HttpError } from '../http.ts';
-import { parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
+import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 
 const fsDirsQuerySchema = v.object({
   path: v.optional(v.string()),
+});
+
+const fsMkdirBodySchema = v.object({
+  parent: v.optional(v.string()),
+  name: v.pipe(
+    v.string(),
+    v.transform((val) => val.trim()),
+    v.minLength(1),
+  ),
 });
 
 const fsFilesQuerySchema = v.object({
@@ -45,6 +54,11 @@ export const systemRoutes: WireModule = {
     app.get('/api/fs/dirs', async (c) => {
       const q = parseQuery(c, fsDirsQuerySchema);
       return c.json(await listDirectoryFolders(q.path, cwd));
+    });
+
+    app.post('/api/fs/dirs', async (c) => {
+      const body = await parseJsonBody(c, fsMkdirBodySchema);
+      return c.json(await createDirectory(body.parent, body.name, cwd), 201);
     });
 
     app.get('/api/fs/files', async (c) => {

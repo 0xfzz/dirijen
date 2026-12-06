@@ -1,3 +1,4 @@
+import type { FileKind } from '@dirijen/web-sdk';
 import {
   FileAudio,
   FileCode,
@@ -11,7 +12,6 @@ import {
   FileXls,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
-import type { FileKind } from '../../../shared/file-kind.ts';
 import {
   createFilePreviewRegistry,
   defaultFilePreviewSpecs,

@@ -1,28 +1,18 @@
 import {
-  CaretDown,
-  CaretRight,
-  FolderSimple,
-  Plus,
-  Sparkle,
-  Trash,
-  WarningCircle,
-} from '@phosphor-icons/react';
-import { type ReactNode, useState } from 'react';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card.tsx';
-import { Checkbox } from '@/components/ui/checkbox.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import {
+  Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Dialog,
   DialogBody,
   DialogClose,
@@ -30,8 +20,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog.tsx';
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -43,15 +31,19 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { Label } from '@/components/ui/label.tsx';
-import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/components/ui/popover.tsx';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group.tsx';
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area.tsx';
-import { Select, SelectItem } from '@/components/ui/select.tsx';
-import { Separator } from '@/components/ui/separator.tsx';
-import {
+  Input,
+  Label,
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+  RadioGroup,
+  RadioGroupItem,
+  ScrollArea,
+  ScrollBar,
+  Select,
+  SelectItem,
+  Separator,
   Sheet,
   SheetBody,
   SheetClose,
@@ -59,13 +51,31 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-} from '@/components/ui/sheet.tsx';
-import { Skeleton } from '@/components/ui/skeleton.tsx';
-import { Switch } from '@/components/ui/switch.tsx';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
-import { Textarea } from '@/components/ui/textarea.tsx';
-import { Toast, ToastViewport } from '@/components/ui/toast.tsx';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip.tsx';
+  Skeleton,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+  Toast,
+  ToastViewport,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import {
+  CaretDown,
+  CaretRight,
+  FolderSimple,
+  Plus,
+  Sparkle,
+  Trash,
+  WarningCircle,
+} from '@phosphor-icons/react';
+import { type ReactNode, useState } from 'react';
 
 const BUTTON_VARIANTS = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'] as const;
 const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;

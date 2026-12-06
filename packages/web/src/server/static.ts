@@ -8,7 +8,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve } from 'node:path';
-import { isPathInside } from './fs-safety.ts';
+import { isPathInside } from './files/fs-safety.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
 
 const TYPES: Record<string, string> = {
@@ -17,6 +17,7 @@ const TYPES: Record<string, string> = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
@@ -65,6 +66,8 @@ export function createStatic(root: string) {
       'content-type': TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
       'content-length': data.length,
       // The UI is a dev surface: always revalidate, never cache a stale bundle.
+      // (Build-versioned `?v=` URLs change the service-worker cache key even
+      // though this header stays the same.)
       'cache-control': 'no-cache',
     });
     res.end(req.method === 'HEAD' ? undefined : data);

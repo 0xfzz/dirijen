@@ -54,7 +54,9 @@ async function main(): Promise<void> {
     askQuestion: flag('ask'),
   });
 
-  const password = process.argv.includes('--password') ? arg('password', '') : process.env.DIRIJEN_WEB_PASSWORD;
+  const password = process.argv.includes('--password')
+    ? arg('password', '')
+    : process.env.DIRIJEN_WEB_PASSWORD;
 
   const server = await startServer({
     port,
@@ -72,7 +74,9 @@ async function main(): Promise<void> {
       `  dirijen web · FIXTURE HARNESS · ${server.url}`,
       '  the adapter is test/fixtures/agent.mjs, not a real CLI',
       `  state ${stateDir}`,
-      flag('no-perm') ? '  the fixture will NOT ask for permission' : '  the fixture WILL ask for permission mid-turn',
+      flag('no-perm')
+        ? '  the fixture will NOT ask for permission'
+        : '  the fixture WILL ask for permission mid-turn',
       '',
     ].join('\n'),
   );

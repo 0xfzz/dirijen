@@ -1,30 +1,29 @@
+import type { Session, Workspace } from '@dirijen/web-sdk';
+import type { ShellLayout } from '@dirijen/web-sdk/client';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import { useShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
+import { Overridable, Sheet, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Sheet } from '@/components/ui/sheet.tsx';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
-import type { Session, Workspace } from '../shared/api.ts';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
-import { useCompactViewport } from './hooks/use-compact-viewport.ts';
 import { useSessions } from './hooks/use-sessions.ts';
-import { useShellLayout } from './hooks/use-shell-layout.ts';
 import { useThread } from './hooks/use-thread.ts';
-import type { ShellLayout } from './lib/shell-layout.ts';
+import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
+import { PolicyDialog } from './panels/policy-dialog.tsx';
+import { defaultInspectorPanelRegistry } from './panels/registry.tsx';
+import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
+import { SessionsSidebar } from './sidebar/sessions-sidebar.tsx';
+import { WorkspaceDialog } from './sidebar/workspace-dialog.tsx';
+import { WorktreeDialog } from './sidebar/worktree-dialog.tsx';
 import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
 import { DeleteSessionDialog } from './thread/controls/delete-dialog.tsx';
 import { refusalOf } from './thread/controls/refusal.tsx';
 import { RenameDialog } from './thread/controls/rename-dialog.tsx';
-import { DetailPanel, type InspectorTab } from './thread/detail-panel.tsx';
-import { NewSessionDialog } from './thread/new-session-dialog.tsx';
-import { defaultInspectorPanelRegistry } from './thread/panels/registry.tsx';
-import { PolicyDialog } from './thread/policy-dialog.tsx';
-import { forgetSessionTitle, sessionListTitle, sessionTitle } from './thread/session-title.ts';
-import { SessionsSidebar } from './thread/sessions-sidebar.tsx';
+import type { NewSessionDraft } from './thread/onboarding-state.tsx';
 import { ThreadPane } from './thread/thread-pane.tsx';
-import { WorkspaceDialog } from './thread/workspace-dialog.tsx';
-import { WorktreeDialog } from './thread/worktree-dialog.tsx';
 
 /** Panel ids double as the persisted-split keys, so a saved layout survives. */
 const PANEL_IDS = { sessions: 'sessions', main: 'main', detail: 'detail' } as const;
@@ -54,6 +53,7 @@ function resolveGroupLayout(
 interface ShellProps {
   selectedId: string | null;
   onSelect: (sessionId: string | null) => void;
+  onOpenPlugins?: (() => void) | undefined;
   onOpenGallery?: (() => void) | undefined;
   onLogout?: (() => void) | undefined;
 }
@@ -68,7 +68,7 @@ interface ShellProps {
  * from the header and resizable with persisted widths. On compact viewports,
  * both side regions become overlay sheets.
  */
-export function Shell({ selectedId, onSelect, onOpenGallery, onLogout }: ShellProps) {
+export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLogout }: ShellProps) {
   const { client, events } = useApp();
   const toast = useToast();
   const compact = useCompactViewport();
@@ -89,18 +89,17 @@ export function Shell({ selectedId, onSelect, onOpenGallery, onLogout }: ShellPr
       ? undefined
       : (allSessions.find((candidate) => candidate.id === selectedId) ?? undefined);
 
-  const thread = useThread(client, events, selectedId, session?.adopted === true);
+  const adapter = session
+    ? sessionsState.adapters.find((candidate) => candidate.id === session.adapterId)
+    : undefined;
+  const canPageNativeHistory = session?.nativeId != null && adapter?.session.history === true;
+  const thread = useThread(client, events, selectedId, session?.adopted === true, canPageNativeHistory);
 
   const [sessionsOpen, setSessionsOpen] = useState(!compact);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<InspectorTab>('overview');
   const [detailMaximized, setDetailMaximized] = useState(false);
-  const [newSessionOpen, setNewSessionOpen] = useState(false);
-  const [newSessionTab, setNewSessionTab] = useState<'new' | 'resume'>('new');
-  const [newSessionDefaults, setNewSessionDefaults] = useState<{
-    cwd?: string | undefined;
-    workspaceId?: string | undefined;
-  }>({});
+  const [newSessionDraft, setNewSessionDraft] = useState<NewSessionDraft>({ nonce: 0, tab: 'new' });
   const [workspaceDialog, setWorkspaceDialog] = useState<{
     open: boolean;
     workspace: Workspace | null;
@@ -239,11 +238,19 @@ export function Shell({ selectedId, onSelect, onOpenGallery, onLogout }: ShellPr
     [layout, remember],
   );
 
-  const openNewSession = useCallback((tab: 'new' | 'resume' = 'new', cwd?: string, workspaceId?: string) => {
-    setNewSessionTab(tab);
-    setNewSessionDefaults({ cwd, workspaceId });
-    setNewSessionOpen(true);
-  }, []);
+  const openNewSession = useCallback(
+    (tab: 'new' | 'resume' = 'new', cwd?: string, workspaceId?: string) => {
+      setNewSessionDraft((prev) => ({
+        nonce: prev.nonce + 1,
+        tab,
+        cwd,
+        workspaceId,
+      }));
+      onSelect(null);
+      if (compact) setSessionsOpen(false);
+    },
+    [compact, onSelect],
+  );
 
   const archiveSession = useCallback(
     (target: Session) => {
@@ -304,16 +311,23 @@ export function Shell({ selectedId, onSelect, onOpenGallery, onLogout }: ShellPr
     recentFolders,
     refreshing: sessionsState.loading,
     onRefresh: sessionsState.refresh,
-    onCreate: () => openNewSession('new'),
-    onResume: () => openNewSession('resume'),
+    draft: newSessionDraft,
     onSelectSession: onSelect,
     onWorkspaceCreated: (created: Workspace) => {
       sessionsState.upsertWorkspace(created);
     },
+    onCreateWorktree: (target: Workspace) => setWorktreeTarget(target),
     onSessionCreated: (created: Session) => {
       forgetSessionTitle(created.id);
       sessionsState.upsertSession(created);
+      void client
+        .workspaces()
+        .then((spaces) => {
+          for (const space of spaces) sessionsState.upsertWorkspace(space);
+        })
+        .catch(() => {});
       onSelect(created.id);
+      if (compact) setSessionsOpen(false);
     },
   };
 
@@ -363,70 +377,86 @@ export function Shell({ selectedId, onSelect, onOpenGallery, onLogout }: ShellPr
   }, [detailOpen, effectiveDetailTab]);
 
   const mainPane = (
-    <ThreadPane
-      session={session}
-      title={title}
-      messages={thread.messages}
-      loading={thread.loading}
-      hasOlder={thread.hasOlder}
-      loadingOlder={thread.loadingOlder}
-      onLoadOlder={thread.loadOlder}
-      error={thread.error}
-      status={status}
-      waitingCount={waitingCount}
-      compact={compact}
-      hasSessions={sessionsState.sessions.length > 0}
-      onboarding={onboarding}
-      sessionsOpen={sessionsOpen}
-      activePanel={activePanel}
-      onToggleSessions={toggleSessions}
-      onTogglePanel={toggleDetailTab}
-      onDeleteSession={(target) => setDeleteTarget(target)}
+    <Overridable
+      id="thread.pane"
+      fallback={() => (
+        <ThreadPane
+          session={session}
+          title={title}
+          messages={thread.messages}
+          loading={thread.loading}
+          hasOlder={thread.hasOlder}
+          loadingOlder={thread.loadingOlder}
+          onLoadOlder={thread.loadOlder}
+          error={thread.error}
+          status={status}
+          waitingCount={waitingCount}
+          compact={compact}
+          hasSessions={sessionsState.sessions.length > 0}
+          onboarding={onboarding}
+          sessionsOpen={sessionsOpen}
+          activePanel={activePanel}
+          onToggleSessions={toggleSessions}
+          onTogglePanel={toggleDetailTab}
+          onDeleteSession={(target) => setDeleteTarget(target)}
+        />
+      )}
     />
   );
 
   const sidebar = (
-    <SessionsSidebar
-      sessions={sessionsState.sessions}
-      archivedSessions={sessionsState.archivedSessions}
-      workspaces={sessionsState.workspaces}
-      pending={attention.pending}
-      selectedId={selectedId}
-      loading={sessionsState.loading}
-      error={sessionsState.error}
-      onSelect={(id) => onSelect(id)}
-      onRefresh={sessionsState.refresh}
-      onCreate={() => openNewSession('new')}
-      onCreateInWorkspace={(cwd, workspaceId) => openNewSession('new', cwd, workspaceId)}
-      onCreateWorkspace={() => setWorkspaceDialog({ open: true, workspace: null })}
-      onEditWorkspace={(target) => setWorkspaceDialog({ open: true, workspace: target })}
-      onCreateWorktree={(target) => setWorktreeTarget(target)}
-      onOpenPolicy={() => setPolicyOpen(true)}
-      onOpenGallery={onOpenGallery}
-      onLogout={onLogout}
-      onRenameSession={(target) => setRenameTarget(target)}
-      onArchiveSession={archiveSession}
-      onDeleteSession={(target) => setDeleteTarget(target)}
-      onMoveSessionToWorkspace={moveSessionToWorkspace}
-      onNavigated={compact ? () => setSessionsOpen(false) : undefined}
+    <Overridable
+      id="shell.sidebar"
+      fallback={() => (
+        <SessionsSidebar
+          sessions={sessionsState.sessions}
+          archivedSessions={sessionsState.archivedSessions}
+          workspaces={sessionsState.workspaces}
+          pending={attention.pending}
+          selectedId={selectedId}
+          loading={sessionsState.loading}
+          error={sessionsState.error}
+          onSelect={(id) => onSelect(id)}
+          onRefresh={sessionsState.refresh}
+          onCreate={() => openNewSession('new')}
+          onCreateInWorkspace={(cwd, workspaceId) => openNewSession('new', cwd, workspaceId)}
+          onCreateWorkspace={() => setWorkspaceDialog({ open: true, workspace: null })}
+          onEditWorkspace={(target) => setWorkspaceDialog({ open: true, workspace: target })}
+          onCreateWorktree={(target) => setWorktreeTarget(target)}
+          onOpenPolicy={() => setPolicyOpen(true)}
+          onOpenPlugins={onOpenPlugins}
+          onOpenGallery={onOpenGallery}
+          onLogout={onLogout}
+          onRenameSession={(target) => setRenameTarget(target)}
+          onArchiveSession={archiveSession}
+          onDeleteSession={(target) => setDeleteTarget(target)}
+          onMoveSessionToWorkspace={moveSessionToWorkspace}
+          onNavigated={compact ? () => setSessionsOpen(false) : undefined}
+        />
+      )}
     />
   );
 
   const detail = (
-    <DetailPanel
-      session={session}
-      workspace={workspace}
-      messages={thread.messages}
-      pending={attention.pending}
-      open={detailOpen}
-      tab={effectiveDetailTab}
-      maximized={compact ? undefined : detailMaximized}
-      onToggleMaximize={compact ? undefined : () => setDetailMaximized((prev) => !prev)}
-      onClose={() => {
-        setDetailOpen(false);
-        setDetailMaximized(false);
-      }}
-      onOpenPolicy={() => setPolicyOpen(true)}
+    <Overridable
+      id="shell.inspector"
+      fallback={() => (
+        <DetailPanel
+          session={session}
+          workspace={workspace}
+          messages={thread.messages}
+          pending={attention.pending}
+          open={detailOpen}
+          tab={effectiveDetailTab}
+          maximized={compact ? undefined : detailMaximized}
+          onToggleMaximize={compact ? undefined : () => setDetailMaximized((prev) => !prev)}
+          onClose={() => {
+            setDetailOpen(false);
+            setDetailMaximized(false);
+          }}
+          onOpenPolicy={() => setPolicyOpen(true)}
+        />
+      )}
     />
   );
 
@@ -448,104 +478,84 @@ export function Shell({ selectedId, onSelect, onOpenGallery, onLogout }: ShellPr
         </output>
         <div
           data-slot="app-shell"
-          className="fixed inset-x-0 top-(--app-viewport-top,0px) flex h-(--app-viewport-height,100dvh) w-full flex-col overflow-hidden bg-background text-foreground"
+          className="fixed inset-x-0 top-(--app-viewport-top,0px) flex h-(--app-viewport-height,100dvh) w-full flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] text-foreground"
         >
-          {compact ? (
-            <>
-              <div className="min-h-0 flex-1">{mainPane}</div>
-              <Sheet
-                open={sessionsOpen}
-                onOpenChange={setSessionsOpen}
-                side="left"
-                aria-label="Conversations"
-              >
-                <div className="h-full min-h-0">{sidebar}</div>
-              </Sheet>
-              <Sheet open={detailOpen} onOpenChange={setDetailOpen} side="right" aria-label="Inspector">
-                <div className="h-full min-h-0">{detail}</div>
-              </Sheet>
-            </>
-          ) : detailOpen && detailMaximized ? (
-            <>
-              <div className="hidden">{mainPane}</div>
-              <div className="min-h-0 flex-1">{detail}</div>
-            </>
-          ) : showGroup ? (
-            <Group
-              key={groupKey}
-              id="dirijen-shell"
-              orientation="horizontal"
-              className="min-h-0 flex-1"
-              defaultLayout={resolveGroupLayout(layout, sessionsOpen, detailOpen, wideDetail)}
-              onLayoutChanged={(next, meta) => {
-                if (meta.isUserInteraction) rememberLayout(meta.requestedLayout ?? next);
-              }}
-            >
-              {sessionsOpen ? (
+          <Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />
+          <Overridable
+            id="shell.layout"
+            props={{ compact, sessionsOpen, detailOpen }}
+            fallback={() =>
+              compact ? (
                 <>
-                  <Panel
-                    id={PANEL_IDS.sessions}
-                    defaultSize={`${DEFAULT_SIZES.sessions}`}
-                    minSize="14"
-                    maxSize="34"
-                    className="min-w-0"
+                  <div className="min-h-0 flex-1">{mainPane}</div>
+                  <Sheet
+                    open={sessionsOpen}
+                    onOpenChange={setSessionsOpen}
+                    side="left"
+                    aria-label="Conversations"
                   >
-                    {sidebar}
-                  </Panel>
-                  <Separator className="w-px bg-border transition-colors hover:bg-ring/60 active:bg-ring" />
+                    <div className="h-full min-h-0">{sidebar}</div>
+                  </Sheet>
+                  <Sheet open={detailOpen} onOpenChange={setDetailOpen} side="right" aria-label="Inspector">
+                    <div className="h-full min-h-0">{detail}</div>
+                  </Sheet>
                 </>
-              ) : null}
-
-              <Panel id={PANEL_IDS.main} minSize="22" className="min-w-0">
-                {mainPane}
-              </Panel>
-
-              {detailOpen ? (
+              ) : detailOpen && detailMaximized ? (
                 <>
-                  <Separator className="w-px bg-border transition-colors hover:bg-ring/60 active:bg-ring" />
-                  <Panel
-                    id={PANEL_IDS.detail}
-                    defaultSize={`${wideDetail ? DEFAULT_SIZES.wideDetail : DEFAULT_SIZES.detail}`}
-                    minSize="20"
-                    maxSize="72"
-                    className="min-w-0"
-                  >
-                    {detail}
-                  </Panel>
+                  <div className="hidden">{mainPane}</div>
+                  <div className="min-h-0 flex-1">{detail}</div>
                 </>
-              ) : null}
-            </Group>
-          ) : (
-            <div className="min-h-0 flex-1">{mainPane}</div>
-          )}
+              ) : showGroup ? (
+                <Group
+                  key={groupKey}
+                  id="dirijen-shell"
+                  orientation="horizontal"
+                  className="min-h-0 flex-1"
+                  defaultLayout={resolveGroupLayout(layout, sessionsOpen, detailOpen, wideDetail)}
+                  onLayoutChanged={(next, meta) => {
+                    if (meta.isUserInteraction) rememberLayout(meta.requestedLayout ?? next);
+                  }}
+                >
+                  {sessionsOpen ? (
+                    <>
+                      <Panel
+                        id={PANEL_IDS.sessions}
+                        defaultSize={`${DEFAULT_SIZES.sessions}`}
+                        minSize="14"
+                        maxSize="34"
+                        className="min-w-0"
+                      >
+                        {sidebar}
+                      </Panel>
+                      <Separator className="w-px bg-border transition-colors hover:bg-ring/60 active:bg-ring" />
+                    </>
+                  ) : null}
+
+                  <Panel id={PANEL_IDS.main} minSize="22" className="min-w-0">
+                    {mainPane}
+                  </Panel>
+
+                  {detailOpen ? (
+                    <>
+                      <Separator className="w-px bg-border transition-colors hover:bg-ring/60 active:bg-ring" />
+                      <Panel
+                        id={PANEL_IDS.detail}
+                        defaultSize={`${wideDetail ? DEFAULT_SIZES.wideDetail : DEFAULT_SIZES.detail}`}
+                        minSize="20"
+                        maxSize="72"
+                        className="min-w-0"
+                      >
+                        {detail}
+                      </Panel>
+                    </>
+                  ) : null}
+                </Group>
+              ) : (
+                <div className="min-h-0 flex-1">{mainPane}</div>
+              )
+            }
+          />
         </div>
-
-        <NewSessionDialog
-          open={newSessionOpen}
-          onOpenChange={setNewSessionOpen}
-          defaultTab={newSessionTab}
-          defaultCwd={newSessionDefaults.cwd}
-          defaultWorkspaceId={newSessionDefaults.workspaceId}
-          workspaces={sessionsState.workspaces}
-          recentFolders={recentFolders}
-          onWorkspaceCreated={(createdWs) => sessionsState.upsertWorkspace(createdWs)}
-          onCreateWorktree={(target) => {
-            setNewSessionOpen(false);
-            setWorktreeTarget(target);
-          }}
-          onCreated={(created) => {
-            forgetSessionTitle(created.id);
-            sessionsState.upsertSession(created);
-            void client
-              .workspaces()
-              .then((spaces) => {
-                for (const space of spaces) sessionsState.upsertWorkspace(space);
-              })
-              .catch(() => {});
-            onSelect(created.id);
-            if (compact) setSessionsOpen(false);
-          }}
-        />
 
         <WorkspaceDialog
           open={workspaceDialog.open}

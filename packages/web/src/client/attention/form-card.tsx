@@ -5,20 +5,22 @@
  * Two modes, and neither is allowed to render nothing:
  *
  *   - the schema is a recognisable `{ type: 'object', properties }` → draw one
- *     control per property (string / number / boolean / enum / array);
+ *     control per property (string / number / integer / boolean / enum / array);
  *   - anything else → a single "values as JSON" field, so a person can still
  *     submit and `submitted` stays reachable.
  *
  * Every `title`/`description` inside the schema is agent-supplied text and is
  * rendered as a text node.
  */
-import { useState } from 'react';
-import { Button } from '@/components/ui/button.tsx';
-import { Checkbox } from '@/components/ui/checkbox.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { Label } from '@/components/ui/label.tsx';
-import { Select, SelectItem } from '@/components/ui/select.tsx';
-import { Textarea } from '@/components/ui/textarea.tsx';
+
+import { Button, Checkbox, Field, Input, Label, Select, SelectItem, Textarea } from '@dirijen/web-sdk/ui';
+import { type FormEvent, useId, useState } from 'react';
+import {
+  type SchemaFieldConstraints,
+  shouldShowFieldError,
+  validateJsonInput,
+  validateSchemaValue,
+} from '../lib/form-validation.ts';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,
@@ -29,19 +31,27 @@ import {
   standardDecisions,
 } from './card-shell.tsx';
 
-type FieldKind = 'string' | 'number' | 'boolean' | 'enum' | 'multi-enum' | 'array';
+type FieldKind = 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'multi-enum' | 'array';
 
-interface Field {
+interface SchemaField {
   key: string;
   label: string;
   description: string | undefined;
   required: boolean;
   kind: FieldKind;
   options: string[];
+  defaultValue: unknown;
+  placeholder: string | undefined;
+  minLength: number | undefined;
+  maxLength: number | undefined;
+  minimum: number | undefined;
+  maximum: number | undefined;
+  pattern: string | undefined;
+  format: string | undefined;
 }
 
 interface ParsedForm {
-  fields: Field[];
+  fields: SchemaField[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -52,6 +62,10 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
 /** Read a JSON Schema defensively. Anything unrecognisable returns null → JSON mode. */
 function parseForm(schema: unknown): ParsedForm | null {
   if (!isRecord(schema)) return null;
@@ -60,7 +74,7 @@ function parseForm(schema: unknown): ParsedForm | null {
   if (!isRecord(properties)) return null;
 
   const required = new Set(stringList(schema.required));
-  const fields: Field[] = [];
+  const fields: SchemaField[] = [];
 
   for (const [key, raw] of Object.entries(properties)) {
     if (!isRecord(raw)) continue;
@@ -70,6 +84,11 @@ function parseForm(schema: unknown): ParsedForm | null {
     const enumValues = stringList(raw.enum);
     const items = isRecord(raw.items) ? raw.items : undefined;
     const itemEnum = items === undefined ? [] : stringList(items.enum);
+    const examples = Array.isArray(raw.examples) ? raw.examples : undefined;
+    const firstExample =
+      examples !== undefined && (typeof examples[0] === 'string' || typeof examples[0] === 'number')
+        ? `e.g. ${String(examples[0])}`
+        : undefined;
 
     let kind: FieldKind;
     let options: string[] = [];
@@ -78,7 +97,9 @@ function parseForm(schema: unknown): ParsedForm | null {
       options = enumValues;
     } else if (declaredType === 'boolean') {
       kind = 'boolean';
-    } else if (declaredType === 'number' || declaredType === 'integer') {
+    } else if (declaredType === 'integer') {
+      kind = 'integer';
+    } else if (declaredType === 'number') {
       kind = 'number';
     } else if (declaredType === 'array' && itemEnum.length > 0) {
       kind = 'multi-enum';
@@ -96,6 +117,14 @@ function parseForm(schema: unknown): ParsedForm | null {
       required: required.has(key),
       kind,
       options,
+      defaultValue: raw.default,
+      placeholder: firstExample,
+      minLength: finiteNumber(raw.minLength),
+      maxLength: finiteNumber(raw.maxLength),
+      minimum: finiteNumber(raw.minimum),
+      maximum: finiteNumber(raw.maximum),
+      pattern: typeof raw.pattern === 'string' ? raw.pattern : undefined,
+      format: typeof raw.format === 'string' ? raw.format : undefined,
     });
   }
 
@@ -104,25 +133,50 @@ function parseForm(schema: unknown): ParsedForm | null {
 
 type FieldValue = string | boolean | string[];
 
-function initialValue(field: Field): FieldValue {
+function initialValue(field: SchemaField): FieldValue {
   switch (field.kind) {
     case 'boolean':
-      return false;
+      return typeof field.defaultValue === 'boolean' ? field.defaultValue : false;
     case 'multi-enum':
-      return [];
+      return Array.isArray(field.defaultValue)
+        ? field.defaultValue.filter(
+            (item): item is string => typeof item === 'string' && field.options.includes(item),
+          )
+        : [];
+    case 'array':
+      return Array.isArray(field.defaultValue) ? stringList(field.defaultValue).join('\n') : '';
+    case 'number':
+    case 'integer':
+      return typeof field.defaultValue === 'number' && Number.isFinite(field.defaultValue)
+        ? String(field.defaultValue)
+        : '';
+    case 'enum':
+      return typeof field.defaultValue === 'string' && field.options.includes(field.defaultValue)
+        ? field.defaultValue
+        : '';
     default:
-      return '';
+      return typeof field.defaultValue === 'string' ? field.defaultValue : '';
   }
 }
 
-function isEmpty(field: Field, value: FieldValue | undefined): boolean {
-  if (value === undefined) return true;
-  if (field.kind === 'boolean') return value !== true;
-  if (Array.isArray(value)) return value.length === 0;
-  return typeof value !== 'string' || value.trim() === '';
+function constraintsFor(field: SchemaField): SchemaFieldConstraints {
+  return {
+    kind: field.kind,
+    required: field.required,
+    requireTrueBoolean: true,
+    minLength: field.minLength,
+    maxLength: field.maxLength,
+    minimum: field.minimum,
+    maximum: field.maximum,
+    pattern: field.pattern,
+    format: field.format,
+  };
 }
 
-function toSubmitted(fields: readonly Field[], values: Record<string, FieldValue>): Record<string, unknown> {
+function toSubmitted(
+  fields: readonly SchemaField[],
+  values: Record<string, FieldValue>,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const field of fields) {
     const value = values[field.key];
@@ -130,7 +184,8 @@ function toSubmitted(fields: readonly Field[], values: Record<string, FieldValue
       case 'boolean':
         out[field.key] = value === true;
         break;
-      case 'number': {
+      case 'number':
+      case 'integer': {
         if (typeof value === 'string' && value.trim() !== '') {
           const parsed = Number(value);
           out[field.key] = Number.isFinite(parsed) ? parsed : value;
@@ -156,38 +211,49 @@ function toSubmitted(fields: readonly Field[], values: Record<string, FieldValue
   return out;
 }
 
+function inputTypeForField(field: SchemaField): string {
+  if (field.kind === 'number' || field.kind === 'integer') return 'number';
+  if (field.format === 'email') return 'email';
+  if (field.format === 'uri' || field.format === 'url') return 'url';
+  if (field.format === 'password') return 'password';
+  return 'text';
+}
+
+function usesSingleLineInput(field: SchemaField): boolean {
+  if (field.kind === 'number' || field.kind === 'integer') return true;
+  if (field.format !== undefined) return true;
+  return field.maxLength !== undefined && field.maxLength <= 120;
+}
+
 function FieldControl({
+  controlId,
   field,
   value,
   disabled,
+  invalid,
   onChange,
+  onBlur,
 }: {
-  field: Field;
+  controlId: string;
+  field: SchemaField;
   value: FieldValue | undefined;
   disabled: boolean;
+  invalid: boolean;
   onChange: (next: FieldValue) => void;
+  onBlur: () => void;
 }) {
-  if (field.kind === 'boolean') {
-    return (
-      <Label className="flex items-center gap-2 font-normal">
-        <Checkbox
-          checked={value === true}
-          disabled={disabled}
-          aria-label={field.label}
-          onCheckedChange={(checked) => onChange(checked)}
-        />
-        <span className="text-ui-sm">{field.label}</span>
-      </Label>
-    );
-  }
-
   if (field.kind === 'enum') {
     return (
       <Select
+        id={controlId}
         value={typeof value === 'string' ? value : ''}
         disabled={disabled}
+        required={field.required}
         aria-label={field.label}
-        onValueChange={onChange}
+        onValueChange={(next) => {
+          onChange(next);
+          onBlur();
+        }}
       >
         <SelectItem value="">(choose…)</SelectItem>
         {field.options.map((option) => (
@@ -199,53 +265,37 @@ function FieldControl({
     );
   }
 
-  if (field.kind === 'multi-enum') {
-    const selected = Array.isArray(value) ? value : [];
-    return (
-      <div className="space-y-1.5">
-        {field.options.map((option) => {
-          const isChecked = selected.includes(option);
-          return (
-            <Label
-              key={option}
-              className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-background/50 px-2.5 py-2 font-normal transition-colors hover:bg-accent/35"
-            >
-              <Checkbox
-                checked={isChecked}
-                disabled={disabled}
-                aria-label={option}
-                className="mt-0.5"
-                onCheckedChange={(checked) =>
-                  onChange(checked ? [...selected, option] : selected.filter((item) => item !== option))
-                }
-              />
-              <span className="text-ui-sm">{option}</span>
-            </Label>
-          );
-        })}
-      </div>
-    );
-  }
-
-  if (field.kind === 'number') {
+  if (field.kind === 'number' || field.kind === 'integer' || usesSingleLineInput(field)) {
     return (
       <Input
-        type="number"
+        id={controlId}
+        type={inputTypeForField(field)}
+        inputMode={field.kind === 'integer' ? 'numeric' : field.kind === 'number' ? 'decimal' : undefined}
+        step={field.kind === 'integer' ? 1 : undefined}
+        min={field.minimum}
+        max={field.maximum}
+        minLength={field.minLength}
+        maxLength={field.maxLength}
+        required={field.required}
         value={typeof value === 'string' ? value : ''}
         disabled={disabled}
-        aria-label={field.label}
+        placeholder={field.placeholder}
         onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
       />
     );
   }
 
   return (
     <Textarea
+      id={controlId}
       value={typeof value === 'string' ? value : ''}
       disabled={disabled}
-      aria-label={field.label}
-      placeholder={field.kind === 'array' ? 'One item per line' : ''}
+      required={field.required}
+      aria-invalid={invalid || undefined}
+      placeholder={field.kind === 'array' ? 'One item per line' : (field.placeholder ?? '')}
       onChange={(event) => onChange(event.target.value)}
+      onBlur={onBlur}
     />
   );
 }
@@ -253,106 +303,220 @@ function FieldControl({
 export function FormCard({ request, gates, answer, busy }: KindCardProps) {
   const parsed = parseForm(request.schema);
   const canSubmit = canOffer(gates, 'submitted');
+  const formId = useId();
 
   const [values, setValues] = useState<Record<string, FieldValue>>(() => {
     const initial: Record<string, FieldValue> = {};
     for (const field of parsed?.fields ?? []) initial[field.key] = initialValue(field);
     return initial;
   });
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [attempted, setAttempted] = useState(false);
+
   const [raw, setRaw] = useState('');
-  const [rawError, setRawError] = useState<string | null>(null);
+  const [rawTouched, setRawTouched] = useState(false);
 
-  const missing = parsed?.fields.filter((field) => field.required && isEmpty(field, values[field.key])) ?? [];
+  const fieldErrors = new Map<string, string | null>();
+  if (parsed !== null) {
+    for (const field of parsed.fields) {
+      fieldErrors.set(field.key, validateSchemaValue(constraintsFor(field), values[field.key]));
+    }
+  }
 
-  const submitForm = (): void => {
-    if (parsed === null || !canSubmit || missing.length > 0) return;
+  const rawJsonError = parsed === null ? validateJsonInput(raw, 'object', 'Form values') : null;
+  const visibleJsonError = shouldShowFieldError(rawTouched, attempted, rawJsonError);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (!canSubmit || busy) return;
+    setAttempted(true);
+
+    if (parsed === null) {
+      if (rawJsonError !== null) {
+        document.getElementById(`${formId}-json`)?.focus();
+        return;
+      }
+      const parsedJson = JSON.parse(raw) as Record<string, unknown>;
+      answer({ kind: 'submitted', values: parsedJson });
+      return;
+    }
+
+    const firstInvalid = parsed.fields.find((field) => fieldErrors.get(field.key) !== null);
+    if (firstInvalid !== undefined) {
+      document.getElementById(`${formId}-${firstInvalid.key}`)?.focus();
+      return;
+    }
+
     answer({ kind: 'submitted', values: toSubmitted(parsed.fields, values) });
-  };
-
-  const submitJson = (): void => {
-    if (!canSubmit) return;
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(raw);
-    } catch {
-      setRawError('That is not valid JSON.');
-      return;
-    }
-    if (!isRecord(parsedJson)) {
-      setRawError('The values must be a JSON object.');
-      return;
-    }
-    setRawError(null);
-    answer({ kind: 'submitted', values: parsedJson });
   };
 
   return (
     <AttentionFrame request={request}>
-      {parsed === null ? (
-        <div className="space-y-1.5">
-          <p className="text-ui-2xs text-muted-foreground">
-            This form's schema is not one this build can draw. Enter the values as a JSON object.
-          </p>
-          <Textarea
-            variant="mono"
-            value={raw}
-            onChange={(event) => {
-              setRaw(event.target.value);
-              setRawError(null);
-            }}
-            placeholder='{ "field": "value" }'
-            aria-label="Form values as JSON"
-            disabled={busy || !canSubmit}
-          />
-          {rawError === null ? null : <p className="text-ui-2xs text-destructive">{rawError}</p>}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {parsed.fields.map((field) => {
-            const control = (
-              <FieldControl
-                field={field}
-                value={values[field.key]}
-                disabled={busy || !canSubmit}
-                onChange={(next) => setValues((previous) => ({ ...previous, [field.key]: next }))}
-              />
-            );
-            const isMissing = missing.includes(field);
-            return (
-              <div key={field.key} className="space-y-1">
-                {field.kind === 'boolean' ? (
-                  control
-                ) : (
-                  <Label className="block space-y-1 font-normal">
-                    <span className="flex items-center gap-1 text-ui-sm font-medium">
-                      {field.label}
-                      {field.required ? <span className="text-destructive">*</span> : null}
-                    </span>
-                    {field.description === undefined ? null : <SafeText>{field.description}</SafeText>}
-                    {control}
-                  </Label>
-                )}
-                {isMissing ? <p className="text-ui-2xs text-destructive">This field is required.</p> : null}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <form noValidate onSubmit={handleSubmit} className="space-y-3">
+        {parsed === null ? (
+          <Field
+            label="Form values (JSON object)"
+            htmlFor={`${formId}-json`}
+            required
+            hint="This schema cannot be drawn as controls directly. Enter a valid JSON object matching the expected fields."
+            error={visibleJsonError}
+          >
+            <Textarea
+              id={`${formId}-json`}
+              variant="mono"
+              value={raw}
+              required
+              onChange={(event) => setRaw(event.target.value)}
+              onBlur={() => setRawTouched(true)}
+              placeholder='{ "field": "value" }'
+              disabled={busy || !canSubmit}
+            />
+          </Field>
+        ) : (
+          <div className="space-y-3">
+            {parsed.fields.map((field) => {
+              const controlId = `${formId}-${field.key}`;
+              const rawError = fieldErrors.get(field.key) ?? null;
+              const shownError = shouldShowFieldError(touched[field.key] === true, attempted, rawError);
+              const markTouched = (): void =>
+                setTouched((prev) => (prev[field.key] ? prev : { ...prev, [field.key]: true }));
+              const updateValue = (next: FieldValue): void =>
+                setValues((previous) => ({ ...previous, [field.key]: next }));
 
-      {canSubmit ? (
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy || (parsed !== null && missing.length > 0)}
-          onClick={parsed === null ? submitJson : submitForm}
-        >
-          Submit form
-        </Button>
-      ) : (
-        <p className="text-ui-2xs text-muted-foreground">
-          This harness does not accept form submissions, so they are not offered.
-        </p>
-      )}
+              if (field.kind === 'boolean') {
+                const descId =
+                  field.description !== undefined || shownError !== null ? `${controlId}-desc` : undefined;
+                return (
+                  <div key={field.key} className="space-y-1">
+                    <Label htmlFor={controlId} className="flex cursor-pointer items-center gap-2 font-normal">
+                      <Checkbox
+                        id={controlId}
+                        checked={values[field.key] === true}
+                        disabled={busy || !canSubmit}
+                        aria-invalid={shownError !== null ? true : undefined}
+                        aria-describedby={descId}
+                        aria-required={field.required || undefined}
+                        onCheckedChange={(checked) => {
+                          updateValue(checked);
+                          markTouched();
+                        }}
+                      />
+                      <span className="text-ui-sm">
+                        {field.label}
+                        {field.required ? (
+                          <span aria-hidden="true" className="ml-1 text-destructive">
+                            *
+                          </span>
+                        ) : null}
+                      </span>
+                    </Label>
+                    {field.description === undefined ? null : (
+                      <SafeText id={shownError === null ? descId : undefined} className="text-ui-2xs pl-6">
+                        {field.description}
+                      </SafeText>
+                    )}
+                    {shownError === null ? null : (
+                      <p id={descId} role="alert" className="pl-6 text-ui-2xs text-destructive">
+                        {shownError}
+                      </p>
+                    )}
+                  </div>
+                );
+              }
+
+              if (field.kind === 'multi-enum') {
+                const selected = Array.isArray(values[field.key]) ? (values[field.key] as string[]) : [];
+                const labelId = `${controlId}-label`;
+                const errorId = shownError === null ? undefined : `${controlId}-error`;
+                return (
+                  <fieldset
+                    key={field.key}
+                    aria-labelledby={labelId}
+                    aria-describedby={errorId}
+                    className="m-0 space-y-1.5 border-0 p-0"
+                  >
+                    <div id={labelId} className="flex items-center gap-1 text-ui-sm font-medium">
+                      <span>{field.label}</span>
+                      {field.required ? (
+                        <span aria-hidden="true" className="text-destructive">
+                          *
+                        </span>
+                      ) : null}
+                    </div>
+                    {field.description === undefined ? null : <SafeText>{field.description}</SafeText>}
+                    <div className="space-y-1.5">
+                      {field.options.map((option, idx) => {
+                        const isChecked = selected.includes(option);
+                        const optionId = `${controlId}-opt-${idx}`;
+                        return (
+                          <Label
+                            key={option}
+                            htmlFor={optionId}
+                            className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-background/50 px-2.5 py-2 font-normal transition-colors hover:bg-accent/35"
+                          >
+                            <Checkbox
+                              id={optionId}
+                              checked={isChecked}
+                              disabled={busy || !canSubmit}
+                              aria-invalid={shownError !== null ? true : undefined}
+                              className="mt-0.5"
+                              onCheckedChange={(checked) => {
+                                updateValue(
+                                  checked
+                                    ? [...selected, option]
+                                    : selected.filter((item) => item !== option),
+                                );
+                                markTouched();
+                              }}
+                            />
+                            <span className="text-ui-sm">{option}</span>
+                          </Label>
+                        );
+                      })}
+                    </div>
+                    {shownError === null ? null : (
+                      <p id={errorId} role="alert" className="text-ui-2xs text-destructive">
+                        {shownError}
+                      </p>
+                    )}
+                  </fieldset>
+                );
+              }
+
+              return (
+                <Field
+                  key={field.key}
+                  label={field.label}
+                  htmlFor={controlId}
+                  required={field.required}
+                  hint={field.description}
+                  error={shownError}
+                >
+                  <FieldControl
+                    controlId={controlId}
+                    field={field}
+                    value={values[field.key]}
+                    disabled={busy || !canSubmit}
+                    invalid={shownError !== null}
+                    onChange={updateValue}
+                    onBlur={markTouched}
+                  />
+                </Field>
+              );
+            })}
+          </div>
+        )}
+
+        {canSubmit ? (
+          <Button type="submit" size="sm" disabled={busy}>
+            Submit form
+          </Button>
+        ) : (
+          <p className="text-ui-2xs text-muted-foreground">
+            This harness does not accept form submissions, so they are not offered.
+          </p>
+        )}
+      </form>
 
       <DecisionControls
         request={request}

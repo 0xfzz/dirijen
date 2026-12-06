@@ -373,16 +373,17 @@ test('interrupting while blocked on a request ends the turn and clears the card'
   assert.equal(pending.body.length, 0, 'no orphaned card is left for the UI');
 });
 
-test('answering an unknown request is a 404, and a bad outcome is a 400', async (t) => {
+test('answering an unknown request is a 400, and a bad outcome is a 400', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());
 
   const unknown = await b.call('/api/attention/nope/answer', post({ type: 'cancelled' }));
-  assert.equal(unknown.status, 404);
+  assert.equal(unknown.status, 400);
+  assert.equal((unknown.body as { error?: { code?: string } }).error?.code, 'ATTENTION_INVALID');
 
   const id = await newSession(b);
   const bad = await b.call('/api/attention/nope/answer', post({ sessionId: id, type: 'explode' }));
-  assert.ok([400, 404].includes(bad.status), `unexpected ${bad.status}`);
+  assert.equal(bad.status, 400);
 });
 
 // --- hostile and sloppy input -------------------------------------------------
@@ -517,6 +518,22 @@ test('a model can be set, read back and cleared', async (t) => {
 
   const cleared = await b.call(`/api/sessions/${id}/model`, post({ model: null }));
   assert.ok(!cleared.body.model, 'null returns to the harness default');
+});
+
+test('usage telemetry is live session state, not just a transcript block', async (t) => {
+  const b = await boot({ spec: demoSpec(quiet) });
+  t.after(() => b.dispose());
+  const id = await newSession(b);
+  const events = subscribe(b.server.url, `sessionId=${id}&backfill=0`, b.accessToken);
+  t.after(() => events.close());
+
+  await prompt(b, id);
+  const seen = await events.waitFor((item) => item.event?.type === 'usage');
+  assert.equal(seen.stream, 'agent', 'the same event the transcript folds is on the wire');
+
+  const after = await b.call(`/api/sessions/${id}`);
+  assert.equal(after.body.usage?.inputTokens, seen.event.inputTokens);
+  assert.equal(after.body.usage?.outputTokens, seen.event.outputTokens);
 });
 
 test('listing filters narrow the result', async (t) => {

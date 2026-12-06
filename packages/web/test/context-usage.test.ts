@@ -13,6 +13,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Block, Message } from '@dirijen/web-sdk';
 import {
   clampPercent,
   contextDisplay,
@@ -23,7 +24,6 @@ import {
   liveContext,
   measuredContext,
 } from '../src/client/lib/context-usage.ts';
-import type { Block, Message } from '../src/shared/api.ts';
 
 const msg = (role: Message['role'], blocks: Block[], seq = 1): Message => ({
   id: `m${seq}`,
@@ -127,4 +127,40 @@ test('live usage adds the estimate only while a turn is running, clamped', () =>
 
   // No reading at all means no meter, not a zeroed one.
   assert.equal(liveContext([msg('user', [{ type: 'text', text: 'hi' }])], true), null);
+});
+
+test('live session telemetry wins over the transcript and survives a pruned log', () => {
+  const stale = [msg('assistant', [{ type: 'usage', contextTokens: 10, contextWindow: 100 }], 1)];
+  // After compaction the harness reported a fresh reading; the transcript still
+  // shows the old one (or has been pruned entirely).
+  const reported = { tokens: 12, contextWindow: 100 };
+  const usage = { contextTokens: 12, contextWindow: 100 };
+  assert.deepEqual(liveContext(stale, false, usage), reported);
+  assert.deepEqual(liveContext([], false, usage), reported);
+
+  // A partial report fills only its field; the rest comes from the transcript.
+  assert.deepEqual(liveContext(stale, false, { contextWindow: 200 }), {
+    tokens: 10,
+    contextWindow: 200,
+  });
+});
+
+test('a mid-turn usage report is not counted twice', () => {
+  // ACP sends usage as the turn progresses. The same event lands both in the
+  // transcript (with a usage block on the last assistant message) and in the
+  // session telemetry; the in-flight estimate must then stand down.
+  const messages = [
+    msg(
+      'assistant',
+      [
+        { type: 'text', text: 'y'.repeat(400) },
+        { type: 'usage', contextTokens: 120 },
+      ],
+      1,
+    ),
+  ];
+  assert.equal(liveContext(messages, true, { contextTokens: 120 })?.tokens, 120);
+  // With only the previous turn's reading, the streaming reply is still added.
+  const streaming = [msg('assistant', [{ type: 'text', text: 'y'.repeat(400) }])];
+  assert.equal(liveContext(streaming, true, { contextTokens: 100 })?.tokens, 200);
 });

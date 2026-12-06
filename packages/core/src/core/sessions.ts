@@ -576,7 +576,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
           'session.history is false for this harness.',
         );
       }
-      if (!session.nativeId || !session.adopted) return { messages: [] };
+      if (!session.nativeId) return { messages: [] };
       return adapter.readNativeHistory({
         nativeId: session.nativeId,
         cwd: session.cwd,

@@ -11,7 +11,7 @@
  * `timed_out` is deliberately absent: it is a fact core reports, never something
  * a person presses.
  */
-import type { AttentionAnswerBody, AttentionOutcome, AttentionRequest } from '../../shared/api.ts';
+import type { AttentionAnswerBody, AttentionOutcome, AttentionRequest } from '@dirijen/web-sdk';
 import type { AttentionOutcomeType } from './contract.ts';
 
 /** The identity every answer must carry: the request it answers, and its generation. */

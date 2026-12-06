@@ -187,7 +187,7 @@ prompt still rejects *this call*, before anything starts.
 | `shell(id, command)` | Run a turn-less user shell command in the session (output arrives as tool events). Gated by `capabilities.shell`. |
 | `stopTask(id, taskId)` | Stop a background task. Gated by `capabilities.tasks`. |
 | `importNative(adapterId, nativeId, init)` | Adopt a harness session from `adapters.listNative(id, { cwd })` as a new session (`adopted: true`). Its next prompt resumes it. |
-| `nativeHistory(id, opts?)` | Page an adopted session's native harness history newest-first (`{ cursor?, limit? }`). Gated by `session.history`. |
+| `nativeHistory(id, opts?)` | Page a session's native harness history newest-first (`{ cursor?, limit? }`). Any session with a `nativeId` may use it; an adopted session opens on it, and any session whose bounded core log has pruned its turns can fall back to it. Gated by `session.history`. |
 | `resume(id)` | Re-open the harness session from its persisted `nativeId`. |
 | `close(id)` | Ends the session and its process group. |
 | `delete(id)` | Closes/stops the session and removes its persisted record while keeping the append-only event log. |
@@ -206,6 +206,7 @@ prompt still rejects *this call*, before anything starts.
   model?: string,                         // SELECTED
   activeModel?: string,                   // what the harness REPORTED using
   permissionMode?, availableModes, modeCurrent?,
+  usage?: Usage,                          // LIVE: newest reported window reading
   configOptions?, suggestions?,
   createdAt, updatedAt, lastSeq,
   pendingAttention: string[],             // ids still awaiting an answer

@@ -22,7 +22,8 @@
  * Event types core leaves out of the thread (`state`, `commands`, `raw`,
  * `rate_limit`, `session.info`) are left out here too.
  */
-import type { Block, Message, MessageRole, StreamItem } from '../../shared/api.ts';
+import type { Block, Message, MessageRole, StreamItem } from '@dirijen/web-sdk';
+import { getThreadEventFolders } from '@dirijen/web-sdk/client';
 
 type AgentItem = Extract<StreamItem, { stream: 'agent' }>;
 type AgentEvent = AgentItem['event'];
@@ -49,6 +50,8 @@ function cloneMessage(message: Message): Message {
 export interface Folder {
   /** The current working transcript. A fresh array each call, so React re-renders. */
   messages(): Message[];
+  /** Retrieve accumulated state for a registered plugin thread event folder. */
+  folderState(folderId: string): unknown;
   /** Fold one stream item. Items at or below the seed watermark must not be passed. */
   apply(item: StreamItem): void;
 }
@@ -465,11 +468,20 @@ export function createFolder(seed: readonly Message[]): Folder {
     };
   }
 
+  const folderStates = new Map<string, unknown>();
+
   return {
     messages: () => messages.slice(),
+    folderState: (folderId: string) => folderStates.get(folderId),
     apply(item: StreamItem): void {
       dirty = new Set<number>();
       const where = whereFor(item);
+      for (const folder of getThreadEventFolders()) {
+        const current = folderStates.has(folder.id) ? folderStates.get(folder.id) : folder.initial;
+        const nextState = folder.reduce(current, item);
+        if (nextState !== undefined) folderStates.set(folder.id, nextState);
+      }
+      if (item.stream === 'plugin') return;
       if (item.stream === 'runtime') applyRuntime(item.event, where);
       else applyAgent(item.event, where);
     },

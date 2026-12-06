@@ -6,9 +6,10 @@
  * success. The tone is carried in `data-tone` too, so a test (or a screenshot
  * diff) can assert the distinction without parsing prose.
  */
+
+import { Alert, AlertDescription } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CheckCircle, Info, Warning, WarningCircle } from '@phosphor-icons/react';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { cn } from '@/lib/utils.ts';
 import type { AnswerFeedback, FeedbackTone } from './acceptance.ts';
 
 const TONE_CLASS: Record<FeedbackTone, string> = {

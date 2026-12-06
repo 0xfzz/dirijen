@@ -23,8 +23,6 @@ export const ATTENTION_OPTION_KINDS: readonly AttentionOptionKind[] = [
   'other',
 ];
 
-export const isObject = isRecord;
-
 function parseQuestions(raw: unknown): Question[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const parsed: Question[] = [];
@@ -59,7 +57,7 @@ function parseQuestions(raw: unknown): Question[] | undefined {
  */
 export function draftFromLine(payload: Record<string, unknown>): AttentionRequestDraft {
   const rawOptions = Array.isArray(payload.options) ? payload.options : [];
-  const options: AttentionOption[] = rawOptions.filter(isObject).map((option, index) => {
+  const options: AttentionOption[] = rawOptions.filter(isRecord).map((option, index) => {
     const kind = String(option.kind ?? 'other') as AttentionOptionKind;
     return {
       id: String(option.id ?? `opt_${index}`),
@@ -172,7 +170,7 @@ export function compileRules(
     } catch {
       return [{ type: 'raw', transport: 'exec', payload: line }];
     }
-    if (!isObject(payload)) return [{ type: 'raw', transport: 'exec', payload }];
+    if (!isRecord(payload)) return [{ type: 'raw', transport: 'exec', payload }];
 
     // The ask channel. An adapter that cannot ask must not pretend: C11 says the
     // line becomes `raw` rather than an undeliverable request.
@@ -238,7 +236,7 @@ function assignNested(target: Record<string, unknown>, field: string, value: unk
   let cursor = target;
   for (const part of parts.slice(0, -1)) {
     const next = cursor[part];
-    if (isObject(next)) cursor = next;
+    if (isRecord(next)) cursor = next;
     else {
       const created: Record<string, unknown> = {};
       cursor[part] = created;

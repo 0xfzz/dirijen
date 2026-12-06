@@ -1,3 +1,7 @@
+import type { Block } from '@dirijen/web-sdk';
+import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
+import { shortPath } from '@dirijen/web-sdk/ui/format';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretRight,
   Check,
@@ -13,12 +17,7 @@ import {
   Wrench,
 } from '@phosphor-icons/react';
 import { useMemo } from 'react';
-import { CopyButton } from '@/components/copy-button.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { Block } from '../../shared/api.ts';
-import { shortPath } from '../lib/format.ts';
+import { DisplayTarget } from '../display/adapter.tsx';
 import { DiffStats, FileChangeSurface } from './code-highlight.tsx';
 import { stringifyUnknown } from './data.ts';
 import { extractFileChangesFromToolCall, isEditOrWriteTool } from './file-change-parser.ts';
@@ -206,71 +205,85 @@ export function ToolCallBlockView({ block }: { block: ToolCallBlock }) {
         : '';
 
   return (
-    <Collapsible
-      data-block="tool_call"
-      data-status={block.status}
-      data-file-tool={isFileChange ? (primaryChange?.mode ?? 'edit') : undefined}
-      defaultOpen={block.status === 'failed'}
-      className={cn('overflow-hidden rounded-lg border border-border/80 bg-card', surfaceTintClass)}
-    >
-      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-accent/40">
-        {active ? (
-          <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
-        ) : (
-          <KindIcon kind={block.kind} name={block.name} writeMode={primaryChange?.mode} />
-        )}
-        <span className="shrink-0 text-ui-md font-medium">{heading}</span>
-        {preview !== undefined && preview !== null ? (
-          <span
-            className="min-w-0 flex-1 truncate font-mono text-ui-xs text-muted-foreground"
-            title={primaryChange?.path ?? preview}
-          >
-            {preview}
-          </span>
-        ) : (
-          <span className="flex-1" />
-        )}
-        {fileChanges.length > 0 ? <DiffStats added={totalStats.added} removed={totalStats.removed} /> : null}
-        {block.status === 'ok' ? (
-          <Check size={14} weight="bold" className="shrink-0 text-positive" aria-label={status.label} />
-        ) : block.status === 'failed' ? (
-          <Badge variant="destructive-subtle" size="sm" className="shrink-0 gap-1">
-            <WarningCircle size={12} aria-hidden="true" />
-            <span>{status.label}</span>
-          </Badge>
-        ) : (
-          <Badge variant={status.variant} size="sm" className="shrink-0">
-            {status.label}
-          </Badge>
-        )}
-        {hasBody ? (
-          <CaretRight
-            size={13}
-            className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trig:rotate-90"
-            aria-hidden="true"
-          />
-        ) : null}
-      </CollapsibleTrigger>
-      {hasBody ? (
-        <CollapsibleContent className="space-y-2.5 border-t border-border/60 p-2.5">
-          {fileChanges.length > 0 ? (
-            <div className="space-y-2.5">
-              {changeItems.map(({ entry, itemKey }) => (
-                <FileChangeSurface key={itemKey} entry={entry} showHeader={changeItems.length > 1} />
-              ))}
-              {block.status === 'failed' && block.result !== undefined ? (
-                <Payload label="error" value={block.result} />
-              ) : null}
-            </div>
-          ) : (
-            <>
-              <Payload label="input" value={block.input} />
-              {(block.output ?? '') !== '' ? <Payload label="output" value={block.output} /> : null}
-              <Payload label="result" value={block.result} />
-            </>
-          )}
-        </CollapsibleContent>
-      ) : null}
-    </Collapsible>
+    <DisplayTarget
+      input={{
+        id: `tool:${block.id}`,
+        domain: 'tool.change',
+        kind: block.name,
+        surface: 'transcript',
+        payload: block,
+        context: { compact: false },
+      }}
+      fallback={
+        <Collapsible
+          data-block="tool_call"
+          data-status={block.status}
+          data-file-tool={isFileChange ? (primaryChange?.mode ?? 'edit') : undefined}
+          defaultOpen={block.status === 'failed'}
+          className={cn('overflow-hidden rounded-lg border border-border/80 bg-card', surfaceTintClass)}
+        >
+          <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-accent/40">
+            {active ? (
+              <span className="size-2 shrink-0 animate-pulse rounded-full bg-info" aria-hidden="true" />
+            ) : (
+              <KindIcon kind={block.kind} name={block.name} writeMode={primaryChange?.mode} />
+            )}
+            <span className="shrink-0 text-ui-md font-medium">{heading}</span>
+            {preview !== undefined && preview !== null ? (
+              <span
+                className="min-w-0 flex-1 truncate font-mono text-ui-xs text-muted-foreground"
+                title={primaryChange?.path ?? preview}
+              >
+                {preview}
+              </span>
+            ) : (
+              <span className="flex-1" />
+            )}
+            {fileChanges.length > 0 ? (
+              <DiffStats added={totalStats.added} removed={totalStats.removed} />
+            ) : null}
+            {block.status === 'ok' ? (
+              <Check size={14} weight="bold" className="shrink-0 text-positive" aria-label={status.label} />
+            ) : block.status === 'failed' ? (
+              <Badge variant="destructive-subtle" size="sm" className="shrink-0 gap-1">
+                <WarningCircle size={12} aria-hidden="true" />
+                <span>{status.label}</span>
+              </Badge>
+            ) : (
+              <Badge variant={status.variant} size="sm" className="shrink-0">
+                {status.label}
+              </Badge>
+            )}
+            {hasBody ? (
+              <CaretRight
+                size={13}
+                className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trig:rotate-90"
+                aria-hidden="true"
+              />
+            ) : null}
+          </CollapsibleTrigger>
+          {hasBody ? (
+            <CollapsibleContent className="space-y-2.5 border-t border-border/60 p-2.5">
+              {fileChanges.length > 0 ? (
+                <div className="space-y-2.5">
+                  {changeItems.map(({ entry, itemKey }) => (
+                    <FileChangeSurface key={itemKey} entry={entry} showHeader={changeItems.length > 1} />
+                  ))}
+                  {block.status === 'failed' && block.result !== undefined ? (
+                    <Payload label="error" value={block.result} />
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  <Payload label="input" value={block.input} />
+                  {(block.output ?? '') !== '' ? <Payload label="output" value={block.output} /> : null}
+                  <Payload label="result" value={block.result} />
+                </>
+              )}
+            </CollapsibleContent>
+          ) : null}
+        </Collapsible>
+      }
+    />
   );
 }

@@ -1,6 +1,6 @@
+import type { StreamItem } from '@dirijen/web-sdk';
+import type { EventsApi } from '@dirijen/web-sdk/client';
 import { useSyncExternalStore } from 'react';
-import type { StreamItem } from '../../shared/api.ts';
-import type { EventsApi } from '../lib/api.ts';
 
 /**
  * One SSE connection for the whole app, fanned out to whoever cares.

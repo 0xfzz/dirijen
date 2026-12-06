@@ -1,6 +1,6 @@
+import { Button } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import type { ComponentProps, ReactNode } from 'react';
-import { Button } from '@/components/ui/button.tsx';
-import { cn } from '@/lib/utils.ts';
 
 /** A titled block inside the detail panel. */
 export function ControlSection({

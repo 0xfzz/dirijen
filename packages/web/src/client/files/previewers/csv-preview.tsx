@@ -1,7 +1,7 @@
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { SegmentedControl } from '@dirijen/web-sdk/ui';
 import { useMemo, useState } from 'react';
-import { SegmentedControl } from '@/components/segmented-control.tsx';
 import { parseCsvRows } from '@/lib/engines/csv.ts';
-import { MENTION_LABEL_ATTRIBUTE } from '../../../shared/prompt-reference.ts';
 import { CodePreview } from '../code-preview.tsx';
 
 export function CsvPreview({

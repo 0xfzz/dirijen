@@ -1,4 +1,4 @@
-import { languageFromPath } from '../../../shared/file-kind.ts';
+import { languageFromPath } from '@dirijen/web-sdk';
 import { diffEngine } from '../../lib/engines/diff.ts';
 import { asRecord, DIFF_TEXT_KEYS, pickString } from './partial-json.ts';
 import type { DiffLine, FileChangeEntry } from './types.ts';

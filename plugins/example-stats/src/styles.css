@@ -1,0 +1,5 @@
+@layer dirijen-plugins {
+  .example-stats-root {
+    color: inherit;
+  }
+}

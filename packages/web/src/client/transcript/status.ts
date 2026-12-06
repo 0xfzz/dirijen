@@ -1,4 +1,4 @@
-import type { Block } from '../../shared/api.ts';
+import type { Block } from '@dirijen/web-sdk';
 
 /** The tool-call lifecycle as the wire states it. */
 export type ToolCallStatus = Extract<Block, { type: 'tool_call' }>['status'];

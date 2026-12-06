@@ -1,0 +1,40 @@
+/**
+ * Honest labels for the live values a session reports.
+ *
+ * The selected value for the next turn wins; otherwise the chip shows what the
+ * HARNESS reported it is actually on (`activeModel`, `modeCurrent`) — the real
+ * current value, not a guess about a "default". If neither exists we use a
+ * concrete value from the harness's own declarations (a default model in the
+ * catalogue, a declared mode), then a truthful phrase — never a bare dash.
+ */
+import type { Session } from '@dirijen/web-sdk';
+
+export const HARNESS_DEFAULT_LABEL = 'harness default';
+
+type ModeLike = Pick<Session, 'availableModes'>['availableModes'][number];
+type ModelSource = Pick<Session, 'model' | 'activeModel'>;
+type ModeSource = Pick<Session, 'permissionMode' | 'modeCurrent' | 'availableModes'>;
+
+/** The canonical id the protocol uses for "ask before edits" — harnesses map their own default onto it. */
+const DEFAULT_MODE_ID = 'ask';
+
+export function liveModelLabel(session: ModelSource | null | undefined, fallback?: string): string {
+  return session?.model || session?.activeModel || fallback || HARNESS_DEFAULT_LABEL;
+}
+
+/**
+ * The mode the harness reported, resolved to the name it advertised when we
+ * have one. Falls back to a declared default, then to the truthful phrase.
+ */
+export function liveModeLabel(session: ModeSource | null | undefined, fallback?: string): string {
+  const id = session?.permissionMode || session?.modeCurrent;
+  if (id) return session?.availableModes.find((mode) => mode.id === id)?.name ?? id;
+  return fallback ?? declaredDefaultMode(session?.availableModes) ?? HARNESS_DEFAULT_LABEL;
+}
+
+/** Pick the harness-declared default out of a mode list, never an invented one. */
+export function declaredDefaultMode(modes: readonly ModeLike[] | undefined): string | undefined {
+  if (modes === undefined || modes.length === 0) return undefined;
+  const mode = modes.find((entry) => entry.id === DEFAULT_MODE_ID) ?? modes[0];
+  return mode === undefined ? undefined : (mode.name ?? mode.id);
+}

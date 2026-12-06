@@ -3,8 +3,13 @@
  * Light = :root, dark = .dark;
  * theme.ts and the pre-paint script toggle `.dark` on <html>. */
 
+@layer dirijen-plugins;
 @import "tailwindcss" source(none);
 @source "../**/*.{ts,tsx}";
+/* The shared UI kit lives in @dirijen/web-sdk/ui, outside src/client — Tailwind
+ * must scan it too, or every primitive class (positioning, z-index, animations)
+ * is dropped from the built CSS. */
+@source "../../../../web-sdk/src/ui/**/*.{ts,tsx}";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -20,6 +25,7 @@
 @custom-variant touch-or-compact { @media (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) { @slot; } }
 
 :root {
+  color-scheme: light;
   /* Single owner of host typography, spacing, radius, elevation, z-index, and motion tokens. */
   --ui-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --ui-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -86,6 +92,33 @@
   --destructive-foreground: #f8f7f4;
   --border: #dad9d0;
   --input: #dad9d0;
+  --control: #fcfbf8;
+  --control-hover: #ffffff;
+  --control-border: #d0cfc5;
+  --control-border-hover: #b4b3a8;
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --button: #ffffff;
+  --button-hover: #faf9f6;
+  --button-active: #efeee8;
+  --button-border: #d0cfc5;
+  --button-border-hover: #b2b1a6;
+  --button-primary: var(--primary);
+  --button-primary-foreground: var(--primary-foreground);
+  --button-primary-hover: #292925;
+  --button-primary-active: #1f1f1c;
+  --button-destructive: var(--destructive);
+  --button-destructive-foreground: var(--destructive-foreground);
+  --button-destructive-hover: #b33d29;
+  --button-destructive-active: #9f3422;
+  --button-secondary: rgba(36, 36, 33, 0.065);
+  --button-secondary-hover: rgba(36, 36, 33, 0.11);
+  --button-secondary-active: rgba(36, 36, 33, 0.16);
+  --button-secondary-border: rgba(36, 36, 33, 0.08);
+  --button-ghost-hover: rgba(36, 36, 33, 0.06);
+  --button-ghost-active: rgba(36, 36, 33, 0.115);
+  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.055), 0 0.5px 0 rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-button-primary: 0 1px 2px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --shadow-button-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.16);
   --ring: #686862;
   --chart-1: #686862;
   --chart-2: #575751;
@@ -211,6 +244,33 @@
   --destructive-foreground: #191919;
   --border: #303030;
   --input: #303030;
+  --control: #151514;
+  --control-hover: #1b1b19;
+  --control-border: #383835;
+  --control-border-hover: #4e4e4a;
+  --shadow-control: inset 0 1px 2px rgba(0, 0, 0, 0.28), 0 1px 0 rgba(255, 255, 255, 0.04);
+  --button: #2a2a28;
+  --button-hover: #333330;
+  --button-active: #232321;
+  --button-border: #3d3d39;
+  --button-border-hover: #52524c;
+  --button-primary: #eaeae5;
+  --button-primary-foreground: var(--primary-foreground);
+  --button-primary-hover: #f7f7f4;
+  --button-primary-active: #d4d4cf;
+  --button-destructive: var(--destructive);
+  --button-destructive-foreground: var(--destructive-foreground);
+  --button-destructive-hover: #f5826e;
+  --button-destructive-active: #df614b;
+  --button-secondary: rgba(255, 255, 255, 0.085);
+  --button-secondary-hover: rgba(255, 255, 255, 0.135);
+  --button-secondary-active: rgba(255, 255, 255, 0.055);
+  --button-secondary-border: rgba(255, 255, 255, 0.08);
+  --button-ghost-hover: rgba(255, 255, 255, 0.08);
+  --button-ghost-active: rgba(255, 255, 255, 0.14);
+  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-button-primary: 0 1px 3px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-button-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.38);
   --ring: #8e8e89;
   --chart-1: #8e8e89;
   --chart-2: #adadaa;
@@ -404,6 +464,29 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-control: var(--control);
+  --color-control-hover: var(--control-hover);
+  --color-control-border: var(--control-border);
+  --color-control-border-hover: var(--control-border-hover);
+  --color-button: var(--button);
+  --color-button-hover: var(--button-hover);
+  --color-button-active: var(--button-active);
+  --color-button-border: var(--button-border);
+  --color-button-border-hover: var(--button-border-hover);
+  --color-button-primary: var(--button-primary);
+  --color-button-primary-foreground: var(--button-primary-foreground);
+  --color-button-primary-hover: var(--button-primary-hover);
+  --color-button-primary-active: var(--button-primary-active);
+  --color-button-destructive: var(--button-destructive);
+  --color-button-destructive-foreground: var(--button-destructive-foreground);
+  --color-button-destructive-hover: var(--button-destructive-hover);
+  --color-button-destructive-active: var(--button-destructive-active);
+  --color-button-secondary: var(--button-secondary);
+  --color-button-secondary-hover: var(--button-secondary-hover);
+  --color-button-secondary-active: var(--button-secondary-active);
+  --color-button-secondary-border: var(--button-secondary-border);
+  --color-button-ghost-hover: var(--button-ghost-hover);
+  --color-button-ghost-active: var(--button-ghost-active);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
@@ -471,6 +554,10 @@
   --radius-ui-xl: var(--ui-radius-xl);
   --radius-ui-pill: var(--ui-radius-pill);
   --shadow-card: var(--shadow-card);
+  --shadow-control: var(--shadow-control);
+  --shadow-button: var(--shadow-button);
+  --shadow-button-primary: var(--shadow-button-primary);
+  --shadow-button-pressed: var(--shadow-button-pressed);
   --shadow-composer: var(--shadow-composer);
   --shadow-raised: var(--shadow-raised);
   --shadow-pulse: var(--shadow-pulse);
@@ -517,6 +604,41 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--brand) 22%, transparent);
+    color: var(--foreground);
+  }
+  input,
+  textarea,
+  select,
+  button,
+  [role="combobox"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="radio"] {
+    touch-action: manipulation;
+  }
+  input,
+  textarea {
+    caret-color: var(--foreground);
+  }
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--foreground);
+    box-shadow: 0 0 0 1000px var(--control) inset;
+    caret-color: var(--foreground);
+    transition: background-color 5000s ease-in-out 0s;
+  }
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
   }
   a:focus-visible {
     @apply rounded-sm outline-none ring-2 ring-ring/60 ring-offset-2 ring-offset-background;

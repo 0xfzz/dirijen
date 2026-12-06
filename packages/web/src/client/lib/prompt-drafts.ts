@@ -4,8 +4,8 @@
  * so switching sessions never loses unsent text or file references.
  */
 
-import type { PromptReference } from '../../shared/prompt-reference.ts';
-import { createBrowserStorage, readJsonStorage, writeJsonStorage } from './storage.ts';
+import type { PromptReference } from '@dirijen/web-sdk';
+import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '@dirijen/web-sdk/client';
 
 export interface CachedDraft {
   readonly text: string;

@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Button } from '@/components/ui/button.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import type { SessionApi } from '../../lib/api.ts';
+import type { SessionApi } from '@dirijen/web-sdk/client';
+import { Button, Input, Label } from '@dirijen/web-sdk/ui';
+import { type FormEvent, useId, useState } from 'react';
+import { validateRequiredText } from '../../lib/form-validation.ts';
 import { useAction } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -22,87 +22,135 @@ export function OperationsControl({
   adapter,
 }: ControlProps<Pick<SessionApi, 'shell' | 'stopTask'>>) {
   const idle = idleAvailability(session.state);
+  const baseId = useId();
 
   const shellGate = availability(adapter, 'shell');
   const shellBlock = firstReason(shellGate, idle);
   const shellAction = useAction();
   const [command, setCommand] = useState('');
+  const [shellAttempted, setShellAttempted] = useState(false);
 
   const tasksGate = availability(adapter, 'tasks');
   const tasksBlock = firstReason(tasksGate, idle);
   const taskAction = useAction();
   const [taskId, setTaskId] = useState('');
+  const [taskAttempted, setTaskAttempted] = useState(false);
 
-  const runShell = (): void => {
+  const shellError = shellAttempted ? validateRequiredText(command, 'Shell command') : null;
+  const taskError = taskAttempted ? validateRequiredText(taskId, 'Task id') : null;
+
+  const runShell = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (shellBlock !== null || shellAction.pending) return;
+    setShellAttempted(true);
+    if (command.trim() === '') {
+      document.getElementById(`${baseId}-shell`)?.focus();
+      return;
+    }
     shellAction.run(async () => {
       await client.shell(session.id, { command });
       setCommand('');
+      setShellAttempted(false);
       return 'Shell command started — its output arrives as tool events.';
     });
   };
 
-  const stopTask = (): void => {
+  const stopTask = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (tasksBlock !== null || taskAction.pending) return;
+    setTaskAttempted(true);
+    if (taskId.trim() === '') {
+      document.getElementById(`${baseId}-task`)?.focus();
+      return;
+    }
     taskAction.run(async () => {
       await client.stopTask(session.id, taskId.trim());
       setTaskId('');
+      setTaskAttempted(false);
       return 'Stop requested for that task.';
     });
   };
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
-        <span className="text-ui-sm font-medium text-foreground">Shell command</span>
+      <form noValidate onSubmit={runShell} className="space-y-1.5">
+        <Label htmlFor={`${baseId}-shell`} className="block text-ui-sm font-medium text-foreground">
+          Shell command
+        </Label>
         <div className="flex items-center gap-2">
           <Input
+            id={`${baseId}-shell`}
             aria-label="Shell command to run in the session"
+            aria-invalid={shellError !== null ? true : undefined}
+            aria-describedby={shellError !== null ? `${baseId}-shell-error` : undefined}
             value={command}
             placeholder="e.g. pwd"
-            onChange={(event) => setCommand(event.target.value)}
+            enterKeyHint="go"
+            onChange={(event) => {
+              setCommand(event.target.value);
+              if (shellAttempted) setShellAttempted(false);
+            }}
             disabled={shellBlock !== null || shellAction.pending}
             className="h-8 compact:text-ui-sm touch-or-compact:text-base"
           />
           <Button
-            type="button"
+            type="submit"
             size="sm"
-            onClick={runShell}
-            disabled={shellBlock !== null || shellAction.pending || command.trim() === ''}
+            disabled={shellBlock !== null || shellAction.pending}
             title={shellBlock ?? undefined}
           >
             Run
           </Button>
         </div>
+        {shellError === null ? null : (
+          <p id={`${baseId}-shell-error`} role="alert" className="text-ui-2xs text-destructive">
+            {shellError}
+          </p>
+        )}
         <DisabledReason reason={shellBlock} />
         <RefusalNotice refusal={shellAction.refusal} />
         <NoteLine note={shellAction.note} />
-      </div>
+      </form>
 
-      <div className="space-y-1.5">
-        <span className="text-ui-sm font-medium text-foreground">Stop a background task</span>
+      <form noValidate onSubmit={stopTask} className="space-y-1.5">
+        <Label htmlFor={`${baseId}-task`} className="block text-ui-sm font-medium text-foreground">
+          Stop a background task
+        </Label>
         <div className="flex items-center gap-2">
           <Input
+            id={`${baseId}-task`}
             aria-label="Background task id to stop"
+            aria-invalid={taskError !== null ? true : undefined}
+            aria-describedby={taskError !== null ? `${baseId}-task-error` : undefined}
             value={taskId}
             placeholder="task id"
-            onChange={(event) => setTaskId(event.target.value)}
+            enterKeyHint="done"
+            onChange={(event) => {
+              setTaskId(event.target.value);
+              if (taskAttempted) setTaskAttempted(false);
+            }}
             disabled={tasksBlock !== null || taskAction.pending}
             className="h-8 compact:text-ui-sm touch-or-compact:text-base"
           />
           <Button
-            type="button"
+            type="submit"
             size="sm"
             variant="outline"
-            onClick={stopTask}
-            disabled={tasksBlock !== null || taskAction.pending || taskId.trim() === ''}
+            disabled={tasksBlock !== null || taskAction.pending}
             title={tasksBlock ?? undefined}
           >
             Stop
           </Button>
         </div>
+        {taskError === null ? null : (
+          <p id={`${baseId}-task-error`} role="alert" className="text-ui-2xs text-destructive">
+            {taskError}
+          </p>
+        )}
         <DisabledReason reason={tasksBlock} />
         <RefusalNotice refusal={taskAction.refusal} />
         <NoteLine note={taskAction.note} />
-      </div>
+      </form>
     </div>
   );
 }

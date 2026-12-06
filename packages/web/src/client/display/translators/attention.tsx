@@ -1,0 +1,34 @@
+/**
+ * Built-in attention-request translator (priority 0).
+ *
+ * Delegates to the existing `AttentionCard` dispatcher/vocabulary by rendering
+ * `BuiltInAttentionView` as a `custom` node. The answer callback, capabilities,
+ * and busy flag travel in the input payload so a plugin translator can read them
+ * and wrap or replace the built-in card.
+ */
+import type { DisplayTranslator } from '@dirijen/web-sdk/display';
+import { type AttentionCardProps, BuiltInAttentionView } from '../../attention/dispatcher.tsx';
+
+export const attentionTranslator: DisplayTranslator = {
+  id: 'builtin:attention',
+  pluginId: 'builtin',
+  priority: 0,
+  domains: ['attention.request'],
+  translate(input) {
+    const payload = input.payload as Partial<AttentionCardProps> | null | undefined;
+    if (payload === null || payload === undefined || typeof payload !== 'object') return null;
+    if (payload.request === undefined || payload.answer === undefined) return null;
+
+    const props: AttentionCardProps = {
+      request: payload.request,
+      capabilities: payload.capabilities,
+      answer: payload.answer,
+      busy: payload.busy ?? false,
+    };
+    return {
+      id: input.id,
+      sourcePluginId: 'builtin',
+      body: { type: 'custom', render: () => <BuiltInAttentionView {...props} /> },
+    };
+  },
+};

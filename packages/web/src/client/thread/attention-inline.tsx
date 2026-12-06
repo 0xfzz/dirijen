@@ -11,17 +11,17 @@
  * non-`accepted` value as success.
  */
 
+import type { Acceptance, AttentionAnswerBody, Block } from '@dirijen/web-sdk';
+import { describeError } from '@dirijen/web-sdk/client';
+import { Badge } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { createContext, type ReactNode, useContext, useState } from 'react';
-import { Badge } from '@/components/ui/badge.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { Acceptance, AttentionAnswerBody, Block } from '../../shared/api.ts';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import { kindLabel, SafeText } from '../attention/card-shell.tsx';
 import { AttentionCard } from '../attention/dispatcher.tsx';
 import { type AnswerIntent, encodeIntent, outcomeSummary } from '../attention/encoding.ts';
 import { FeedbackBanner } from '../attention/feedback-banner.tsx';
 import type { AttentionRequestView } from '../attention/types.ts';
-import { describeError } from '../hooks/errors.ts';
 
 type AttentionBlock = Extract<Block, { type: 'attention' }>;
 

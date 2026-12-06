@@ -1,14 +1,11 @@
+import type { GitPanelFileRow, Session } from '@dirijen/web-sdk';
+import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
+import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-split';
+import { Button, EmptyState, SegmentedControl, useToast } from '@dirijen/web-sdk/ui';
 import { ArrowCounterClockwise, GitDiff } from '@phosphor-icons/react';
 import { useEffect } from 'react';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { SegmentedControl } from '@/components/segmented-control.tsx';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
-import type { Session } from '../../shared/api.ts';
-import type { GitPanelFileRow } from '../../shared/git-types.ts';
-import { buildPromptReference, referencePath } from '../../shared/prompt-reference.ts';
-import { useContainerSplit } from '../hooks/use-container-split.ts';
+import { DisplayTarget } from '../display/adapter.tsx';
 import { GitDiffView } from './git-diff-view.tsx';
 import { GitCommitChooser, GitFileList } from './git-file-list.tsx';
 import { gitFileName } from './git-panel-view.ts';
@@ -131,28 +128,45 @@ export function GitPanel({ session, active }: GitPanelProps) {
         />
       </div>
     ) : (
-      <GitDiffView
-        key={`${mode}:${commitSha ?? 'working'}:${selectedFile.path}`}
-        file={selectedFile}
-        patch={patchByPath.get(selectedFile.path)}
-        fragment={fragmentByPath.get(selectedFile.path)}
-        patchLoading={patchLoading}
-        scope={scope}
-        cwd={session.cwd}
-        commitShortSha={activeCommit?.shortSha ?? null}
-        showBack={!splitWide}
-        wide={splitWide}
-        hasPrev={hasPrev}
-        hasNext={hasNext}
-        onBack={() => setSelectedPath(null)}
-        onPrev={() => {
-          const prev = filteredFiles[selectedIndex - 1];
-          if (prev !== undefined) setSelectedPath(prev.path);
+      <DisplayTarget
+        input={{
+          id: `git:${selectedFile.path}`,
+          domain: 'git.change',
+          kind: selectedFile.status,
+          surface: 'inspector',
+          payload: {
+            file: selectedFile,
+            patch: patchByPath.get(selectedFile.path),
+            commitSha,
+          },
+          context: { session, compact: !splitWide },
         }}
-        onNext={() => {
-          const next = filteredFiles[selectedIndex + 1];
-          if (next !== undefined) setSelectedPath(next.path);
-        }}
+        compact={!splitWide}
+        fallback={
+          <GitDiffView
+            key={`${mode}:${commitSha ?? 'working'}:${selectedFile.path}`}
+            file={selectedFile}
+            patch={patchByPath.get(selectedFile.path)}
+            fragment={fragmentByPath.get(selectedFile.path)}
+            patchLoading={patchLoading}
+            scope={scope}
+            cwd={session.cwd}
+            commitShortSha={activeCommit?.shortSha ?? null}
+            showBack={!splitWide}
+            wide={splitWide}
+            hasPrev={hasPrev}
+            hasNext={hasNext}
+            onBack={() => setSelectedPath(null)}
+            onPrev={() => {
+              const prev = filteredFiles[selectedIndex - 1];
+              if (prev !== undefined) setSelectedPath(prev.path);
+            }}
+            onNext={() => {
+              const next = filteredFiles[selectedIndex + 1];
+              if (next !== undefined) setSelectedPath(next.path);
+            }}
+          />
+        }
       />
     );
 

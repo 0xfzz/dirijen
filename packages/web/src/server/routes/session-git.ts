@@ -2,14 +2,14 @@
  * Session-scoped Git history, status, patch, and blob inspection routes.
  */
 
-import { isRepoPath } from '../../shared/git-types.ts';
+import { isRepoPath } from '@dirijen/web-sdk';
 import {
   GIT_PANEL_MAX_PATCH_PATHS,
   readGitBlob,
   readGitHistory,
   readGitPatches,
   readGitStatus,
-} from '../git-panel.ts';
+} from '../git/git-panel.ts';
 import { HttpError } from '../http.ts';
 import { parseGitScopeQuery, type WireModule } from '../router.ts';
 

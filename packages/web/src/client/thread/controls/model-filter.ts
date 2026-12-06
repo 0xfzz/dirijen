@@ -1,4 +1,4 @@
-import type { Model } from '../../../shared/api.ts';
+import type { Model } from '@dirijen/web-sdk';
 
 /** Case-insensitive substring filter matching either model display name or raw id. */
 export function filterModels(models: readonly Model[], query: string): Model[] {

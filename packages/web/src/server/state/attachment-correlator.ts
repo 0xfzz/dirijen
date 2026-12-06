@@ -3,7 +3,7 @@
  * events returned from `@dirijen/core`.
  */
 
-import type { MessageAttachment } from '../../shared/api.ts';
+import type { MessageAttachment } from '@dirijen/web-sdk';
 
 export interface StoredTurnAttachmentRecord {
   attachments: MessageAttachment[];

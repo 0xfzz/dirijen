@@ -8,7 +8,7 @@
  * exactly core's, and widening `lookup` to return the view does not change the
  * `AttentionSlot` shape the shell consumes.
  */
-import type { AttentionRequest } from '../../shared/api.ts';
+import type { AttentionRequest } from '@dirijen/web-sdk';
 import type { AnswerFeedback } from './acceptance.ts';
 import type { AttentionCapabilities } from './capabilities.ts';
 

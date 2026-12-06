@@ -20,13 +20,13 @@ import type {
 import type {
   MessageAttachment,
   PromptHistoryEntry,
+  PromptReference,
   SessionDraft,
   Message as WebMessage,
   Session as WebSession,
   Workspace,
-} from '../shared/api.ts';
-import type { PromptReference } from '../shared/prompt-reference.ts';
-import { type AttachmentStore, createAttachmentStore } from './attachments.ts';
+} from '@dirijen/web-sdk';
+import { type AttachmentStore, createAttachmentStore } from './files/attachments.ts';
 import { HttpError } from './http.ts';
 import {
   attachmentMapsOf,
@@ -193,8 +193,31 @@ export async function createClientState(
     });
   };
 
+  const logPersistFailure = (error: unknown): void => {
+    // The stderr tap in `tapStderrLogs` turns this into a LogBuffer entry.
+    process.stderr.write(
+      `[dirijen:error] ${JSON.stringify({
+        msg: 'client state save failed',
+        error: error instanceof Error ? error.message : String(error),
+      })}\n`,
+    );
+  };
+
+  /**
+   * Serialize every save through one queue so a background unread-marker write
+   * cannot be reordered relative to an awaited mutation. The chain absorbs a
+   * failed save (logging it) so it never becomes an unhandled rejection or
+   * stalls later writes; the next save retries the full snapshot.
+   */
+  let persistChain: Promise<void> = Promise.resolve();
+  const enqueuePersist = (): Promise<void> => {
+    const attempt = persistChain.then(() => persist());
+    persistChain = attempt.catch(logPersistFailure);
+    return attempt;
+  };
+
   const workspaceRegistry = createWorkspaceRegistry({
-    persist,
+    persist: enqueuePersist,
     onWorkspaceDeleted(workspaceId) {
       for (const [sessionId, entry] of meta.entries()) {
         if (entry.workspaceId === workspaceId) {
@@ -294,14 +317,14 @@ export async function createClientState(
         unreadTurn: false,
         ...(session.title ? { titleSource: 'user' as const } : {}),
       });
-      await persist();
+      await enqueuePersist();
       return decorateSession(session);
     },
 
     async onPromptSubmitted(id, rawText) {
       const prev = requireSessionMeta(id);
       meta.set(id, { ...prev, seen: false, unreadTurn: true });
-      await persist();
+      await enqueuePersist();
       if (rawText !== undefined && rawText.trim() !== '') {
         store.recordPromptHistory?.(id, prev.workspaceId, rawText);
       }
@@ -311,7 +334,7 @@ export async function createClientState(
     async onResumed(session) {
       const prev = requireSessionMeta(session.id);
       meta.set(session.id, { ...prev, seen: false, unreadTurn: false });
-      await persist();
+      await enqueuePersist();
       return decorateSession(session);
     },
 
@@ -329,7 +352,7 @@ export async function createClientState(
           }
         }
       }
-      if (meta.delete(id)) await persist();
+      if (meta.delete(id)) await enqueuePersist();
       for (const attId of orphanIds) {
         if (!isAttachmentReferenced(attId)) {
           await attachments.remove(attId);
@@ -369,7 +392,7 @@ export async function createClientState(
           entry.bound = true;
           removeFromQueue();
           if (savePromptAttachments(sessionId, seq, entry.attachments, entry.syntheticText)) {
-            await persist();
+            await enqueuePersist();
           }
         },
       };
@@ -384,7 +407,7 @@ export async function createClientState(
         if (resolved.changed) changed = true;
         if (!pendingTurns.has(sessionId)) break;
       }
-      if (changed) await persist();
+      if (changed) await enqueuePersist();
     },
 
     isAttachmentReferenced,
@@ -392,7 +415,7 @@ export async function createClientState(
     async markSeen(session) {
       const prev = requireSessionMeta(session.id);
       meta.set(session.id, { ...prev, seen: true, unreadTurn: false });
-      await persist();
+      await enqueuePersist();
       return decorateSession(session);
     },
 
@@ -401,7 +424,7 @@ export async function createClientState(
       if (!trimmed) throw new HttpError(400, 'INVALID_BODY', 'a session needs a non-empty title');
       const prev = requireSessionMeta(session.id);
       meta.set(session.id, { ...prev, customTitle: trimmed, titleSource: 'user' });
-      await persist();
+      await enqueuePersist();
       return decorateSession(session);
     },
 
@@ -411,7 +434,7 @@ export async function createClientState(
       if (archived) next.archived = true;
       else delete next.archived;
       meta.set(session.id, next);
-      await persist();
+      await enqueuePersist();
       return decorateSession(session);
     },
 
@@ -419,7 +442,7 @@ export async function createClientState(
       const targetWs = requireWorkspaceRecord(workspaceId);
       const prev = requireSessionMeta(session.id);
       meta.set(session.id, { ...prev, workspaceId: targetWs.id });
-      await persist();
+      await enqueuePersist();
       return decorateSession(session);
     },
 
@@ -509,7 +532,7 @@ export async function createClientState(
           meta.set(item.sessionId, { ...latest, seen: false, unreadTurn: true });
           changed = true;
         }
-        if (changed) void persist();
+        if (changed) void enqueuePersist();
 
         if (boundTurn && (boundTurn.attachments.length > 0 || boundTurn.syntheticText)) {
           return {

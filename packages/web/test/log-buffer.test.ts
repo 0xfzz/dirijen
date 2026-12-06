@@ -5,8 +5,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { LogEntry, LogsResponse } from '@dirijen/web-sdk';
 import { LogBuffer, parseCoreLogLine, tapStderrLogs } from '../src/server/log-buffer.ts';
-import type { LogEntry, LogsResponse } from '../src/shared/api.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot } from './helpers.ts';
 

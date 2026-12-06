@@ -9,8 +9,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PromptHistoryEntry, SessionDraft } from '../../shared/api.ts';
-import type { PromptReference } from '../../shared/prompt-reference.ts';
+import type { PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
 import { openWebDatabase, type WebDatabase } from './sqlite-db.ts';
 
 export interface StateSnapshot<W, M> {

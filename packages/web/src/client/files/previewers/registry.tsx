@@ -1,5 +1,5 @@
+import { DOCUMENT_PREVIEW_MAX_BYTES } from '@dirijen/web-sdk';
 import type { ReactNode } from 'react';
-import { DOCUMENT_PREVIEW_MAX_BYTES } from '../../../shared/file-kind.ts';
 import { CodePreview } from '../code-preview.tsx';
 import { CsvPreview } from './csv-preview.tsx';
 import { ImagePreview } from './image-preview.tsx';

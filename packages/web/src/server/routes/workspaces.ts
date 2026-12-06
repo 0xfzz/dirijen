@@ -4,7 +4,7 @@
 
 import { resolve } from 'node:path';
 import * as v from 'valibot';
-import { createGitWorktree, inspectGitWorktrees, removeGitWorktree } from '../git-worktree.ts';
+import { createGitWorktree, inspectGitWorktrees, removeGitWorktree } from '../git/git-worktree.ts';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, requireDirectory, type WireModule } from '../router.ts';
 
@@ -43,7 +43,7 @@ const deleteWorktreeSchema = v.object({
 
 export const workspaceRoutes: WireModule = {
   name: 'workspaces',
-  register(app, { dirijen, clientState }) {
+  register(app, { dirijen, clientState, hooks }) {
     app.get('/api/workspaces', (c) => c.json(clientState.listWorkspaces()));
 
     app.get('/api/workspaces/:id', (c) => c.json(clientState.getWorkspace(c.req.param('id'))));
@@ -64,6 +64,19 @@ export const workspaceRoutes: WireModule = {
 
     app.delete('/api/workspaces/:id', async (c) => {
       const id = c.req.param('id');
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('workspace.beforeDelete', { workspaceId: id })) as {
+          cancel?: boolean;
+          reason?: string;
+        };
+        if (hooked?.cancel === true) {
+          throw new HttpError(
+            409,
+            'INVALID_STATE',
+            hooked.reason ?? 'workspace deletion blocked by plugin hook',
+          );
+        }
+      }
       const ws = clientState.getWorkspace(id);
 
       // Cascade delete all sessions dependent on this workspace so none are orphaned.

@@ -1,8 +1,8 @@
+import type { AdapterSummary, Session, StreamItem, Usage, Workspace } from '@dirijen/web-sdk';
+import type { SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AdapterSummary, Session, StreamItem, Workspace } from '../../shared/api.ts';
-import type { SessionApi, SystemApi, WorkspaceApi } from '../lib/api.ts';
-import { forgetSessionTitle } from '../thread/session-title.ts';
-import { describeError } from './errors.ts';
+import { forgetSessionTitle } from '../sidebar/session-title.ts';
 import type { EventHub } from './event-hub.ts';
 
 export type SessionsClient = Pick<SystemApi, 'info'> &
@@ -29,6 +29,12 @@ export interface SessionsState {
 
 function byNewest(a: Session, b: Session): number {
   return (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0);
+}
+
+/** A `usage` event is partial; merge it over the last live reading. */
+function patchUsage(session: Session, usage: Usage | null | undefined): Session | null {
+  if (usage === null || usage === undefined) return null;
+  return { ...session, usage: { ...session.usage, ...usage } };
 }
 
 function patchSessionFromEvent(session: Session, item: StreamItem): Session | null {
@@ -71,6 +77,8 @@ function patchSessionFromEvent(session: Session, item: StreamItem): Session | nu
     }
   }
 
+  if (item.stream !== 'agent') return null;
+
   const event = item.event;
   switch (event.type) {
     case 'session.started': {
@@ -94,8 +102,18 @@ function patchSessionFromEvent(session: Session, item: StreamItem): Session | nu
       return { ...session, commands: event.commands, updatedAt: item.at };
     case 'config':
       return { ...session, configOptions: event.options, updatedAt: item.at };
-    case 'turn.completed':
-      return { ...session, updatedAt: item.at };
+    case 'turn.completed': {
+      const touched = { ...session, updatedAt: item.at };
+      return event.usage === undefined ? touched : patchUsage(touched, event.usage);
+    }
+    case 'usage': {
+      const { type: _type, ...usage } = event;
+      return patchUsage(session, usage);
+    }
+    case 'compaction':
+      return event.status === 'completed' && event.tokensAfter !== undefined
+        ? patchUsage(session, { contextTokens: event.tokensAfter })
+        : null;
     default:
       return null;
   }

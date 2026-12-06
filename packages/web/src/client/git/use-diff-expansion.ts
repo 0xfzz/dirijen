@@ -1,5 +1,5 @@
+import type { GitPanelScope, GitPanelViewMode } from '@dirijen/web-sdk';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { GitPanelScope, GitPanelViewMode } from '../../shared/git-types.ts';
 import { useGitApi } from '../hooks/app-context.tsx';
 import {
   buildExpandedRows,

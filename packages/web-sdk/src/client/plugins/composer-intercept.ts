@@ -1,0 +1,77 @@
+/**
+ * Composer submit interception registry (PRD §4.2).
+ *
+ * A plugin can rewrite, enrich, validate, or cancel a prompt before it is sent
+ * by registering an interceptor. Interceptors chain like the server hook
+ * pipeline: higher `priority` runs first (outermost) and may call `next()` to
+ * hand control down; returning without calling `next()` cancels the submit.
+ */
+
+export interface ComposerDraft {
+  readonly text: string;
+  readonly references?: readonly unknown[];
+  readonly attachments?: readonly unknown[];
+  readonly [key: string]: unknown;
+}
+
+export type ComposerSubmitInterceptor = (
+  draft: ComposerDraft,
+  next: (nextDraft?: ComposerDraft) => Promise<ComposerDraft | undefined>,
+) => Promise<ComposerDraft | undefined> | ComposerDraft | undefined;
+
+export interface ComposerInterceptorRegistration {
+  readonly id: string;
+  readonly priority: number;
+  readonly pluginId: string;
+  readonly handler: ComposerSubmitInterceptor;
+}
+
+const interceptors = new Map<string, ComposerInterceptorRegistration>();
+
+export function registerComposerInterceptor(registration: ComposerInterceptorRegistration): () => void {
+  interceptors.set(registration.id, registration);
+  return () => {
+    interceptors.delete(registration.id);
+  };
+}
+
+export function getComposerInterceptors(): readonly ComposerInterceptorRegistration[] {
+  return [...interceptors.values()].sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
+}
+
+export async function runComposerInterceptors(
+  initial: ComposerDraft,
+  submit: (draft: ComposerDraft) => Promise<void>,
+): Promise<boolean> {
+  const list = getComposerInterceptors();
+  let cancelled = false;
+
+  const dispatch = async (index: number, current: ComposerDraft): Promise<ComposerDraft | undefined> => {
+    const entry = list[index];
+    if (!entry) {
+      await submit(current);
+      return current;
+    }
+    // `next()` is call-once: an interceptor that calls it twice (or in a loop)
+    // must not re-enter the chain, which would run `submit` once per call and
+    // post the same prompt to the harness repeatedly. Subsequent calls ignore
+    // their argument and resolve with the first forwarded result.
+    let forwardedResult: Promise<ComposerDraft | undefined> | undefined;
+    const next = (nextDraft?: ComposerDraft): Promise<ComposerDraft | undefined> => {
+      forwardedResult ??= dispatch(index + 1, nextDraft === undefined ? current : nextDraft);
+      return forwardedResult;
+    };
+    const result = await entry.handler(current, next);
+    if (result === undefined) {
+      if (forwardedResult === undefined) {
+        cancelled = true;
+        return undefined;
+      }
+      return forwardedResult;
+    }
+    return result;
+  };
+
+  await dispatch(0, initial);
+  return !cancelled;
+}

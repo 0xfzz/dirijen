@@ -95,7 +95,8 @@ test('shadcn lint catches raw HTML controls, raw alerts, hardcoded colors, banne
   );
   await writeFile(
     join(dir, 'src', 'client', 'components', 'ui', 'widget.tsx'),
-    `import { cn } from '@/lib/utils.ts';\nexport const Widget = () => <div data-slot="widget" className={cn('p-1')} />;`,
+    `import { cn } from '@dirijen/web-sdk/ui';
+\nexport const Widget = () => <div data-slot="widget" className={cn('p-1')} />;`,
   );
   await writeFile(
     join(dir, 'src', 'client', 'components', 'banner.tsx'),

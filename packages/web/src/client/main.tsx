@@ -5,23 +5,42 @@
  * opening `/api/events`, renders the Login gate when unauthenticated, and mounts
  * the workspace shell once signed in.
  */
+
+import * as WebSdk from '@dirijen/web-sdk';
+import * as WebSdkClient from '@dirijen/web-sdk/client';
+import { createClient, createClientPluginSdk } from '@dirijen/web-sdk/client';
+import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
+import * as WebSdkDisplay from '@dirijen/web-sdk/display';
+import * as WebSdkUi from '@dirijen/web-sdk/ui';
+import { Overridable, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
+import * as WebSdkUiFormat from '@dirijen/web-sdk/ui/format';
+import * as WebSdkUiUtils from '@dirijen/web-sdk/ui/utils';
+import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as ReactJsxRuntime from 'react/jsx-runtime';
+import * as ReactDOM from 'react-dom';
+import * as ReactDomClient from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
-import { ToastProvider } from '@/components/toast-provider.tsx';
-import { TooltipProvider } from '@/components/ui/tooltip.tsx';
-import { createClient } from '@/lib/api.ts';
 import { LoginScreen } from './auth/login-screen.tsx';
+import { defaultDisplayAdapter } from './display/adapter.tsx';
 import { GalleryPage } from './gallery/gallery-page.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub, type EventHub } from './hooks/event-hub.ts';
-import { useVisualViewportSync } from './hooks/use-visual-viewport.ts';
+import { bootstrapPlugins } from './plugins/bootstrap.ts';
+import { PluginsManagerPage } from './plugins/manager-page.tsx';
+import { registerServiceWorker } from './pwa/register.ts';
 import { Shell } from './shell.tsx';
 import { initTheme } from './theme/index.ts';
 
 const GALLERY_PATHS = new Set(['/__ui-gallery', '/gallery']);
+const PLUGINS_PATHS = new Set(['/plugins']);
 
 function isGalleryPath(pathname: string): boolean {
   return GALLERY_PATHS.has(pathname);
+}
+
+function isPluginsPath(pathname: string): boolean {
+  return PLUGINS_PATHS.has(pathname);
 }
 
 function readUrlSessionId(): string | null {
@@ -34,8 +53,11 @@ function writeUrlState(pathname: string, sessionId: string | null, push = false)
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   url.pathname = pathname;
-  if (isGalleryPath(pathname) || sessionId === null || sessionId === '') url.searchParams.delete('session');
-  else url.searchParams.set('session', sessionId);
+  if (isGalleryPath(pathname) || isPluginsPath(pathname) || sessionId === null || sessionId === '') {
+    url.searchParams.delete('session');
+  } else {
+    url.searchParams.set('session', sessionId);
+  }
   const next = `${url.pathname}${url.search}${url.hash}`;
   if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
     if (push) window.history.pushState(null, '', next);
@@ -62,9 +84,13 @@ function App() {
   const [authEnabled, setAuthEnabled] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [events, setEvents] = useState<EventHub | null>(null);
+  const [pluginsReady, setPluginsReady] = useState(false);
 
   const [galleryOpen, setGalleryOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? isGalleryPath(window.location.pathname) : false,
+  );
+  const [pluginsOpen, setPluginsOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? PLUGINS_PATHS.has(window.location.pathname) : false,
   );
   const [selectedId, setSelectedId] = useState<string | null>(() => readUrlSessionId());
 
@@ -120,6 +146,25 @@ function App() {
     };
   }, [authPhase, client]);
 
+  useEffect(() => {
+    if (authPhase !== 'ready' || events === null) {
+      setPluginsReady(false);
+      return;
+    }
+    let active = true;
+    void bootstrapPlugins({
+      client,
+      sdkFactory: (pluginId) => createClientPluginSdk({ displayAdapter: defaultDisplayAdapter, pluginId }),
+    })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setPluginsReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authPhase, client, events]);
+
   const handleAuthenticated = useCallback(() => {
     setSessionExpired(false);
     setAuthEnabled(true);
@@ -148,10 +193,25 @@ function App() {
     writeUrlState('/', selectedId, true);
   }, [selectedId]);
 
+  const openPlugins = useCallback(() => {
+    setPluginsOpen(true);
+    setGalleryOpen(false);
+    writeUrlState('/plugins', null, true);
+  }, []);
+
+  const closePlugins = useCallback(() => {
+    setPluginsOpen(false);
+    writeUrlState('/', selectedId, true);
+  }, [selectedId]);
+
   useEffect(() => {
     const onPopState = (): void => {
-      setGalleryOpen(isGalleryPath(window.location.pathname));
-      setSelectedId(readUrlSessionId());
+      const path = window.location.pathname;
+      setGalleryOpen(isGalleryPath(path));
+      setPluginsOpen(isPluginsPath(path));
+      if (!isGalleryPath(path) && !isPluginsPath(path)) {
+        setSelectedId(readUrlSessionId());
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -168,25 +228,54 @@ function App() {
     <TooltipProvider delayDuration={350}>
       <ToastProvider>
         {authPhase === 'login' ? (
-          <LoginScreen
-            authApi={client}
-            sessionExpired={sessionExpired}
-            onAuthenticated={handleAuthenticated}
-          />
-        ) : authPhase === 'checking' || events === null ? (
-          <div data-slot="auth-booting" className="min-h-dvh bg-background text-foreground" />
-        ) : (
-          <AppProvider services={{ client, events }}>
-            {galleryOpen ? (
-              <GalleryPage onBack={closeGallery} />
-            ) : (
-              <Shell
-                selectedId={selectedId}
-                onSelect={onSelect}
-                onOpenGallery={openGallery}
-                onLogout={authEnabled ? handleLogout : undefined}
+          <Overridable
+            id="app.login"
+            fallback={() => (
+              <LoginScreen
+                authApi={client}
+                sessionExpired={sessionExpired}
+                onAuthenticated={handleAuthenticated}
               />
             )}
+          />
+        ) : authPhase === 'checking' || events === null || !pluginsReady ? (
+          <div
+            data-slot="auth-booting"
+            className="min-h-dvh bg-background pt-[env(safe-area-inset-top)] text-foreground"
+          />
+        ) : (
+          <AppProvider services={{ client, events }}>
+            <Overridable
+              id="app.root"
+              fallback={() => (
+                <>
+                  <Slot
+                    id="nav.pages"
+                    context={{
+                      selectedId,
+                      pluginsOpen,
+                      galleryOpen,
+                      openPlugins,
+                      openGallery,
+                      onSelect,
+                    }}
+                  />
+                  {galleryOpen ? (
+                    <GalleryPage onBack={closeGallery} />
+                  ) : pluginsOpen ? (
+                    <PluginsManagerPage onBack={closePlugins} />
+                  ) : (
+                    <Shell
+                      selectedId={selectedId}
+                      onSelect={onSelect}
+                      onOpenPlugins={openPlugins}
+                      onOpenGallery={openGallery}
+                      onLogout={authEnabled ? handleLogout : undefined}
+                    />
+                  )}
+                </>
+              )}
+            />
           </AppProvider>
         )}
       </ToastProvider>
@@ -194,9 +283,31 @@ function App() {
   );
 }
 
+const HOST_MODULES: Record<string, unknown> = {
+  react: React,
+  'react-dom': ReactDOM,
+  'react-dom/client': ReactDomClient,
+  'react/jsx-runtime': ReactJsxRuntime,
+  '@dirijen/web-sdk': WebSdk,
+  '@dirijen/web-sdk/display': WebSdkDisplay,
+  '@dirijen/web-sdk/ui': WebSdkUi,
+  '@dirijen/web-sdk/ui/utils': WebSdkUiUtils,
+  '@dirijen/web-sdk/ui/format': WebSdkUiFormat,
+  '@dirijen/web-sdk/client': WebSdkClient,
+};
+
+(window as unknown as { __DIRIJEN_HOST__?: unknown }).__DIRIJEN_HOST__ = {
+  version: '0.1.0',
+  modules: HOST_MODULES,
+  resolve(specifier: string) {
+    return HOST_MODULES[specifier] ?? null;
+  },
+};
+
 const container = document.getElementById('root');
 if (container === null) {
   throw new Error('index.html must contain a mount node with id="root"');
 }
 
 createRoot(container).render(<App />);
+registerServiceWorker();

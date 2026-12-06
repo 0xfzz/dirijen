@@ -2,9 +2,10 @@
  * Live SSE event stream and server/core diagnostic log routes.
  */
 
-import type { LogLevel, LogSource } from '../../shared/api.ts';
+import type { LogLevel, LogSource } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import type { LogBuffer } from '../log-buffer.ts';
+import { subscribePluginEvents } from '../plugins/events.ts';
 import { createSseResponse, parseOptionalIntQuery, type WireModule, type WireServices } from '../router.ts';
 
 const VALID_LOG_LEVELS = new Set<LogLevel>(['debug', 'info', 'warn', 'error']);
@@ -47,7 +48,11 @@ function parseLogFilters(query: Record<string, string | undefined>): {
  * Mirror core session/runtime events into `logBuffer` so the web Logs panel
  * reflects harness activity even without separate stderr output.
  */
-export function attachEventLogBridge(dirijen: WireServices['dirijen'], logBuffer: LogBuffer): () => void {
+export function attachEventLogBridge(
+  dirijen: WireServices['dirijen'],
+  logBuffer: LogBuffer,
+  hooks?: WireServices['hooks'],
+): () => void {
   const iterator = dirijen.events.subscribe({})[Symbol.asyncIterator]();
   let stopped = false;
 
@@ -57,6 +62,12 @@ export function attachEventLogBridge(dirijen: WireServices['dirijen'], logBuffer
         const next = await iterator.next();
         if (next.done || stopped) break;
         const item = next.value;
+        if (item.stream === 'agent' && item.event.type === 'permission.request' && hooks !== undefined) {
+          void hooks.run('attention.onRequest', {
+            sessionId: item.sessionId,
+            request: item.event.request,
+          });
+        }
         if (item.stream === 'agent' && item.event.type === 'error') {
           logBuffer.push({
             level: 'error',
@@ -86,7 +97,7 @@ export function attachEventLogBridge(dirijen: WireServices['dirijen'], logBuffer
 
 export const eventRoutes: WireModule = {
   name: 'events',
-  register(app, { dirijen, clientState, logBuffer }) {
+  register(app, { dirijen, clientState, logBuffer, hooks }) {
     app.get('/api/events', (c) => {
       const sessionId = c.req.query('sessionId');
       const backfill = c.req.query('backfill') !== '0' && c.req.query('backfill') !== 'false';
@@ -103,12 +114,53 @@ export const eventRoutes: WireModule = {
           .subscribe({ ...filter, ...(since !== undefined ? { since } : {}) })
           [Symbol.asyncIterator]();
         let aborted = false;
+        let pluginSeq = Date.now();
+        const unsubscribePlugins = subscribePluginEvents((event) => {
+          if (aborted) return;
+          if (
+            sessionId &&
+            event.sessionId !== undefined &&
+            event.sessionId !== null &&
+            event.sessionId !== sessionId
+          ) {
+            return;
+          }
+          pluginSeq += 1;
+          const frame = {
+            stream: 'plugin',
+            seq: pluginSeq,
+            at: event.at,
+            sessionId: event.sessionId ?? null,
+            pluginId: event.pluginId,
+            event: { type: event.type, data: event.data },
+            type: event.type,
+          };
+          sendFrame(frame, String(pluginSeq));
+        });
 
+        let publishChain: Promise<void> = Promise.resolve();
         const emit = (rawItem: Parameters<typeof clientState.decorateStreamItem>[0]): void => {
           const item = clientState.decorateStreamItem(rawItem);
           if (item.seq <= lastSeq) return;
           lastSeq = item.seq;
-          sendFrame(item, String(item.seq));
+          if (hooks === undefined) {
+            sendFrame(item, String(item.seq));
+            return;
+          }
+          publishChain = publishChain
+            .then(async () => {
+              if (aborted) return;
+              const hooked = (await hooks.run('events.onPublish', { item })) as {
+                item?: typeof item;
+                cancel?: boolean;
+              };
+              if (aborted || hooked?.cancel === true) return;
+              const outItem = hooked?.item ?? item;
+              sendFrame(outItem, String(outItem.seq));
+            })
+            .catch(() => {
+              if (!aborted) sendFrame(item, String(item.seq));
+            });
         };
 
         void (async () => {
@@ -143,6 +195,7 @@ export const eventRoutes: WireModule = {
 
         return () => {
           aborted = true;
+          unsubscribePlugins();
           void iterator.return?.();
         };
       });

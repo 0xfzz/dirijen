@@ -7,7 +7,7 @@
  */
 
 import type { Session } from '../../contract/api.ts';
-import type { AgentEvent } from '../../contract/events.ts';
+import type { AgentEvent, Usage } from '../../contract/events.ts';
 import { mergeMcpStatus } from '../../contract/mcp.ts';
 import type { Bus } from '../bus.ts';
 import type { Lifecycle } from './lifecycle.ts';
@@ -21,6 +21,17 @@ export interface ReducerDeps {
 }
 
 export type EventReducer = (session: Session, event: AgentEvent) => void;
+
+/** A `usage` event is a partial report; merge what it says over the last reading. */
+function recordUsage(session: Session, usage: Usage | undefined): void {
+  if (usage === undefined) return;
+  session.usage = { ...session.usage, ...usage };
+}
+
+const usageFields = (event: { type: string } & Usage): Usage => {
+  const { type: _type, ...fields } = event;
+  return fields;
+};
 
 type Handler<T extends AgentEvent['type']> = (
   session: Session,
@@ -96,6 +107,30 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     'session.info'(session, event) {
       if (!event.title || session.title) return;
       session.title = event.title;
+      lifecycle.touch(session);
+    },
+
+    // Live telemetry. These handlers never replace the session object, so a
+    // frequent `usage` stream (ACP sends one per chunk) costs no persistence
+    // write; `turn.completed` persists the final reading.
+    usage(session, event) {
+      recordUsage(session, usageFields(event));
+    },
+
+    'turn.completed'(session, event) {
+      recordUsage(session, event.usage);
+      lifecycle.touch(session);
+    },
+
+    compaction(session, event) {
+      // A finished compaction is a fresh window reading: move the meter now
+      // rather than waiting for the next turn's usage report.
+      recordUsage(
+        session,
+        event.status === 'completed' && event.tokensAfter !== undefined
+          ? { contextTokens: event.tokensAfter }
+          : undefined,
+      );
       lifecycle.touch(session);
     },
   };

@@ -1,18 +1,21 @@
-import { Field } from '@/components/field.tsx';
-import { Button } from '@/components/ui/button.tsx';
+import type { Session } from '@dirijen/web-sdk';
+import type { SessionApi } from '@dirijen/web-sdk/client';
 import {
+  Button,
   Dialog,
   DialogBody,
   DialogClose,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import type { Session } from '../../../shared/api.ts';
+  Field,
+  Input,
+} from '@dirijen/web-sdk/ui';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import type { SessionApi } from '../../lib/api.ts';
-import { rememberSessionTitle } from '../session-title.ts';
+import { shouldShowFieldError, validateRequiredText } from '../../lib/form-validation.ts';
+import { rememberSessionTitle } from '../../sidebar/session-title.ts';
 import { useAction, useStaged } from './action.ts';
 import { RefusalNotice } from './refusal.tsx';
 
@@ -37,11 +40,29 @@ export function RenameDialog({
 }) {
   const { upsertSession } = useSessionSync();
   const [title, setTitle] = useStaged(session.title ?? '');
+  const [touched, setTouched] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const action = useAction();
-  const trimmed = title.trim();
 
-  const rename = (): void => {
-    if (trimmed === '' || action.pending) return;
+  useEffect(() => {
+    if (!open) {
+      setTouched(false);
+      setAttempted(false);
+    }
+  }, [open]);
+
+  const trimmed = title.trim();
+  const rawTitleError = validateRequiredText(title, 'Title');
+  const titleError = shouldShowFieldError(touched, attempted, rawTitleError);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (action.pending) return;
+    setAttempted(true);
+    if (rawTitleError !== null) {
+      document.getElementById('rename-title')?.focus();
+      return;
+    }
     action.run(async () => {
       const updated = await client.rename(session.id, { title: trimmed });
       const next = updated.title ?? trimmed;
@@ -56,42 +77,47 @@ export function RenameDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} aria-label="Rename conversation">
       <DialogHeader>
-        <DialogTitle>Rename conversation</DialogTitle>
+        <div className="min-w-0 flex-1">
+          <DialogTitle>Rename conversation</DialogTitle>
+          <DialogDescription>
+            Custom names stay pinned and are never overwritten by automatic suggestions.
+          </DialogDescription>
+        </div>
         <DialogClose label="Close rename" onClick={() => onOpenChange(false)} />
       </DialogHeader>
-      <DialogBody>
-        <div className="space-y-2">
-          <Field
-            label="Title"
-            htmlFor="rename-title"
-            hint="A name you give is kept: the harness's own suggestion never replaces it."
+      <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <DialogBody>
+          <div className="space-y-2">
+            <Field label="Title" htmlFor="rename-title" required error={titleError}>
+              <Input
+                id="rename-title"
+                value={title}
+                required
+                onChange={(event) => setTitle(event.target.value)}
+                onBlur={() => setTouched(true)}
+                placeholder={session.title ?? 'A name you will recognise'}
+                enterKeyHint="done"
+                disabled={action.pending}
+                autoFocus
+              />
+            </Field>
+            <RefusalNotice refusal={action.refusal} />
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => onOpenChange(false)}
+            disabled={action.pending}
           >
-            <Input
-              id="rename-title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  rename();
-                }
-              }}
-              placeholder={session.title ?? 'A name you will recognise'}
-              disabled={action.pending}
-              autoFocus
-            />
-          </Field>
-          <RefusalNotice refusal={action.refusal} />
-        </div>
-      </DialogBody>
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={action.pending}>
-          Cancel
-        </Button>
-        <Button type="button" onClick={rename} disabled={action.pending || trimmed === ''}>
-          {action.pending ? 'Saving…' : 'Save'}
-        </Button>
-      </DialogFooter>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={action.pending}>
+            {action.pending ? 'Saving…' : 'Save'}
+          </Button>
+        </DialogFooter>
+      </form>
     </Dialog>
   );
 }

@@ -1,17 +1,27 @@
-import { cn } from '@/lib/utils.ts';
-import type { Message } from '../../../shared/api.ts';
+import type { Message, Usage } from '@dirijen/web-sdk';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { contextDisplay, liveContext } from '../../lib/context-usage.ts';
 
 /**
  * How full the harness's context window is, shown in the composer.
  *
  * Renders nothing until a harness has reported a reading: an empty meter would
- * imply a window we know nothing about. While a turn streams the figure includes
- * an estimate of the reply (see lib/context-usage.ts), so the bar moves during a
- * long answer instead of jumping once it ends.
+ * imply a window we know nothing about. The reading comes from the session's live
+ * usage telemetry (fed by every SSE usage event, including mid-turn ones), with
+ * the transcript only as a fallback. While a turn streams, an estimate of the
+ * reply is added only when the harness has not reported this turn already, so the
+ * bar moves during a long answer without jumping at the end.
  */
-export function ContextMeter({ messages, busy }: { messages: readonly Message[]; busy: boolean }) {
-  const reading = liveContext(messages, busy);
+export function ContextMeter({
+  usage,
+  messages,
+  busy,
+}: {
+  usage?: Usage | null;
+  messages: readonly Message[];
+  busy: boolean;
+}) {
+  const reading = liveContext(messages, busy, usage);
   if (reading === null) return null;
 
   const view = contextDisplay(reading);
@@ -48,7 +58,16 @@ export function ContextMeter({ messages, busy }: { messages: readonly Message[];
           />
         </span>
       ) : null}
-      <span className={cn('whitespace-nowrap font-mono text-ui-2xs', tone)}>{view.compactLabel}</span>
+      <span className={cn('whitespace-nowrap font-mono text-ui-2xs', tone)}>
+        {view.hasPercent ? (
+          <>
+            <span className="@[440px]/thread:hidden">{view.percentLabel}</span>
+            <span className="hidden @[440px]/thread:inline">{view.compactLabel}</span>
+          </>
+        ) : (
+          view.compactLabel
+        )}
+      </span>
     </span>
   );
 }

@@ -10,14 +10,20 @@
  * looks like HTML or markdown reads as the literal characters the agent sent.
  */
 
+import type { AttentionRequest } from '@dirijen/web-sdk';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, WarningCircle } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Card, CardContent, CardHeader } from '@/components/ui/card.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { AttentionRequest } from '../../shared/api.ts';
 import {
   type AttentionGates,
   alwaysAllowLabel,
@@ -51,16 +57,19 @@ export function kindLabel(kind: AttentionKind | string): string {
  * React escapes it as a text node; nothing here can become markup.
  */
 export function SafeText({
+  id,
   children,
   className,
   mono = false,
 }: {
+  id?: string | undefined;
   children: string;
   className?: string;
   mono?: boolean;
 }) {
   return (
     <div
+      id={id}
       data-untrusted="text"
       className={cn(
         'text-ui-sm whitespace-pre-wrap break-words text-muted-foreground [overflow-wrap:anywhere]',

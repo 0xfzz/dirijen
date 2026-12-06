@@ -23,7 +23,7 @@ export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen>
   const ctx = createCtx();
   const stateDir = opts.stateDir ?? DEFAULT_STATE_DIR();
 
-  const store = createStore(ctx, { dir: stateDir });
+  const store = createStore(ctx, { dir: stateDir, retain: opts.retain });
   await store.load();
 
   // One ordered log, restored then kept in step. This is what makes the
@@ -31,6 +31,7 @@ export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen>
   const bus = createBus({
     now: () => ctx.clock.now(),
     onItem: (item) => store.append(item),
+    historyLimit: opts.historyLimit,
   });
   const priorLog = await store.readLog();
   bus.seed(priorLog);

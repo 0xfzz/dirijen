@@ -1,0 +1,167 @@
+/**
+ * The Unified Display Translation Adapter's Intermediate Representation.
+ *
+ * Every visual element in the web app — a transcript block, an attention card, a
+ * file preview, a sidebar row, a plugin payload — is described to the renderer as
+ * a `DisplayUnit`: a small, declarative tree of `DisplayNode`s (or, when a plugin
+ * truly needs it, one `custom` React escape hatch). Plugins write a single
+ * `DisplayTranslator` and inherit theme tokens, compact breakpoints, safe text,
+ * collapsible chrome, and error-boundary safety for free.
+ *
+ * The `next` continuation turns translation into a chain of responsibility: a
+ * higher-priority translator may inspect, enrich, wrap, or delegate to the
+ * built-in (priority 0) translators.
+ */
+import type { ReactNode } from 'react';
+import type { AdapterSummary, Message, Session, Workspace } from '../contracts/api.ts';
+
+/** Adapter-declared attention capabilities, derived rather than re-declared. */
+export type AttentionCapabilities = AdapterSummary['attention'];
+
+/** The kind of thing being displayed. `plugin.*` is the extension namespace. */
+export type DisplayDomain =
+  | 'transcript.block'
+  | 'transcript.message'
+  | 'attention.request'
+  | 'file.preview'
+  | 'git.change'
+  | 'tool.change'
+  | 'sidebar.session'
+  | 'sidebar.workspace'
+  | 'inspector.section'
+  | 'log.entry'
+  | `plugin.${string}`;
+
+/** Where the unit will be rendered; lets one translator specialise per surface. */
+export type DisplaySurface =
+  | 'transcript'
+  | 'attention'
+  | 'inspector'
+  | 'sidebar'
+  | 'file-preview'
+  | 'modal'
+  | 'toast'
+  | 'status-bar';
+
+export type DisplayTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+/** The raw input a translator receives. `payload` is domain-specific. */
+export interface DisplayInput<TPayload = unknown> {
+  readonly id: string;
+  readonly domain: DisplayDomain;
+  readonly kind: string;
+  readonly surface: DisplaySurface;
+  readonly payload: TPayload;
+  readonly context: DisplayContext;
+}
+
+export interface DisplayContext {
+  readonly session?: Session;
+  readonly workspace?: Workspace;
+  readonly message?: Message;
+  readonly capabilities?: AttentionCapabilities;
+  readonly compact: boolean;
+  readonly plain?: boolean;
+}
+
+/** A declarative, theme-token-aware UI primitive. */
+export type DisplayNode =
+  | { readonly type: 'text'; readonly text: string; readonly mono?: boolean }
+  | { readonly type: 'markdown'; readonly content: string }
+  | {
+      readonly type: 'code';
+      readonly code: string;
+      readonly language?: string;
+      readonly filename?: string;
+    }
+  | {
+      readonly type: 'diff';
+      readonly oldText?: string;
+      readonly newText?: string;
+      readonly patch?: string;
+      readonly path?: string;
+    }
+  | {
+      readonly type: 'facts';
+      readonly items: ReadonlyArray<{ label: string; value: string; mono?: boolean }>;
+    }
+  | {
+      readonly type: 'table';
+      readonly columns: readonly string[];
+      readonly rows: readonly (readonly string[])[];
+    }
+  | {
+      readonly type: 'status';
+      readonly label: string;
+      readonly tone: DisplayTone;
+      readonly pulse?: boolean;
+    }
+  | {
+      readonly type: 'card';
+      readonly title?: string;
+      readonly description?: string;
+      readonly children: readonly DisplayNode[];
+    }
+  | {
+      readonly type: 'group';
+      readonly direction?: 'row' | 'col';
+      readonly gap?: 'sm' | 'md';
+      readonly children: readonly DisplayNode[];
+    }
+  | {
+      readonly type: 'media';
+      readonly kind: 'image' | 'audio' | 'video' | 'pdf';
+      readonly url: string;
+      readonly name: string;
+    }
+  | { readonly type: 'custom'; readonly render: (ctx: DisplayRenderContext) => ReactNode };
+
+export interface DisplayRenderContext {
+  readonly input: DisplayInput;
+  readonly unit: DisplayUnit;
+  readonly compact: boolean;
+}
+
+export interface DisplayAction {
+  readonly id: string;
+  readonly label: string;
+  readonly tone?: DisplayTone;
+  readonly kind?: 'primary' | 'secondary' | 'danger';
+  readonly onSelect?: (ctx: DisplayRenderContext) => void;
+}
+
+/** The normalized output the renderer consumes. */
+export interface DisplayUnit {
+  readonly id: string;
+  readonly sourcePluginId: string;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly tone?: DisplayTone;
+  readonly collapsible?: { defaultOpen?: boolean; summary?: string };
+  readonly badge?: { label: string; tone?: DisplayTone };
+  readonly body: DisplayNode | readonly DisplayNode[];
+  readonly actions?: readonly DisplayAction[];
+  readonly meta?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The plugin-facing translation contract.
+ *
+ * `translate` receives an optional `next()` that runs the remainder of the chain
+ * (built-ins last). Return `next()` to delegate, wrap its result, or return a
+ * brand-new unit.
+ */
+export interface DisplayTranslator<TPayload = unknown> {
+  readonly id: string;
+  readonly pluginId: string;
+  readonly priority?: number;
+  readonly domains?: readonly DisplayDomain[];
+  readonly kinds?: readonly string[];
+  readonly surfaces?: readonly DisplaySurface[];
+  readonly match?: (input: DisplayInput<TPayload>) => boolean;
+  readonly translate: (
+    input: DisplayInput<TPayload>,
+    next: () => DisplayUnit | null,
+    sdk?: unknown,
+  ) => DisplayUnit | null;
+}

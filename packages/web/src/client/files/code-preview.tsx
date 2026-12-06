@@ -1,4 +1,23 @@
 import {
+  buildPromptReference,
+  languageFromPath,
+  MENTION_OWN_ATTRIBUTE,
+  type MentionLineRange,
+  mentionRange,
+} from '@dirijen/web-sdk';
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+} from '@dirijen/web-sdk/ui';
+import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import {
   ArrowDown,
   ArrowUp,
   BracketsCurly,
@@ -12,28 +31,9 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { copyToClipboard } from '@/lib/format.ts';
 import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
 import { useEscapeDismiss } from '@/lib/use-selection-mention.ts';
-import { cn } from '@/lib/utils.ts';
 import { tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
-import { languageFromPath } from '../../shared/file-kind.ts';
-import {
-  buildPromptReference,
-  MENTION_OWN_ATTRIBUTE,
-  type MentionLineRange,
-  mentionRange,
-} from '../../shared/prompt-reference.ts';
 import {
   analyzeCodeText,
   clampMentionSnippet,
@@ -156,7 +156,12 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
     if (scroller === null || !useVirtual) return;
 
     const updateHeight = (): void => {
-      const nextHeight = scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX;
+      const rawHeight = scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX;
+      const cappedHeight = Math.min(
+        rawHeight,
+        (typeof window !== 'undefined' ? window.innerHeight : rawHeight) || rawHeight,
+      );
+      const nextHeight = Math.max(LINE_HEIGHT_PX, cappedHeight);
       setScrollMetrics((prev) =>
         Math.abs(nextHeight - prev.viewportHeight) >= LINE_HEIGHT_PX / 2
           ? { scrollTop: scroller.scrollTop, viewportHeight: nextHeight }
@@ -193,7 +198,11 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
     if (scroller === null) return;
 
     if (useVirtual) {
-      const viewportHeight = scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX;
+      const viewportHeight = Math.min(
+        scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX,
+        (typeof window !== 'undefined' ? window.innerHeight : FALLBACK_VIEWPORT_HEIGHT_PX) ||
+          FALLBACK_VIEWPORT_HEIGHT_PX,
+      );
       const targetTop = scrollTopForLine(activeMatchLine, {
         totalLines: lines.length,
         viewportHeight,
@@ -401,7 +410,11 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
     if (!useVirtual) return;
     const scroller = containerRef.current;
     if (scroller === null) return;
-    const viewportHeight = scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX;
+    const viewportHeight = Math.min(
+      scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX,
+      (typeof window !== 'undefined' ? window.innerHeight : FALLBACK_VIEWPORT_HEIGHT_PX) ||
+        FALLBACK_VIEWPORT_HEIGHT_PX,
+    );
     const nextWindow = computeVirtualWindow({
       totalLines: lines.length,
       scrollTop: scroller.scrollTop,

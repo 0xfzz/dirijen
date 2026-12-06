@@ -1,4 +1,4 @@
-import type { AdapterInfo } from '../../../shared/api.ts';
+import type { AdapterInfo } from '@dirijen/web-sdk';
 
 /**
  * Capability gating, as data.

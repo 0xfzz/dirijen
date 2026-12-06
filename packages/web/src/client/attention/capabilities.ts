@@ -8,10 +8,10 @@
  * not from a guess about which harness is behind the session.
  *
  * `AttentionCapabilities` is derived from `AdapterSummary['attention']` rather
- * than re-declared: `src/shared/api.ts` is types-only and does not re-export the
+ * than re-declared: `@dirijen/web-sdk` is types-only and does not re-export the
  * name, and a second copy of a core shape is a second thing to keep in step.
  */
-import type { AdapterSummary } from '../../shared/api.ts';
+import type { AdapterSummary } from '@dirijen/web-sdk';
 import type { AttentionKind, AttentionOutcomeType } from './contract.ts';
 
 export type AttentionCapabilities = AdapterSummary['attention'];

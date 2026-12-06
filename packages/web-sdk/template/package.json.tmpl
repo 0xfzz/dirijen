@@ -1,0 +1,35 @@
+{
+  "name": "@dirijen-plugins/{{name}}",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p ."
+  },
+  "exports": {
+    ".": "./dist/server.js",
+    "./client": "./dist/client.js",
+    "./styles.css": "./dist/styles.css"
+  },
+  "dirijen": {
+    "id": "{{id}}",
+    "displayName": "{{displayName}}",
+    "description": "A Dirijen plugin.",
+    "apiVersion": "^1.0.0",
+    "layer": "user",
+    "priority": 100,
+    "server": "./dist/server.js",
+    "client": "./dist/client.js",
+    "styles": "./dist/styles.css",
+    "capabilities": ["display:translate", "ui:slots"]
+  },
+  "peerDependencies": {
+    "@dirijen/web-sdk": "^0.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@dirijen/web-sdk": "^0.1.0",
+    "typescript": "^5.9.3"
+  }
+}

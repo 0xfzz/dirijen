@@ -1,35 +1,50 @@
+import type {
+  AdapterInfo,
+  AdapterNativeResponse,
+  AdapterSummary,
+  Model,
+  Session,
+  Workspace,
+} from '@dirijen/web-sdk';
+import { shouldSubmitPromptOnEnter } from '@dirijen/web-sdk/client';
+import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  EmptyState,
+  IconButton,
+  Input,
+  Textarea,
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
 import {
   ArrowsClockwise,
   ArrowUp,
   CaretRight,
-  Check,
   ClockCounterClockwise,
-  FolderPlus,
-  FolderSimple,
+  FolderOpen,
+  ListBullets,
+  PencilSimple,
   Plus,
-  SlidersHorizontal,
   Terminal,
   X,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChoiceChipGroup } from '@/components/choice-chips.tsx';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { IconButton } from '@/components/icon-button.tsx';
-import { StatusDot, sessionTone } from '@/components/status-badge.tsx';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { Select, SelectItem } from '@/components/ui/select.tsx';
-import { Textarea } from '@/components/ui/textarea.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { AdapterSummary, Session, Workspace } from '../../shared/api.ts';
-import { useSessionApi, useWorkspaceApi } from '../hooks/app-context.tsx';
-import { useTouchOrCompact } from '../hooks/use-compact-viewport.ts';
-import { deriveTitleFromText, folderName, formatRelativeTime, shortPath } from '../lib/format.ts';
-import { shouldSubmitPromptOnEnter } from '../lib/responsive.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAdapterApi, useSessionApi, useSystemApi, useWorkspaceApi } from '../hooks/app-context.tsx';
+import { shouldShowFieldError, validateRequiredText } from '../lib/form-validation.ts';
+import { rememberSessionTitle } from '../sidebar/session-title.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
-import { NewSessionDialog } from './new-session-dialog.tsx';
-import { rememberSessionTitle, sessionListTitle } from './session-title.ts';
+import { AssistantModelPopover } from './new-session/assistant-model-popover.tsx';
+import { readLastTarget, saveLastTarget } from './new-session/last-target.ts';
+import { ModePill } from './new-session/mode-pill.tsx';
+import { NativeResumeTab } from './new-session/native-resume-tab.tsx';
+import { TargetSelectors } from './new-session/target-selectors.tsx';
 
 const STARTER_PROMPTS = [
   {
@@ -61,6 +76,13 @@ const STARTER_PROMPTS = [
   },
 ] as const;
 
+export interface NewSessionDraft {
+  readonly nonce: number;
+  readonly tab?: 'new' | 'resume' | undefined;
+  readonly cwd?: string | undefined;
+  readonly workspaceId?: string | undefined;
+}
+
 export interface OnboardingProps {
   adapters: readonly AdapterSummary[];
   sessions: readonly Session[];
@@ -69,71 +91,237 @@ export interface OnboardingProps {
   recentFolders?: readonly string[];
   refreshing: boolean;
   onRefresh: () => void;
-  /** Optional override: let the caller drive the new-conversation form. */
-  onCreate?: (() => void) | undefined;
-  /** Optional override: let the caller open the resume tab. */
-  onResume?: (() => void) | undefined;
-  /** Optional: jump directly to an existing conversation from the workbench. */
+  /** Optional draft preset applied when navigating to a new conversation from the sidebar or worktree dialog. */
+  draft?: NewSessionDraft | undefined;
+  /** Optional: jump directly to an existing conversation. */
   onSelectSession?: ((sessionId: string) => void) | undefined;
-  /** Called if a new workspace is created inline from the onboarding form. */
+  /** Called if a new workspace is created inline from the composer. */
   onWorkspaceCreated?: ((workspace: Workspace) => void) | undefined;
-  /** Called with the session the form just created or imported. */
+  /** Open the new git branch worktree dialog for the chosen workspace. */
+  onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
+  /** Called with the session the form just created or resumed. */
   onSessionCreated?: ((session: Session) => void) | undefined;
 }
 
 /**
- * First-run and no-selection workbench: full-width composer with harness,
- * workspace, & folder selectors plus quick folder, recent session, and starter shortcuts.
+ * Unified inline onboarding & new-session composer: top folder/workspace
+ * selectors, clean rounded prompt card with assistant/model picker, permission
+ * mode & resume/starter pills below, and inline resume/starter subpanels.
  */
 export function OnboardingState({
   adapters,
-  sessions,
   workspaces = [],
   serverCwd = '',
   recentFolders = [],
   refreshing,
   onRefresh,
-  onCreate,
-  onResume,
-  onSelectSession,
+  draft,
   onWorkspaceCreated,
+  onCreateWorktree,
   onSessionCreated,
 }: OnboardingProps) {
-  const client = useSessionApi();
-  const workspaceClient = useWorkspaceApi();
+  const sessionApi = useSessionApi();
+  const workspaceApi = useWorkspaceApi();
+  const adapterApi = useAdapterApi();
+  const systemApi = useSystemApi();
   const toast = useToast();
   const touchOrCompact = useTouchOrCompact();
   const promptRef = useRef<HTMLTextAreaElement>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [dialogTab, setDialogTab] = useState<'new' | 'resume'>('new');
+
+  const initialSaved = useMemo(() => readLastTarget(), []);
 
   const [adapterId, setAdapterId] = useState(() => adapters[0]?.id ?? '');
-  const [workspaceId, setWorkspaceId] = useState(() => workspaces[0]?.id ?? '');
+  const [adapter, setAdapter] = useState<AdapterInfo | undefined>(undefined);
+  const [models, setModels] = useState<Model[] | undefined>(undefined);
+  const [modelsLoading, setModelsLoading] = useState(false);
+
+  const [workspaceId, setWorkspaceId] = useState(() => {
+    if (draft?.workspaceId && workspaces.some((w) => w.id === draft.workspaceId)) {
+      return draft.workspaceId;
+    }
+    if (initialSaved.workspaceId && workspaces.some((w) => w.id === initialSaved.workspaceId)) {
+      return initialSaved.workspaceId;
+    }
+    return workspaces[0]?.id ?? '';
+  });
   const [creatingWorkspace, setCreatingWorkspace] = useState(() => workspaces.length === 0);
-  const [newWorkspaceName, setNewWorkspaceName] = useState('');
-  const [cwd, setCwd] = useState(serverCwd);
+  const [newWorkspaceName, setNewWorkspaceName] = useState(() => (workspaces.length === 0 ? 'Default' : ''));
+
+  const [cwd, setCwd] = useState(() => {
+    if (draft?.cwd && draft.cwd.trim() !== '') return draft.cwd;
+    if (!draft?.workspaceId && initialSaved.cwd && initialSaved.cwd.trim() !== '') {
+      return initialSaved.cwd;
+    }
+    return serverCwd;
+  });
+
   const [prompt, setPrompt] = useState('');
+  const [title, setTitle] = useState('');
+  const [showTitleInput, setShowTitleInput] = useState(false);
+  const [model, setModel] = useState('');
+  const [freeModel, setFreeModel] = useState('');
+  const [modelQuery, setModelQuery] = useState('');
+  const [mode, setMode] = useState('');
+  const [freeMode, setFreeMode] = useState('');
+
+  const [folderPopoverOpen, setFolderPopoverOpen] = useState(false);
+  const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [assistantPopoverOpen, setAssistantPopoverOpen] = useState(false);
+  const [modePopoverOpen, setModePopoverOpen] = useState(false);
+  const [activeSubpanel, setActiveSubpanel] = useState<'resume' | 'starters' | null>(() =>
+    draft?.tab === 'resume' ? 'resume' : null,
+  );
+
+  const [resumeScope, setResumeScope] = useState<'all' | 'folder'>('all');
+  const [resumeQuery, setResumeQuery] = useState('');
+  const [past, setPast] = useState<AdapterNativeResponse | undefined>(undefined);
+  const [pastLoading, setPastLoading] = useState(false);
+  const [resumingId, setResumingId] = useState<string | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
+  const [workspaceTouched, setWorkspaceTouched] = useState(false);
+  const [cwdTouched, setCwdTouched] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
 
+  const lastDraftNonceRef = useRef(draft?.nonce ?? 0);
+
+  // Sync adapter default when adapters list finishes loading.
   useEffect(() => {
     if (adapterId === '' && adapters[0] !== undefined) setAdapterId(adapters[0].id);
   }, [adapterId, adapters]);
 
+  // Sync workspace selection when workspaces finish loading or get deleted.
   useEffect(() => {
     if (workspaces.length === 0) {
       setWorkspaceId('');
       setCreatingWorkspace(true);
       setNewWorkspaceName((curr) => (curr === '' ? 'Default' : curr));
-    } else if (workspaceId === '' || !workspaces.some((w) => w.id === workspaceId)) {
-      const firstId = workspaces[0]?.id;
-      if (firstId !== undefined) setWorkspaceId(firstId);
+      return;
     }
-  }, [workspaceId, workspaces]);
 
+    if (
+      creatingWorkspace &&
+      !workspaceTouched &&
+      (newWorkspaceName === '' || newWorkspaceName === 'Default')
+    ) {
+      setCreatingWorkspace(false);
+      setNewWorkspaceName('');
+    }
+
+    if (workspaceId === '' || !workspaces.some((w) => w.id === workspaceId)) {
+      const saved = readLastTarget();
+      const preferred =
+        saved.workspaceId && workspaces.some((w) => w.id === saved.workspaceId)
+          ? saved.workspaceId
+          : workspaces[0]?.id;
+      if (preferred !== undefined) setWorkspaceId(preferred);
+    }
+  }, [creatingWorkspace, newWorkspaceName, workspaceId, workspaceTouched, workspaces]);
+
+  // Fill working folder from serverCwd if still blank once server info arrives.
   useEffect(() => {
     if (cwd.trim() === '' && serverCwd !== '') setCwd(serverCwd);
   }, [cwd, serverCwd]);
+
+  // Apply explicit incoming draft requests (from sidebar "+ New chat", workspace "+", or worktree creation).
+  useEffect(() => {
+    if (draft === undefined || draft.nonce === lastDraftNonceRef.current) return;
+    lastDraftNonceRef.current = draft.nonce;
+
+    setTitle('');
+    setShowTitleInput(false);
+    setPrompt('');
+    setRefusal(null);
+    setAttempted(false);
+    setWorkspaceTouched(false);
+    setCwdTouched(false);
+    setFolderPopoverOpen(false);
+    setWorkspacePopoverOpen(false);
+    setBrowserOpen(false);
+    setAssistantPopoverOpen(false);
+    setModePopoverOpen(false);
+    setActiveSubpanel(draft.tab === 'resume' ? 'resume' : null);
+
+    if (draft.workspaceId && workspaces.some((w) => w.id === draft.workspaceId)) {
+      setWorkspaceId(draft.workspaceId);
+      setCreatingWorkspace(false);
+    }
+    if (draft.cwd !== undefined && draft.cwd.trim() !== '') {
+      setCwd(draft.cwd);
+    }
+    if (draft.tab !== 'resume') {
+      requestAnimationFrame(() => promptRef.current?.focus());
+    }
+  }, [draft, workspaces]);
+
+  // Load adapter capabilities and models for the chosen assistant.
+  useEffect(() => {
+    if (adapterId === '') {
+      setAdapter(undefined);
+      setModels(undefined);
+      setModelsLoading(false);
+      return;
+    }
+
+    let live = true;
+    setModelsLoading(true);
+    void Promise.all([adapterApi.adapter(adapterId), adapterApi.adapterModels(adapterId)])
+      .then(([declaration, list]) => {
+        if (!live) return;
+        setAdapter(declaration);
+        setModels(list);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        setRefusal(refusalOf(error));
+      })
+      .finally(() => {
+        if (live) setModelsLoading(false);
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [adapterApi, adapterId]);
+
+  const canResume = adapter?.session.importable === true;
+  useEffect(() => {
+    if (activeSubpanel !== 'resume' || adapterId === '' || !canResume) {
+      if (!canResume) setPast(undefined);
+      return;
+    }
+    const folder = cwd.trim();
+    if (resumeScope === 'folder' && folder === '') {
+      setPast([]);
+      return;
+    }
+
+    let live = true;
+    setPastLoading(true);
+    void adapterApi
+      .adapterNative(adapterId, resumeScope === 'folder' ? { cwd: folder } : {})
+      .then((list) => {
+        if (live) setPast(list);
+      })
+      .catch(() => {
+        if (live) setPast(undefined);
+      })
+      .finally(() => {
+        if (live) setPastLoading(false);
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [activeSubpanel, adapterApi, adapterId, canResume, cwd, resumeScope]);
+
+  const loadDirs = useCallback((path?: string) => systemApi.fsDirs(path), [systemApi]);
+  const createDir = useCallback(
+    (parent: string, name: string) => systemApi.fsMkdir({ parent, name }),
+    [systemApi],
+  );
 
   const folderChoices = useMemo(() => {
     const seen = new Set<string>();
@@ -143,14 +331,25 @@ export function OnboardingState({
       seen.add(candidate);
       out.push(candidate);
     }
-    return out.slice(0, 6);
+    return out.slice(0, 8);
   }, [recentFolders, serverCwd]);
 
-  const recentSessions = useMemo(
-    () =>
-      [...sessions].sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).slice(0, 4),
-    [sessions],
+  const selectedWorkspace = useMemo(
+    () => workspaces.find((ws) => ws.id === workspaceId),
+    [workspaceId, workspaces],
   );
+
+  const filteredPast = useMemo(() => {
+    const list = past ?? [];
+    const q = resumeQuery.trim().toLowerCase();
+    if (q === '') return list;
+    return list.filter(
+      (item) =>
+        (item.title ?? '').toLowerCase().includes(q) ||
+        item.nativeId.toLowerCase().includes(q) ||
+        (item.cwd ?? '').toLowerCase().includes(q),
+    );
+  }, [past, resumeQuery]);
 
   if (adapters.length === 0) {
     return (
@@ -178,38 +377,114 @@ export function OnboardingState({
     );
   }
 
-  const hasWorkspaceTarget =
-    workspaces.length === 0 || creatingWorkspace ? newWorkspaceName.trim() !== '' : workspaceId !== '';
+  const modes = adapter?.permissions.modes ?? [];
+  const modelChoices = models ?? [];
+  const waitingForModels = modelsLoading || (adapterId !== '' && models === undefined);
+  const usesFreeModel = modelChoices.length === 0;
+  const usesFreeMode = modes.length === 0;
 
-  const startQuick = async (): Promise<void> => {
+  const chosenModel = usesFreeModel ? freeModel.trim() : model;
+  const chosenMode = usesFreeMode ? freeMode.trim() : mode;
+
+  const isCreatingWorkspace = workspaces.length === 0 || creatingWorkspace;
+  const rawWorkspaceError = isCreatingWorkspace
+    ? validateRequiredText(newWorkspaceName, 'Workspace name')
+    : workspaceId === ''
+      ? 'Please select a workspace.'
+      : null;
+  const rawCwdError = validateRequiredText(cwd, 'Working folder');
+  const workspaceError = shouldShowFieldError(workspaceTouched, attempted, rawWorkspaceError);
+  const folderError = shouldShowFieldError(cwdTouched, attempted, rawCwdError);
+
+  const chooseAdapter = (next: string): void => {
+    setAdapterId(next);
+    setModel('');
+    setFreeModel('');
+    setModelQuery('');
+    setMode('');
+    setFreeMode('');
+    setPast(undefined);
+    setRefusal(null);
+  };
+
+  const cycleMode = (): void => {
+    if (usesFreeMode || modes.length === 0) return;
+    const cycle = ['', ...modes.map((choice) => choice.id)];
+    const currentIndex = cycle.indexOf(mode);
+    const next = cycle[(currentIndex + 1) % cycle.length] ?? '';
+    setMode(next);
+  };
+
+  const resolveTargetWorkspaceId = async (): Promise<string> => {
+    if (isCreatingWorkspace) {
+      const createdWs = await workspaceApi.createWorkspace({ name: newWorkspaceName.trim() });
+      onWorkspaceCreated?.(createdWs);
+      return createdWs.id;
+    }
+    return workspaceId;
+  };
+
+  const startConversation = async (): Promise<void> => {
+    if (submitting || adapterId === '') return;
+    setAttempted(true);
+
+    if (rawWorkspaceError !== null) {
+      setWorkspacePopoverOpen(true);
+      requestAnimationFrame(() => {
+        document.getElementById('new-session-workspace-name')?.focus();
+      });
+      return;
+    }
+    if (rawCwdError !== null) {
+      setBrowserOpen(false);
+      setFolderPopoverOpen(true);
+      requestAnimationFrame(() => {
+        document.getElementById('new-session-cwd')?.focus();
+      });
+      return;
+    }
+
     const targetCwd = cwd.trim();
     const trimmedPrompt = prompt.trim();
-    if (adapterId === '' || targetCwd === '' || !hasWorkspaceTarget || submitting) return;
+    const trimmedTitle = title.trim();
 
     setSubmitting(true);
     setRefusal(null);
     try {
-      let resolvedWsId = workspaceId;
-      if (workspaces.length === 0 || creatingWorkspace) {
-        const createdWs = await workspaceClient.createWorkspace({ name: newWorkspaceName.trim() });
-        onWorkspaceCreated?.(createdWs);
-        resolvedWsId = createdWs.id;
-      }
-      const derived = trimmedPrompt === '' ? null : deriveTitleFromText(trimmedPrompt, 72);
-      const created = await client.createSession({
+      const resolvedWsId = await resolveTargetWorkspaceId();
+      const derivedTitle =
+        trimmedTitle !== ''
+          ? trimmedTitle
+          : trimmedPrompt === ''
+            ? null
+            : deriveTitleFromText(trimmedPrompt, 72);
+
+      const created = await sessionApi.createSession({
         adapterId,
         cwd: targetCwd,
         workspaceId: resolvedWsId,
-        ...(derived !== null ? { title: derived } : {}),
+        ...(derivedTitle !== null ? { title: derivedTitle } : {}),
+        ...(chosenModel !== '' ? { model: chosenModel } : {}),
+        ...(chosenMode !== '' ? { permissionMode: chosenMode } : {}),
       });
-      if (derived !== null) rememberSessionTitle(created.id, derived);
-      if (trimmedPrompt !== '') {
-        await client.prompt(created.id, { text: trimmedPrompt });
+
+      saveLastTarget(created.workspaceId, targetCwd);
+      if (trimmedTitle === '' && derivedTitle !== null) {
+        rememberSessionTitle(created.id, derivedTitle);
       }
+      if (trimmedPrompt !== '') {
+        await sessionApi.prompt(created.id, { text: trimmedPrompt });
+      }
+
       setPrompt('');
+      setTitle('');
+      setShowTitleInput(false);
       setNewWorkspaceName('');
+      setWorkspaceTouched(false);
+      setCwdTouched(false);
+      setAttempted(false);
       onSessionCreated?.(created);
-      toast.push('Conversation started.', 'success');
+      toast.push(trimmedPrompt === '' ? 'Conversation created.' : 'Conversation started.', 'success');
     } catch (caught) {
       setRefusal(refusalOf(caught));
     } finally {
@@ -217,21 +492,46 @@ export function OnboardingState({
     }
   };
 
-  const openModal = (tab: 'new' | 'resume'): void => {
-    if (tab === 'new' && onCreate !== undefined) {
-      onCreate();
+  const resumeConversation = (
+    nativeId: string,
+    nativeCwd: string | undefined,
+    nativeTitle: string | undefined,
+  ): void => {
+    const targetCwd = (nativeCwd && nativeCwd.trim() !== '' ? nativeCwd : cwd).trim();
+    if (resumingId !== null || targetCwd === '') return;
+    setAttempted(true);
+    if (rawWorkspaceError !== null) {
+      setWorkspacePopoverOpen(true);
+      requestAnimationFrame(() => {
+        document.getElementById('new-session-workspace-name')?.focus();
+      });
       return;
     }
-    if (tab === 'resume' && onResume !== undefined) {
-      onResume();
-      return;
-    }
-    setDialogTab(tab);
-    setDialogOpen(true);
+
+    setResumingId(nativeId);
+    setRefusal(null);
+    void resolveTargetWorkspaceId()
+      .then((resolvedWsId) =>
+        sessionApi.resumeNative({
+          adapterId,
+          nativeId,
+          cwd: targetCwd,
+          workspaceId: resolvedWsId,
+          ...(nativeTitle ? { title: nativeTitle } : {}),
+        }),
+      )
+      .then((opened) => {
+        saveLastTarget(opened.workspaceId, targetCwd);
+        onSessionCreated?.(opened);
+        toast.push('Conversation resumed.', 'success');
+      })
+      .catch((error: unknown) => setRefusal(refusalOf(error)))
+      .finally(() => setResumingId(null));
   };
 
   const applyStarterPrompt = (text: string): void => {
     setPrompt(text);
+    setActiveSubpanel(null);
     requestAnimationFrame(() => {
       const el = promptRef.current;
       if (el !== null) {
@@ -241,381 +541,329 @@ export function OnboardingState({
     });
   };
 
-  const activeFolderLabel = cwd.trim() === '' ? 'No folder selected' : folderName(cwd.trim());
-  const showRecentSessions = recentSessions.length > 0 && onSelectSession !== undefined;
-  const showFoldersSection = folderChoices.length > 0;
+  const hasPromptText = prompt.trim() !== '';
 
   return (
-    <>
-      <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 py-5 @[480px]/thread:px-6 @[480px]/thread:py-8">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-ui-2xl font-semibold tracking-tight text-foreground">
-              {sessions.length === 0 ? 'Welcome to Dirijen' : 'New conversation'}
-            </h2>
-            <p className="mt-0.5 text-ui-sm text-muted-foreground">
-              Pick an assistant and working folder, or reopen a recent workspace thread.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => openModal('resume')}
-              className="gap-1.5"
+    <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 py-6 @[480px]/thread:px-6 @[480px]/thread:py-10">
+      <TargetSelectors
+        workspaces={workspaces}
+        selectedWorkspaceId={workspaceId}
+        selectedWorkspace={selectedWorkspace}
+        creatingWorkspace={creatingWorkspace}
+        newWorkspaceName={newWorkspaceName}
+        workspaceError={workspaceError}
+        folderChoices={folderChoices}
+        cwd={cwd}
+        folderError={folderError}
+        serverCwd={serverCwd}
+        folderPopoverOpen={folderPopoverOpen}
+        workspacePopoverOpen={workspacePopoverOpen}
+        browserOpen={browserOpen}
+        loadDirs={loadDirs}
+        createDir={createDir}
+        onFolderPopoverOpenChange={setFolderPopoverOpen}
+        onWorkspacePopoverOpenChange={setWorkspacePopoverOpen}
+        onBrowserOpenChange={setBrowserOpen}
+        onChooseWorkspace={(nextId) => {
+          setWorkspaceId(nextId);
+          setCreatingWorkspace(false);
+        }}
+        onToggleCreateWorkspace={(creating) => {
+          setCreatingWorkspace(creating);
+          if (creating && newWorkspaceName === '') setNewWorkspaceName('');
+        }}
+        onNewWorkspaceNameChange={setNewWorkspaceName}
+        onWorkspaceBlur={() => setWorkspaceTouched(true)}
+        onCwdChange={setCwd}
+        onCwdBlur={() => setCwdTouched(true)}
+        onCreateWorktree={onCreateWorktree}
+      />
+
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void startConversation();
+        }}
+        className="overflow-hidden rounded-2xl border border-control-border bg-card shadow-composer transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15"
+      >
+        {showTitleInput || title.trim() !== '' ? (
+          <div className="flex items-center gap-2 border-b border-border/50 px-3.5 py-2 @[520px]/thread:px-4">
+            <PencilSimple size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Input
+              id="new-session-title"
+              aria-label="Conversation title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Custom conversation title (optional)"
+              autoComplete="off"
+              className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-ui-sm shadow-none focus-visible:ring-0 touch-or-compact:text-base"
+            />
+            <IconButton
+              label="Hide title input"
+              size="icon-sm"
+              onClick={() => {
+                setTitle('');
+                setShowTitleInput(false);
+              }}
+              className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
             >
-              <ClockCounterClockwise size={13} aria-hidden="true" />
-              <span>Resume…</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => openModal('new')}
-              className="gap-1.5"
-            >
-              <SlidersHorizontal size={13} aria-hidden="true" />
-              <span>Model &amp; options…</span>
-            </Button>
+              <X size={12} aria-hidden="true" />
+            </IconButton>
           </div>
+        ) : null}
+
+        {refusal === null ? null : (
+          <div className="border-b border-border/50 px-3.5 py-2.5 @[520px]/thread:px-4">
+            <RefusalNotice refusal={refusal} />
+          </div>
+        )}
+
+        <div className="px-3.5 pt-3 pb-1.5 @[520px]/thread:px-4 @[520px]/thread:pt-3.5">
+          <Textarea
+            ref={promptRef}
+            variant="bare"
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Tab' && event.shiftKey && !usesFreeMode && modes.length > 0) {
+                event.preventDefault();
+                cycleMode();
+                return;
+              }
+              if (
+                hasPromptText &&
+                shouldSubmitPromptOnEnter(
+                  {
+                    key: event.key,
+                    shiftKey: event.shiftKey,
+                    metaKey: event.metaKey,
+                    ctrlKey: event.ctrlKey,
+                    isComposing: event.nativeEvent.isComposing,
+                  },
+                  touchOrCompact,
+                )
+              ) {
+                event.preventDefault();
+                void startConversation();
+              }
+            }}
+            enterKeyHint={touchOrCompact ? 'enter' : 'send'}
+            placeholder="Ask, plan, or describe a task… (leave blank for an empty chat)"
+            aria-label="First prompt"
+            rows={3}
+            className="min-h-20 max-h-56 text-ui-lg touch-or-compact:text-base @[540px]/thread:min-h-24"
+          />
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-composer">
-          <div className="space-y-2.5 border-b border-border/60 bg-muted/25 px-3.5 py-2.5 @[480px]/thread:px-4">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="text-ui-xs font-medium text-muted-foreground @[480px]/thread:w-16">
-                Assistant
-              </span>
-              <ChoiceChipGroup
-                aria-label="Select harness"
-                selectedId={adapterId}
-                onSelect={setAdapterId}
-                showCheckWhenSelected
-                density="compact"
-                className="min-w-0 flex-1"
-                items={adapters.map((adapter) => ({
-                  id: adapter.id,
-                  label: adapter.name,
-                  badge: adapter.tier === 'T0' ? undefined : adapter.tier,
-                }))}
-              />
-            </div>
-
-            <div className="flex flex-col gap-2 @[480px]/thread:flex-row @[480px]/thread:items-center @[480px]/thread:gap-3">
-              <span className="text-ui-xs font-medium text-muted-foreground @[480px]/thread:w-16 @[480px]/thread:shrink-0">
-                Workspace
-              </span>
-              {workspaces.length === 0 || creatingWorkspace ? (
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <Input
-                    value={newWorkspaceName}
-                    onChange={(event) => setNewWorkspaceName(event.target.value)}
-                    placeholder="Workspace name (e.g. Work, Personal)"
-                    aria-label="New workspace name"
-                    autoComplete="off"
-                    className="h-7.5 min-w-0 flex-1 compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
-                  />
-                  {workspaces.length > 0 ? (
-                    <IconButton
-                      label="Choose existing workspace"
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => setCreatingWorkspace(false)}
-                      className="size-7.5 shrink-0 touch-or-compact:size-8"
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </IconButton>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <Select
-                      aria-label="Workspace"
-                      value={workspaceId}
-                      onValueChange={setWorkspaceId}
-                      className="h-7.5 min-h-7.5 py-0.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:min-h-8"
-                    >
-                      {workspaces.map((ws) => (
-                        <SelectItem key={ws.id} value={ws.id}>
-                          {ws.name}
-                        </SelectItem>
-                      ))}
-                    </Select>
-                  </div>
-                  <IconButton
-                    label="New workspace"
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={() => setCreatingWorkspace(true)}
-                    className="size-7.5 shrink-0 touch-or-compact:size-8"
-                  >
-                    <FolderPlus size={13} aria-hidden="true" />
-                  </IconButton>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2 @[480px]/thread:flex-row @[480px]/thread:items-center @[480px]/thread:gap-3">
-              <span className="text-ui-xs font-medium text-muted-foreground @[480px]/thread:w-16 @[480px]/thread:shrink-0">
-                Folder
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-2 @[480px]/thread:flex-row @[480px]/thread:items-center">
-                <div className="relative flex min-w-0 flex-1 items-center">
-                  <FolderSimple
+        <div className="flex flex-nowrap items-center justify-between gap-2 px-2.5 pt-1 pb-2.5 @[520px]/thread:px-3">
+          <div className="flex min-w-0 items-center gap-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant={showTitleInput ? 'secondary' : 'ghost'}
+                  size="icon-sm"
+                  shape="pill"
+                  aria-label="Conversation options"
+                  title="Conversation options"
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <Plus size={14} weight="bold" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="w-56">
+                <DropdownMenuLabel>Conversation setup</DropdownMenuLabel>
+                <DropdownMenuItem
+                  data-ui="new-session-title-option"
+                  onSelect={() => {
+                    setShowTitleInput(true);
+                    requestAnimationFrame(() => document.getElementById('new-session-title')?.focus());
+                  }}
+                >
+                  <PencilSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="text-ui-sm">Set custom title…</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setBrowserOpen(true);
+                    setFolderPopoverOpen(true);
+                  }}
+                >
+                  <FolderOpen size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="text-ui-sm">Browse working folder…</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => setActiveSubpanel((prev) => (prev === 'resume' ? null : 'resume'))}
+                >
+                  <ClockCounterClockwise
                     size={14}
-                    className="pointer-events-none absolute left-2.5 text-muted-foreground"
+                    className="shrink-0 text-muted-foreground"
                     aria-hidden="true"
                   />
-                  <Input
-                    value={cwd}
-                    onChange={(event) => setCwd(event.target.value)}
-                    placeholder="/path/to/project"
-                    aria-label="Working folder"
-                    spellCheck={false}
-                    autoComplete="off"
-                    className="h-7.5 pl-8 font-mono compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
-                  />
-                </div>
-                {folderChoices.length > 1 ? (
-                  <div className="w-full shrink-0 @[480px]/thread:w-44">
-                    <Select
-                      aria-label="Recent folders"
-                      placeholder="Recent folders…"
-                      value={folderChoices.includes(cwd.trim()) ? cwd.trim() : ''}
-                      onValueChange={(next) => {
-                        if (next !== '') setCwd(next);
-                      }}
-                      className="h-7.5 min-h-7.5 py-0.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:min-h-8"
-                    >
-                      <SelectItem value="">Recent folders…</SelectItem>
-                      {folderChoices.map((path) => (
-                        <SelectItem key={path} value={path} title={path}>
-                          {folderName(path)}
-                        </SelectItem>
-                      ))}
-                    </Select>
-                  </div>
-                ) : null}
-              </div>
-            </div>
+                  <span className="text-ui-sm">Resume past conversation…</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => setActiveSubpanel((prev) => (prev === 'starters' ? null : 'starters'))}
+                >
+                  <ListBullets size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="text-ui-sm">Starter prompts…</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
-          {refusal === null ? null : (
-            <div className="border-b border-border/50 px-3.5 py-2.5 @[480px]/thread:px-4">
-              <RefusalNotice refusal={refusal} />
-            </div>
-          )}
-
-          <div className="px-3.5 pt-3 pb-2 @[480px]/thread:px-4">
-            <Textarea
-              ref={promptRef}
-              variant="bare"
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  prompt.trim() !== '' &&
-                  shouldSubmitPromptOnEnter(
-                    {
-                      key: event.key,
-                      shiftKey: event.shiftKey,
-                      metaKey: event.metaKey,
-                      ctrlKey: event.ctrlKey,
-                      isComposing: event.nativeEvent.isComposing,
-                    },
-                    touchOrCompact,
-                  )
-                ) {
-                  event.preventDefault();
-                  void startQuick();
-                }
-              }}
-              enterKeyHint={touchOrCompact ? 'enter' : 'send'}
-              placeholder="Ask a question, describe a task, or choose a starter below…"
-              aria-label="First prompt"
-              rows={3}
-              className="min-h-24 max-h-56 text-ui-md touch-or-compact:text-base @[540px]/thread:min-h-28"
+          <div className="flex shrink-0 items-center gap-1.5">
+            <AssistantModelPopover
+              open={assistantPopoverOpen}
+              onOpenChange={setAssistantPopoverOpen}
+              adapters={adapters}
+              adapterId={adapterId}
+              onAdapterChange={chooseAdapter}
+              waitingForModels={waitingForModels}
+              usesFreeModel={usesFreeModel}
+              model={model}
+              freeModel={freeModel}
+              modelQuery={modelQuery}
+              modelChoices={modelChoices}
+              onModelChange={setModel}
+              onFreeModelChange={setFreeModel}
+              onModelQueryChange={setModelQuery}
             />
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-muted/15 px-3.5 py-2 @[480px]/thread:px-4">
-            <div className="flex min-w-0 items-center gap-2 font-mono text-ui-2xs text-subtle-foreground">
-              <span className="truncate">{activeFolderLabel}</span>
-              {touchOrCompact ? null : (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="hidden @[440px]/thread:inline">⏎ Send · ⇧⏎ Newline</span>
-                  <span className="@[440px]/thread:hidden">⏎ Send</span>
-                </>
-              )}
-            </div>
-            <Button
-              type="button"
-              size="xs"
-              variant={prompt.trim() === '' ? 'secondary' : 'default'}
-              disabled={submitting || adapterId === '' || cwd.trim() === '' || !hasWorkspaceTarget}
-              onClick={() => void startQuick()}
-              className="gap-1.5 px-3"
-            >
-              {prompt.trim() === '' ? (
-                <>
-                  <Plus size={13} weight="bold" aria-hidden="true" />
-                  <span>{submitting ? 'Starting…' : 'Open blank chat'}</span>
-                </>
-              ) : (
-                <>
-                  <ArrowUp size={13} weight="bold" aria-hidden="true" />
-                  <span>{submitting ? 'Starting…' : 'Send & start'}</span>
-                </>
-              )}
-            </Button>
+            {hasPromptText ? (
+              <Button
+                type="submit"
+                variant="default"
+                size="icon-sm"
+                shape="pill"
+                disabled={submitting || adapterId === ''}
+                aria-label="Send and start conversation"
+                title="Send and start conversation (⏎)"
+              >
+                <ArrowUp size={14} weight="bold" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                variant="secondary"
+                size="xs"
+                shape="pill"
+                disabled={submitting || adapterId === ''}
+                aria-label="Create conversation"
+                title="Start a blank conversation"
+                className="h-7 gap-1 px-2.5 font-medium"
+              >
+                <Plus size={12} weight="bold" aria-hidden="true" />
+                <span>{submitting ? 'Starting…' : 'Start blank'}</span>
+              </Button>
+            )}
           </div>
         </div>
+      </form>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 @[600px]/thread:grid-cols-2">
-          {showFoldersSection ? (
-            <section className="flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/70">
-              <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
-                <h3 className="text-ui-xs font-medium text-muted-foreground">Project folders</h3>
-                <span className="font-mono text-ui-2xs text-subtle-foreground">{folderChoices.length}</span>
-              </div>
-              <div className="divide-y divide-border/50">
-                {folderChoices.slice(0, 4).map((path) => {
-                  const active = cwd.trim() === path;
-                  return (
-                    <Button
-                      key={path}
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setCwd(path)}
-                      title={path}
-                      className={cn(
-                        'h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left font-normal',
-                        active ? 'bg-accent/55 hover:bg-accent/70' : 'hover:bg-accent/40',
-                      )}
-                    >
-                      <span className="flex min-w-0 flex-1 items-center gap-2">
-                        <FolderSimple
-                          size={14}
-                          className={active ? 'shrink-0 text-foreground' : 'shrink-0 text-muted-foreground'}
-                          aria-hidden="true"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-ui-xs font-medium text-foreground">
-                            {folderName(path)}
-                          </span>
-                          <span className="block truncate font-mono text-ui-2xs text-muted-foreground">
-                            {shortPath(path, 3)}
-                          </span>
-                        </span>
-                      </span>
-                      {active ? (
-                        <Check size={13} weight="bold" className="shrink-0 text-primary" aria-hidden="true" />
-                      ) : (
-                        <CaretRight
-                          size={12}
-                          className="shrink-0 text-subtle-foreground"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </Button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 px-0.5">
+        <ModePill
+          open={modePopoverOpen}
+          onOpenChange={setModePopoverOpen}
+          usesFreeMode={usesFreeMode}
+          mode={mode}
+          freeMode={freeMode}
+          modes={modes}
+          onModeChange={setMode}
+          onFreeModeChange={setFreeMode}
+        />
 
-          {showRecentSessions ? (
-            <section className="flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/70">
-              <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
-                <h3 className="text-ui-xs font-medium text-muted-foreground">Recent conversations</h3>
-                <span className="font-mono text-ui-2xs text-subtle-foreground">{sessions.length}</span>
-              </div>
-              <div className="divide-y divide-border/50">
-                {recentSessions.map((item) => {
-                  const time = formatRelativeTime(item.updatedAt ?? item.createdAt);
-                  return (
-                    <Button
-                      key={item.id}
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => onSelectSession(item.id)}
-                      className="h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left font-normal hover:bg-accent/40"
-                    >
-                      <span className="flex min-w-0 flex-1 items-center gap-2">
-                        <StatusDot
-                          tone={sessionTone(item.state)}
-                          pulse={item.state === 'working' || item.state === 'starting'}
-                          className="size-1.5"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-ui-xs font-medium text-foreground">
-                            {sessionListTitle(item)}
-                          </span>
-                          <span className="flex items-center gap-1.5 truncate font-mono text-ui-2xs text-muted-foreground">
-                            <span>{item.adapterId}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="truncate">{folderName(item.cwd)}</span>
-                          </span>
-                        </span>
-                      </span>
-                      {time !== '' ? (
-                        <span className="shrink-0 font-mono text-ui-2xs text-subtle-foreground">{time}</span>
-                      ) : null}
-                    </Button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : (
-            <section
-              className={cn(
-                'flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/70',
-                showFoldersSection ? '' : '@[600px]/thread:col-span-2',
-              )}
-            >
-              <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
-                <h3 className="text-ui-xs font-medium text-muted-foreground">Quick starters</h3>
-                <span className="font-mono text-ui-2xs text-subtle-foreground">1-click fill</span>
-              </div>
-              <div className="divide-y divide-border/50">
-                {STARTER_PROMPTS.map((item) => (
-                  <Button
-                    key={item.id}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => applyStarterPrompt(item.prompt)}
-                    className="h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left font-normal hover:bg-accent/40"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-ui-xs font-medium text-foreground">
-                        {item.title}
-                      </span>
-                      <span className="block truncate text-ui-2xs text-muted-foreground">{item.hint}</span>
-                    </span>
-                    <CaretRight size={12} className="shrink-0 text-subtle-foreground" aria-hidden="true" />
-                  </Button>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
+        <Button
+          type="button"
+          variant={activeSubpanel === 'resume' ? 'secondary' : 'outline'}
+          size="xs"
+          shape="pill"
+          aria-expanded={activeSubpanel === 'resume'}
+          onClick={() => setActiveSubpanel((prev) => (prev === 'resume' ? null : 'resume'))}
+          className="h-7 px-3 text-ui-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          <span>Resume existing</span>
+        </Button>
+
+        <Button
+          type="button"
+          variant={activeSubpanel === 'starters' ? 'secondary' : 'outline'}
+          size="xs"
+          shape="pill"
+          aria-expanded={activeSubpanel === 'starters'}
+          onClick={() => setActiveSubpanel((prev) => (prev === 'starters' ? null : 'starters'))}
+          className="h-7 px-3 text-ui-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          <span>Starters</span>
+        </Button>
       </div>
 
-      <NewSessionDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        defaultTab={dialogTab}
-        workspaces={workspaces}
-        recentFolders={recentFolders}
-        onWorkspaceCreated={onWorkspaceCreated}
-        onCreated={onSessionCreated}
-      />
-    </>
+      {activeSubpanel === 'resume' ? (
+        <section className="mt-3 overflow-hidden rounded-xl border border-border/80 bg-card/80">
+          <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
+            <h3 className="text-ui-xs font-medium text-foreground">
+              Resume past {adapter?.name ?? adapterId} conversation
+            </h3>
+            <IconButton
+              label="Close resume list"
+              size="icon-sm"
+              onClick={() => setActiveSubpanel(null)}
+              className="size-6 text-muted-foreground hover:text-foreground"
+            >
+              <X size={12} aria-hidden="true" />
+            </IconButton>
+          </div>
+          <div className="space-y-2.5 p-3">
+            <NativeResumeTab
+              adapter={adapter}
+              canResume={canResume}
+              resumeQuery={resumeQuery}
+              resumeScope={resumeScope}
+              cwd={cwd}
+              pastLoading={pastLoading}
+              filteredPast={filteredPast}
+              resumingId={resumingId}
+              onResumeQueryChange={setResumeQuery}
+              onResumeScopeChange={setResumeScope}
+              onResume={resumeConversation}
+            />
+          </div>
+        </section>
+      ) : activeSubpanel === 'starters' ? (
+        <section className="mt-3 overflow-hidden rounded-xl border border-border/80 bg-card/80">
+          <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
+            <h3 className="text-ui-xs font-medium text-foreground">Starter prompts</h3>
+            <IconButton
+              label="Close starter prompts"
+              size="icon-sm"
+              onClick={() => setActiveSubpanel(null)}
+              className="size-6 text-muted-foreground hover:text-foreground"
+            >
+              <X size={12} aria-hidden="true" />
+            </IconButton>
+          </div>
+          <div className="divide-y divide-border/50">
+            {STARTER_PROMPTS.map((item) => (
+              <Button
+                key={item.id}
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => applyStarterPrompt(item.prompt)}
+                className="h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left font-normal hover:bg-accent/40"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-ui-xs font-medium text-foreground">{item.title}</span>
+                  <span className="block truncate text-ui-2xs text-muted-foreground">{item.hint}</span>
+                </span>
+                <CaretRight size={12} className="shrink-0 text-subtle-foreground" aria-hidden="true" />
+              </Button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </div>
   );
 }

@@ -1,6 +1,6 @@
+import type { FileKind, SessionFilesTextData } from '@dirijen/web-sdk';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import type { ReactNode } from 'react';
-import type { FileKind } from '../../../shared/file-kind.ts';
-import type { SessionFilesTextData } from '../../../shared/git-types.ts';
 
 export interface FileRef {
   path: string;
@@ -88,10 +88,7 @@ export const unsupportedFilePreviewSpec: FilePreviewAdapterSpec = {
 };
 
 export function formatBytes(size: number | undefined): string {
-  if (size === undefined) return '—';
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return formatFileSize(size, { empty: '—', preciseKb: true }) ?? '—';
 }
 
 export function formatMtime(mtimeMs: number | undefined): string {

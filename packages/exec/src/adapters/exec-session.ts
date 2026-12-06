@@ -15,24 +15,45 @@ import {
 } from '@dirijen/core/adapter';
 import { isRecord } from '../data/get.ts';
 import type { ExecAdapterSpec, Line } from '../spec.ts';
-import { openExecProcess } from '../transport/exec-process.ts';
+import { type ExecProcess, openExecProcess } from '../transport/exec-process.ts';
 import { safeMapLine } from '../transport/spawn-exec.ts';
-import { buildLaunch, compileRules } from './common.ts';
+import { buildLaunch, compileRules, type Launch, mcpServerConfig, stageJsonFile } from './common.ts';
 
 /** How long a control request waits for its answer before the operation fails. */
 const CONTROL_REPLY_MS = 10_000;
 
-export function openExecSession(ctx: CoreCtx, spec: ExecAdapterSpec, launch: SessionLaunch): AgentSession {
+export async function openExecSession(
+  ctx: CoreCtx,
+  spec: ExecAdapterSpec,
+  launch: SessionLaunch,
+): Promise<AgentSession> {
   const frames = spec.session;
   if (!frames) throw new DirijenError('ADAPTER_INVALID', `adapter '${spec.id}' declares no session`);
 
-  const built = buildLaunch(spec, { ...launch, prompt: '' }, {}, 'session');
-  const process = openExecProcess(ctx, {
-    argv: built.argv,
-    cwd: launch.cwd,
-    env: launch.env,
-    onStderr: (line) => ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
-  });
+  // A payload flag that takes a FILE is staged before the argv is built and removed
+  // on `close()`, exactly as the one-turn `run()` path does. Inline JSON would put the
+  // MCP document — env secrets included — on the command line, visible in `ps`.
+  const stagedPaths: string[] = [];
+  const staged: { mcpConfig?: string } = {};
+  if (spec.launch.mcpConfig?.file === 'json' && launch.mcpServers?.length) {
+    staged.mcpConfig = await stageJsonFile(ctx, { mcpServers: mcpServerConfig(launch.mcpServers) }, 'mcp');
+    stagedPaths.push(staged.mcpConfig);
+  }
+
+  let built: Launch;
+  let process: ExecProcess;
+  try {
+    built = buildLaunch(spec, { ...launch, prompt: '' }, staged, 'session');
+    process = openExecProcess(ctx, {
+      argv: built.argv,
+      cwd: launch.cwd,
+      env: launch.env,
+      onStderr: (line) => ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
+    });
+  } catch (error) {
+    await Promise.all(stagedPaths.map((path) => ctx.fs.remove(path).catch(() => undefined)));
+    throw error;
+  }
 
   let nativeId: string | null = launch.resume ?? null;
   let requestSeq = 0;
@@ -133,6 +154,7 @@ export function openExecSession(ctx: CoreCtx, spec: ExecAdapterSpec, launch: Ses
 
     async close() {
       await process.stop();
+      await Promise.all(stagedPaths.map((path) => ctx.fs.remove(path).catch(() => undefined)));
     },
   };
 }

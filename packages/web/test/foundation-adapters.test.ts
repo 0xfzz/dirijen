@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gitToneBadgeVariant } from '../src/client/git/git-panel-view.ts';
-import { clampFloatingAnchor } from '../src/client/lib/mention-anchor.ts';
+import { languageFromPath } from '@dirijen/web-sdk';
 import {
   createBrowserStorage,
   createMemoryStorage,
   readJsonStorage,
   removeStorageItem,
   writeJsonStorage,
-} from '../src/client/lib/storage.ts';
-import { languageFromPath } from '../src/shared/file-kind.ts';
+} from '@dirijen/web-sdk/client';
+import { gitToneBadgeVariant } from '../src/client/git/git-panel-view.ts';
+import { clampFloatingAnchor } from '../src/client/lib/mention-anchor.ts';
 
 test('KeyValueStorage helpers round-trip JSON and tolerate failing backends', () => {
   const mem = createMemoryStorage();

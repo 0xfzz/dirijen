@@ -1,8 +1,6 @@
-import { OptionListItem } from '@/components/option-item.tsx';
-import { SearchInput } from '@/components/search-input.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { Model } from '../../../shared/api.ts';
+import type { Model } from '@dirijen/web-sdk';
+import { Button, OptionListItem, SearchInput } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { filterModels } from './model-filter.ts';
 
 export { filterModels, modelDisplayName } from './model-filter.ts';

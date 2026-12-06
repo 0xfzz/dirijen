@@ -5,13 +5,13 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { parseWorktreePorcelain } from '../src/server/git-worktree.ts';
+import { parseWorktreePorcelain } from '../src/server/git/git-worktree.ts';
 import { boot, post } from './helpers.ts';
 
 const execFileAsync = promisify(execFile);
@@ -187,6 +187,18 @@ test('GET /api/fs/dirs and POST/DELETE /api/workspaces/:id/worktrees support bro
   const wtEntry = entries.find((e) => e.path === worktreeDir);
   assert.ok(mainEntry?.isGitRepo && !mainEntry.isWorktree);
   assert.ok(wtEntry?.isGitRepo && wtEntry.isWorktree);
+
+  // 1b. The folder picker can create a folder, then reports it on the next visit.
+  const createdFolder = await b.call('/api/fs/dirs', post({ parent: root, name: 'new-folder' }));
+  assert.equal(createdFolder.status, 201, JSON.stringify(createdFolder.body));
+  assert.equal(createdFolder.body.path, join(await realpath(root), 'new-folder'));
+  assert.equal((await stat(createdFolder.body.path)).isDirectory(), true);
+
+  const duplicateFolder = await b.call('/api/fs/dirs', post({ parent: root, name: 'new-folder' }));
+  assert.equal(duplicateFolder.status, 409);
+
+  const traversalFolder = await b.call('/api/fs/dirs', post({ parent: root, name: '../escape' }));
+  assert.equal(traversalFolder.status, 400);
 
   // 2. Create workspace and start a session on `mainDir`, then create and remove a linked worktree.
   const ws = await b.call('/api/workspaces', post({ name: 'Repo' }));

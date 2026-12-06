@@ -47,6 +47,8 @@ export interface BootOptions {
   /** Reuse a state directory (a restart). The caller then owns its cleanup. */
   stateDir?: string;
   turnTimeoutMs?: number;
+  pluginSources?: StartOptions['pluginSources'];
+  safeMode?: boolean;
 }
 
 export async function boot(options: BootOptions = {}): Promise<Booted> {
@@ -67,6 +69,8 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     ...(options.auth ? { auth: options.auth } : {}),
     ...(options.trustProxy ? { trustProxy: true } : {}),
     ...(noAuth ? { noAuth: true } : {}),
+    ...(options.pluginSources !== undefined ? { pluginSources: options.pluginSources } : {}),
+    ...(options.safeMode !== undefined ? { safeMode: options.safeMode } : {}),
   });
 
   let accessToken: string | undefined;

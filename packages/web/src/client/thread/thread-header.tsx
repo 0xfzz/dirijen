@@ -1,3 +1,23 @@
+import type { Session } from '@dirijen/web-sdk';
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  IconButton,
+  Slot,
+  StatusBadge,
+  StatusDot,
+  sessionTone,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import { copyToClipboard, shortPath } from '@dirijen/web-sdk/ui/format';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretDown,
   DotsThreeVertical,
@@ -9,23 +29,11 @@ import {
   Trash,
 } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useState } from 'react';
-import { IconButton } from '@/components/icon-button.tsx';
-import { StatusBadge, StatusDot, sessionTone } from '@/components/status-badge.tsx';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.tsx';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { Session } from '../../shared/api.ts';
 import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
-import { copyToClipboard, shortPath } from '../lib/format.ts';
+import { PanelLauncher } from '../panels/panel-launcher.tsx';
+import type { RightPanelId } from '../panels/panel-pins.ts';
+import { sessionStateLabel } from '../sidebar/session-title.ts';
 import { ThemeControl } from '../theme/theme-control.tsx';
 import { useAction } from './controls/action.ts';
 import { useAdapterInfo } from './controls/adapter-info.ts';
@@ -33,9 +41,6 @@ import { availability, firstReason, idleAvailability } from './controls/capabili
 import { ExportDialog, useSessionExport } from './controls/export-control.tsx';
 import { RefusalNotice } from './controls/refusal.tsx';
 import { RenameDialog } from './controls/rename-dialog.tsx';
-import { PanelLauncher } from './panel-launcher.tsx';
-import type { RightPanelId } from './panel-pins.ts';
-import { sessionStateLabel } from './session-title.ts';
 
 interface ThreadHeaderProps {
   session: Session | undefined;
@@ -268,6 +273,11 @@ export function ThreadHeader({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 @[440px]/thread:gap-1">
+          <Slot
+            id="thread.header.right"
+            context={{ session, title, busy: activeTurn, waitingCount }}
+            className="flex items-center gap-1"
+          />
           {showStateBadge ? (
             <>
               <StatusBadge

@@ -1,9 +1,8 @@
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { Button, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { Warning } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { SegmentedControl } from '@/components/segmented-control.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { Markdown } from '@/transcript/markdown.tsx';
-import { MENTION_LABEL_ATTRIBUTE } from '../../../shared/prompt-reference.ts';
 import { CodePreview } from '../code-preview.tsx';
 import { LARGE_MARKDOWN_CHAR_THRESHOLD } from '../code-preview-perf.ts';
 

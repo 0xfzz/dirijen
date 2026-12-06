@@ -25,11 +25,23 @@ test('serves the built UI shell and its two assets', async (t) => {
   assert.match(html, /id="root"/);
   assert.match(html, /\/app\.js/);
   assert.match(html, /\/globals\.css/);
+  assert.match(html, /\/manifest\.webmanifest/);
+  // Every build versions its bundle URLs, so a stale cache entry is never reused.
+  assert.match(html, /\/app\.js\?v=[0-9a-f]{12}/);
+  assert.match(html, /\/globals\.css\?v=[0-9a-f]{12}/);
+  assert.match(html, /\/theme-init\.js\?v=[0-9a-f]{12}/);
 
   // The UI is served from the same origin as the API (no CORS surface).
   const app = await b.fetch('/app.js');
   assert.equal(app.status, 200);
   assert.match(app.headers.get('content-type') ?? '', /javascript/);
+  assert.equal(app.headers.get('cache-control'), 'no-cache');
+
+  const versioned = /\/app\.js\?v=([0-9a-f]{12})/.exec(html)?.[1];
+  assert.ok(versioned, 'index.html must version app.js');
+  const pinned = await b.fetch(`/app.js?v=${versioned}`);
+  assert.equal(pinned.status, 200);
+  assert.equal(pinned.headers.get('cache-control'), 'no-cache');
 
   const bundle = await app.text();
   assert.ok(bundle.length > 10_000, 'the bundle is a real build, not a stub');
@@ -46,7 +58,7 @@ test('serves the built UI shell and its two assets', async (t) => {
 /**
  * The boundary, proven from the artefact rather than from the source tree.
  *
- * `src/shared/api.ts` imports core as *types only*, so a correct build must emit
+ * `@dirijen/web-sdk` imports core as *types only*, so a correct build must emit
  * a bundle with **no core code in it at all**. If someone ever turns one of those
  * imports into a value import, this fails — which is exactly when it should.
  */
@@ -62,6 +74,47 @@ test('the browser bundle contains no core server code (R1 holds at build time)',
       `the browser bundle must not contain ${marker} — the browser speaks interface C, never core`,
     );
   }
+});
+
+test('serves an installable PWA shell and a build-versioned service worker', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  const manifestRes = await b.fetch('/manifest.webmanifest');
+  assert.equal(manifestRes.status, 200);
+  assert.match(manifestRes.headers.get('content-type') ?? '', /manifest\+json/);
+  const manifest = JSON.parse(await manifestRes.text()) as {
+    name?: string;
+    start_url?: string;
+    icons?: unknown[];
+  };
+  assert.equal(manifest.start_url, '/');
+  assert.ok((manifest.icons ?? []).length >= 2, 'manifest should advertise installable icons');
+
+  const workerRes = await b.fetch('/sw.js');
+  assert.equal(workerRes.status, 200);
+  assert.match(workerRes.headers.get('content-type') ?? '', /javascript/);
+  const worker = await workerRes.text();
+  // A placeholder would mean the build forgot to version the cache.
+  assert.doesNotMatch(worker, /__DIRIJEN_BUILD_VERSION__/);
+  assert.doesNotMatch(worker, /__DIRIJEN_PRECACHE__/);
+  assert.match(worker, /const VERSION = '[0-9a-f]{16}'/);
+  assert.match(worker, /const CACHE_NAME = `\$\{CACHE_PREFIX\}\$\{VERSION\}`/);
+  // The precache must use the same versioned URLs the HTML references, or the
+  // first load after a build would miss the cache and the worker would refetch.
+  const indexHtml = await (await b.fetch('/')).text();
+  for (const asset of ['app.js', 'globals.css', 'theme-init.js']) {
+    const versioned = new RegExp(`/${asset.replace('.', '\\.')}\\?v=[0-9a-f]{12}`).exec(indexHtml)?.[0];
+    assert.ok(versioned, `index.html must version ${asset}`);
+    assert.ok(worker.includes(versioned), `sw.js must precache ${versioned}`);
+  }
+  // Activation must delete every older build's cache.
+  assert.match(worker, /caches\.delete\(/);
+  assert.match(worker, /name !== CACHE_NAME/);
+
+  const icon = await b.fetch('/icons/icon-192.png');
+  assert.equal(icon.status, 200);
+  assert.match(icon.headers.get('content-type') ?? '', /image\/png/);
 });
 
 test('HEAD returns headers without a body', async (t) => {

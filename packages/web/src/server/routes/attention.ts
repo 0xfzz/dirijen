@@ -10,7 +10,7 @@ import {
 } from '@dirijen/core';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
-import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
+import { parseJsonBody, parseQuery, statusForErrorCode, type WireModule } from '../router.ts';
 
 const attentionQuerySchema = v.object({
   sessionId: v.optional(v.string()),
@@ -115,7 +115,7 @@ function formatTurnEndingAnswerPrompt(request: AttentionRequest, outcome: Attent
 
 export const attentionRoutes: WireModule = {
   name: 'attention',
-  register(app, { dirijen, clientState }) {
+  register(app, { dirijen, clientState, hooks }) {
     app.get('/api/attention', async (c) => {
       const q = parseQuery(c, attentionQuerySchema);
       const pending = !(q.pending === 'false' || q.pending === '0');
@@ -146,15 +146,38 @@ export const attentionRoutes: WireModule = {
       let generation = body.generation;
       if (sessionId === undefined || generation === undefined) {
         if (!found) {
-          throw new HttpError(404, 'ATTENTION_INVALID', `unknown attention request '${requestId}'`);
+          throw new HttpError(
+            statusForErrorCode('ATTENTION_INVALID'),
+            'ATTENTION_INVALID',
+            `unknown attention request '${requestId}'`,
+          );
         }
         sessionId ??= found.sessionId;
         generation ??= found.generation;
       }
 
-      const acceptance = await dirijen.attention.answer(sessionId, requestId, generation, outcome);
+      let finalOutcome = outcome;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('attention.beforeAnswer', {
+          requestId,
+          sessionId,
+          outcome: finalOutcome,
+        })) as { outcome?: typeof finalOutcome; cancel?: boolean; reason?: string };
+        if (hooked?.cancel === true) {
+          throw new HttpError(
+            409,
+            'INVALID_STATE',
+            hooked.reason ?? 'attention answer blocked by plugin hook',
+          );
+        }
+        if (hooked?.outcome !== undefined) finalOutcome = hooked.outcome;
+      }
+      const acceptance = await dirijen.attention.answer(sessionId, requestId, generation, finalOutcome);
+      if (hooks !== undefined) {
+        await hooks.run('attention.afterAnswer', { requestId, sessionId, outcome: finalOutcome, acceptance });
+      }
       if (acceptance === 'accepted' && found?.behaviour === 'turn-ending') {
-        const nextPrompt = formatTurnEndingAnswerPrompt(found, outcome);
+        const nextPrompt = formatTurnEndingAnswerPrompt(found, finalOutcome);
         if (nextPrompt !== null) {
           await dirijen.sessions.prompt(sessionId, nextPrompt, { await: false });
           await clientState.onPromptSubmitted(sessionId);

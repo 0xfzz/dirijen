@@ -4,7 +4,7 @@
  * Interface B is a contract; Interface C (`wire.ts` + `src/server/routes/*.ts`)
  * is meant to stay a thin HTTP/SSE projection over it. These tests statically
  * extract every Hono route registration and assert:
- *   1. All 61 Interface C routes are registered without duplicates.
+ *   1. All 81 Interface C routes are registered without duplicates.
  *   2. Non-client-owned routes delegate to `dirijen.<ns>.<method>`.
  *   3. `GET /api/events` uses both `dirijen.events.history(` and `dirijen.events.subscribe(`.
  *   4. No wire/route module reaches past `@dirijen/core` into deep core subpaths.
@@ -28,6 +28,7 @@ const CLIENT_OWNED_ROUTES = new Set<string>([
   'POST /api/auth/refresh',
   'POST /api/auth/logout',
   'GET /api/fs/dirs',
+  'POST /api/fs/dirs',
   'GET /api/fs/files',
   'GET /api/workspaces',
   'GET /api/workspaces/:id',
@@ -48,6 +49,24 @@ const CLIENT_OWNED_ROUTES = new Set<string>([
 ]);
 
 const NO_DIRECT_CALL = new Set<string>(['GET /api/health']);
+
+/**
+ * Platform plugin control plane (`routes/plugins.ts`). These routes manage the
+ * plugin lifecycle and serve plugin assets — they read/write the `plugins`
+ * SQLite tables through the `PluginManager`, not `dirijen.<ns>` — so they are
+ * exempt from the mechanical-map rule alongside the client-owned routes.
+ */
+const PLUGIN_CONTROL_ROUTES = new Set<string>([
+  'GET /api/plugins',
+  'GET /api/plugins/bootstrap',
+  'POST /api/plugins/install',
+  'POST /api/plugins/reorder',
+  'POST /api/plugins/:id/enable',
+  'POST /api/plugins/:id/disable',
+  'PATCH /api/plugins/:id/settings',
+  'DELETE /api/plugins/:id',
+  'GET /api/plugins/:id/assets/:file{.+}',
+]);
 
 interface ParsedRoute {
   key: string;
@@ -93,10 +112,12 @@ function readRouteModules(): {
 
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
+  // 72 built-in interface-C routes + 9 platform plugin-control routes
+  // (`routes/plugins.ts`) = 81.
   assert.equal(
     routes.length,
-    71,
-    `expected 71 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    81,
+    `expected 81 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );
@@ -107,7 +128,12 @@ test('every route has a core call behind it (the mechanical-map rule)', () => {
   const missing: string[] = [];
 
   for (const route of routes) {
-    if (NO_DIRECT_CALL.has(route.key) || CLIENT_OWNED_ROUTES.has(route.key)) continue;
+    if (
+      NO_DIRECT_CALL.has(route.key) ||
+      CLIENT_OWNED_ROUTES.has(route.key) ||
+      PLUGIN_CONTROL_ROUTES.has(route.key)
+    )
+      continue;
     if (!/\bdirijen\.[a-z]+\s*\.\s*[a-zA-Z]+\(/.test(route.body)) {
       missing.push(`${route.key} (${route.file})`);
     }

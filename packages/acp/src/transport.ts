@@ -42,6 +42,14 @@ const CANCEL_GRACE_MS = 2000;
 /** Pause between drains of the event queue while the prompt is in flight. */
 const DRAIN_INTERVAL_MS = 2;
 
+/** The events that end a turn whose process has exited: a failure, never a clean stop. */
+function processEnded(): AgentEvent[] {
+  return [
+    { type: 'error', message: 'the ACP agent ended during a turn', code: 'EXIT_NONZERO', fatal: true },
+    { type: 'turn.completed', stopReason: 'error' },
+  ];
+}
+
 export interface AcpRunOptions
   extends RunOptions,
     Pick<HandshakeOptions, 'models' | 'modes' | 'forkMethod' | 'modeMap'> {
@@ -120,6 +128,13 @@ export async function* runAcp(
   // cancel, wait out the grace, and only then stop the tree.
   const child = ctx.spawn(command, args, { cwd: opts.cwd, env });
   const rpc = createRpcClient((frame) => void child.write(frame));
+  // Set when the process ends: a turn must notice that, not wait for a reply that will
+  // never come. `rpc.request` settles only when the agent answers, so a child that dies
+  // mid-turn would otherwise leave the drain loop polling forever.
+  let exited = false;
+  void child.exited.then(() => {
+    exited = true;
+  });
   const queue: AgentEvent[] = [];
   const handle = createInboundHandler(
     rpc,
@@ -205,6 +220,10 @@ export async function* runAcp(
         continue;
       }
       if (promptDone) break;
+      if (exited) {
+        for (const event of processEnded()) yield event;
+        return;
+      }
       await new Promise((resolve) => setTimeout(resolve, DRAIN_INTERVAL_MS));
     }
 

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Session } from '../../shared/api.ts';
 import type {
   GitPanelCommit,
   GitPanelFileRow,
   GitPanelMode,
   GitPanelPatchFragment,
   GitPanelScope,
-} from '../../shared/git-types.ts';
+  Session,
+} from '@dirijen/web-sdk';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGitApi } from '../hooks/app-context.tsx';
 import { gitPanelSummary, groupGitPanelFiles } from './git-panel-view.ts';
 import { type ParsedPatchFile, parseGitPatches } from './patch-parser.ts';

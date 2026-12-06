@@ -201,7 +201,7 @@ export async function readAgyHistory(opts: NativeHistoryRequest): Promise<Native
     } finally {
       db.close();
     }
-  } catch {
-    return { messages: [] };
+  } catch (caught) {
+    throw caught instanceof Error ? caught : new Error(String(caught));
   }
 }

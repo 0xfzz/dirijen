@@ -1,6 +1,6 @@
+import type { Block } from '@dirijen/web-sdk';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
 import { CaretRight, Sparkle } from '@phosphor-icons/react';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import type { Block } from '../../shared/api.ts';
 
 type ThinkingBlock = Extract<Block, { type: 'thinking' }>;
 

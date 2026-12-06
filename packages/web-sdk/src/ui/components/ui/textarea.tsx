@@ -1,0 +1,36 @@
+// shadcn/ui textarea (new-york). Thin wrapper over <textarea>.
+import * as React from "react";
+import { cva, type VariantProps } from "class-variance-authority";
+
+import { FIELD_CONTROL_SURFACE } from "../../lib/control-classes.ts";
+import { cn } from "../../lib/utils.ts";
+
+const textareaVariants = cva(
+  "placeholder:text-muted-foreground/85 flex field-sizing-content w-full text-sm outline-none touch-or-compact:text-base",
+  {
+    variants: {
+      variant: {
+        default: `min-h-16 resize-y px-3 py-2 ${FIELD_CONTROL_SURFACE}`,
+        mono: `min-h-16 resize-y px-3 py-2 font-mono ${FIELD_CONTROL_SURFACE}`,
+        bare: "min-h-10 resize-none border-0 bg-transparent px-0 py-0 shadow-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-55",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  },
+);
+
+function Textarea({
+  className,
+  variant,
+  ...props
+}: React.ComponentProps<"textarea"> & VariantProps<typeof textareaVariants>) {
+  return (
+    <textarea
+      data-slot="textarea"
+      className={cn(textareaVariants({ variant }), className)}
+      {...props}
+    />
+  );
+}
+
+export { Textarea, textareaVariants };

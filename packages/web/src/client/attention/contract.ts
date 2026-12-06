@@ -1,5 +1,5 @@
 /**
- * Contract names `src/shared/api.ts` does not re-export, derived from what it
+ * Contract names `@dirijen/web-sdk` does not re-export, derived from what it
  * does export.
  *
  * The shared schema is types-only and intentionally narrow: it re-exports the
@@ -9,7 +9,7 @@
  * exactly what the shared module exists to prevent. So they are *recovered* from
  * `AttentionRequest`/`AttentionOutcome`, and stay in step by construction.
  */
-import type { AttentionOutcome, AttentionRequest } from '../../shared/api.ts';
+import type { AttentionOutcome, AttentionRequest } from '@dirijen/web-sdk';
 
 export type AttentionKind = AttentionRequest['kind'];
 export type AttentionOption = NonNullable<AttentionRequest['options']>[number];

@@ -1,14 +1,19 @@
+import type { Block, Message } from '@dirijen/web-sdk';
+import {
+  AttachmentStrip,
+  Badge,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  CopyButton,
+  EmptyState,
+  Skeleton,
+} from '@dirijen/web-sdk/ui';
+import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { ArrowBendUpLeft, ArrowDown, CaretRight, ChatCircleDots } from '@phosphor-icons/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AttachmentStrip } from '@/components/attachment-strip.tsx';
-import { CopyButton } from '@/components/copy-button.tsx';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import { Skeleton } from '@/components/ui/skeleton.tsx';
-import type { Block, Message } from '../../shared/api.ts';
-import { formatRelativeTime } from '../lib/format.ts';
+import { DisplayTarget } from '../display/adapter.tsx';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { BlockView } from '../transcript/block-view.tsx';
 import { usageNumber } from '../transcript/status.ts';
@@ -200,100 +205,112 @@ const MessageRow = memo(function MessageRow({
       data-agent-id={message.agentId ?? undefined}
       className={isUser ? 'group flex justify-end' : 'group flex justify-start'}
     >
-      <div
-        className={[
-          'min-w-0',
-          isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
-          isSubagent ? 'border-l-2 border-border pl-3' : '',
-        ].join(' ')}
-      >
-        {isSubagent ? (
-          <div className="mb-1 flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-            <Badge variant="outline">Agent</Badge>
-            <span className="truncate font-mono">{message.agentId}</span>
-          </div>
-        ) : null}
-
-        {hasAttachments ? (
-          <AttachmentStrip
-            variant="transcript"
-            align={isUser ? 'end' : 'start'}
-            resolveUrl={resolveAttachmentUrl}
-            items={attachments.map((att, index) => ({
-              key: att.id ?? `${message.id}-att-${index}`,
-              name: att.name,
-              mediaType: att.mediaType,
-              size: att.size,
-              previewUrl:
-                att.previewUrl ??
-                (att.uri?.startsWith('data:') || att.uri?.startsWith('http') ? att.uri : undefined),
-            }))}
-          />
-        ) : null}
-
-        {hideSyntheticBody ? null : (
+      <DisplayTarget
+        input={{
+          id: `msg:${message.id}`,
+          domain: 'transcript.message',
+          kind: message.role,
+          surface: 'transcript',
+          payload: message,
+          context: { message, compact: false },
+        }}
+        fallback={
           <div
-            className={
-              isUser
-                ? 'space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-card'
-                : 'space-y-2.5'
-            }
+            className={[
+              'min-w-0',
+              isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
+              isSubagent ? 'border-l-2 border-border pl-3' : '',
+            ].join(' ')}
           >
-            {message.blocks.length === 0 ? (
-              <div className="text-ui-sm text-muted-foreground">(empty message)</div>
-            ) : isUser || segments === null ? (
-              // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
-              message.blocks.map((block, index) => <BlockView key={index} block={block} plain />)
-            ) : (
-              segments.map((seg) =>
-                seg.kind === 'activity_group' ? (
-                  <ActivityGroup key={`grp-${seg.startIndex}`} blocks={seg.blocks} />
-                ) : (
-                  <BlockView key={`blk-${seg.startIndex}`} block={seg.block} />
-                ),
-              )
-            )}
-          </div>
-        )}
-
-        {!isUser &&
-        (usageText !== null || message.model !== undefined || plainText !== '' || timeText !== '') ? (
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-ui-2xs text-subtle-foreground">
-            {message.model !== undefined ? <span className="font-mono">{message.model}</span> : null}
-            {usageText !== null ? (
-              <span data-block="usage" className="font-mono">
-                {usageText}
-              </span>
+            {isSubagent ? (
+              <div className="mb-1 flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
+                <Badge variant="outline">Agent</Badge>
+                <span className="truncate font-mono">{message.agentId}</span>
+              </div>
             ) : null}
-            {timeText !== '' ? <span>{timeText}</span> : null}
-            {plainText !== '' ? (
-              <CopyButton
-                text={plainText}
-                label="Copy message"
-                iconSize={12}
-                className="text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+
+            {hasAttachments ? (
+              <AttachmentStrip
+                variant="transcript"
+                align={isUser ? 'end' : 'start'}
+                resolveUrl={resolveAttachmentUrl}
+                items={attachments.map((att, index) => ({
+                  key: att.id ?? `${message.id}-att-${index}`,
+                  name: att.name,
+                  mediaType: att.mediaType,
+                  size: att.size,
+                  previewUrl:
+                    att.previewUrl ??
+                    (att.uri?.startsWith('data:') || att.uri?.startsWith('http') ? att.uri : undefined),
+                }))}
               />
             ) : null}
-          </div>
-        ) : isUser && (timeText !== '' || plainText !== '') ? (
-          <div className="mt-1 flex items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
-            {plainText !== '' ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Reuse prompt in composer"
-                title="Reuse in composer"
-                onClick={() => loadPromptInComposer(plainText)}
-                className="size-6 text-subtle-foreground hover:text-foreground"
+
+            {hideSyntheticBody ? null : (
+              <div
+                className={
+                  isUser
+                    ? 'space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-card'
+                    : 'space-y-2.5'
+                }
               >
-                <ArrowBendUpLeft size={12} aria-hidden="true" />
-              </Button>
+                {message.blocks.length === 0 ? (
+                  <div className="text-ui-sm text-muted-foreground">(empty message)</div>
+                ) : isUser || segments === null ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
+                  message.blocks.map((block, index) => <BlockView key={index} block={block} plain />)
+                ) : (
+                  segments.map((seg) =>
+                    seg.kind === 'activity_group' ? (
+                      <ActivityGroup key={`grp-${seg.startIndex}`} blocks={seg.blocks} />
+                    ) : (
+                      <BlockView key={`blk-${seg.startIndex}`} block={seg.block} />
+                    ),
+                  )
+                )}
+              </div>
+            )}
+
+            {!isUser &&
+            (usageText !== null || message.model !== undefined || plainText !== '' || timeText !== '') ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-ui-2xs text-subtle-foreground">
+                {message.model !== undefined ? <span className="font-mono">{message.model}</span> : null}
+                {usageText !== null ? (
+                  <span data-block="usage" className="font-mono">
+                    {usageText}
+                  </span>
+                ) : null}
+                {timeText !== '' ? <span>{timeText}</span> : null}
+                {plainText !== '' ? (
+                  <CopyButton
+                    text={plainText}
+                    label="Copy message"
+                    iconSize={12}
+                    className="text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+                  />
+                ) : null}
+              </div>
+            ) : isUser && (timeText !== '' || plainText !== '') ? (
+              <div className="mt-1 flex items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+                {plainText !== '' ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Reuse prompt in composer"
+                    title="Reuse in composer"
+                    onClick={() => loadPromptInComposer(plainText)}
+                    className="size-6 text-subtle-foreground hover:text-foreground"
+                  >
+                    <ArrowBendUpLeft size={12} aria-hidden="true" />
+                  </Button>
+                ) : null}
+                {timeText !== '' ? <span>{timeText}</span> : null}
+              </div>
             ) : null}
-            {timeText !== '' ? <span>{timeText}</span> : null}
           </div>
-        ) : null}
-      </div>
+        }
+      />
     </div>
   );
 });

@@ -1,10 +1,8 @@
+import type { Block } from '@dirijen/web-sdk';
+import { languageFromPath } from '@dirijen/web-sdk';
+import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
 import { CaretRight, FileMinus, FilePlus, FileText, PencilSimple } from '@phosphor-icons/react';
 import { useMemo } from 'react';
-import { CopyButton } from '@/components/copy-button.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import type { Block } from '../../shared/api.ts';
-import { languageFromPath } from '../../shared/file-kind.ts';
 import { DiffLinesView, DiffStats } from './code-highlight.tsx';
 import { parseUnifiedDiff } from './file-change-parser.ts';
 

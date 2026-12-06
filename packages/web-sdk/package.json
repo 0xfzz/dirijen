@@ -1,0 +1,59 @@
+{
+  "name": "@dirijen/web-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Dirijen web SDK: shared contracts, plugin manifest/lifecycle types, the Unified Display IR, and (via subpaths) the reusable UI kit and client runtime. Depended on by @dirijen/web and every plugin (dependency inversion).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./display": "./src/display/index.ts",
+    "./ui": "./src/ui/index.ts",
+    "./ui/utils": "./src/ui/lib/utils.ts",
+    "./ui/format": "./src/ui/lib/format.ts",
+    "./client": "./src/client/index.ts",
+    "./client/hooks": "./src/client/hooks/index.ts",
+    "./client/hooks/*": "./src/client/hooks/*.ts",
+    "./client/plugins/react": "./src/client/plugins/react-context.ts",
+    "./plugins": "./src/plugins/index.ts",
+    "./server": "./src/server/index.ts",
+    "./dev": "./src/dev/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "npm run typecheck && node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@dirijen/core": "*",
+    "@radix-ui/react-dropdown-menu": "^2.2.1",
+    "@radix-ui/react-scroll-area": "^1.4.0",
+    "@radix-ui/react-separator": "^1.2.0",
+    "@radix-ui/react-slot": "^1.5.0",
+    "@radix-ui/react-tooltip": "^1.4.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "tailwind-merge": "^3.7.0",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "peerDependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "hono": "^4.13.23",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@phosphor-icons/react": { "optional": true },
+    "hono": { "optional": true },
+    "react": { "optional": true },
+    "react-dom": { "optional": true }
+  }
+}

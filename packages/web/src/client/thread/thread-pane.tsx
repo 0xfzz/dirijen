@@ -1,13 +1,12 @@
+import type { Message, Session } from '@dirijen/web-sdk';
+import { Alert, AlertDescription, Button, Overridable, Slot } from '@dirijen/web-sdk/ui';
 import { WarningCircle } from '@phosphor-icons/react';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import type { Message, Session } from '../../shared/api.ts';
+import { Composer } from '../composer/composer.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
-import { Composer } from './composer.tsx';
+import type { RightPanelId } from '../panels/panel-pins.ts';
+import { sessionIsBusy } from '../sidebar/session-title.ts';
 import { OnboardingState } from './onboarding-state.tsx';
-import type { RightPanelId } from './panel-pins.ts';
-import { sessionIsBusy } from './session-title.ts';
 import { ThreadHeader } from './thread-header.tsx';
 import { TranscriptView } from './transcript-view.tsx';
 
@@ -33,10 +32,10 @@ interface ThreadPaneProps {
     recentFolders?: readonly string[];
     refreshing: boolean;
     onRefresh: () => void;
-    onCreate?: (() => void) | undefined;
-    onResume?: (() => void) | undefined;
+    draft?: Parameters<typeof OnboardingState>[0]['draft'];
     onSelectSession?: Parameters<typeof OnboardingState>[0]['onSelectSession'];
     onWorkspaceCreated?: Parameters<typeof OnboardingState>[0]['onWorkspaceCreated'];
+    onCreateWorktree?: Parameters<typeof OnboardingState>[0]['onCreateWorktree'];
     /** Select a session the onboarding form just created. */
     onSessionCreated: Parameters<typeof OnboardingState>[0]['onSessionCreated'];
   };
@@ -80,29 +79,43 @@ export function ThreadPane({
         aria-label="Workspace"
         className="@container/thread flex h-full min-h-0 flex-col bg-background outline-none"
       >
-        <ThreadHeader
-          session={undefined}
-          title={hasSessions ? 'Dirijen' : 'Welcome'}
-          status={status}
-          compact={compact}
-          sessionsOpen={sessionsOpen}
-          activePanel={activePanel}
-          onToggleSessions={onToggleSessions}
-          onTogglePanel={onTogglePanel}
+        <Overridable
+          id="thread.header"
+          props={{ session, title, compact }}
+          fallback={() => (
+            <ThreadHeader
+              session={undefined}
+              title={hasSessions ? 'Dirijen' : 'Welcome'}
+              status={status}
+              compact={compact}
+              sessionsOpen={sessionsOpen}
+              activePanel={activePanel}
+              onToggleSessions={onToggleSessions}
+              onTogglePanel={onTogglePanel}
+            />
+          )}
         />
+        <Slot id="thread.empty" context={{ hasSessions }} />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <div className="my-auto w-full">
-            <OnboardingState
-              adapters={onboarding.adapters}
-              sessions={onboarding.sessions}
-              serverCwd={onboarding.serverCwd}
-              recentFolders={onboarding.recentFolders}
-              refreshing={onboarding.refreshing}
-              onRefresh={onboarding.onRefresh}
-              onCreate={onboarding.onCreate}
-              onResume={onboarding.onResume}
-              onSelectSession={onboarding.onSelectSession}
-              onSessionCreated={onboarding.onSessionCreated}
+            <Overridable
+              id="app.onboarding"
+              fallback={() => (
+                <OnboardingState
+                  adapters={onboarding.adapters}
+                  sessions={onboarding.sessions}
+                  workspaces={onboarding.workspaces}
+                  serverCwd={onboarding.serverCwd}
+                  recentFolders={onboarding.recentFolders}
+                  refreshing={onboarding.refreshing}
+                  onRefresh={onboarding.onRefresh}
+                  draft={onboarding.draft}
+                  onSelectSession={onboarding.onSelectSession}
+                  onWorkspaceCreated={onboarding.onWorkspaceCreated}
+                  onCreateWorktree={onboarding.onCreateWorktree}
+                  onSessionCreated={onboarding.onSessionCreated}
+                />
+              )}
             />
           </div>
         </div>
@@ -127,17 +140,23 @@ export function ThreadPane({
       aria-label="Workspace"
       className="@container/thread flex h-full min-h-0 flex-col bg-background outline-none"
     >
-      <ThreadHeader
-        session={session}
-        title={title}
-        status={status}
-        waitingCount={waitingCount}
-        compact={compact}
-        sessionsOpen={sessionsOpen}
-        activePanel={activePanel}
-        onToggleSessions={onToggleSessions}
-        onTogglePanel={onTogglePanel}
-        onDelete={onDeleteSession}
+      <Overridable
+        id="thread.header"
+        props={{ session, title, compact }}
+        fallback={() => (
+          <ThreadHeader
+            session={session}
+            title={title}
+            status={status}
+            waitingCount={waitingCount}
+            compact={compact}
+            sessionsOpen={sessionsOpen}
+            activePanel={activePanel}
+            onToggleSessions={onToggleSessions}
+            onTogglePanel={onTogglePanel}
+            onDelete={onDeleteSession}
+          />
+        )}
       />
       {error === null ? null : (
         <div className="shrink-0 border-b border-destructive/40 px-4 py-2 max-compact:px-3">
@@ -146,6 +165,7 @@ export function ThreadPane({
           </Alert>
         </div>
       )}
+      <Slot id="transcript.above" context={{ session, busy, messages }} />
       <TranscriptView
         key={`transcript:${session.id}`}
         messages={messages}
@@ -156,6 +176,7 @@ export function ThreadPane({
         loadingOlder={loadingOlder}
         onLoadOlder={onLoadOlder}
       />
+      <Slot id="transcript.below" context={{ session, busy, messages }} />
 
       {waitingCount > 0 ? (
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">

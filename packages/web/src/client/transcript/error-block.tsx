@@ -1,7 +1,6 @@
+import type { Block } from '@dirijen/web-sdk';
+import { Alert, AlertDescription, Badge } from '@dirijen/web-sdk/ui';
 import { WarningCircle } from '@phosphor-icons/react';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import type { Block } from '../../shared/api.ts';
 
 type ErrorBlock = Extract<Block, { type: 'error' }>;
 

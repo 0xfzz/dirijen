@@ -3,17 +3,19 @@
  *
  * Two figures, deliberately kept apart:
  *
- *   - **measured** — the newest `usage` block in the transcript: what the harness
- *     itself reported when a turn ended (`Usage.contextTokens` / `contextWindow`).
- *   - **estimated** — the reply streaming right now. No harness reports a figure
- *     until the turn finishes, so a measured-only meter would sit still through a
- *     long answer and then jump. The estimate is chars/4, the same rule the
- *     reference UI uses, and it is never presented as a measurement.
+ *   - **measured** — the live telemetry on the session, updated on every `usage`
+ *     event (ACP sends one per chunk) and on compaction/turn completion. The
+ *     transcript's newest usage block is only a fallback for sessions whose live
+ *     reading has not arrived yet — a bounded log or compaction must never make
+ *     the current reading disappear.
+ *   - **estimated** — the reply streaming right now, added only when the harness
+ *     has not already reported a figure for this turn. The estimate is chars/4,
+ *     the same rule core uses, and is never presented as a measurement.
  *
  * Everything is optional. An unknown window renders as "—" rather than a
  * confident "0%": a percentage without a denominator would be invented.
  */
-import type { Block, Message } from '../../shared/api.ts';
+import type { Block, Message, Usage } from '@dirijen/web-sdk';
 
 export type ContextLevel = 'normal' | 'warning' | 'critical';
 
@@ -51,6 +53,14 @@ export function measuredContext(messages: readonly Message[]): ContextReading | 
   return null;
 }
 
+/** Map the session's live usage telemetry to a display reading. */
+export function readingFromUsage(usage: Usage | null | undefined): ContextReading {
+  return {
+    ...(usage?.contextTokens === undefined ? {} : { tokens: usage.contextTokens }),
+    ...(usage?.contextWindow === undefined ? {} : { contextWindow: usage.contextWindow }),
+  };
+}
+
 /** The same chars/4 rule core uses for its own token projections. */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
@@ -84,10 +94,22 @@ export function inFlightTokens(messages: readonly Message[]): number {
   return last.blocks.reduce((total, block) => total + blockTokens(block), 0);
 }
 
-/** A reading plus the reply still streaming, clamped to the window. */
-export function liveContext(messages: readonly Message[], busy: boolean): ContextReading | null {
-  const measured = measuredContext(messages);
-  if (measured === null) return null;
+/**
+ * The live reading plus the reply still streaming, clamped to the window.
+ *
+ * `usage` is the session's event-fed telemetry; it wins over the transcript
+ * block because it is both fresher and independent of log retention. Fields the
+ * harness has not reported fall back to the newest transcript block.
+ */
+export function liveContext(
+  messages: readonly Message[],
+  busy: boolean,
+  usage?: Usage | null,
+): ContextReading | null {
+  const reported = readingFromUsage(usage);
+  const fromTranscript = measuredContext(messages);
+  const measured = isEmpty(reported) ? fromTranscript : { ...(fromTranscript ?? {}), ...reported };
+  if (measured === null || measured === undefined || isEmpty(measured)) return null;
   const flight = busy ? inFlightTokens(messages) : 0;
   if (flight === 0 || measured.tokens === undefined) return measured;
   const total = measured.tokens + flight;

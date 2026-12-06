@@ -1,17 +1,17 @@
-import { ArrowLeft, At, CaretDown, CaretUp, Check, Columns, TextAlignLeft } from '@phosphor-icons/react';
-import type { MouseEvent as ReactMouseEvent, ReactNode, PointerEvent as ReactPointerEvent } from 'react';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
+import type { GitPanelFileRow, GitPanelViewMode } from '@dirijen/web-sdk';
 import {
+  Badge,
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.tsx';
-import { cn } from '@/lib/utils.ts';
+} from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { ArrowLeft, At, CaretDown, CaretUp, Check, Columns, TextAlignLeft } from '@phosphor-icons/react';
+import type { MouseEvent as ReactMouseEvent, ReactNode, PointerEvent as ReactPointerEvent } from 'react';
 import { DiffStats, tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
-import type { GitPanelFileRow, GitPanelViewMode } from '../../shared/git-types.ts';
 import { gitFileName, gitPanelFileBadge, gitToneBadgeVariant } from './git-panel-view.ts';
 import { changedSpanBetween, type GitDiffRow, type SplitDiffPair } from './patch-parser.ts';
 

@@ -1,10 +1,8 @@
-import { Button } from '@/components/ui/button.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { Select, SelectItem } from '@/components/ui/select.tsx';
-import { Switch } from '@/components/ui/switch.tsx';
-import type { Session } from '../../../shared/api.ts';
+import type { Session } from '@dirijen/web-sdk';
+import type { SessionApi } from '@dirijen/web-sdk/client';
+import { Button, Input, Label, Select, SelectItem, Switch } from '@dirijen/web-sdk/ui';
+import { useId } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import type { SessionApi } from '../../lib/api.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -26,6 +24,7 @@ interface RowProps {
 function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowProps) {
   const { upsertSession } = useSessionSync();
   const action = useAction();
+  const controlId = useId();
   const [staged, setStaged] = useStaged(typeof option.current === 'boolean' ? '' : option.current);
   const [text, setText] = useStaged(typeof option.current === 'boolean' ? '' : option.current);
   const busy = action.pending || blocked;
@@ -41,7 +40,9 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
   return (
     <div className="space-y-1" title={blockReason ?? undefined}>
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-ui-sm text-foreground">{option.name}</span>
+        <Label htmlFor={controlId} className="min-w-0 truncate text-ui-sm font-normal text-foreground">
+          {option.name}
+        </Label>
         <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
           {option.category ?? option.type}
         </span>
@@ -50,6 +51,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
       {option.type === 'boolean' ? (
         <div className="flex items-center gap-2">
           <Switch
+            id={controlId}
             checked={option.current === true}
             onCheckedChange={(next) => apply(next)}
             disabled={busy}
@@ -60,8 +62,16 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
           </span>
         </div>
       ) : option.type === 'select' ? (
-        <div className="flex items-center gap-2">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy && staged !== option.current) apply(staged);
+          }}
+          className="flex items-center gap-2"
+        >
           <Select
+            id={controlId}
             aria-label={`${option.name} (${option.id})`}
             value={staged}
             onValueChange={setStaged}
@@ -73,22 +83,31 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
               </SelectItem>
             ))}
           </Select>
-          <Button type="button" onClick={() => apply(staged)} disabled={busy || staged === option.current}>
+          <Button type="submit" disabled={busy || staged === option.current}>
             Apply
           </Button>
-        </div>
+        </form>
       ) : (
-        <div className="flex items-center gap-2">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy && text !== option.current) apply(text);
+          }}
+          className="flex items-center gap-2"
+        >
           <Input
+            id={controlId}
             aria-label={`${option.name} (${option.id})`}
             value={text}
+            enterKeyHint="done"
             onChange={(event) => setText(event.target.value)}
             disabled={busy}
           />
-          <Button type="button" onClick={() => apply(text)} disabled={busy || text === option.current}>
+          <Button type="submit" disabled={busy || text === option.current}>
             Apply
           </Button>
-        </div>
+        </form>
       )}
 
       <RefusalNotice refusal={action.refusal} />

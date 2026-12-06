@@ -1,6 +1,6 @@
+import type { AdapterInfo } from '@dirijen/web-sdk';
+import type { AdapterApi } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useState } from 'react';
-import type { AdapterInfo } from '../../../shared/api.ts';
-import type { AdapterApi } from '../../lib/api.ts';
 import { type Refusal, refusalOf } from './refusal.tsx';
 
 export type AdapterInfoClient = Pick<AdapterApi, 'adapter'>;

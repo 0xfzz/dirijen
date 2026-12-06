@@ -4,7 +4,7 @@
  */
 
 import { Readable } from 'node:stream';
-import { listDirectory, openFileDownload, readText, searchPaths, statusForFileCode } from '../files.ts';
+import { listDirectory, openFileDownload, readText, searchPaths, statusForFileCode } from '../files/files.ts';
 import { HttpError } from '../http.ts';
 import type { WireModule } from '../router.ts';
 

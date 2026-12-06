@@ -157,6 +157,7 @@ const listSessionsQuerySchema = v.object({
 const messagesQuerySchema = v.object({
   limit: v.optional(v.string()),
   afterSeq: v.optional(v.string()),
+  beforeSeq: v.optional(v.string()),
   roles: v.optional(v.string()),
 });
 
@@ -178,7 +179,7 @@ function parseOptionalBoolQuery(raw: string | undefined, field: string): boolean
 
 export const sessionRoutes: WireModule = {
   name: 'sessions',
-  register(app, { dirijen, clientState, defaultTurnTimeoutMs }) {
+  register(app, { dirijen, clientState, defaultTurnTimeoutMs, hooks }) {
     app.get('/api/sessions', async (c) => {
       const q = parseQuery(c, listSessionsQuerySchema);
       const needingAttention = parseOptionalBoolQuery(q.needingAttention, 'needingAttention');
@@ -201,16 +202,42 @@ export const sessionRoutes: WireModule = {
       const body = await parseJsonBody(c, createSessionSchema);
       await requireDirectory(body.cwd);
       const workspace = clientState.getWorkspace(body.workspaceId);
+      let createBody = body;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.beforeCreate', { body: createBody, workspace })) as {
+          body?: typeof createBody;
+          cancel?: boolean;
+          reason?: string;
+        };
+        if (hooked?.cancel === true) {
+          throw new HttpError(
+            400,
+            'INVALID_BODY',
+            hooked.reason ?? 'session creation rejected by plugin hook',
+          );
+        }
+        if (hooked?.body !== undefined) {
+          createBody = hooked.body;
+        }
+      }
 
-      const session = await dirijen.sessions.create({
-        adapterId: body.adapterId,
-        cwd: body.cwd,
-        ...(body.model !== undefined ? { model: body.model } : {}),
-        ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
-        ...(body.title !== undefined ? { title: body.title } : {}),
-        ...(body.onNoAnswer !== undefined ? { onNoAnswer: body.onNoAnswer } : {}),
+      let session = await dirijen.sessions.create({
+        adapterId: createBody.adapterId,
+        cwd: createBody.cwd,
+        ...(createBody.model !== undefined ? { model: createBody.model } : {}),
+        ...(createBody.permissionMode !== undefined ? { permissionMode: createBody.permissionMode } : {}),
+        ...(createBody.title !== undefined ? { title: createBody.title } : {}),
+        ...(createBody.onNoAnswer !== undefined ? { onNoAnswer: createBody.onNoAnswer } : {}),
       });
 
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.afterCreate', { session, workspace })) as {
+          session?: typeof session;
+        };
+        if (hooked?.session !== undefined) {
+          session = hooked.session;
+        }
+      }
       const decorated = await clientState.onSessionCreated(session, workspace.id);
       return c.json(decorated, 201);
     });
@@ -252,6 +279,19 @@ export const sessionRoutes: WireModule = {
 
     app.delete('/api/sessions/:id', async (c) => {
       const id = c.req.param('id');
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.beforeDelete', { sessionId: id })) as {
+          cancel?: boolean;
+          reason?: string;
+        };
+        if (hooked?.cancel === true) {
+          throw new HttpError(
+            409,
+            'INVALID_STATE',
+            hooked.reason ?? 'session deletion blocked by plugin hook',
+          );
+        }
+      }
       await dirijen.sessions.delete(id);
       await clientState.onDeleted(id);
       return c.body(null, 204);
@@ -383,7 +423,18 @@ export const sessionRoutes: WireModule = {
           ? await clientState.attachments.resolvePromptInputs(attachmentInputs)
           : { coreAttachments: [], displayAttachments: [] };
       const syntheticText = rawText.trim() === '' && coreAttachments.length > 0;
-      const promptText = syntheticText ? 'See attached.' : rawText;
+      let promptText = syntheticText ? 'See attached.' : rawText;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.beforePrompt', { sessionId: id, text: promptText })) as {
+          text?: string;
+          cancel?: boolean;
+          reason?: string;
+        };
+        if (hooked?.cancel === true) {
+          throw new HttpError(409, 'INVALID_STATE', hooked.reason ?? 'prompt rejected by plugin hook');
+        }
+        if (typeof hooked?.text === 'string') promptText = hooked.text;
+      }
 
       const options: PromptOpts = {
         ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
@@ -446,11 +497,18 @@ export const sessionRoutes: WireModule = {
       }
 
       await clientState.onPromptSubmitted(id, rawText);
+      let finalTurn = turn;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.afterPrompt', { sessionId: id, turn: finalTurn })) as {
+          turn?: typeof finalTurn;
+        };
+        if (hooked?.turn !== undefined) finalTurn = hooked.turn;
+      }
       const session = clientState.decorateSession(await dirijen.sessions.get(id));
       return c.json(
         {
           sessionId: id,
-          turnId: turn.id,
+          turnId: finalTurn.id,
           accepted: true,
           state: session.state,
         },
@@ -463,6 +521,7 @@ export const sessionRoutes: WireModule = {
       const q = parseQuery(c, messagesQuerySchema);
       const limit = parseOptionalIntQuery(q.limit, 'limit');
       const afterSeq = parseOptionalIntQuery(q.afterSeq, 'afterSeq');
+      const beforeSeq = parseOptionalIntQuery(q.beforeSeq, 'beforeSeq');
       const roles = q.roles
         ?.split(',')
         .map((role) => role.trim())
@@ -472,13 +531,24 @@ export const sessionRoutes: WireModule = {
         dirijen.sessions.messages(id, {
           ...(limit !== undefined ? { limit } : {}),
           ...(afterSeq !== undefined ? { afterSeq } : {}),
+          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
           ...(roles && roles.length > 0 ? { roles } : {}),
         }),
         dirijen.events.history({ sessionId: id }),
       ]);
       const headSeq = history.at(-1)?.seq ?? 0;
       c.header('x-dirijen-seq', String(headSeq));
-      return c.json(clientState.decorateMessages(id, messages), 200);
+      let finalMessages = messages;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('messages.beforeRespond', {
+          sessionId: id,
+          messages: finalMessages,
+        })) as { messages?: typeof finalMessages };
+        if (Array.isArray(hooked?.messages)) {
+          finalMessages = hooked.messages;
+        }
+      }
+      return c.json(clientState.decorateMessages(id, finalMessages), 200);
     });
 
     app.get('/api/sessions/:id/history', async (c) => {

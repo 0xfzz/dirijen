@@ -5,8 +5,14 @@
       "packages/*/src/**",
       "packages/*/test/**",
       "packages/*/examples/**",
-      "!packages/web/src/client/components/ui/**",
-      "!packages/web/src/client/styles/**"
+      "packages/web-sdk/scripts/**",
+      "packages/web-sdk/template/**",
+      "packages/web/scripts/**",
+      "plugins/*/src/**",
+      "plugins/*/build.mjs",
+      "!packages/web-sdk/src/ui/components/ui/**",
+      "!packages/web/src/client/styles/**",
+      "!plugins/*/dist/**"
     ]
   },
   "formatter": {

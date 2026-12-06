@@ -1,11 +1,8 @@
+import type { Message } from '@dirijen/web-sdk';
+import type { SessionApi } from '@dirijen/web-sdk/client';
+import { Button, Checkbox, Label, Select, SelectItem } from '@dirijen/web-sdk/ui';
 import { ClockCounterClockwise } from '@phosphor-icons/react';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button.tsx';
-import { Checkbox } from '@/components/ui/checkbox.tsx';
-import { Label } from '@/components/ui/label.tsx';
-import { Select, SelectItem } from '@/components/ui/select.tsx';
-import type { Message } from '../../../shared/api.ts';
-import type { SessionApi } from '../../lib/api.ts';
 import { useAction } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -84,6 +81,7 @@ export function RollbackControl({
   const [selected, setSelected] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const confirmId = useId();
+  const turnSelectId = useId();
   const action = useAction();
 
   useEffect(() => {
@@ -138,11 +136,21 @@ export function RollbackControl({
   };
 
   return (
-    <div className="space-y-1.5">
-      <span className="text-ui-sm font-medium text-foreground">Roll back</span>
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && confirmed && chosen !== '') rollback();
+      }}
+      className="space-y-1.5"
+    >
+      <Label htmlFor={turnSelectId} className="block text-ui-sm font-medium text-foreground">
+        Roll back
+      </Label>
 
       {hasTurns ? (
         <Select
+          id={turnSelectId}
           aria-label="Turn to roll back to"
           value={chosen}
           onValueChange={(next) => {
@@ -158,7 +166,7 @@ export function RollbackControl({
           ))}
         </Select>
       ) : (
-        <Select aria-label="Turn to roll back to" value="" disabled>
+        <Select id={turnSelectId} aria-label="Turn to roll back to" value="" disabled>
           <SelectItem value="">{loading ? 'Reading turns…' : 'No turns yet'}</SelectItem>
         </Select>
       )}
@@ -171,7 +179,10 @@ export function RollbackControl({
           disabled={busy || !hasTurns}
           aria-label="Confirm the rollback"
         />
-        <Label htmlFor={confirmId} className="text-ui-2xs font-normal leading-snug text-muted-foreground">
+        <Label
+          htmlFor={confirmId}
+          className="cursor-pointer text-ui-2xs font-normal leading-snug text-muted-foreground"
+        >
           {`Discard this turn and every later one from the conversation${
             chosenLabel === null ? '' : ` (“${chosenLabel}”)`
           }.`}
@@ -179,10 +190,9 @@ export function RollbackControl({
       </div>
 
       <Button
-        type="button"
+        type="submit"
         variant="outline"
         size="sm"
-        onClick={rollback}
         disabled={busy || !confirmed || chosen === ''}
         className="gap-1.5"
       >
@@ -197,6 +207,6 @@ export function RollbackControl({
       <DisabledReason reason={blockReason} />
       <RefusalNotice refusal={action.refusal ?? loadRefusal} />
       <NoteLine note={action.note} />
-    </div>
+    </form>
   );
 }

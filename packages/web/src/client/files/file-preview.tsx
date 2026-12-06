@@ -1,3 +1,18 @@
+import type { SessionFilesTextData } from '@dirijen/web-sdk';
+import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import {
   ArrowLeft,
   ArrowSquareOut,
@@ -9,21 +24,8 @@ import {
   SpinnerGap,
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
-import { copyToClipboard } from '@/lib/format.ts';
-import type { SessionFilesTextData } from '../../shared/git-types.ts';
-import { buildPromptReference, referencePath } from '../../shared/prompt-reference.ts';
+import { DisplayTarget } from '../display/adapter.tsx';
 import { useFilesApi } from '../hooks/app-context.tsx';
 import { defaultFilePreviewRegistry } from './previewers/registry.tsx';
 import {
@@ -100,6 +102,8 @@ export function FilePreview({
       setTimeout(() => setCopiedPath(false), 1500);
     });
   };
+
+  const previewContext = { file, inlineUrl, downloadUrl, mentionLabel, textData };
 
   const mentionWholeFile = (): void => {
     const ref = buildPromptReference({
@@ -206,13 +210,17 @@ export function FilePreview({
             </Alert>
           </div>
         ) : (
-          adapter.render({
-            file,
-            inlineUrl,
-            downloadUrl,
-            mentionLabel,
-            textData,
-          })
+          <DisplayTarget
+            input={{
+              id: `file:${file.path}`,
+              domain: 'file.preview',
+              kind: file.fileKind,
+              surface: 'file-preview',
+              payload: { ctx: previewContext, registry },
+              context: { compact: false },
+            }}
+            fallback={adapter.render(previewContext)}
+          />
         )}
       </div>
     </div>

@@ -1,17 +1,16 @@
-import { At } from '@phosphor-icons/react';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { mentionInComposer } from '@/lib/composer-mention.ts';
-import { clampFloatingAnchor } from '@/lib/mention-anchor.ts';
-import { resolvePortalContainer } from '@/lib/utils.ts';
 import {
   buildPromptReference,
   MENTION_CONTEXT_ATTRIBUTE,
   MENTION_LABEL_ATTRIBUTE,
   MENTION_OWN_ATTRIBUTE,
-} from '../../shared/prompt-reference.ts';
+} from '@dirijen/web-sdk';
+import { Button, useToast } from '@dirijen/web-sdk/ui';
+import { resolvePortalContainer } from '@dirijen/web-sdk/ui/utils';
+import { At } from '@phosphor-icons/react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { mentionInComposer } from '@/lib/composer-mention.ts';
+import { clampFloatingAnchor } from '@/lib/mention-anchor.ts';
 
 interface SelectionTarget {
   readonly owner: Element;

@@ -13,6 +13,7 @@
  */
 import type { AgentEvent, DirijenEvent, EventFilter, RuntimeEvent, StreamItem } from '../contract/events.ts';
 import { toDirijenEvent } from '../contract/events.ts';
+import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
 
 export interface PublishAgent {
   sessionId: string;
@@ -81,7 +82,7 @@ const isLagged = (item: StreamItem): boolean =>
   item.stream === 'runtime' && item.event.type === 'stream.lagged';
 
 export function createBus(opts: BusOptions = {}): Bus {
-  const historyLimit = opts.historyLimit ?? 20_000;
+  const historyLimit = opts.historyLimit ?? DEFAULT_HISTORY_LIMIT;
   const subscriberLimit = opts.subscriberLimit ?? 2_000;
   const now = opts.now ?? Date.now;
 

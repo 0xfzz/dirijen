@@ -6,6 +6,10 @@
  * database handle across runtimes. The event log is the durable record; the
  * transcript is rebuilt by replaying it through the projector, so the two can
  * never disagree (FR-9).
+ *
+ * Core owns the `core_*` tables in `<stateDir>/dirijen.db`. A client such as the
+ * web server opens that same file for its own tables; schema ownership stays
+ * split by table prefix, never by file.
  */
 
 import { chmod, stat } from 'node:fs/promises';
@@ -16,6 +20,7 @@ import type { Session } from '../contract/api.ts';
 import type { PendingAttention } from '../contract/attention.ts';
 import type { StreamItem } from '../contract/events.ts';
 import type { CoreCtx } from './ctx.ts';
+import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
 import { StateLockedError } from './errors.ts';
 
 export interface Store {
@@ -32,7 +37,9 @@ export interface Store {
   append(item: StreamItem): void;
   /**
    * Read the log back — how a transcript is rebuilt. Returns only the newest
-   * `retain` items in ascending `seq` order, so memory stays bounded.
+   * `retain` items in ascending `seq` order, so memory stays bounded. This is a
+   * tail slice, not a cursor walk: events older than `retain` are gone from
+   * core's view (adopted sessions can still page their harness's own record).
    */
   readLog(): Promise<StreamItem[]>;
 
@@ -101,7 +108,7 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
 
   const sessions = new Map<string, Session>();
   const requests = new Map<string, PendingAttention>();
-  const retain = Math.max(1, opts.retain ?? 20_000);
+  const retain = Math.max(1, opts.retain ?? DEFAULT_HISTORY_LIMIT);
   const pruneInterval = Math.max(50, Math.floor(retain / 2));
 
   let db: DatabaseSync | null = null;

@@ -1,6 +1,5 @@
+import { Button, EmptyState } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut } from '@phosphor-icons/react';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { type FileRef, fileKindIcon } from './types.tsx';
 
 export function UnsupportedPreview({

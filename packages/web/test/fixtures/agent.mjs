@@ -29,6 +29,7 @@
  *   --garbage         interleave non-JSON and unknown-shape lines with real ones
  *   --huge            emit one very large delta (backpressure / frame size)
  *   --unicode         emit multi-byte text split awkwardly across chunks
+ *   --context-window  report a context window (and its occupancy) with the result
  */
 import { createInterface } from 'node:readline';
 
@@ -53,6 +54,11 @@ const crash = has('--crash');
 const garbage = has('--garbage');
 const huge = has('--huge');
 const unicode = has('--unicode');
+const contextWindow = Number(val('--context-window')) || undefined;
+// A harness that reports its window, so the composer's meter can be exercised.
+const contextUsage = contextWindow
+  ? { context_tokens: Math.floor(contextWindow * 0.22), context_window: contextWindow }
+  : {};
 
 let pending = null;
 let busy = false;
@@ -218,7 +224,7 @@ async function turn(text) {
         subtype: 'success',
         stop_reason: 'refusal',
         session_id: sessionId,
-        usage: { input_tokens: 21, output_tokens: 9 },
+        usage: { input_tokens: 21, output_tokens: 9, ...contextUsage },
       });
       busy = false;
       if (!stay) process.exit(0);
@@ -246,7 +252,7 @@ async function turn(text) {
     subtype: 'success',
     stop_reason: 'end_turn',
     session_id: sessionId,
-    usage: { input_tokens: 128, output_tokens: 64 },
+    usage: { input_tokens: 128, output_tokens: 64, ...contextUsage },
   });
 
   busy = false;

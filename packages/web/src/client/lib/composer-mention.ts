@@ -4,7 +4,7 @@
  * so rapid multi-clicks never drop a mention.
  */
 
-import { buildPromptReference, type PromptReference } from '../../shared/prompt-reference.ts';
+import { buildPromptReference, type PromptReference } from '@dirijen/web-sdk';
 
 type Listener = () => void;
 

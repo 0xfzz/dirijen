@@ -1,16 +1,16 @@
-import { Trash } from '@phosphor-icons/react';
-import { Button } from '@/components/ui/button.tsx';
+import type { Session } from '@dirijen/web-sdk';
+import type { SessionApi } from '@dirijen/web-sdk/client';
 import {
+  Button,
   Dialog,
   DialogBody,
   DialogClose,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog.tsx';
-import type { Session } from '../../../shared/api.ts';
-import type { SessionApi } from '../../lib/api.ts';
-import { sessionListTitle } from '../session-title.ts';
+} from '@dirijen/web-sdk/ui';
+import { Trash } from '@phosphor-icons/react';
+import { sessionListTitle } from '../../sidebar/session-title.ts';
 import { useAction } from './action.ts';
 import { RefusalNotice } from './refusal.tsx';
 
@@ -62,7 +62,12 @@ export function DeleteSessionDialog({
         </div>
       </DialogBody>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={action.pending}>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => onOpenChange(false)}
+          disabled={action.pending}
+        >
           Cancel
         </Button>
         <Button

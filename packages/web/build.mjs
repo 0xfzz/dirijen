@@ -20,14 +20,17 @@
  *   node build.mjs --watch    # rebuild on change (dev)
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SRC = join(ROOT, 'src', 'client');
+const PWA = join(SRC, 'pwa');
 const WATCH = process.argv.includes('--watch');
 
 /**
@@ -46,6 +49,33 @@ const PUBLIC = arg('out', join(ROOT, 'public'));
 
 /** Assets the previous (vanilla) UI owned. They must not survive into the shell. */
 const STALE = ['ui', 'styles.css'];
+
+/** PWA shell assets emitted next to the bundle. `sw.js` is generated, not copied. */
+const PWA_STATIC = ['manifest.webmanifest'];
+const PWA_ICONS = ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+
+/**
+ * The emitted web root — the single source of truth. Cleaning, cache-key
+ * hashing, HTML versioning and both precache lists all derive from this list,
+ * so adding a shell file is one edit here.
+ *
+ * `versioned` files are referenced from `index.html` as `/<name>?v=<hash>`.
+ * `hashed` files make up the build cache key; generated/static files are not
+ * hashed because they are emitted only after that key is computed.
+ */
+export const SHELL_ASSETS = [
+  { name: 'app.js', versioned: true, hashed: true },
+  { name: 'app.js.map', versioned: false, hashed: false },
+  { name: 'globals.css', versioned: true, hashed: true },
+  { name: 'index.html', versioned: false, hashed: true },
+  { name: 'theme-init.js', versioned: true, hashed: true },
+  { name: 'sw.js', versioned: false, hashed: false },
+  ...PWA_STATIC.map((name) => ({ name, versioned: false, hashed: false })),
+];
+
+const VERSIONED_ASSETS = SHELL_ASSETS.filter((asset) => asset.versioned);
+const HASHED_ASSETS = SHELL_ASSETS.filter((asset) => asset.hashed);
+const VERSIONED_NAMES = new Set(VERSIONED_ASSETS.map((asset) => asset.name));
 
 /**
  * `@/foo` → `src/client/foo`.
@@ -89,11 +119,22 @@ async function sizeOf(path) {
 
 const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
 
+/** Tailwind v4 compiles from CSS alone; resolve its CLI from this package, not npm hoisting. */
+function tailwindCli() {
+  const require = createRequire(import.meta.url);
+  try {
+    const manifest = require.resolve('@tailwindcss/cli/package.json');
+    const bin = JSON.parse(readFileSync(manifest, 'utf8')).bin;
+    return join(dirname(manifest), typeof bin === 'string' ? bin : bin.tailwindcss);
+  } catch {
+    return join(ROOT, '..', '..', 'node_modules', '.bin', 'tailwindcss');
+  }
+}
+
 /** Tailwind v4 compiles from CSS alone; the CLI is the whole pipeline. */
 function buildCss() {
-  const cli = join(ROOT, '..', '..', 'node_modules', '.bin', 'tailwindcss');
   execFileSync(
-    cli,
+    tailwindCli(),
     ['-i', join(SRC, 'styles', 'globals.css'), '-o', join(PUBLIC, 'globals.css'), '--minify'],
     { stdio: 'inherit', cwd: ROOT },
   );
@@ -104,9 +145,129 @@ async function clean() {
   for (const name of STALE) {
     await rm(join(PUBLIC, name), { recursive: true, force: true });
   }
-  for (const name of ['app.js', 'app.js.map', 'globals.css', 'index.html', 'theme-init.js']) {
-    await rm(join(PUBLIC, name), { force: true });
+  for (const asset of SHELL_ASSETS) {
+    await rm(join(PUBLIC, asset.name), { force: true });
   }
+  await rm(join(PUBLIC, 'icons'), { recursive: true, force: true });
+}
+
+/**
+ * Emit the installable shell: manifest, icons, and a service worker whose cache
+ * name is a content hash of the built bundle.
+ *
+ * Hashing the emitted shell is what makes "next build invalidates the PWA
+ * cache" true: changed bytes => changed `CACHE_NAME` => the worker's activation
+ * deletes every previous `dirijen-shell-*` cache instead of serving it forever.
+ */
+async function emitPwa(version, precache) {
+  await mkdir(join(PUBLIC, 'icons'), { recursive: true });
+
+  for (const name of PWA_STATIC) {
+    await copyFile(join(PWA, name), join(PUBLIC, name));
+  }
+  for (const name of PWA_ICONS) {
+    await copyFile(join(PWA, 'icons', name), join(PUBLIC, 'icons', name));
+  }
+
+  const template = await readFile(join(PWA, 'sw.js'), 'utf8');
+  if (!template.includes('__DIRIJEN_BUILD_VERSION__')) {
+    throw new Error('pwa/sw.js is missing the __DIRIJEN_BUILD_VERSION__ placeholder');
+  }
+  if (!template.includes('__DIRIJEN_PRECACHE__')) {
+    throw new Error('pwa/sw.js is missing the __DIRIJEN_PRECACHE__ placeholder');
+  }
+  const worker = template
+    .replaceAll('__DIRIJEN_BUILD_VERSION__', version)
+    .replaceAll('__DIRIJEN_PRECACHE__', JSON.stringify(precache, null, 2));
+  await writeFile(join(PUBLIC, 'sw.js'), worker);
+}
+
+/** Content hash of an emitted asset, used as its `?v=` cache key. */
+export async function assetVersion(name, publicDir = PUBLIC) {
+  const data = await readFile(join(publicDir, name));
+  return createHash('sha256').update(data).digest('hex').slice(0, 12);
+}
+
+/** Cache keys for every asset referenced by `index.html`. */
+export async function shellVersions(publicDir = PUBLIC) {
+  const versions = {};
+  for (const asset of VERSIONED_ASSETS) versions[asset.name] = await assetVersion(asset.name, publicDir);
+  return versions;
+}
+
+/** One build cache key over the hashed shell files. */
+export async function shellVersion(publicDir = PUBLIC) {
+  const hash = createHash('sha256');
+  for (const asset of HASHED_ASSETS) {
+    hash.update(await readFile(join(publicDir, asset.name)));
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
+const HTML_ASSET_URL = /\b(src|href)\s*=\s*(["'])\/([^"'?#]+)([^"']*)\2/gi;
+
+/**
+ * Add `?v=<hash>` to each versioned asset URL regardless of attribute order or
+ * quote style. `seen` lets the caller fail when an asset went unreferenced.
+ */
+export function versionShellUrls(html, versions) {
+  const seen = new Set();
+  const rewritten = html.replace(HTML_ASSET_URL, (match, attribute, quote, name, suffix) => {
+    if (!VERSIONED_NAMES.has(name)) return match;
+    const version = versions[name];
+    if (version === undefined) throw new Error(`No build version for shell asset ${name}`);
+    const fragment = /#.*$/.exec(suffix)?.[0] ?? '';
+    seen.add(name);
+    return `${attribute}=${quote}/${name}?v=${version}${fragment}${quote}`;
+  });
+  return { html: rewritten, seen };
+}
+
+/** Fail the build unless the emitted HTML pins every asset the worker precaches. */
+export function assertShellVersioning(html, precache) {
+  const urls = [...html.matchAll(/\b(?:src|href)\s*=\s*(["'])\/([^"']+)\1/gi)].map(
+    (match) => `/${match[2]}`,
+  );
+  for (const name of VERSIONED_NAMES) {
+    const referenced = urls.filter((url) => url === `/${name}` || url.startsWith(`/${name}?`));
+    if (referenced.length === 0) throw new Error(`index.html does not reference ${name}`);
+    for (const url of referenced) {
+      if (!/\?v=[0-9a-f]{12}/.test(url)) throw new Error(`${url} is not build-versioned`);
+      if (!precache.includes(url)) throw new Error(`${url} is not in the service-worker precache`);
+    }
+  }
+}
+
+/** Rewrite the HTML template so every bundle URL carries its build version. */
+async function emitIndex(versions) {
+  const { html, seen } = versionShellUrls(await readFile(join(ROOT, 'index.html'), 'utf8'), versions);
+  const missing = VERSIONED_ASSETS.filter((asset) => !seen.has(asset.name)).map((asset) => asset.name);
+  if (missing.length > 0) throw new Error(`index.html does not reference shell assets: ${missing.join(', ')}`);
+  await writeFile(join(PUBLIC, 'index.html'), html);
+}
+
+function precacheUrls(versionOf) {
+  return [
+    '/',
+    '/index.html',
+    ...VERSIONED_ASSETS.map((asset) => versionOf(asset.name)),
+    ...PWA_STATIC.map((name) => `/${name}`),
+    ...PWA_ICONS.map((name) => `/icons/${name}`),
+  ];
+}
+
+/** URLs the service worker precaches: the shell plus the versioned bundles. */
+export function shellPrecache(versions) {
+  return precacheUrls((name) => {
+    const version = versions[name];
+    if (version === undefined) throw new Error(`No build version for shell asset ${name}`);
+    return `/${name}?v=${version}`;
+  });
+}
+
+/** The watch shell has no stable build version, so it precaches bare URLs. */
+export function devPrecache() {
+  return precacheUrls((name) => `/${name}`);
 }
 
 async function main() {
@@ -134,6 +295,11 @@ async function main() {
     const context = await esbuild.context(js);
     await context.watch();
     buildCss();
+    await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
+    await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
+    // Registration is disabled in development, but keeping `public/` complete
+    // means a production build and `--watch` serve the same shape of shell.
+    await emitPwa('dev', devPrecache());
     process.stdout.write('\n  watching src/client — Ctrl-C to stop\n\n');
     return;
   }
@@ -144,15 +310,28 @@ async function main() {
 
   // The HTML entry and pre-paint theme helper are served statically (strict CSP: no inline scripts).
   await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
-  await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
+
+  // Version every bundle URL. A new build therefore points the browser (and the
+  // service worker precache) at new URLs instead of a cached older bundle.
+  const versions = await shellVersions();
+  await emitIndex(versions);
+  const precache = shellPrecache(versions);
+  await emitPwa(await shellVersion(), precache);
 
   const bundle = await sizeOf(join(PUBLIC, 'app.js'));
   const css = await sizeOf(join(PUBLIC, 'globals.css'));
+  const worker = await sizeOf(join(PUBLIC, 'sw.js'));
 
   // A built shell must actually contain a mount point, or every page is blank.
   const html = await readFile(join(PUBLIC, 'index.html'), 'utf8');
   if (!html.includes('id="root"')) throw new Error('index.html has no #root mount node');
-  if (!html.includes('/app.js')) throw new Error('index.html does not load /app.js');
+  if (!html.includes('/manifest.webmanifest')) throw new Error('index.html does not link the PWA manifest');
+  assertShellVersioning(html, precache);
+
+  const workerSource = await readFile(join(PUBLIC, 'sw.js'), 'utf8');
+  if (workerSource.includes('__DIRIJEN_BUILD_VERSION__')) {
+    throw new Error('public/sw.js still contains the build-version placeholder');
+  }
 
   const lines = [
     '',
@@ -160,6 +339,7 @@ async function main() {
     `  public/app.js       ${kb(bundle)}`,
     `  public/globals.css  ${kb(css)}`,
     `  public/index.html   ${kb(html.length)}`,
+    `  public/sw.js        ${kb(worker)}`,
   ];
 
   if (bundle > BUDGET.fail) {
@@ -173,7 +353,9 @@ async function main() {
   process.stdout.write(`${lines.join('\n')}\n`);
 }
 
-main().catch((error) => {
-  process.stderr.write(`\n  build failed: ${error instanceof Error ? error.message : String(error)}\n\n`);
-  process.exit(1);
-});
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    process.stderr.write(`\n  build failed: ${error instanceof Error ? error.message : String(error)}\n\n`);
+    process.exit(1);
+  });
+}

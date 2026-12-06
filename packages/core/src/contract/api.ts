@@ -12,7 +12,7 @@
 import type { AdapterInfo, Attachment, McpServerSpec, PermissionMode } from './adapter.ts';
 import type { Acceptance, AttentionKind, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
-import type { ConfigOption, DirijenEvent, EventFilter } from './events.ts';
+import type { ConfigOption, DirijenEvent, EventFilter, Usage } from './events.ts';
 import type { McpServerStatus } from './mcp.ts';
 import type { Message, MessageOpts } from './message.ts';
 import type { HarnessState } from './state.ts';
@@ -34,8 +34,9 @@ export interface Session {
   nativeId: string | null;
   /**
    * Set when this session was adopted from a conversation the harness already had.
-   * Only such a session has a past the core log does not hold, so only it pages
-   * `nativeHistory`; for any other the harness's record IS core's own turns.
+   * An adopted session's past is not in the core log, so a client opens on
+   * `nativeHistory` first. Any session with a `nativeId` can also fall back to it
+   * when the bounded core log no longer holds its earliest turns.
    */
   adopted?: true;
   /**
@@ -68,6 +69,16 @@ export interface Session {
   availableModes: PermissionMode[];
   /** The harness's current mode id, as it reported it. */
   modeCurrent?: string;
+  /**
+   * The newest usage the harness reported, merged from every `usage`,
+   * `turn.completed.usage` and completed compaction.
+   *
+   * This is LIVE session state, not a transcript artifact: it is updated as the
+   * stream arrives and survives compaction and a pruned event log. Clients that
+   * show a context meter read this field; the transcript's usage blocks are the
+   * history of the same numbers, never the source of the current reading.
+   */
+  usage?: Usage;
   createdAt: number;
   updatedAt: number;
   /** Highest event seq applied to this session. */
@@ -226,6 +237,19 @@ export interface DirijenOptions {
    */
   interruptGraceMs?: number;
   env?: Record<string, string>;
+  /**
+   * Newest event-log items kept in SQLite and in memory. Default 20 000.
+   * Raising it lets long sessions keep their earliest turns reachable, at the
+   * cost of memory and disk; lowering it bounds both. The bound is a tail slice,
+   * not a cursor walk, so events older than it are gone from core's view.
+   */
+  retain?: number;
+  /**
+   * How many items the in-memory bus retains for backfill/reconnect. Default
+   * 20 000. Must be >= the number of items a reconnecting client may need to
+   * replay after a gap.
+   */
+  historyLimit?: number;
 }
 
 /**
@@ -317,7 +341,9 @@ export interface Dirijen {
     ): Promise<Session>;
     /**
      * The harness's own transcript for this session, a page at a time, newest first.
-     * Gated by `session.history`; a session with no harness id yet has none.
+     * Gated by `session.history`; a session with no harness id yet has none. Any
+     * session with a `nativeId` may use it to backfill turns the bounded core log
+     * has pruned.
      */
     nativeHistory(
       id: string,

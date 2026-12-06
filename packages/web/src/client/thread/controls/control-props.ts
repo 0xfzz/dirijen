@@ -1,5 +1,5 @@
-import type { AdapterInfo, Session } from '../../../shared/api.ts';
-import type { AdapterApi, SessionApi } from '../../lib/api.ts';
+import type { AdapterInfo, Session } from '@dirijen/web-sdk';
+import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
 
 export type SessionControlClient = Pick<
   SessionApi,

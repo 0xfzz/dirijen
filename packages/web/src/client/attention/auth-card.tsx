@@ -6,7 +6,7 @@
  * `rel="noopener noreferrer nofollow"` so the external page cannot reach back
  * into the app. Approving here tells the harness the person has signed in.
  */
-import type { AttentionRequest } from '../../shared/api.ts';
+import type { AttentionRequest } from '@dirijen/web-sdk';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,

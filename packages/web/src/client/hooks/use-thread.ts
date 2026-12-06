@@ -1,8 +1,8 @@
+import type { Message, StreamItem } from '@dirijen/web-sdk';
+import type { SessionApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Message, StreamItem } from '../../shared/api.ts';
-import type { SessionApi } from '../lib/api.ts';
 import { createFolder, type Folder, maxMessageSeq } from '../thread/fold.ts';
-import { describeError } from './errors.ts';
 import type { EventHub } from './event-hub.ts';
 
 export type ThreadClient = Pick<SessionApi, 'messagesSnapshot' | 'nativeHistory'>;
@@ -37,8 +37,10 @@ export function useThread(
   client: ThreadClient,
   events: EventHub,
   sessionId: string | null,
-  /** An adopted session has a past the core log does not hold; only it pages history. */
+  /** An adopted session has a past the core log does not hold; it opens on history. */
   adopted = false,
+  /** The harness keeps its own transcript, so it can backfill a pruned core log. */
+  nativeHistory = false,
 ): ThreadState {
   const [messages, setMessages] = useState<Message[]>([]);
   const [ownerSessionId, setOwnerSessionId] = useState<string | null>(null);
@@ -47,8 +49,11 @@ export function useThread(
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const olderGenRef = useRef(0);
+  const fallbackTriedRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isCurrentSession = sessionId !== null && ownerSessionId === sessionId;
 
   const folderRef = useRef<Folder | null>(null);
   const watermarkRef = useRef(0);
@@ -142,6 +147,7 @@ export function useThread(
   // Page the newest harness history in when an adopted session opens.
   const fetchOlder = useCallback(
     (id: string, from: string | undefined, reset: boolean): void => {
+      olderGenRef.current += 1;
       const generation = olderGenRef.current;
       setLoadingOlder(true);
       void client
@@ -164,12 +170,24 @@ export function useThread(
 
   useEffect(() => {
     olderGenRef.current += 1;
+    fallbackTriedRef.current = null;
     setOlder([]);
     setCursor(undefined);
     setHasOlder(false);
     setLoadingOlder(false);
     if (sessionId !== null && adopted) fetchOlder(sessionId, undefined, true);
   }, [adopted, fetchOlder, sessionId]);
+
+  // A non-adopted session normally reads from the core log. If that bounded log
+  // has already pruned its turns, the harness's own transcript is the only copy
+  // left, so open on it rather than showing an empty thread.
+  useEffect(() => {
+    if (sessionId === null || adopted || !nativeHistory) return;
+    if (loading || !isCurrentSession || messages.length > 0) return;
+    if (fallbackTriedRef.current === sessionId) return;
+    fallbackTriedRef.current = sessionId;
+    fetchOlder(sessionId, undefined, true);
+  }, [adopted, fetchOlder, isCurrentSession, loading, messages.length, nativeHistory, sessionId]);
 
   const loadOlder = useCallback((): void => {
     if (sessionId !== null && hasOlder && !loadingOlder) fetchOlder(sessionId, cursor, false);
@@ -178,8 +196,6 @@ export function useThread(
   const refresh = useCallback((): void => {
     if (sessionId !== null) void load(sessionId);
   }, [load, sessionId]);
-
-  const isCurrentSession = sessionId !== null && ownerSessionId === sessionId;
 
   return {
     messages: !isCurrentSession ? [] : older.length === 0 ? messages : [...older, ...messages],

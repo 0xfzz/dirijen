@@ -6,7 +6,7 @@
  * server + core logs over HTTP and SSE without modifying `@dirijen/core`.
  */
 
-import type { LogEntry, LogLevel, LogSource } from '../shared/api.ts';
+import type { LogEntry, LogLevel, LogSource } from '@dirijen/web-sdk';
 
 export interface LogQuery {
   afterId?: number | undefined;

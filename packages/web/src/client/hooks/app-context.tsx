@@ -1,5 +1,4 @@
-import { createContext, type ReactNode, useContext } from 'react';
-import type { Session, Workspace } from '../../shared/api.ts';
+import type { Session, Workspace } from '@dirijen/web-sdk';
 import type {
   AdapterApi,
   AttachmentsApi,
@@ -13,7 +12,8 @@ import type {
   SystemApi,
   WireClient,
   WorkspaceApi,
-} from '../lib/api.ts';
+} from '@dirijen/web-sdk/client';
+import { createContext, type ReactNode, useContext } from 'react';
 import type { EventHub } from './event-hub.ts';
 
 /**

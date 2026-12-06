@@ -1,19 +1,21 @@
+import type { SessionDirEntry, SessionFilesListData } from '@dirijen/web-sdk';
+import { buildPromptReference, classifyFile, referencePath } from '@dirijen/web-sdk';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Checkbox,
+  EmptyState,
+  formatFileSize,
+  Label,
+  SearchInput,
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowCounterClockwise, At, CaretRight, Copy, File, Folder, SpinnerGap } from '@phosphor-icons/react';
 import { useCallback, useEffect, useId, useState } from 'react';
-import { formatFileSize } from '@/components/attachment-strip.tsx';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { SearchInput } from '@/components/search-input.tsx';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Checkbox } from '@/components/ui/checkbox.tsx';
-import { Label } from '@/components/ui/label.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
-import { copyToClipboard } from '@/lib/format.ts';
-import { cn } from '@/lib/utils.ts';
-import { classifyFile } from '../../shared/file-kind.ts';
-import type { SessionDirEntry, SessionFilesListData } from '../../shared/git-types.ts';
-import { buildPromptReference, referencePath } from '../../shared/prompt-reference.ts';
 import { useFilesApi } from '../hooks/app-context.tsx';
 import { type FileRef, fileKindIcon } from './file-preview.tsx';
 

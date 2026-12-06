@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "@dirijen/core": "*",
-    "@dirijen/exec": "*"
+    "@dirijen/exec": "*",
+    "@dirijen/acp": "*"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

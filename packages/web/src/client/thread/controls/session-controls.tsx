@@ -1,8 +1,7 @@
+import type { Message, Session } from '@dirijen/web-sdk';
+import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, Separator } from '@dirijen/web-sdk/ui';
 import { type ReactNode, useState } from 'react';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import { Separator } from '@/components/ui/separator.tsx';
-import type { Message, Session } from '../../../shared/api.ts';
-import type { AdapterApi, SessionApi } from '../../lib/api.ts';
 import { useAdapterInfo } from './adapter-info.ts';
 import { availability } from './capability.ts';
 import { ConfigControl } from './config-control.tsx';

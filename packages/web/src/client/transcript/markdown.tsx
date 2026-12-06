@@ -1,8 +1,6 @@
+import { Button, CopyButton, Separator, useToast } from '@dirijen/web-sdk/ui';
+import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { Fragment, type ReactNode } from 'react';
-import { CopyButton } from '@/components/copy-button.tsx';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Separator } from '@/components/ui/separator.tsx';
 import {
   isFileUrl,
   isSafeHttpUrl,
@@ -10,7 +8,6 @@ import {
   type MarkdownToken,
   type MarkdownTokenShapes,
 } from '@/lib/engines/markdown.ts';
-import { copyToClipboard } from '../lib/format.ts';
 
 /**
  * Pure-React Markdown AST renderer powered by `marked.lexer()`.

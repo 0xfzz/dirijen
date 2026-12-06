@@ -409,6 +409,7 @@ export function applyItem(builder: Builder, item: StreamItem): void {
 export function project(items: readonly StreamItem[], opts: MessageOpts = {}): Message[] {
   const builder = newBuilder();
   for (const item of items) {
+    if (opts.beforeSeq !== undefined && item.seq >= opts.beforeSeq) continue;
     if (opts.afterSeq !== undefined && item.seq <= opts.afterSeq) continue;
     applyItem(builder, item);
   }

@@ -1,11 +1,7 @@
+import type { AdapterInfo, AdapterNativeResponse } from '@dirijen/web-sdk';
+import { Button, EmptyState, SearchInput, SegmentedControl, Skeleton } from '@dirijen/web-sdk/ui';
+import { formatRelativeTime, shortPath } from '@dirijen/web-sdk/ui/format';
 import { ClockCounterClockwise } from '@phosphor-icons/react';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { SearchInput } from '@/components/search-input.tsx';
-import { SegmentedControl } from '@/components/segmented-control.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Skeleton } from '@/components/ui/skeleton.tsx';
-import type { AdapterInfo, AdapterNativeResponse } from '../../../shared/api.ts';
-import { formatRelativeTime, shortPath } from '../../lib/format.ts';
 
 interface NativeResumeTabProps {
   readonly adapter: AdapterInfo | undefined;
@@ -109,7 +105,9 @@ export function NativeResumeTab({
                       <span className="truncate" title={targetCwd}>
                         {shortPath(targetCwd, 3)}
                       </span>
-                    ) : null}
+                    ) : (
+                      <span>No folder recorded — enter one in New conversation</span>
+                    )}
                     {native.updatedAt !== undefined ? (
                       <>
                         {targetCwd !== '' ? <span aria-hidden="true">·</span> : null}

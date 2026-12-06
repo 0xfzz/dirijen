@@ -5,7 +5,7 @@
  * directories (`cwd`) belong strictly to each session.
  */
 
-import type { Workspace } from '../../shared/api.ts';
+import type { Workspace } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 
 export interface WorkspaceRecord {

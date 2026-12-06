@@ -14,7 +14,7 @@
  *      imported and rendered in the `/__ui-gallery` Components Gallery.
  */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -144,7 +144,13 @@ export function lintFileSource(
   sourceText: string,
   options: { isPrimitive: boolean; allowAlertRole?: boolean },
 ): { violations: LintViolation[]; renderedTags: Set<string>; importsCn: boolean; hasDataSlot: boolean } {
-  const sourceFile = ts.createSourceFile(relPath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sourceFile = ts.createSourceFile(
+    relPath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
   const violations: LintViolation[] = [];
   const renderedTags = new Set<string>();
   let importsCn = false;
@@ -153,7 +159,10 @@ export function lintFileSource(
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const spec = node.moduleSpecifier.text;
-      if (BANNED_ICON_PACKAGES.has(spec) || [...BANNED_ICON_PACKAGES].some((pkg) => spec.startsWith(`${pkg}/`))) {
+      if (
+        BANNED_ICON_PACKAGES.has(spec) ||
+        [...BANNED_ICON_PACKAGES].some((pkg) => spec.startsWith(`${pkg}/`))
+      ) {
         violations.push({
           file: relPath,
           line: lineOf(sourceFile, node.getStart(sourceFile)),
@@ -161,7 +170,7 @@ export function lintFileSource(
           message: `Forbidden icon import '${spec}' — use '@phosphor-icons/react' only.`,
         });
       }
-      if (spec === '@/lib/utils.ts' || spec === '@/lib/utils') {
+      if (spec === '@dirijen/web-sdk/ui' || spec.endsWith('lib/utils.ts') || spec === '@/lib/utils') {
         importsCn = true;
       }
     }
@@ -201,7 +210,11 @@ export function lintFileSource(
     if (ts.isJsxAttribute(node)) {
       const attrName = ts.isIdentifier(node.name) ? node.name.text : node.name.getText();
       if (attrName === 'data-slot') hasDataSlot = true;
-      if (node.initializer && ts.isStringLiteral(node.initializer) && COLOR_LITERAL_RE.test(node.initializer.text)) {
+      if (
+        node.initializer &&
+        ts.isStringLiteral(node.initializer) &&
+        COLOR_LITERAL_RE.test(node.initializer.text)
+      ) {
         violations.push({
           file: relPath,
           line: lineOf(sourceFile, node.getStart(sourceFile)),
@@ -231,7 +244,7 @@ export function lintFileSource(
         file: relPath,
         line: 1,
         rule: 'shadcn/primitive-cn',
-        message: 'Every UI primitive must import `cn` from `@/lib/utils.ts`.',
+        message: 'Every UI primitive must import `cn` from `@dirijen/web-sdk/ui`.',
       });
     }
     if (!hasDataSlot) {
@@ -287,7 +300,11 @@ export function validateComponentsConfig(rootDir: string): LintViolation[] {
     });
   }
   const aliases = (parsed.aliases ?? {}) as Record<string, unknown>;
-  if (aliases.components !== '@/components' || aliases.ui !== '@/components/ui' || aliases.utils !== '@/lib/utils') {
+  if (
+    aliases.components !== '@/components' ||
+    aliases.ui !== '@/components/ui' ||
+    aliases.utils !== '@/lib/utils'
+  ) {
     violations.push({
       file,
       line: 1,
@@ -299,21 +316,40 @@ export function validateComponentsConfig(rootDir: string): LintViolation[] {
   return violations;
 }
 
-export function lintShadcn(rootDir: string = WEB_ROOT): LintResult {
+export interface LintShadcnOptions {
+  /**
+   * Root of `@dirijen/web-sdk`. When set (or auto-detected as the sibling
+   * workspace), UI primitives and reusable composites are read from the SDK and
+   * only the app (consumers + gallery) is read from `rootDir`.
+   */
+  readonly sdkRoot?: string;
+}
+
+function resolveSdkRoot(rootDir: string, explicit?: string): string | undefined {
+  if (explicit !== undefined) return explicit;
+  const sibling = join(rootDir, '..', 'web-sdk');
+  return existsSync(join(sibling, 'src', 'ui', 'components', 'ui')) ? sibling : undefined;
+}
+
+export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOptions = {}): LintResult {
   const clientDir = join(rootDir, 'src', 'client');
-  const uiDir = join(clientDir, 'components', 'ui');
-  const reusableDir = join(clientDir, 'components');
   const galleryDir = join(clientDir, 'gallery');
+  const sdkRoot = resolveSdkRoot(rootDir, options.sdkRoot);
+  const uiDir = sdkRoot
+    ? join(sdkRoot, 'src', 'ui', 'components', 'ui')
+    : join(clientDir, 'components', 'ui');
+  const reusableDir = sdkRoot ? join(sdkRoot, 'src', 'ui', 'components') : join(clientDir, 'components');
 
   const violations: LintViolation[] = [...validateComponentsConfig(rootDir)];
 
-  const allTsx = listTsxFiles(clientDir);
-  const uiFiles = allTsx.filter((file) => file.startsWith(`${uiDir}/`));
-  const reusableFiles = allTsx.filter(
-    (file) => dirname(file) === reusableDir && !file.startsWith(`${uiDir}/`),
+  const listTsx = (dir: string): string[] => (existsSync(dir) ? listTsxFiles(dir) : []);
+  const allTsx = listTsx(clientDir);
+  const uiFiles = listTsx(uiDir);
+  const reusableFiles = listTsx(reusableDir).filter((file) => dirname(file) === reusableDir);
+  const consumerFiles = [...new Set([...allTsx, ...reusableFiles])].filter(
+    (file) => !file.startsWith(`${uiDir}/`),
   );
-  const consumerFiles = allTsx.filter((file) => !file.startsWith(`${uiDir}/`));
-  const galleryFiles = listTsxFiles(galleryDir);
+  const galleryFiles = listTsx(galleryDir);
 
   const exportedPrimitives = new Set<string>();
   const exportedReusable = new Set<string>();

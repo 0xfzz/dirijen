@@ -1,19 +1,22 @@
+import type { Model } from '@dirijen/web-sdk';
+import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
+import { Button, Input, Popover, PopoverContent, PopoverTrigger, useToast } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { Model } from '../../../shared/api.ts';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import type { AdapterApi, SessionApi } from '../../lib/api.ts';
+import { liveModelLabel } from '../../lib/live-values.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
 import { ModelSearchList } from './model-picker.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
+
+function compactModelLabel(label: string): string {
+  const slash = label.lastIndexOf('/');
+  return slash >= 0 && slash < label.length - 1 ? label.slice(slash + 1) : label;
+}
 
 function useModelsList(
   client: Pick<AdapterApi, 'adapterModels'>,
@@ -90,7 +93,14 @@ export function ModelChip({
   const blocked = !gate.available;
   const listable = adapter?.models.listable ?? false;
 
-  const { models, listing, listRefusal, refresh } = useModelsList(client, session.adapterId, listable, open);
+  // The catalogue is also the source of the harness's default model, so it is
+  // loaded on mount rather than only when the popover opens.
+  const { models, listing, listRefusal, refresh } = useModelsList(
+    client,
+    session.adapterId,
+    listable,
+    listable,
+  );
 
   const action = useAction();
   const [freeText, setFreeText] = useStaged(session.model ?? '');
@@ -98,7 +108,11 @@ export function ModelChip({
 
   const current = session.model ?? null;
   const reported = session.activeModel ?? null;
-  const displayLabel = current ?? reported ?? 'Default model';
+  const defaultModel = models?.find((model) => model.default) ?? models?.[0];
+  const displayLabel = liveModelLabel(
+    session,
+    defaultModel === undefined ? undefined : (defaultModel.name ?? defaultModel.id),
+  );
   const hasChoices = models !== undefined && models.length > 0;
   const freeTextValue = freeText.trim();
   const canApplyFreeText = freeTextValue !== '' && freeTextValue !== (current ?? '');
@@ -124,13 +138,17 @@ export function ModelChip({
       <PopoverTrigger
         variant="ghost"
         size="xs"
+        aria-label={`Model: ${displayLabel}`}
         title={blocked && gate.reason !== null ? gate.reason : `Model: ${displayLabel}`}
         className={cn(
-          'min-w-0 max-w-32 px-1.5 @[440px]/thread:max-w-52 @[440px]/thread:px-2 text-muted-foreground hover:text-foreground',
+          'min-w-0 max-w-44 shrink px-1.5 @[480px]/thread:max-w-52 @[480px]/thread:px-2 @[560px]/thread:max-w-60 text-muted-foreground hover:text-foreground',
           blocked ? 'opacity-70' : '',
         )}
       >
-        <span className="truncate font-medium text-foreground">{displayLabel}</span>
+        <span className="truncate font-medium text-foreground">
+          <span className="@[480px]/thread:hidden">{compactModelLabel(displayLabel)}</span>
+          <span className="hidden @[480px]/thread:inline">{displayLabel}</span>
+        </span>
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
@@ -177,24 +195,27 @@ export function ModelChip({
           />
         ) : (
           <div className="space-y-2">
-            <div className="flex items-center gap-1.5">
+            <form
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!busy && canApplyFreeText) apply(freeTextValue);
+              }}
+              className="flex items-center gap-1.5"
+            >
               <Input
                 aria-label="Model id"
                 value={freeText}
                 placeholder={hasChoices ? 'or a full model name' : 'model id'}
+                enterKeyHint="done"
                 onChange={(event) => setFreeText(event.target.value)}
                 disabled={busy || listing}
                 className="h-8 compact:text-ui-sm touch-or-compact:text-base"
               />
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => apply(freeTextValue)}
-                disabled={busy || !canApplyFreeText}
-              >
+              <Button type="submit" size="sm" disabled={busy || !canApplyFreeText}>
                 Set
               </Button>
-            </div>
+            </form>
             {current !== null ? (
               <Button type="button" variant="ghost" size="xs" onClick={() => apply(null)} disabled={busy}>
                 Reset to harness default

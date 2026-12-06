@@ -9,13 +9,19 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecAdapterSpec } from '@dirijen/exec';
+import { buildPlugin } from '@dirijen/web-sdk/dev';
+import type { PluginSource } from '../src/server/plugins/discovery.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, post } from './helpers.ts';
 
-function e2eSpec(opts: { noPermission?: boolean } = {}): ExecAdapterSpec {
+function e2eSpec(opts: { noPermission?: boolean; contextWindow?: number } = {}): ExecAdapterSpec {
   return {
-    ...demoSpec({ fast: true, noPermission: opts.noPermission ?? false }),
+    ...demoSpec({
+      fast: true,
+      noPermission: opts.noPermission ?? false,
+      ...(opts.contextWindow === undefined ? {} : { contextWindow: opts.contextWindow }),
+    }),
     models: {
       known: [
         { id: 'claude-sonnet-4-6', name: 'Sonnet 4.6' },
@@ -50,7 +56,7 @@ test('browser e2e: new session does not inherit previous session title & realtim
 
     // Create Session A with no explicit title.
     await browser.clickSelector('button[aria-label="New conversation"]');
-    await browser.clickButtonByText('Create conversation');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // Submit a prompt in Session A; wait for realtime permission card & approve it live.
     await browser.fillSelector('textarea[aria-label="Prompt"]', 'Refactor telemetry pipeline');
@@ -79,7 +85,7 @@ test('browser e2e: new session does not inherit previous session title & realtim
 
     // Now create Session B immediately while Session A is selected.
     await browser.clickSelector('button[aria-label="New conversation"]');
-    await browser.clickButtonByText('Create conversation');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // Wait until the active header displays Session B's clean fallback title, never Session A's title.
     await browser.waitFor(
@@ -120,22 +126,16 @@ test('browser e2e: new session does not inherit previous session title & realtim
       'only Session A should cache "Refactor telemetry pipeline"',
     );
 
-    // Verify abandoning a drafted title in NewSessionDialog does not leak to the next dialog open.
+    // Verify abandoning a drafted title in the inline new-session composer does not leak on reset.
     await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="Conversation options"]');
+    await browser.clickSelector('[data-ui="new-session-title-option"]');
     await browser.fillSelector('#new-session-title', 'Discarded draft title');
-    await browser.clickButtonByText('Cancel');
-    await browser.waitFor(() => browser.evaluate<boolean>(`document.querySelector('dialog') === null`), {
-      label: 'NewSessionDialog closed after Cancel',
-    });
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('#new-session-title') !== null`),
-      { label: 'NewSessionDialog reopened' },
+      () => browser.evaluate<boolean>(`document.querySelector('#new-session-title') === null`),
+      { label: 'Drafted title reset after starting a fresh new-session view' },
     );
-    const reopenedTitle = await browser.evaluate<string>(
-      `document.querySelector('#new-session-title')?.value ?? 'missing'`,
-    );
-    assert.equal(reopenedTitle, '');
 
     assert.deepEqual(browser.errors, []);
   } finally {
@@ -162,24 +162,24 @@ test('browser e2e: model picker can search catalogue and select custom model id 
   try {
     await browser.goto(booted.server.url);
 
-    // 1. Search and pick a model inside NewSessionDialog (native top-layer <dialog>).
+    // 1. Search and pick a model inside the inline Assistant & Model popover.
     await browser.clickSelector('button[aria-label="New conversation"]');
-    await browser.clickSelector('#new-session-model');
+    await browser.clickSelector('#new-session-assistant-model');
 
-    await browser.fillSelector('dialog input[aria-label="Search models"]', 'gemini');
-    const filteredInDialog = await browser.evaluate<string>(
-      `document.querySelector('dialog')?.innerText ?? ''`,
+    await browser.fillSelector('[data-slot="popover-content"] input[aria-label="Search models"]', 'gemini');
+    const filteredInPopover0 = await browser.evaluate<string>(
+      `document.querySelector('[data-slot="popover-content"]')?.innerText ?? ''`,
     );
-    assert.ok(filteredInDialog.includes('Gemini 2.5 Pro'), 'matching model should be visible');
-    assert.ok(!filteredInDialog.includes('Opus 4.6'), 'non-matching models should be filtered out');
+    assert.ok(filteredInPopover0.includes('Gemini 2.5 Pro'), 'matching model should be visible');
+    assert.ok(!filteredInPopover0.includes('Opus 4.6'), 'non-matching models should be filtered out');
 
-    await browser.clickButtonByText('Gemini 2.5 Pro', { rootSelector: 'dialog' });
+    await browser.clickButtonByText('Gemini 2.5 Pro', { rootSelector: '[data-slot="popover-content"]' });
     const selectedLabel = await browser.evaluate<string>(
-      `document.querySelector('#new-session-model')?.innerText?.trim() ?? ''`,
+      `document.querySelector('#new-session-assistant-model')?.innerText?.trim() ?? ''`,
     );
-    assert.equal(selectedLabel, 'Gemini 2.5 Pro');
+    assert.ok(selectedLabel.includes('Gemini 2.5 Pro'));
 
-    await browser.clickButtonByText('Create conversation');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // 2. Search and switch model from the composer ModelChip popover.
     await browser.waitFor(
@@ -272,7 +272,7 @@ test('browser e2e: inspector right panel Logs tab streams live core runtime logs
     // Switch to Core events while keeping the side panel open, then create a session and watch session.created stream live.
     await browser.clickButtonByText('Core events', { rootSelector: 'aside[aria-label="Inspector"]' });
     await browser.clickSelector('button[aria-label="New conversation"]');
-    await browser.clickButtonByText('Create conversation');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('textarea[aria-label="Prompt"]') !== null`),
       { label: 'created session composer ready' },
@@ -414,25 +414,36 @@ test('browser e2e: folderless workspaces own sessions across arbitrary folders a
       { label: 'Folderless Platform workspace renders in sidebar' },
     );
 
-    // 2. Start two conversations inside Platform on different session folders using NewSessionDialog + FolderBrowser.
+    // 2. Start two conversations inside Platform on different session folders using inline Folder popover + FolderBrowser.
     await browser.clickSelector('button[aria-label="New chat in Platform"]');
-    await browser.clickButtonByText('Browse', { rootSelector: 'dialog', exact: true });
+    await browser.clickSelector('#new-session-folder-trigger');
+    await browser.clickButtonByText('Browse…', {
+      rootSelector: '[data-slot="popover-content"]',
+      exact: true,
+    });
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="folder-browser"]') !== null`),
-      { label: 'FolderBrowser opened inside NewSessionDialog' },
+      { label: 'FolderBrowser opened inside inline folder popover' },
     );
-    await browser.clickButtonByText('Browse', { rootSelector: 'dialog', exact: true });
+    await browser.clickButtonByText('Back', { rootSelector: '[data-slot="popover-content"]', exact: true });
     await browser.fillSelector('#new-session-cwd', realMain);
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Conversation options"]');
+    await browser.clickSelector('[data-ui="new-session-title-option"]');
     await browser.fillSelector('#new-session-title', 'Core task');
-    await browser.clickButtonByText('Create conversation', { exact: true });
+    await browser.clickSelector('button[aria-label="Create conversation"]');
     await browser.waitFor(() => browser.evaluate<boolean>(`${headerTitleExpr} === 'Core task'`), {
       label: 'First session created inside Platform',
     });
 
     await browser.clickSelector('button[aria-label="New chat in Platform"]');
+    await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', realDocs);
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Conversation options"]');
+    await browser.clickSelector('[data-ui="new-session-title-option"]');
     await browser.fillSelector('#new-session-title', 'Docs task');
-    await browser.clickButtonByText('Create conversation', { exact: true });
+    await browser.clickSelector('button[aria-label="Create conversation"]');
     await browser.waitFor(() => browser.evaluate<boolean>(`${headerTitleExpr} === 'Docs task'`), {
       label: 'Second session created inside Platform with different folder',
     });
@@ -480,7 +491,7 @@ test('browser e2e: attach image in composer, preview card, send, view lightbox &
   try {
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
-    await browser.clickButtonByText('Create conversation');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // Attach menu item inside the + dropdown is enabled for image-capable adapters.
     await browser.clickSelector('button[aria-label="Add to prompt"]');
@@ -602,8 +613,10 @@ test('browser e2e: @ mention picker searches workspace files, inserts mention, a
   try {
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', projectDir);
-    await browser.clickButtonByText('Create conversation');
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     await browser.waitFor(
       () =>
@@ -716,39 +729,36 @@ test('browser e2e: Select dropdowns inside modal dialogs receive pointer clicks 
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
 
-    await browser.clickSelector('#new-session-adapter');
+    await browser.clickSelector('#new-session-assistant-model');
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="select-content"]') !== null`),
-      { label: 'Adapter select dropdown opens inside NewSessionDialog' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
+      { label: 'Assistant & model popover opens inline' },
     );
-    await browser.clickButtonByText('Epsilon', { rootSelector: '[data-slot="select-content"]', exact: true });
+    await browser.clickButtonByText('Epsilon', { rootSelector: '[data-slot="popover-content"]' });
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('#new-session-adapter')?.getAttribute('data-value') === 'a5'`,
+          `(document.querySelector('#new-session-assistant-model')?.innerText ?? '').includes('Epsilon')`,
         ),
-      { label: 'Clicking Epsilon inside modal Select commits a5' },
+      { label: 'Clicking Epsilon inside popover selects a5' },
     );
+    await browser.pressKey('Escape');
 
+    await browser.clickSelector('#new-session-mode-pill');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('button#new-session-mode[role="combobox"]') !== null`,
+          `(document.querySelector('[data-slot="popover-content"]')?.innerText ?? '').includes('Ask')`,
         ),
-      { label: 'Permission mode Select combobox mounted for Epsilon' },
+      { label: 'Permission mode popover lists Epsilon modes' },
     );
-    await browser.clickSelector('button#new-session-mode[role="combobox"]');
-    await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="select-content"]') !== null`),
-      { label: 'Mode select dropdown opens inside NewSessionDialog' },
-    );
-    await browser.clickSelector('[data-slot="select-content"] [data-slot="select-item"][data-value="ask"]');
+    await browser.clickButtonByText('Ask', { rootSelector: '[data-slot="popover-content"]' });
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('#new-session-mode')?.getAttribute('data-value') === 'ask'`,
+          `(document.querySelector('#new-session-mode-pill')?.innerText ?? '').includes('Ask')`,
         ),
-      { label: 'Clicking ask inside modal Select commits permission mode' },
+      { label: 'Clicking Ask inside mode pill popover commits permission mode' },
     );
 
     assert.deepEqual(browser.errors, []);
@@ -825,7 +835,7 @@ test('browser e2e: MCP chip popover & Details inspector show live status, errors
   try {
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
-    await browser.clickButtonByText('Create conversation');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // 1. Composer McpChip displays initial discovered count and opens Popover.
     await browser.waitFor(
@@ -947,7 +957,7 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
   });
   const browser = await BrowserPage.launch(binary, { width: 360, height: 480 });
 
-  const boundsCheckExpr = (selector: string) => `(() => {
+  const _boundsCheckExpr = (selector: string) => `(() => {
     const el = document.querySelector('${selector}');
     if (!el) return { found: false };
     const r = el.getBoundingClientRect();
@@ -982,15 +992,15 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await browser.clickSelector('button[aria-label="Show conversations"]');
     await browser.clickSelector('button[aria-label="New conversation"]');
 
-    // 1. Select inside NewSessionDialog on 360x480 viewport stays inside bounds.
-    await browser.clickSelector('#new-session-adapter');
+    // 1. Assistant & model popover inside inline onboarding on 360x480 viewport stays inside bounds.
+    await browser.clickSelector('#new-session-assistant-model');
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="select-content"]') !== null`),
-      { label: 'Select content opened in compact viewport' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
+      { label: 'Assistant popover opened in compact viewport' },
     );
-    await assertInsideViewport('[data-slot="select-content"]', 'Compact SelectContent');
+    await assertInsideViewport('[data-slot="popover-content"]', 'Compact Assistant PopoverContent');
     await browser.pressKey('Escape');
-    await browser.clickButtonByText('Create conversation');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // 2. Composer McpChip Popover stays clamped even after expanding long tools list.
     await browser.waitFor(
@@ -1014,7 +1024,7 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await browser.pressKey('Escape');
 
     // 3. Composer ModelChip Popover stays clamped when 16 models load dynamically.
-    await browser.clickButtonByText('Default model');
+    await browser.clickSelector('button[aria-label^="Model:"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
       { label: 'ModelChip popover opened' },
@@ -1404,6 +1414,328 @@ test('browser e2e: turn-ending question card choices are selectable and Send ans
         ),
       { label: 'Question answered and next turn automatically triggered' },
     );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: built multi-file TSX plugins compose wrappers, slots, DisplayTarget, composer interceptors, error boundary, manager UI, and safeMode', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const pluginsRoot = await mkdtemp(join(tmpdir(), 'dirijen-e2e-plugins-'));
+  t.after(() => rm(pluginsRoot, { recursive: true, force: true }));
+
+  // Plugin A: multi-file TSX plugin with react hooks, @dirijen/web-sdk/ui, wrapper, slot, DisplayTranslator, composer interceptor, settingsSchema.
+  const pluginADir = join(pluginsRoot, 'e2e-ext-a');
+  await mkdir(join(pluginADir, 'src'), { recursive: true });
+  await writeFile(
+    join(pluginADir, 'dirijen.plugin.json'),
+    JSON.stringify({
+      id: 'e2e-ext-a',
+      displayName: 'E2E Extension A',
+      apiVersion: '*',
+      layer: 'user',
+      priority: 20,
+      client: './dist/client.js',
+      styles: './dist/styles.css',
+      capabilities: ['ui:override', 'ui:slots', 'display:translate', 'composer:providers'],
+      settingsSchema: {
+        type: 'object',
+        properties: {
+          greeting: { type: 'string', title: 'Greeting text', default: 'hi' },
+        },
+      },
+    }),
+  );
+  await writeFile(join(pluginADir, 'src/label.ts'), `export const SLOT_LABEL = 'Ext A Slot';\n`);
+  await writeFile(
+    join(pluginADir, 'src/badge.tsx'),
+    `
+import { Badge } from '@dirijen/web-sdk/ui';
+import { useState } from 'react';
+import { SLOT_LABEL } from './label.ts';
+
+export function ExtBadge() {
+  const [label] = useState(SLOT_LABEL);
+  return <span data-testid="ext-a-slot"><Badge variant="secondary">{label}</Badge></span>;
+}
+`,
+  );
+  await writeFile(
+    join(pluginADir, 'src/client.tsx'),
+    `
+import type { ClientPluginSdk } from '@dirijen/web-sdk/client';
+import { ExtBadge } from './badge.tsx';
+
+export function activate(sdk: ClientPluginSdk) {
+  sdk.ui.wrap(
+    'composer.root',
+    ({ Original, ...props }) => (
+      <div data-testid="ext-a-wrap">
+        <Original {...props} />
+      </div>
+    ),
+    { priority: 20 },
+  );
+
+  sdk.ui.slot('composer.actions.right', {
+    id: 'e2e-ext-a:slot',
+    order: 5,
+    render: () => <ExtBadge />,
+  });
+
+  sdk.composer.interceptSubmit(async (draft, next) => {
+    if (draft.text === 'plugin-ping') {
+      return next({ ...draft, text: 'plugin-pong' });
+    }
+    return next(draft);
+  });
+
+  sdk.display.registerTranslator({
+    id: 'e2e-ext-a:msg',
+    pluginId: 'e2e-ext-a',
+    priority: 100,
+    domains: ['transcript.message'],
+    match: (input) => JSON.stringify(input.payload).includes('plugin-pong'),
+    translate: (input) => ({
+      id: \`translated:\${input.id}\`,
+      sourcePluginId: 'e2e-ext-a',
+      title: 'Translated Ping Message',
+      subtitle: 'rendered by e2e-ext-a',
+      badge: { label: 'PluginUnit', tone: 'info' },
+      body: { type: 'text', text: 'Custom translated user message' },
+    }),
+  });
+}
+`,
+  );
+  await writeFile(
+    join(pluginADir, 'src/styles.css'),
+    `[data-testid="ext-a-slot"] { display: inline-flex; }\n`,
+  );
+  const buildA = await buildPlugin({ root: pluginADir });
+  assert.equal(buildA.ok, true, buildA.error);
+
+  // Plugin B: lower-priority composer wrapper (verifying Decorator chain A > B > Original) + crashing slot (PluginErrorBoundary test).
+  const pluginBDir = join(pluginsRoot, 'e2e-ext-b');
+  await mkdir(join(pluginBDir, 'src'), { recursive: true });
+  await writeFile(
+    join(pluginBDir, 'dirijen.plugin.json'),
+    JSON.stringify({
+      id: 'e2e-ext-b',
+      displayName: 'E2E Crasher B',
+      apiVersion: '*',
+      layer: 'user',
+      priority: 10,
+      client: './dist/client.js',
+      capabilities: ['ui:override', 'ui:slots'],
+    }),
+  );
+  await writeFile(
+    join(pluginBDir, 'src/client.tsx'),
+    `
+import type { ClientPluginSdk } from '@dirijen/web-sdk/client';
+
+function ThrowingWidget() {
+  throw new Error('intentional slot boom');
+}
+
+export function activate(sdk: ClientPluginSdk) {
+  sdk.ui.wrap(
+    'composer.root',
+    ({ Original, ...props }) => (
+      <div data-testid="ext-b-wrap">
+        <Original {...props} />
+      </div>
+    ),
+    { priority: 10 },
+  );
+
+  sdk.ui.slot('composer.below', {
+    id: 'e2e-ext-b:crash',
+    order: 1,
+    render: () => <ThrowingWidget />,
+  });
+}
+`,
+  );
+  const buildB = await buildPlugin({ root: pluginBDir });
+  assert.equal(buildB.ok, true, buildB.error);
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true }),
+    pluginSources: [{ type: 'workspace', dir: pluginsRoot } satisfies PluginSource],
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+
+    // 1. Verify stacked wrappers (A outside B), TSX Badge slot, and error boundary isolation around throwing slot.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-testid="ext-a-wrap"] [data-testid="ext-b-wrap"]') !== null &&
+           (document.querySelector('[data-testid="ext-a-slot"]')?.textContent ?? '').includes('Ext A Slot') &&
+           (document.querySelector('[data-slot-target="composer.below"] [data-display-recovery="true"]')?.textContent ?? '').includes('e2e-ext-b')`,
+        ),
+      { label: 'Chained plugin wrappers, slot badge, and isolated error recovery card render' },
+    );
+
+    // Verify public/globals.css preserves @layer dirijen-plugins.
+    const cssResp = await fetch(`${booted.server.url}/globals.css`);
+    const cssText = await cssResp.text();
+    assert.ok(cssText.includes('@layer dirijen-plugins'), 'compiled stylesheet emits @layer dirijen-plugins');
+
+    // 2. Verify composer interceptor rewrites 'plugin-ping' -> 'plugin-pong' and DisplayTarget renders translated unit.
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'plugin-ping');
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.body.innerText.includes('Translated Ping Message') &&
+           document.body.innerText.includes('rendered by e2e-ext-a') &&
+           document.body.innerText.includes('Custom translated user message')`,
+        ),
+      { timeoutMs: 8_000, label: 'Composer interceptor and DisplayTarget translator output appear' },
+    );
+
+    // 3. Navigate to Plugins Manager via sidebar icon button and verify popstate/settings/disable.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`(() => {
+          const btn = document.querySelector('button[aria-label="Plugins"]');
+          if (!(btn instanceof HTMLElement)) return false;
+          const r = btn.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return hit !== null && (btn === hit || btn.contains(hit));
+        })()`),
+      { timeoutMs: 8_000, label: 'Plugins button becomes unobstructed by transient toasts' },
+    );
+    await browser.clickSelector('button[aria-label="Plugins"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `window.location.pathname === '/plugins' &&
+           document.querySelector('[data-slot="plugins-manager"]') !== null &&
+           document.querySelector('[data-plugin-id="e2e-ext-a"]') !== null`,
+        ),
+      { label: 'Plugins Manager opens at /plugins' },
+    );
+
+    // Update settings input for e2e-ext-a & Save.
+    await browser.fillSelector('#e2e-ext-a-setting-greeting', 'hello-e2e');
+    await browser.clickButtonByText('Save settings', { exact: true });
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Verify browser Back & Forward sync /plugins via popstate.
+    await browser.evaluate(`window.history.back()`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `window.location.pathname === '/' && document.querySelector('[data-slot="plugins-manager"]') === null`,
+        ),
+      { label: 'Browser Back returns from /plugins to Shell' },
+    );
+    await browser.evaluate(`window.history.forward()`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `window.location.pathname === '/plugins' && document.querySelector('[data-slot="plugins-manager"]') !== null`,
+        ),
+      { label: 'Browser Forward returns to /plugins' },
+    );
+
+    // Disable e2e-ext-b from Plugins Manager, wait for state update, click Back button, and confirm crasher wrapper & recovery card are gone.
+    await browser.clickSelector('button[aria-label="Toggle E2E Crasher B"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('button[aria-label="Toggle E2E Crasher B"]')?.getAttribute('aria-checked') === 'false'`,
+        ),
+      { label: 'Plugin B switch flips to disabled' },
+    );
+    await browser.clickButtonByText('Back', { exact: true });
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-testid="ext-a-wrap"]') !== null &&
+           document.querySelector('[data-testid="ext-b-wrap"]') === null &&
+           document.querySelector('[data-display-recovery="true"]') === null`,
+        ),
+      { label: 'Disabling plugin B removes its wrapper and slot immediately' },
+    );
+
+    // 4. Reload current session with ?safeMode=1: third-party plugins must be bypassed.
+    const currentUrl = await browser.evaluate<string>(`window.location.href`);
+    const safeUrl = new URL(currentUrl);
+    safeUrl.searchParams.set('safeMode', '1');
+    await browser.goto(safeUrl.toString());
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[aria-label="Prompt"]') !== null &&
+           document.querySelector('[data-testid="ext-a-wrap"]') === null &&
+           document.querySelector('[data-testid="ext-a-slot"]') === null`,
+        ),
+      { label: '?safeMode=1 bypasses third-party client plugins cleanly' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: the context meter follows the harness-reported window in realtime', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true, contextWindow: 200_000 }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'check the context meter');
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+
+    // The meter comes from the session's live usage telemetry, not from a usage
+    // block that had to survive in the (bounded) transcript.
+    const meter = await browser.waitFor(
+      () =>
+        browser
+          .evaluate<string>(`document.querySelector('[data-context-meter]')?.innerText ?? ''`)
+          .then((text) => (text.includes('22%') ? text : false)),
+      { timeoutMs: 8_000, label: 'context meter shows the reported occupancy' },
+    );
+    assert.match(meter, /200k/);
 
     assert.deepEqual(browser.errors, []);
   } finally {

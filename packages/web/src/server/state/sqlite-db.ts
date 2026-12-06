@@ -5,6 +5,9 @@
  * `DatabaseSync`) with WAL mode, `foreign_keys = ON`, and `0o600` permissions so
  * workspace, session-ownership, draft, history, attachment, and auth state
  * stay fast, atomic, and relational inside `<stateDir>/dirijen.db`.
+ *
+ * Core opens that same file for the `core_*` tables; this schema owns the web
+ * tables below. The filename is shared by convention, not a cross-package API.
  */
 
 import { chmod, mkdir, stat } from 'node:fs/promises';
@@ -97,6 +100,47 @@ const WEB_SCHEMA = `
     file_path TEXT NOT NULL,
     created_at INTEGER NOT NULL
   );
+
+  -- Plugin management (PRD section 8.1). Discovery/resolution/lifecycle write
+  -- these; foreign_keys=ON means plugin_settings/plugin_migrations/plugin_kv
+  -- rows are removed with their owning plugin, and a plugin row must exist first.
+  CREATE TABLE IF NOT EXISTS plugins (
+    id TEXT PRIMARY KEY,
+    source_type TEXT NOT NULL DEFAULT 'builtin',
+    source_path TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '0.0.0',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    load_order INTEGER NOT NULL DEFAULT 0,
+    priority_override INTEGER,
+    granted_caps_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'discovered',
+    last_error TEXT,
+    updated_at INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_plugins_load_order ON plugins(load_order, id);
+
+  CREATE TABLE IF NOT EXISTS plugin_settings (
+    plugin_id TEXT PRIMARY KEY REFERENCES plugins(id) ON DELETE CASCADE,
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS plugin_migrations (
+    plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    applied_at INTEGER NOT NULL,
+    PRIMARY KEY (plugin_id, version)
+  );
+
+  CREATE TABLE IF NOT EXISTS plugin_kv (
+    plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+    scope_key TEXT NOT NULL DEFAULT 'global',
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (plugin_id, scope_key, key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_plugin_kv_scope ON plugin_kv(plugin_id, scope_key);
 `;
 
 export async function openWebDatabase(stateDir?: string, owned = true): Promise<WebDatabase> {

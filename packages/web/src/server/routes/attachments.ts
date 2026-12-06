@@ -2,12 +2,9 @@
  * Prompt attachment upload, preview download, and draft cleanup routes.
  */
 
-import { MAX_ATTACHMENT_BYTES } from '../attachments.ts';
+import { MAX_ATTACHMENT_BYTES } from '../files/attachments.ts';
+import { contentDispositionFilename, isInlineSafeMediaType } from '../files/content-disposition.ts';
 import { readBoundedRequestBytes, type WireModule } from '../router.ts';
-
-function safeContentDispositionName(name: string): string {
-  return name.replace(/["\\\r\n\0]/g, '_').slice(0, 120) || 'attachment';
-}
 
 export const attachmentRoutes: WireModule = {
   name: 'attachments',
@@ -26,10 +23,14 @@ export const attachmentRoutes: WireModule = {
 
     app.get('/api/attachments/:id', async (c) => {
       const { record, bytes } = await clientState.attachments.read(c.req.param('id'));
+      // `record.mediaType` is the uploader's declared `content-type`; only a
+      // safe allow-list may render inline, everything else downloads so an
+      // upload labelled `text/html` cannot run at the app's origin.
+      const disposition = isInlineSafeMediaType(record.mediaType) ? 'inline' : 'attachment';
       const headers: Record<string, string> = {
         'content-type': record.mediaType,
         'content-length': String(bytes.byteLength),
-        'content-disposition': `inline; filename="${safeContentDispositionName(record.name)}"`,
+        'content-disposition': `${disposition}; filename="${contentDispositionFilename(record.name, 'attachment')}"`,
         'x-content-type-options': 'nosniff',
         'cache-control': 'private, max-age=31536000, immutable',
       };

@@ -2,14 +2,11 @@
  * Pluggable harness provider registry for `@dirijen/web`.
  *
  * Keeps harness wiring open to extension (`StartOptions.providers`) without
- * editing `server.ts` whenever new agent adapters or specs are added.
+ * editing `server.ts` whenever new agent adapters or specs are added. The
+ * built-in providers are loaded on demand, so a caller that supplies its own
+ * providers never pulls the concrete wrapper packages into the module graph.
  */
 
-import { createAgyAdapter } from '@dirijen/adapter-agy';
-import { claudeSpec } from '@dirijen/adapter-claude';
-import { createCodexAppServer } from '@dirijen/adapter-codex';
-import { createOpencodeAdapter } from '@dirijen/adapter-opencode';
-import { createPiAdapter } from '@dirijen/adapter-pi';
 import type { AgentAdapter } from '@dirijen/core';
 import type { AdapterSpec } from '@dirijen/exec';
 
@@ -24,7 +21,21 @@ export interface HarnessProvider {
   createAdapterSpecs?(): Promise<readonly AdapterSpec[]> | readonly AdapterSpec[];
 }
 
-export function createDefaultHarnessProviders(): readonly HarnessProvider[] {
+export async function createDefaultHarnessProviders(): Promise<readonly HarnessProvider[]> {
+  const [
+    { createAgyAdapter },
+    { claudeSpec },
+    { createCodexAppServer },
+    { createOpencodeAdapter },
+    { createPiAdapter },
+  ] = await Promise.all([
+    import('@dirijen/adapter-agy'),
+    import('@dirijen/adapter-claude'),
+    import('@dirijen/adapter-codex'),
+    import('@dirijen/adapter-opencode'),
+    import('@dirijen/adapter-pi'),
+  ]);
+
   return [
     { id: 'agy', createAdapters: () => [createAgyAdapter()] },
     { id: 'codex', createAdapters: () => [createCodexAppServer()] },

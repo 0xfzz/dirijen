@@ -1,0 +1,40 @@
+# 04 — Display IR & tooling
+
+## Unified Display IR (`@dirijen/web-sdk/display` + `ui/runtime`)
+
+Plugins render rich, theme-consistent content across host surfaces without re-implementing layout, badges, collapsibles, or error containment by emitting declarative `DisplayUnit` trees from a `DisplayTranslator`.
+
+- **Domains (`DisplayDomain`):** `'transcript.block'`, `'transcript.message'`, `'attention.request'`, `'file.preview'`, `'git.change'`, `'tool.change'`, `'sidebar.session'`, `'sidebar.workspace'`, `'inspector.section'`, `'log.entry'`, and custom `'plugin.<name>'`.
+- **Surfaces (`DisplaySurface`):** `'transcript'`, `'attention'`, `'inspector'`, `'sidebar'`, `'file-preview'`, `'modal'`, `'toast'`, `'status-bar'`.
+- **Translator Chain (`DisplayAdapter`):** Translators filter by `domains`, `kinds`, `surfaces`, and optional `match(input)`, sort by `priority` descending then `id` ascending (`orderTranslators`), and receive `(input, next, sdk)`. Calling `next(modified?)` delegates down the chain (default priority `0` belongs to built-in host translators). Any throwing translator is skipped safely so rendering degrades to the next link.
+- **`DisplayUnit` & `DisplayNode`:**
+  - Envelope: `title`, `subtitle`, `tone` (`'neutral' | 'info' | 'success' | 'warning' | 'danger'`), `collapsible`, `badge`, `body`, `actions` (invoking `onSelect(ctx)`), `meta`.
+  - Nodes: `'text'`, `'markdown'`, `'code'`, `'diff'`, `'facts'`, `'table'`, `'status'`, `'card'`, `'group'`, `'media'` (`image | audio | video | pdf`), and `'custom'` escape hatch `(ctx: DisplayRenderContext) => ReactNode`.
+- **Renderer (`DisplayRenderer`):** Renders any `DisplayUnit` with host enhancers injected via `setDisplayRenderEnhancers()` (syntax highlighting, GFM Markdown, line diffs) and wraps `'custom'` / enhancer paths in `<PluginErrorBoundary>`.
+
+## Authoring & Build Tooling (`@dirijen/web-sdk/dev`)
+
+### Scaffolding (`scripts/create-plugin.mjs`)
+
+From the repository root:
+
+```bash
+npm run plugin:create -- <plugin-id>
+```
+
+Scaffolds a starter TSX/TS plugin in `plugins/<plugin-id>/` from `packages/web-sdk/template/` (`package.json`, `tsconfig.json`, `build.mjs`, `src/{server.ts,client.tsx,shared.ts,styles.css}`).
+
+### Bundler (`buildPlugin(options?)`)
+
+Uses `esbuild` to compile plugin server and browser artifacts cleanly:
+
+1. **Server bundle** (`src/server.ts` &rarr; `dist/server.js`): ESM targeting Node 22 with host packages externalized.
+2. **Client bundle** (`src/client.tsx` &rarr; `dist/client.js`): Bundles plugin client code as browser ESM while rewriting bare imports (`react`, `react-dom`, `react-dom/client`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `@dirijen/web-sdk`, `@dirijen/web-sdk/ui`, `@dirijen/web-sdk/ui/utils`, `@dirijen/web-sdk/ui/format`, `@dirijen/web-sdk/client`, `@dirijen/web-sdk/display`) to read from `globalThis.__DIRIJEN_HOST__.resolve(...)` via an esbuild virtual shim plugin — keeping the strict CSP (`script-src 'self'`) intact without browser import maps or duplicate React copies.
+3. **CSS layer wrapping** (`src/styles.css` &rarr; `dist/styles.css`): Automatically wraps plugin CSS inside `@layer dirijen-plugins { ... }` unless already wrapped, respecting host `@layer utilities` precedence.
+
+### UI Linter (`lintPluginUi(root)`)
+
+Uses the TypeScript compiler AST (`typescript`) to check every `.ts`/`.tsx` file under the plugin root:
+
+- Forbids non-Phosphor icon imports (`lucide-react`, `@heroicons/react`, `react-icons`, `@radix-ui/react-icons`), raw HTML controls (`button`, `input`, `select`, `option`, `textarea`, `label`, `dialog`, `details`, `summary`, `hr`), raw `<div role="alert">`, raw `<svg>` icons, and hardcoded hex/`rgb()` color literals outside primitive definitions (`components/ui/`).
+- Enforces `cn()` usage and `data-slot="..."` on plugin primitives.

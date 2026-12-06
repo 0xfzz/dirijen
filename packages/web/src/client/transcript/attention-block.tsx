@@ -1,4 +1,4 @@
-import type { Block } from '../../shared/api.ts';
+import type { Block } from '@dirijen/web-sdk';
 import { AttentionInline } from '../thread/attention-inline.tsx';
 
 type AttentionBlock = Extract<Block, { type: 'attention' }>;

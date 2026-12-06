@@ -1,13 +1,19 @@
+import type { AdapterInfo, McpServerConnectionState, McpServerStatus, Session } from '@dirijen/web-sdk';
+import type { SessionApi } from '@dirijen/web-sdk/client';
+import {
+  Badge,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  SearchInput,
+} from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsClockwise, CaretDown, CaretRight, PlugsConnected } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { SearchInput } from '@/components/search-input.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.tsx';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.tsx';
-import { cn } from '@/lib/utils.ts';
-import type { AdapterInfo, McpServerConnectionState, McpServerStatus, Session } from '../../../shared/api.ts';
-import type { SessionApi } from '../../lib/api.ts';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 export type McpClient = Pick<SessionApi, 'mcpServers'>;
@@ -311,6 +317,10 @@ export function McpServersList({
   );
 }
 
+export function countMcpIssues(servers: readonly McpServerStatus[]): number {
+  return servers.filter((s) => MCP_STATUS_UI[s.status].attention).length;
+}
+
 /**
  * Compact composer chip + popover exposing the current session's MCP status at a glance.
  */
@@ -318,13 +328,15 @@ export function McpChip({
   client,
   session,
   adapter,
+  className,
 }: {
   client: McpClient;
   session: Session;
   adapter: AdapterInfo | undefined;
+  className?: string | undefined;
 }) {
   const { servers, loading } = useSessionMcp(client, session);
-  const issueCount = servers.filter((s) => MCP_STATUS_UI[s.status].attention).length;
+  const issueCount = countMcpIssues(servers);
 
   return (
     <Popover>
@@ -337,6 +349,7 @@ export function McpChip({
         className={cn(
           'gap-1 px-1.5 @[480px]/thread:gap-1.5 @[480px]/thread:px-2 text-ui-xs text-muted-foreground hover:text-foreground',
           issueCount > 0 && 'text-warning',
+          className,
         )}
       >
         <PlugsConnected size={13} aria-hidden="true" />

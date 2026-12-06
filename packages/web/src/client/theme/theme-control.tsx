@@ -1,15 +1,30 @@
-import { Check, Monitor, Moon, Sun } from '@phosphor-icons/react';
-import { useState } from 'react';
-import { Button } from '@/components/ui/button.tsx';
 import {
+  getRegisteredThemes,
+  getThemeRegistrySnapshot,
+  subscribeThemeRegistry,
+} from '@dirijen/web-sdk/client';
+import {
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.tsx';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
-import { cn } from '@/lib/utils.ts';
-import { setThemePreference, storedThemePreference, type ThemePreference } from './index.ts';
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { Check, Monitor, Moon, Sun } from '@phosphor-icons/react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  applyRegisteredThemeClasses,
+  setRegisteredTheme,
+  setThemePreference,
+  storedRegisteredThemeId,
+  storedThemePreference,
+  type ThemePreference,
+} from './index.ts';
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string; hint: string }> = [
   { value: 'light', label: 'Light', hint: 'Bright background' },
@@ -31,7 +46,7 @@ function ThemeIcon({ preference, size = 14 }: { preference: ThemePreference; siz
 
 /**
  * One host-owned theme control for the shell header. System is a first-class
- * choice that clears storage.
+ * choice that clears storage, and plugin-registered themes appear below when present.
  */
 export function ThemeControl({
   labelClassName = 'hidden wide:inline',
@@ -41,10 +56,28 @@ export function ThemeControl({
   triggerClassName?: string;
 } = {}) {
   const [preference, setPreference] = useState<ThemePreference>(() => storedThemePreference() ?? 'system');
+  const [registeredThemeId, setRegisteredThemeId] = useState<string | null>(() => storedRegisteredThemeId());
+  const themeVersion = useSyncExternalStore(
+    subscribeThemeRegistry,
+    getThemeRegistrySnapshot,
+    getThemeRegistrySnapshot,
+  );
+
+  useEffect(() => {
+    void themeVersion;
+    applyRegisteredThemeClasses(registeredThemeId);
+  }, [registeredThemeId, themeVersion]);
+
+  const registeredThemes = getRegisteredThemes();
 
   const choose = (next: ThemePreference): void => {
     setThemePreference(next);
     setPreference(next);
+  };
+
+  const chooseRegistered = (themeId: string | null): void => {
+    setRegisteredTheme(themeId);
+    setRegisteredThemeId(themeId);
   };
 
   return (
@@ -86,6 +119,27 @@ export function ThemeControl({
             </div>
           </DropdownMenuItem>
         ))}
+        {registeredThemes.length > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            {registeredThemes.map((theme) => (
+              <DropdownMenuItem
+                key={theme.id}
+                onSelect={() => chooseRegistered(registeredThemeId === theme.id ? null : theme.id)}
+              >
+                <div className="flex flex-1 items-center gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-ui-sm font-medium">{theme.name}</div>
+                    <div className="text-ui-2xs text-muted-foreground">Plugin theme</div>
+                  </div>
+                  {registeredThemeId === theme.id ? (
+                    <Check size={14} weight="bold" className="shrink-0 text-primary" aria-hidden="true" />
+                  ) : null}
+                </div>
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

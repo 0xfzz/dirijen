@@ -386,10 +386,17 @@ async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): 
     wake = null;
     resume?.();
   };
+  // The exit code once the server has died. A consumer waiting between turns
+  // (compaction) has no active turn to end, so it needs the exit itself to fail on.
+  let exitCode: number | undefined;
   const next = async (): Promise<AgentEvent> => {
     for (;;) {
       const event = queue.shift();
       if (event) return event;
+      // Nothing more will ever be emitted: fail rather than wait forever.
+      if (exitCode !== undefined) {
+        throw new DirijenError('INVALID_STATE', `codex app-server exited with ${exitCode}`);
+      }
       await new Promise<void>((resolve) => {
         wake = resolve;
       });
@@ -470,6 +477,7 @@ async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): 
   });
 
   void rpc.exited.then((code) => {
+    exitCode = code;
     // The server died: tell a waiting turn, so it ends rather than hangs.
     if (activeTurn !== undefined) {
       emit({
@@ -480,6 +488,9 @@ async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): 
       });
       emit({ type: 'turn.completed', stopReason: 'error' });
     }
+    // No turn was running (compaction runs between turns): wake the waiting consumer
+    // so `next()` sees the exit and throws instead of hanging forever.
+    wake?.();
   });
 
   const session: AgentSession = {

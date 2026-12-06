@@ -1,3 +1,16 @@
+import type {
+  GitPanelFileRow,
+  GitPanelPatchFragment,
+  GitPanelScope,
+  GitPanelViewMode,
+} from '@dirijen/web-sdk';
+import {
+  buildPromptReference,
+  languageFromPath,
+  MENTION_OWN_ATTRIBUTE,
+  referencePath,
+} from '@dirijen/web-sdk';
+import { Alert, AlertDescription, Button, useToast } from '@dirijen/web-sdk/ui';
 import { ArrowDown, ArrowUp, CaretRight, SpinnerGap } from '@phosphor-icons/react';
 import {
   type MouseEvent as ReactMouseEvent,
@@ -8,21 +21,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useToast } from '@/components/toast-provider.tsx';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { FloatingMentionPill } from '@/files/floating-mention-pill.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
 import { useEscapeDismiss } from '@/lib/use-selection-mention.ts';
-import { languageFromPath } from '../../shared/file-kind.ts';
-import type {
-  GitPanelFileRow,
-  GitPanelPatchFragment,
-  GitPanelScope,
-  GitPanelViewMode,
-} from '../../shared/git-types.ts';
-import { buildPromptReference, MENTION_OWN_ATTRIBUTE, referencePath } from '../../shared/prompt-reference.ts';
 import { GitDiffHeader, SplitDiffTable, UnifiedDiffTable } from './diff-tables.tsx';
 import { gitFileName, gitPanelPatchNote } from './git-panel-view.ts';
 import type { ParsedPatchFile } from './patch-parser.ts';

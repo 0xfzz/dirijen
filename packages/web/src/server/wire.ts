@@ -17,6 +17,7 @@ import { type AuthService, createDisabledAuthService } from './auth.ts';
 import type { ClientState } from './client-state.ts';
 import { HttpError } from './http.ts';
 import { LogBuffer } from './log-buffer.ts';
+import type { PluginManager } from './plugins/manager.ts';
 import { DEFAULT_TURN_TIMEOUT_MS, statusForErrorCode, type WireModule, type WireServices } from './router.ts';
 import { adapterRoutes } from './routes/adapters.ts';
 import { attachmentRoutes } from './routes/attachments.ts';
@@ -44,8 +45,12 @@ export interface WireDeps {
   readonly startedAt?: number;
   readonly cwd?: string;
   readonly turnTimeoutMs?: number;
+  /** Optional server hook pipeline exposed to route modules. */
+  readonly hooks?: WireServices['hooks'];
   /** Additional route plugins appended after the built-in wire modules. */
   readonly extraModules?: readonly WireModule[];
+  /** Optional plugin manager, used to mount staged middleware before host routes. */
+  readonly pluginManager?: PluginManager;
 }
 
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
@@ -62,36 +67,64 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   eventRoutes,
 ];
 
-function extractErrorShape(err: unknown): {
+/** Opaque body for any error whose details must never reach a client. */
+const INTERNAL_ERROR_MESSAGE = 'internal server error';
+
+interface ErrorShape {
   status: ContentfulStatusCode;
   code: string;
   message: string;
+  /**
+   * Full server-side detail (raw message, absolute paths, identifiers). Logged
+   * to `logBuffer` by `onError`, never serialized into the response body.
+   */
+  detail: string;
   hint?: string;
   headers?: Record<string, string>;
-} {
+}
+
+function rawErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Serialize any thrown value into a client-safe shape.
+ *
+ * Deliberate `HttpError`s carry their own status and caller-facing message.
+ * Anything else is an internal failure: only failures with a code that maps to
+ * a real (non-500) status keep their message, so a Node filesystem/`spawn`/
+ * SQLite error can never echo a raw message or absolute path to a client.
+ */
+function extractErrorShape(err: unknown): ErrorShape {
   if (err instanceof HttpError) {
     return {
       status: err.status as ContentfulStatusCode,
       code: err.code,
       message: err.message,
+      detail: err.message,
       ...(err.hint !== undefined ? { hint: err.hint } : {}),
       ...(err.headers !== undefined ? { headers: err.headers } : {}),
     };
   }
   if (err !== null && typeof err === 'object' && 'code' in err && typeof err.code === 'string') {
-    const message = 'message' in err && typeof err.message === 'string' ? err.message : 'request failed';
+    const raw = 'message' in err && typeof err.message === 'string' ? err.message : 'request failed';
     const hint = 'hint' in err && typeof err.hint === 'string' ? err.hint : undefined;
-    return {
-      status: statusForErrorCode(err.code),
-      code: err.code,
-      message,
-      ...(hint !== undefined ? { hint } : {}),
-    };
+    const status = statusForErrorCode(err.code);
+    if (status >= 500) {
+      return {
+        status: 500,
+        code: 'INTERNAL',
+        message: INTERNAL_ERROR_MESSAGE,
+        detail: `${err.code}: ${raw}`,
+      };
+    }
+    return { status, code: err.code, message: raw, detail: raw, ...(hint !== undefined ? { hint } : {}) };
   }
   return {
     status: 500,
     code: 'INTERNAL',
-    message: err instanceof Error ? err.message : String(err),
+    message: INTERNAL_ERROR_MESSAGE,
+    detail: rawErrorMessage(err),
   };
 }
 
@@ -119,6 +152,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
     startedAt: deps.startedAt ?? Date.now(),
     cwd: deps.cwd ?? process.cwd(),
     defaultTurnTimeoutMs: deps.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
+    ...(deps.hooks !== undefined ? { hooks: deps.hooks } : {}),
   };
 
   const app = new Hono();
@@ -134,6 +168,8 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
   });
 
   app.use('/api/*', auth.middleware());
+  deps.pluginManager?.mountMiddleware?.(app);
+  deps.pluginManager?.mountOverrideRoutes?.(app);
 
   app.onError((err, c) => {
     const shaped = extractErrorShape(err);
@@ -150,7 +186,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
       logBuffer.push({
         level: shaped.status >= 500 ? 'error' : 'warn',
         source: 'web',
-        message: `${c.req.method} ${c.req.path} -> ${shaped.status} ${shaped.code}: ${shaped.message}`,
+        message: `${c.req.method} ${c.req.path} -> ${shaped.status} ${shaped.code}: ${shaped.detail}`,
         data: { code: shaped.code, status: shaped.status },
       });
     }
@@ -181,7 +217,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
     mod.register(app, services);
   }
 
-  const detachLogBridge = attachEventLogBridge(deps.dirijen, logBuffer);
+  const detachLogBridge = attachEventLogBridge(deps.dirijen, logBuffer, deps.hooks);
   return { app, dispose: detachLogBridge };
 }
 

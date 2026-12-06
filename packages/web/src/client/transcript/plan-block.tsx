@@ -1,4 +1,4 @@
-import type { Block } from '../../shared/api.ts';
+import type { Block } from '@dirijen/web-sdk';
 
 type PlanBlock = Extract<Block, { type: 'plan' }>;
 type PlanStep = PlanBlock['steps'][number];

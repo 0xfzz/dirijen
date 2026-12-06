@@ -1,6 +1,6 @@
+import type { Block } from '@dirijen/web-sdk';
+import { renderFileGlyph } from '@dirijen/web-sdk/ui';
 import type { ReactNode } from 'react';
-import { renderFileGlyph } from '@/components/attachment-strip.tsx';
-import type { Block } from '../../shared/api.ts';
 import { Markdown } from './markdown.tsx';
 
 type TextBlock = Extract<Block, { type: 'text' }>;

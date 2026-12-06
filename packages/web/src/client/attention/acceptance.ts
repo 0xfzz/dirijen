@@ -10,7 +10,7 @@
  *
  * Only `accepted` is success. Everything else says so in the first clause.
  */
-import type { Acceptance } from '../../shared/api.ts';
+import type { Acceptance } from '@dirijen/web-sdk';
 
 export type FeedbackTone = 'success' | 'info' | 'warning' | 'error';
 

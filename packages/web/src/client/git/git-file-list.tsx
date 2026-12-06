@@ -1,3 +1,6 @@
+import type { GitPanelCommit, GitPanelFileRow, GitPanelMode } from '@dirijen/web-sdk';
+import { Alert, AlertDescription, Badge, Button, EmptyState, SearchInput } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowCounterClockwise,
   ArrowLeft,
@@ -8,14 +11,7 @@ import {
   GitDiff,
   SpinnerGap,
 } from '@phosphor-icons/react';
-import { EmptyState } from '@/components/empty-state.tsx';
-import { SearchInput } from '@/components/search-input.tsx';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
-import { cn } from '@/lib/utils.ts';
 import { DiffStats } from '@/transcript/code-highlight.tsx';
-import type { GitPanelCommit, GitPanelFileRow, GitPanelMode } from '../../shared/git-types.ts';
 import {
   type GitPanelFileGroup,
   gitCommitMeta,

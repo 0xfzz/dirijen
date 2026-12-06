@@ -26,6 +26,8 @@ import type {
 } from '../contract/attention.ts';
 import { AdapterInvalidError, never } from './errors.ts';
 
+// Local on purpose: core has zero runtime dependencies, so it cannot share the
+// guard in @dirijen/exec's data helpers.
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 

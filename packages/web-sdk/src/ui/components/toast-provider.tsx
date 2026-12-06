@@ -1,0 +1,89 @@
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Toast, ToastViewport } from './ui/toast.tsx';
+
+export type ToastVariant = 'default' | 'info' | 'success' | 'warning' | 'destructive';
+
+interface ToastEntry {
+  id: number;
+  message: string;
+  variant: ToastVariant;
+}
+
+interface ToastContextValue {
+  push: (message: string, variant?: ToastVariant) => void;
+}
+
+const ToastContext = createContext<ToastContextValue | null>(null);
+
+const AUTO_DISMISS_MS = 3800;
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<ToastEntry[]>([]);
+  const nextId = useRef(1);
+  const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  const dismiss = useCallback((id: number) => {
+    const timer = timers.current.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timers.current.delete(id);
+    }
+    setItems((current) => current.filter((item) => item.id !== id));
+  }, []);
+
+  const push = useCallback(
+    (message: string, variant: ToastVariant = 'default') => {
+      const id = nextId.current++;
+      setItems((current) => [...current.slice(-3), { id, message, variant }]);
+      const timer = setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
+      timers.current.set(id, timer);
+    },
+    [dismiss],
+  );
+
+  useEffect(() => {
+    const map = timers.current;
+    return () => {
+      for (const timer of map.values()) clearTimeout(timer);
+      map.clear();
+    };
+  }, []);
+
+  const value = useMemo(() => ({ push }), [push]);
+
+  return (
+    <ToastContext.Provider value={value}>
+      {children}
+      <ToastViewport>
+        {items.map((item) => (
+          <Toast key={item.id} variant={item.variant} onDismiss={() => dismiss(item.id)}>
+            {item.message}
+          </Toast>
+        ))}
+      </ToastViewport>
+    </ToastContext.Provider>
+  );
+}
+
+/**
+ * Push transient confirmations ("Copied", "Renamed", "Model updated") without
+ * shifting the layout. Falls back to a no-op outside a provider.
+ */
+export function useToast(): ToastContextValue {
+  const ctx = useContext(ToastContext);
+  if (ctx === null) {
+    return {
+      push: () => {},
+    };
+  }
+  return ctx;
+}

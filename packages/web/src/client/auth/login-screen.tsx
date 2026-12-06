@@ -1,25 +1,76 @@
-import { Eye, EyeSlash, LockKey, SignIn, WarningCircle } from '@phosphor-icons/react';
-import { type FormEvent, useState } from 'react';
-import { Field } from '@/components/field.tsx';
-import { IconButton } from '@/components/icon-button.tsx';
-import { Alert, AlertDescription } from '@/components/ui/alert.tsx';
-import { Button } from '@/components/ui/button.tsx';
+import type { AuthApi } from '@dirijen/web-sdk/client';
+import { WireError } from '@dirijen/web-sdk/client';
 import {
+  Alert,
+  AlertDescription,
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import type { AuthApi } from '@/lib/api.ts';
-import { WireError } from '@/lib/http-transport.ts';
+  Field,
+  IconButton,
+  Input,
+  useFieldControl,
+} from '@dirijen/web-sdk/ui';
+import { Eye, EyeSlash, LockKey, SignIn, WarningCircle } from '@phosphor-icons/react';
+import { type FormEvent, useState } from 'react';
+import { shouldShowFieldError, validateRequiredText } from '../lib/form-validation.ts';
 
 interface LoginScreenProps {
   authApi: AuthApi;
   sessionExpired?: boolean;
   onAuthenticated: () => void;
+}
+
+function PassphraseInput({
+  value,
+  disabled,
+  reveal,
+  invalid,
+  onChange,
+  onBlur,
+  onToggleReveal,
+}: {
+  value: string;
+  disabled: boolean;
+  reveal: boolean;
+  invalid: boolean;
+  onChange: (next: string) => void;
+  onBlur: () => void;
+  onToggleReveal: () => void;
+}) {
+  const fieldProps = useFieldControl();
+  return (
+    <div id="dirijen-passphrase-field" className="relative flex items-center">
+      <Input
+        {...fieldProps}
+        type={reveal ? 'text' : 'password'}
+        autoComplete="current-password"
+        enterKeyHint="go"
+        autoFocus
+        required
+        disabled={disabled}
+        aria-invalid={invalid || fieldProps?.['aria-invalid'] || undefined}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
+        placeholder="Enter server passphrase"
+        className="pr-10"
+      />
+      <IconButton
+        label={reveal ? 'Hide passphrase' : 'Show passphrase'}
+        size="icon-sm"
+        type="button"
+        onClick={onToggleReveal}
+        className="absolute right-1.5 text-muted-foreground hover:text-foreground"
+      >
+        {reveal ? <EyeSlash size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+      </IconButton>
+    </div>
+  );
 }
 
 /**
@@ -30,41 +81,54 @@ interface LoginScreenProps {
 export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }: LoginScreenProps) {
   const [password, setPassword] = useState('');
   const [reveal, setReveal] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(
     sessionExpired ? 'Your session expired or was revoked. Sign in again to continue.' : null,
   );
+
+  const requiredError = validateRequiredText(password, 'Passphrase');
+  const fieldError = shouldShowFieldError(touched, attempted, requiredError);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (submitting) return;
-    if (password.trim() === '') {
-      setError('Passphrase is required.');
+    setAttempted(true);
+    if (requiredError !== null) {
+      document.getElementById('dirijen-passphrase')?.focus();
       return;
     }
 
     setSubmitting(true);
-    setError(null);
+    setAuthError(null);
+    setNotice(null);
     try {
       await authApi.login(password);
       setPassword('');
+      setTouched(false);
+      setAttempted(false);
       onAuthenticated();
     } catch (err) {
       if (err instanceof WireError) {
-        setError(err.hint ? `${err.message} (${err.hint})` : err.message);
+        setAuthError(err.hint ? `${err.message} (${err.hint})` : err.message);
       } else {
-        setError(err instanceof Error ? err.message : 'Unable to sign in');
+        setAuthError(err instanceof Error ? err.message : 'Unable to sign in');
       }
     } finally {
       setSubmitting(false);
     }
   };
 
+  const bannerMessage = authError ?? notice;
+  const bannerVariant = authError !== null ? 'destructive' : 'warning';
+
   return (
     <main
       id="main-content"
       data-slot="auth-login-screen"
-      className="flex min-h-(--app-viewport-height,100dvh) items-center justify-center bg-background p-4 text-foreground"
+      className="flex min-h-(--app-viewport-height,100dvh) items-center justify-center bg-background px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-foreground"
     >
       <Card className="w-full max-w-sm shadow-sm">
         <CardHeader className="gap-2 pb-3">
@@ -78,37 +142,27 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
             </div>
           </div>
         </CardHeader>
-        <form onSubmit={(event) => void handleSubmit(event)}>
+        <form noValidate onSubmit={(event) => void handleSubmit(event)}>
           <CardContent className="space-y-3">
-            {error === null ? null : (
-              <Alert variant={sessionExpired && error.startsWith('Your session') ? 'warning' : 'destructive'}>
+            {bannerMessage === null ? null : (
+              <Alert variant={bannerVariant}>
                 <WarningCircle size={16} aria-hidden="true" />
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>{bannerMessage}</AlertDescription>
               </Alert>
             )}
-            <Field label="Passphrase" htmlFor="dirijen-passphrase">
-              <div id="dirijen-passphrase-field" className="relative flex items-center">
-                <Input
-                  id="dirijen-passphrase"
-                  type={reveal ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  autoFocus
-                  disabled={submitting}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Enter server passphrase"
-                  className="pr-9"
-                />
-                <IconButton
-                  label={reveal ? 'Hide passphrase' : 'Show passphrase'}
-                  size="icon-sm"
-                  type="button"
-                  onClick={() => setReveal((prev) => !prev)}
-                  className="absolute right-1 text-muted-foreground hover:text-foreground"
-                >
-                  {reveal ? <EyeSlash size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                </IconButton>
-              </div>
+            <Field label="Passphrase" htmlFor="dirijen-passphrase" required error={fieldError}>
+              <PassphraseInput
+                value={password}
+                disabled={submitting}
+                reveal={reveal}
+                invalid={authError !== null}
+                onChange={(next) => {
+                  setPassword(next);
+                  if (authError !== null) setAuthError(null);
+                }}
+                onBlur={() => setTouched(true)}
+                onToggleReveal={() => setReveal((prev) => !prev)}
+              />
             </Field>
           </CardContent>
           <CardFooter className="pt-2">
