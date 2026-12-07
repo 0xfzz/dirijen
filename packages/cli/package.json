@@ -6,7 +6,7 @@
   "description": "The CLI client and conformance runner over @dirijen/core.",
   "license": "MIT",
   "engines": {
-    "node": ">=22.18"
+    "bun": ">=1.3.0"
   },
   "exports": {
     ".": "./src/index.ts"
@@ -18,8 +18,8 @@
     "src"
   ],
   "scripts": {
-    "test": "npm run typecheck && node --test test/*.test.ts",
-    "conformance": "node src/conformance/run.ts",
+    "test": "bun run typecheck && bun test test/*.test.ts",
+    "conformance": "bun src/conformance/run.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

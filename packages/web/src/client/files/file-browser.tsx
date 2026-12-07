@@ -4,17 +4,32 @@ import {
   Alert,
   AlertDescription,
   Button,
-  Checkbox,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   formatFileSize,
-  Label,
   SearchInput,
   useToast,
 } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowCounterClockwise, At, CaretRight, Copy, File, Folder, SpinnerGap } from '@phosphor-icons/react';
-import { useCallback, useEffect, useId, useState } from 'react';
+import {
+  ArrowCounterClockwise,
+  At,
+  CaretDown,
+  CaretRight,
+  Check,
+  Copy,
+  Eye,
+  File,
+  Folder,
+  SlidersHorizontal,
+  SpinnerGap,
+} from '@phosphor-icons/react';
+import { useCallback, useEffect, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { useFilesApi } from '../hooks/app-context.tsx';
 import { type FileRef, fileKindIcon } from './file-preview.tsx';
@@ -54,7 +69,6 @@ export function FileBrowser({
 }: FileBrowserProps) {
   const client = useFilesApi();
   const toast = useToast();
-  const hiddenId = useId();
   const [listing, setListing] = useState<SessionFilesListData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -188,35 +202,51 @@ export function FileBrowser({
             </span>
           ))}
         </nav>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Copy path: ${path || '/'}`}
-          title={`Copy path: ${path || '/'}`}
-          className="shrink-0"
-          onClick={() => {
-            void copyToClipboard(path || root).then((ok) => {
-              if (ok) toast.push('Copied directory path', 'info');
-            });
-          }}
-        >
-          <Copy size={13} aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Refresh files"
-          title="Refresh files"
-          className="shrink-0"
-          onClick={() => void loadDirectory()}
-        >
-          <ArrowCounterClockwise size={13} aria-hidden="true" />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant={hidden ? 'secondary' : 'ghost'}
+              size="xs"
+              aria-label="File browser options"
+              data-ui="file-browser-options"
+              className="shrink-0 gap-1 text-muted-foreground hover:text-foreground"
+            >
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              <span className="hidden compact:inline">Options</span>
+              <CaretDown size={10} aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem data-ui="file-browser-toggle-hidden" onSelect={() => onHiddenChange(!hidden)}>
+              <Eye size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="flex-1">Show hidden files</span>
+              {hidden ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                void copyToClipboard(path || root).then((ok) => {
+                  if (ok) toast.push('Copied directory path', 'info');
+                });
+              }}
+            >
+              <Copy size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>Copy current path</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void loadDirectory()}>
+              <ArrowCounterClockwise
+                size={14}
+                className="shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Refresh files</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-2">
+      <div className="flex shrink-0 items-center border-b border-border px-2.5 py-2">
         <SearchInput
           value={query}
           onValueChange={onQueryChange}
@@ -226,16 +256,6 @@ export function FileBrowser({
           wrapperClassName="min-w-0 flex-1"
           className="h-8 compact:text-ui-xs"
         />
-        <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-background/60 px-2 py-1">
-          <Checkbox
-            id={hiddenId}
-            checked={hidden}
-            onCheckedChange={(checked) => onHiddenChange(checked === true)}
-          />
-          <Label htmlFor={hiddenId} className="cursor-pointer text-ui-2xs text-muted-foreground">
-            Hidden
-          </Label>
-        </div>
       </div>
 
       {searching ? (

@@ -7,9 +7,8 @@
  * `/api/plugins/*` reads through it.
  */
 
-import type { DatabaseSync } from 'node:sqlite';
 import type { PluginCapability } from '@dirijen/web-sdk';
-import type { PluginLifecycleStore, PluginStateRecord } from '@dirijen/web-sdk/server';
+import type { PluginLifecycleStore, PluginStateRecord, SqlDatabase } from '@dirijen/web-sdk/server';
 
 interface PluginRow {
   id: string;
@@ -34,7 +33,7 @@ function parseCaps(json: string): PluginCapability[] {
   }
 }
 
-export function createSqlitePluginLifecycleStore(db: DatabaseSync): PluginLifecycleStore {
+export function createSqlitePluginLifecycleStore(db: SqlDatabase): PluginLifecycleStore {
   return {
     load(pluginId) {
       const row = db.prepare('SELECT * FROM plugins WHERE id = ?').get(pluginId) as PluginRow | undefined;

@@ -3,7 +3,6 @@
  * range-capable download routes.
  */
 
-import { Readable } from 'node:stream';
 import { listDirectory, openFileDownload, readText, searchPaths, statusForFileCode } from '../files/files.ts';
 import { HttpError } from '../http.ts';
 import type { WireModule } from '../router.ts';
@@ -54,19 +53,19 @@ export const sessionFileRoutes: WireModule = {
       }
       const { download } = result;
       if (c.req.method === 'HEAD') {
-        download.stream.destroy();
+        await download.stream.cancel().catch(() => {});
         await download.close();
         return new Response(null, { status: download.status, headers: download.headers });
       }
       c.req.raw.signal.addEventListener(
         'abort',
         () => {
-          download.stream.destroy();
+          void download.stream.cancel().catch(() => {});
           void download.close().catch(() => {});
         },
         { once: true },
       );
-      return new Response(Readable.toWeb(download.stream) as ReadableStream<Uint8Array>, {
+      return new Response(download.stream, {
         status: download.status,
         headers: download.headers,
       });

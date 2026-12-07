@@ -233,10 +233,10 @@ export function stripJsonc(text: string): string {
 /** Read and parse a JSON (or JSONC) config object; returns `undefined` on missing/malformed files. */
 export async function readJsonConfig(
   path: string,
-  opts: { allowJsonc?: boolean } = {},
+  opts: { allowJsonc?: boolean; readText?: (filePath: string) => Promise<string> } = {},
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const raw = await readFile(path, 'utf8');
+    const raw = await (opts.readText ? opts.readText(path) : readFile(path, 'utf8'));
     const text = opts.allowJsonc ? stripJsonc(raw) : raw;
     const parsed: unknown = JSON.parse(text);
     return isRecord(parsed) ? parsed : undefined;

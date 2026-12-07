@@ -1,6 +1,6 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Badge, StatusDot } from '@dirijen/web-sdk/ui';
-import { GitBranch } from '@phosphor-icons/react';
+import { Badge } from '@dirijen/web-sdk/ui';
+import { CircleNotch, GitBranch } from '@phosphor-icons/react';
 import { lifecycleStatus } from './status.ts';
 
 type SubagentBlock = Extract<Block, { type: 'subagent' }>;
@@ -14,7 +14,12 @@ export function SubagentBlockView({ block }: { block: SubagentBlock }) {
       className="flex items-center gap-2 rounded-lg border border-border/80 bg-card px-3 py-2"
     >
       {block.status === 'running' ? (
-        <StatusDot tone="info" pulse />
+        <CircleNotch
+          size={14}
+          weight="duotone"
+          className="shrink-0 animate-spin text-info"
+          aria-hidden="true"
+        />
       ) : (
         <GitBranch size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
       )}

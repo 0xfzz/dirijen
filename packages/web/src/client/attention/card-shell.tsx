@@ -63,7 +63,7 @@ export function SafeText({
       id={id}
       data-untrusted="text"
       className={cn(
-        'text-ui-sm whitespace-pre-wrap break-words text-muted-foreground [overflow-wrap:anywhere]',
+        'text-ui-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]',
         mono ? 'font-mono text-ui-xs' : '',
         className,
       )}
@@ -106,7 +106,7 @@ function NativeDisclosure({ native }: { native: unknown }) {
       <CollapsibleContent>
         <pre
           data-untrusted="text"
-          className="mt-1.5 max-h-48 overflow-auto rounded-md border border-border bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+          className="mt-1.5 max-h-48 overflow-auto rounded-md border border-border bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {text}
         </pre>
@@ -258,7 +258,7 @@ export function OptionList({ request, gates, answer, busy }: KindCardProps) {
               {option.detail === undefined ? null : (
                 <p
                   data-untrusted="text"
-                  className="px-1 text-ui-xs whitespace-pre-wrap break-words text-muted-foreground [overflow-wrap:anywhere]"
+                  className="px-1 text-ui-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]"
                 >
                   {option.detail}
                 </p>

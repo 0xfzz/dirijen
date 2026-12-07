@@ -15,10 +15,9 @@
  *   - Same-origin / `Sec-Fetch-Site` CSRF guard for cookie-authenticated mutations
  */
 
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, scrypt, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
@@ -45,10 +44,23 @@ export const PUBLIC_AUTH_PATHS = new Set<string>([
 
 export type TokenDelivery = 'cookie' | 'json';
 
+export interface ConnInfo {
+  readonly remoteAddress?: string;
+  readonly encrypted?: boolean;
+}
+
+export type ConnInfoResolver = (c: Context) => ConnInfo;
+
+export interface PasswordHasher {
+  readonly saltBytes: number;
+  hash(password: string, salt: Uint8Array): Promise<Uint8Array>;
+  verify(password: string, salt: Uint8Array, expectedDigest: Uint8Array): Promise<boolean>;
+}
+
 export interface AuthOptions {
   /** Set `false` only for explicit `--no-auth` local loopback usage. */
   readonly enabled?: boolean;
-  /** Required when `enabled !== false`. Verified via scrypt + timingSafeEqual. */
+  /** Required when `enabled !== false`. Verified via `passwordHasher` (scrypt by default). */
   readonly password?: string;
   /** Persistence directory for `dirijen.db` (`auth_config` & `auth_families`). */
   readonly stateDir?: string;
@@ -56,6 +68,10 @@ export interface AuthOptions {
   readonly webDb?: WebDatabase;
   /** Trust `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` from reverse proxy. */
   readonly trustProxy?: boolean;
+  /** Optional connection metadata resolver overriding the default Node/Hono lookup. */
+  readonly resolveConnInfo?: ConnInfoResolver;
+  /** Optional password KDF port overriding the default scrypt hasher. */
+  readonly passwordHasher?: PasswordHasher;
   /** Short-lived access token lifetime in seconds (default: 900 = 15 min). */
   readonly accessTtlSeconds?: number;
   /** Refresh token sliding lifetime in seconds (default: 604800 = 7 days). */
@@ -137,11 +153,21 @@ export interface AuthService {
   close(): Promise<void>;
 }
 
+function randomTokenBytes(byteLength: number): Uint8Array {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return bytes;
+}
+
+function randomBase64Url(byteLength: number): string {
+  return Buffer.from(randomTokenBytes(byteLength)).toString('base64url');
+}
+
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function hashPasswordAsync(password: string, salt: Buffer): Promise<Buffer> {
+function hashPasswordAsync(password: string, salt: Uint8Array): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     scrypt(password, salt, SCRYPT_KEY_BYTES, SCRYPT_OPTS, (error, derivedKey) => {
       if (error) reject(error);
@@ -150,15 +176,39 @@ function hashPasswordAsync(password: string, salt: Buffer): Promise<Buffer> {
   });
 }
 
-async function verifyPasswordDigest(
-  candidate: string,
-  salt: Buffer,
-  expectedDigest: Buffer,
-): Promise<boolean> {
-  if (candidate.length === 0 || candidate.length > 4096) return false;
-  const candidateDigest = await hashPasswordAsync(candidate, salt);
-  if (candidateDigest.length !== expectedDigest.length) return false;
-  return timingSafeEqual(candidateDigest, expectedDigest);
+export function createScryptPasswordHasher(): PasswordHasher {
+  return {
+    saltBytes: 16,
+    hash: hashPasswordAsync,
+    async verify(candidate: string, salt: Uint8Array, expectedDigest: Uint8Array): Promise<boolean> {
+      if (candidate.length === 0 || candidate.length > 4096) return false;
+      const candidateDigest = await hashPasswordAsync(candidate, salt);
+      if (candidateDigest.length !== expectedDigest.length) return false;
+      return timingSafeEqual(candidateDigest, expectedDigest);
+    },
+  };
+}
+
+export function createWebConnInfoResolver(): ConnInfoResolver {
+  return (c: Context): ConnInfo => {
+    const bindings = c.env as
+      | {
+          remoteAddress?: string;
+          encrypted?: boolean;
+          server?: { incoming?: { socket?: { remoteAddress?: string; encrypted?: boolean } } };
+          incoming?: { socket?: { remoteAddress?: string; encrypted?: boolean } };
+        }
+      | undefined;
+
+    const incomingSocket = bindings?.incoming?.socket ?? bindings?.server?.incoming?.socket;
+    const remoteAddress = bindings?.remoteAddress ?? incomingSocket?.remoteAddress;
+    const encrypted = bindings?.encrypted ?? incomingSocket?.encrypted;
+
+    return {
+      ...(remoteAddress !== undefined ? { remoteAddress } : {}),
+      ...(encrypted !== undefined ? { encrypted } : {}),
+    };
+  };
 }
 
 function extractBearerToken(authHeader: string | undefined): string | null {
@@ -194,7 +244,7 @@ class AuthStatePersistence {
     if (!this.stateDir && !this.injectedDb) {
       return {
         version: 1,
-        jwtSecret: randomBytes(32).toString('base64url'),
+        jwtSecret: randomBase64Url(32),
         families: [],
       };
     }
@@ -269,7 +319,7 @@ class AuthStatePersistence {
 
     const initial: PersistedAuthState = {
       version: 1,
-      jwtSecret: randomBytes(32).toString('base64url'),
+      jwtSecret: randomBase64Url(32),
       families: [],
     };
     await this.save(initial);
@@ -482,8 +532,10 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
     Math.floor(options.maxSessionSeconds ?? 30 * 24 * 60 * 60),
   );
 
-  const passwordSalt = randomBytes(16);
-  const expectedDigest = await hashPasswordAsync(password, passwordSalt);
+  const passwordHasher = options.passwordHasher ?? createScryptPasswordHasher();
+  const resolveConnInfo = options.resolveConnInfo ?? createWebConnInfoResolver();
+  const passwordSalt = randomTokenBytes(passwordHasher.saltBytes);
+  const expectedDigest = await passwordHasher.hash(password, passwordSalt);
 
   const persistence = new AuthStatePersistence(options.stateDir, options.webDb);
   const persisted = await persistence.loadOrInit();
@@ -532,7 +584,7 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
       {
         sub: 'owner',
         sid: familyId,
-        jti: randomUUID(),
+        jti: crypto.randomUUID(),
         tokenType: 'access',
         iss: JWT_ISSUER,
         aud: JWT_AUDIENCE,
@@ -555,12 +607,8 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
       const forwardedFor = firstHeaderToken(c.req.header('x-forwarded-for'));
       if (forwardedFor) return forwardedFor;
     }
-    try {
-      const info = getConnInfo(c);
-      if (info.remote.address) return info.remote.address;
-    } catch {
-      // Fallback when Hono app.request() is called directly in unit tests without Node socket bindings.
-    }
+    const info = resolveConnInfo(c);
+    if (info.remoteAddress) return info.remoteAddress;
     return 'unknown';
   };
 
@@ -570,18 +618,8 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
       if (xfProto === 'https') return true;
       if (xfProto === 'http') return false;
     }
-    try {
-      const bindings = c.env as
-        | { server?: { incoming?: unknown }; incoming?: { socket?: { encrypted?: boolean } } }
-        | undefined;
-      const socket = (
-        bindings?.incoming ??
-        (bindings?.server as { incoming?: { socket?: { encrypted?: boolean } } } | undefined)?.incoming
-      )?.socket;
-      if (socket?.encrypted === true) return true;
-    } catch {
-      // Ignore missing Node bindings.
-    }
+    const info = resolveConnInfo(c);
+    if (info.encrypted === true) return true;
     try {
       return new URL(c.req.url).protocol === 'https:';
     } catch {
@@ -743,7 +781,7 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
         );
       }
 
-      const ok = await verifyPasswordDigest(candidate, passwordSalt, expectedDigest);
+      const ok = await passwordHasher.verify(candidate, passwordSalt, expectedDigest);
       if (!ok) {
         rateLimiter.recordFailure(clientIp);
         throw new HttpError(401, 'AUTH_INVALID_CREDENTIALS', 'invalid passphrase');
@@ -753,8 +791,8 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
       const now = Date.now();
       pruneExpiredFamilies(now);
 
-      const familyId = randomUUID();
-      const refreshToken = `${REFRESH_PREFIX}${randomBytes(32).toString('base64url')}`;
+      const familyId = crypto.randomUUID();
+      const refreshToken = `${REFRESH_PREFIX}${randomBase64Url(32)}`;
       const absoluteExpiresAt = now + maxSessionSeconds * 1000;
       const refreshExpiresAt = Math.min(now + refreshTtlSeconds * 1000, absoluteExpiresAt);
 
@@ -832,7 +870,7 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
 
       // Synchronously advance rotation state before awaiting I/O so concurrent
       // duplicate requests using the same refresh token cannot both succeed.
-      const nextRefreshToken = `${REFRESH_PREFIX}${randomBytes(32).toString('base64url')}`;
+      const nextRefreshToken = `${REFRESH_PREFIX}${randomBase64Url(32)}`;
       const nextExpiresAt = Math.min(now + refreshTtlSeconds * 1000, family.absoluteExpiresAt);
       family.previousTokenHashes.push(tokenHash);
       if (family.previousTokenHashes.length > MAX_PREVIOUS_HASHES_PER_FAMILY) {

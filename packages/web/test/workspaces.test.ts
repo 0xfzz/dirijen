@@ -8,9 +8,9 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { openSqlDatabase } from '@dirijen/core';
 import { parseWorktreePorcelain } from '../src/server/git/git-worktree.ts';
 import { boot, post } from './helpers.ts';
 
@@ -157,7 +157,7 @@ test('folderless workspaces own sessions strictly, reject orphans, and cascade d
   assert.equal((await b.call('/api/sessions')).body.length, 0);
   assert.equal((await b.call(`/api/sessions/${s1.body.id}`)).status, 404);
 
-  const db = new DatabaseSync(join(b.stateDir, 'dirijen.db'), { readOnly: true });
+  const db = openSqlDatabase(join(b.stateDir, 'dirijen.db'), { readonly: true });
   const wsRows = db.prepare('SELECT COUNT(*) AS n FROM workspaces').get() as { n: number };
   const metaRows = db.prepare('SELECT COUNT(*) AS n FROM session_meta').get() as { n: number };
   db.close();

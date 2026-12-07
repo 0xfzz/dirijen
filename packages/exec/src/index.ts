@@ -21,3 +21,12 @@ export { uniqueModels } from './data/models-spec.ts';
 export { permissionModesFrom } from './data/permissions.ts';
 export * from './spec.ts';
 export { type ExecOptions, runExec } from './transport/exec.ts';
+export {
+  type CliExecResult,
+  type CliRunner,
+  createCoreCliRunner,
+  type JsonRpcStdioOptions,
+  type JsonRpcStdioTransport,
+  readLfLines,
+  startJsonRpcStdioTransport,
+} from './transport/json-rpc-stdio.ts';

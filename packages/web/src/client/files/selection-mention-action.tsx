@@ -28,18 +28,94 @@ interface SelectionMark {
   readonly focusOffset: number;
 }
 
+interface ShadowSelectionRoot extends ShadowRoot {
+  getSelection?: () => Selection | null;
+}
+
+const EXCLUDED_MENTION_SELECTORS = `[${MENTION_OWN_ATTRIBUTE}],button,input,textarea,select,[role="search"],.file-viewer-web-toolbar,.pdf-toolbar,[part~="toolbar"]`;
+
 function elementFor(node: Node): Element | null {
   if (node instanceof Element) return node;
+  if (typeof ShadowRoot !== 'undefined' && node instanceof ShadowRoot) return node.host;
   return node.parentElement;
 }
 
-function markOf(selection: Selection | null): SelectionMark | null {
-  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
+function parentAcrossShadow(el: Element): Element | null {
+  if (el.parentElement !== null) return el.parentElement;
+  const root = el.getRootNode();
+  if (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot) {
+    return root.host;
+  }
+  return null;
+}
+
+function closestAcrossShadow(start: Element | null, selector: string): Element | null {
+  let current: Element | null = start;
+  while (current !== null) {
+    if (current.matches(selector)) return current;
+    current = parentAcrossShadow(current);
+  }
+  return null;
+}
+
+function collectShadowRoots(root: Element, out: ShadowRoot[]): void {
+  if (root.shadowRoot !== null) {
+    out.push(root.shadowRoot);
+    for (const child of root.shadowRoot.children) {
+      collectShadowRoots(child, out);
+    }
+  }
+  for (const child of root.children) {
+    collectShadowRoots(child, out);
+  }
+}
+
+function activeSelectionRange(): Range | null {
+  const docSelection = document.getSelection();
+  if (docSelection !== null && !docSelection.isCollapsed && docSelection.rangeCount > 0) {
+    const range = docSelection.getRangeAt(0);
+    const anchorEl = elementFor(range.commonAncestorContainer);
+    // In Chromium/WebKit, selecting inside a ShadowRoot often leaves docSelection pointing at the shadow host.
+    if (anchorEl?.shadowRoot == null) {
+      return range;
+    }
+  }
+
+  const shadowRoots: ShadowRoot[] = [];
+  for (const owner of document.querySelectorAll(`[${MENTION_LABEL_ATTRIBUTE}]`)) {
+    collectShadowRoots(owner, shadowRoots);
+  }
+  for (const sr of shadowRoots) {
+    const shadowSel = (sr as ShadowSelectionRoot).getSelection?.();
+    if (shadowSel !== null && shadowSel !== undefined && !shadowSel.isCollapsed && shadowSel.rangeCount > 0) {
+      return shadowSel.getRangeAt(0);
+    }
+  }
+
+  if (shadowRoots.length > 0 && docSelection !== null) {
+    const composed = docSelection.getComposedRanges?.({ shadowRoots });
+    const first = composed?.[0];
+    if (first && !first.collapsed) {
+      try {
+        const range = document.createRange();
+        range.setStart(first.startContainer, first.startOffset);
+        range.setEnd(first.endContainer, first.endOffset);
+        return range;
+      } catch {
+        // Cross-shadow static range where start/end are in different trees.
+      }
+    }
+  }
+  return null;
+}
+
+function markOf(range: Range | null): SelectionMark | null {
+  if (range === null || range.collapsed) return null;
   return {
-    anchor: selection.anchorNode,
-    anchorOffset: selection.anchorOffset,
-    focus: selection.focusNode,
-    focusOffset: selection.focusOffset,
+    anchor: range.startContainer,
+    anchorOffset: range.startOffset,
+    focus: range.endContainer,
+    focusOffset: range.endOffset,
   };
 }
 
@@ -58,15 +134,14 @@ function shortMentionLabel(label: string): string {
   return parts[parts.length - 1] ?? label;
 }
 
-function selectionTarget(selection: Selection | null): SelectionTarget | null {
-  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
-  const range = selection.getRangeAt(0);
+function selectionTarget(range: Range | null): SelectionTarget | null {
+  if (range === null || range.collapsed) return null;
   const text = range.toString();
   if (text.trim() === '') return null;
   const element = elementFor(range.commonAncestorContainer);
   if (element === null) return null;
-  if (element.closest(`[${MENTION_OWN_ATTRIBUTE}]`) !== null) return null;
-  const owner = element.closest(`[${MENTION_LABEL_ATTRIBUTE}]`);
+  if (closestAcrossShadow(element, EXCLUDED_MENTION_SELECTORS) !== null) return null;
+  const owner = closestAcrossShadow(element, `[${MENTION_LABEL_ATTRIBUTE}]`);
   if (owner === null) return null;
   const label = owner.getAttribute(MENTION_LABEL_ATTRIBUTE)?.trim() ?? '';
   if (label === '') return null;
@@ -105,14 +180,14 @@ export function SelectionMentionAction() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (pressingPillRef.current) return;
-        const selection = document.getSelection();
-        const mark = markOf(selection);
+        const range = activeSelectionRange();
+        const mark = markOf(range);
         if (mark === null) dismissed.current = null;
         if (sameSelectionMark(mark, dismissed.current)) {
           setTarget(null);
           return;
         }
-        setTarget(selectionTarget(selection));
+        setTarget(selectionTarget(range));
       });
     };
     const onPointerDown = (event: PointerEvent): void => {
@@ -122,7 +197,7 @@ export function SelectionMentionAction() {
         return;
       }
       pressingPillRef.current = false;
-      dismissed.current = markOf(document.getSelection());
+      dismissed.current = markOf(activeSelectionRange());
       cancelAnimationFrame(frame);
       setTarget(null);
     };
@@ -139,6 +214,8 @@ export function SelectionMentionAction() {
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('pointercancel', onPointerUp);
+    document.addEventListener('touchend', schedule, { passive: true });
+    document.addEventListener('keyup', schedule);
     window.addEventListener('scroll', schedule, { passive: true, capture: true });
     window.addEventListener('resize', schedule);
     return () => {
@@ -147,6 +224,8 @@ export function SelectionMentionAction() {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('pointerup', onPointerUp);
       document.removeEventListener('pointercancel', onPointerUp);
+      document.removeEventListener('touchend', schedule);
+      document.removeEventListener('keyup', schedule);
       window.removeEventListener('scroll', schedule, { capture: true });
       window.removeEventListener('resize', schedule);
     };
@@ -183,7 +262,7 @@ export function SelectionMentionAction() {
       }}
       onClick={() => {
         pressingPillRef.current = false;
-        dismissed.current = markOf(document.getSelection());
+        dismissed.current = markOf(activeSelectionRange());
         mentionInComposer(reference);
         toast.push(`Added ${reference.name} to prompt`, 'info');
         setTarget(null);

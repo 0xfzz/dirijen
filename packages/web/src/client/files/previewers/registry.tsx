@@ -1,8 +1,8 @@
-import { DOCUMENT_PREVIEW_MAX_BYTES } from '@dirijen/web-sdk';
+import { isVisualSourceFilename } from '@dirijen/web-sdk';
 import type { ReactNode } from 'react';
 import { CodePreview } from '../code-preview.tsx';
 import { CsvPreview } from './csv-preview.tsx';
-import { ImagePreview } from './image-preview.tsx';
+import { FlyfishPreview } from './flyfish-preview.tsx';
 import { MarkdownPreview } from './markdown-preview.tsx';
 import { MediaPreview } from './media-preview.tsx';
 import {
@@ -13,6 +13,7 @@ import {
   unsupportedFilePreviewSpec,
 } from './types.tsx';
 import { UnsupportedPreview } from './unsupported-preview.tsx';
+import { VisualOrSourcePreview } from './visual-source-preview.tsx';
 
 function renderWithTruncationBanner(truncated: boolean, children: ReactNode): ReactNode {
   return (
@@ -27,39 +28,83 @@ function renderWithTruncationBanner(truncated: boolean, children: ReactNode): Re
   );
 }
 
-export const unsupportedFilePreviewAdapter: FilePreviewAdapter = {
+export const universalFilePreviewAdapter: FilePreviewAdapter = {
   ...unsupportedFilePreviewSpec,
-  render: ({ file, downloadUrl }) => <UnsupportedPreview file={file} downloadUrl={downloadUrl} />,
+  render: ({ sessionId, file, inlineUrl, downloadUrl, mentionLabel }) => (
+    <FlyfishPreview
+      key={file.path}
+      sessionId={sessionId}
+      file={file}
+      url={inlineUrl}
+      downloadUrl={downloadUrl}
+      mentionLabel={mentionLabel}
+    />
+  ),
 };
+
+export const unsupportedFilePreviewAdapter = universalFilePreviewAdapter;
 
 export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
   {
     ...defaultFilePreviewSpecs.image,
-    render: ({ inlineUrl, file }) => <ImagePreview url={inlineUrl} name={file.name} />,
+    render: ({ sessionId, file, inlineUrl, downloadUrl, mentionLabel }) => (
+      <FlyfishPreview
+        key={file.path}
+        sessionId={sessionId}
+        file={file}
+        url={inlineUrl}
+        downloadUrl={downloadUrl}
+        mentionLabel={mentionLabel}
+      />
+    ),
   },
   {
     ...defaultFilePreviewSpecs.media,
-    render: ({ inlineUrl, file }) => (
-      <MediaPreview url={inlineUrl} name={file.name} kind={file.fileKind === 'audio' ? 'audio' : 'video'} />
+    render: ({ sessionId, inlineUrl, downloadUrl, mentionLabel, file }) => (
+      <MediaPreview
+        key={file.path}
+        sessionId={sessionId}
+        file={file}
+        url={inlineUrl}
+        downloadUrl={downloadUrl}
+        mentionLabel={mentionLabel}
+        kind={file.fileKind === 'audio' ? 'audio' : 'video'}
+      />
     ),
   },
   {
     ...defaultFilePreviewSpecs.pdf,
-    render: ({ file, inlineUrl, downloadUrl }) =>
-      file.size !== undefined && file.size > DOCUMENT_PREVIEW_MAX_BYTES ? (
-        <UnsupportedPreview
-          file={file}
-          downloadUrl={downloadUrl}
-          note="This PDF is too large to preview inline; download it instead."
-        />
-      ) : (
-        <iframe src={inlineUrl} title={file.name} className="h-full w-full flex-1 border-0 bg-background" />
-      ),
+    render: ({ sessionId, file, inlineUrl, downloadUrl, mentionLabel }) => (
+      <FlyfishPreview
+        key={file.path}
+        sessionId={sessionId}
+        file={file}
+        url={inlineUrl}
+        downloadUrl={downloadUrl}
+        mentionLabel={mentionLabel}
+      />
+    ),
   },
   {
     ...defaultFilePreviewSpecs.text,
-    render: ({ file, downloadUrl, mentionLabel, textData }) => {
+    render: ({ sessionId, file, inlineUrl, downloadUrl, mentionLabel, textData }) => {
       if (textData === null) return null;
+      if (isVisualSourceFilename(file.name)) {
+        return renderWithTruncationBanner(
+          textData.truncated,
+          <VisualOrSourcePreview
+            key={file.path}
+            sessionId={sessionId}
+            file={file}
+            url={inlineUrl}
+            downloadUrl={downloadUrl}
+            mentionLabel={mentionLabel}
+            text={textData.text}
+            binary={textData.binary}
+            truncated={textData.truncated}
+          />,
+        );
+      }
       if (textData.binary) {
         return <UnsupportedPreview file={file} downloadUrl={downloadUrl} note="Binary content." />;
       }
@@ -111,5 +156,5 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
 
 export const defaultFilePreviewRegistry: FilePreviewRegistry = createFilePreviewRegistry(
   defaultFilePreviewAdapters,
-  unsupportedFilePreviewAdapter,
+  universalFilePreviewAdapter,
 );

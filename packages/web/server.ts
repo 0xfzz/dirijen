@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * `dirijen-web` — the Dirijen web server.
  *
@@ -15,9 +15,8 @@
  *   node server.ts --host 0.0.0.0 --port 9000 --password-file ./secret --trust-proxy
  *   node server.ts --no-auth                 # explicit opt-out for local loopback dev only
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,9 +30,10 @@ import {
   type HarnessProvider,
   resolveHarnessProviders,
 } from './src/server/harness-registry.ts';
+import { createDefaultHttpServerAdapter, type HttpServerAdapter } from './src/server/http-server.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { openWebDatabase } from './src/server/state/sqlite-db.ts';
-import { createWire, type WireModule } from './src/server/wire.ts';
+import { createFetchWire, type WireModule } from './src/server/wire.ts';
 import {
   createPluginManager,
   discoverPluginHarnessProviders,
@@ -71,6 +71,8 @@ export interface StartOptions {
   providers?: readonly HarnessProvider[];
   /** Additional Hono wire route modules mounted onto the API server. */
   extraModules?: readonly WireModule[];
+  /** Override HTTP server adapter (`Bun.serve` on Bun, `node:http` fallback on Node). */
+  httpServer?: HttpServerAdapter;
   /** `--safe-mode`: boot only `layer === 'builtin'` plugins (PRD §8.3). */
   safeMode?: boolean;
   /** Explicit CLI/config plugin directories (each a plugin root or a dir of plugin roots). */
@@ -198,7 +200,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       harnessProviders: combinedProviders.map((p) => ({ id: p.id })),
     });
 
-    const wire = createWire({
+    const wire = createFetchWire({
       dirijen,
       clientState,
       logBuffer,
@@ -212,30 +214,12 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       extraModules: [createPluginRoutesModule(pluginManager), ...(opts.extraModules ?? [])],
     });
 
-    const server = createServer((req, res) => {
-      void wire(req, res);
-    });
-
-    await new Promise<void>((ok, fail) => {
-      const onError = (error: NodeJS.ErrnoException): void => {
-        server.off('error', onError);
-        fail(
-          error.code === 'EADDRINUSE'
-            ? new Error(`port ${port} is already in use — pass --port <n>`)
-            : error,
-        );
-      };
-      server.once('error', onError);
-      server.listen(port, host, () => {
-        server.off('error', onError);
-        ok();
-      });
-    });
-
-    const address = server.address();
-    const actualPort = typeof address === 'object' && address !== null ? address.port : port;
-    const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
-    const url = `http://${displayHost.includes(':') ? `[${displayHost}]` : displayHost}:${actualPort}`;
+    const httpServer = opts.httpServer ?? createDefaultHttpServerAdapter();
+    const serverHandle = await httpServer.listen({ host, port }, (req, conn) =>
+      wire.fetch(req, { remoteAddress: conn.remoteAddress, encrypted: conn.encrypted }),
+    );
+    const actualPort = serverHandle.port;
+    const url = serverHandle.url;
 
     logBuffer.push({
       source: 'web',
@@ -276,13 +260,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     const close = (): Promise<void> => {
       closing ??= (async () => {
         detachLogTap();
-        wire.dispose?.();
+        wire.dispose();
         await pluginManager?.manager.shutdown();
-        await new Promise<void>((done) => {
-          server.close(() => done());
-          // An open SSE connection would otherwise keep `close` waiting forever.
-          server.closeAllConnections();
-        });
+        await serverHandle.close();
         await dirijen?.close();
         await clientState?.close();
         await auth?.close();
@@ -336,20 +316,46 @@ function optionalInt(raw: string | undefined, name: string): number | undefined 
   return parsed;
 }
 
+function applyEnvFile(filePath: string): void {
+  if (typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(filePath);
+    return;
+  }
+  const content = readFileSync(filePath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const line = trimmed.startsWith('export ') ? trimmed.slice(7).trim() : trimmed;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || Object.hasOwn(process.env, key)) continue;
+    let val = line.slice(eq + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+      (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+    ) {
+      val = val.slice(1, -1);
+    } else {
+      const comment = val.indexOf(' #');
+      if (comment >= 0) val = val.slice(0, comment).trim();
+    }
+    process.env[key] = val;
+  }
+}
+
 /**
- * Load `.env` files via Node's built-in `process.loadEnvFile` without overwriting
- * variables already set in `process.env`. Only invoked by the CLI entrypoint so
- * programmatic / test calls to `startServer()` remain isolated from host `.env`.
+ * Load `.env` files without overwriting variables already set in `process.env`.
+ * Only invoked by the CLI entrypoint so programmatic / test calls to
+ * `startServer()` remain isolated from host `.env`.
  */
 export function loadCliEnvFiles(explicitEnvFile?: string): void {
-  if (typeof process.loadEnvFile !== 'function') return;
-
   if (explicitEnvFile !== undefined) {
     const resolved = resolve(explicitEnvFile);
     if (!existsSync(resolved)) {
       throw new Error(`env file not found: ${resolved}`);
     }
-    process.loadEnvFile(resolved);
+    applyEnvFile(resolved);
     return;
   }
 
@@ -363,7 +369,7 @@ export function loadCliEnvFiles(explicitEnvFile?: string): void {
     if (seen.has(candidate)) continue;
     seen.add(candidate);
     if (existsSync(candidate)) {
-      process.loadEnvFile(candidate);
+      applyEnvFile(candidate);
     }
   }
 }

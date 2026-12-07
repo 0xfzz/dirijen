@@ -188,6 +188,11 @@
   --destructive-soft: color-mix(in oklab, var(--destructive) 12%, var(--card));
   --destructive-border: color-mix(in oklab, var(--destructive) 35%, transparent);
   --brand: #2563eb;
+  /* Active-pane accent. One vivid hue is reserved for "this is the pane you are
+   * talking to"; everything else stays on the neutral ladder so focus always
+   * wins the eye. */
+  --brand-foreground: #f8f7f4;
+  --brand-soft: color-mix(in oklab, var(--brand) 10%, var(--card));
 
   /* Soft, desaturated workspace tints calibrated to the warm light shell. */
   --ws-0-bg: #e1e6ee;
@@ -309,6 +314,7 @@
   --destructive-soft: color-mix(in oklab, var(--destructive) 14%, var(--card));
   --destructive-border: color-mix(in oklab, var(--destructive) 35%, transparent);
   --brand: #60a5fa;
+  --brand-foreground: #191919;
 
   /* Muted workspace tints tuned for dark neutral surfaces. */
   --ws-0-bg: #20262f;
@@ -495,6 +501,8 @@
   --color-destructive-soft: var(--destructive-soft);
   --color-destructive-border: var(--destructive-border);
   --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
   --color-diagram-bg: var(--diagram-bg);
   --color-diagram-fg: var(--diagram-fg);
   --color-image-overlay-bg: var(--image-overlay-bg);

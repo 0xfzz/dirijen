@@ -74,6 +74,7 @@ export function createCliGitRunner(defaults?: {
             cwd: cwd !== undefined && cwd !== '' ? cwd : undefined,
             env: {
               ...process.env,
+              GIT_OPTIONAL_LOCKS: '0',
               GIT_TERMINAL_PROMPT: '0',
               LC_ALL: 'C',
             },

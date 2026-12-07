@@ -24,6 +24,10 @@ export type HookName =
   | 'attention.beforeAnswer'
   | 'attention.afterAnswer'
   | 'workspace.beforeDelete'
+  | 'pane.beforeCreate'
+  | 'pane.afterCreate'
+  | 'pane.beforeUpdate'
+  | 'pane.beforeDelete'
   | 'messages.beforeRespond'
   | 'events.onPublish'
   // Plugin-owned hooks are namespaced as `plugin.<id>.<event>`.

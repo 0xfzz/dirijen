@@ -34,9 +34,9 @@ import { declaredDefaultMode, liveModeLabel } from '../lib/live-values.ts';
 import type { Availability } from '../thread/controls/capability.ts';
 import { ContextMeter } from '../thread/controls/context-meter.tsx';
 import { McpChip } from '../thread/controls/mcp-servers-list.tsx';
-import { ModeChip, ModeDialog } from '../thread/controls/mode-control.tsx';
+import { ModeDialog } from '../thread/controls/mode-control.tsx';
 import { ModelChip } from '../thread/controls/model-control.tsx';
-import { PastPromptsDialog, PastPromptsPopover } from './past-prompts-popover.tsx';
+import { PastPromptsDialog } from './past-prompts-popover.tsx';
 
 export type BusyBehaviour = 'queue' | 'steer';
 
@@ -193,6 +193,7 @@ export function ComposerToolbar({
                     shape="pill"
                     disabled={sending !== null}
                     aria-label="Add to prompt"
+                    data-ui="composer-add-menu"
                     className={cn(
                       'text-muted-foreground hover:text-foreground',
                       draftCount > 0 ? 'gap-1 px-2' : '',
@@ -205,7 +206,7 @@ export function ComposerToolbar({
                   </Button>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent>Attach, mention files, or commands</TooltipContent>
+              <TooltipContent>Attach, mention, history, or approval mode</TooltipContent>
             </Tooltip>
             <DropdownMenuContent
               side="top"
@@ -276,11 +277,11 @@ export function ComposerToolbar({
               ) : null}
               {session !== undefined ? (
                 <>
-                  <DropdownMenuSeparator className={busy ? undefined : '@[480px]/thread:hidden'} />
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
+                    data-ui="composer-past-prompts-item"
                     disabled={sending !== null}
                     onSelect={() => setPastPromptsOpen(true)}
-                    className={busy ? undefined : '@[480px]/thread:hidden'}
                   >
                     <ClockCounterClockwise
                       size={15}
@@ -290,9 +291,9 @@ export function ComposerToolbar({
                     <span className="flex-1 text-ui-sm">Past prompts</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
+                    data-ui="composer-mode-item"
                     disabled={sending !== null}
                     onSelect={() => setModeDialogOpen(true)}
-                    className={busy ? undefined : '@[480px]/thread:hidden'}
                   >
                     <ShieldCheck size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="flex-1 text-ui-sm">Approval mode</span>
@@ -307,15 +308,6 @@ export function ComposerToolbar({
         ) : null}
         {session === undefined ? null : (
           <>
-            {!busy ? (
-              <PastPromptsPopover
-                client={client}
-                session={session}
-                disabled={sending !== null}
-                onSelectPrompt={onSelectPastPrompt}
-                className="hidden @[480px]/thread:inline-flex"
-              />
-            ) : null}
             <PastPromptsDialog
               open={pastPromptsOpen}
               onOpenChange={setPastPromptsOpen}
@@ -331,14 +323,6 @@ export function ComposerToolbar({
               adapter={adapter}
             />
             <ModelChip client={client} session={session} adapter={adapter} compact={busy} />
-            {!busy ? (
-              <ModeChip
-                client={client}
-                session={session}
-                adapter={adapter}
-                className="hidden @[480px]/thread:inline-flex"
-              />
-            ) : null}
             <McpChip client={client} session={session} adapter={adapter} compact={busy} />
           </>
         )}

@@ -30,7 +30,7 @@ function renderPlainWithFileMentions(text: string): ReactNode {
         key={`fm-${atOffset}-${filePath}`}
         data-file-mention={filePath}
         title={filePath}
-        className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border border-border/75 bg-card/90 px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground"
+        className="mx-0.5 inline-flex max-w-full min-w-0 items-center gap-1 overflow-hidden rounded-md border border-border/75 bg-card/90 px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground"
       >
         {renderFileGlyph({ name: fileLeaf(filePath) }, 12, 'shrink-0 text-muted-foreground')}
         <span className="truncate">@{filePath}</span>
@@ -54,7 +54,7 @@ export function TextBlockView({ block, plain = false }: { block: TextBlock; plai
     return (
       <div
         data-block="text"
-        className="text-ui-lg leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+        className="min-w-0 max-w-full text-ui-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
       >
         {renderPlainWithFileMentions(block.text)}
       </div>

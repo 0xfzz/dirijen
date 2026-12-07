@@ -13,8 +13,9 @@
 
 import type { Acceptance, AttentionAnswerBody, Block } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Badge, StatusDot } from '@dirijen/web-sdk/ui';
+import { Badge } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
+import { CircleNotch } from '@phosphor-icons/react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import { kindLabel, SafeText } from '../attention/card-shell.tsx';
@@ -136,7 +137,12 @@ export function AttentionInline({ block }: { block: AttentionBlock }) {
     <div className="space-y-2" data-live="true">
       {busy ? (
         <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-          <StatusDot tone="info" pulse />
+          <CircleNotch
+            size={12}
+            weight="duotone"
+            className="shrink-0 animate-spin text-info"
+            aria-hidden="true"
+          />
           Sending your answer…
         </div>
       ) : null}

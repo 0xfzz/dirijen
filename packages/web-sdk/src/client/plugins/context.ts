@@ -1,3 +1,4 @@
+import type { PaneTemplateSpec } from '../../contracts/api.ts';
 import type { DisplayAdapter } from '../../display/registry.ts';
 import type { DisplayTranslator } from '../../display/types.ts';
 import type { PluginCapability } from '../../plugins/manifest.ts';
@@ -8,6 +9,7 @@ import {
   type SlotItem,
 } from '../../ui/runtime/plugin-runtime-registry.ts';
 import { type ComposerSubmitInterceptor, registerComposerInterceptor } from './composer-intercept.ts';
+import { registerPaneTemplate } from './pane-templates.ts';
 import {
   registerSessionFilter,
   registerSessionSort,
@@ -124,6 +126,9 @@ export interface ClientPluginSdk {
   readonly theme: {
     registerTheme: (theme: DirijenTheme) => () => void;
     injectCssLayer: (css: string, layerId?: string) => () => void;
+  };
+  readonly panes?: {
+    registerTemplate: (spec: PaneTemplateSpec, options?: { readonly order?: number }) => () => void;
   };
   disposeAll: () => void;
 }
@@ -311,6 +316,18 @@ export function createClientPluginSdk(options: {
       injectCssLayer: (css, layerId) => {
         if (!allowed('theme:register')) return withheld;
         return track(injectCssLayer(css, layerId ?? allocId(`${sdkPluginId}:layer`)));
+      },
+    },
+    panes: {
+      registerTemplate: (spec, opts) => {
+        if (!allowed('ui:slots') && !allowed('ui:override')) return withheld;
+        return track(
+          registerPaneTemplate({
+            ...spec,
+            pluginId: sdkPluginId,
+            ...(opts?.order !== undefined ? { order: opts.order } : {}),
+          }),
+        );
       },
     },
     disposeAll: () => {

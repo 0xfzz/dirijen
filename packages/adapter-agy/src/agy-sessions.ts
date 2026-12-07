@@ -27,7 +27,14 @@
 import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type CoreCtx, createCtx, type NativeSessionInfo } from '@dirijen/core/adapter';
+import {
+  type CoreCtx,
+  createCtx,
+  type NativeSessionInfo,
+  openSqlDatabase,
+  type SqlDatabase,
+  type SqlDriver,
+} from '@dirijen/core/adapter';
 
 /** Two or more spaces separate columns, which keeps "42.3 MB" as one cell. */
 const COLUMN_GAP = /\s{2,}/;
@@ -150,9 +157,6 @@ function stores(root: string, ...segments: string[]): string[] {
   return found;
 }
 
-/** The subset of `node:sqlite` used here, so the experimental types stay contained. */
-type SqliteDatabase = { prepare(sql: string): { all(): unknown[] }; close(): void };
-
 /**
  * The conversations' directories, from agy's own index.
  *
@@ -160,29 +164,19 @@ type SqliteDatabase = { prepare(sql: string): { all(): unknown[] }; close(): voi
  * 366 of the 366 conversations the CLI listed on this machine — the JSON cache
  * covered 324 — so it is read first.
  *
- * `node:sqlite` is experimental, so it is imported LAZILY inside a try/catch. A
- * static import would fail the whole module on a runtime without it (before Node
- * 22.5), taking the listing down instead of just this enrichment.
+ * Uses the runtime-portable `SqlDriver` (supporting both `bun:sqlite` and
+ * `node:sqlite`), degrading gracefully if SQLite is unavailable on older Node
+ * runtimes.
  */
-async function workspacesFromSummaries(root: string): Promise<Map<string, string>> {
+async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   const databases = stores(root, 'conversation_summaries.db');
   if (databases.length === 0) return found;
 
-  let open: (new (path: string, opts?: { readOnly?: boolean }) => SqliteDatabase) | undefined;
-  try {
-    const mod = (await import('node:sqlite')) as unknown as {
-      DatabaseSync: new (path: string, opts?: { readOnly?: boolean }) => SqliteDatabase;
-    };
-    open = mod.DatabaseSync;
-  } catch {
-    return found;
-  }
-
   for (const path of databases) {
-    let db: SqliteDatabase | undefined;
+    let db: SqlDatabase | undefined;
     try {
-      db = new open(path, { readOnly: true });
+      db = openSqlDatabase(path, { readonly: true }, sqlDriver);
       const rows = db.prepare('select conversation_id, workspace_uris from conversation_summaries').all();
       for (const raw of rows) {
         if (typeof raw !== 'object' || raw === null) continue;
@@ -193,8 +187,9 @@ async function workspacesFromSummaries(root: string): Promise<Map<string, string
         if (workspace !== undefined) found.set(id, workspace);
       }
     } catch {
-      // A locked, half-written or unrecognized database is one skipped source, not a
-      // failed listing: the CLI's own table is what the caller actually asked for.
+      // A locked, half-written, unavailable SQLite runtime, or unrecognized database
+      // is one skipped source, not a failed listing: the CLI's own table is what
+      // the caller actually asked for.
     } finally {
       try {
         db?.close();

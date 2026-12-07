@@ -7,6 +7,7 @@ import type {
   FilesApi,
   GitApi,
   LogsApi,
+  PaneApi,
   PolicyApi,
   SessionApi,
   SystemApi,
@@ -47,6 +48,10 @@ export function useAdapterApi(): AdapterApi {
 }
 
 export function useWorkspaceApi(): WorkspaceApi {
+  return useApp().client;
+}
+
+export function usePaneApi(): PaneApi {
   return useApp().client;
 }
 

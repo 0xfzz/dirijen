@@ -396,13 +396,17 @@ test('browser e2e: folderless workspaces own sessions across arbitrary folders a
   try {
     await browser.goto(booted.server.url);
     await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(`document.querySelector('button[aria-label="New workspace"]') !== null`),
-      { label: 'New workspace button visible' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-new-menu"]') !== null`),
+      { label: 'Sidebar New dropdown menu visible' },
     );
 
     // 1. Create a folderless workspace (name only; no folder fields).
-    await browser.clickSelector('button[aria-label="New workspace"]');
+    await browser.clickSelector('[data-ui="sidebar-new-menu"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-new-workspace"]') !== null`),
+      { label: 'New workspace item visible inside sidebar New menu' },
+    );
+    await browser.clickSelector('[data-ui="sidebar-new-workspace"]');
     await browser.fillSelector('#workspace-name', 'Platform');
     await browser.clickButtonByText('Create workspace', { exact: true });
 
@@ -1242,13 +1246,13 @@ test('browser e2e: login gate guards workspace, survives reload via refresh cook
       { label: 'Wrong passphrase alert shown' },
     );
 
-    // Correct passphrase signs in and renders workspace shell + Sign out button.
+    // Correct passphrase signs in and renders workspace shell + sidebar tools menu.
     await browser.fillSelector('#dirijen-passphrase', 'e2e-browser-password');
     await browser.clickButtonByText('Sign in');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('button[aria-label="New conversation"]') !== null && document.querySelector('button[aria-label="Sign out"]') !== null`,
+          `document.querySelector('[data-ui="sidebar-new-menu"]') !== null && document.querySelector('[data-ui="sidebar-footer-menu"]') !== null`,
         ),
       { label: 'Authenticated workspace shell rendered' },
     );
@@ -1256,13 +1260,17 @@ test('browser e2e: login gate guards workspace, survives reload via refresh cook
     // Reload page: silent HttpOnly refresh rotation keeps user signed in without re-entering passphrase.
     await browser.send('Page.reload', { ignoreCache: true });
     await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(`document.querySelector('button[aria-label="New conversation"]') !== null`),
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-new-menu"]') !== null`),
       { timeoutMs: 8_000, label: 'Workspace stays authenticated after reload via refresh token' },
     );
 
-    // Clicking Sign out returns to Login screen and revokes session.
-    await browser.clickSelector('button[aria-label="Sign out"]');
+    // Clicking Sign out inside footer menu returns to Login screen and revokes session.
+    await browser.clickSelector('[data-ui="sidebar-footer-menu"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-menu-logout"]') !== null`),
+      { label: 'Sign out item appears in footer menu' },
+    );
+    await browser.clickSelector('[data-ui="sidebar-menu-logout"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="auth-login-screen"]') !== null`),
       { label: 'Returned to Login screen after sign out' },
@@ -1340,17 +1348,25 @@ test('browser e2e: prompt draft persists across session switches and reload, and
       { label: 'Draft restored after browser reload' },
     );
 
-    // 2. Open Past prompts popover and select earlier sent prompt.
-    await browser.clickSelector('button[aria-label="Past prompts"]');
+    // 2. Open Past prompts dialog via composer + menu and select earlier sent prompt.
+    await browser.clickSelector('[data-ui="composer-add-menu"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `(document.querySelector('[data-slot="popover-content"]')?.textContent ?? '').includes('earlier sent prompt alpha')`,
+          `document.querySelector('[data-ui="composer-past-prompts-item"]') !== null`,
         ),
-      { label: 'Past prompts popover displays sent prompt history' },
+      { label: 'Past prompts option visible in composer + menu' },
+    );
+    await browser.clickSelector('[data-ui="composer-past-prompts-item"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('dialog[aria-label="Past prompts"][open]')?.textContent ?? '').includes('earlier sent prompt alpha')`,
+        ),
+      { label: 'Past prompts dialog displays sent prompt history' },
     );
     await browser.clickButtonByText('earlier sent prompt alpha', {
-      rootSelector: '[data-slot="popover-content"]',
+      rootSelector: 'dialog[aria-label="Past prompts"][open]',
     });
     const recalled = await browser.evaluate<string>(
       `document.querySelector('[aria-label="Prompt"]')?.value ?? ''`,
@@ -1422,7 +1438,9 @@ test('browser e2e: turn-ending question card choices are selectable and Send ans
   }
 });
 
-test('browser e2e: built multi-file TSX plugins compose wrappers, slots, DisplayTarget, composer interceptors, error boundary, manager UI, and safeMode', async (t) => {
+test('browser e2e: built multi-file TSX plugins compose wrappers, slots, DisplayTarget, composer interceptors, error boundary, manager UI, and safeMode', {
+  timeout: 30_000,
+}, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
     if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
@@ -1614,19 +1632,24 @@ export function activate(sdk: ClientPluginSdk) {
       { timeoutMs: 8_000, label: 'Composer interceptor and DisplayTarget translator output appear' },
     );
 
-    // 3. Navigate to Plugins Manager via sidebar icon button and verify popstate/settings/disable.
+    // 3. Navigate to Plugins Manager via sidebar footer menu and verify popstate/settings/disable.
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(`(() => {
-          const btn = document.querySelector('button[aria-label="Plugins"]');
+          const btn = document.querySelector('[data-ui="sidebar-footer-menu"]');
           if (!(btn instanceof HTMLElement)) return false;
           const r = btn.getBoundingClientRect();
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           return hit !== null && (btn === hit || btn.contains(hit));
         })()`),
-      { timeoutMs: 8_000, label: 'Plugins button becomes unobstructed by transient toasts' },
+      { timeoutMs: 8_000, label: 'Sidebar tools menu becomes unobstructed by transient toasts' },
     );
-    await browser.clickSelector('button[aria-label="Plugins"]');
+    await browser.clickSelector('[data-ui="sidebar-footer-menu"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-menu-plugins"]') !== null`),
+      { label: 'Plugins menu item opens in sidebar tools menu' },
+    );
+    await browser.clickSelector('[data-ui="sidebar-menu-plugins"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(

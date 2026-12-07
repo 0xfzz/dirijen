@@ -13,10 +13,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { DiscoveredPlugin } from '@dirijen/web-sdk';
-import type { PluginServerContext } from '@dirijen/web-sdk/server';
+import type { PluginServerContext, SqlDatabase } from '@dirijen/web-sdk/server';
 import {
   canTransition,
   createServerHookPipeline,
@@ -204,7 +203,7 @@ test('safe mode skips every non-builtin plugin while builtins still boot', async
 
 // --- lifecycle FSM + persistence --------------------------------------------
 
-function testContext(db: DatabaseSync, pluginId: string): PluginServerContext {
+function testContext(db: SqlDatabase, pluginId: string): PluginServerContext {
   return {
     dirijen: {} as never,
     clientState: {} as never,

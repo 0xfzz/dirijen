@@ -1,30 +1,56 @@
-import { EmptyState } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
+import { FlyfishPreview } from './flyfish-preview.tsx';
+import type { FileRef } from './types.tsx';
 
-export function MediaPreview({ url, name, kind }: { url: string; name: string; kind: 'audio' | 'video' }) {
+const FLYFISH_FIRST_MEDIA_EXTS = new Set(['.m3u8', '.mid', '.midi', '.avi', '.mkv', '.opus', '.weba']);
+
+function isFlyfishFirstMedia(name: string): boolean {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return FLYFISH_FIRST_MEDIA_EXTS.has(name.slice(dot).toLowerCase());
+}
+
+export function MediaPreview({
+  sessionId,
+  file,
+  url,
+  downloadUrl,
+  mentionLabel,
+  kind,
+}: {
+  sessionId?: string | undefined;
+  file: FileRef;
+  url: string;
+  downloadUrl: string;
+  mentionLabel: string;
+  kind: 'audio' | 'video';
+}) {
   const [errored, setErrored] = useState(false);
-  if (errored) {
+
+  // Streamable formats like HLS/MIDI/MKV/AVI or codecs rejected by native <audio>/<video>
+  // automatically delegate to @file-viewer's media/HLS/MIDI renderer.
+  if (errored || isFlyfishFirstMedia(file.name)) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <EmptyState
-          size="compact"
-          surface="card"
-          title="Media could not be loaded"
-          hint="Use Download above to save and play this file."
-        />
-      </div>
+      <FlyfishPreview
+        sessionId={sessionId}
+        file={file}
+        url={url}
+        downloadUrl={downloadUrl}
+        mentionLabel={mentionLabel}
+      />
     );
   }
+
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/20 p-6">
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/20 p-4 compact:p-6">
       {kind === 'audio' ? (
         <div className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-elev-1">
-          <div className="mb-3 truncate text-ui-sm font-medium text-foreground">{name}</div>
+          <div className="mb-3 truncate text-ui-sm font-medium text-foreground">{file.name}</div>
           <audio
             src={url}
             controls
             preload="metadata"
-            aria-label={name}
+            aria-label={file.name}
             onError={() => setErrored(true)}
             className="w-full"
           >
@@ -36,7 +62,7 @@ export function MediaPreview({ url, name, kind }: { url: string; name: string; k
           src={url}
           controls
           preload="metadata"
-          aria-label={name}
+          aria-label={file.name}
           onError={() => setErrored(true)}
           className="max-h-full max-w-full rounded-lg border border-border bg-background shadow-elev-1"
         >

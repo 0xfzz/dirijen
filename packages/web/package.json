@@ -6,7 +6,7 @@
   "description": "The Dirijen web chat UI: an HTTP + SSE server over @dirijen/core (interface B) and a browser client over its own wire (interface C).",
   "license": "MIT",
   "engines": {
-    "node": ">=22.18"
+    "bun": ">=1.3.0"
   },
   "exports": {
     ".": "./server.ts"
@@ -20,14 +20,14 @@
     "docs"
   ],
   "scripts": {
-    "start": "node server.ts",
-    "build": "node build.mjs",
-    "lint:ui": "node scripts/lint-shadcn.ts",
-    "lint": "npm run lint:ui && biome check .",
+    "start": "bun server.ts",
+    "build": "bun build.mjs",
+    "lint:ui": "bun scripts/lint-shadcn.ts",
+    "lint": "bun run lint:ui && biome check .",
     "typecheck": "tsc -p .",
-    "test": "npm run lint:ui && npm run build && npm run typecheck && node --test test/*.test.ts",
-    "test:coverage": "npm run lint:ui && npm run build && npm run typecheck && node --test --experimental-test-coverage test/*.test.ts",
-    "test:e2e": "npm run build && DIRIJEN_REQUIRE_E2E=1 node --test test/e2e.test.ts"
+    "test": "bun run lint:ui && bun run build && bun run typecheck && bun test test/*.test.ts",
+    "test:coverage": "bun run lint:ui && bun run build && bun run typecheck && bun test --coverage test/*.test.ts",
+    "test:e2e": "bun run build && DIRIJEN_REQUIRE_E2E=1 bun test test/e2e.test.ts"
   },
   "dependencies": {
     "@dirijen/adapter-agy": "*",
@@ -38,10 +38,14 @@
     "@dirijen/core": "*",
     "@dirijen/exec": "*",
     "@dirijen/web-sdk": "*",
-    "@hono/node-server": "^2.1.11",
+    "@file-viewer/core": "3.3.7",
+    "@file-viewer/preset-all": "3.3.7",
+    "@file-viewer/react": "3.3.7",
+    "@file-viewer/renderer-binary": "3.3.7",
     "@phosphor-icons/react": "^2.1.10",
     "@speed-highlight/core": "^2.2.3",
     "diff": "^9.0.0",
+    "file-viewer-copy-assets": "3.3.7",
     "hono": "^4.13.23",
     "marked": "^18.4.0",
     "papaparse": "^5.7.1",

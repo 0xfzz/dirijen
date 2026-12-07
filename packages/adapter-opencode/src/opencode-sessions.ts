@@ -8,7 +8,6 @@
  * with `nextCursor`, and marks subagent child sessions in
  * `_meta['opencode/child-session']` so we can exclude them cleanly.
  */
-import { createInterface } from 'node:readline';
 import { type CoreCtx, createCtx, type NativeSessionInfo } from '@dirijen/core/adapter';
 
 const LIST_LIMIT = 200;
@@ -76,7 +75,6 @@ export async function listOpencodeSessions(opts: {
 
   let nextId = 1;
   const pending = new Map<number, { resolve: (msg: Obj) => void; reject: (err: Error) => void }>();
-  const rl = createInterface({ input: child.stdout });
   let dead = false;
 
   const failAll = (err: Error) => {
@@ -85,20 +83,26 @@ export async function listOpencodeSessions(opts: {
     pending.clear();
   };
 
-  rl.on('line', (line) => {
-    if (!line.trim()) return;
-    let parsed: unknown;
+  void (async () => {
     try {
-      parsed = JSON.parse(line);
+      for await (const line of ctx.lines(child.stdout)) {
+        if (!line.trim()) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!isObj(parsed) || typeof parsed.id !== 'number') continue;
+        const entry = pending.get(parsed.id);
+        if (!entry) continue;
+        pending.delete(parsed.id);
+        entry.resolve(parsed);
+      }
     } catch {
-      return;
+      /* child closed */
     }
-    if (!isObj(parsed) || typeof parsed.id !== 'number') return;
-    const entry = pending.get(parsed.id);
-    if (!entry) return;
-    pending.delete(parsed.id);
-    entry.resolve(parsed);
-  });
+  })();
 
   // A dead child answers nothing, and `ctx.spawn` already installed the stdin 'error'
   // guard that keeps a mid-write EPIPE from becoming an uncaught exception.
@@ -156,7 +160,6 @@ export async function listOpencodeSessions(opts: {
     return [];
   } finally {
     clearTimeout(timer);
-    rl.close();
     child.end();
     await child.stop();
   }

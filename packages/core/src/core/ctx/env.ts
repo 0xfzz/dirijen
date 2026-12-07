@@ -1,21 +1,51 @@
 /** Small capabilities that need no state: command lookup, cancellable sleep, line streams, logging. */
 import { access } from 'node:fs/promises';
-import { createInterface } from 'node:readline';
-import type { Readable } from 'node:stream';
-import type { CoreCtx, CtxOptions } from '../ctx.ts';
+import type { ByteStream, CoreCtx, CtxOptions } from '../ctx.ts';
 
 /**
- * Backpressure comes free here: `readline` pauses the underlying stream when
- * the async iterator is not being consumed, so a slow consumer suspends the
- * producer instead of buffering an agent's output unboundedly (ch. 7 §8.7).
+ * Decode a `ByteStream` lazily into lines (`\n`, `\r\n`, or `\r`).
+ * Backpressure is preserved because `for await` only pulls the next chunk from
+ * `stream` once the consumer requests the next line (ch. 7 §8.7).
  */
-export async function* lines(stream: Readable): AsyncIterable<string> {
-  const rl = createInterface({ input: stream, crlfDelay: Infinity });
-  try {
-    for await (const line of rl) yield line;
-  } finally {
-    rl.close();
+export async function* lines(stream: ByteStream): AsyncIterable<string> {
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let skipLeadingLf = false;
+
+  const pushText = function* (text: string): Generator<string> {
+    if (!text) return;
+    let start = 0;
+    if (skipLeadingLf) {
+      skipLeadingLf = false;
+      if (text[0] === '\n') start = 1;
+    }
+    for (let i = start; i < text.length; i += 1) {
+      const ch = text[i];
+      if (ch === '\n' || ch === '\r') {
+        yield buffer + text.slice(start, i);
+        buffer = '';
+        if (ch === '\r') {
+          if (i + 1 < text.length) {
+            if (text[i + 1] === '\n') i += 1;
+          } else {
+            skipLeadingLf = true;
+          }
+        }
+        start = i + 1;
+      }
+    }
+    if (start < text.length) {
+      buffer += text.slice(start);
+    }
+  };
+
+  for await (const chunk of stream) {
+    const text = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+    yield* pushText(text);
   }
+  const tail = decoder.decode();
+  if (tail) yield* pushText(tail);
+  if (buffer.length > 0) yield buffer;
 }
 
 const isReachable = (path: string): Promise<boolean> =>

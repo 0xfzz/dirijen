@@ -37,6 +37,11 @@ const CLIENT_OWNED_ROUTES = new Set<string>([
   'DELETE /api/workspaces/:id',
   'POST /api/workspaces/:id/worktrees',
   'DELETE /api/workspaces/:id/worktrees',
+  'GET /api/panes',
+  'GET /api/panes/:id',
+  'POST /api/panes',
+  'PATCH /api/panes/:id',
+  'DELETE /api/panes/:id',
   'POST /api/attachments',
   'GET /api/attachments/:id',
   'DELETE /api/attachments/:id',
@@ -112,12 +117,12 @@ function readRouteModules(): {
 
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
-  // 72 built-in interface-C routes + 9 platform plugin-control routes
-  // (`routes/plugins.ts`) = 81.
+  // 77 built-in interface-C routes + 9 platform plugin-control routes
+  // (`routes/plugins.ts`) = 86.
   assert.equal(
     routes.length,
-    81,
-    `expected 81 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    86,
+    `expected 86 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

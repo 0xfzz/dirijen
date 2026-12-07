@@ -19,7 +19,14 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
+import {
+  type Block,
+  type Message,
+  type NativeHistoryPage,
+  type NativeHistoryRequest,
+  openSqlDatabase,
+  type SqlDriver,
+} from '@dirijen/core/adapter';
 import { pageNewestFirst } from '@dirijen/exec';
 
 interface Field {
@@ -182,15 +189,17 @@ function findConversation(nativeId: string, home: string): string | undefined {
   return undefined;
 }
 
-export async function readAgyHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
+export async function readAgyHistory(
+  opts: NativeHistoryRequest & { sqlDriver?: SqlDriver },
+): Promise<NativeHistoryPage> {
   const path = findConversation(opts.nativeId, opts.env?.HOME ?? process.env.HOME ?? homedir());
   if (!path) return { messages: [] };
   try {
-    // Lazy: `node:sqlite` is experimental and absent before Node 22.5.
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(path, { readOnly: true });
+    const db = openSqlDatabase(path, { readonly: true }, opts.sqlDriver);
     try {
-      const rows = db.prepare('select idx, step_type, step_payload from steps order by idx').all();
+      const rows = db.prepare('select idx, step_type, step_payload from steps order by idx').all() as Array<
+        Record<string, unknown>
+      >;
       const steps: AgyStep[] = [];
       for (const row of rows) {
         const payload = row.step_payload;

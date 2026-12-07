@@ -2,14 +2,17 @@
  * Antigravity (`agy`) MCP config discovery + CLI table fallback.
  */
 
-import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import type { McpServerStatus } from '@dirijen/core/adapter';
-import { mcpStatusesFromRecord, normalizeMcpStatus, readJsonConfig, sanitizeMcpTarget } from '@dirijen/exec';
-
-const execFileAsync = promisify(execFile);
+import {
+  type CliRunner,
+  createCoreCliRunner,
+  mcpStatusesFromRecord,
+  normalizeMcpStatus,
+  readJsonConfig,
+  sanitizeMcpTarget,
+} from '@dirijen/exec';
 
 /** Parse `agy mcp list` whitespace/tab table when `mcp_config.json` is unavailable. */
 export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
@@ -48,7 +51,7 @@ export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
 
 /** Discover configured Antigravity MCP servers from `~/.gemini/antigravity/mcp_config.json`. */
 export async function listAgyMcpServers(
-  opts: { homeDir?: string; runListCli?: () => Promise<string> } = {},
+  opts: { homeDir?: string; runListCli?: () => Promise<string>; runCli?: CliRunner } = {},
 ): Promise<McpServerStatus[]> {
   const home = opts.homeDir ?? homedir();
   const config = await readJsonConfig(join(home, '.gemini', 'antigravity', 'mcp_config.json'));
@@ -57,10 +60,12 @@ export async function listAgyMcpServers(
   }
 
   try {
-    const stdout = opts.runListCli
-      ? await opts.runListCli()
-      : (await execFileAsync('agy', ['mcp', 'list'], { timeout: 3_000 })).stdout;
-    return parseAgyMcpTable(stdout);
+    if (opts.runListCli) {
+      return parseAgyMcpTable(await opts.runListCli());
+    }
+    const run = opts.runCli ?? createCoreCliRunner();
+    const { exitCode, stdout } = await run('agy', ['mcp', 'list'], { timeoutMs: 3_000 });
+    return exitCode === 0 ? parseAgyMcpTable(stdout) : [];
   } catch {
     return [];
   }

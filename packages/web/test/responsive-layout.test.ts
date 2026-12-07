@@ -168,7 +168,9 @@ const CHECK_LAYOUT_EXPR = `(() => {
   return issues;
 })()`;
 
-test('browser e2e: UI stays overflow-free and legible across phones, landscape, tablet, and tight splits', async (t) => {
+test('browser e2e: UI stays overflow-free and legible across phones, landscape, tablet, and tight splits', {
+  timeout: 30_000,
+}, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
     if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
@@ -369,6 +371,44 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     assert.ok(
       fileChipHeight <= 28,
       `Expected inline FileChip height <= 28px on mobile, got ${fileChipHeight}`,
+    );
+
+    // Long unbroken URLs / @file mentions in user messages must wrap inside the bubble and never overflow off the left edge
+    await booted.call(
+      `/api/sessions/${created.body.id}/prompt`,
+      post({
+        text: 'Check https://example.com/org/group/sub-group/very-long-repository-name/-/merge_requests/1234567890/diffs#da682e14bceaa1234567890abcdef and @packages/web/src/client/thread/very/deeply/nested/path/transcript-view.tsx please.',
+      }),
+    );
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Array.from(document.querySelectorAll('[data-role="user"]')).some((el) => (el.textContent ?? '').includes('merge_requests/1234567890'))`,
+      ),
+    );
+    const userBubbleBounds = await browser.evaluate<{
+      leftClippedCount: number;
+      rightOverflowCount: number;
+      horizontalOverflowPx: number;
+    }>(`(() => {
+      const vw = window.innerWidth;
+      const scroller = document.querySelector('[data-slot="transcript"]');
+      let leftClippedCount = 0;
+      let rightOverflowCount = 0;
+      for (const row of document.querySelectorAll('[data-role="user"]')) {
+        for (const el of row.querySelectorAll('.rounded-2xl, [data-block="text"]')) {
+          const r = el.getBoundingClientRect();
+          if (r.left < -1) leftClippedCount += 1;
+          if (r.right > vw + 1) rightOverflowCount += 1;
+        }
+      }
+      const horizontalOverflowPx = scroller ? scroller.scrollWidth - scroller.clientWidth : -1;
+      return { leftClippedCount, rightOverflowCount, horizontalOverflowPx };
+    })()`);
+    assert.equal(userBubbleBounds.leftClippedCount, 0);
+    assert.equal(userBubbleBounds.rightOverflowCount, 0);
+    assert.ok(
+      userBubbleBounds.horizontalOverflowPx <= 1,
+      `Expected no horizontal transcript overflow, got ${userBubbleBounds.horizontalOverflowPx}px`,
     );
 
     // Jump to latest: create overflow, scroll away, verify tap lands at bottom even with queued inertia, and switching sessions resets pin

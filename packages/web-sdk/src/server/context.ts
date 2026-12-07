@@ -8,14 +8,31 @@
  * implements the structural interfaces below; the SDK owns the contract.
  */
 
-import type { DatabaseSync } from 'node:sqlite';
-import type { Dirijen, Message } from '@dirijen/core';
+import type {
+  Dirijen,
+  Message,
+  SqlDatabase,
+  SqlDriver,
+  SqlOpenOptions,
+  SqlRunResult,
+  SqlStatement,
+} from '@dirijen/core';
 import type { Hono, MiddlewareHandler } from 'hono';
-import type { GitPanelScope, LogLevel, LogSource, Session, Workspace } from '../contracts/api.ts';
+import type { GitPanelScope, LogLevel, LogSource, Pane, Session, Workspace } from '../contracts/api.ts';
 import type { HttpError } from '../shared/http-error.ts';
 import type { ServerHookPipeline } from './hooks.ts';
 
-export type { Dirijen, Session, Workspace };
+export type {
+  Dirijen,
+  Pane,
+  Session,
+  SqlDatabase,
+  SqlDriver,
+  SqlOpenOptions,
+  SqlRunResult,
+  SqlStatement,
+  Workspace,
+};
 
 export interface PluginTranscriptMarkdown {
   toMarkdown(messages: readonly Message[]): string;
@@ -40,10 +57,12 @@ export interface PluginHostServices {
   readonly transcriptMarkdown: PluginTranscriptMarkdown;
 }
 
-/** Read-only workspace view of the kernel's `ClientState` (no `@dirijen/web` import). */
+/** Read-only workspace and pane view of the kernel's `ClientState` (no `@dirijen/web` import). */
 export interface PluginClientState {
   listWorkspaces(): readonly Workspace[];
   getWorkspace(id: string): Workspace;
+  listPanes(): readonly Pane[];
+  getPane(id: string): Pane;
 }
 
 /** Structural view of the kernel's `LogBuffer`. */
@@ -65,7 +84,7 @@ export interface PluginAuthService {
 
 /** Structural view of the kernel's shared SQLite handle. */
 export interface PluginDatabase {
-  readonly db: DatabaseSync;
+  readonly db: SqlDatabase;
   readonly dbPath: string | null;
   readonly owned: boolean;
 }
@@ -90,7 +109,7 @@ export interface PluginScopedDb {
   /** Persist settings (validated against the manifest schema by the caller). */
   saveSettings(settings: unknown): void;
   /** Run `run(version)` once per plugin; returns `true` when it ran now. */
-  migrate(version: number, run: (db: DatabaseSync) => void): boolean;
+  migrate(version: number, run: (db: SqlDatabase) => void): boolean;
   /** Applied migration versions, ascending. */
   appliedMigrations(): number[];
   transaction<T>(fn: () => T): T;

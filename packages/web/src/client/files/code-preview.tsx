@@ -50,6 +50,7 @@ import {
   WRAPPED_WINDOW_CHUNK,
 } from './code-preview-perf.ts';
 import { FloatingMentionPill } from './floating-mention-pill.tsx';
+import { useZoomScale, ZoomToolbarControls } from './previewers/zoom.tsx';
 
 interface CodePreviewProps {
   text: string;
@@ -110,6 +111,14 @@ function anchorFromRect(rect: DOMRect): FloatingAnchor {
  */
 export function CodePreview({ text, filename, mentionLabel, truncated = false }: CodePreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const zoom = useZoomScale({
+    containerRef,
+    minScale: 0.75,
+    maxScale: 2.0,
+    step: 0.25,
+  });
+  const lineHeightPx = Math.max(14, Math.round(LINE_HEIGHT_PX * zoom.scale));
+  const codeFontSizePx = Math.max(9, Math.round(12 * zoom.scale));
   const canOfferJsonFormat = useMemo(() => isJsonFilename(filename), [filename]);
   const [jsonFormattedText, setJsonFormattedText] = useState<string | null>(null);
   const [jsonFormatError, setJsonFormatError] = useState<string | null>(null);
@@ -143,9 +152,10 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             totalLines: lines.length,
             scrollTop: scrollMetrics.scrollTop,
             viewportHeight: scrollMetrics.viewportHeight,
+            lineHeight: lineHeightPx,
           })
         : null,
-    [lines.length, scrollMetrics.scrollTop, scrollMetrics.viewportHeight, useVirtual],
+    [lineHeightPx, lines.length, scrollMetrics.scrollTop, scrollMetrics.viewportHeight, useVirtual],
   );
   const virtualWindowRef = useRef(virtualWindow);
   virtualWindowRef.current = virtualWindow;
@@ -206,6 +216,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       const targetTop = scrollTopForLine(activeMatchLine, {
         totalLines: lines.length,
         viewportHeight,
+        lineHeight: lineHeightPx,
       });
       scroller.scrollTop = targetTop;
       setScrollMetrics({ scrollTop: targetTop, viewportHeight });
@@ -226,7 +237,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
 
     const row = scroller.querySelector<HTMLElement>(`[data-line-number="${activeMatchLine}"]`);
     row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [activeMatchLine, lines.length, useVirtual, useWrappedChunk]);
+  }, [activeMatchLine, lineHeightPx, lines.length, useVirtual, useWrappedChunk]);
 
   const clearSelection = useCallback((): void => {
     setSelectedRange(null);
@@ -419,6 +430,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       totalLines: lines.length,
       scrollTop: scroller.scrollTop,
       viewportHeight,
+      lineHeight: lineHeightPx,
     });
     const prev = virtualWindowRef.current;
     if (
@@ -474,29 +486,12 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {canOfferJsonFormat ? (
-            <Button
-              type="button"
-              variant={jsonFormattedText !== null ? 'secondary' : 'outline'}
-              size="xs"
-              data-ui="code-json-format-toggle"
-              disabled={truncated && jsonFormattedText === null}
-              title={
-                truncated && jsonFormattedText === null ? 'Cannot format a truncated JSON preview' : undefined
-              }
-              className="shrink-0 gap-1"
-              onClick={toggleFormatJson}
-            >
-              <BracketsCurly size={12} aria-hidden="true" />
-              <span>{jsonFormattedText !== null ? 'Raw JSON' : 'Format JSON'}</span>
-            </Button>
-          ) : null}
-
+          <ZoomToolbarControls zoom={zoom} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                variant={findOpen || wrap ? 'secondary' : 'ghost'}
+                variant={findOpen || wrap || jsonFormattedText !== null ? 'secondary' : 'ghost'}
                 size="xs"
                 aria-label="Code options"
                 data-ui="code-preview-options"
@@ -541,6 +536,19 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 <span className="flex-1">Wrap long lines</span>
                 {wrap ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
               </DropdownMenuItem>
+              {canOfferJsonFormat ? (
+                <DropdownMenuItem
+                  data-ui="code-json-format-toggle"
+                  disabled={truncated && jsonFormattedText === null}
+                  onSelect={toggleFormatJson}
+                >
+                  <BracketsCurly size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="flex-1">Format JSON</span>
+                  {jsonFormattedText !== null ? (
+                    <Check size={13} className="text-primary" aria-hidden="true" />
+                  ) : null}
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={copyFile}>
                 {copiedFile ? (
@@ -687,6 +695,9 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
         ref={containerRef}
         onScroll={handleScroll}
         className="min-h-0 flex-1 overflow-auto font-mono text-ui-xs leading-5"
+        style={
+          zoom.scale !== 1 ? { fontSize: `${codeFontSizePx}px`, lineHeight: `${lineHeightPx}px` } : undefined
+        }
         data-ui="code-preview-scroll"
       >
         <div
@@ -713,9 +724,10 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 key={lineNum}
                 data-line-number={lineNum}
                 data-selected={selected ? 'true' : undefined}
+                style={!wrap && zoom.scale !== 1 ? { height: `${lineHeightPx}px` } : undefined}
                 className={cn(
                   'group/line flex items-stretch px-2 transition-colors',
-                  !wrap ? 'h-5' : null,
+                  !wrap && zoom.scale === 1 ? 'h-5' : null,
                   selected
                     ? 'bg-info-soft'
                     : isCurrentMatch
@@ -759,7 +771,8 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 </Button>
                 <span
                   className={cn(
-                    'min-w-0 flex-1 pl-3 pr-3 leading-5 text-foreground',
+                    'min-w-0 flex-1 pl-3 pr-3 text-foreground',
+                    zoom.scale === 1 ? 'leading-5' : null,
                     wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
                   )}
                 >

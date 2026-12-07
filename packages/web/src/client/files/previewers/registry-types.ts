@@ -11,6 +11,7 @@ export interface FileRef {
 }
 
 export interface FilePreviewAdapterContext {
+  readonly sessionId?: string | undefined;
   readonly file: FileRef;
   readonly inlineUrl: string;
   readonly downloadUrl: string;
@@ -118,6 +119,8 @@ export function kindLabel(fileKind: FileKind): string {
       return 'Presentation';
     case 'csv':
       return 'CSV';
+    case 'archive':
+      return 'Archive';
     default:
       return 'Binary';
   }

@@ -9,16 +9,17 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
+import type { Pane, PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
 import { openWebDatabase, type WebDatabase } from './sqlite-db.ts';
 
 export interface StateSnapshot<W, M> {
   readonly workspaces: readonly W[];
   readonly meta: Record<string, M>;
+  readonly panes?: readonly Pane[];
 }
 
 export interface StateStore<W, M> {
-  load(): Promise<{ readonly workspaces: W[]; readonly meta: Record<string, M> }>;
+  load(): Promise<{ readonly workspaces: W[]; readonly meta: Record<string, M>; readonly panes?: Pane[] }>;
   save(snapshot: StateSnapshot<W, M>): Promise<void>;
   getDraft?(sessionId: string): SessionDraft | null;
   saveDraft?(sessionId: string, text: string, references: readonly PromptReference[]): SessionDraft | null;
@@ -48,6 +49,7 @@ interface SqliteWorkspaceLike {
   id: string;
   name: string;
   createdAt: number;
+  panes?: readonly unknown[] | undefined;
 }
 
 async function readLegacyJson<T>(filePath: string, fallback: T): Promise<T> {
@@ -144,6 +146,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
                 attPayload,
               );
             }
+
             db.exec('COMMIT;');
           } catch (error) {
             db.exec('ROLLBACK;');
@@ -153,13 +156,25 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
       }
 
       const wsRows = db
-        .prepare('SELECT id, name, created_at FROM workspaces ORDER BY created_at ASC, rowid ASC')
-        .all() as Array<{ id: string; name: string; created_at: number }>;
-      const workspaces = wsRows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        createdAt: row.created_at,
-      })) as W[];
+        .prepare('SELECT id, name, created_at, panes_json FROM workspaces ORDER BY created_at ASC, rowid ASC')
+        .all() as Array<{ id: string; name: string; created_at: number; panes_json: string | null }>;
+      const workspaces = wsRows.map((row) => {
+        let parsedPanes: unknown[] | undefined;
+        if (row.panes_json) {
+          try {
+            const raw = JSON.parse(row.panes_json) as unknown;
+            if (Array.isArray(raw) && raw.length > 0) parsedPanes = raw;
+          } catch {
+            parsedPanes = undefined;
+          }
+        }
+        return {
+          id: row.id,
+          name: row.name,
+          createdAt: row.created_at,
+          ...(parsedPanes !== undefined ? { panes: parsedPanes } : {}),
+        };
+      }) as W[];
 
       const metaRows = db.prepare('SELECT * FROM session_meta').all() as Array<{
         session_id: string;
@@ -194,7 +209,46 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
         } as M;
       }
 
-      return { workspaces, meta };
+      const paneRows = db
+        .prepare(
+          'SELECT id, name, session_ids_json, settings_json, created_at FROM panes ORDER BY created_at ASC, rowid ASC',
+        )
+        .all() as Array<{
+        id: string;
+        name: string;
+        session_ids_json: string;
+        settings_json: string | null;
+        created_at: number;
+      }>;
+      const panes: Pane[] = [];
+      for (const row of paneRows) {
+        let sessionIds: string[] = [];
+        try {
+          const parsedIds = JSON.parse(row.session_ids_json) as unknown;
+          if (Array.isArray(parsedIds)) {
+            sessionIds = parsedIds.filter((v): v is string => typeof v === 'string');
+          }
+        } catch {
+          sessionIds = [];
+        }
+        let settings: Pane['settings'];
+        if (row.settings_json) {
+          try {
+            settings = JSON.parse(row.settings_json) as Pane['settings'];
+          } catch {
+            settings = undefined;
+          }
+        }
+        panes.push({
+          id: row.id,
+          name: row.name,
+          sessionIds,
+          createdAt: row.created_at,
+          ...(settings !== undefined ? { settings } : {}),
+        });
+      }
+
+      return { workspaces, meta, ...(panes.length > 0 ? { panes } : {}) };
     },
 
     async save(snapshot) {
@@ -203,13 +257,15 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
       try {
         const wsIds = new Set(snapshot.workspaces.map((w) => w.id));
         const upsertWs = db.prepare(
-          `INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)
+          `INSERT INTO workspaces (id, name, created_at, panes_json) VALUES (?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              name = excluded.name,
-             created_at = excluded.created_at`,
+             created_at = excluded.created_at,
+             panes_json = excluded.panes_json`,
         );
         for (const ws of snapshot.workspaces) {
-          upsertWs.run(ws.id, ws.name, ws.createdAt);
+          const panesJson = Array.isArray(ws.panes) && ws.panes.length > 0 ? JSON.stringify(ws.panes) : null;
+          upsertWs.run(ws.id, ws.name, ws.createdAt, panesJson);
         }
 
         // Deleting absent workspaces triggers ON DELETE CASCADE to session_meta / prompt_drafts / prompt_history.
@@ -264,6 +320,32 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
             entry.titleSource ?? null,
             attPayload,
           );
+        }
+
+        if (snapshot.panes !== undefined) {
+          const paneIds = new Set(snapshot.panes.map((p) => p.id));
+          const upsertPane = db.prepare(
+            `INSERT INTO panes (id, name, session_ids_json, settings_json, created_at) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name,
+               session_ids_json = excluded.session_ids_json,
+               settings_json = excluded.settings_json,
+               created_at = excluded.created_at`,
+          );
+          for (const pane of snapshot.panes) {
+            upsertPane.run(
+              pane.id,
+              pane.name,
+              JSON.stringify(pane.sessionIds),
+              pane.settings !== undefined ? JSON.stringify(pane.settings) : null,
+              pane.createdAt,
+            );
+          }
+          const existingPanes = db.prepare('SELECT id FROM panes').all() as Array<{ id: string }>;
+          const deletePane = db.prepare('DELETE FROM panes WHERE id = ?');
+          for (const row of existingPanes) {
+            if (!paneIds.has(row.id)) deletePane.run(row.id);
+          }
         }
 
         db.exec('COMMIT;');

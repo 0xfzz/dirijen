@@ -48,18 +48,18 @@ Each adapter package owns **one** external coding-agent CLI—its flags, wire di
 | Package | Role |
 |---|---|
 | [`@dirijen/cli`](packages/cli) | Terminal client (`dirijen`), `runOnce` helper, and cross-adapter contract conformance runner (`C1`–`C18`). |
-| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `node:http` + `Hono` server hosting one `createDirijen()` instance over interface C + client-state/workspaces/git/files/attachments/logs routes, plus React + Tailwind v4 + shadcn browser UI. |
+| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` + `Hono` server hosting one `createDirijen()` instance over interface C + client-state/workspaces/git/files/attachments/logs routes, plus React + Tailwind v4 + shadcn browser UI. |
 
 ## Quick start
 
-Requires Node 22.18 or later. TypeScript runs directly for the libraries, adapters, and CLI; `@dirijen/web` compiles its browser bundle and CSS (`npm --prefix packages/web run build`).
+Requires Bun 1.3 or later (`@dirijen/core`, `@dirijen/exec`, `@dirijen/acp`, and `@dirijen/web-sdk` remain runtime-neutral for both Bun >= 1.3 and Node >= 22.18). TypeScript runs directly for the libraries, adapters, and CLI; `@dirijen/web` compiles its browser bundle and CSS (`bun run --cwd packages/web build`).
 
 ```bash
-npm install
+bun install
 cp .env.example .env               # edit DIRIJEN_WEB_PASSWORD (and proxy/port settings) in .env
-npm test                           # Biome check + builds/typechecks/tests for workspaces with test scripts
-npm run check                      # Biome lint and format check on packages/*/src, test, and examples
-npm --prefix packages/web run build && npm --prefix packages/web start   # http://127.0.0.1:8788
+bun run test                       # Biome check + builds/typechecks/tests for workspaces with test scripts
+bun run check                      # Biome lint and format check on packages/*/src, test, and examples
+bun run --cwd packages/web build && bun run --cwd packages/web start   # http://127.0.0.1:8788
 ```
 
 The wrappers drive the real CLIs, so each harness you want to use must be installed and

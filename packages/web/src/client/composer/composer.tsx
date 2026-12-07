@@ -413,7 +413,7 @@ export function Composer({
 
   return (
     <div className="shrink-0 bg-background pb-[env(safe-area-inset-bottom)]">
-      <div className="relative mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-1 pb-4 max-compact:px-3 max-compact:pb-3">
+      <div className="relative mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-1 pb-4 max-compact:px-3 max-compact:pb-2">
         <RefusalNotice refusal={refusal ?? adapterRefusal} className="mb-2" />
 
         {slashMenu.open ? (

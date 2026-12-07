@@ -19,6 +19,7 @@ import {
 import { createFilesApi, type FilesApi } from './files.ts';
 import { createGitApi, type GitApi } from './git.ts';
 import { createLogsApi, type LogStreamOptions, type LogsApi } from './logs.ts';
+import { createPaneApi, type PaneApi } from './panes.ts';
 import { createPolicyApi, type PolicyApi } from './policy.ts';
 import { createSessionApi, type SessionApi } from './sessions.ts';
 import { createSystemApi, type SystemApi } from './system.ts';
@@ -40,6 +41,7 @@ export type {
   LogStreamOptions,
   LogsApi,
   OpenSseStreamOptions,
+  PaneApi,
   PolicyApi,
   SessionApi,
   SystemApi,
@@ -55,6 +57,7 @@ export {
   createGitApi,
   createHttpTransport,
   createLogsApi,
+  createPaneApi,
   createPolicyApi,
   createSessionApi,
   createSystemApi,
@@ -74,6 +77,7 @@ export interface WireClient
     SystemApi,
     AdapterApi,
     WorkspaceApi,
+    PaneApi,
     AttachmentsApi,
     SessionApi,
     FilesApi,
@@ -94,6 +98,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
     ...createSystemApi(transport),
     ...createAdapterApi(transport),
     ...createWorkspaceApi(transport),
+    ...createPaneApi(transport),
     ...createAttachmentsApi(transport),
     ...createSessionApi(transport),
     ...createFilesApi(transport),

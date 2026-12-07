@@ -1,7 +1,7 @@
 # `@dirijen/web`
 
 The Dirijen **web chat UI**: a browser app for driving coding-agent harnesses (Claude
-Code, Codex, OpenCode, Antigravity, and Pi), plus the `node:http` + `Hono` server that feeds it.
+Code, Codex, OpenCode, Antigravity, and Pi), plus the `Bun.serve` + `Hono` server that feeds it.
 
 It is a *consumer* of [`@dirijen/core`](../core), exactly as an orchestrator would be.
 It adds no harness knowledge of its own.
@@ -28,16 +28,16 @@ core's API is complete rather than merely plausible.
 ## Run it
 
 ```bash
-npm install
-cp ../../.env.example .env         # configure DIRIJEN_WEB_* in .env (loaded automatically via Node process.loadEnvFile)
-npm run build                      # esbuild → public/app.js, Tailwind v4 CLI → public/globals.css, PWA → public/sw.js + manifest + icons
-npm start                          # http://127.0.0.1:8788
+bun install
+cp ../../.env.example .env         # configure DIRIJEN_WEB_* in .env (loaded automatically via loadCliEnvFiles)
+bun run build                      # Bun.build -> public/app.js, Tailwind v4 CLI -> public/globals.css, PWA -> public/sw.js + manifest + icons
+bun start                          # http://127.0.0.1:8788
 
 # behind an HTTPS reverse proxy / tunnel on port 9000
-DIRIJEN_WEB_PASSWORD="$(openssl rand -hex 24)" node server.ts --port 9000 --host 0.0.0.0 --trust-proxy
+DIRIJEN_WEB_PASSWORD="$(openssl rand -hex 24)" bun server.ts --port 9000 --host 0.0.0.0 --trust-proxy
 
 # explicit local loopback opt-out (dev only; forbidden on non-loopback binds)
-node server.ts --no-auth
+bun server.ts --no-auth
 ```
 
 | Flag | Env var (`.env`) | Default | Meaning |
@@ -54,7 +54,7 @@ node server.ts --no-auth
 
 Token lifetime & rate-limit tuning variables (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`, `DIRIJEN_WEB_REFRESH_TTL_SECONDS`, `DIRIJEN_WEB_MAX_SESSION_SECONDS`, `DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP`, `DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL`, `DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS`, `DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS`) are documented in the root [`.env.example`](../../.env.example).
 
-For local UI work with no external CLI or API key, `node scripts/dev-fixture.ts` boots the
+For local UI work with no external CLI or API key, `bun scripts/dev-fixture.ts` boots the
 server on port `8792` against the deterministic fixture harness (supports `--port`,
 `--state-dir`, `--ask`, `--no-perm`).
 

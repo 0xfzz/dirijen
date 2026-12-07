@@ -21,7 +21,7 @@ export function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="border-t border-border/50 px-3 py-2.5">
-        <div className="text-ui-sm leading-relaxed whitespace-pre-wrap break-words text-muted-foreground [overflow-wrap:anywhere]">
+        <div className="text-ui-sm leading-relaxed whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
           {block.text}
         </div>
       </CollapsibleContent>

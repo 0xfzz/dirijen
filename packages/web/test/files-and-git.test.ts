@@ -640,16 +640,22 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
       { label: 'Find jumps virtualized viewer cleanly to line 4500' },
     );
 
-    // 2. Open minified single-line JSON file: verify line trim button & Format JSON toggle
+    // 2. Open minified single-line JSON file: verify line trim button & Format JSON toggle inside Options dropdown
     await browser.clickButtonByText('minified.json', { rootSelector: '[data-ui="files-browser"]' });
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="expand-long-line"]') !== null && document.querySelector('[data-ui="code-json-format-toggle"]') !== null`,
+          `document.querySelector('[data-ui="expand-long-line"]') !== null && document.querySelector('[data-ui="code-preview-options"]') !== null`,
         ),
-      { label: 'Minified JSON trims oversized single line and shows Format JSON button' },
+      { label: 'Minified JSON trims oversized single line and shows Options dropdown' },
     );
 
+    await browser.clickSelector('[data-ui="code-preview-options"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="code-json-format-toggle"]') !== null`),
+      { label: 'Format JSON item appears inside Options dropdown' },
+    );
     await browser.clickSelector('[data-ui="code-json-format-toggle"]');
     await browser.waitFor(
       () =>
@@ -659,6 +665,12 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
       { label: 'Formatted JSON renders virtually with bounded DOM rows' },
     );
 
+    await browser.clickSelector('[data-ui="code-preview-options"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="code-json-format-toggle"]') !== null`),
+      { label: 'Format JSON item reopens in Options dropdown' },
+    );
     await browser.clickSelector('[data-ui="code-json-format-toggle"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-ui="expand-long-line"]') !== null`),

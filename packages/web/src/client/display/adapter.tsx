@@ -58,10 +58,12 @@ export function DisplayTarget({
   input,
   fallback = null,
   compact = false,
+  className,
 }: {
   input: DisplayInput;
   fallback?: ReactNode;
   compact?: boolean;
+  className?: string;
 }) {
   const adapter = useDisplayAdapter();
   useSyncExternalStore(
@@ -71,5 +73,5 @@ export function DisplayTarget({
   );
   const unit = adapter.translate(input);
   if (unit === null) return <>{fallback}</>;
-  return <DisplayRenderer unit={unit} input={input} compact={compact} />;
+  return <DisplayRenderer unit={unit} input={input} compact={compact} className={className} />;
 }

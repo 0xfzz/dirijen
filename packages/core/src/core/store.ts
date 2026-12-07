@@ -1,6 +1,6 @@
 /**
- * The session store: sessions, attention, and the event log backed by built-in
- * SQLite (`node:sqlite` `DatabaseSync` in WAL mode).
+ * The session store: sessions, attention, and the event log backed by SQLite
+ * (`bun:sqlite` / `node:sqlite` via `SqlDriver` in WAL mode).
  *
  * All mutable state lives inside each `Store` instance — there is no shared
  * database handle across runtimes. The event log is the durable record; the
@@ -15,13 +15,14 @@
 import { chmod, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import type { Session } from '../contract/api.ts';
 import type { PendingAttention } from '../contract/attention.ts';
 import type { StreamItem } from '../contract/events.ts';
+import type { SqlDatabase, SqlDriver, SqlStatement } from '../contract/sql.ts';
 import type { CoreCtx } from './ctx.ts';
 import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
 import { StateLockedError } from './errors.ts';
+import { createDefaultSqlDriver } from './sqlite-driver.ts';
 
 export interface Store {
   putSession(session: Session): void;
@@ -57,6 +58,8 @@ export interface StoreOptions {
   maxLogBytes?: number;
   /** Skip the stateDir lock (tests that deliberately share a dir). */
   unlocked?: boolean;
+  /** Runtime SQL driver overriding the built-in SQLite opener. */
+  sqlDriver?: SqlDriver;
 }
 
 const DB_FILE = 'dirijen.db';
@@ -111,18 +114,18 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
   const retain = Math.max(1, opts.retain ?? DEFAULT_HISTORY_LIMIT);
   const pruneInterval = Math.max(50, Math.floor(retain / 2));
 
-  let db: DatabaseSync | null = null;
+  let db: SqlDatabase | null = null;
   let closed = false;
   let locked = false;
   let appendsSincePrune = 0;
 
-  let upsertSessionStmt: StatementSync | null = null;
-  let deleteSessionStmt: StatementSync | null = null;
-  let upsertAttentionStmt: StatementSync | null = null;
-  let deleteAttentionForSessionStmt: StatementSync | null = null;
-  let insertEventStmt: StatementSync | null = null;
-  let readLogStmt: StatementSync | null = null;
-  let pruneEventsStmt: StatementSync | null = null;
+  let upsertSessionStmt: SqlStatement | null = null;
+  let deleteSessionStmt: SqlStatement | null = null;
+  let upsertAttentionStmt: SqlStatement | null = null;
+  let deleteAttentionForSessionStmt: SqlStatement | null = null;
+  let insertEventStmt: SqlStatement | null = null;
+  let readLogStmt: SqlStatement | null = null;
+  let pruneEventsStmt: SqlStatement | null = null;
 
   /**
    * One runtime per stateDir. A lock left by a dead process is stale and taken
@@ -252,7 +255,7 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
       if (!opts.unlocked) await acquireLock();
 
       const dbPath = file(DB_FILE);
-      db = new DatabaseSync(dbPath);
+      db = (opts.sqlDriver ?? createDefaultSqlDriver()).open(dbPath);
       db.exec(`
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;

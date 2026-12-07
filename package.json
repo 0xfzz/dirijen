@@ -7,14 +7,19 @@
   "workspaces": [
     "packages/*"
   ],
+  "engines": {
+    "bun": ">=1.3.0"
+  },
   "scripts": {
-    "test": "npm run check && npm run test --workspaces --if-present",
+    "test": "bun run check && bun run --filter '*' --if-present test",
+    "typecheck": "bun run --filter '*' --if-present typecheck",
     "lint": "biome lint packages",
     "format": "biome format --write packages",
     "check": "biome check packages",
-    "plugin:create": "node packages/web-sdk/scripts/create-plugin.mjs"
+    "plugin:create": "bun packages/web-sdk/scripts/create-plugin.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9"
+    "@biomejs/biome": "^2.6.9",
+    "@types/bun": "^1.4.5"
   }
 }

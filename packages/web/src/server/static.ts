@@ -6,7 +6,6 @@
  * the URL, so a `..` segment must be impossible to smuggle through decoding.
  */
 import { readFile, stat } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve } from 'node:path';
 import { isPathInside } from './files/fs-safety.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
@@ -17,60 +16,79 @@ const TYPES: Record<string, string> = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.properties': 'text/plain; charset=utf-8',
+  '.bcmap': 'application/octet-stream',
+  '.pfb': 'application/octet-stream',
+  '.bin': 'application/octet-stream',
+  '.dat': 'application/octet-stream',
 };
 
 /**
+ * Web-Standard static asset handler for `public/`.
+ *
  * @param root absolute path of the directory to serve
- * @returns a `serve` that answers `true` when it handled the request
+ * @returns a handler returning `Response` when matched, or `null` otherwise
  */
-export function createStatic(root: string) {
+export function createStaticFetch(root: string) {
   const base = resolve(root);
 
-  return async function serve(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  return async function serve(req: Request, pathname: string): Promise<Response | null> {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return null;
 
     let decoded: string;
     try {
       decoded = decodeURIComponent(pathname);
     } catch {
-      return false;
+      return null;
     }
     // A NUL byte is never a legitimate asset path.
-    if (decoded.includes('\0')) return false;
+    if (decoded.includes('\0')) return null;
 
     const target = resolve(base, `.${decoded.startsWith('/') ? decoded : `/${decoded}`}`);
-    if (!isPathInside(base, target)) return false;
+    if (!isPathInside(base, target)) return null;
 
     let filePath = target;
     try {
       const info = await stat(filePath);
       if (info.isDirectory()) filePath = resolve(filePath, 'index.html');
     } catch {
-      return false;
+      return null;
     }
 
-    let data: Buffer;
+    let data: Uint8Array;
     try {
       data = await readFile(filePath);
     } catch {
-      return false;
+      return null;
     }
 
-    res.writeHead(200, {
-      ...SECURITY_RESPONSE_HEADERS,
-      'content-type': TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
-      'content-length': data.length,
-      // The UI is a dev surface: always revalidate, never cache a stale bundle.
-      // (Build-versioned `?v=` URLs change the service-worker cache key even
-      // though this header stays the same.)
-      'cache-control': 'no-cache',
+    return new Response(req.method === 'HEAD' ? null : new Uint8Array(data), {
+      status: 200,
+      headers: {
+        ...SECURITY_RESPONSE_HEADERS,
+        'content-type': TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
+        'content-length': String(data.byteLength),
+        // The UI is a dev surface: always revalidate, never cache a stale bundle.
+        // (Build-versioned `?v=` URLs change the service-worker cache key even
+        // though this header stays the same.)
+        'cache-control': 'no-cache',
+      },
     });
-    res.end(req.method === 'HEAD' ? undefined : data);
-    return true;
   };
 }

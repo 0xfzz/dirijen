@@ -48,7 +48,7 @@ function FileChip({ label, url }: { label: string; url: string }) {
           if (ok) toast.push(`Copied ${rawPath}`, 'info');
         });
       }}
-      className="inline-flex h-auto min-h-0 max-w-full items-center rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal leading-snug text-foreground hover:bg-accent"
+      className="inline-flex h-auto min-h-0 max-w-full min-w-0 items-center overflow-hidden rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal leading-snug text-foreground hover:bg-accent"
     >
       <span className="truncate">{label}</span>
     </Button>
@@ -64,7 +64,7 @@ function renderInlineTokens(tokens: readonly MarkdownToken[], keyPrefix: string)
         return (
           <code
             key={key}
-            className="rounded bg-inline-code-bg px-1.5 py-0.5 font-mono text-[0.88em] text-foreground"
+            className="rounded bg-inline-code-bg px-1.5 py-0.5 font-mono text-[0.88em] text-foreground [overflow-wrap:anywhere]"
           >
             {t.text}
           </code>
@@ -256,7 +256,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         >
           {t.items.map((item, idx) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: list item position
-            <li key={idx} className="break-words [overflow-wrap:anywhere]">
+            <li key={idx} className="[overflow-wrap:anywhere]">
               {item.task ? (
                 <span
                   aria-hidden="true"
@@ -274,7 +274,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
     case 'paragraph': {
       const t = token as MarkdownTokenShapes.Paragraph;
       return (
-        <p key={key} className="text-ui-lg leading-relaxed break-words [overflow-wrap:anywhere]">
+        <p key={key} className="text-ui-lg leading-relaxed [overflow-wrap:anywhere]">
           {t.tokens.length > 0 ? renderInlineTokens(t.tokens, `${key}-p`) : t.text}
         </p>
       );
@@ -282,10 +282,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
     case 'html':
       // Security invariant: raw HTML blocks render strictly as literal escaped text.
       return (
-        <p
-          key={key}
-          className="text-ui-lg leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
-        >
+        <p key={key} className="text-ui-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
           {token.raw}
         </p>
       );
@@ -295,7 +292,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         return <Fragment key={key}>{renderInlineTokens(generic.tokens, `${key}-g`)}</Fragment>;
       }
       return (
-        <p key={key} className="text-ui-lg leading-relaxed break-words [overflow-wrap:anywhere]">
+        <p key={key} className="text-ui-lg leading-relaxed [overflow-wrap:anywhere]">
           {token.raw}
         </p>
       );
@@ -306,7 +303,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
 export function Markdown({ text }: { text: string }) {
   const tokens = lexMarkdown(text);
   return (
-    <div data-block="text" className="space-y-2 text-foreground">
+    <div data-block="text" className="min-w-0 max-w-full space-y-2 text-foreground">
       {tokens.map((token, idx) => renderBlockToken(token, `b-${idx}`))}
     </div>
   );

@@ -158,7 +158,7 @@ test('Segregated domain API adapters encode routes, query params, and snapshot h
       '/api/attachments?name=note.txt',
     ],
   );
-  assert.equal(seen[4]?.contentType, 'text/plain');
+  assert.equal(seen[4]?.contentType, blob.type);
 
   const fullClient = createClient({ baseUrl: 'http://127.0.0.1:4321' });
   assert.equal(fullClient.baseUrl, 'http://127.0.0.1:4321');

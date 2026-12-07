@@ -16,6 +16,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { openSqlDatabase } from '@dirijen/core';
 import { agySpec } from '../src/agy.ts';
 import {
   conversationsFromTable,
@@ -172,28 +173,23 @@ test('every conversation the CLI lists is matched to its own directory', async (
       'utf8',
     );
 
-    let sqlite: typeof import('node:sqlite') | undefined;
+    let hasSqlite = true;
     try {
-      sqlite = await import('node:sqlite');
-    } catch {
-      // node:sqlite is experimental and absent before Node 22.5. The cache-only path
-      // is still asserted below, so this test degrades instead of failing.
-      sqlite = undefined;
-    }
-
-    if (sqlite) {
-      const db = new sqlite.DatabaseSync(join(appDir, 'conversation_summaries.db'));
+      const db = openSqlDatabase(join(appDir, 'conversation_summaries.db'));
       db.exec('create table conversation_summaries (conversation_id text, workspace_uris text)');
       db.exec(
         'insert into conversation_summaries values ' +
           "('from-db', '[\"file:///home/me/db\"]'), ('from-cache', '[\"file:///home/me/from-db\"]')",
       );
       db.close();
+    } catch {
+      // Old Node without `node:sqlite`: cache-only fallback is still asserted below.
+      hasSqlite = false;
     }
 
     const dirs = await workspaceDirs(join(home, '.gemini'));
-    assert.equal(dirs.get('from-cache'), sqlite ? '/home/me/from-db' : '/home/me/cache');
-    if (sqlite) assert.equal(dirs.get('from-db'), '/home/me/db');
+    assert.equal(dirs.get('from-cache'), hasSqlite ? '/home/me/from-db' : '/home/me/cache');
+    if (hasSqlite) assert.equal(dirs.get('from-db'), '/home/me/db');
   } finally {
     await rm(home, { recursive: true, force: true });
   }

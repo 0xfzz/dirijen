@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * The build — the one place in this repo where a build step exists.
  *
@@ -20,13 +20,12 @@
  *   node build.mjs --watch    # rebuild on change (dev)
  */
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import * as esbuild from 'esbuild';
+import { createDefaultBundler } from '@dirijen/web-sdk/dev';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SRC = join(ROOT, 'src', 'client');
@@ -149,6 +148,35 @@ async function clean() {
     await rm(join(PUBLIC, asset.name), { force: true });
   }
   await rm(join(PUBLIC, 'icons'), { recursive: true, force: true });
+  await rm(join(PUBLIC, 'chunks'), { recursive: true, force: true });
+  await rm(join(PUBLIC, 'assets'), { recursive: true, force: true });
+}
+
+/** Stage self-hosted @file-viewer worker/WASM/font runtime assets into `public/file-viewer/`. */
+async function stageFileViewerAssets() {
+  if (process.argv.includes('--entry')) return;
+  const require = createRequire(import.meta.url);
+  let copyVersion = '';
+  try {
+    const manifest = JSON.parse(readFileSync(require.resolve('file-viewer-copy-assets/package.json'), 'utf8'));
+    copyVersion = typeof manifest.version === 'string' ? manifest.version : '';
+  } catch {
+    return;
+  }
+  const targetDir = join(PUBLIC, 'file-viewer');
+  const receiptPath = join(targetDir, 'file-viewer-copy-assets.receipt.json');
+  if (copyVersion && existsSync(receiptPath)) {
+    try {
+      const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+      if (receipt?.packageVersion === copyVersion && existsSync(join(targetDir, 'flyfish-viewer-assets.json'))) {
+        return;
+      }
+    } catch {
+      // Re-copy if receipt cannot be parsed.
+    }
+  }
+  const { copyFileViewerAssets } = await import('file-viewer-copy-assets');
+  await copyFileViewerAssets({ targetDir });
 }
 
 /**
@@ -182,10 +210,17 @@ async function emitPwa(version, precache) {
   await writeFile(join(PUBLIC, 'sw.js'), worker);
 }
 
+async function sha256Hex(data) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  let out = '';
+  for (const byte of digest) out += byte.toString(16).padStart(2, '0');
+  return out;
+}
+
 /** Content hash of an emitted asset, used as its `?v=` cache key. */
 export async function assetVersion(name, publicDir = PUBLIC) {
   const data = await readFile(join(publicDir, name));
-  return createHash('sha256').update(data).digest('hex').slice(0, 12);
+  return (await sha256Hex(data)).slice(0, 12);
 }
 
 /** Cache keys for every asset referenced by `index.html`. */
@@ -197,11 +232,15 @@ export async function shellVersions(publicDir = PUBLIC) {
 
 /** One build cache key over the hashed shell files. */
 export async function shellVersion(publicDir = PUBLIC) {
-  const hash = createHash('sha256');
-  for (const asset of HASHED_ASSETS) {
-    hash.update(await readFile(join(publicDir, asset.name)));
+  const chunks = await Promise.all(HASHED_ASSETS.map((asset) => readFile(join(publicDir, asset.name))));
+  const totalBytes = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
   }
-  return hash.digest('hex').slice(0, 16);
+  return (await sha256Hex(combined)).slice(0, 16);
 }
 
 const HTML_ASSET_URL = /\b(src|href)\s*=\s*(["'])\/([^"'?#]+)([^"']*)\2/gi;
@@ -273,28 +312,28 @@ export function devPrecache() {
 async function main() {
   await clean();
 
-  /** @type {import('esbuild').BuildOptions} */
-  const js = {
-    entryPoints: { app: ENTRY },
-    outdir: PUBLIC,
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    target: ['es2022'],
-    // React 19's automatic runtime: no `import React` in every file.
-    jsx: 'automatic',
-    minify: !WATCH,
-    sourcemap: WATCH ? 'inline' : true,
-    splitting: false,
-    plugins: [aliasAt],
-    logLevel: 'info',
-    define: { 'process.env.NODE_ENV': JSON.stringify(WATCH ? 'development' : 'production') },
-  };
-
+  const started = Date.now();
   if (WATCH) {
-    const context = await esbuild.context(js);
+    const esbuild = await import('esbuild');
+    const context = await esbuild.context({
+      entryPoints: { app: ENTRY },
+      outdir: PUBLIC,
+      bundle: true,
+      format: 'esm',
+      platform: 'browser',
+      target: ['es2022'],
+      jsx: 'automatic',
+      minify: false,
+      sourcemap: 'inline',
+      splitting: true,
+      chunkNames: 'chunks/[name]-[hash]',
+      plugins: [aliasAt],
+      logLevel: 'info',
+      define: { 'process.env.NODE_ENV': JSON.stringify('development') },
+    });
     await context.watch();
     buildCss();
+    await stageFileViewerAssets();
     await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
     await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
     // Registration is disabled in development, but keeping `public/` complete
@@ -304,9 +343,19 @@ async function main() {
     return;
   }
 
-  const started = Date.now();
-  await esbuild.build(js);
+  const bundler = await createDefaultBundler();
+  await bundler.build({
+    entry: ENTRY,
+    outfile: join(PUBLIC, 'app.js'),
+    target: 'browser',
+    minify: true,
+    sourcemap: true,
+    splitting: true,
+    plugins: [aliasAt],
+    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+  });
   buildCss();
+  await stageFileViewerAssets();
 
   // The HTML entry and pre-paint theme helper are served statically (strict CSP: no inline scripts).
   await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));

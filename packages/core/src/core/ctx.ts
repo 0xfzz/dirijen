@@ -9,10 +9,15 @@
  * `Layer`: the same idea (explicit capabilities, swappable, testable) with a
  * plain object instead of an effect system (ch. 7 §8.10).
  */
-import type { Readable } from 'node:stream';
 import { createLogger, lines, sleep, which } from './ctx/env.ts';
 import { createFs } from './ctx/fs.ts';
 import { spawnChild } from './ctx/process.ts';
+
+/** Runtime-neutral readable byte or text stream accepted by `CoreCtx.lines`. */
+export type ByteStream = AsyncIterable<Uint8Array | string>;
+
+/** Supported POSIX termination signals accepted by `Child.kill`. */
+export type ProcessSignal = 'SIGTERM' | 'SIGKILL' | 'SIGINT' | 'SIGHUP';
 
 export interface SpawnOpts {
   cwd?: string;
@@ -27,14 +32,14 @@ export interface SpawnOpts {
 /** A child process, as core sees it. Kept narrow so a fake is easy to write. */
 export interface Child {
   readonly pid: number | undefined;
-  readonly stdout: Readable;
-  readonly stderr: Readable;
+  readonly stdout: ByteStream;
+  readonly stderr: ByteStream;
   /** Resolves with the exit code (or -1 on signal). Never rejects. */
   readonly exited: Promise<number>;
   write(data: string): boolean;
   end(): void;
   /** Signal the whole process tree (the child's process group on POSIX). */
-  kill(signal?: NodeJS.Signals): void;
+  kill(signal?: ProcessSignal): void;
   /**
    * Stop the whole tree: SIGTERM, then SIGKILL after the grace period if anything
    * is still alive. Resolves once the child has exited. Idempotent.
@@ -44,7 +49,7 @@ export interface Child {
 
 export interface CoreCtx {
   spawn(cmd: string, args: string[], opts: SpawnOpts): Child;
-  lines(stream: Readable): AsyncIterable<string>;
+  lines(stream: ByteStream): AsyncIterable<string>;
   fs: {
     read(path: string): Promise<string>;
     write(path: string, data: string): Promise<void>;

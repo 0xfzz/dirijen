@@ -5,13 +5,12 @@
  * (process groups, EPIPE, escalation), and it deserves to be read alone.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
-import { Readable } from 'node:stream';
-import type { Child, CoreCtx, SpawnOpts } from '../ctx.ts';
+import type { ByteStream, Child, CoreCtx, ProcessSignal, SpawnOpts } from '../ctx.ts';
 
-/** A readable that immediately ends — for an inherited/absent pipe. */
-function emptyStream(): Readable {
-  return new Readable({ read: () => {} });
-}
+/** An empty byte stream — for an inherited/absent pipe. */
+const EMPTY_STREAM: ByteStream = {
+  async *[Symbol.asyncIterator]() {},
+};
 
 export function spawnChild(cmd: string, args: string[], opts: SpawnOpts, log: CoreCtx['log']): Child {
   // Its own process group (POSIX), so a harness's shells, MCP servers and
@@ -42,7 +41,7 @@ export function spawnChild(cmd: string, args: string[], opts: SpawnOpts, log: Co
     });
   });
 
-  const signalTree = (signal: NodeJS.Signals): void => {
+  const signalTree = (signal: ProcessSignal): void => {
     const pid = child.pid;
     if (pid === undefined) return;
     try {
@@ -94,8 +93,8 @@ export function spawnChild(cmd: string, args: string[], opts: SpawnOpts, log: Co
 
   return {
     pid: child.pid,
-    stdout: child.stdout ?? emptyStream(),
-    stderr: child.stderr ?? emptyStream(),
+    stdout: child.stdout ?? EMPTY_STREAM,
+    stderr: child.stderr ?? EMPTY_STREAM,
     exited,
     stop,
     // Writing to a child that already exited raises EPIPE asynchronously and
@@ -118,6 +117,6 @@ export function spawnChild(cmd: string, args: string[], opts: SpawnOpts, log: Co
         /* already gone */
       }
     },
-    kill: (signal: NodeJS.Signals = 'SIGTERM') => signalTree(signal),
+    kill: (signal: ProcessSignal = 'SIGTERM') => signalTree(signal),
   };
 }

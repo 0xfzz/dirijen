@@ -15,3 +15,5 @@ public/theme-init.js
 public/sw.js
 public/manifest.webmanifest
 public/icons/
+public/chunks/
+public/file-viewer/

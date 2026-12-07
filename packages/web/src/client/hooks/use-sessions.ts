@@ -1,5 +1,5 @@
-import type { AdapterSummary, Session, StreamItem, Usage, Workspace } from '@dirijen/web-sdk';
-import type { SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
+import type { AdapterSummary, Pane, Session, StreamItem, Usage, Workspace } from '@dirijen/web-sdk';
+import type { PaneApi, SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { forgetSessionTitle } from '../sidebar/session-title.ts';
@@ -7,7 +7,8 @@ import type { EventHub } from './event-hub.ts';
 
 export type SessionsClient = Pick<SystemApi, 'info'> &
   Pick<SessionApi, 'sessions' | 'session'> &
-  Pick<WorkspaceApi, 'workspaces'>;
+  Pick<WorkspaceApi, 'workspaces'> &
+  Pick<PaneApi, 'panes'>;
 
 export interface SessionsState {
   /** Active (non-archived) conversations, newest updated first. */
@@ -15,6 +16,7 @@ export interface SessionsState {
   /** Archived conversations, newest updated first. */
   archivedSessions: Session[];
   workspaces: Workspace[];
+  panes: Pane[];
   adapters: AdapterSummary[];
   /** Server's default working directory (`info.cwd`). */
   serverCwd: string;
@@ -25,6 +27,8 @@ export interface SessionsState {
   removeSession: (sessionId: string) => void;
   upsertWorkspace: (workspace: Workspace) => void;
   removeWorkspace: (workspaceId: string) => void;
+  upsertPane: (pane: Pane) => void;
+  removePane: (paneId: string) => void;
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -130,6 +134,7 @@ function patchSessionFromEvent(session: Session, item: StreamItem): Session | nu
 export function useSessions(client: SessionsClient, events: EventHub): SessionsState {
   const [allSessions, setAllSessions] = useState<Session[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [panes, setPanes] = useState<Pane[]>([]);
   const [adapters, setAdapters] = useState<AdapterSummary[]>([]);
   const [serverCwd, setServerCwd] = useState('');
   const [loading, setLoading] = useState(true);
@@ -155,6 +160,29 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
 
   const removeSession = useCallback((sessionId: string): void => {
     setAllSessions((prev) => prev.filter((s) => s.id !== sessionId));
+    setPanes((prev) =>
+      prev.map((p) =>
+        p.sessionIds.includes(sessionId) || p.settings?.slots?.includes(sessionId)
+          ? {
+              ...p,
+              sessionIds: p.sessionIds.filter((id) => id !== sessionId),
+              ...(p.settings
+                ? {
+                    settings: {
+                      ...p.settings,
+                      ...(p.settings.slots
+                        ? { slots: p.settings.slots.map((id) => (id === sessionId ? null : id)) }
+                        : {}),
+                      ...(p.settings.maximizedSessionId === sessionId
+                        ? { maximizedSessionId: undefined }
+                        : {}),
+                    },
+                  }
+                : {}),
+            }
+          : p,
+      ),
+    );
   }, []);
 
   const upsertWorkspace = useCallback((workspace: Workspace): void => {
@@ -167,9 +195,42 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     });
   }, []);
 
+  const upsertPane = useCallback((pane: Pane): void => {
+    setPanes((prev) => {
+      const idx = prev.findIndex((p) => p.id === pane.id);
+      if (idx < 0) return [...prev, pane];
+      const next = prev.slice();
+      next[idx] = pane;
+      return next;
+    });
+  }, []);
+
+  const removePane = useCallback((paneId: string): void => {
+    setPanes((prev) => prev.filter((p) => p.id !== paneId));
+  }, []);
+
   const removeWorkspace = useCallback((workspaceId: string): void => {
     setWorkspaces((prev) => prev.filter((w) => w.id !== workspaceId));
+    const removedIds = new Set(
+      sessionsRef.current.filter((s) => s.workspaceId === workspaceId).map((s) => s.id),
+    );
     setAllSessions((prev) => prev.filter((s) => s.workspaceId !== workspaceId));
+    if (removedIds.size > 0) {
+      setPanes((prev) =>
+        prev.map((p) => ({
+          ...p,
+          sessionIds: p.sessionIds.filter((id) => !removedIds.has(id)),
+          ...(p.settings?.slots
+            ? {
+                settings: {
+                  ...p.settings,
+                  slots: p.settings.slots.map((id) => (id && removedIds.has(id) ? null : id)),
+                },
+              }
+            : {}),
+        })),
+      );
+    }
   }, []);
 
   const fetchCreated = useCallback(
@@ -224,7 +285,12 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     loadingRef.current = true;
     bufferedRef.current = [];
     try {
-      const [info, all, spaces] = await Promise.all([client.info(), client.sessions(), client.workspaces()]);
+      const [info, all, spaces, topPanes] = await Promise.all([
+        client.info(),
+        client.sessions(),
+        client.workspaces(),
+        client.panes(),
+      ]);
       if (generation !== generationRef.current) return;
 
       let merged = all;
@@ -244,6 +310,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       setServerCwd(info.cwd);
       setAllSessions(merged);
       setWorkspaces(spaces);
+      setPanes(topPanes);
       setError(null);
     } catch (caught) {
       if (generation !== generationRef.current) return;
@@ -310,6 +377,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     sessions,
     archivedSessions,
     workspaces,
+    panes,
     adapters,
     serverCwd,
     loading,
@@ -319,5 +387,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     removeSession,
     upsertWorkspace,
     removeWorkspace,
+    upsertPane,
+    removePane,
   };
 }

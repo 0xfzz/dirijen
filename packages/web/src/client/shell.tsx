@@ -9,11 +9,12 @@ import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
+import { usePaneManager } from './hooks/use-pane-manager.ts';
 import { useSessions } from './hooks/use-sessions.ts';
-import { useThread } from './hooks/use-thread.ts';
 import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
 import { PolicyDialog } from './panels/policy-dialog.tsx';
 import { defaultInspectorPanelRegistry } from './panels/registry.tsx';
+import { PaneDialog } from './sidebar/pane-dialog.tsx';
 import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
 import { SessionsSidebar } from './sidebar/sessions-sidebar.tsx';
 import { WorkspaceDialog } from './sidebar/workspace-dialog.tsx';
@@ -23,6 +24,15 @@ import { DeleteSessionDialog } from './thread/controls/delete-dialog.tsx';
 import { refusalOf } from './thread/controls/refusal.tsx';
 import { RenameDialog } from './thread/controls/rename-dialog.tsx';
 import type { NewSessionDraft } from './thread/onboarding-state.tsx';
+import {
+  closePane,
+  focusPane,
+  normalizePaneState,
+  type PaneLayoutState,
+  pruneStalePanes,
+  resolveGridSlots,
+} from './thread/panes.ts';
+import type { PaneThreadSnapshot } from './thread/session-pane.tsx';
 import { ThreadPane } from './thread/thread-pane.tsx';
 
 /** Panel ids double as the persisted-split keys, so a saved layout survives. */
@@ -52,7 +62,10 @@ function resolveGroupLayout(
 
 interface ShellProps {
   selectedId: string | null;
+  paneIds?: readonly string[] | undefined;
+  paneLayout?: PaneLayoutState | undefined;
   onSelect: (sessionId: string | null) => void;
+  onPaneStateChange?: ((next: PaneLayoutState) => void) | undefined;
   onOpenPlugins?: (() => void) | undefined;
   onOpenGallery?: (() => void) | undefined;
   onLogout?: (() => void) | undefined;
@@ -61,14 +74,23 @@ interface ShellProps {
 /**
  * The three-region shell:
  *
- *   sessions sidebar (collapsible) · main thread · inspector (toggleable)
+ *   sessions sidebar (collapsible) · main thread (1–4 panes, 1 composer) · inspector (toggleable)
  *
  * On wide viewports, the sessions sidebar starts open and the inspector starts
  * collapsed so the reading column gets calm breathing room; both are toggleable
  * from the header and resizable with persisted widths. On compact viewports,
  * both side regions become overlay sheets.
  */
-export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLogout }: ShellProps) {
+export function Shell({
+  selectedId,
+  paneIds,
+  paneLayout,
+  onSelect,
+  onPaneStateChange,
+  onOpenPlugins,
+  onOpenGallery,
+  onLogout,
+}: ShellProps) {
   const { client, events } = useApp();
   const toast = useToast();
   const compact = useCompactViewport();
@@ -84,16 +106,54 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
 
   const attention = useAttention(client, events, sessionsState.adapters, allSessions);
 
-  const session: Session | undefined =
-    selectedId === null
-      ? undefined
-      : (allSessions.find((candidate) => candidate.id === selectedId) ?? undefined);
+  const currentPaneState = useMemo<PaneLayoutState>(
+    () => paneLayout ?? normalizePaneState(paneIds ?? (selectedId ? [selectedId] : []), selectedId),
+    [paneIds, paneLayout, selectedId],
+  );
 
-  const adapter = session
-    ? sessionsState.adapters.find((candidate) => candidate.id === session.adapterId)
-    : undefined;
-  const canPageNativeHistory = session?.nativeId != null && adapter?.session.history === true;
-  const thread = useThread(client, events, selectedId, session?.adopted === true, canPageNativeHistory);
+  const commitPaneState = useCallback(
+    (next: PaneLayoutState) => {
+      if (onPaneStateChange !== undefined) {
+        onPaneStateChange(next);
+      } else {
+        onSelect(next.activeId);
+      }
+    },
+    [onPaneStateChange, onSelect],
+  );
+
+  const sessionById = useMemo(() => {
+    const map = new Map<string, Session>();
+    for (const candidate of allSessions) map.set(candidate.id, candidate);
+    return map;
+  }, [allSessions]);
+
+  const paneSessions = useMemo(
+    () =>
+      currentPaneState.paneIds
+        .map((id) => sessionById.get(id))
+        .filter((candidate): candidate is Session => candidate !== undefined),
+    [currentPaneState.paneIds, sessionById],
+  );
+
+  const session: Session | undefined =
+    selectedId === null ? undefined : (sessionById.get(selectedId) ?? paneSessions[0]);
+
+  const [activeSnapshot, setActiveSnapshot] = useState<PaneThreadSnapshot | null>(null);
+  const handleActiveSnapshotChange = useCallback((next: PaneThreadSnapshot | null) => {
+    setActiveSnapshot(next);
+  }, []);
+
+  const gridSlots = useMemo(
+    () =>
+      resolveGridSlots(currentPaneState, new Set(sessionById.keys())).map((sid) =>
+        sid !== null ? (sessionById.get(sid) ?? null) : null,
+      ),
+    [currentPaneState, sessionById],
+  );
+
+  const activeMessages =
+    session !== undefined && activeSnapshot?.sessionId === session.id ? activeSnapshot.messages : [];
 
   const [sessionsOpen, setSessionsOpen] = useState(!compact);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -120,25 +180,26 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
 
   // Clear stale/deleted session selections once sessions finish loading.
   useEffect(() => {
-    if (sessionsState.loading || sessionsState.error !== null || selectedId === null) return;
-    if (session === undefined) onSelect(null);
-  }, [onSelect, selectedId, session, sessionsState.error, sessionsState.loading]);
-
-  // Acknowledge finished turns (`done` -> `idle`) when the user is viewing them.
-  const seenStampRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (session === undefined || session.state !== 'done') return;
-    const stamp = `${session.id}:${session.updatedAt ?? 0}`;
-    if (seenStampRef.current === stamp) return;
-    seenStampRef.current = stamp;
-    void client
-      .seen(session.id)
-      .then(sessionsState.upsertSession)
-      .catch(() => {});
-  }, [client, session, sessionsState.upsertSession]);
+    if (sessionsState.loading || sessionsState.error !== null) return;
+    if (currentPaneState.paneIds.length === 0 && currentPaneState.activeId === null) return;
+    const validIds = new Set(allSessions.map((candidate) => candidate.id));
+    const pruned = pruneStalePanes(currentPaneState, validIds);
+    if (
+      pruned.activeId !== currentPaneState.activeId ||
+      pruned.paneIds.length !== currentPaneState.paneIds.length ||
+      pruned.paneIds.some((id, i) => id !== currentPaneState.paneIds[i])
+    ) {
+      commitPaneState(pruned);
+    }
+  }, [allSessions, commitPaneState, currentPaneState, sessionsState.error, sessionsState.loading]);
 
   const workspace = sessionsState.workspaces.find((candidate) => candidate.id === session?.workspaceId);
-  const title = session === undefined ? 'Dirijen' : sessionTitle(session, thread.messages);
+  const title =
+    session === undefined
+      ? 'Dirijen'
+      : activeSnapshot?.sessionId === session.id
+        ? activeSnapshot.title
+        : sessionTitle(session, []);
   const waitingCount =
     session === undefined
       ? 0
@@ -200,9 +261,20 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
     if (nextMessage !== '') setLiveAnnouncement(nextMessage);
   }, [session, status.connected, title, waitingCount]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K searches chats, Cmd/Ctrl+B toggles the sidebar.
+  // Global keyboard shortcuts: Cmd/Ctrl+K searches chats, Cmd/Ctrl+B toggles the sidebar, Alt+1..4 focuses panes.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        const idx = Number.parseInt(event.key, 10) - 1;
+        if (idx >= 0 && idx < currentPaneState.paneIds.length) {
+          const targetId = currentPaneState.paneIds[idx];
+          if (targetId !== undefined) {
+            event.preventDefault();
+            commitPaneState(focusPane(currentPaneState, targetId));
+          }
+        }
+        return;
+      }
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === 'k' && !event.shiftKey) {
@@ -218,7 +290,7 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [commitPaneState, currentPaneState]);
 
   const recentFolders = useMemo(() => {
     const seen = new Set<string>();
@@ -376,29 +448,72 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
     });
   }, [detailOpen, effectiveDetailTab]);
 
+  const paneManager = usePaneManager({
+    client,
+    panes: sessionsState.panes,
+    loading: sessionsState.loading,
+    paneSessions,
+    sessionById,
+    currentPaneState,
+    commitPaneState,
+    upsertPane: sessionsState.upsertPane,
+    removePane: sessionsState.removePane,
+  });
+
+  const handleCreateNamedPaneForActiveSession = useCallback(() => {
+    paneManager.openCreatePaneDialog();
+  }, [paneManager.openCreatePaneDialog]);
+
   const mainPane = (
     <Overridable
       id="thread.pane"
       fallback={() => (
         <ThreadPane
-          session={session}
-          title={title}
-          messages={thread.messages}
-          loading={thread.loading}
-          hasOlder={thread.hasOlder}
-          loadingOlder={thread.loadingOlder}
-          onLoadOlder={thread.loadOlder}
-          error={thread.error}
+          paneSessions={paneSessions}
+          gridSlots={gridSlots}
+          activeSession={session}
+          adapters={sessionsState.adapters}
+          allSessions={allSessions}
+          attentionPending={attention.pending}
           status={status}
-          waitingCount={waitingCount}
           compact={compact}
           hasSessions={sessionsState.sessions.length > 0}
+          template={currentPaneState.template}
+          sizes={currentPaneState.sizes}
+          maximizedSessionId={currentPaneState.maximizedSessionId}
           onboarding={onboarding}
           sessionsOpen={sessionsOpen}
           activePanel={activePanel}
+          savedPaneName={paneManager.matchingSavedPane?.name}
+          onSaveAsPane={
+            paneManager.canSaveAsWorkspacePane
+              ? () => paneManager.openCreatePaneDialog(paneSessions.map((s) => s.id))
+              : undefined
+          }
+          onEditPaneSetup={
+            paneManager.matchingSavedPane !== undefined
+              ? () => {
+                  if (paneManager.matchingSavedPane) {
+                    paneManager.openEditPaneDialog(paneManager.matchingSavedPane);
+                  }
+                }
+              : undefined
+          }
+          onCreateNamedPane={handleCreateNamedPaneForActiveSession}
+          onAssignSlotSession={paneManager.handleAssignSlotSession}
+          onClearSlot={paneManager.handleClearSlot}
+          onChangeTemplate={paneManager.handleChangeTemplate}
+          onChangeSizes={paneManager.handleChangeSizes}
+          onResetSizes={paneManager.handleResetSizes}
+          onToggleMaximizePane={paneManager.handleToggleMaximizePane}
           onToggleSessions={toggleSessions}
           onTogglePanel={toggleDetailTab}
           onDeleteSession={(target) => setDeleteTarget(target)}
+          onFocusPane={paneManager.handleFocusPane}
+          onClosePane={paneManager.handleClosePane}
+          onOpenInPane={paneManager.handleOpenInPane}
+          onCollapsePanes={paneManager.handleCollapsePanes}
+          onActiveSnapshotChange={handleActiveSnapshotChange}
         />
       )}
     />
@@ -412,11 +527,23 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
           sessions={sessionsState.sessions}
           archivedSessions={sessionsState.archivedSessions}
           workspaces={sessionsState.workspaces}
+          panes={sessionsState.panes}
           pending={attention.pending}
           selectedId={selectedId}
+          openPaneIds={paneManager.openPaneIdsSet}
+          activePaneId={currentPaneState.workspacePaneId}
           loading={sessionsState.loading}
           error={sessionsState.error}
           onSelect={(id) => onSelect(id)}
+          onOpenInPane={paneManager.handleOpenInPane}
+          onOpenPane={paneManager.handleOpenPane}
+          onCreatePane={(initialSession) =>
+            paneManager.openCreatePaneDialog(initialSession ? [initialSession.id] : undefined)
+          }
+          onEditPane={paneManager.openEditPaneDialog}
+          onDeletePane={paneManager.handleDeletePane}
+          onAssignSessionToPane={paneManager.handleAssignSessionToPane}
+          onRemoveSessionFromPane={paneManager.handleRemoveSessionFromPane}
           onRefresh={sessionsState.refresh}
           onCreate={() => openNewSession('new')}
           onCreateInWorkspace={(cwd, workspaceId) => openNewSession('new', cwd, workspaceId)}
@@ -444,7 +571,7 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
         <DetailPanel
           session={session}
           workspace={workspace}
-          messages={thread.messages}
+          messages={activeMessages}
           pending={attention.pending}
           open={detailOpen}
           tab={effectiveDetailTab}
@@ -579,6 +706,19 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
           }}
         />
 
+        <PaneDialog
+          open={paneManager.paneDialog.open}
+          onOpenChange={(open) => paneManager.setPaneDialog((prev) => ({ ...prev, open }))}
+          pane={paneManager.paneDialog.pane}
+          existingPaneCount={sessionsState.panes.length}
+          initialSessionIds={paneManager.paneDialog.initialSessionIds}
+          onSaved={(savedPane) => {
+            sessionsState.upsertPane(savedPane);
+            toast.push(`Saved pane “${savedPane.name}”.`, 'success');
+            paneManager.handleOpenPane(savedPane, savedPane.sessionIds[0]);
+          }}
+        />
+
         <WorktreeDialog
           open={worktreeTarget !== null}
           onOpenChange={(open) => {
@@ -624,7 +764,7 @@ export function Shell({ selectedId, onSelect, onOpenPlugins, onOpenGallery, onLo
               forgetSessionTitle(deletedId);
               sessionsState.removeSession(deletedId);
               toast.push('Conversation deleted.', 'success');
-              if (selectedId === deletedId) onSelect(null);
+              commitPaneState(closePane(currentPaneState, deletedId));
             }}
           />
         )}

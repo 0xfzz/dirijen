@@ -32,6 +32,12 @@ import { PluginsManagerPage } from './plugins/manager-page.tsx';
 import { registerServiceWorker } from './pwa/register.ts';
 import { Shell } from './shell.tsx';
 import { initTheme } from './theme/index.ts';
+import {
+  applyPaneStateToUrl,
+  type PaneLayoutState,
+  resolveInitialPaneState,
+  saveStoredPaneState,
+} from './thread/panes.ts';
 
 const GALLERY_PATHS = new Set(['/__ui-gallery', '/gallery']);
 const PLUGINS_PATHS = new Set(['/plugins']);
@@ -45,20 +51,22 @@ function isPluginsPath(pathname: string): boolean {
   return PLUGINS_PATHS.has(pathname);
 }
 
-function readUrlSessionId(): string | null {
-  if (typeof window === 'undefined') return null;
-  const value = new URLSearchParams(window.location.search).get('session');
-  return value && value.trim() !== '' ? value : null;
+function readInitialPanes(): PaneLayoutState {
+  if (typeof window === 'undefined') return { paneIds: [], activeId: null };
+  return resolveInitialPaneState(window.location.search);
 }
 
-function writeUrlState(pathname: string, sessionId: string | null, push = false): void {
+function writeUrlState(pathname: string, panes: PaneLayoutState, push = false): void {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   url.pathname = pathname;
-  if (isGalleryPath(pathname) || isPluginsPath(pathname) || sessionId === null || sessionId === '') {
+  if (isGalleryPath(pathname) || isPluginsPath(pathname)) {
     url.searchParams.delete('session');
+    url.searchParams.delete('panes');
+    url.searchParams.delete('pane');
   } else {
-    url.searchParams.set('session', sessionId);
+    applyPaneStateToUrl(url, panes);
+    saveStoredPaneState(panes);
   }
   const next = `${url.pathname}${url.search}${url.hash}`;
   if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
@@ -94,7 +102,8 @@ function App() {
   const [pluginsOpen, setPluginsOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? PLUGINS_PATHS.has(window.location.pathname) : false,
   );
-  const [selectedId, setSelectedId] = useState<string | null>(() => readUrlSessionId());
+  const [paneState, setPaneState] = useState<PaneLayoutState>(() => readInitialPanes());
+  const selectedId = paneState.activeId;
 
   useEffect(() => {
     onExpireRef.current = () => {
@@ -180,31 +189,39 @@ function App() {
     });
   }, [client]);
 
+  const updatePaneState = useCallback((next: PaneLayoutState) => {
+    setPaneState(next);
+    writeUrlState('/', next);
+  }, []);
+
   const onSelect = useCallback((sessionId: string | null) => {
-    setSelectedId(sessionId);
-    writeUrlState('/', sessionId);
+    const trimmed = sessionId?.trim() ?? '';
+    const next: PaneLayoutState =
+      trimmed !== '' ? { paneIds: [trimmed], activeId: trimmed } : { paneIds: [], activeId: null };
+    setPaneState(next);
+    writeUrlState('/', next);
   }, []);
 
   const openGallery = useCallback(() => {
     setGalleryOpen(true);
-    writeUrlState('/__ui-gallery', null, true);
+    writeUrlState('/__ui-gallery', { paneIds: [], activeId: null }, true);
   }, []);
 
   const closeGallery = useCallback(() => {
     setGalleryOpen(false);
-    writeUrlState('/', selectedId, true);
-  }, [selectedId]);
+    writeUrlState('/', paneState, true);
+  }, [paneState]);
 
   const openPlugins = useCallback(() => {
     setPluginsOpen(true);
     setGalleryOpen(false);
-    writeUrlState('/plugins', null, true);
+    writeUrlState('/plugins', { paneIds: [], activeId: null }, true);
   }, []);
 
   const closePlugins = useCallback(() => {
     setPluginsOpen(false);
-    writeUrlState('/', selectedId, true);
-  }, [selectedId]);
+    writeUrlState('/', paneState, true);
+  }, [paneState]);
 
   useEffect(() => {
     const onPopState = (): void => {
@@ -212,7 +229,7 @@ function App() {
       setGalleryOpen(isGalleryPath(path));
       setPluginsOpen(isPluginsPath(path));
       if (!isGalleryPath(path) && !isPluginsPath(path)) {
-        setSelectedId(readUrlSessionId());
+        setPaneState(readInitialPanes());
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -270,7 +287,10 @@ function App() {
                     ) : (
                       <Shell
                         selectedId={selectedId}
+                        paneIds={paneState.paneIds}
+                        paneLayout={paneState}
                         onSelect={onSelect}
+                        onPaneStateChange={updatePaneState}
                         onOpenPlugins={openPlugins}
                         onOpenGallery={openGallery}
                         onLogout={authEnabled ? handleLogout : undefined}
@@ -292,6 +312,15 @@ const HOST_MODULES: Record<string, unknown> = {
   'react-dom': ReactDOM,
   'react-dom/client': ReactDomClient,
   'react/jsx-runtime': ReactJsxRuntime,
+  'react/jsx-dev-runtime': {
+    Fragment: ReactJsxRuntime.Fragment,
+    jsxDEV: (type: unknown, props: unknown, key: unknown, isStaticChildren?: boolean) =>
+      (isStaticChildren ? ReactJsxRuntime.jsxs : ReactJsxRuntime.jsx)(
+        type as never,
+        props as never,
+        key as never,
+      ),
+  },
   '@dirijen/web-sdk': WebSdk,
   '@dirijen/web-sdk/display': WebSdkDisplay,
   '@dirijen/web-sdk/ui': WebSdkUi,

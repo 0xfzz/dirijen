@@ -8,7 +8,6 @@
 
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
 import type {
   SessionDirEntry,
   SessionFilesListData,
@@ -48,7 +47,7 @@ export type FileResolution = { ok: true; abs: string } | FileFailure;
 export interface FileDownload {
   status: number;
   headers: Record<string, string>;
-  stream: Readable;
+  stream: ReadableStream<Uint8Array>;
   close(): Promise<void>;
 }
 
@@ -351,25 +350,56 @@ export async function openFileDownload(options: {
       headers['content-length'] = String(range.end - range.start + 1);
     }
 
-    const stream =
-      size === 0
-        ? Readable.from([])
-        : handle.createReadStream({
-            start: range?.start ?? 0,
-            end: range?.end ?? size - 1,
-            autoClose: false,
-          });
     let closing: Promise<void> | undefined;
     const close = (): Promise<void> => {
       closing ??= handle.close();
       return closing;
     };
-    const release = (): void => {
-      void close().catch(() => {});
-    };
-    stream.once('end', release);
-    stream.once('error', release);
-    stream.once('close', release);
+
+    const STREAM_CHUNK_BYTES = 64 * 1024;
+    let position = range?.start ?? 0;
+    const endOffset = range?.end ?? size - 1;
+
+    const stream =
+      size === 0
+        ? new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.close();
+              void close().catch(() => {});
+            },
+          })
+        : new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              try {
+                const remaining = endOffset - position + 1;
+                if (remaining <= 0) {
+                  controller.close();
+                  await close();
+                  return;
+                }
+                const toRead = Math.min(STREAM_CHUNK_BYTES, remaining);
+                const chunk = new Uint8Array(toRead);
+                const { bytesRead } = await handle.read(chunk, 0, toRead, position);
+                if (bytesRead <= 0) {
+                  controller.close();
+                  await close();
+                  return;
+                }
+                position += bytesRead;
+                controller.enqueue(bytesRead === toRead ? chunk : chunk.subarray(0, bytesRead));
+                if (position > endOffset) {
+                  controller.close();
+                  await close();
+                }
+              } catch (error) {
+                await close().catch(() => {});
+                controller.error(error);
+              }
+            },
+            async cancel() {
+              await close().catch(() => {});
+            },
+          });
 
     return {
       ok: true,

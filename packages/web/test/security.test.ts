@@ -19,9 +19,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { openSqlDatabase } from '@dirijen/core';
 import { sign } from 'hono/jwt';
 import { loadCliEnvFiles, resolveCliStartOptions, startServer } from '../server.ts';
 import { demoSpec } from './fixtures/spec.ts';
@@ -226,7 +226,7 @@ test('refresh tokens rotate once, detect reuse by revoking the whole family, has
   assert.ok(s1.refreshToken.startsWith('drj_rt_'));
 
   // Auth state on disk in SQLite must NEVER store the plaintext refresh token.
-  const db = new DatabaseSync(join(stateDir, 'dirijen.db'), { readOnly: true });
+  const db = openSqlDatabase(join(stateDir, 'dirijen.db'), { readonly: true });
   const rows = db.prepare('SELECT current_token_hash, previous_token_hashes_json FROM auth_families').all();
   db.close();
   const persistedRaw = JSON.stringify(rows);

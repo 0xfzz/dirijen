@@ -62,12 +62,12 @@ test('core/ and data/ import no third-party packages', async () => {
     for (const file of await filesUnder(join(SRC, dir))) {
       for (const spec of importsOf(await readFile(file, 'utf8'))) {
         const isRelative = spec.startsWith('.');
-        const isNodeBuiltin = spec.startsWith('node:');
-        if (!isRelative && !isNodeBuiltin) offenders.push(`${file} -> ${spec}`);
+        const isRuntimeBuiltin = spec.startsWith('node:') || spec.startsWith('bun:');
+        if (!isRelative && !isRuntimeBuiltin) offenders.push(`${file} -> ${spec}`);
       }
     }
   }
-  assert.deepEqual(offenders, [], 'only relative imports and node: builtins');
+  assert.deepEqual(offenders, [], 'only relative imports and runtime builtins');
 });
 
 test('no EventEmitter in the core stream (async generators instead)', async () => {

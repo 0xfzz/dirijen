@@ -7,10 +7,8 @@
  * bounded JSON/byte parsing, and Valibot validation) separated from endpoints.
  */
 
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname } from 'node:path';
 import type { Dirijen } from '@dirijen/core';
-import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { type AuthService, createDisabledAuthService } from './auth.ts';
@@ -24,6 +22,7 @@ import { attachmentRoutes } from './routes/attachments.ts';
 import { attentionRoutes } from './routes/attention.ts';
 import { authRoutes } from './routes/auth.ts';
 import { attachEventLogBridge, eventRoutes } from './routes/events.ts';
+import { paneRoutes } from './routes/panes.ts';
 import { policyRoutes } from './routes/policy.ts';
 import { sessionFileRoutes } from './routes/session-files.ts';
 import { sessionGitRoutes } from './routes/session-git.ts';
@@ -31,7 +30,7 @@ import { sessionRoutes } from './routes/sessions.ts';
 import { systemRoutes } from './routes/system.ts';
 import { workspaceRoutes } from './routes/workspaces.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
-import { createStatic } from './static.ts';
+import { createStaticFetch } from './static.ts';
 
 export type { WireModule, WireServices } from './router.ts';
 
@@ -58,6 +57,7 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   systemRoutes,
   adapterRoutes,
   workspaceRoutes,
+  paneRoutes,
   attachmentRoutes,
   sessionRoutes,
   sessionFileRoutes,
@@ -221,38 +221,38 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
   return { app, dispose: detachLogBridge };
 }
 
-export type WireHandler = ((req: IncomingMessage, res: ServerResponse) => Promise<void> | void) & {
-  dispose?: () => void;
-};
+export interface FetchWire {
+  fetch(req: Request, env?: Record<string, unknown>): Promise<Response>;
+  dispose(): void;
+}
 
-/** Create a Node HTTP request handler backed by the modular Hono router + optional static asset root. */
-export function createWire(deps: WireDeps): WireHandler {
+/** Create a runtime-neutral Web Fetch handler backed by the modular Hono router + optional static asset root. */
+export function createFetchWire(deps: WireDeps): FetchWire {
   const { app, dispose } = createWireApp(deps);
-  const staticServe = deps.webRoot ? createStatic(deps.webRoot) : null;
-  const listener = getRequestListener(app.fetch);
+  const staticFetch = deps.webRoot ? createStaticFetch(deps.webRoot) : null;
 
-  const handler: WireHandler = async (req, res) => {
-    if (staticServe && req.url) {
-      const pathname = new URL(req.url, 'http://localhost').pathname;
-      if (!pathname.startsWith('/api/')) {
-        if (await staticServe(req, res, pathname)) return;
-        if (
-          (req.method === 'GET' || req.method === 'HEAD') &&
-          isSpaFallbackCandidate(pathname) &&
-          (await staticServe(req, res, '/index.html'))
-        ) {
-          return;
+  return {
+    async fetch(req: Request, env?: Record<string, unknown>): Promise<Response> {
+      if (staticFetch) {
+        const pathname = new URL(req.url, 'http://localhost').pathname;
+        if (!pathname.startsWith('/api/')) {
+          const hit = await staticFetch(req, pathname);
+          if (hit) return hit;
+          if ((req.method === 'GET' || req.method === 'HEAD') && isSpaFallbackCandidate(pathname)) {
+            const fallback = await staticFetch(req, '/index.html');
+            if (fallback) return fallback;
+          }
+          return new Response(req.method === 'HEAD' ? null : 'not found', {
+            status: 404,
+            headers: {
+              ...SECURITY_RESPONSE_HEADERS,
+              'content-type': 'text/plain; charset=utf-8',
+            },
+          });
         }
-        res.writeHead(404, {
-          ...SECURITY_RESPONSE_HEADERS,
-          'content-type': 'text/plain; charset=utf-8',
-        });
-        res.end('not found');
-        return;
       }
-    }
-    return listener(req, res);
+      return app.fetch(req, env);
+    },
+    dispose,
   };
-  handler.dispose = dispose;
-  return handler;
 }

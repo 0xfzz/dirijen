@@ -14,8 +14,7 @@
  * capability gates the raw `ctx.db` handle.
  */
 
-import type { DatabaseSync } from 'node:sqlite';
-import type { PluginKvScope, PluginScopedDb } from '@dirijen/web-sdk/server';
+import type { PluginKvScope, PluginScopedDb, SqlDatabase } from '@dirijen/web-sdk/server';
 
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (raw === null || raw === undefined) return fallback;
@@ -26,7 +25,7 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-export function createPluginScopedDb(db: DatabaseSync, pluginId: string): PluginScopedDb {
+export function createPluginScopedDb(db: SqlDatabase, pluginId: string): PluginScopedDb {
   const scope = (value: PluginKvScope | undefined): string => value ?? 'global';
 
   return {
@@ -91,7 +90,7 @@ export function createPluginScopedDb(db: DatabaseSync, pluginId: string): Plugin
       ).run(pluginId, JSON.stringify(settings ?? {}), Date.now());
     },
 
-    migrate(version: number, run: (database: DatabaseSync) => void): boolean {
+    migrate(version: number, run: (database: SqlDatabase) => void): boolean {
       const existing = db
         .prepare('SELECT 1 AS present FROM plugin_migrations WHERE plugin_id = ? AND version = ?')
         .get(pluginId, version) as { present: number } | undefined;

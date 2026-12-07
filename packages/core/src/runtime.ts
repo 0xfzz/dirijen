@@ -4,26 +4,31 @@
  * There is no server here. Core opens no listeners, and it registers NO adapter
  * of its own: every harness arrives through an `AgentAdapter` the caller passes in.
  */
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import type { AgentAdapter } from './contract/adapter.ts';
 import type { Dirijen, DirijenOptions } from './contract/api.ts';
 import { createAttentionRouter } from './core/attention.ts';
 import { createBus } from './core/bus.ts';
-import { createCtx } from './core/ctx.ts';
+import { type CoreCtx, createCtx } from './core/ctx.ts';
 import { createPolicy } from './core/policy.ts';
 import { createRegistry } from './core/registry.ts';
 import { createSessions } from './core/sessions.ts';
-import { createStore } from './core/store.ts';
+import { createStore, defaultStateDir, type Store } from './core/store.ts';
 import { createFacade } from './facade.ts';
 
-const DEFAULT_STATE_DIR = (): string => join(homedir(), '.dirijen');
+/** Runtime-injectable options extending public `DirijenOptions` with internal ports. */
+export interface DirijenRuntimeOptions extends DirijenOptions {
+  /** Override the platform I/O context (e.g. fake process/filesystem host in tests). */
+  ctx?: CoreCtx;
+  /** Override the persistence store directly. */
+  store?: Store;
+}
 
-export async function createDirijen(opts: DirijenOptions = {}): Promise<Dirijen> {
-  const ctx = createCtx();
-  const stateDir = opts.stateDir ?? DEFAULT_STATE_DIR();
+export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<Dirijen> {
+  const ctx = opts.ctx ?? createCtx();
+  const stateDir = opts.stateDir ?? defaultStateDir();
 
-  const store = createStore(ctx, { dir: stateDir, retain: opts.retain });
+  const store =
+    opts.store ?? createStore(ctx, { dir: stateDir, retain: opts.retain, sqlDriver: opts.sqlDriver });
   await store.load();
 
   // One ordered log, restored then kept in step. This is what makes the

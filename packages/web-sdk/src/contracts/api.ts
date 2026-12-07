@@ -58,10 +58,99 @@ export interface Subworkspace {
   isMainWorktree?: boolean;
 }
 
+export const MAX_WORKSPACE_PANE_SESSIONS = 4;
+
+export const PANE_GRID_TEMPLATES = [
+  'single',
+  'cols-2',
+  'rows-2',
+  'cols-3',
+  'top-2-bottom-1',
+  'top-1-bottom-2',
+  'left-2-right-1',
+  'left-1-right-2',
+  'grid-2x2',
+] as const;
+
+export type PaneGridTemplate = (typeof PANE_GRID_TEMPLATES)[number];
+
+/**
+ * Built-in or plugin-registered grid template identifier. Using `(string & {})`
+ * keeps literal autocomplete for built-in templates while remaining open to
+ * plugin extension.
+ */
+export type PaneTemplateId = PaneGridTemplate | (string & {});
+
+/** Leaf cell inside a declarative pane layout tree, bound to a zero-based slot index. */
+export interface PaneLayoutLeafNode {
+  readonly type: 'slot';
+  readonly id: string;
+  readonly slotIndex: number;
+  readonly defaultSize?: number | undefined;
+  readonly minSize?: number | undefined;
+}
+
+/** Nested horizontal/vertical split container inside a declarative pane layout tree. */
+export interface PaneLayoutSplitNode {
+  readonly type: 'split';
+  readonly id: string;
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly defaultSize?: number | undefined;
+  readonly minSize?: number | undefined;
+  readonly children: readonly PaneLayoutNode[];
+}
+
+export type PaneLayoutNode = PaneLayoutLeafNode | PaneLayoutSplitNode;
+
+export interface PaneTemplatePreviewCell {
+  readonly colSpan?: number | undefined;
+  readonly rowSpan?: number | undefined;
+}
+
+export interface PaneTemplatePreviewSpec {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cells: readonly PaneTemplatePreviewCell[];
+}
+
+/** Declarative specification for a swappable or plugin-contributed pane grid template. */
+export interface PaneTemplateSpec {
+  readonly id: PaneTemplateId;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly slotCount: number;
+  readonly selectableInSetup?: boolean | undefined;
+  readonly layout: PaneLayoutNode;
+  readonly preview: PaneTemplatePreviewSpec;
+}
+
+export interface WorkspacePaneSettings {
+  template?: PaneTemplateId;
+  /** Positional slot assignments (nullable for empty drop/select grid cells). */
+  slots?: Array<string | null>;
+  /** Saved split percentage sizes keyed by group/slot identifier. */
+  sizes?: Record<string, number>;
+  /** Session ID currently expanded fullscreen inside this pane, if any. */
+  maximizedSessionId?: string;
+}
+
+export interface WorkspacePane {
+  id: string;
+  name: string;
+  sessionIds: string[];
+  createdAt: number;
+  settings?: WorkspacePaneSettings;
+}
+
+export type Pane = WorkspacePane;
+export type PanesListResponse = Pane[];
+export type PaneResponse = Pane;
+
 export interface Workspace {
   id: string;
   name: string;
   createdAt: number;
+  panes?: WorkspacePane[];
 }
 
 export interface FsDirEntry {
@@ -261,6 +350,20 @@ export interface CreateWorkspaceBody {
 
 export interface UpdateWorkspaceBody {
   name?: string;
+  panes?: WorkspacePane[];
+}
+
+export interface CreatePaneBody {
+  id?: string;
+  name: string;
+  sessionIds?: string[];
+  settings?: WorkspacePaneSettings;
+}
+
+export interface UpdatePaneBody {
+  name?: string;
+  sessionIds?: string[];
+  settings?: WorkspacePaneSettings;
 }
 
 export interface CreateWorktreeBody {

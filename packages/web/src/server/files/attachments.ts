@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
@@ -42,8 +41,8 @@ export interface StoredAttachment {
 }
 
 export interface AttachmentStore {
-  stage(input: { data: Buffer; name?: string; mediaType?: string }): Promise<UploadedAttachment>;
-  read(id: string): Promise<{ record: StoredAttachment; bytes: Buffer }>;
+  stage(input: { data: Uint8Array; name?: string; mediaType?: string }): Promise<UploadedAttachment>;
+  read(id: string): Promise<{ record: StoredAttachment; bytes: Uint8Array }>;
   remove(id: string): Promise<void>;
   resolvePromptInputs(inputs: readonly PromptAttachmentInput[]): Promise<{
     coreAttachments: Attachment[];
@@ -194,7 +193,7 @@ export async function createAttachmentStore(
       const mediaType = normalizeMediaType(input.mediaType);
       const name = sanitizeDisplayName(input.name, mediaType);
       const storageName = sanitizeStorageFileName(name, mediaType);
-      const id = `att_${randomUUID()}`;
+      const id = `att_${crypto.randomUUID()}`;
       const filePath = ensureContained(join(resolvedRoot, `${id}-${storageName}`));
 
       await writeFile(filePath, input.data, { mode: 0o600 });

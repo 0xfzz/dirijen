@@ -77,7 +77,6 @@ export function PanelLauncher({
   // Highlight `⋯` when the open panel is not visible on the icon rail (e.g., unpinned or mobile overflow).
   const activeIdx = activePanel === null ? -1 : railEntries.findIndex((entry) => entry.id === activePanel);
   const unpinnedActive = activePanel !== null && activeIdx < 0;
-  const compactOverflowActive = compact && activeIdx === 1;
 
   const handlePinToggle = (id: RightPanelId): void => {
     if (pinnedSet.has(id)) {
@@ -142,12 +141,6 @@ export function PanelLauncher({
                 )}
               >
                 {plugin?.renderIcon(15) ?? null}
-                {showWaiting ? (
-                  <span
-                    className="absolute top-0.5 right-0.5 size-2 rounded-full bg-warning ring-1 ring-background"
-                    aria-hidden="true"
-                  />
-                ) : null}
               </Button>
             </TooltipTrigger>
             <TooltipContent>
@@ -180,17 +173,6 @@ export function PanelLauncher({
                 )}
               >
                 <DotsThree size={16} weight="bold" aria-hidden="true" />
-                {unpinnedActive ? (
-                  <span
-                    className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
-                    aria-hidden="true"
-                  />
-                ) : compactOverflowActive ? (
-                  <span
-                    className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary @[460px]/thread:hidden"
-                    aria-hidden="true"
-                  />
-                ) : null}
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>

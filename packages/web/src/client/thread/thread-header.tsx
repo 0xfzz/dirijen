@@ -1,15 +1,18 @@
 import type { Session } from '@dirijen/web-sdk';
 import {
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   IconButton,
   Slot,
   StatusBadge,
-  StatusDot,
   sessionTone,
   Tooltip,
   TooltipContent,
@@ -19,7 +22,10 @@ import {
 import { copyToClipboard, shortPath } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
+  ArrowsInSimple,
+  ArrowsOutSimple,
   CaretDown,
+  Columns,
   DotsThreeVertical,
   FolderSimple,
   GitBranch,
@@ -27,6 +33,7 @@ import {
   SidebarSimple,
   Sparkle,
   Trash,
+  X,
 } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
@@ -42,6 +49,13 @@ import { ExportDialog, useSessionExport } from './controls/export-control.tsx';
 import { RefusalNotice } from './controls/refusal.tsx';
 import { RenameDialog } from './controls/rename-dialog.tsx';
 
+export interface SplitCandidate {
+  readonly id: string;
+  readonly title: string;
+  readonly state: Session['state'];
+  readonly adapterId: string;
+}
+
 interface ThreadHeaderProps {
   session: Session | undefined;
   title: string;
@@ -50,29 +64,27 @@ interface ThreadHeaderProps {
   compact?: boolean;
   sessionsOpen?: boolean;
   activePanel?: RightPanelId | null | undefined;
+  /** False inside individual split-pane cells when workspace chrome owns top controls. */
+  showShellControls?: boolean;
+  /** Highlight when this pane is the active target for the single composer. */
+  isFocusedPane?: boolean;
+  /** True when this pane is expanded fullscreen over sibling panes. */
+  isMaximizedPane?: boolean;
+  /** 1-based slot number shown inside split pane headers to match the composer target strip. */
+  paneNumber?: number | undefined;
   onToggleSessions?: (() => void) | undefined;
   onTogglePanel?: ((panel: RightPanelId) => void) | undefined;
   onDelete?: ((session: Session) => void) | undefined;
+  onClosePane?: (() => void) | undefined;
+  onToggleMaximizePane?: (() => void) | undefined;
+  onCreateNamedPane?: (() => void) | undefined;
+  splitCandidates?: readonly SplitCandidate[] | undefined;
+  onSplitWithSession?: ((sessionId: string) => void) | undefined;
 }
 
-/** Connection state: quiet dot when live, clear badge only when reconnecting. */
+/** Connection state: silent when live, clear badge only when reconnecting. */
 function ConnectionIndicator({ status }: { status: EventHubStatus }) {
-  if (status.connected) {
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            title={`Live · seq ${status.lastSeq}`}
-            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground"
-          >
-            <StatusDot tone="success" />
-            <span className="sr-only">{`Live stream connected (seq ${status.lastSeq})`}</span>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>{`Live · seq ${status.lastSeq}`}</TooltipContent>
-      </Tooltip>
-    );
-  }
+  if (status.connected) return null;
   return (
     <StatusBadge tone="warning" pulse title={status.error ?? 'Reconnecting'}>
       Reconnecting
@@ -134,9 +146,18 @@ export function ThreadHeader({
   compact: isCompact = false,
   sessionsOpen = false,
   activePanel = null,
+  showShellControls = true,
+  isFocusedPane = false,
+  isMaximizedPane = false,
+  paneNumber,
   onToggleSessions,
   onTogglePanel,
   onDelete,
+  onClosePane,
+  onToggleMaximizePane,
+  onCreateNamedPane,
+  splitCandidates,
+  onSplitWithSession,
 }: ThreadHeaderProps) {
   const client = useSessionApi();
   const adapterApi = useAdapterApi();
@@ -196,11 +217,20 @@ export function ThreadHeader({
 
   const activeTurn = session?.state === 'working' || session?.state === 'starting';
   const showStateBadge = session !== undefined && session.state !== 'idle';
+  const compactSplitCell = isCompact && !showShellControls && !isMaximizedPane;
 
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center gap-1.5 @[440px]/thread:gap-2 overflow-hidden border-b border-border bg-background px-2 @[440px]/thread:px-3">
-        {onToggleSessions === undefined ? null : (
+      <header
+        className={cn(
+          'flex shrink-0 items-center gap-1.5 @[440px]/thread:gap-2 overflow-hidden border-b border-border bg-background px-2 @[440px]/thread:px-3',
+          compactSplitCell ? cn('h-9', isFocusedPane ? 'bg-brand-soft' : '') : 'h-12',
+          // In a split, the focused pane's header carries a brand wash so the active
+          // column is readable before you reach its ring or badge.
+          !compactSplitCell && !showShellControls && isFocusedPane ? 'border-b-brand/40 bg-brand-soft' : '',
+        )}
+      >
+        {showShellControls && onToggleSessions !== undefined ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -222,36 +252,49 @@ export function ThreadHeader({
               {sessionsOpen ? 'Hide conversations (⌘B)' : 'Show conversations (⌘B)'}
             </TooltipContent>
           </Tooltip>
-        )}
+        ) : null}
 
         <div className="min-w-0 flex-1 overflow-hidden pl-0.5">
           {session === undefined ? (
             <h1 className="m-0 truncate text-ui-lg font-semibold leading-tight text-foreground">{title}</h1>
           ) : (
-            <div className="group/title flex max-w-full min-w-0 items-center gap-1 overflow-hidden">
-              <h1 className="m-0 flex min-w-0 flex-1 items-center overflow-hidden text-ui-lg font-semibold leading-tight">
+            <div className="group/title flex max-w-full min-w-0 items-center gap-1.5 overflow-hidden">
+              {paneNumber !== undefined && !showShellControls ? (
+                <span
+                  data-ui="pane-number-badge"
+                  className={cn(
+                    'inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded px-1 font-mono text-ui-2xs font-semibold tabular-nums',
+                    isFocusedPane
+                      ? 'bg-brand text-brand-foreground'
+                      : 'border border-border bg-muted/50 text-muted-foreground',
+                  )}
+                >
+                  {paneNumber}
+                </span>
+              ) : null}
+              <h1
+                className={cn(
+                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden font-semibold leading-tight',
+                  compactSplitCell ? 'text-ui-sm' : 'text-ui-lg',
+                )}
+              >
                 <Button
                   type="button"
                   variant="ghost"
                   size="xs"
                   onClick={() => setRenameOpen(true)}
                   title="Click to rename conversation"
-                  className="h-auto min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left text-ui-lg font-semibold leading-tight text-foreground hover:bg-transparent group-hover/title:underline"
+                  className={cn(
+                    'h-auto min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left font-semibold leading-tight text-foreground hover:bg-transparent group-hover/title:underline',
+                    compactSplitCell ? 'text-ui-sm' : 'text-ui-lg',
+                  )}
                 >
                   <span className="truncate">{title}</span>
                 </Button>
               </h1>
-              <IconButton
-                label="Rename conversation"
-                size="icon-sm"
-                onClick={() => setRenameOpen(true)}
-                className="hidden @[400px]/thread:inline-flex size-5 min-h-0 min-w-0 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:text-foreground"
-              >
-                <PencilSimple size={12} aria-hidden="true" />
-              </IconButton>
             </div>
           )}
-          {session === undefined ? null : (
+          {session === undefined || compactSplitCell ? null : (
             <div className="flex min-w-0 max-w-full items-center gap-1 overflow-hidden text-ui-2xs text-muted-foreground">
               <span className="min-w-0 truncate font-medium text-foreground">{session.adapterId}</span>
               <span aria-hidden="true" className="shrink-0">
@@ -279,26 +322,29 @@ export function ThreadHeader({
             className="flex items-center gap-1"
           />
           {showStateBadge ? (
-            <>
-              <StatusBadge
-                tone={sessionTone(session.state)}
-                pulse={activeTurn}
-                className="hidden @[500px]/thread:inline-flex"
-              >
-                {sessionStateLabel(session.state)}
-              </StatusBadge>
-              <span
-                title={sessionStateLabel(session.state)}
-                className="inline-flex size-3.5 items-center justify-center @[500px]/thread:hidden"
-              >
-                <StatusDot tone={sessionTone(session.state)} pulse={activeTurn} />
-              </span>
-            </>
+            <StatusBadge
+              tone={sessionTone(session.state)}
+              pulse={activeTurn}
+              className="hidden @[500px]/thread:inline-flex"
+            >
+              {sessionStateLabel(session.state)}
+            </StatusBadge>
           ) : null}
 
           <span className={status.connected ? 'hidden @[560px]/thread:inline-flex' : 'inline-flex'}>
-            <ConnectionIndicator status={status} />
+            {showShellControls ? <ConnectionIndicator status={status} /> : null}
           </span>
+
+          {!showShellControls && isFocusedPane && !compactSplitCell ? (
+            <Badge
+              variant="brand"
+              size="status"
+              data-ui="pane-focused-badge"
+              className="hidden @[360px]/thread:inline-flex"
+            >
+              Active
+            </Badge>
+          ) : null}
 
           {session === undefined ? null : (
             <DropdownMenu>
@@ -310,7 +356,11 @@ export function ThreadHeader({
                       variant="ghost"
                       size="xs"
                       aria-label="Conversation actions"
-                      className="size-8 gap-1 px-0 text-muted-foreground @[460px]/thread:h-7 @[460px]/thread:w-auto @[460px]/thread:px-2 hover:text-foreground"
+                      data-ui="conversation-actions-trigger"
+                      className={cn(
+                        'gap-1 px-0 text-muted-foreground @[460px]/thread:h-7 @[460px]/thread:w-auto @[460px]/thread:px-2 hover:text-foreground',
+                        compactSplitCell ? 'size-6' : 'size-8',
+                      )}
                     >
                       <DotsThreeVertical
                         size={15}
@@ -323,7 +373,7 @@ export function ThreadHeader({
                     </Button>
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
-                <TooltipContent>Rename, fork, compact, export, or delete this chat</TooltipContent>
+                <TooltipContent>Conversation &amp; pane actions</TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="end" className="w-[min(18rem,calc(100vw-16px))]">
                 <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
@@ -341,6 +391,67 @@ export function ThreadHeader({
                     </div>
                   </div>
                 </DropdownMenuItem>
+                {onToggleMaximizePane !== undefined ||
+                (showShellControls &&
+                  (onCreateNamedPane !== undefined ||
+                    (onSplitWithSession !== undefined &&
+                      splitCandidates !== undefined &&
+                      splitCandidates.length > 0))) ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    {onToggleMaximizePane !== undefined ? (
+                      <DropdownMenuItem data-ui="pane-fullscreen-toggle" onSelect={onToggleMaximizePane}>
+                        {isMaximizedPane ? (
+                          <ArrowsInSimple
+                            size={14}
+                            className="shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ArrowsOutSimple
+                            size={14}
+                            className="shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="text-ui-sm">
+                          {isMaximizedPane ? 'Restore split panes' : 'Expand pane fullscreen'}
+                        </span>
+                      </DropdownMenuItem>
+                    ) : null}
+                    {showShellControls && onCreateNamedPane !== undefined ? (
+                      <DropdownMenuItem data-ui="new-pane-trigger" onSelect={onCreateNamedPane}>
+                        <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="text-ui-sm">New pane…</span>
+                      </DropdownMenuItem>
+                    ) : showShellControls &&
+                      onSplitWithSession !== undefined &&
+                      splitCandidates !== undefined &&
+                      splitCandidates.length > 0 ? (
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger data-ui="split-pane-trigger">
+                          <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <span className="text-ui-sm">Split view with…</span>
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
+                          {splitCandidates.map((candidate) => (
+                            <DropdownMenuItem
+                              key={candidate.id}
+                              onSelect={() => onSplitWithSession(candidate.id)}
+                            >
+                              <div className="flex min-w-0 flex-1 items-center gap-2">
+                                <span className="min-w-0 flex-1 truncate text-ui-sm">{candidate.title}</span>
+                                <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
+                                  {candidate.adapterId}
+                                </span>
+                              </div>
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+                    ) : null}
+                  </>
+                ) : null}
                 <DropdownMenuSeparator />
                 <MenuItem
                   icon={<GitBranch size={14} />}
@@ -357,12 +468,19 @@ export function ThreadHeader({
                   onSelect={compact}
                 />
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => exp.load('json')}>
-                  <span className="text-ui-sm">Export as JSON…</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => exp.load('markdown')}>
-                  <span className="text-ui-sm">Export as Markdown…</span>
-                </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <span className="text-ui-sm">Export conversation…</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-40">
+                    <DropdownMenuItem onSelect={() => exp.load('json')}>
+                      <span className="text-ui-sm">JSON…</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => exp.load('markdown')}>
+                      <span className="text-ui-sm">Markdown…</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
                 <DropdownMenuSeparator />
                 <MenuItem
                   label={archived ? 'Restore to active list' : 'Archive'}
@@ -382,7 +500,7 @@ export function ThreadHeader({
             </DropdownMenu>
           )}
 
-          {onTogglePanel === undefined ? null : (
+          {showShellControls && onTogglePanel !== undefined ? (
             <PanelLauncher
               hasSession={session !== undefined}
               activePanel={activePanel}
@@ -390,12 +508,34 @@ export function ThreadHeader({
               compact={isCompact}
               onToggle={onTogglePanel}
             />
-          )}
+          ) : null}
 
-          <ThemeControl
-            labelClassName="hidden @[580px]/thread:inline"
-            triggerClassName="@[580px]/thread:h-7 @[580px]/thread:w-auto @[580px]/thread:px-2"
-          />
+          {showShellControls ? (
+            <ThemeControl
+              labelClassName="hidden @[580px]/thread:inline"
+              triggerClassName="@[580px]/thread:h-7 @[580px]/thread:w-auto @[580px]/thread:px-2"
+            />
+          ) : null}
+
+          {onClosePane === undefined ? null : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton
+                  label={`Close pane (${title})`}
+                  size="icon-sm"
+                  data-ui="close-pane"
+                  onClick={onClosePane}
+                  className={cn(
+                    'text-muted-foreground hover:text-foreground',
+                    compactSplitCell ? 'size-6' : 'size-7',
+                  )}
+                >
+                  <X size={13} aria-hidden="true" />
+                </IconButton>
+              </TooltipTrigger>
+              <TooltipContent>Close pane</TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </header>
 

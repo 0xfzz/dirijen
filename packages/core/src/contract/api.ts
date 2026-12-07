@@ -250,6 +250,8 @@ export interface DirijenOptions {
    * replay after a gap.
    */
   historyLimit?: number;
+  /** Optional runtime SQL driver overriding the default SQLite opener. */
+  sqlDriver?: import('./sql.ts').SqlDriver;
 }
 
 /**

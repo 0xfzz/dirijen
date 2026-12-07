@@ -18,13 +18,17 @@ import type {
   StreamItem,
 } from '@dirijen/core';
 import type {
+  CreatePaneBody,
   MessageAttachment,
+  Pane,
   PromptHistoryEntry,
   PromptReference,
   SessionDraft,
+  UpdatePaneBody,
   Message as WebMessage,
   Session as WebSession,
   Workspace,
+  WorkspacePane,
 } from '@dirijen/web-sdk';
 import { type AttachmentStore, createAttachmentStore } from './files/attachments.ts';
 import { HttpError } from './http.ts';
@@ -35,6 +39,7 @@ import {
   type PendingTurnEntry,
   savePromptAttachmentRecord,
 } from './state/attachment-correlator.ts';
+import { createPaneRegistry } from './state/pane-service.ts';
 import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
 import { createSqliteStateStore, type StateStore } from './state/store.ts';
 import { createWorkspaceRegistry, type WorkspaceRecord } from './state/workspace-service.ts';
@@ -134,8 +139,13 @@ export interface ClientState {
   listWorkspaces(): Workspace[];
   getWorkspace(id: string): Workspace;
   createWorkspace(input: { name: string }): Promise<Workspace>;
-  updateWorkspace(id: string, input: { name?: string }): Promise<Workspace>;
+  updateWorkspace(id: string, input: { name?: string; panes?: WorkspacePane[] }): Promise<Workspace>;
   deleteWorkspace(id: string): Promise<void>;
+  listPanes(): Pane[];
+  getPane(id: string): Pane;
+  createPane(input: CreatePaneBody): Promise<Pane>;
+  updatePane(id: string, input: UpdatePaneBody): Promise<Pane>;
+  deletePane(id: string): Promise<void>;
   sessionIdsInWorkspace(workspaceId: string): string[];
   onSessionCreated(session: CoreSession, workspaceId: string): Promise<WebSession>;
   onPromptSubmitted(id: string, rawText?: string): Promise<void>;
@@ -190,6 +200,7 @@ export async function createClientState(
     await store.save({
       workspaces: [...workspaceRegistry.map.values()],
       meta: Object.fromEntries(meta),
+      panes: [...paneRegistry.map.values()],
     });
   };
 
@@ -221,6 +232,7 @@ export async function createClientState(
     onWorkspaceDeleted(workspaceId) {
       for (const [sessionId, entry] of meta.entries()) {
         if (entry.workspaceId === workspaceId) {
+          paneRegistry.removeSessionFromPanes(sessionId);
           pendingTurns.delete(sessionId);
           meta.delete(sessionId);
         }
@@ -228,10 +240,22 @@ export async function createClientState(
     },
   });
 
+  const paneRegistry = createPaneRegistry({
+    persist: enqueuePersist,
+  });
+
   const { map: workspaces, requireWorkspaceRecord } = workspaceRegistry;
 
   const loaded = await store.load();
   workspaceRegistry.seedFromLoaded(loaded.workspaces);
+  const seedPanes: Pane[] = [...(loaded.panes ?? [])];
+  if (seedPanes.length === 0) {
+    // One-time import of any panes previously nested inside workspaces.
+    for (const ws of loaded.workspaces) {
+      if (ws.panes) seedPanes.push(...ws.panes);
+    }
+  }
+  paneRegistry.seedFromLoaded(seedPanes);
   for (const [id, entry] of Object.entries(loaded.meta)) {
     if (entry.workspaceId && workspaces.has(entry.workspaceId)) {
       meta.set(id, entry);
@@ -292,22 +316,39 @@ export async function createClientState(
   ): { bound?: StoredTurnAttachments; changed: boolean } =>
     bindPendingPromptAttachments(meta, pendingTurns, sessionId, seq, submittedText);
 
+  const sessionIdsInWorkspace = (workspaceId: string): string[] => {
+    const trimmed = workspaceId.trim();
+    const out: string[] = [];
+    for (const [sessionId, entry] of meta.entries()) {
+      if (entry.workspaceId === trimmed) out.push(sessionId);
+    }
+    return out;
+  };
+
   return {
     attachments,
     listWorkspaces: workspaceRegistry.listWorkspaces,
     getWorkspace: workspaceRegistry.getWorkspace,
     createWorkspace: workspaceRegistry.createWorkspace,
-    updateWorkspace: workspaceRegistry.updateWorkspace,
+    updateWorkspace(id, input) {
+      return workspaceRegistry.updateWorkspace(id, {
+        ...input,
+        ...(input.panes !== undefined ? { allowedSessionIds: new Set(sessionIdsInWorkspace(id)) } : {}),
+      });
+    },
     deleteWorkspace: workspaceRegistry.deleteWorkspace,
 
-    sessionIdsInWorkspace(workspaceId) {
-      const trimmed = workspaceId.trim();
-      const out: string[] = [];
-      for (const [sessionId, entry] of meta.entries()) {
-        if (entry.workspaceId === trimmed) out.push(sessionId);
-      }
-      return out;
+    listPanes: paneRegistry.listPanes,
+    getPane: paneRegistry.getPane,
+    createPane(input) {
+      return paneRegistry.createPane(input, new Set(meta.keys()));
     },
+    updatePane(id, input) {
+      return paneRegistry.updatePane(id, input, new Set(meta.keys()));
+    },
+    deletePane: paneRegistry.deletePane,
+
+    sessionIdsInWorkspace,
 
     async onSessionCreated(session, workspaceId) {
       const targetWs = requireWorkspaceRecord(workspaceId);
@@ -352,7 +393,9 @@ export async function createClientState(
           }
         }
       }
-      if (meta.delete(id)) await enqueuePersist();
+      const wsPanesChanged = workspaceRegistry.removeSessionFromPanes(id);
+      const panesChanged = paneRegistry.removeSessionFromPanes(id);
+      if (meta.delete(id) || wsPanesChanged || panesChanged) await enqueuePersist();
       for (const attId of orphanIds) {
         if (!isAttachmentReferenced(attId)) {
           await attachments.remove(attId);
@@ -441,6 +484,9 @@ export async function createClientState(
     async setWorkspace(session, workspaceId) {
       const targetWs = requireWorkspaceRecord(workspaceId);
       const prev = requireSessionMeta(session.id);
+      if (prev.workspaceId !== targetWs.id) {
+        workspaceRegistry.removeSessionFromPanes(session.id);
+      }
       meta.set(session.id, { ...prev, workspaceId: targetWs.id });
       await enqueuePersist();
       return decorateSession(session);

@@ -1,8 +1,9 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { SegmentedControl } from '@dirijen/web-sdk/ui';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { parseCsvRows } from '@/lib/engines/csv.ts';
 import { CodePreview } from '../code-preview.tsx';
+import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
 
 export function CsvPreview({
   text,
@@ -14,6 +15,14 @@ export function CsvPreview({
   mentionLabel: string;
 }) {
   const [mode, setMode] = useState<'table' | 'source'>('table');
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+  const zoom = useZoomScale({
+    enabled: mode === 'table',
+    containerRef: tableContainerRef,
+    minScale: 0.5,
+    maxScale: 2.5,
+    step: 0.25,
+  });
   const delimiter: ',' | '\t' = filename.toLowerCase().endsWith('.tsv') ? '\t' : ',';
   const table = useMemo(() => {
     const rawRows = parseCsvRows(text, { delimiter, maxRows: 500 });
@@ -32,7 +41,7 @@ export function CsvPreview({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1.5">
         <SegmentedControl
           size="xs"
           aria-label="CSV view mode"
@@ -43,15 +52,20 @@ export function CsvPreview({
             { value: 'source', label: 'Source' },
           ]}
         />
-        <span className="font-mono text-ui-2xs text-muted-foreground tabular-nums">
-          {table.dataRows.length} rows · {table.headerCols.length} cols
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-ui-2xs text-muted-foreground tabular-nums">
+            {table.dataRows.length} rows · {table.headerCols.length} cols
+          </span>
+          {mode === 'table' ? <ZoomToolbarControls zoom={zoom} /> : null}
+        </div>
       </div>
       {mode === 'source' ? (
         <CodePreview key={filename} text={text} filename={filename} mentionLabel={mentionLabel} />
       ) : (
         <div
+          ref={tableContainerRef}
           className="min-h-0 flex-1 overflow-auto bg-background"
+          style={zoomStyleForScale(zoom.scale)}
           {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
         >
           <table className="w-full border-collapse text-left font-mono text-ui-xs">

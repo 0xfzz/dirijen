@@ -1,10 +1,11 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Button, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { Warning } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Markdown } from '@/transcript/markdown.tsx';
 import { CodePreview } from '../code-preview.tsx';
 import { LARGE_MARKDOWN_CHAR_THRESHOLD } from '../code-preview-perf.ts';
+import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
 
 export function MarkdownPreview({
   text,
@@ -20,10 +21,18 @@ export function MarkdownPreview({
   const isLargeMarkdown = text.length > LARGE_MARKDOWN_CHAR_THRESHOLD;
   const [mode, setMode] = useState<'rendered' | 'source'>(() => (isLargeMarkdown ? 'source' : 'rendered'));
   const [confirmLargeRender, setConfirmLargeRender] = useState(false);
+  const renderedRef = useRef<HTMLDivElement>(null);
+  const zoom = useZoomScale({
+    enabled: mode === 'rendered' && (!isLargeMarkdown || confirmLargeRender),
+    containerRef: renderedRef,
+    minScale: 0.75,
+    maxScale: 2.5,
+    step: 0.25,
+  });
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1.5">
         <SegmentedControl
           size="xs"
           aria-label="Markdown view mode"
@@ -34,9 +43,14 @@ export function MarkdownPreview({
             { value: 'source', label: 'Source' },
           ]}
         />
-        <span className="hidden compact:inline text-ui-2xs text-muted-foreground">
-          {mode === 'rendered' ? 'Highlight text to mention' : 'Select lines or drag line numbers to mention'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="hidden compact:inline text-ui-2xs text-muted-foreground">
+            {mode === 'rendered'
+              ? 'Highlight text to mention'
+              : 'Select lines or drag line numbers to mention'}
+          </span>
+          {mode === 'rendered' ? <ZoomToolbarControls zoom={zoom} /> : null}
+        </div>
       </div>
       {mode === 'rendered' ? (
         isLargeMarkdown && !confirmLargeRender ? (
@@ -70,7 +84,9 @@ export function MarkdownPreview({
           </div>
         ) : (
           <div
-            className="min-h-0 flex-1 overflow-y-auto px-5 py-4"
+            ref={renderedRef}
+            className="min-h-0 flex-1 overflow-auto px-5 py-4"
+            style={zoomStyleForScale(zoom.scale)}
             {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
             data-ui="files-markdown-rendered"
           >

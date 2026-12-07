@@ -1,5 +1,6 @@
 import type { FileKind } from '@dirijen/web-sdk';
 import {
+  FileArchive,
   FileAudio,
   FileCode,
   FileCsv,
@@ -64,6 +65,8 @@ export function fileKindIcon(fileKind: FileKind | undefined, size = 15): ReactNo
       return <FileText size={size} aria-hidden="true" />;
     case 'text':
       return <FileCode size={size} aria-hidden="true" />;
+    case 'archive':
+      return <FileArchive size={size} aria-hidden="true" />;
     default:
       return <FileText size={size} aria-hidden="true" />;
   }

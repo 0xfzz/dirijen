@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * AST-backed shadcn/ui consistency linter & 100% gallery coverage check.
  *

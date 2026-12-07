@@ -12,10 +12,10 @@
 
 import { chmod, mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { createDefaultSqlDriver, type SqlDatabase, type SqlDriver } from '@dirijen/core';
 
 export interface WebDatabase {
-  readonly db: DatabaseSync;
+  readonly db: SqlDatabase;
   readonly dbPath: string | null;
   readonly owned: boolean;
   close(): Promise<void>;
@@ -41,6 +41,15 @@ const WEB_SCHEMA = `
   CREATE TABLE IF NOT EXISTS workspaces (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    panes_json TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS panes (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    session_ids_json TEXT NOT NULL DEFAULT '[]',
+    settings_json TEXT,
     created_at INTEGER NOT NULL
   );
 
@@ -143,12 +152,16 @@ const WEB_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_plugin_kv_scope ON plugin_kv(plugin_id, scope_key);
 `;
 
-export async function openWebDatabase(stateDir?: string, owned = true): Promise<WebDatabase> {
+export async function openWebDatabase(
+  stateDir?: string,
+  owned = true,
+  sqlDriver: SqlDriver = createDefaultSqlDriver(),
+): Promise<WebDatabase> {
   const dbPath = stateDir ? join(stateDir, 'dirijen.db') : null;
   if (stateDir) {
     await mkdir(stateDir, { recursive: true, mode: 0o700 });
   }
-  const db = new DatabaseSync(dbPath ?? ':memory:');
+  const db = sqlDriver.open(dbPath ?? ':memory:');
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
@@ -157,6 +170,10 @@ export async function openWebDatabase(stateDir?: string, owned = true): Promise<
     PRAGMA temp_store = MEMORY;
     ${WEB_SCHEMA}
   `);
+  const wsCols = db.prepare('PRAGMA table_info(workspaces)').all() as Array<{ name: string }>;
+  if (!wsCols.some((col) => col.name === 'panes_json')) {
+    db.exec('ALTER TABLE workspaces ADD COLUMN panes_json TEXT;');
+  }
   await secureSqlitePermissions(dbPath);
 
   let closed = false;

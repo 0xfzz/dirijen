@@ -13,6 +13,7 @@ export * from './contract/commands.ts';
 export * from './contract/events.ts';
 export * from './contract/mcp.ts';
 export * from './contract/message.ts';
+export * from './contract/sql.ts';
 export * from './contract/state.ts';
 export * from './contract/version.ts';
 
@@ -93,6 +94,20 @@ export function defineAdapter(definition: AdapterDefinition): AgentAdapter {
   };
 }
 
-export { type Child, type CoreCtx, type CtxOptions, createCtx, type SpawnOpts } from './core/ctx.ts';
+export {
+  type ByteStream,
+  type Child,
+  type CoreCtx,
+  type CtxOptions,
+  createCtx,
+  type ProcessSignal,
+  type SpawnOpts,
+} from './core/ctx.ts';
 export { AdapterInvalidError, DirijenError, type DirijenErrorCode, ModelError } from './core/errors.ts';
+export {
+  createBunSqliteDriver,
+  createDefaultSqlDriver,
+  createNodeSqliteDriver,
+  openSqlDatabase,
+} from './core/sqlite-driver.ts';
 export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './data/permissions.ts';

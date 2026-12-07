@@ -8,10 +8,9 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { createDirijen, type Dirijen } from '@dirijen/core';
+import { createDirijen, type Dirijen, openSqlDatabase } from '@dirijen/core';
 import { type AgentAdapter, defineAdapter, type Model } from '@dirijen/core/adapter';
 import type { DirijenError } from '../src/core/errors.ts';
 
@@ -252,7 +251,7 @@ test('M10 — the model selection survives a restart; the change is in the event
     await a.sessions.setModel(s.id, 'swift-1');
     await a.close();
 
-    const db = new DatabaseSync(join(dir, 'state', 'dirijen.db'), { readOnly: true });
+    const db = openSqlDatabase(join(dir, 'state', 'dirijen.db'), { readonly: true });
     const rows = db.prepare('SELECT data_json FROM core_events ORDER BY seq ASC').all() as Array<{
       data_json: string;
     }>;

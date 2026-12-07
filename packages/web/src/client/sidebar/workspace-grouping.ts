@@ -1,5 +1,13 @@
-import type { Session, Workspace } from '@dirijen/web-sdk';
+import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
 import { sessionListTitle } from './session-title.ts';
+
+export interface TopLevelPaneEntry {
+  readonly pane: Pane;
+  readonly sessions: ReadonlyArray<{
+    readonly session: Session;
+    readonly workspaceName: string;
+  }>;
+}
 
 export interface WorkspaceGroup {
   workspace: Workspace;
@@ -16,7 +24,7 @@ export function normalizeCwdKey(cwd: string): string {
 
 /**
  * Group conversations strictly by their owning Workspace container. Sessions
- * must always belong to an explicit workspace and are never orphaned.
+ * always remain inside their Workspace and open independently when clicked there.
  */
 export function groupSessionsByWorkspace(
   sessions: readonly Session[],
@@ -76,5 +84,49 @@ export function groupSessionsByWorkspace(
     });
   }
 
+  return out;
+}
+
+/**
+ * Builds top-level cross-workspace Pane entries paired with each assigned
+ * session and its owning workspace name.
+ */
+export function groupTopLevelPanes(
+  panes: readonly Pane[],
+  sessions: readonly Session[],
+  workspaces: readonly Workspace[],
+  query: string,
+): TopLevelPaneEntry[] {
+  const needle = query.trim().toLowerCase();
+  const sessionById = new Map<string, Session>();
+  for (const s of sessions) sessionById.set(s.id, s);
+  const wsNameById = new Map<string, string>();
+  for (const ws of workspaces) wsNameById.set(ws.id, ws.name);
+
+  const out: TopLevelPaneEntry[] = [];
+  for (const pane of panes) {
+    const resolved: Array<{ session: Session; workspaceName: string }> = [];
+    for (const sid of pane.sessionIds) {
+      const match = sessionById.get(sid);
+      if (!match) continue;
+      resolved.push({
+        session: match,
+        workspaceName: wsNameById.get(match.workspaceId) ?? 'Workspace',
+      });
+    }
+
+    if (needle !== '') {
+      const matchesPane = pane.name.toLowerCase().includes(needle);
+      const matchesMember = resolved.some(
+        ({ session, workspaceName }) =>
+          sessionListTitle(session).toLowerCase().includes(needle) ||
+          workspaceName.toLowerCase().includes(needle) ||
+          session.adapterId.toLowerCase().includes(needle),
+      );
+      if (!matchesPane && !matchesMember) continue;
+    }
+
+    out.push({ pane, sessions: resolved });
+  }
   return out;
 }

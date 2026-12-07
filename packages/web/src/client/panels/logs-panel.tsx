@@ -1,13 +1,5 @@
 import type { LogEntry, LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
-import {
-  Badge,
-  Button,
-  CopyButton,
-  EmptyState,
-  SearchInput,
-  SegmentedControl,
-  StatusDot,
-} from '@dirijen/web-sdk/ui';
+import { Badge, Button, CopyButton, EmptyState, SearchInput, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { Terminal, Trash } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
@@ -186,7 +178,6 @@ export function LogsPanel({ active }: LogsPanelProps) {
             title={following ? 'Pause auto-scroll' : 'Resume auto-scroll'}
             className="gap-1.5"
           >
-            {following ? <StatusDot tone="success" pulse className="size-1.5" /> : null}
             <span>{following ? 'Live' : 'Paused'}</span>
           </Button>
           <Button

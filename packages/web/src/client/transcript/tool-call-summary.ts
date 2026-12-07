@@ -5,51 +5,35 @@ import { asRecord } from './change-extractors/partial-json.ts';
 export type ToolCallBlock = Extract<Block, { type: 'tool_call' }>;
 export type ToolKind = NonNullable<ToolCallBlock['kind']>;
 
-export function resolvedKind(kind: ToolKind | undefined, name: string): ToolKind {
+export interface ToolKindRule {
+  readonly kind: ToolKind;
+  readonly exact?: readonly string[] | undefined;
+  readonly includes?: readonly string[] | undefined;
+}
+
+/** Ordered data table classifying adapter-specific tool names into canonical `ToolKind` categories. */
+export const DEFAULT_TOOL_KIND_RULES: readonly ToolKindRule[] = [
+  { kind: 'think', includes: ['todo', 'plan'] },
+  { kind: 'execute', exact: ['sh', 'exec'], includes: ['command', 'bash', 'shell', 'terminal'] },
+  { kind: 'search', includes: ['grep', 'find', 'glob', 'search'] },
+  { kind: 'delete', exact: ['rm'], includes: ['delete', 'remove', 'unlink'] },
+  { kind: 'move', exact: ['mv'], includes: ['move', 'rename'] },
+  { kind: 'read', exact: ['ls', 'list'], includes: ['view', 'read', 'list_dir', 'list_files'] },
+  { kind: 'edit', includes: ['edit', 'write', 'replace', 'patch'] },
+  { kind: 'fetch', includes: ['url', 'web', 'fetch'] },
+];
+
+export function resolvedKind(
+  kind: ToolKind | undefined,
+  name: string,
+  rules: readonly ToolKindRule[] = DEFAULT_TOOL_KIND_RULES,
+): ToolKind {
   if (kind !== undefined) return kind;
   const lower = name.toLowerCase();
-  if (lower.includes('todo') || lower.includes('plan')) return 'think';
-  if (
-    lower.includes('command') ||
-    lower.includes('bash') ||
-    lower.includes('shell') ||
-    lower === 'sh' ||
-    lower === 'exec' ||
-    lower === 'terminal'
-  ) {
-    return 'execute';
+  for (const rule of rules) {
+    if (rule.exact?.includes(lower)) return rule.kind;
+    if (rule.includes?.some((token) => lower.includes(token))) return rule.kind;
   }
-  if (
-    lower.includes('grep') ||
-    lower.includes('find') ||
-    lower.includes('glob') ||
-    lower.includes('search')
-  ) {
-    return 'search';
-  }
-  if (lower.includes('delete') || lower.includes('remove') || lower === 'rm' || lower.includes('unlink')) {
-    return 'delete';
-  }
-  if (lower.includes('move') || lower.includes('rename') || lower === 'mv') return 'move';
-  if (
-    lower.includes('view') ||
-    lower.includes('read') ||
-    lower === 'ls' ||
-    lower === 'list' ||
-    lower.includes('list_dir') ||
-    lower.includes('list_files')
-  ) {
-    return 'read';
-  }
-  if (
-    lower.includes('edit') ||
-    lower.includes('write') ||
-    lower.includes('replace') ||
-    lower.includes('patch')
-  ) {
-    return 'edit';
-  }
-  if (lower.includes('url') || lower.includes('web') || lower.includes('fetch')) return 'fetch';
   return 'other';
 }
 
@@ -204,12 +188,15 @@ function clipPreview(text: string): string {
   return text.length > 90 ? `${text.slice(0, 89)}…` : text;
 }
 
+const PREVIEW_KEYS_BY_KIND: Partial<Record<ToolKind, readonly string[]>> = {
+  execute: EXECUTE_PREVIEW_KEYS,
+  search: SEARCH_PREVIEW_KEYS,
+  fetch: FETCH_PREVIEW_KEYS,
+};
+
 function previewKeysFor(kind: ToolKind | undefined, name: string | undefined): readonly string[] {
   const k = name !== undefined ? resolvedKind(kind, name) : kind;
-  if (k === 'execute') return EXECUTE_PREVIEW_KEYS;
-  if (k === 'search') return SEARCH_PREVIEW_KEYS;
-  if (k === 'fetch') return FETCH_PREVIEW_KEYS;
-  return DEFAULT_PREVIEW_KEYS;
+  return (k !== undefined ? PREVIEW_KEYS_BY_KIND[k] : undefined) ?? DEFAULT_PREVIEW_KEYS;
 }
 
 /** Extract a concise 1-line summary of what the tool did so rows are scannable without expanding. */

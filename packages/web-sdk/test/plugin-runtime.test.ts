@@ -8,7 +8,9 @@ import {
   applySessionFilters,
   applySessionSorts,
   createClientPluginSdk,
+  getRegisteredPaneTemplates,
   runComposerInterceptors,
+  subscribePaneTemplates,
   subscribeSessionExtensions,
 } from '../src/client/index.ts';
 import { buildPlugin, lintPluginUi } from '../src/dev/index.ts';
@@ -193,14 +195,39 @@ test('createClientPluginSdk tracks reactive UI, DisplayTranslator sdk arg, inter
     ['s3', 's1'],
   );
 
+  let paneTicks = 0;
+  const unsubPanes = subscribePaneTemplates(() => {
+    paneTicks += 1;
+  });
+  sdk.panes?.registerTemplate({
+    id: 'plugin-ext-a:stack-2',
+    label: 'Custom Stack',
+    shortLabel: 'Stack',
+    slotCount: 2,
+    preview: { cols: 1, rows: 2, cells: [{}, {}] },
+    layout: {
+      type: 'split',
+      id: 'plugin-stack',
+      orientation: 'vertical',
+      children: [
+        { type: 'slot', id: 'slot-0', slotIndex: 0 },
+        { type: 'slot', id: 'slot-1', slotIndex: 1 },
+      ],
+    },
+  });
+  assert.equal(paneTicks, 1);
+  assert.equal(getRegisteredPaneTemplates().length, 1);
+
   sdk.disposeAll();
   assert.equal(getComponentOverrides('thread.pane').length, 0);
   assert.equal(getSlotItems('composer.actions.right', null).length, 0);
+  assert.equal(getRegisteredPaneTemplates().length, 0);
   assert.equal(adapter.translators.length, 0);
 
   unsubAdapter();
   unsubUi();
   unsubExt();
+  unsubPanes();
 });
 
 test('PluginLifecycleManager enforces enable() requires/safeMode/apiVersion and capability checks', async () => {

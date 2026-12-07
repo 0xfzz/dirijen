@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * A dev server backed by the **fixture harness** instead of a real CLI.
  *

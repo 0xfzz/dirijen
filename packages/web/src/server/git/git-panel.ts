@@ -5,7 +5,6 @@
  * repo-root containment via realpath, and caps output sizes.
  */
 
-import { spawn } from 'node:child_process';
 import { open, realpath } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import {
@@ -22,6 +21,7 @@ import {
   isCommitSha,
   isRepoPath,
 } from '@dirijen/web-sdk';
+import { defaultGitRunner, type GitExecResult, type GitRunner } from './git-runner.ts';
 
 const GLOBAL_SAFETY_ARGS: readonly string[] = ['-c', 'core.fsmonitor=false'];
 const GIT_PANEL_SAFETY_ARGS: readonly string[] = ['--no-ext-diff', '--no-textconv'];
@@ -33,72 +33,22 @@ export const GIT_PANEL_MAX_PATCH_PATHS = 40;
 const GIT_TIMEOUT_MS = 4_000;
 const HISTORY_LIMIT = 40;
 
-type GitRunResult =
-  | { readonly ok: true; readonly stdout: string; readonly stderr: string; readonly exitCode: number }
-  | {
-      readonly ok: false;
-      readonly code: 'timeout' | 'cap' | 'spawn-error';
-      readonly message: string;
-    };
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder('utf-8');
+
+function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
 
 function runGit(
+  runner: GitRunner,
   cwd: string,
   args: readonly string[],
   maxBytes = GIT_PANEL_MAX_PATCH_BYTES,
-): Promise<GitRunResult> {
-  let child: ReturnType<typeof spawn>;
-  try {
-    child = spawn('git', args, {
-      cwd,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } catch {
-    return Promise.resolve({ ok: false, code: 'spawn-error', message: 'git could not be started' });
-  }
-
-  return new Promise<GitRunResult>((resolvePromise) => {
-    let stdout = '';
-    let stderr = '';
-    let overCap = false;
-    let settled = false;
-
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      settle({ ok: false, code: 'timeout', message: 'git timed out' });
-    }, GIT_TIMEOUT_MS);
-
-    function settle(result: GitRunResult): void {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolvePromise(result);
-    }
-
-    const collect =
-      (stream: 'stdout' | 'stderr') =>
-      (chunk: Buffer | string): void => {
-        const text = chunk.toString();
-        if (stream === 'stdout') stdout += text;
-        else stderr += text;
-        if (Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > maxBytes) {
-          overCap = true;
-          child.kill('SIGTERM');
-          settle({ ok: false, code: 'cap', message: 'git output exceeded the cap' });
-        }
-      };
-
-    child.stdout?.on('data', collect('stdout'));
-    child.stderr?.on('data', collect('stderr'));
-    child.on('error', () => settle({ ok: false, code: 'spawn-error', message: 'git failed to start' }));
-    child.on('close', (code) => {
-      if (overCap) {
-        settle({ ok: false, code: 'cap', message: 'git output exceeded the cap' });
-        return;
-      }
-      settle({ ok: true, stdout, stderr, exitCode: code ?? 1 });
-    });
+): Promise<GitExecResult> {
+  return runner.exec(cwd, args, {
+    timeoutMs: GIT_TIMEOUT_MS,
+    maxBytes,
   });
 }
 
@@ -112,10 +62,10 @@ async function resolveContained(root: string, path: string): Promise<string | un
   return candidate;
 }
 
-async function boundedRead(path: string, maxBytes: number): Promise<Buffer> {
+async function boundedRead(path: string, maxBytes: number): Promise<Uint8Array> {
   const handle = await open(path, 'r');
   try {
-    const buffer = Buffer.alloc(maxBytes + 1);
+    const buffer = new Uint8Array(maxBytes + 1);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     return buffer.subarray(0, bytesRead);
   } finally {
@@ -316,24 +266,28 @@ function capPatch(
   text: string,
   maxBytes: number,
 ): { state: 'ok' | 'over-cap'; text: string; omittedBytes: number } {
-  const bytes = Buffer.byteLength(text, 'utf8');
+  const bytes = utf8ByteLength(text);
   if (bytes <= maxBytes) return { state: 'ok', text, omittedBytes: 0 };
   let end = text.length;
-  while (end > 0 && Buffer.byteLength(text.slice(0, end), 'utf8') > maxBytes) end -= 1;
+  while (end > 0 && utf8ByteLength(text.slice(0, end)) > maxBytes) end -= 1;
   const kept = text.slice(0, end);
   return {
     state: 'over-cap',
     text: kept,
-    omittedBytes: bytes - Buffer.byteLength(kept, 'utf8'),
+    omittedBytes: bytes - utf8ByteLength(kept),
   };
 }
 
 // --- Reader operations -------------------------------------------------------
 
-async function readNumstat(root: string, scope: GitPanelScope): Promise<string | undefined> {
+async function readNumstat(
+  runner: GitRunner,
+  root: string,
+  scope: GitPanelScope,
+): Promise<string | undefined> {
   if (scope.mode === 'commit') {
     if (!scope.commit) return undefined;
-    const res = await runGit(root, [
+    const res = await runGit(runner, root, [
       ...GLOBAL_SAFETY_ARGS,
       'show',
       '--format=',
@@ -345,7 +299,7 @@ async function readNumstat(root: string, scope: GitPanelScope): Promise<string |
     ]);
     return res.ok && res.exitCode === 0 ? res.stdout : undefined;
   }
-  const res = await runGit(root, [
+  const res = await runGit(runner, root, [
     ...GLOBAL_SAFETY_ARGS,
     'diff',
     '--numstat',
@@ -356,7 +310,7 @@ async function readNumstat(root: string, scope: GitPanelScope): Promise<string |
   ]);
   if (res.ok && res.exitCode === 0) return res.stdout;
   if (res.ok && isUnbornHead(res.stderr)) {
-    const cached = await runGit(root, [
+    const cached = await runGit(runner, root, [
       ...GLOBAL_SAFETY_ARGS,
       'diff',
       '--numstat',
@@ -369,8 +323,12 @@ async function readNumstat(root: string, scope: GitPanelScope): Promise<string |
   return undefined;
 }
 
-export async function readGitHistory(root: string): Promise<GitPanelHistoryOutcome> {
+export async function readGitHistory(
+  root: string,
+  runner: GitRunner = defaultGitRunner,
+): Promise<GitPanelHistoryOutcome> {
   const res = await runGit(
+    runner,
     root,
     [
       ...GLOBAL_SAFETY_ARGS,
@@ -397,14 +355,18 @@ export async function readGitHistory(root: string): Promise<GitPanelHistoryOutco
   return { state: 'ok', commits: parseHistoryZ(res.stdout) };
 }
 
-export async function readGitStatus(root: string, scope: GitPanelScope): Promise<GitPanelStatusOutcome> {
+export async function readGitStatus(
+  root: string,
+  scope: GitPanelScope,
+  runner: GitRunner = defaultGitRunner,
+): Promise<GitPanelStatusOutcome> {
   if (scope.mode === 'commit') {
     if (!scope.commit || !isCommitSha(scope.commit)) {
       return { state: 'error', code: 'invalid_commit', message: 'a valid commit is required' };
     }
     const [counts, names] = await Promise.all([
-      readNumstat(root, scope),
-      runGit(root, [
+      readNumstat(runner, root, scope),
+      runGit(runner, root, [
         ...GLOBAL_SAFETY_ARGS,
         'show',
         '--format=',
@@ -435,8 +397,8 @@ export async function readGitStatus(root: string, scope: GitPanelScope): Promise
   }
 
   const [porcelain, counts] = await Promise.all([
-    runGit(root, [...GLOBAL_SAFETY_ARGS, 'status', '--porcelain=v2', '-z']),
-    readNumstat(root, scope),
+    runGit(runner, root, [...GLOBAL_SAFETY_ARGS, 'status', '--porcelain=v2', '-z']),
+    readNumstat(runner, root, scope),
   ]);
   if (!porcelain.ok) {
     return { state: 'error', code: porcelain.code, message: porcelain.message };
@@ -464,10 +426,15 @@ export async function readGitStatus(root: string, scope: GitPanelScope): Promise
 
 const PATCH_READ_CONCURRENCY = 6;
 
-async function readUntrackedSet(root: string, paths: readonly string[]): Promise<Set<string>> {
+async function readUntrackedSet(
+  runner: GitRunner,
+  root: string,
+  paths: readonly string[],
+): Promise<Set<string>> {
   const safePaths = paths.filter((p) => isRepoPath(p));
   if (safePaths.length === 0) return new Set();
   const res = await runGit(
+    runner,
     root,
     [...GLOBAL_SAFETY_ARGS, 'status', '--porcelain=v2', '-z', '--', ...safePaths],
     256 * 1024,
@@ -481,6 +448,7 @@ async function readUntrackedSet(root: string, paths: readonly string[]): Promise
 }
 
 async function readSinglePatch(
+  runner: GitRunner,
   root: string,
   scope: GitPanelScope,
   path: string,
@@ -500,7 +468,7 @@ async function readSinglePatch(
     scope.mode === 'uncommitted' &&
     (knownUntracked !== undefined
       ? knownUntracked.has(path)
-      : (await readUntrackedSet(root, [path])).has(path));
+      : (await readUntrackedSet(runner, root, [path])).has(path));
   let args: string[];
   if (untracked) {
     args = [
@@ -540,7 +508,7 @@ async function readSinglePatch(
     ];
   }
 
-  let res = await runGit(root, args);
+  let res = await runGit(runner, root, args);
   if (
     res.ok &&
     res.exitCode !== 0 &&
@@ -548,7 +516,7 @@ async function readSinglePatch(
     scope.mode === 'uncommitted' &&
     isUnbornHead(res.stderr)
   ) {
-    res = await runGit(root, [
+    res = await runGit(runner, root, [
       ...GLOBAL_SAFETY_ARGS,
       'diff',
       '--cached',
@@ -573,11 +541,14 @@ export async function readGitPatches(
   root: string,
   scope: GitPanelScope,
   paths: readonly string[],
+  runner: GitRunner = defaultGitRunner,
 ): Promise<GitPanelPatchesOutcome> {
   const targetPaths = paths.slice(0, GIT_PANEL_MAX_PATCH_PATHS);
   const [countsRaw, untracked] = await Promise.all([
-    readNumstat(root, scope),
-    scope.mode === 'uncommitted' ? readUntrackedSet(root, targetPaths) : Promise.resolve(new Set<string>()),
+    readNumstat(runner, root, scope),
+    scope.mode === 'uncommitted'
+      ? readUntrackedSet(runner, root, targetPaths)
+      : Promise.resolve(new Set<string>()),
   ]);
   if (countsRaw === undefined) {
     return { state: 'error', code: 'git-failed', message: 'git numstat failed' };
@@ -592,7 +563,7 @@ export async function readGitPatches(
       nextIdx += 1;
       const target = targetPaths[idx];
       if (target !== undefined) {
-        outcomes[idx] = await readSinglePatch(root, scope, target, counts, untracked);
+        outcomes[idx] = await readSinglePatch(runner, root, scope, target, counts, untracked);
       }
     }
   }
@@ -627,6 +598,7 @@ export async function readGitBlob(
   side: GitPanelSide,
   path: string,
   scope: GitPanelScope,
+  runner: GitRunner = defaultGitRunner,
 ): Promise<GitPanelBlobOutcome> {
   if (scope.mode === 'commit' && (!scope.commit || !isCommitSha(scope.commit))) {
     return { state: 'error', code: 'invalid_commit', message: 'a valid commit is required' };
@@ -641,7 +613,7 @@ export async function readGitBlob(
       const buffer = await boundedRead(contained, GIT_PANEL_MAX_BLOB_BYTES);
       return {
         state: 'ok',
-        text: buffer.subarray(0, GIT_PANEL_MAX_BLOB_BYTES).toString('utf8'),
+        text: utf8Decoder.decode(buffer.subarray(0, GIT_PANEL_MAX_BLOB_BYTES)),
         truncated: buffer.byteLength > GIT_PANEL_MAX_BLOB_BYTES,
       };
     } catch {
@@ -657,6 +629,7 @@ export async function readGitBlob(
   }
 
   const res = await runGit(
+    runner,
     root,
     [...GLOBAL_SAFETY_ARGS, 'show', ...GIT_PANEL_SAFETY_ARGS, `${rev}:${path}`],
     GIT_PANEL_MAX_BLOB_BYTES,
@@ -669,6 +642,6 @@ export async function readGitBlob(
   return {
     state: 'ok',
     text: res.stdout.slice(0, GIT_PANEL_MAX_BLOB_BYTES),
-    truncated: Buffer.byteLength(res.stdout) > GIT_PANEL_MAX_BLOB_BYTES,
+    truncated: utf8ByteLength(res.stdout) > GIT_PANEL_MAX_BLOB_BYTES,
   };
 }

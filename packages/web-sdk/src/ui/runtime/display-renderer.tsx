@@ -52,7 +52,7 @@ function TextNode({ node }: { readonly node: Extract<DisplayNode, { type: 'text'
     <p
       data-node="text"
       className={cn(
-        'text-ui-sm whitespace-pre-wrap break-words text-foreground [overflow-wrap:anywhere]',
+        'text-ui-sm whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]',
         node.mono === true ? 'font-mono text-ui-xs' : '',
       )}
     >
@@ -317,7 +317,10 @@ export function DisplayNodeView({
       return activeEnhancers.renderMarkdown !== undefined ? (
         activeEnhancers.renderMarkdown(node.content)
       ) : (
-        <p data-node="markdown" className="text-ui-sm whitespace-pre-wrap break-words text-foreground">
+        <p
+          data-node="markdown"
+          className="text-ui-sm whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+        >
           {node.content}
         </p>
       );

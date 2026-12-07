@@ -10,11 +10,9 @@
  * Legacy v1 (`{ info: { role, time, modelID }, parts }`) is kept as a fallback
  * for exports created before v2.
  */
-import { createWriteStream } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import {
   type Block,
   type CoreCtx,
@@ -162,8 +160,21 @@ async function runToFile(
     void child.stop();
   }, EXPORT_TIMEOUT_MS);
   timer.unref();
+  const encoder = new TextEncoder();
   try {
-    await pipeline(child.stdout, createWriteStream(file));
+    const handle = await open(file, 'w');
+    try {
+      for await (const chunk of child.stdout) {
+        const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
+        let offset = 0;
+        while (offset < bytes.byteLength) {
+          const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);
+          offset += bytesWritten;
+        }
+      }
+    } finally {
+      await handle.close();
+    }
   } catch {
     // stdout closed early or the write failed; the exit status is the real report.
     await child.stop();

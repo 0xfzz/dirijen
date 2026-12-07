@@ -6,6 +6,7 @@
   "description": "The Dirijen Protocol: one contract, one event stream, one session model, one transcript for every coding harness. Ships no harness; wrappers do.",
   "license": "MIT",
   "engines": {
+    "bun": ">=1.3.0",
     "node": ">=22.18"
   },
   "exports": {
@@ -17,9 +18,9 @@
     "src"
   ],
   "scripts": {
-    "test": "npm run typecheck && node --test test/*.test.ts",
-    "test:watch": "node --test --watch test/*.test.ts",
-    "demo": "node examples/demo.ts",
+    "test": "bun run typecheck && bun test test/*.test.ts",
+    "test:watch": "bun test --watch test/*.test.ts",
+    "demo": "bun examples/demo.ts",
     "typecheck": "tsc -p ."
   },
   "devDependencies": {

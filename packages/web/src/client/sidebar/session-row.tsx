@@ -1,4 +1,4 @@
-import type { Session, Workspace } from '@dirijen/web-sdk';
+import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type Session, type Workspace } from '@dirijen/web-sdk';
 import {
   Button,
   DropdownMenu,
@@ -14,7 +14,15 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { folderName, formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { DotsThreeVertical, FolderSimple, Folders, PencilSimple, Trash } from '@phosphor-icons/react';
+import {
+  Columns,
+  DotsThreeVertical,
+  FolderSimple,
+  Folders,
+  PencilSimple,
+  Plus,
+  Trash,
+} from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { type DraggedSessionPayload, writeDraggedSession } from './session-drag.ts';
 import { sessionListTitle, sessionStateLabel } from './session-title.ts';
@@ -26,10 +34,15 @@ interface SessionRowItemProps {
   readonly workspaces?: readonly Workspace[] | undefined;
   readonly attentionCount: number;
   readonly selected: boolean;
+  readonly inOpenPane?: boolean | undefined;
+  readonly panes?: readonly Pane[] | undefined;
   readonly showSubBadge: boolean;
   readonly isDragging?: boolean | undefined;
   readonly tone: WorkspaceTone;
   readonly onSelect: (sessionId: string) => void;
+  readonly onOpenInPane?: ((sessionId: string) => void) | undefined;
+  readonly onAssignToPane?: ((sessionId: string, paneId: string) => void) | undefined;
+  readonly onCreatePaneWithSession?: ((session?: Session) => void) | undefined;
   readonly onNavigated?: (() => void) | undefined;
   readonly onRenameSession?: ((session: Session) => void) | undefined;
   readonly onArchiveSession?: ((session: Session) => void) | undefined;
@@ -45,10 +58,15 @@ export function SessionRowItem({
   workspaces,
   attentionCount,
   selected,
+  inOpenPane = false,
+  panes,
   showSubBadge,
   isDragging = false,
   tone,
   onSelect,
+  onOpenInPane,
+  onAssignToPane,
+  onCreatePaneWithSession,
   onNavigated,
   onRenameSession,
   onArchiveSession,
@@ -65,8 +83,12 @@ export function SessionRowItem({
     workspaces === undefined || onMoveSessionToWorkspace === undefined
       ? []
       : workspaces.filter((candidate) => candidate.id !== workspace.id);
-  const canDrag = otherWorkspaces.length > 0 && onSessionDragStart !== undefined;
+  const canDrag = onSessionDragStart !== undefined;
+  const assignablePanes = panes ?? [];
+  const canGroupToPane = onAssignToPane !== undefined || onCreatePaneWithSession !== undefined;
   const hasMenu =
+    onOpenInPane !== undefined ||
+    canGroupToPane ||
     onRenameSession !== undefined ||
     otherWorkspaces.length > 0 ||
     onArchiveSession !== undefined ||
@@ -110,7 +132,13 @@ export function SessionRowItem({
                     }
                   : undefined
               }
-              onClick={() => {
+              onClick={(event) => {
+                if ((event.metaKey || event.ctrlKey || event.altKey) && onOpenInPane !== undefined) {
+                  event.preventDefault();
+                  onOpenInPane(session.id);
+                  onNavigated?.();
+                  return;
+                }
                 onSelect(session.id);
                 onNavigated?.();
               }}
@@ -126,6 +154,14 @@ export function SessionRowItem({
             >
               <span className="flex w-full items-center gap-1.5">
                 <span className="min-w-0 flex-1 truncate text-ui-md font-medium">{title}</span>
+                {inOpenPane && !selected ? (
+                  <span
+                    title="Open in split pane"
+                    className="inline-flex shrink-0 items-center text-muted-foreground"
+                  >
+                    <Columns size={11} aria-hidden="true" />
+                  </span>
+                ) : null}
                 {attentionCount > 0 ? (
                   <StatusBadge
                     tone="warning"
@@ -182,7 +218,19 @@ export function SessionRowItem({
                       <DotsThreeVertical size={15} weight="bold" aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuContent align="end" className="w-48">
+                    {onOpenInPane === undefined ? null : (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          onOpenInPane(session.id);
+                          onNavigated?.();
+                        }}
+                      >
+                        <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span>Open in split pane</span>
+                      </DropdownMenuItem>
+                    )}
+                    {onOpenInPane !== undefined || canGroupToPane ? <DropdownMenuSeparator /> : null}
                     {onRenameSession === undefined ? null : (
                       <DropdownMenuItem onSelect={() => onRenameSession(session)}>
                         <PencilSimple
@@ -218,10 +266,67 @@ export function SessionRowItem({
                         </DropdownMenuPortal>
                       </DropdownMenuSub>
                     ) : null}
+                    {canGroupToPane ? (
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger>
+                          <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <span>Add to pane…</span>
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuPortal>
+                          <DropdownMenuSubContent className="max-h-60 w-52 overflow-y-auto">
+                            {onCreatePaneWithSession === undefined ? null : (
+                              <DropdownMenuItem onSelect={() => onCreatePaneWithSession(session)}>
+                                <Plus
+                                  size={13}
+                                  className="shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
+                                <span>New pane…</span>
+                              </DropdownMenuItem>
+                            )}
+                            {assignablePanes.length > 0 && onCreatePaneWithSession !== undefined ? (
+                              <DropdownMenuSeparator />
+                            ) : null}
+                            {onAssignToPane === undefined
+                              ? null
+                              : assignablePanes.map((pane) => {
+                                  const alreadyIn = pane.sessionIds.includes(session.id);
+                                  const full = pane.sessionIds.length >= MAX_WORKSPACE_PANE_SESSIONS;
+                                  return (
+                                    <DropdownMenuItem
+                                      key={pane.id}
+                                      disabled={alreadyIn || full}
+                                      onSelect={() => {
+                                        if (!alreadyIn && !full) onAssignToPane(session.id, pane.id);
+                                      }}
+                                    >
+                                      <Columns
+                                        size={13}
+                                        className="shrink-0 text-muted-foreground"
+                                        aria-hidden="true"
+                                      />
+                                      <span className="min-w-0 flex-1 truncate">{pane.name}</span>
+                                      <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+                                        {`${pane.sessionIds.length}/${MAX_WORKSPACE_PANE_SESSIONS}`}
+                                      </span>
+                                    </DropdownMenuItem>
+                                  );
+                                })}
+                          </DropdownMenuSubContent>
+                        </DropdownMenuPortal>
+                      </DropdownMenuSub>
+                    ) : null}
                     {onArchiveSession === undefined ? null : (
-                      <DropdownMenuItem onSelect={() => onArchiveSession(session)}>
-                        <span>{session.archived === true ? 'Restore' : 'Archive'}</span>
-                      </DropdownMenuItem>
+                      <>
+                        {!canGroupToPane &&
+                        otherWorkspaces.length === 0 &&
+                        onRenameSession === undefined ? null : (
+                          <DropdownMenuSeparator />
+                        )}
+                        <DropdownMenuItem onSelect={() => onArchiveSession(session)}>
+                          <span>{session.archived === true ? 'Restore' : 'Archive'}</span>
+                        </DropdownMenuItem>
+                      </>
                     )}
                     {onDeleteSession === undefined ? null : (
                       <>

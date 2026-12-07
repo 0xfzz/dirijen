@@ -774,30 +774,6 @@ export function OnboardingState({
           onModeChange={setMode}
           onFreeModeChange={setFreeMode}
         />
-
-        <Button
-          type="button"
-          variant={activeSubpanel === 'resume' ? 'secondary' : 'outline'}
-          size="xs"
-          shape="pill"
-          aria-expanded={activeSubpanel === 'resume'}
-          onClick={() => setActiveSubpanel((prev) => (prev === 'resume' ? null : 'resume'))}
-          className="h-7 px-3 text-ui-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          <span>Resume existing</span>
-        </Button>
-
-        <Button
-          type="button"
-          variant={activeSubpanel === 'starters' ? 'secondary' : 'outline'}
-          size="xs"
-          shape="pill"
-          aria-expanded={activeSubpanel === 'starters'}
-          onClick={() => setActiveSubpanel((prev) => (prev === 'starters' ? null : 'starters'))}
-          className="h-7 px-3 text-ui-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          <span>Starters</span>
-        </Button>
       </div>
 
       {activeSubpanel === 'resume' ? (

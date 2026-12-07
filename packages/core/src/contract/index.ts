@@ -14,5 +14,6 @@ export * from './commands.ts';
 export * from './events.ts';
 export * from './mcp.ts';
 export * from './message.ts';
+export * from './sql.ts';
 export * from './state.ts';
 export * from './version.ts';

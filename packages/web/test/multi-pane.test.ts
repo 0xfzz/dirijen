@@ -1,0 +1,861 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
+import { createMemoryStorage, registerPaneTemplate } from '@dirijen/web-sdk/client';
+import { groupSessionsByWorkspace, groupTopLevelPanes } from '../src/client/sidebar/workspace-grouping.ts';
+import {
+  applyPaneStateToUrl,
+  assignSessionToGridSlot,
+  clampMobilePage,
+  clearGridSlot,
+  closePane,
+  collapseToActivePane,
+  extractWorkspacePaneSettings,
+  findPaneTemplate,
+  getPaneTemplateSlotCount,
+  loadStoredPaneState,
+  MAX_OPEN_PANES,
+  MOBILE_MAX_VISIBLE_PANES,
+  mobilePageCount,
+  mobilePageForIndex,
+  openSessionInPane,
+  openWorkspacePaneState,
+  pruneStalePanes,
+  readPaneStateFromSearch,
+  resolveInitialPaneState,
+  saveStoredPaneState,
+  selectSessionInPanes,
+  setPaneSizes,
+  setPaneTemplate,
+  toggleMaximizePane,
+  visibleMobileSlice,
+} from '../src/client/thread/panes.ts';
+import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { demoSpec } from './fixtures/spec.ts';
+import { boot, createTestSession, post } from './helpers.ts';
+
+function fakeSession(id: string, workspaceId: string, title = id): Session {
+  return {
+    id,
+    adapterId: 'demo',
+    parentSessionId: null,
+    cwd: '/workspace/app',
+    workspaceId,
+    state: 'idle',
+    seen: true,
+    title,
+    nativeId: null,
+    forkFrom: null,
+    commands: [],
+    availableModes: [],
+    createdAt: 1000,
+    updatedAt: 1000,
+    lastSeq: 0,
+    pendingAttention: [],
+    generation: 0,
+    preAuthorized: false,
+    onNoAnswer: 'defer',
+    preAuthorize: null,
+  };
+}
+
+/** Switches the left sidebar between its Workspaces and Panes tab views. */
+async function selectSidebarView(browser: BrowserPage, view: 'workspaces' | 'panes'): Promise<void> {
+  const selector = `[data-ui="sidebar-view-${view}"]`;
+  await browser.waitFor(
+    async () => {
+      const selected = await browser.evaluate<boolean>(
+        `document.querySelector('${selector}')?.getAttribute('aria-selected') === 'true'`,
+      );
+      if (selected) return true;
+      // Retry the click: the first one may land before React attaches its handler.
+      await browser.evaluate(`document.querySelector('${selector}')?.click()`);
+      return false;
+    },
+    { label: `Sidebar shows the ${view} tab`, timeoutMs: 8_000 },
+  );
+}
+
+test('pane layout state helpers enforce max 4 panes, focus transitions, and URL round-trip', () => {
+  assert.equal(MAX_OPEN_PANES, 4);
+
+  let state = readPaneStateFromSearch('?session=s1');
+  assert.deepEqual(state, { paneIds: ['s1'], activeId: 's1' });
+
+  const open2 = openSessionInPane(state, 's2');
+  assert.equal(open2.status, 'added');
+  state = open2.state;
+
+  const openAgain = openSessionInPane(state, 's1');
+  assert.equal(openAgain.status, 'focused');
+  assert.deepEqual(openAgain.state, { paneIds: ['s1', 's2'], activeId: 's1' });
+
+  state = openSessionInPane(state, 's3').state;
+  state = openSessionInPane(state, 's4').state;
+  assert.deepEqual(state, { paneIds: ['s1', 's2', 's3', 's4'], activeId: 's4' });
+
+  // 5th session hits MAX_OPEN_PANES cap cleanly.
+  const open5 = openSessionInPane(state, 's5');
+  assert.equal(open5.status, 'max-reached');
+  assert.deepEqual(open5.state.paneIds, ['s1', 's2', 's3', 's4']);
+
+  // Standard select on an already-open session focuses its pane instead of tearing down split.
+  assert.deepEqual(selectSessionInPanes(state, 's2'), {
+    paneIds: ['s1', 's2', 's3', 's4'],
+    activeId: 's2',
+  });
+
+  // Closing active pane selects adjacent pane cleanly.
+  assert.deepEqual(closePane(selectSessionInPanes(state, 's2'), 's2'), {
+    paneIds: ['s1', 's3', 's4'],
+    activeId: 's3',
+  });
+
+  // Pruning stale sessions removes vanished IDs and updates activeId.
+  assert.deepEqual(pruneStalePanes(state, new Set(['s1', 's3'])), {
+    paneIds: ['s1', 's3'],
+    activeId: 's1',
+  });
+
+  // URL round-trip keeps ?session and ?panes aligned.
+  const url = new URL('http://example.com/');
+  applyPaneStateToUrl(url, { paneIds: ['s1', 's2', 's3'], activeId: 's2' });
+  assert.equal(url.searchParams.get('session'), 's2');
+  assert.equal(url.searchParams.get('panes'), 's1,s2,s3');
+  assert.deepEqual(readPaneStateFromSearch(url.search), {
+    paneIds: ['s1', 's2', 's3'],
+    activeId: 's2',
+  });
+
+  const single = collapseToActivePane({ paneIds: ['s1', 's2'], activeId: 's2' });
+  applyPaneStateToUrl(url, single);
+  assert.equal(url.searchParams.get('session'), 's2');
+  assert.equal(url.searchParams.get('panes'), null);
+
+  // Switching to an independent session outside the active split navigates cleanly to standalone view.
+  const independent = selectSessionInPanes(
+    { paneIds: ['s1', 's2'], activeId: 's1', workspacePaneId: 'pane_a', template: 'rows-2' },
+    's5',
+  );
+  assert.deepEqual(independent, { paneIds: ['s5'], activeId: 's5' });
+
+  // Template, split sizes, and fullscreen state transitions round-trip cleanly.
+  const styled = setPaneSizes(
+    toggleMaximizePane(
+      setPaneTemplate(
+        { paneIds: ['s1', 's2', 's3'], activeId: 's1', workspacePaneId: 'pane_a' },
+        'left-1-right-2',
+      ),
+      's2',
+    ),
+    { 'slot-0': 38, 'col-right': 62 },
+  );
+  assert.deepEqual(extractWorkspacePaneSettings(styled), {
+    template: 'left-1-right-2',
+    slots: ['s1', 's2', 's3'],
+    sizes: { 'slot-0': 38, 'col-right': 62 },
+    maximizedSessionId: 's2',
+  });
+
+  // Empty named workspace pane opens empty slots and fills them positionally via drop/select.
+  const openedEmpty = openWorkspacePaneState(
+    {
+      id: 'pane_blank',
+      name: 'Blank Trio',
+      sessionIds: [],
+      createdAt: 1000,
+      settings: { template: 'top-2-bottom-1', slots: [null, null, null] },
+    },
+    new Set(['s1', 's2', 's3']),
+  );
+  assert.deepEqual(openedEmpty.slots, [null, null, null]);
+  assert.deepEqual(openedEmpty.paneIds, []);
+  const filledSlot2 = assignSessionToGridSlot(openedEmpty, 2, 's2');
+  assert.deepEqual(filledSlot2.slots, [null, null, 's2']);
+  assert.deepEqual(filledSlot2.paneIds, ['s2']);
+  assert.equal(filledSlot2.activeId, 's2');
+  const clearedSlot2 = clearGridSlot(filledSlot2, 2);
+  assert.deepEqual(clearedSlot2.slots, [null, null, null]);
+  assert.deepEqual(clearedSlot2.paneIds, []);
+
+  // Mobile responsive paging shows max 2 panes per page (e.g. 4 panes -> pages [0,1] and [2,3]).
+  assert.equal(MOBILE_MAX_VISIBLE_PANES, 2);
+  assert.equal(mobilePageCount(4), 2);
+  assert.equal(clampMobilePage(5, 4), 1);
+  assert.equal(mobilePageForIndex(2), 1);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 0), ['p1', 'p2']);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 1), ['p3', 'p4']);
+});
+
+test('groupSessionsByWorkspace keeps all sessions inside workspaces while groupTopLevelPanes builds cross-workspace panes', () => {
+  const wsA: Workspace = { id: 'ws_a', name: 'Workspace A', createdAt: 1000 };
+  const wsB: Workspace = { id: 'ws_b', name: 'Workspace B', createdAt: 1001 };
+  const paneA: Pane = {
+    id: 'pane_a',
+    name: 'Cross Pane A',
+    sessionIds: ['s1', 's3'],
+    createdAt: 1002,
+  };
+  const sessions = [
+    fakeSession('s1', 'ws_a', 'Session A'),
+    fakeSession('s2', 'ws_a', 'Session B'),
+    fakeSession('s3', 'ws_b', 'Session C'),
+  ];
+
+  // Workspaces always retain all their own sessions so clicking there opens them independently.
+  const grouped = groupSessionsByWorkspace(sessions, [wsA, wsB], '', true);
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(
+    grouped[0]?.allSessions.map((s) => s.id),
+    ['s1', 's2'],
+  );
+  assert.deepEqual(
+    grouped[1]?.allSessions.map((s) => s.id),
+    ['s3'],
+  );
+
+  // Top-level panes resolve members across workspaces and carry workspace names.
+  const paneEntries = groupTopLevelPanes([paneA], sessions, [wsA, wsB], '');
+  assert.equal(paneEntries.length, 1);
+  assert.equal(paneEntries[0]?.pane.name, 'Cross Pane A');
+  assert.deepEqual(
+    paneEntries[0]?.sessions.map((entry) => ({
+      id: entry.session.id,
+      workspaceName: entry.workspaceName,
+    })),
+    [
+      { id: 's1', workspaceName: 'Workspace A' },
+      { id: 's3', workspaceName: 'Workspace B' },
+    ],
+  );
+});
+
+test('top-level /api/panes persists cross-workspace panes (up to 4) and prunes deleted sessions', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  const wsA = (await b.call<Workspace>('/api/workspaces', post({ name: 'Workspace A' }))).body;
+  const wsB = (await b.call<Workspace>('/api/workspaces', post({ name: 'Workspace B' }))).body;
+
+  const createdA = await Promise.all(
+    ['s1', 's2', 's3', 's4'].map((title) => createTestSession(b, { workspaceId: wsA.id, title })),
+  );
+  const s5 = (await createTestSession(b, { workspaceId: wsB.id, title: 's5' })).body;
+  const ids = [...createdA.map((r) => r.body.id as string), s5.id as string];
+
+  // Rejects more than 4 sessions inside a pane.
+  const tooMany = await b.call('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Pane Too Big', sessionIds: ids }),
+  });
+  assert.equal(tooMany.status, 400);
+
+  // Saves a cross-workspace pane cleanly with custom template, slots, split sizes, and maximized session.
+  const createdPane = await b.call<Pane>('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: 'pane_cross',
+      name: 'Cross Pane',
+      sessionIds: [ids[0], ids[4], ids[2], ids[3]],
+      settings: {
+        template: 'grid-2x2',
+        slots: [ids[0], ids[4], ids[2], ids[3]],
+        sizes: { 'row-top': 42, 'row-bottom': 58 },
+        maximizedSessionId: ids[0],
+      },
+    }),
+  });
+  assert.equal(createdPane.status, 201);
+  assert.equal(createdPane.body.name, 'Cross Pane');
+  assert.deepEqual(createdPane.body.sessionIds, [ids[0], ids[4], ids[2], ids[3]]);
+  assert.deepEqual(createdPane.body.settings, {
+    template: 'grid-2x2',
+    slots: [ids[0], ids[4], ids[2], ids[3]],
+    sizes: { 'row-top': 42, 'row-bottom': 58 },
+    maximizedSessionId: ids[0],
+  });
+
+  // Moving a session to another workspace keeps it inside the cross-workspace pane cleanly.
+  const moved = await b.call(`/api/sessions/${ids[0]}/workspace`, post({ workspaceId: wsB.id }));
+  assert.equal(moved.status, 200);
+  const paneAfterMove = (await b.call<Pane>('/api/panes/pane_cross')).body;
+  assert.deepEqual(paneAfterMove.sessionIds, [ids[0], ids[4], ids[2], ids[3]]);
+
+  // Deleting a session prunes it from the pane, nulls its slot, and clears stale maximizedSessionId.
+  const del = await b.call(`/api/sessions/${ids[0]}`, { method: 'DELETE' });
+  assert.equal(del.status, 204);
+  const paneAfterDelete = (await b.call<Pane>('/api/panes/pane_cross')).body;
+  assert.deepEqual(paneAfterDelete.sessionIds, [ids[4], ids[2], ids[3]]);
+  assert.deepEqual(paneAfterDelete.settings?.slots, [null, ids[4], ids[2], ids[3]]);
+  assert.equal(paneAfterDelete.settings?.maximizedSessionId, undefined);
+});
+
+test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 shared composer', {
+  timeout: 45_000,
+}, async (t) => {
+  const bin = findChromiumBinary();
+  if (bin === null) {
+    t.skip('No local Chromium binary found');
+    return;
+  }
+
+  const b = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  t.after(() => b.dispose());
+
+  const wsA = (await b.call<Workspace>('/api/workspaces', post({ name: 'Workspace A' }))).body;
+  const s1 = (await createTestSession(b, { workspaceId: wsA.id, title: 'Session A' })).body;
+  const s2 = (await createTestSession(b, { workspaceId: wsA.id, title: 'Session B' })).body;
+  const s3 = (await createTestSession(b, { workspaceId: wsA.id, title: 'Session C' })).body;
+  const s4 = (await createTestSession(b, { workspaceId: wsA.id, title: 'Session D' })).body;
+  const s5 = (await createTestSession(b, { workspaceId: wsA.id, title: 'Session E' })).body;
+
+  await b.call('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: 'pane_a',
+      name: 'Pane A',
+      sessionIds: [s1.id, s2.id],
+    }),
+  });
+
+  const browser = await BrowserPage.launch(bin);
+  t.after(() => browser.close());
+  await browser.goto(b.server.url);
+
+  // The Panes list lives behind the sidebar's Panes tab.
+  await selectSidebarView(browser, 'panes');
+
+  // Verify the Panes tab renders the top-level Pane A tree.
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `(() => {
+          const paneTree = document.querySelector('[data-ui="pane-tree"][data-pane-id="pane_a"]');
+          if (!paneTree) return false;
+          const text = paneTree.textContent ?? '';
+          return text.includes('Pane A') && text.includes('Session A') && text.includes('Session B');
+        })()`,
+      ),
+    { label: 'Sidebar renders top-level Pane A tree alongside Workspaces' },
+  );
+
+  // Click Pane A -> opens 2 panes side-by-side with 1 shared composer.
+  await browser.clickSelector('[data-ui="pane-open"][data-pane-id="pane_a"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelectorAll('section[aria-label="Message composer"]').length === 1`,
+      ),
+    { label: 'Opening Pane A renders 2 panes and exactly 1 composer' },
+  );
+
+  // Click target pill for Session B to aim the single composer at Session B and send a prompt.
+  await browser.clickSelector(`[data-ui="composer-target-pill"][data-target-session-id="${s2.id}"]`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s2.id}"]')?.getAttribute('data-pane-active') === 'true'`,
+      ),
+    { label: 'Clicking target pill focuses Session B pane' },
+  );
+
+  await browser.fillSelector('textarea[aria-label="Prompt"]', 'Hello only Session B');
+  await browser.clickSelector('button[aria-label="Send prompt"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `(() => {
+          const p1 = document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s1.id}"]')?.textContent ?? '';
+          const p2 = document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s2.id}"]')?.textContent ?? '';
+          return p2.includes('Hello only Session B') && !p1.includes('Hello only Session B');
+        })()`,
+      ),
+    { label: 'Single shared composer sends message solely to active Session B pane' },
+  );
+
+  // Open Session C & Session D into split panes via row menu up to max 4 panes.
+  await selectSidebarView(browser, 'workspaces');
+  for (const sid of [s3.id, s4.id]) {
+    await browser.clickSelector(`[data-session-id="${sid}"] button[aria-label^="Actions for"]`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `[...document.querySelectorAll('[role="menuitem"]')].some((el) => (el.textContent ?? '').includes('Open in split pane'))`,
+        ),
+      { label: `Open menu for ${sid}` },
+    );
+    await browser.evaluate(
+      `[...document.querySelectorAll('[role="menuitem"]')].find((el) => (el.textContent ?? '').includes('Open in split pane'))?.click()`,
+    );
+  }
+
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 4 && document.querySelectorAll('section[aria-label="Message composer"]').length === 1 && document.querySelector('[data-ui="pane-limit-badge"]')?.textContent === '4/4'`,
+      ),
+    { label: '4 panes render simultaneously with 4/4 badge and 1 shared composer' },
+  );
+
+  // Trying to open Session E (5th pane) preserves the 4-pane cap.
+  await browser.clickSelector(`[data-session-id="${s5.id}"] button[aria-label^="Actions for"]`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `[...document.querySelectorAll('[role="menuitem"]')].some((el) => (el.textContent ?? '').includes('Open in split pane'))`,
+      ),
+    { label: 'Open menu for Session E' },
+  );
+  await browser.evaluate(
+    `[...document.querySelectorAll('[role="menuitem"]')].find((el) => (el.textContent ?? '').includes('Open in split pane'))?.click()`,
+  );
+  const afterCapAttempt = await browser.evaluate<{ panes: number; composers: number; hasS5: boolean }>(
+    `({
+      panes: document.querySelectorAll('[data-ui="session-pane"]').length,
+      composers: document.querySelectorAll('section[aria-label="Message composer"]').length,
+      hasS5: Boolean(document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s5.id}"]')),
+    })`,
+  );
+  assert.deepEqual(afterCapAttempt, { panes: 4, composers: 1, hasS5: false });
+
+  // Switch to 320px mobile viewport: displays clean mobile switcher (no clipped tabs),
+  // compact single-row headers with slot badges, and max 2 panes at a time with working pager.
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 320,
+    height: 568,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `(() => {
+          const switcher = document.querySelector('[data-ui="mobile-pane-switcher"]');
+          const visible = document.querySelectorAll('[data-ui="session-pane"]').length;
+          const badges = document.querySelectorAll('[data-ui="pane-number-badge"]').length;
+          const label = document.querySelector('[data-ui="mobile-pane-page-label"]')?.textContent ?? '';
+          return switcher !== null && switcher.textContent?.includes('4/4') && visible === 2 && badges === 2 && label === '1–2/4' && document.documentElement.scrollWidth <= window.innerWidth + 2;
+        })()`,
+      ),
+    { label: '320px mobile displays clean switcher, compact numbered headers, and 2 panes at a time' },
+  );
+
+  // Page to the next 2 panes on mobile.
+  await browser.clickSelector('[data-ui="mobile-pane-next"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `(() => {
+          const visible = [...document.querySelectorAll('[data-ui="session-pane"]')].map((el) => el.getAttribute('data-pane-session-id'));
+          const label = document.querySelector('[data-ui="mobile-pane-page-label"]')?.textContent ?? '';
+          return visible.length === 2 && visible[0] === ${JSON.stringify(s3.id)} && visible[1] === ${JSON.stringify(s4.id)} && label === '3–4/4';
+        })()`,
+      ),
+    { label: 'Clicking next panes on mobile switches to panes 3–4' },
+  );
+
+  // Mobile keyboard focus at short height collapses temporarily to focused pane for readability,
+  // and target pills let you switch panes without closing keyboard focus.
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 360,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await browser.clickSelector('textarea[aria-label="Prompt"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'mobile-keyboard'`,
+      ),
+    { label: 'Open mobile keyboard focuses active pane for readability instead of 2 tiny slivers' },
+  );
+
+  await browser.clickSelector(`[data-ui="composer-target-pill"][data-target-session-id="${s1.id}"]`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s1.id)}`,
+      ),
+    { label: 'Target pill switches focused pane while keeping keyboard focus view active' },
+  );
+
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 780,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'mobile-2'`,
+      ),
+    { label: 'Dismissing keyboard height restores 2-pane mobile split view' },
+  );
+
+  // Clicking between split panes whose composer heights differ keeps pinned transcripts at bottom (no false Jump to latest).
+  const overflowText = Array.from(
+    { length: 24 },
+    (_, idx) => `Paragraph ${idx + 1}: mobile split check`,
+  ).join('\n\n');
+  await Promise.all([
+    b.call(`/api/sessions/${s1.id}/prompt`, post({ text: overflowText })),
+    b.call(`/api/sessions/${s2.id}/prompt`, post({ text: overflowText })),
+  ]);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `[...document.querySelectorAll('[data-ui="session-pane"] [data-slot="transcript"]')].every((el) => el.scrollHeight > el.clientHeight + 80)`,
+      ),
+    { label: 'Both split panes render overflowing transcripts' },
+  );
+  await browser.clickSelector(`[data-ui="session-pane"][data-pane-session-id="${s2.id}"]`);
+  await browser.fillSelector('textarea[aria-label="Prompt"]', 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5');
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 780,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await browser.clickSelector(`[data-ui="session-pane"][data-pane-session-id="${s1.id}"]`);
+  await browser.clickSelector(`[data-ui="session-pane"][data-pane-session-id="${s2.id}"]`);
+  await new Promise((r) => setTimeout(r, 80));
+  const jumpButtonCount = await browser.evaluate<number>(
+    `Array.from(document.querySelectorAll('button')).filter((btn) => (btn.textContent ?? '').includes('Jump to latest')).length`,
+  );
+  assert.equal(jumpButtonCount, 0, 'Switching between pinned split panes must not show Jump to latest');
+
+  assert.equal(
+    browser.errors.length,
+    0,
+    `Expected zero browser/console errors, got: ${browser.errors.join(' | ')}`,
+  );
+});
+
+test('pane storage uses injected KeyValueStorage port and supports plugin-registered templates', () => {
+  const memoryStorage = createMemoryStorage();
+  const unregister = registerPaneTemplate({
+    id: 'plugin:custom-tri',
+    label: 'Plugin Tri Split',
+    shortLabel: 'Plugin 3',
+    slotCount: 3,
+    selectableInSetup: true,
+    preview: { cols: 3, rows: 1, cells: [{}, {}, {}] },
+    layout: {
+      type: 'split',
+      id: 'plugin:custom-tri-group',
+      orientation: 'horizontal',
+      children: [
+        { type: 'slot', id: 'slot-0', slotIndex: 0 },
+        { type: 'slot', id: 'slot-1', slotIndex: 1 },
+        { type: 'slot', id: 'slot-2', slotIndex: 2 },
+      ],
+    },
+  });
+  try {
+    assert.equal(findPaneTemplate('plugin:custom-tri')?.shortLabel, 'Plugin 3');
+    assert.equal(getPaneTemplateSlotCount('plugin:custom-tri'), 3);
+
+    saveStoredPaneState(
+      {
+        paneIds: ['s1', 's2', 's3'],
+        activeId: 's2',
+        workspacePaneId: 'pane_custom',
+        template: 'plugin:custom-tri',
+        slots: ['s1', 's2', 's3'],
+      },
+      memoryStorage,
+    );
+
+    const loaded = loadStoredPaneState(memoryStorage);
+    assert.equal(loaded?.template, 'plugin:custom-tri');
+    assert.equal(loaded?.activeId, 's2');
+
+    const restored = resolveInitialPaneState('', memoryStorage);
+    assert.equal(restored.workspacePaneId, 'pane_custom');
+    assert.equal(restored.template, 'plugin:custom-tri');
+  } finally {
+    unregister();
+  }
+});
+
+test('ServerHookPipeline intercepts pane create, update, delete and allows plugin template ids', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  const events: string[] = [];
+  const offBeforeCreate = b.server.plugins.hooks.use('pane.beforeCreate', async (payload, next) => {
+    const p = payload as { body: { name: string }; cancel?: boolean; reason?: string };
+    events.push(`beforeCreate:${p.body.name}`);
+    if (p.body.name === 'Blocked Pane') {
+      return { ...p, cancel: true, reason: 'Blocked by test plugin' };
+    }
+    return next({ ...p, body: { ...p.body, name: `${p.body.name} [Hooked]` } });
+  });
+  const offAfterCreate = b.server.plugins.hooks.use('pane.afterCreate', async (payload, next) => {
+    const p = payload as { pane: Pane };
+    events.push(`afterCreate:${p.pane.id}`);
+    return next(payload);
+  });
+  const offBeforeUpdate = b.server.plugins.hooks.use('pane.beforeUpdate', async (payload, next) => {
+    const p = payload as { paneId: string; body: { name?: string }; cancel?: boolean; reason?: string };
+    events.push(`beforeUpdate:${p.paneId}`);
+    if (p.body.name === 'VetoRename') {
+      return { ...p, cancel: true, reason: 'Rename blocked' };
+    }
+    return next(payload);
+  });
+  const offBeforeDelete = b.server.plugins.hooks.use('pane.beforeDelete', async (payload, _next) => {
+    const p = payload as { paneId: string; cancel?: boolean; reason?: string };
+    events.push(`beforeDelete:${p.paneId}`);
+    return { ...p, cancel: true, reason: 'Protected pane' };
+  });
+
+  t.after(() => {
+    offBeforeCreate();
+    offAfterCreate();
+    offBeforeUpdate();
+    offBeforeDelete();
+  });
+
+  const blocked = await b.call('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Blocked Pane' }),
+  });
+  assert.equal(blocked.status, 400);
+
+  const created = await b.call<Pane>('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: 'pane_plugin_tpl',
+      name: 'Alpha',
+      settings: { template: 'plugin:custom-tri', slots: [null, null, null] },
+    }),
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.name, 'Alpha [Hooked]');
+  assert.equal(created.body.settings?.template, 'plugin:custom-tri');
+
+  const vetoPatch = await b.call(`/api/panes/pane_plugin_tpl`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name: 'VetoRename' }),
+  });
+  assert.equal(vetoPatch.status, 400);
+
+  const vetoDelete = await b.call(`/api/panes/pane_plugin_tpl`, { method: 'DELETE' });
+  assert.equal(vetoDelete.status, 409);
+
+  assert.deepEqual(events, [
+    'beforeCreate:Blocked Pane',
+    'beforeCreate:Alpha',
+    'afterCreate:pane_plugin_tpl',
+    'beforeUpdate:pane_plugin_tpl',
+    'beforeDelete:pane_plugin_tpl',
+  ]);
+});
+
+test('browser e2e: named pane setup supports grid templates, drag-drop/select, fullscreen, resize, independent session switching & settings restore', {
+  timeout: 45_000,
+}, async (t) => {
+  const bin = findChromiumBinary();
+  if (bin === null) {
+    t.skip('No local Chromium binary found');
+    return;
+  }
+
+  const b = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  t.after(() => b.dispose());
+
+  const wsA = (await b.call<Workspace>('/api/workspaces', post({ name: 'Workspace A' }))).body;
+  const wsB = (await b.call<Workspace>('/api/workspaces', post({ name: 'Workspace B' }))).body;
+  const s1 = (await createTestSession(b, { workspaceId: wsA.id, title: 'Alpha API' })).body;
+  const s2 = (await createTestSession(b, { workspaceId: wsB.id, title: 'Beta UI' })).body;
+  const s3 = (await createTestSession(b, { workspaceId: wsB.id, title: 'Gamma Worker' })).body;
+  const sSolo = (await createTestSession(b, { workspaceId: wsA.id, title: 'Independent Chat' })).body;
+
+  const browser = await BrowserPage.launch(bin);
+  t.after(() => browser.close());
+  await browser.goto(`${b.server.url}/?session=${encodeURIComponent(s1.id)}`);
+
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="conversation-actions-trigger"]') !== null`,
+      ),
+    { label: 'Conversation actions menu renders in single-session header' },
+  );
+
+  // 1. Open Actions -> click "New pane…" -> opens simple PaneDialog prompting ONLY for Pane Name and Grid Template.
+  await browser.clickSelector('[data-ui="conversation-actions-trigger"]');
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`document.querySelector('[data-ui="new-pane-trigger"]') !== null`),
+    { label: 'New pane option appears inside Actions menu' },
+  );
+  await browser.clickSelector('[data-ui="new-pane-trigger"]');
+  await browser.waitFor(() => browser.evaluate<boolean>(`document.querySelector('#pane-name') !== null`), {
+    label: 'PaneDialog opened and asks for Pane name',
+  });
+
+  await browser.fillSelector('#pane-name', 'Cross Squad');
+
+  // Choose 3-slot "left-1-right-2" grid template cleanly in the simple setup dialog.
+  await browser.clickSelector('[data-ui="pane-template-option"][data-template-option-id="left-1-right-2"]');
+  await browser.clickButtonByText('Create pane');
+
+  // Opens directly to 3 empty grid slots ready for sidebar drag-and-drop or click dropdown selection.
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="empty-pane-slot"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+      ),
+    { label: 'Created pane opens with 3 empty grid cells matching left-1-right-2 template' },
+  );
+
+  // 2. Drag "Alpha API" from Workspace A directly onto empty grid Slot 0.
+  await browser.evaluate<boolean>(`(() => {
+    const src = document.querySelector(${JSON.stringify(`[data-workspace-id="${wsA.id}"] [data-session-id="${s1.id}"] button[draggable="true"]`)});
+    const dst = document.querySelector('[data-ui="empty-pane-slot"][data-slot-index="0"]');
+    if (!src || !dst) return false;
+    const dt = new DataTransfer();
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    return true;
+  })()`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s1.id}"]') !== null && document.querySelectorAll('[data-ui="empty-pane-slot"]').length === 2`,
+      ),
+    { label: 'Dragging Workspace A session fills empty grid slot 0' },
+  );
+
+  // 3. Click empty grid Slot 1 -> pick "Beta UI" from Workspace B (cross-workspace!).
+  await browser.clickSelector('[data-ui="empty-pane-slot-trigger"][data-slot-index="1"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="empty-slot-session-item"][data-session-id="${s2.id}"]') !== null`,
+      ),
+    { label: 'Clicking empty slot opens dropdown showing cross-workspace sessions' },
+  );
+  await browser.clickSelector(`[data-ui="empty-slot-session-item"][data-session-id="${s2.id}"]`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s2.id}"]') !== null && document.querySelectorAll('[data-ui="empty-pane-slot"]').length === 1`,
+      ),
+    { label: 'Selecting Workspace B session from empty slot dropdown fills slot 1' },
+  );
+
+  // Fill final empty Slot 2 with "Gamma Worker" from Workspace B via drag-and-drop too.
+  await browser.evaluate<boolean>(`(() => {
+    const src = document.querySelector(${JSON.stringify(`[data-workspace-id="${wsB.id}"] [data-session-id="${s3.id}"] button[draggable="true"]`)});
+    const dst = document.querySelector('[data-ui="empty-pane-slot"][data-slot-index="2"]');
+    if (!src || !dst) return false;
+    const dt = new DataTransfer();
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    return true;
+  })()`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+      ),
+    { label: 'All 3 cross-workspace slots filled with left-1-right-2 template' },
+  );
+
+  // Sessions remain inside their original Workspaces in the left sidebar.
+  const keptInWorkspaces = await browser.evaluate<boolean>(
+    `document.querySelector(${JSON.stringify(`[data-workspace-id="${wsA.id}"] [data-session-id="${s1.id}"]`)}) !== null && document.querySelector(${JSON.stringify(`[data-workspace-id="${wsB.id}"] [data-session-id="${s2.id}"]`)}) !== null`,
+  );
+  assert.equal(keptInWorkspaces, true);
+
+  // 4. Toggle fullscreen on Beta UI pane via its Actions dropdown and restore back to split layout.
+  await browser.clickSelector(
+    `[data-ui="session-pane"][data-pane-session-id="${s2.id}"] [data-ui="conversation-actions-trigger"]`,
+  );
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`document.querySelector('[data-ui="pane-fullscreen-toggle"]') !== null`),
+    { label: 'Pane fullscreen toggle appears inside split cell Actions menu' },
+  );
+  await browser.clickSelector('[data-ui="pane-fullscreen-toggle"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.querySelector('[data-ui="session-pane"][data-pane-maximized="true"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s2.id)}`,
+      ),
+    { label: 'Fullscreen toggle expands single pane over sibling panes' },
+  );
+  await browser.clickSelector('[data-ui="pane-bar-fullscreen"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+      ),
+    { label: 'Exiting fullscreen restores split template' },
+  );
+
+  // 5. Verify resizable separators render cleanly.
+  const hasSeparators = await browser.evaluate<boolean>(
+    `document.querySelectorAll('[data-ui="pane-grid"] [role="separator"]').length >= 2`,
+  );
+  assert.equal(hasSeparators, true);
+
+  // 6. Click "Alpha API" INSIDE Workspace A -> shows it independently (NOT opening Cross Squad!), even though it belongs to Cross Squad!
+  await browser.clickSelector(`[data-workspace-id="${wsA.id}"] [data-session-id="${s1.id}"] button`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s1.id)} && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'single'`,
+      ),
+    { label: 'Clicking session inside Workspace opens it independently rather than as a pane' },
+  );
+
+  // Click Independent Chat too.
+  await browser.clickSelector(`[data-workspace-id="${wsA.id}"] [data-session-id="${sSolo.id}"] button`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(sSolo.id)}`,
+      ),
+    { label: 'Clicking an independent session switches cleanly to standalone view' },
+  );
+
+  // 7. Re-open top-level Cross Squad from Panes tab -> restores its saved template and all 3 cross-workspace sessions, surviving page reload!
+  await selectSidebarView(browser, 'panes');
+  await browser.clickSelector('[data-ui="pane-open"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+      ),
+    { label: 'Re-opening top-level Cross Squad restores saved left-1-right-2 grid template' },
+  );
+
+  await browser.send('Page.reload', { ignoreCache: true });
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+      ),
+    { label: 'Browser reload restores saved cross-workspace pane settings and layout template' },
+  );
+
+  assert.equal(
+    browser.errors.length,
+    0,
+    `Expected zero browser/console errors, got: ${browser.errors.join(' | ')}`,
+  );
+});

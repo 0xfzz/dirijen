@@ -47,6 +47,11 @@ export type {
   PluginServerContext,
   PluginTranscriptMarkdown,
   PluginWireServices,
+  SqlDatabase,
+  SqlDriver,
+  SqlOpenOptions,
+  SqlRunResult,
+  SqlStatement,
 } from './context.ts';
 export { definePluginServerContext } from './context.ts';
 export type {

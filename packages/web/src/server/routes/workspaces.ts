@@ -16,6 +16,36 @@ const createWorkspaceSchema = v.object({
   ),
 });
 
+/** @deprecated Legacy workspace-nested pane schema preserved only for older clients; prefer `/api/panes`. */
+const workspacePaneSettingsSchema = v.object({
+  template: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((val) => val.trim()),
+      v.minLength(1),
+    ),
+  ),
+  slots: v.optional(v.pipe(v.array(v.nullable(v.string())), v.maxLength(4))),
+  sizes: v.optional(v.record(v.string(), v.number())),
+  maximizedSessionId: v.optional(v.string()),
+});
+
+const workspacePaneSchema = v.object({
+  id: v.pipe(
+    v.string(),
+    v.transform((val) => val.trim()),
+    v.minLength(1),
+  ),
+  name: v.pipe(
+    v.string(),
+    v.transform((val) => val.trim()),
+    v.minLength(1),
+  ),
+  sessionIds: v.pipe(v.array(v.string()), v.maxLength(4)),
+  createdAt: v.number(),
+  settings: v.optional(workspacePaneSettingsSchema),
+});
+
 const updateWorkspaceSchema = v.object({
   name: v.optional(
     v.pipe(
@@ -24,6 +54,7 @@ const updateWorkspaceSchema = v.object({
       v.minLength(1),
     ),
   ),
+  panes: v.optional(v.array(workspacePaneSchema)),
 });
 
 const createWorktreeSchema = v.object({
@@ -58,6 +89,7 @@ export const workspaceRoutes: WireModule = {
       const body = await parseJsonBody(c, updateWorkspaceSchema);
       const updated = await clientState.updateWorkspace(c.req.param('id'), {
         ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.panes !== undefined ? { panes: body.panes } : {}),
       });
       return c.json(updated, 200);
     });

@@ -72,8 +72,21 @@ export type {
   McpServerStatus,
 } from './contract/mcp.ts';
 export { mergeMcpStatus } from './contract/mcp.ts';
+export type {
+  SqlDatabase,
+  SqlDriver,
+  SqlOpenOptions,
+  SqlRunResult,
+  SqlStatement,
+} from './contract/sql.ts';
 export type { HarnessState } from './contract/state.ts';
 export { CONTRACT_VERSION } from './contract/version.ts';
+export {
+  createBunSqliteDriver,
+  createDefaultSqlDriver,
+  createNodeSqliteDriver,
+  openSqlDatabase,
+} from './core/sqlite-driver.ts';
 export { project } from './core/transcript.ts';
 export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './data/permissions.ts';
-export { createDirijen } from './runtime.ts';
+export { createDirijen, type DirijenRuntimeOptions } from './runtime.ts';

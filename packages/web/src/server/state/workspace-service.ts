@@ -5,13 +5,33 @@
  * directories (`cwd`) belong strictly to each session.
  */
 
-import type { Workspace } from '@dirijen/web-sdk';
+import type { Workspace, WorkspacePane } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
+import { clonePane, normalizePaneRecord, normalizePaneSettings } from './pane-service.ts';
 
 export interface WorkspaceRecord {
   id: string;
   name: string;
   createdAt: number;
+  panes?: WorkspacePane[];
+}
+
+function normalizeWorkspacePanes(
+  rawPanes: readonly WorkspacePane[],
+  allowedSessionIds?: ReadonlySet<string>,
+): WorkspacePane[] {
+  const seenPaneIds = new Set<string>();
+  const out: WorkspacePane[] = [];
+  for (const raw of rawPanes) {
+    if (!raw || typeof raw !== 'object') continue;
+    const normalized = normalizePaneRecord(raw, allowedSessionIds);
+    if (seenPaneIds.has(normalized.id)) {
+      throw new HttpError(400, 'INVALID_BODY', `duplicate pane id '${normalized.id}'`);
+    }
+    seenPaneIds.add(normalized.id);
+    out.push(normalized);
+  }
+  return out;
 }
 
 export function toPublicWorkspace(stored: WorkspaceRecord): Workspace {
@@ -19,6 +39,7 @@ export function toPublicWorkspace(stored: WorkspaceRecord): Workspace {
     id: stored.id,
     name: stored.name,
     createdAt: stored.createdAt,
+    ...(stored.panes && stored.panes.length > 0 ? { panes: stored.panes.map(clonePane) } : {}),
   };
 }
 
@@ -29,7 +50,11 @@ export interface WorkspaceRegistry {
   getWorkspace(id: string): Workspace;
   requireWorkspaceRecord(id: string): WorkspaceRecord;
   createWorkspace(input: { name: string }): Promise<Workspace>;
-  updateWorkspace(id: string, input: { name?: string }): Promise<Workspace>;
+  updateWorkspace(
+    id: string,
+    input: { name?: string; panes?: WorkspacePane[]; allowedSessionIds?: ReadonlySet<string> },
+  ): Promise<Workspace>;
+  removeSessionFromPanes(sessionId: string): boolean;
   deleteWorkspace(id: string): Promise<void>;
 }
 
@@ -68,7 +93,21 @@ export function createWorkspaceRegistry(hooks: {
         if (Number.isFinite(suffix) && suffix > wsCounter) wsCounter = suffix;
         const name = typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : raw.id;
         const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : Date.now();
-        workspaces.set(raw.id, { id: raw.id, name, createdAt });
+        let panes: WorkspacePane[] | undefined;
+        if (Array.isArray(raw.panes) && raw.panes.length > 0) {
+          try {
+            const normalized = normalizeWorkspacePanes(raw.panes);
+            if (normalized.length > 0) panes = normalized;
+          } catch {
+            panes = undefined;
+          }
+        }
+        workspaces.set(raw.id, {
+          id: raw.id,
+          name,
+          createdAt,
+          ...(panes !== undefined ? { panes } : {}),
+        });
       }
     },
 
@@ -106,8 +145,42 @@ export function createWorkspaceRegistry(hooks: {
         }
         ws.name = trimmed;
       }
+      if (input.panes !== undefined) {
+        const normalized = normalizeWorkspacePanes(input.panes, input.allowedSessionIds);
+        if (normalized.length > 0) {
+          ws.panes = normalized;
+        } else {
+          delete ws.panes;
+        }
+      }
       await hooks.persist();
       return toPublicWorkspace(ws);
+    },
+
+    removeSessionFromPanes(sessionId) {
+      let changed = false;
+      for (const ws of workspaces.values()) {
+        if (!ws.panes || ws.panes.length === 0) continue;
+        let wsChanged = false;
+        const nextPanes = ws.panes.map((pane) => {
+          if (!pane.sessionIds.includes(sessionId)) return pane;
+          wsChanged = true;
+          const remaining = pane.sessionIds.filter((id) => id !== sessionId);
+          const nextSettings = normalizePaneSettings(pane.settings, remaining);
+          return {
+            id: pane.id,
+            name: pane.name,
+            sessionIds: remaining,
+            createdAt: pane.createdAt,
+            ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
+          };
+        });
+        if (wsChanged) {
+          ws.panes = nextPanes;
+          changed = true;
+        }
+      }
+      return changed;
     },
 
     async deleteWorkspace(id) {

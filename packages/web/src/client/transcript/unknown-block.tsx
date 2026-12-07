@@ -17,7 +17,7 @@ export function UnknownBlockView({ block }: { block: unknown }) {
     <Alert data-block="unknown" data-block-type={type} variant="warning">
       <AlertDescription>
         <div className="text-ui-sm font-medium">Unrecognised block: {type}</div>
-        <pre className="mt-2 max-h-64 overflow-auto rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+        <pre className="mt-2 max-h-64 overflow-auto rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
           {stringifyUnknown(block)}
         </pre>
       </AlertDescription>

@@ -9,8 +9,8 @@
  *
  * Nothing here knows what the methods mean. That is the adapter's job.
  */
-import type { Child, CoreCtx } from '@dirijen/core/adapter';
-import { DirijenError } from '@dirijen/core/adapter';
+import { type CoreCtx, DirijenError } from '@dirijen/core/adapter';
+import { isRecord, startJsonRpcStdioTransport } from '@dirijen/exec';
 
 export interface RpcNotification {
   method: string;
@@ -36,46 +36,26 @@ export interface RpcClient {
   close(): Promise<void>;
 }
 
-type Pending = { resolve(value: unknown): void; reject(error: unknown): void; method: string };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 export function startRpc(
   ctx: CoreCtx,
   argv: string[],
   opts: { cwd?: string; env?: Record<string, string> } = {},
 ): RpcClient {
-  const [command, ...args] = argv;
-  if (!command) throw new DirijenError('ADAPTER_INVALID', 'launch.argv is empty');
-  const child: Child = ctx.spawn(command, args, { cwd: opts.cwd, env: opts.env });
-
-  const pending = new Map<number, Pending>();
   const notificationHandlers: Array<(note: RpcNotification) => void> = [];
   const serverRequestHandlers: Array<(req: RpcServerRequest) => void> = [];
   let seq = 0;
-  let closed = false;
-
-  const write = (message: unknown): void => {
-    if (closed) return;
-    child.write(`${JSON.stringify(message)}\n`);
-  };
 
   const dispatch = (message: Record<string, unknown>): void => {
     const hasId = message.id !== undefined && message.id !== null;
     if (hasId && typeof message.method !== 'string') {
-      const entry = pending.get(Number(message.id));
-      if (!entry) return;
-      pending.delete(Number(message.id));
+      const key = String(Number(message.id));
       if (isRecord(message.error)) {
-        entry.reject(
-          new DirijenError(
-            'INVALID_STATE',
-            `${entry.method} failed: ${String(message.error.message ?? 'error')}`,
-          ),
+        transport.rejectPending(
+          key,
+          new DirijenError('INVALID_STATE', `${String(message.error.message ?? 'error')}`),
         );
       } else {
-        entry.resolve(message.result);
+        transport.resolvePending(key, message.result);
       }
       return;
     }
@@ -89,51 +69,24 @@ export function startRpc(
     for (const handler of notificationHandlers) handler({ method: message.method, params: message.params });
   };
 
-  // Responses and notifications are read in one loop, in arrival order.
-  void (async () => {
-    try {
-      for await (const line of ctx.lines(child.stdout)) {
-        if (!line.trim()) continue;
-        let message: unknown;
-        try {
-          message = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (isRecord(message)) dispatch(message);
-      }
-    } catch {
-      /* the pipe closed with the process */
-    }
-    // The process is gone: nothing pending will ever be answered.
-    for (const [id, entry] of pending) {
-      pending.delete(id);
-      entry.reject(new DirijenError('INVALID_STATE', `${entry.method}: the app server exited`));
-    }
-  })();
-
-  void (async () => {
-    try {
-      for await (const line of ctx.lines(child.stderr)) ctx.log.debug({ msg: 'app-server stderr', line });
-    } catch {
-      /* closed with the process */
-    }
-  })();
+  const transport = startJsonRpcStdioTransport({
+    ctx,
+    argv,
+    cwd: opts.cwd,
+    env: opts.env,
+    label: 'app-server',
+    onMessage: dispatch,
+  });
 
   return {
     request<T>(method: string, params?: unknown): Promise<T> {
-      if (closed)
-        return Promise.reject(new DirijenError('INVALID_STATE', `${method}: the app server is closed`));
       seq += 1;
       const id = seq;
-      return new Promise<T>((resolve, reject) => {
-        pending.set(id, { resolve: resolve as (v: unknown) => void, reject, method });
-        write({ id, method, params: params ?? {} });
-      });
+      return transport.request<T>(String(id), method, { id, method, params: params ?? {} });
     },
 
     notify(method, params) {
-      write({ method, params: params ?? {} });
+      transport.send({ method, params: params ?? {} });
     },
 
     onNotification(handler) {
@@ -145,20 +98,14 @@ export function startRpc(
     },
 
     respond(id, result) {
-      write({ id, result });
+      transport.send({ id, result });
     },
 
     respondError(id, message) {
-      write({ id, error: { code: -32601, message } });
+      transport.send({ id, error: { code: -32601, message } });
     },
 
-    exited: child.exited,
-
-    async close() {
-      if (closed) return;
-      closed = true;
-      child.end();
-      await child.stop();
-    },
+    exited: transport.exited,
+    close: () => transport.close(),
   };
 }

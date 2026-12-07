@@ -12,7 +12,6 @@
 
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import type { Dirijen } from '@dirijen/core';
 import { CONTRACT_VERSION } from '@dirijen/core';
@@ -25,6 +24,7 @@ import type {
   PluginWireServices,
   ResolvedPlugin,
   ServerHookPipeline,
+  SqlDatabase,
 } from '@dirijen/web-sdk/server';
 import {
   assertPluginCapability,
@@ -49,7 +49,7 @@ import { createPluginScopedDb } from './scoped-db.ts';
 import { createSqlitePluginLifecycleStore } from './store.ts';
 
 export interface PluginManagerOptions {
-  readonly db: DatabaseSync;
+  readonly db: SqlDatabase;
   readonly dirijen: Dirijen;
   readonly clientState: ClientState;
   readonly auth: AuthService;
@@ -133,7 +133,7 @@ async function loadServerModule(plugin: ResolvedPlugin): Promise<PluginServerMod
 
 /** Pre-scan enabled `harness:provider` plugins before `createDirijen` starts. */
 export async function discoverPluginHarnessProviders(options: {
-  readonly db: DatabaseSync;
+  readonly db: SqlDatabase;
   readonly sources: readonly PluginSource[];
   readonly safeMode?: boolean;
 }): Promise<HarnessProvider[]> {
@@ -292,7 +292,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
       clientState: options.clientState,
       auth: options.auth,
       logBuffer: options.logBuffer,
-      // The raw kernel `DatabaseSync` is a privileged handle: gate it behind
+      // The raw kernel `SqlDatabase` is a privileged handle: gate it behind
       // `db:own-tables` so an untrusted plugin cannot read or write host rows.
       // The scoped DB (KV/settings/migrations) remains available regardless.
       db: {

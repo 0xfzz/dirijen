@@ -1,16 +1,10 @@
 import type { Block } from '@dirijen/web-sdk';
-import {
-  Badge,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  CopyButton,
-  StatusDot,
-} from '@dirijen/web-sdk/ui';
+import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretRight,
   Check,
+  CircleNotch,
   FilePlus,
   FileText,
   Globe,
@@ -101,7 +95,7 @@ function Payload({ label, value }: { label: string; value: unknown }) {
         <span className="text-ui-2xs font-medium text-muted-foreground">{label}</span>
         <CopyButton text={text} label={`Copy ${label}`} />
       </div>
-      <pre className="max-h-64 overflow-auto rounded-md border border-border/70 bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+      <pre className="max-h-64 overflow-auto rounded-md border border-border/70 bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         {text}
       </pre>
     </div>
@@ -216,8 +210,15 @@ export function ToolCallBlockView({
                 <span>{status.label}</span>
               </Badge>
             ) : (
-              <Badge variant={status.variant} size="sm" className="shrink-0 gap-1.5">
-                {active ? <StatusDot tone="info" pulse /> : null}
+              <Badge variant={status.variant} size="sm" className="shrink-0 gap-1">
+                {active ? (
+                  <CircleNotch
+                    size={12}
+                    weight="duotone"
+                    className="shrink-0 animate-spin text-info"
+                    aria-hidden="true"
+                  />
+                ) : null}
                 <span>{status.label}</span>
               </Badge>
             )}

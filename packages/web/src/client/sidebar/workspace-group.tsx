@@ -1,4 +1,4 @@
-import type { Session, Workspace } from '@dirijen/web-sdk';
+import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
 import {
   Button,
   Collapsible,
@@ -23,13 +23,18 @@ import type { WorkspaceTone } from './workspace-tone.ts';
 interface WorkspaceGroupSectionProps {
   readonly group: WorkspaceGroup;
   readonly workspaces: readonly Workspace[];
+  readonly panes: readonly Pane[];
   readonly tone: WorkspaceTone;
   readonly view: 'active' | 'archived';
   readonly selectedId: string | null;
+  readonly openPaneIds?: ReadonlySet<string> | undefined;
   readonly attentionBySession: ReadonlyMap<string, number>;
   readonly draggingSession?: DraggedSessionPayload | null | undefined;
   readonly isDropTarget?: boolean | undefined;
   readonly onSelect: (sessionId: string) => void;
+  readonly onOpenInPane?: ((sessionId: string) => void) | undefined;
+  readonly onCreatePane?: ((initialSession?: Session) => void) | undefined;
+  readonly onAssignSessionToPane?: ((sessionId: string, paneId: string) => void) | undefined;
   readonly onNavigated?: (() => void) | undefined;
   readonly onCreateInWorkspace?: ((cwd: string, workspaceId: string) => void) | undefined;
   readonly onEditWorkspace?: ((workspace: Workspace) => void) | undefined;
@@ -50,13 +55,18 @@ interface WorkspaceGroupSectionProps {
 export function WorkspaceGroupSection({
   group,
   workspaces,
+  panes,
   tone,
   view,
   selectedId,
+  openPaneIds,
   attentionBySession,
   draggingSession,
   isDropTarget = false,
   onSelect,
+  onOpenInPane,
+  onCreatePane,
+  onAssignSessionToPane,
   onNavigated,
   onCreateInWorkspace,
   onEditWorkspace,
@@ -202,7 +212,7 @@ export function WorkspaceGroupSection({
         </div>
       </div>
 
-      <CollapsibleContent className="mt-1 space-y-1">
+      <CollapsibleContent className="mt-1 space-y-1.5">
         {visibleSessions.length > 0 ? (
           <ul className="space-y-0.5">
             {visibleSessions.map((session) => (
@@ -211,12 +221,17 @@ export function WorkspaceGroupSection({
                 session={session}
                 workspace={ws}
                 workspaces={workspaces}
+                panes={panes}
                 attentionCount={attentionBySession.get(session.id) ?? 0}
                 selected={session.id === selectedId}
+                inOpenPane={openPaneIds?.has(session.id)}
                 showSubBadge={group.hasMultipleFolders}
                 isDragging={draggingSession?.sessionId === session.id}
                 tone={tone}
                 onSelect={onSelect}
+                onOpenInPane={onOpenInPane}
+                onAssignToPane={onAssignSessionToPane}
+                onCreatePaneWithSession={onCreatePane}
                 onNavigated={onNavigated}
                 onRenameSession={onRenameSession}
                 onArchiveSession={onArchiveSession}

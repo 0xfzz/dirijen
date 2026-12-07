@@ -3,12 +3,15 @@
  * and `codex mcp list --json`).
  */
 
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { type McpServerStatus, mergeMcpStatus } from '@dirijen/core/adapter';
-import { isRecord, normalizeMcpStatus, sanitizeMcpTarget, str } from '@dirijen/exec';
-
-const execFileAsync = promisify(execFile);
+import {
+  type CliRunner,
+  createCoreCliRunner,
+  isRecord,
+  normalizeMcpStatus,
+  sanitizeMcpTarget,
+  str,
+} from '@dirijen/exec';
 
 function toolNamesFrom(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) {
@@ -126,14 +129,16 @@ export function parseCodexMcpListJson(stdout: string): McpServerStatus[] {
 
 /** Discover configured Codex MCP servers via `codex mcp list --json`. */
 export async function listCodexMcpServers(
-  opts: { cwd?: string; env?: Record<string, string>; binary?: string } = {},
+  opts: { cwd?: string; env?: Record<string, string>; binary?: string; runCli?: CliRunner } = {},
 ): Promise<McpServerStatus[]> {
   try {
-    const { stdout } = await execFileAsync(opts.binary ?? 'codex', ['mcp', 'list', '--json'], {
+    const run = opts.runCli ?? createCoreCliRunner();
+    const { exitCode, stdout } = await run(opts.binary ?? 'codex', ['mcp', 'list', '--json'], {
       cwd: opts.cwd,
-      env: opts.env ? { ...process.env, ...opts.env } : process.env,
-      timeout: 3_000,
+      env: opts.env,
+      timeoutMs: 3_000,
     });
+    if (exitCode !== 0) return [];
     return parseCodexMcpListJson(stdout);
   } catch {
     return [];
