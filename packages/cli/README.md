@@ -6,13 +6,13 @@ Core ships no harnesses. Load one or more wrappers with `--adapter <module>` (re
 
 ```bash
 # List and probe loaded wrappers
-node src/cli.ts adapters --adapter @dirijen/adapter-claude
+bun src/cli.ts adapters --adapter @dirijen/adapter-claude
 
 # Run a single turn
-node src/cli.ts run claude "explain packages/core/src/index.ts" --adapter @dirijen/adapter-claude
+bun src/cli.ts run claude "explain packages/core/src/index.ts" --adapter @dirijen/adapter-claude
 
 # Run the contract conformance suite against an adapter package
-npm run conformance -- --adapter @dirijen/adapter-example
+bun run conformance -- --adapter @dirijen/adapter-example
 ```
 
 ## CLI commands
@@ -38,6 +38,6 @@ npm run conformance -- --adapter @dirijen/adapter-example
 ## Tests
 
 ```bash
-npm test                                               # tsc (strict) + CLI/conformance/runOnce tests
-npm run conformance -- --adapter @dirijen/adapter-pi   # validate any adapter package against the contract
+bun run test                                               # tsc (strict) + CLI/conformance/runOnce tests
+bun run conformance -- --adapter @dirijen/adapter-pi       # validate any adapter package against the contract
 ```

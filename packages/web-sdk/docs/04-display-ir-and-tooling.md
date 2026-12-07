@@ -19,7 +19,7 @@ Plugins render rich, theme-consistent content across host surfaces without re-im
 From the repository root:
 
 ```bash
-npm run plugin:create -- <plugin-id>
+bun run plugin:create -- <plugin-id>
 ```
 
 Scaffolds a starter TSX/TS plugin in `plugins/<plugin-id>/` from `packages/web-sdk/template/` (`package.json`, `tsconfig.json`, `build.mjs`, `src/{server.ts,client.tsx,shared.ts,styles.css}`).

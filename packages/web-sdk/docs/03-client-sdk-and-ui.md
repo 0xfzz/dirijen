@@ -14,6 +14,7 @@ Each client plugin entrypoint (`export function setup(sdk: ClientPluginSdk)` or 
 | `sdk.thread` | `addEventFolder({ id?, initial?, reduce })` (folds incoming SSE `StreamItem`s) |
 | `sdk.sessions` | `extendFilter(fn, opts?)`, `extendSort(fn, opts?)` (integrated into the host session sidebar) |
 | `sdk.theme` | `registerTheme(theme)`, `injectCssLayer(css, layerId?)` |
+| `sdk.panes` | `registerTemplate(spec, opts?)` (registers multi-pane layout templates rendered by host pane bar & grid) |
 | `sdk.disposeAll()` | Disposes every tracked registration in reverse order |
 
 ## UI Extensibility (`src/ui/runtime/`)
@@ -31,9 +32,9 @@ Each client plugin entrypoint (`export function setup(sdk: ClientPluginSdk)` or 
 
 `@dirijen/web-sdk/client` is deliberately React-component-free so headless scripts and Node tests can import the wire clients directly:
 
-- **`api/` (`WireClient`):** Typed HTTP/SSE ports (`adapters`, `attachments`, `attention`, `auth`, `events`, `files`, `git`, `logs`, `policy`, `sessions`, `system`, `workspaces`).
+- **`api/` (`WireClient`):** Typed HTTP/SSE ports (`adapters`, `attachments`, `attention`, `auth`, `events`, `files`, `git`, `logs`, `panes`, `policy`, `sessions`, `system`, `workspaces`).
 - **`runtime/`:** `createHttpTransport`, `WireError`, `describeError`, `createBrowserStorage`, `responsive` (`isCompactViewport`), `shell-layout` persistence.
-- **`hooks/*` (`@dirijen/web-sdk/client/hooks/*`):** React hooks (`useCompactViewport`, `useTouchOrCompact`, `useContainerSplit`, `useShellLayout`, `useVisualViewportSync`).
+- **`hooks/*` (`@dirijen/web-sdk/client/hooks` / `@dirijen/web-sdk/client/hooks/*`):** React hooks (`useCompactViewport`, `useTouchOrCompact`, `useContainerSplit`, `useKeyboardCollapseViewport`, `useShellLayout`, `useVisualViewportSync`).
 
 ## UI Kit (`@dirijen/web-sdk/ui`)
 

@@ -30,7 +30,7 @@ shell, or a language server). Fixed with process groups — see
 `AuthProfile.orchestratorConsumerOAuth` (`'allowed' | 'discouraged' | 'prohibited'`) is
 recorded as metadata on every adapter (`src/contract/adapter.ts`) so wrappers declare their
 harness policy and clients can surface it; core does not enforce or inspect prompt origins.
-`tsc` (strict) runs as part of `npm test` in every workspace.
+`tsc` (strict) runs as part of `bun run test` in every workspace.
 
 ### Where the harness-specific notes went
 

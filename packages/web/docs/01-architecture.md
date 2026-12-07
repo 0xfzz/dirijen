@@ -17,7 +17,7 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 | Rule | Meaning |
 |---|---|
 | **R1** | Domain operations delegate to `@dirijen/core` (`Dirijen`). At the composition root (`server.ts`), built-in wrappers and `@dirijen/exec` specs are assembled via `HarnessProvider`. |
-| **R2** | Protocol capabilities belong in `@dirijen/core` (interface B). UI ergonomics (`workspaces`, `rename`, `archive`, `seen`/`unread`, `prompt_drafts`, `prompt_history`, `attachments`, markdown export, policy loading, stderr `LogBuffer`) live in `src/server/`. |
+| **R2** | Protocol capabilities belong in `@dirijen/core` (interface B). UI ergonomics (`workspaces`, `panes`, `rename`, `archive`, `seen`/`unread`, `prompt_drafts`, `prompt_history`, `attachments`, markdown export, policy loading, stderr `LogBuffer`) live in `src/server/`. |
 | **R3** | `@dirijen/core` never imports `@dirijen/web`. |
 | **R4** | `src/server/**` may import `@dirijen/core`; `src/client/**` never does. Browser code imports types and interface-C clients from `@dirijen/web-sdk` and `@dirijen/web-sdk/client`, so `public/app.js` contains zero `@dirijen/core` runtime code. |
 
@@ -34,11 +34,11 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 | Path | Responsibility |
 |---|---|
 | `src/server/wire.ts`, `router.ts`, `http.ts` | Hono app composition, error serialization (`HttpError` re-exported from `@dirijen/web-sdk/server`), and route-module mounting (`WireModule`) |
-| `src/server/routes/*.ts` | 12 cohesive REST/SSE route modules (80 routes total) |
+| `src/server/routes/*.ts` | 13 cohesive REST/SSE route modules (86 routes total) |
 | `src/server/files/` | Session-scoped file access (`files.ts`, `files-policy.ts`), `fs-safety.ts` containment guards, and `attachments.ts` |
 | `src/server/git/` | Hardened git CLI runner (`git-runner.ts`), Changes panel service (`git-panel.ts`), and worktree management (`git-worktree.ts`) |
 | `src/server/plugins/` | Four-tier `discovery.ts`, `manager.ts`, `scoped-db.ts`, SQLite lifecycle `store.ts`, and `events.ts` SSE bridge |
-| `src/server/state/` | `sqlite-db.ts`, normalized stores (`store.ts`, `workspace-service.ts`, `attachment-correlator.ts`) |
+| `src/server/state/` | `sqlite-db.ts`, normalized stores (`store.ts`, `workspace-service.ts`, `pane-service.ts`, `attachment-correlator.ts`) |
 | `src/server/auth.ts`, `security-headers.ts`, `static.ts` | Scrypt/JWT/refresh-token auth, CSRF guard, CSP/security headers, and confined static serving |
 | `src/server/client-state.ts`, `harness-registry.ts`, `log-buffer.ts`, `transcript-markdown.ts` | Client-owned persistence, harness registry, 1,000-entry stderr ring buffer, and markdown export |
 
@@ -51,10 +51,10 @@ The React application builds with `build.mjs` (`esbuild` + `@tailwindcss/cli`) i
 | `src/client/main.tsx` | Host module shim table (`globalThis.__DIRIJEN_HOST__`), auth/bootstrap sequencing (`bootstrapPlugins`), top-level page routing (`/` chat shell, `/plugins`, `/__ui-gallery`), `<Overridable id="app.login">` and `<Overridable id="app.root">` |
 | `src/client/shell.tsx` | Responsive three-pane layout (`sidebar`, `thread`, `panels`), keyboard navigation, `<Slot id="shell.banner">`, `<Overridable>` layout regions |
 | `src/client/composer/` | Prompt input (`composer.tsx`), attachments, slash/file autocomplete, past prompts, `<Overridable id="composer.root">`, `<Slot>` composer slots, `composer.interceptSubmit` execution |
-| `src/client/sidebar/` | Workspace-grouped session list, drag-and-drop reassignment, workspace/worktree dialogs, session filter/sort plugin extensions |
-| `src/client/thread/` | `thread-pane.tsx`, `thread-header.tsx`, `transcript-view.tsx`, inline attention strip, onboarding, event folding (`fold.ts`), `controls/`, `new-session/` |
+| `src/client/sidebar/` | Workspace-grouped session list, `Panes` section (`pane-section.tsx`, `pane-dialog.tsx`), drag-and-drop reassignment (`use-session-drop.ts`), workspace/worktree dialogs, session filter/sort plugin extensions |
+| `src/client/thread/` | `thread-pane.tsx`, `session-pane.tsx`, `workspace-pane-bar.tsx`, `pane-grid.tsx`, `pane-slot-cell.tsx`, `panes.ts`, `pane-template-registry.ts`, `thread-header.tsx`, `transcript-view.tsx`, inline attention strip, onboarding, event folding (`fold.ts`), `controls/`, `new-session/` |
 | `src/client/panels/` | Inspector shell (`detail-panel.tsx`), pinned rail (`panel-launcher.tsx`), `overview-panel.tsx`, `logs-panel.tsx`, `policy-panel.tsx`, panel registries |
-| `src/client/files/`, `src/client/git/` | File tree & previewers (`code-preview.tsx`, `csv`, `image`, `markdown`, `media`) and Git diff/history panels |
+| `src/client/files/`, `src/client/git/` | File tree & previewers (`code-preview.tsx`, `csv`, `markdown`, `media`, `zoom.tsx`, plus Flyfish `@file-viewer/*` universal previewer behind `universal-viewer-port.ts`) and Git diff/history panels |
 | `src/client/transcript/`, `src/client/attention/` | Transcript block renderers + tool file-change extractors, interactive attention cards |
 | `src/client/display/` | Built-in `DisplayTranslator` adapters across all `DisplayDomain`s and `DisplayRenderEnhancers` wiring (`DisplayTarget`, `renderer.tsx`) |
 | `src/client/plugins/` | Runtime client plugin loader (`bootstrap.ts`, `?safeMode=1`, `?plugins=`) and `/plugins` Manager UI (`manager-page.tsx`) |

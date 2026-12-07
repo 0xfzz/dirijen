@@ -30,6 +30,6 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-pi`.
 ## Tests
 
 ```bash
-npm test
-DIRIJEN_LIVE_PI=1 node --test test/live.test.ts
+bun run test
+DIRIJEN_LIVE_PI=1 bun test test/live.test.ts
 ```

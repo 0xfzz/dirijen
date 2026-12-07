@@ -60,8 +60,8 @@ back as the CLI's `updatedInput`.
 ## Tests
 
 ```bash
-npm test                                                      # tsc + offline suites + --help checks
-DIRIJEN_LIVE_CLAUDE=1 node --test test/live-session.test.ts   # real API calls
+bun run test                                                  # tsc + offline suites + --help checks
+DIRIJEN_LIVE_CLAUDE=1 bun test test/live-session.test.ts      # real API calls
 ```
 
 Offline tests cover fixture replay, argv shapes, control frames, commands, model catalogue,

@@ -39,6 +39,8 @@ Handlers have signature `(payload, next) => Promise<payload>`. Calling `next(mod
 | `attention.onRequest` | Outgoing `permission.request` attention emission (`routes/events.ts`) |
 | `attention.beforeAnswer`, `attention.afterAnswer` | Attention responses (`POST /api/attention/:requestId/answer`) |
 | `workspace.beforeDelete` | Workspace removal (`DELETE /api/workspaces/:id`) |
+| `pane.beforeCreate`, `pane.afterCreate` | Multi-pane group creation (`POST /api/panes`) |
+| `pane.beforeUpdate`, `pane.beforeDelete` | Multi-pane group update/removal (`PATCH/DELETE /api/panes/:id`) |
 | `messages.beforeRespond` | Message list response shaping (`GET /api/sessions/:id/messages`) |
 | `events.onPublish` | SSE stream item publication (`GET /api/events`) |
 | `plugin.<id>.<event>` | Plugin-defined namespaced custom hooks |

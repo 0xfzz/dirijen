@@ -66,15 +66,15 @@ The installed command is `dirijen-web`, and the package entrypoint is `server.ts
 ```
 packages/web/
 ├─ server.ts                  composition root: createDirijen() + HarnessProvider registry + HTTP/SSE + static
-├─ build.mjs                  esbuild (splitting: false) + Tailwind v4 CLI
+├─ build.mjs                  esbuild (splitting: false) + Tailwind v4 CLI + asset copier
 ├─ index.html                 HTML shell + pre-paint theme script
 ├─ components.json            shadcn/ui lint configuration (validated against `@dirijen/web-sdk/ui`)
 ├─ scripts/dev-fixture.ts     local dev launcher backed by test/fixtures/spec.ts
 ├─ scripts/lint-shadcn.ts     enforces shadcn primitives, tokens, icons, and gallery coverage
-├─ src/server/                Hono router (`router.ts`, `wire.ts`, `routes/*`), `client-state.ts`, `state/*`, `files/*`, `git/*`, `plugins/*`, log-buffer, transcript-markdown
-├─ src/client/                React app: `main.tsx`, `shell.tsx`, `attention/`, `auth/`, `composer/`, `display/`, `files/`, `gallery/`, `git/`, `hooks/`, `lib/`, `panels/`, `plugins/`, `pwa/`, `sidebar/`, `styles/`, `theme/`, `thread/`, `transcript/`
-├─ public/                    build output (`index.html`, `app.js`, `app.js.map`, `globals.css`, `theme-init.js`, `manifest.webmanifest`, `sw.js`, `icons/`), served at runtime
-└─ test/                      lint:ui + build + tsc + node --test (unit, server, wire-parity, git/file, Chromium CDP E2E)
+├─ src/server/                Hono router (`router.ts`, `wire.ts`, `routes/*`), `http-server.ts`, `client-state.ts`, `state/*` (`workspace-service`, `pane-service`, `sqlite-db`), `files/*`, `git/*`, `plugins/*`, log-buffer, transcript-markdown
+├─ src/client/                React app: `main.tsx`, `shell.tsx`, `attention/`, `auth/`, `composer/`, `display/`, `files/` (with `previewers/` + Flyfish universal viewer), `gallery/`, `git/`, `hooks/`, `lib/`, `panels/`, `plugins/`, `pwa/`, `sidebar/`, `styles/`, `theme/`, `thread/` (with multi-pane tabs/grid), `transcript/`
+├─ public/                    build output (`index.html`, `app.js`, `app.js.map`, `globals.css`, `theme-init.js`, `manifest.webmanifest`, `sw.js`, `icons/`, `chunks/`, `file-viewer/`), served at runtime
+└─ test/                      lint:ui + build + tsc + unit/server/wire-parity/git-file/multi-pane/responsive/Chromium CDP E2E tests
 ```
 
 ### Boundaries
@@ -82,9 +82,9 @@ packages/web/
 | Rule | Meaning |
 |---|---|
 | **R1** | Core domain code uses `@dirijen/core` (interface B). At the composition root (`server.ts`), wrapper installation imports `type { AgentAdapter } from '@dirijen/core/adapter'`, `defineExecAdapter` / `AdapterSpec` from `@dirijen/exec`, and the wrapper packages. |
-| **R2** | Harness-agnostic protocol capabilities belong in core (B); UI-only ergonomics (`workspaces`, `rename`, `archive`, `seen` / `'done'`, markdown export, policy-file loading, and stderr log streaming) live in `src/server/` (`client-state.ts`, `log-buffer.ts`, `transcript-markdown.ts`). |
+| **R2** | Harness-agnostic protocol capabilities belong in core (B); UI-only ergonomics (`workspaces`, `panes`, `rename`, `archive`, `seen` / `'done'`, markdown export, policy-file loading, and stderr log streaming) live in `src/server/` (`client-state.ts`, `state/pane-service.ts`, `log-buffer.ts`, `transcript-markdown.ts`). |
 | **R3** | Core never imports `web`. Dependency direction is one-way: `web → core`. |
-| **R4** | Conversation logs and core snapshots survive server restarts in `<stateDir>/dirijen.db` (core's `core_*` tables); web keeps workspaces, session ownership, drafts, prompt history, attachments, auth and plugin state in additional tables in that same SQLite file. Browser-derived session titles also cache in `localStorage`, and `LogBuffer` holds an in-memory 1,000-entry stderr ring buffer. |
+| **R4** | Conversation logs and core snapshots survive server restarts in `<stateDir>/dirijen.db` (core's `core_*` tables); web keeps workspaces, saved panes, session ownership, drafts, prompt history, attachments, auth and plugin state in additional tables in that same SQLite file. Browser-derived session titles also cache in `localStorage`, and `LogBuffer` holds an in-memory 1,000-entry stderr ring buffer. |
 
 `src/server/**` may import `@dirijen/core`; `src/client/**` may not — the browser
 speaks interface C via `@dirijen/web-sdk` and `@dirijen/web-sdk/client`, whose
@@ -107,16 +107,16 @@ never cached. Registration is skipped for the `--watch` build.
 
 ## Interface C & UI surfaces
 
-80 HTTP/SSE routes mounted through `src/server/wire.ts` and `src/server/routes/*`.
+86 HTTP/SSE routes mounted through `src/server/wire.ts` and `src/server/routes/*`.
 Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
 which explicitly exempts utility/client-owned routes for `/api/health`, `/api/auth/*`,
-`/api/logs*`, `/api/fs/*`, `/api/workspaces*`, and `/api/attachments*`). Notable additions
-beyond basic session CRUD include `POST /api/auth/{login,refresh,logout}` and
-`GET /api/auth/status`, `POST /api/sessions/resume-native` (`importNative`),
-`GET /api/sessions/:id/history` (`nativeHistory`), `GET /api/sessions/:id/mcp`
-(`mcpServers`), `GET /api/sessions/:id/files/*`, `GET /api/sessions/:id/git/*`,
-`x-dirijen-seq` on `GET /api/sessions/:id/messages`, and live diagnostics at
-`GET /api/logs` and `GET /api/logs/stream`.
+`/api/logs*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`,
+drafts/history, and `/api/plugins/*`). Notable additions beyond basic session CRUD include
+`POST /api/auth/{login,refresh,logout}` and `GET /api/auth/status`, `GET/POST/PATCH/DELETE /api/panes*`,
+`POST /api/sessions/resume-native` (`importNative`), `GET /api/sessions/:id/history` (`nativeHistory`),
+`GET /api/sessions/:id/mcp` (`mcpServers`), `GET /api/sessions/:id/files/*`,
+`GET /api/sessions/:id/git/*`, `x-dirijen-seq` on `GET /api/sessions/:id/messages`, and live
+diagnostics at `GET /api/logs` and `GET /api/logs/stream`.
 
 One deliberate departure: `POST /api/sessions/:id/prompt` answers **202** as soon as
 the turn *starts* (`await: false` is core's own semantics). A turn can legitimately
@@ -132,17 +132,17 @@ with `Authorization: Bearer` headers, proactive + reactive refresh on `401`, and
 `HttpOnly` cookies (never placing auth tokens in URL query strings).
 
 Key UI workflows in `src/client/`:
-- **Three-region shell**: resizable sessions sidebar (grouped by workspace & git worktrees, `Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, `Policy` dialog), main thread (`OnboardingState` inline new-session composer with top folder/workspace popovers, `TranscriptView` with `Load older` native history paging, slash-command & `@file` mention autocomplete, attachment uploads/previews, `ModelChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, **Files** (virtualized code, Markdown, CSV, image/media previews), **Changes** (staged/unstaged/untracked diffs with expandable context), **MCP**, and live **Logs** (`LogsPanel` streaming `/api/logs/stream` runtime stderr logs and `/api/events` core events).
+- **Three-region shell & consolidated toolbars**: resizable sessions sidebar (grouped by workspaces, `Panes` section, `Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, compact `⋯` new menu & `Tools & settings` footer menu), main thread (`OnboardingState`, `WorkspacePaneBar` multi-pane split tabs & layout templates up to 4 concurrent panes with 1 shared composer, `TranscriptView` with `Load older` native history paging, slash-command / `@file` / past-prompts & mode menus under composer `+`, attachment uploads/previews, `ModelChip`, `McpChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, **Files** (virtualized code/JSON, Markdown, CSV, plus Flyfish `@file-viewer/*` universal previewer for PDF/Office/diagrams/images/3D/binary with zoom dropdown), **Changes** (staged/unstaged/untracked diffs with expandable context), **MCP**, and live **Logs** (`LogsPanel` streaming `/api/logs/stream` and `/api/events`).
 - **Searchable model picker**: `ModelSearchList` in `OnboardingState` (`AssistantModelPopover`) and composer `ModelChip` supports substring matching across id/name, Enter-to-select, and custom model ID fallback.
-- **Native session import**: inline `Resume existing` subpanel in `OnboardingState`.
+- **Native session import & starters**: accessible from onboarding options (`+`) alongside folder and workspace target selectors.
 
 ## Design system
 
 Visually consistent with the reference `pi-web-minimal` UI (`pi-workflow-extensions/web`),
 and deliberately **not** dependent on it. The tokens (`src/client/styles/globals.css`),
 the 22 shadcn primitives, the theme module and its pre-paint script are copied so the
-two apps share a design language without sharing a codebase. `npm run lint:ui` enforces
-strict use of `@/components/ui/*` primitives, semantic CSS tokens, `@phosphor-icons/react`
+two apps share a design language without sharing a codebase. `bun run lint:ui` enforces
+strict use of `@dirijen/web-sdk/ui` primitives, semantic CSS tokens, `@phosphor-icons/react`
 icons, and gallery coverage across `src/client/`.
 
 Build: **esbuild (`splitting: false`) + the Tailwind v4 CLI**, driven from CSS. No Vite,
@@ -164,10 +164,12 @@ has none).
 ## Tests
 
 ```bash
-npm run lint:ui    # enforce shadcn primitives, tokens, and icons
-npm test           # lint:ui, npm run build, tsc, then node --test test/*.test.ts
-npm run typecheck
-npm run test:e2e   # npm run build && DIRIJEN_REQUIRE_E2E=1 node --test test/e2e.test.ts
+bun run lint:ui    # enforce shadcn primitives, tokens, and icons
+bun run build      # rebuild public/ before running browser tests
+bun run typecheck
+# Run individual node:test integration/E2E suites or pure bun:test suites:
+bun test --timeout 60000 test/e2e.test.ts
+DIRIJEN_REQUIRE_E2E=1 bun test --timeout 60000 test/e2e.test.ts
 ```
 
 Server tests boot a **real** server with a **real** core instance and talk over real HTTP
@@ -191,7 +193,7 @@ parity guard.
 |---|---|
 | [`docs/00-index.md`](./docs/00-index.md) | Documentation index for `@dirijen/web`. |
 | [`docs/01-architecture.md`](./docs/01-architecture.md) | Microkernel composition, boundaries (`R1`–`R4`), server modules, and client feature layout. |
-| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (80 routes), SSE framing, wire parity, and plugin routing. |
+| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (86 routes across 13 modules), SSE framing, wire parity, and plugin routing. |
 | [`docs/03-security-and-ops.md`](./docs/03-security-and-ops.md) | Auth (`scrypt`, HS256 JWT, rotating refresh), CSP/headers, SQLite schema, CLI/env flags, and testing. |
 | [`docs/04-ui-and-design-system.md`](./docs/04-ui-and-design-system.md) | Design system tokens, `@layer dirijen-plugins`, `lint-shadcn.ts`, `/__ui-gallery`, Display IR, and `/plugins`. |
 

@@ -23,6 +23,7 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 | Table | Purpose |
 |---|---|
 | `workspaces` | Workspace containers (`id`, `name`, `created_at`) |
+| `panes` | Saved multi-pane groups (`id`, `name`, `session_ids`, `settings`, timestamps) |
 | `session_meta` | Per-session workspace ownership, `seen`, `unread_turn`, `archived`, `custom_title`, `title_source`, prompt attachments |
 | `prompt_drafts` | Per-session unsent text & references |
 | `prompt_history` | Workspace/session prompt history |
@@ -54,8 +55,8 @@ Additional auth env vars (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`, `DIRIJEN_WEB_REFRESH
 ## Verification
 
 ```bash
-npm run check                                   # Biome lint + format across workspaces
-npm --workspace=@dirijen/web run lint           # shadcn AST lint + gallery check + Biome
-npm --workspace=@dirijen/web test               # lint:ui + esbuild/Tailwind build + tsc + unit/server/plugin tests
-npm --workspace=@dirijen/web run test:e2e       # headless Chromium CDP suite (DIRIJEN_REQUIRE_E2E=1)
+bun run check                                       # Biome lint + format across workspaces
+bun run --cwd packages/web lint                     # shadcn AST lint + gallery check + Biome
+bun run --cwd packages/web build && bun run --cwd packages/web typecheck
+bun test --timeout 60000 packages/web/test/e2e.test.ts   # Run individual node:test / Chromium CDP suites (DIRIJEN_REQUIRE_E2E=1)
 ```

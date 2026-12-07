@@ -36,5 +36,5 @@ Depends on `@dirijen/core` (importing only `@dirijen/core/adapter`).
 ## Tests
 
 ```bash
-npm test     # tsc (strict) + node --test: agnostic guard, spec builder, replay, MCP helpers, process-tree cleanup
+bun run test     # tsc (strict) + bun test: agnostic guard, spec builder, replay, MCP helpers, process-tree cleanup
 ```

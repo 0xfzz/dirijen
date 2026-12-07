@@ -38,5 +38,5 @@ worked examples.
 Depends on `@dirijen/core` (using `@dirijen/core/adapter`) and `@dirijen/exec`.
 
 ```bash
-npm test     # tsc (strict) + node --test: negotiation, handshake models, RPC/inbound/handshake, native sessions, and long-lived sessions
+bun run test     # tsc (strict) + bun test: negotiation, handshake models, RPC/inbound/handshake, native sessions, and long-lived sessions
 ```

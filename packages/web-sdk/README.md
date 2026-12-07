@@ -10,9 +10,9 @@ packages/web-sdk/
 ├─ tsconfig.json
 ├─ docs/                reference manual ([`00-index.md`](./docs/00-index.md))
 ├─ scripts/
-│  └─ create-plugin.mjs scaffold CLI (`npm run plugin:create` from repo root)
+│  └─ create-plugin.mjs scaffold CLI (`bun run plugin:create` from repo root)
 ├─ template/            starter TSX/TS plugin template copied by `create-plugin.mjs`
-├─ test/                unit tests (`tsc -p .` + `node --test test/*.test.ts`)
+├─ test/                unit tests (`bun run typecheck && bun test test/*.test.ts`)
 └─ src/
    ├─ index.ts          isomorphic contracts, Display IR types, manifest vocabulary
    ├─ contracts/        shared wire & domain types (`api.ts`, `file-kind.ts`, `git-types.ts`, `prompt-reference.ts`)
@@ -21,9 +21,9 @@ packages/web-sdk/
    ├─ server/           Node/Hono plugin server context, core hook pipeline, HTTP errors, settings, SSE
    ├─ dev/              `buildPlugin()` (esbuild + `__DIRIJEN_HOST__` shim + `@layer`) and `lintPluginUi()`
    ├─ client/
-   │  ├─ api/           segmented interface-C HTTP/SSE API ports
-   │  ├─ hooks/         React viewport & layout hooks (`@dirijen/web-sdk/client/hooks/*`)
-   │  ├─ plugins/       browser `ClientPluginSdk` context & extension registries
+   │  ├─ api/           segmented interface-C HTTP/SSE API ports (`panes.ts`, `sessions.ts`, `workspaces.ts`, ...)
+   │  ├─ hooks/         React viewport & layout hooks (`@dirijen/web-sdk/client/hooks`, `@dirijen/web-sdk/client/hooks/*`)
+   │  ├─ plugins/       browser `ClientPluginSdk` context, pane template registry & extension registries
    │  └─ runtime/       transport, error formatting, storage, viewport & shell layout persistence
    └─ ui/
       ├─ components/    13 shared composites + `ui/` (22 shadcn primitives)
@@ -40,8 +40,10 @@ packages/web-sdk/
 | `@dirijen/web-sdk/ui` | shadcn primitives, shared UI composites, `<Slot />`, `<Overridable />`, `DisplayRenderer` |
 | `@dirijen/web-sdk/ui/utils` | `cn()` and portal helpers |
 | `@dirijen/web-sdk/ui/format` | Path, time, and clipboard formatting helpers |
+| `@dirijen/web-sdk/plugins` | Plugin manifest schema, lifecycle FSM, and dependency-order resolver |
 | `@dirijen/web-sdk/client` | Interface-C typed client, storage/layout helpers, browser plugin SDK |
-| `@dirijen/web-sdk/client/hooks/*` | React responsive/layout hooks (kept separate so `@dirijen/web-sdk/client` stays React-free in Node tests) |
+| `@dirijen/web-sdk/client/hooks` / `client/hooks/*` | React responsive/layout hooks (kept separate so `@dirijen/web-sdk/client` stays React-free in non-UI tests) |
+| `@dirijen/web-sdk/client/plugins/react` | React context bridge (`ClientPluginSdkProvider`, `useClientPluginSdk`) |
 | `@dirijen/web-sdk/server` | Plugin server context, Hono/valibot helpers, hook pipeline, lifecycle/capability helpers |
 | `@dirijen/web-sdk/dev` | Plugin bundler (`buildPlugin`) & UI AST linter (`lintPluginUi`) |
 

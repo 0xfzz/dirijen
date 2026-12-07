@@ -18,8 +18,11 @@ Dependency flow across the monorepo is layered—higher layers depend only on lo
 flowchart LR
   CLI["External CLIs"] --> Wrappers["Wrappers (adapter-*)"]
   Wrappers --> Toolkits["@dirijen/exec / @dirijen/acp"]
-  Toolkits --> Core["@dirijen/core"]
+  Toolkits["@dirijen/exec / @dirijen/acp"] --> Core["@dirijen/core"]
+  SDK["@dirijen/web-sdk"] --> Core
+  Plugins["Plugins (plugins/*)"] --> SDK
   Clients["Clients (@dirijen/cli, @dirijen/web)"] --> Core
+  Web["@dirijen/web"] -. uses .-> SDK
 ```
 
 ### Protocol & Toolkits
@@ -47,8 +50,9 @@ Each adapter package owns **one** external coding-agent CLI—its flags, wire di
 
 | Package | Role |
 |---|---|
+| [`@dirijen/web-sdk`](packages/web-sdk) | **Web plugin & UI SDK** (dependency-inversion layer): shared wire contracts & API ports, plugin manifest/lifecycle/resolver, `ServerHookPipeline`, `ClientPluginSdk`, Unified Display IR (`DisplayRenderer`), reusable UI primitives/composites, and plugin bundler/linter (`buildPlugin`, `lintPluginUi`). |
 | [`@dirijen/cli`](packages/cli) | Terminal client (`dirijen`), `runOnce` helper, and cross-adapter contract conformance runner (`C1`–`C18`). |
-| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` + `Hono` server hosting one `createDirijen()` instance over interface C + client-state/workspaces/git/files/attachments/logs routes, plus React + Tailwind v4 + shadcn browser UI. |
+| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` (with `node:http` fallback) + `Hono` server hosting one `createDirijen()` instance over interface C (86 routes across 13 modules: sessions, workspaces, multi-pane layouts, git, files, attachments, logs, plugins), plus React + Tailwind v4 + shadcn + universal file viewer browser UI. |
 
 ## Quick start
 
@@ -85,6 +89,7 @@ await dirijen.close();
 - [`packages/core/docs/00-index.md`](packages/core/docs/00-index.md): the core docs, from concepts to operations.
 - [`packages/core/docs/customization/00-index.md`](packages/core/docs/customization/00-index.md): how to write and share your own wrapper.
 - [`packages/web/README.md`](packages/web/README.md): the `@dirijen/web` server, UI and interface C wire.
+- [`packages/web-sdk/README.md`](packages/web-sdk/README.md): `@dirijen/web-sdk` plugin contracts, server/client SDKs, Display IR, and UI kit.
 
 ## Status
 

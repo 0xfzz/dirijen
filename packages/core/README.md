@@ -110,14 +110,14 @@ A client with a UI sets `true` and waits for a human.
 
 ## Run it
 
-Zero build step, zero runtime dependencies. Node 22.18+ strips the types itself.
+Zero build step, zero runtime dependencies. Bun 1.3+ (or Node 22.18+) runs TypeScript directly.
 
 ```bash
-node examples/demo.ts                 # the whole loop, no CLI installed
-node examples/demo.ts --attention     # + the attention round-trip
-npm test                              # tsc (strict) + the protocol's tests
-node ../cli/src/cli.ts adapters --adapter @dirijen/adapter-claude   # load a wrapper, probe it
-DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy node ../cli/src/cli.ts adapters
+bun examples/demo.ts                  # the whole loop, no CLI installed
+bun examples/demo.ts --attention      # + the attention round-trip
+bun run test                          # tsc (strict) + the protocol's tests
+bun ../cli/src/cli.ts adapters --adapter @dirijen/adapter-claude   # load a wrapper, probe it
+DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy bun ../cli/src/cli.ts adapters
 ```
 
 ## Documentation

@@ -40,8 +40,8 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-agy`.
 ## Tests
 
 ```bash
-npm test                     # tsc + offline specs, ACP fixture replays, question mapping, models, native sessions, and history
-DIRIJEN_LIVE_AGY=1 npm test  # also run live ACP session tests against agy
+bun run test                     # tsc + offline specs, ACP fixture replays, question mapping, models, native sessions, and history
+DIRIJEN_LIVE_AGY=1 bun run test  # also run live ACP session tests against agy
 ```
 
 ## Field notes: `agy` 1.5.19 — the one that can ask

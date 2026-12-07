@@ -20,5 +20,5 @@ await dirijen.close();
 From the CLI conformance runner:
 
 ```bash
-npm run conformance -w @dirijen/cli -- --adapter @dirijen/adapter-example
+bun run --cwd packages/cli conformance -- --adapter @dirijen/adapter-example
 ```

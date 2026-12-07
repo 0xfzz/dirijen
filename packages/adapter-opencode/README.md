@@ -46,8 +46,8 @@ the permission ask) by `test/fixture-acp-session.test.ts`.
 ## Tests
 
 ```bash
-npm test                          # tsc + node --test: fixture replays, argv shapes, the exec help check
-DIRIJEN_LIVE_OPENCODE=1 npm test  # also the live ACP session, against a real model (costs tokens)
+bun run test                          # tsc + bun test: fixture replays, argv shapes, the exec help check
+DIRIJEN_LIVE_OPENCODE=1 bun run test  # also the live ACP session, against a real model (costs tokens)
 ```
 
 Known difference: the first turn of a session can be slow on a free model. One run took about

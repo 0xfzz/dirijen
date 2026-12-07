@@ -6,8 +6,8 @@ Interface C maps `@dirijen/core` (`Dirijen`) and client-owned ergonomics onto HT
 
 `test/wire-parity.test.ts` statically inspects `src/server/routes/*.ts` and asserts:
 
-1. **81 routes total** (no duplicates): 72 application routes + 9 platform plugin-control routes (`routes/plugins.ts`).
-2. **Mechanical mapping:** Core-backed routes delegate directly to `dirijen.<ns>.<method>`, except explicitly exempted client-owned routes (`/api/health`, `/api/auth/*`, `/api/fs/*`, `/api/workspaces*`, `/api/attachments*`, `/api/logs*`, `/api/sessions/:id/draft`, `/api/prompts/history`) and `/api/plugins/*`.
+1. **86 routes total** (no duplicates): 77 application routes + 9 platform plugin-control routes (`routes/plugins.ts`).
+2. **Mechanical mapping:** Core-backed routes delegate directly to `dirijen.<ns>.<method>`, except explicitly exempted client-owned routes (`/api/health`, `/api/auth/*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`, `/api/logs*`, `/api/sessions/:id/draft`, `/api/prompts/history`) and `/api/plugins/*`.
 3. **Zero deep core imports:** Route and wire modules import only from `@dirijen/core`.
 
 `POST /api/sessions/:id/prompt` returns **`202 Accepted`** as soon as the turn begins; turn deltas and completion arrive asynchronously on `/api/events`.
@@ -21,6 +21,7 @@ Interface C maps `@dirijen/core` (`Dirijen`) and client-owned ergonomics onto HT
 | `attention.ts` (2) | `GET /api/attention`, `POST /api/attention/:requestId/answer` |
 | `auth.ts` (4) | `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout` |
 | `events.ts` (3) | `GET /api/events`, `GET /api/logs`, `GET /api/logs/stream` |
+| `panes.ts` (5) | `GET /api/panes`, `GET /api/panes/:id`, `POST /api/panes`, `PATCH /api/panes/:id`, `DELETE /api/panes/:id` |
 | `plugins.ts` (9) | `GET /api/plugins`, `GET /api/plugins/bootstrap`, `POST /api/plugins/install`, `POST /api/plugins/reorder`, `POST /api/plugins/:id/enable`, `POST /api/plugins/:id/disable`, `PATCH /api/plugins/:id/settings`, `DELETE /api/plugins/:id`, `GET /api/plugins/:id/assets/:file{.+} ` |
 | `policy.ts` (3) | `POST /api/policy/explain`, `POST /api/policy`, `POST /api/policy/load` |
 | `session-files.ts` (4) | `GET /api/sessions/:id/files`, `GET /api/sessions/:id/files/read`, `GET /api/sessions/:id/files/search`, `GET /api/sessions/:id/files/download` |

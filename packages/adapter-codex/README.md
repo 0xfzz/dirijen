@@ -71,6 +71,6 @@ the request, not on the wording.
 ## Tests
 
 ```bash
-npm test                                                        # tsc + offline mapping/argv + free app-server model/thread checks (requires codex binary)
-DIRIJEN_LIVE_CODEX=1 node --test test/app-server-live.test.ts   # also real turns, interrupt, and approval API calls
+bun run test                                                    # tsc + offline mapping/argv + free app-server model/thread checks (requires codex binary)
+DIRIJEN_LIVE_CODEX=1 bun test test/app-server-live.test.ts      # also real turns, interrupt, and approval API calls
 ```

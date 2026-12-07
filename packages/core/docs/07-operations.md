@@ -7,21 +7,21 @@ is honestly not finished.
 
 ## 1. Running it
 
-Zero build step, zero runtime dependencies. Node **22.18+** strips the types
-itself; `typescript` is a dev dependency used only to typecheck, and `npm test`
-runs the typecheck first.
+Zero build step, zero runtime dependencies. Bun **1.3+** (and Node **22.18+**)
+runs TypeScript directly; `typescript` is a dev dependency used only to
+typecheck, and `bun run test` runs the typecheck first.
 
 ```bash
-node examples/demo.ts                 # the whole loop, no CLI installed
-node examples/demo.ts --attention     # + the attention round-trip
-npm test                              # tsc (strict) + the protocol's tests (17 files)
+bun examples/demo.ts                  # the whole loop, no CLI installed
+bun examples/demo.ts --attention      # + the attention round-trip
+bun run test                          # tsc (strict) + the protocol's tests (18 files)
 export DIRIJEN_ADAPTERS=@dirijen/adapter-opencode,@dirijen/adapter-agy   # core ships none
-node ../cli/src/cli.ts adapters       # probes the loaded wrappers' harnesses
-node ../cli/src/cli.ts run opencode "hello"  # one turn against a real CLI
-node ../cli/src/cli.ts models agy     # the models a harness offers
+bun ../cli/src/cli.ts adapters        # probes the loaded wrappers' harnesses
+bun ../cli/src/cli.ts run opencode "hello"  # one turn against a real CLI
+bun ../cli/src/cli.ts models agy      # the models a harness offers
 ```
 
-Test layout (`packages/core/test/`, 17 files; process-tree, spec/data, and agnosticism
+Test layout (`packages/core/test/`, 18 files; process-tree, spec/data, and agnosticism
 AST tests live in `packages/exec/test/`, and harness fixture tests live in `packages/adapter-*/test/`):
 
 | File | Covers |
@@ -33,6 +33,7 @@ AST tests live in `packages/exec/test/`, and harness fixture tests live in `pack
 | `prompt-await.test.ts` | `await: false` hands back a running turn; guards still reject |
 | `question.test.ts` | decision questions, blocking vs turn-ending |
 | `models.test.ts` | listing, selecting, validating, recording |
+| `mcp.test.ts` | MCP status discovery (`mcpServers`), adapter metadata, and redaction |
 | `permissions.test.ts` | canonical mode catalog and `AdapterInfo.permissions` |
 | `policy.test.ts` | matching, restrictiveness, chaining guard |
 | `store.test.ts` | persistence, lock, append-only bounded log |
