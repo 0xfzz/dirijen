@@ -1,0 +1,38 @@
+{
+  "id": "pickaxe-hammer",
+  "displayName": "Pickaxe Hammer",
+  "description": "Swings a giant enchanted diamond pickaxe at any open running session, cracking the screen without breaking it until the turn completes.",
+  "apiVersion": "^1.0.0",
+  "layer": "user",
+  "priority": 90,
+  "client": "./dist/client.js",
+  "styles": "./dist/styles.css",
+  "capabilities": ["ui:contribute"],
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "title": "Enable pickaxe hammer",
+        "description": "Hammer open running session panes until they finish.",
+        "default": true
+      },
+      "swingIntervalMs": {
+        "type": "number",
+        "title": "Swing interval (ms)",
+        "description": "Milliseconds between pickaxe strikes.",
+        "minimum": 350,
+        "maximum": 1500,
+        "default": 650
+      },
+      "pickaxeSizePx": {
+        "type": "number",
+        "title": "Pickaxe size (px)",
+        "description": "Rendered pixel width and height of the swinging pickaxe.",
+        "minimum": 96,
+        "maximum": 320,
+        "default": 192
+      }
+    }
+  }
+}
