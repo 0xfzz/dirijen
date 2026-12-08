@@ -10,7 +10,12 @@ import {
 } from '../../ui/runtime/plugin-runtime-registry.ts';
 import type { WireClient } from '../api/index.ts';
 import type { EventStream, OpenSseStreamOptions } from '../runtime/http-transport.ts';
-import { type ComposerSubmitInterceptor, registerComposerInterceptor } from './composer-intercept.ts';
+import {
+  type ComposerPromptMode,
+  type ComposerSubmitInterceptor,
+  dispatchComposerPrompt,
+  registerComposerInterceptor,
+} from './composer-intercept.ts';
 import { type InspectorPanelRegistration, registerInspectorPanel } from './inspector-panels.ts';
 import { registerPaneTemplate } from './pane-templates.ts';
 import {
@@ -119,6 +124,10 @@ export interface ClientPluginSdk {
       handler: ComposerSubmitInterceptor,
       options?: { readonly priority?: number; readonly id?: string },
     ) => () => void;
+    loadPrompt: (
+      text: string,
+      options?: { readonly mode?: ComposerPromptMode; readonly onBusy?: 'queue' | 'steer' },
+    ) => boolean;
   };
   readonly thread: {
     addEventFolder: <TState = unknown>(
@@ -294,6 +303,14 @@ export function createClientPluginSdk(options: {
             handler,
           }),
         );
+      },
+      loadPrompt: (text, opts) => {
+        if (!allowed('composer:providers')) return false;
+        return dispatchComposerPrompt({
+          text,
+          mode: opts?.mode ?? 'replace',
+          ...(opts?.onBusy !== undefined ? { onBusy: opts.onBusy } : {}),
+        });
       },
     },
     thread: {

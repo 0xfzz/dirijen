@@ -56,9 +56,7 @@ export const sessionMessageRoutes: WireModule = {
       };
 
       const hasAttachmentPayload = displayAttachments.length > 0 || syntheticText;
-      const afterSeq = hasAttachmentPayload
-        ? ((await dirijen.events.history({ sessionId: id })).at(-1)?.seq ?? 0)
-        : 0;
+      const afterSeq = hasAttachmentPayload ? (before.lastSeq ?? 0) : 0;
       const pendingPrompt = clientState.preparePromptAttachments(
         id,
         afterSeq,

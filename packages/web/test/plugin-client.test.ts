@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Session } from '@dirijen/web-sdk';
 import { createClientPluginSdk, getClientPluginCapabilities, type PluginsApi } from '@dirijen/web-sdk/client';
 import type { PluginSnapshot } from '@dirijen/web-sdk/contracts';
+import { createDisplayAdapter } from '@dirijen/web-sdk/display';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  DisplayAdapterProvider,
+  DisplaySessionProvider,
+  DisplayTarget,
+} from '../src/client/display/adapter.tsx';
 import {
   canShowSidebarAndWideInspector,
   isDesktopViewportWidth,
@@ -209,4 +218,58 @@ test('viewport helpers are SSR-safe and delegate to responsive breakpoint thresh
 
   (globalThis as { window: unknown }).window = { innerWidth: 1040 };
   assert.equal(canShowSidebarAndWideInspector(), true);
+});
+
+test('DisplaySessionProvider enriches DisplayTarget context.session when omitted', () => {
+  const seenSessions: Array<string | undefined> = [];
+  const adapter = createDisplayAdapter([
+    {
+      id: 'test:session-context',
+      pluginId: 'test',
+      priority: 100,
+      domains: ['tool.change'],
+      kinds: ['ask_user'],
+      translate(input) {
+        seenSessions.push(input.context.session?.id);
+        return {
+          id: input.id,
+          sourcePluginId: 'test',
+          body: { type: 'text', text: input.context.session?.id ?? 'none' },
+        };
+      },
+    },
+  ]);
+  const session = {
+    id: 'ses_display_1',
+    adapterId: 'pi',
+    nativeId: null,
+    cwd: '/workspace/demo',
+    state: 'idle',
+    createdAt: 1,
+    updatedAt: 1,
+  } as Session;
+
+  const html = renderToStaticMarkup(
+    createElement(
+      DisplayAdapterProvider,
+      { adapter },
+      createElement(
+        DisplaySessionProvider,
+        { session },
+        createElement(DisplayTarget, {
+          input: {
+            id: 'tool:1',
+            domain: 'tool.change',
+            kind: 'ask_user',
+            surface: 'transcript',
+            payload: {},
+            context: { compact: false },
+          },
+        }),
+      ),
+    ),
+  );
+
+  assert.deepEqual(seenSessions, ['ses_display_1']);
+  assert.ok(html.includes('ses_display_1'));
 });

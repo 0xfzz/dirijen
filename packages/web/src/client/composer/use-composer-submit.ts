@@ -55,15 +55,23 @@ export function useComposerSubmit({
 
   const clearRefusal = useCallback(() => setRefusal(null), []);
 
-  const send = useCallback(
-    (onBusy?: BusyBehaviour): void => {
-      const trimmed = text.trim();
-      if (sending !== null || uploadingAny || hasAttachmentErrors) return;
-      if (trimmed === '' && readyAttachments.length === 0 && references.length === 0) return;
-
-      const composedText = references.length > 0 ? composePromptWithReferences(trimmed, references) : trimmed;
-
-      setSending(onBusy ?? 'send');
+  const dispatchPrompt = useCallback(
+    (
+      composedText: string,
+      titleSeedText: string,
+      opts: {
+        readonly onBusy?: BusyBehaviour | undefined;
+        readonly references: readonly PromptReference[];
+        readonly attachmentsPayload: Array<{
+          id: string;
+          name: string;
+          mediaType: string;
+        }>;
+        readonly clearDraftAfterSuccess: boolean;
+        readonly submittedKeys: ReadonlySet<string>;
+      },
+    ): void => {
+      setSending(opts.onBusy ?? 'send');
       setRefusal(null);
       onResetMenus();
 
@@ -73,11 +81,11 @@ export function useComposerSubmit({
         !composedText.startsWith('/')
       ) {
         const titleSeed =
-          trimmed !== ''
-            ? trimmed
-            : references.length > 0
-              ? references.map((item) => item.name).join(', ')
-              : readyAttachments.map((item) => item.name).join(', ');
+          titleSeedText !== ''
+            ? titleSeedText
+            : opts.references.length > 0
+              ? opts.references.map((item) => item.name).join(', ')
+              : opts.attachmentsPayload.map((item) => item.name).join(', ');
         const derived = deriveTitleFromText(titleSeed, 72);
         if (derived !== null) {
           rememberSessionTitle(session.id, derived);
@@ -88,6 +96,54 @@ export function useComposerSubmit({
         }
       }
 
+      const initialDraft: ComposerDraft = {
+        text: composedText,
+        references: [...opts.references],
+        attachments: [...opts.attachmentsPayload],
+        onBusy: opts.onBusy,
+      };
+
+      void runComposerInterceptors(initialDraft, async (finalDraft) => {
+        const nextText = typeof finalDraft.text === 'string' ? finalDraft.text : composedText;
+        const nextAttachments = Array.isArray(finalDraft.attachments)
+          ? (finalDraft.attachments as typeof opts.attachmentsPayload)
+          : opts.attachmentsPayload;
+        const accepted = await client.prompt(sessionId, {
+          ...(nextText !== '' ? { text: nextText } : {}),
+          ...(opts.onBusy === undefined ? {} : { onBusy: opts.onBusy }),
+          ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : {}),
+        });
+        if (opts.clearDraftAfterSuccess) {
+          onClearAfterSubmit(titleSeedText);
+          onClearReferences();
+          onConsumeSubmittedDrafts(opts.submittedKeys);
+        }
+        if (accepted.queued === true) toast.push('Queued behind current turn.', 'info');
+        else if (opts.onBusy === 'steer') toast.push('Sent into the running turn.', 'info');
+      })
+        .catch((error: unknown) => setRefusal(refusalOf(error)))
+        .finally(() => setSending(null));
+    },
+    [
+      client,
+      onClearAfterSubmit,
+      onClearReferences,
+      onConsumeSubmittedDrafts,
+      onResetMenus,
+      session,
+      sessionId,
+      toast,
+      upsertSession,
+    ],
+  );
+
+  const send = useCallback(
+    (onBusy?: BusyBehaviour): void => {
+      const trimmed = text.trim();
+      if (sending !== null || uploadingAny || hasAttachmentErrors) return;
+      if (trimmed === '' && readyAttachments.length === 0 && references.length === 0) return;
+
+      const composedText = references.length > 0 ? composePromptWithReferences(trimmed, references) : trimmed;
       const submittedKeys = new Set(readyAttachments.map((item) => item.key));
       const attachmentsPayload = readyAttachments.map((item) => ({
         id: item.uploaded.id,
@@ -95,49 +151,30 @@ export function useComposerSubmit({
         mediaType: item.uploaded.mediaType,
       }));
 
-      const initialDraft: ComposerDraft = {
-        text: composedText,
-        references: [...references],
-        attachments: attachmentsPayload,
+      dispatchPrompt(composedText, trimmed, {
         onBusy,
-      };
-
-      void runComposerInterceptors(initialDraft, async (finalDraft) => {
-        const nextText = typeof finalDraft.text === 'string' ? finalDraft.text : composedText;
-        const nextAttachments = Array.isArray(finalDraft.attachments)
-          ? (finalDraft.attachments as typeof attachmentsPayload)
-          : attachmentsPayload;
-        const accepted = await client.prompt(sessionId, {
-          ...(nextText !== '' ? { text: nextText } : {}),
-          ...(onBusy === undefined ? {} : { onBusy }),
-          ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : {}),
-        });
-        onClearAfterSubmit(trimmed);
-        onClearReferences();
-        onConsumeSubmittedDrafts(submittedKeys);
-        if (accepted.queued === true) toast.push('Queued behind current turn.', 'info');
-        else if (onBusy === 'steer') toast.push('Sent into the running turn.', 'info');
-      })
-        .catch((error: unknown) => setRefusal(refusalOf(error)))
-        .finally(() => setSending(null));
+        references,
+        attachmentsPayload,
+        clearDraftAfterSuccess: true,
+        submittedKeys,
+      });
     },
-    [
-      client,
-      hasAttachmentErrors,
-      onClearAfterSubmit,
-      onClearReferences,
-      onConsumeSubmittedDrafts,
-      onResetMenus,
-      readyAttachments,
-      references,
-      sending,
-      session,
-      sessionId,
-      text,
-      toast,
-      uploadingAny,
-      upsertSession,
-    ],
+    [dispatchPrompt, hasAttachmentErrors, readyAttachments, references, sending, text, uploadingAny],
+  );
+
+  const sendDirect = useCallback(
+    (directText: string, onBusy?: BusyBehaviour): void => {
+      const trimmed = directText.trim();
+      if (sending !== null || trimmed === '') return;
+      dispatchPrompt(trimmed, trimmed, {
+        onBusy,
+        references: [],
+        attachmentsPayload: [],
+        clearDraftAfterSuccess: false,
+        submittedKeys: new Set(),
+      });
+    },
+    [dispatchPrompt, sending],
   );
 
   const stop = useCallback((): void => {
@@ -157,6 +194,7 @@ export function useComposerSubmit({
     sending,
     stopping,
     send,
+    sendDirect,
     stop,
   };
 }

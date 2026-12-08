@@ -182,11 +182,143 @@ function mapToken(token: Token): MarkdownToken {
   }
 }
 
-/** Create a `MarkdownLexer` configured for GFM + soft line breaks. */
+const DOC_CACHE_MAX_ENTRIES = 128;
+const DOC_CACHE_MAX_CHARS = 2_000_000;
+const BLOCK_CACHE_MAX_ENTRIES = 512;
+const BLOCK_CACHE_MAX_CHARS = 1_000_000;
+const CHUNK_SPLIT_MIN_CHARS = 1_500;
+const LINK_REF_DEF_RE = /^[ \t]{0,3}\[[^\]]+\]:\s/m;
+const FENCE_RE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+const CONTINUATION_START_RE =
+  /^(?:[ \t]{2,}|[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]|[ \t]{0,3}>|\||[ \t]{0,3}(?:=+|-+)[ \t]*$)/;
+
+class BoundedTokenCache {
+  private readonly map = new Map<string, MarkdownTokens>();
+  private readonly maxEntries: number;
+  private readonly maxTotalChars: number;
+  private totalChars = 0;
+
+  constructor(maxEntries: number, maxTotalChars: number) {
+    this.maxEntries = maxEntries;
+    this.maxTotalChars = maxTotalChars;
+  }
+
+  get(key: string): MarkdownTokens | undefined {
+    const hit = this.map.get(key);
+    if (hit === undefined) return undefined;
+    this.map.delete(key);
+    this.map.set(key, hit);
+    return hit;
+  }
+
+  set(key: string, value: MarkdownTokens): void {
+    if (key.length > this.maxTotalChars) return;
+    const prev = this.map.get(key);
+    if (prev !== undefined) {
+      this.totalChars -= key.length;
+      this.map.delete(key);
+    }
+    while (
+      (this.map.size >= this.maxEntries || this.totalChars + key.length > this.maxTotalChars) &&
+      this.map.size > 0
+    ) {
+      const oldestKey = this.map.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.map.delete(oldestKey);
+      this.totalChars -= oldestKey.length;
+    }
+    this.map.set(key, value);
+    this.totalChars += key.length;
+  }
+}
+
+/**
+ * Split long markdown documents at top-level blank-line boundaries outside code
+ * fences while keeping multi-paragraph lists/blockquotes/tables merged. Turning
+ * a monolithic document into bounded sections keeps `marked.lexer` O(n) linear
+ * and lets streaming deltas re-lex only the active trailing section.
+ */
+function splitMarkdownSections(text: string): string[] {
+  const lines = text.split('\n');
+  const rawBlocks: string[] = [];
+  let fenceChar = '';
+  let fenceLen = 0;
+  let blockStart = 0;
+  let blankPending = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    const fenceMatch = FENCE_RE.exec(line);
+    if (fenceMatch) {
+      const seq = fenceMatch[1] ?? '';
+      const ch = seq[0] ?? '';
+      if (fenceChar === '') {
+        fenceChar = ch;
+        fenceLen = seq.length;
+      } else if (ch === fenceChar && seq.length >= fenceLen && line.trim() === seq) {
+        fenceChar = '';
+        fenceLen = 0;
+      }
+    }
+
+    if (fenceChar === '' && line.trim() === '') {
+      blankPending = true;
+      continue;
+    }
+
+    if (blankPending && fenceChar === '' && !CONTINUATION_START_RE.test(line) && i > blockStart) {
+      rawBlocks.push(lines.slice(blockStart, i).join('\n'));
+      blockStart = i;
+    }
+    blankPending = false;
+  }
+
+  if (blockStart < lines.length) {
+    rawBlocks.push(lines.slice(blockStart).join('\n'));
+  }
+
+  return rawBlocks;
+}
+
+/** Create a `MarkdownLexer` configured for GFM + soft line breaks with LRU & section caching. */
 export function createMarkedLexer(): MarkdownLexer {
+  const docCache = new BoundedTokenCache(DOC_CACHE_MAX_ENTRIES, DOC_CACHE_MAX_CHARS);
+  const blockCache = new BoundedTokenCache(BLOCK_CACHE_MAX_ENTRIES, BLOCK_CACHE_MAX_CHARS);
+  const lexOptions = { gfm: true, breaks: true } as const;
+
+  const lexSingle = (chunk: string): MarkdownTokens => {
+    const hit = blockCache.get(chunk);
+    if (hit !== undefined) return hit;
+    const parsed = mapTokens(marked.lexer(chunk, lexOptions));
+    blockCache.set(chunk, parsed);
+    return parsed;
+  };
+
   return {
     lex(text: string): MarkdownTokens {
-      return mapTokens(marked.lexer(text, { gfm: true, breaks: true }));
+      if (text === '') return [];
+      const docHit = docCache.get(text);
+      if (docHit !== undefined) return docHit;
+
+      let result: MarkdownTokens;
+      if (text.length < CHUNK_SPLIT_MIN_CHARS || LINK_REF_DEF_RE.test(text)) {
+        result = mapTokens(marked.lexer(text, lexOptions));
+      } else {
+        const sections = splitMarkdownSections(text);
+        if (sections.length <= 1) {
+          result = mapTokens(marked.lexer(text, lexOptions));
+        } else {
+          const out: MarkdownToken[] = [];
+          for (const section of sections) {
+            const tokens = lexSingle(section);
+            for (const token of tokens) out.push(token);
+          }
+          result = out;
+        }
+      }
+
+      docCache.set(text, result);
+      return result;
     },
   };
 }

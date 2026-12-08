@@ -3,6 +3,7 @@ import { Alert, AlertDescription, Button, Overridable, Slot } from '@dirijen/web
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
+import { DisplaySessionProvider } from '../display/adapter.tsx';
 import { useApp, useSessionSync } from '../hooks/app-context.tsx';
 import { useThread } from '../hooks/use-thread.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
@@ -115,19 +116,16 @@ export function SessionPane({
         if (!isFocused) onFocusPane(session.id);
       }}
       className={cn(
-        '@container/thread relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background',
+        'group/pane @container/thread relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background transition-opacity duration-(--duration-fast)',
         hidden ? 'hidden' : '',
       )}
     >
-      {/* Active-pane accent, drawn as an overlay rather than an inset ring on the
-       * section itself: an opaque child (the header's background) paints above a
-       * parent's inset box-shadow, which would cut the border off along the
-       * header's left and right edges. */}
+      {/* Subtle native top active-pane accent line instead of a heavy 4-sided box outline. */}
       {multiPane && isFocused ? (
         <span
           aria-hidden="true"
           data-ui="pane-focus-ring"
-          className="pointer-events-none absolute inset-0 z-20 ring-2 ring-inset ring-brand/70"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 bg-brand"
         />
       ) : null}
       <Overridable
@@ -157,18 +155,21 @@ export function SessionPane({
         </div>
       )}
 
-      <Slot id="transcript.above" context={{ session, busy, messages: thread.messages }} />
-      <TranscriptView
-        key={`transcript:${session.id}`}
-        messages={thread.messages}
-        loading={thread.loading}
-        busy={busy}
-        hasOlder={thread.hasOlder}
-        resolveAttachmentUrl={client.attachmentUrl}
-        loadingOlder={thread.loadingOlder}
-        onLoadOlder={thread.loadOlder}
-      />
-      <Slot id="transcript.below" context={{ session, busy, messages: thread.messages }} />
+      <DisplaySessionProvider session={session}>
+        <Slot id="transcript.above" context={{ session, busy, messages: thread.messages }} />
+        <TranscriptView
+          key={`transcript:${session.id}`}
+          messages={thread.messages}
+          loading={thread.loading}
+          busy={busy}
+          hasOlder={thread.hasOlder}
+          initialVisibleCount={multiPane && compact ? 12 : undefined}
+          resolveAttachmentUrl={client.attachmentUrl}
+          loadingOlder={thread.loadingOlder}
+          onLoadOlder={thread.loadOlder}
+        />
+        <Slot id="transcript.below" context={{ session, busy, messages: thread.messages }} />
+      </DisplaySessionProvider>
 
       {waitingCount > 0 ? (
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">

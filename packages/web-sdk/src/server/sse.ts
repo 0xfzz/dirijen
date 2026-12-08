@@ -1,72 +1,99 @@
 /**
- * Shared SSE streaming adapter over Hono's `streamSSE`, exposed to plugins as
+ * Shared zero-overhead SSE streaming response builder exposed to plugins as
  * `createSseResponse`.
  *
- * Runs `connect`, keeps the connection open with periodic comment heartbeats
- * until the client aborts, and guarantees serialized writes and cleanup so a
- * plugin cannot corrupt the frame stream with concurrent writes.
+ * Writes directly into a single Web-Standard `ReadableStream<Uint8Array>`
+ * (avoiding double `TransformStream` hops and per-frame Promise chains), handles
+ * immediate cleanup on client abort, `ReadableStream.cancel()`, or enqueue
+ * errors, and exposes `encodeSseFrame` + `sendRaw` so multi-client fan-out
+ * routes can encode shared frames once across subscribers.
  */
 
 import type { Context } from 'hono';
-import { streamSSE } from 'hono/streaming';
 
 const DEFAULT_SSE_KEEPALIVE_MS = 15_000;
+const textEncoder = new TextEncoder();
+
+export function formatSseFrameText(payload: unknown, id?: string): string {
+  const data = JSON.stringify(payload);
+  return id !== undefined ? `id: ${id}\ndata: ${data}\n\n` : `data: ${data}\n\n`;
+}
+
+export function encodeSseFrame(payload: unknown, id?: string): Uint8Array {
+  return textEncoder.encode(formatSseFrameText(payload, id));
+}
 
 export function createSseResponse(
   c: Context,
   connect: (api: {
     sendFrame: (payload: unknown, id?: string) => void;
+    sendRaw: (encodedFrame: Uint8Array) => void;
     sendComment: (text: string) => void;
   }) => Promise<() => void>,
 ): Response {
-  return streamSSE(c, async (stream) => {
-    let closed = false;
-    let writeChain = Promise.resolve();
+  const reqSignal = c.req.raw.signal;
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let closed = false;
+  let cleanup: (() => void) | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
 
-    const enqueue = (fn: () => Promise<unknown>): void => {
-      if (closed) return;
-      writeChain = writeChain
-        .then(async () => {
-          await fn();
-        })
-        .catch((error: unknown) => {
-          if (!closed) {
-            console.debug('[sse] write failed:', error instanceof Error ? error.message : String(error));
-          }
-        });
-    };
+  const finish = (): void => {
+    if (closed) return;
+    closed = true;
+    if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+    reqSignal?.removeEventListener('abort', finish);
+    const fn = cleanup;
+    cleanup = undefined;
+    fn?.();
+    try {
+      controller?.close();
+    } catch {
+      // Stream already closed or errored by runtime transport.
+    }
+  };
 
-    const sendFrame = (payload: unknown, id?: string): void => {
-      const data = JSON.stringify(payload);
-      enqueue(() => stream.writeSSE(id !== undefined ? { id, data } : { data }));
-    };
+  const enqueueBytes = (bytes: Uint8Array): void => {
+    if (closed || controller === undefined) return;
+    try {
+      controller.enqueue(bytes);
+    } catch {
+      finish();
+    }
+  };
 
-    const sendComment = (text: string): void => {
-      enqueue(() => stream.write(`: ${text}\n\n`));
-    };
+  const sendFrame = (payload: unknown, id?: string): void => {
+    if (closed) return;
+    enqueueBytes(encodeSseFrame(payload, id));
+  };
 
-    let cleanup: (() => void) | undefined;
+  const sendRaw = (encodedFrame: Uint8Array): void => {
+    enqueueBytes(encodedFrame);
+  };
 
-    await new Promise<void>((resolveDone) => {
-      let timer: ReturnType<typeof setInterval> | undefined;
+  const sendComment = (text: string): void => {
+    if (closed) return;
+    enqueueBytes(textEncoder.encode(`: ${text}\n\n`));
+  };
 
-      const finish = (): void => {
-        if (closed) return;
-        closed = true;
-        if (timer !== undefined) clearInterval(timer);
-        cleanup?.();
-        cleanup = undefined;
-        resolveDone();
-      };
-
-      stream.onAbort(finish);
+  const readable = new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      controller = ctrl;
+      if (reqSignal?.aborted) {
+        finish();
+        return;
+      }
+      reqSignal?.addEventListener('abort', finish, { once: true });
 
       void (async () => {
         try {
-          cleanup = await connect({ sendFrame, sendComment });
+          cleanup = await connect({ sendFrame, sendRaw, sendComment });
           if (closed) {
-            cleanup();
+            const fn = cleanup;
             cleanup = undefined;
+            fn?.();
             return;
           }
           sendComment('live');
@@ -78,6 +105,18 @@ export function createSseResponse(
           finish();
         }
       })();
-    });
+    },
+    cancel() {
+      finish();
+    },
+  });
+
+  return new Response(readable, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+    },
   });
 }

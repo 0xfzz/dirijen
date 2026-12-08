@@ -2,6 +2,7 @@ import type { Workspace } from '@dirijen/web-sdk';
 
 export interface WorkspaceTone {
   index: number;
+  accent: string;
   bg: string;
   border: string;
   active: string;
@@ -22,6 +23,7 @@ export function workspaceToneByIndex(index: number): WorkspaceTone {
   const slot = ((index % WORKSPACE_TONE_COUNT) + WORKSPACE_TONE_COUNT) % WORKSPACE_TONE_COUNT;
   return {
     index: slot,
+    accent: `var(--ws-${slot}-accent)`,
     bg: `var(--ws-${slot}-bg)`,
     border: `var(--ws-${slot}-border)`,
     active: `var(--ws-${slot}-active)`,

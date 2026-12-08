@@ -1,6 +1,6 @@
 import type { AdapterInfo, Message, PromptReference, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, AttachmentsApi, SessionApi, SystemApi } from '@dirijen/web-sdk/client';
-import { shouldSubmitPromptOnEnter } from '@dirijen/web-sdk/client';
+import { shouldSubmitPromptOnEnter, subscribeComposerPromptDispatch } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { AttachmentStrip, Input, Overridable, Slot, Textarea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -158,7 +158,7 @@ export function Composer({
   });
 
   const resetSlashMenu = slashMenu.reset;
-  const { refusal, clearRefusal, sending, stopping, send, stop } = useComposerSubmit({
+  const { refusal, clearRefusal, sending, stopping, send, sendDirect, stop } = useComposerSubmit({
     client,
     sessionId,
     session,
@@ -179,6 +179,26 @@ export function Composer({
     if (initialTouchOrCompactRef.current) return;
     textareaRef.current?.focus();
   }, []);
+
+  // Accept prompt load/append/send requests dispatched by plugins via `sdk.composer.loadPrompt`.
+  useEffect(() => {
+    return subscribeComposerPromptDispatch((req) => {
+      if (req.mode === 'send') {
+        const effectiveBusy = busy ? (req.onBusy ?? 'queue') : undefined;
+        sendDirect(req.text, effectiveBusy);
+        return;
+      }
+      if (req.mode === 'append') {
+        const existing = draftSync.text;
+        const needsBreak = existing.trim() !== '' && !/[\s\n]$/.test(existing);
+        const separator = needsBreak ? (req.text.includes('\n') ? '\n' : ' ') : '';
+        const nextText = `${existing}${separator}${req.text}`;
+        draftSync.focusWithCaret(nextText, nextText.length);
+        return;
+      }
+      draftSync.focusWithCaret(req.text, req.text.length);
+    });
+  }, [busy, draftSync.focusWithCaret, draftSync.text, sendDirect]);
 
   const triggerMentionAtCursor = (): void => {
     const el = textareaRef.current;

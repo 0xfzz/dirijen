@@ -1,16 +1,17 @@
 import type { AdapterSummary, AttentionRequest, PaneTemplateId, Session } from '@dirijen/web-sdk';
 import { useKeyboardCollapseViewport } from '@dirijen/web-sdk/client/hooks/use-keyboard-collapse-viewport';
-import { Overridable, Slot } from '@dirijen/web-sdk/ui';
+import { Overridable, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Composer } from '../composer/composer.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
-import { sessionIsBusy, sessionListTitle, sessionTitle } from '../sidebar/session-title.ts';
+import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
 import { type OnboardingProps, OnboardingState } from './onboarding-state.tsx';
 import { type PaneActions, PaneActionsProvider } from './pane-actions-context.tsx';
 import { type PaneLayoutRendererProps, PaneResizableGrid } from './pane-grid.tsx';
 import { EmptyPaneSlot, FilledDropCell, type GridSlotEntry } from './pane-slot-cell.tsx';
+import { loadPaneSwipeMode, type PaneSwipeMode, savePaneSwipeMode } from './pane-swipe-intent.ts';
 import {
   clampMobilePage,
   mobilePageCount,
@@ -19,7 +20,9 @@ import {
   visibleMobileSlice,
 } from './panes.ts';
 import { type PaneThreadSnapshot, SessionPane } from './session-pane.tsx';
+import { buildSplitCandidates } from './split-candidates.ts';
 import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
+import { type PaneSwipeVariant, usePaneSwipe } from './use-pane-swipe.ts';
 import { ComposerTargetStrip, WorkspacePaneBar, type WorkspacePaneSummary } from './workspace-pane-bar.tsx';
 
 export type { GridSlotEntry, PaneActions, PaneLayoutRendererProps };
@@ -104,13 +107,15 @@ export function ThreadPane({
   const { onAssignSlotSession, onChangeSizes, onResetSizes, onFocusPane } = actions;
 
   const { client } = useApp();
+  const toast = useToast();
   const [snapshotsBySession, setSnapshotsBySession] = useState<Readonly<Record<string, PaneThreadSnapshot>>>(
     {},
   );
   const [resetNonce, setResetNonce] = useState(0);
   const [mobilePage, setMobilePage] = useState(0);
+  const [swipeMode, setSwipeMode] = useState<PaneSwipeMode>(() => loadPaneSwipeMode());
+  const [swipeAnimDir, setSwipeAnimDir] = useState<'prev' | 'next' | null>(null);
   const [composerFocused, setComposerFocused] = useState(false);
-  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const lastActiveIdRef = useRef<string | undefined>(activeSession?.id);
 
   const paneScopeValue = useMemo(
@@ -189,18 +194,57 @@ export function ThreadPane({
     onResetSizes?.();
   }, [onResetSizes]);
 
+  const handleChangeSwipeMode = useCallback((mode: PaneSwipeMode) => {
+    setSwipeMode(mode);
+    savePaneSwipeMode(mode);
+  }, []);
+
+  const mobilePagesForHooks = mobilePageCount(normalizedCells.length);
+  const safeMobilePageForHooks = clampMobilePage(mobilePage, normalizedCells.length);
+  const canSwipeMobile =
+    compact &&
+    mobilePagesForHooks > 1 &&
+    maximizedSession === undefined &&
+    !(keyboardCollapsed && activeSession !== undefined);
+
+  const handleMobileSwipe = useCallback(
+    (direction: 'prev' | 'next', variant: PaneSwipeVariant) => {
+      const prevPage = safeMobilePageForHooks;
+      const nextPage =
+        direction === 'next' ? Math.min(mobilePagesForHooks - 1, prevPage + 1) : Math.max(0, prevPage - 1);
+      if (nextPage === prevPage) return;
+      setMobilePage(nextPage);
+      setSwipeAnimDir(direction);
+      if (variant === 'body') {
+        toast.push(`Pane page ${nextPage + 1} of ${mobilePagesForHooks}`, 'info', {
+          label: 'Undo',
+          onClick: () => setMobilePage(prevPage),
+        });
+      }
+    },
+    [mobilePagesForHooks, safeMobilePageForHooks, toast],
+  );
+
+  const barSwipeHandlers = usePaneSwipe({
+    enabled: canSwipeMobile && swipeMode !== 'off',
+    variant: 'bar',
+    canPrev: safeMobilePageForHooks > 0,
+    canNext: safeMobilePageForHooks < mobilePagesForHooks - 1,
+    onSwipe: handleMobileSwipe,
+  });
+
+  const bodySwipeHandlers = usePaneSwipe({
+    enabled: canSwipeMobile && swipeMode === 'anywhere' && !composerFocused,
+    variant: 'body',
+    canPrev: safeMobilePageForHooks > 0,
+    canNext: safeMobilePageForHooks < mobilePagesForHooks - 1,
+    onSwipe: handleMobileSwipe,
+  });
+
   const openIdSet = useMemo(() => new Set(paneSessions.map((s) => s.id)), [paneSessions]);
 
   const splitCandidates = useMemo<SplitCandidate[]>(
-    () =>
-      allSessions
-        .filter((candidate) => !openIdSet.has(candidate.id) && candidate.archived !== true)
-        .map((candidate) => ({
-          id: candidate.id,
-          title: sessionListTitle(candidate),
-          state: candidate.state,
-          adapterId: candidate.adapterId,
-        })),
+    () => buildSplitCandidates(allSessions, openIdSet),
     [allSessions, openIdSet],
   );
 
@@ -330,8 +374,11 @@ export function ThreadPane({
             activeWaitingCount={activeWaitingCount}
             addableSessions={splitCandidates}
             savedPaneName={savedPaneName}
+            swipeMode={swipeMode}
+            barSwipeHandlers={barSwipeHandlers}
             onResetSizes={handleResetSizes}
             onMobilePageChange={setMobilePage}
+            onChangeSwipeMode={handleChangeSwipeMode}
           />
         ) : null}
 
@@ -349,45 +396,13 @@ export function ThreadPane({
           data-pane-count={normalizedCells.length}
           data-visible-panes={visibleCells.length}
           data-mobile-page={compact && mobilePages > 1 ? safeMobilePage : undefined}
-          onTouchStart={(event) => {
-            if (
-              !compact ||
-              mobilePages <= 1 ||
-              maximizedSession !== undefined ||
-              keyboardFocusedPane ||
-              event.touches.length !== 1
-            ) {
-              return;
-            }
-            const touch = event.touches[0];
-            if (touch) {
-              touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
-            }
+          data-swipe-mode={compact && isGridView ? swipeMode : undefined}
+          data-swipe-transition={swipeAnimDir ?? undefined}
+          onAnimationEnd={() => {
+            if (swipeAnimDir !== null) setSwipeAnimDir(null);
           }}
-          onTouchEnd={(event) => {
-            const start = touchStartRef.current;
-            touchStartRef.current = null;
-            if (
-              !start ||
-              !compact ||
-              mobilePages <= 1 ||
-              maximizedSession !== undefined ||
-              keyboardFocusedPane
-            )
-              return;
-            const touch = event.changedTouches[0];
-            if (!touch) return;
-            const dx = touch.clientX - start.x;
-            const dy = touch.clientY - start.y;
-            if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && Date.now() - start.time < 700) {
-              if (dx < 0 && safeMobilePage < mobilePages - 1) {
-                setMobilePage(safeMobilePage + 1);
-              } else if (dx > 0 && safeMobilePage > 0) {
-                setMobilePage(safeMobilePage - 1);
-              }
-            }
-          }}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          {...(swipeMode === 'anywhere' ? bodySwipeHandlers : undefined)}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden overscroll-x-contain touch-pan-y"
         >
           {maximizedSession !== undefined ? (
             <div data-ui="pane-fullscreen" className="flex min-h-0 flex-1 flex-col">
@@ -401,13 +416,18 @@ export function ThreadPane({
               sizes={sizes}
               resetNonce={resetNonce}
               onLayoutUserChange={handleLayoutUserChange}
+              onResetSizes={handleResetSizes}
               renderCell={(cell) => renderGridCell(cell, false)}
             />
           )}
         </div>
 
         <div
-          className="@container/thread shrink-0 bg-background"
+          className={
+            isGridView
+              ? '@container/thread shrink-0 border-t border-border/70 bg-background'
+              : '@container/thread shrink-0 bg-background'
+          }
           onFocusCapture={() => setComposerFocused(true)}
           onBlurCapture={(event) => {
             const next = event.relatedTarget as Node | null;

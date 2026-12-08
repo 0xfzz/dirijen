@@ -6,6 +6,7 @@ import { isRepoPath } from '@dirijen/web-sdk';
 import {
   GIT_PANEL_MAX_PATCH_PATHS,
   readGitBlob,
+  readGitContext,
   readGitHistory,
   readGitPatches,
   readGitStatus,
@@ -16,6 +17,11 @@ import { parseGitScopeQuery, type WireModule } from '../router.ts';
 export const sessionGitRoutes: WireModule = {
   name: 'session-git',
   register(app, { dirijen }) {
+    app.get('/api/sessions/:id/git/context', async (c) => {
+      const session = await dirijen.sessions.get(c.req.param('id'));
+      return c.json(await readGitContext(session.cwd), 200);
+    });
+
     app.get('/api/sessions/:id/git/history', async (c) => {
       const session = await dirijen.sessions.get(c.req.param('id'));
       return c.json(await readGitHistory(session.cwd), 200);

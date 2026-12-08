@@ -86,6 +86,8 @@ export interface HookRegistrationOptions {
 export interface ServerHookPipeline {
   /** Register a handler; returns an unsubscribe function (used by `onStop`). */
   use<P = unknown>(name: HookName, handler: HookHandler<P>, options?: HookRegistrationOptions): () => void;
+  /** True when at least one handler is registered for `name`. */
+  has?(name: HookName): boolean;
   /** Run the full chain for `name`, outermost (highest priority) first. */
   run<P = unknown>(name: HookName, payload: P): Promise<P>;
   /** Registered hook names with at least one handler. */
@@ -103,15 +105,24 @@ interface Entry {
   readonly handler: HookHandler<never>;
 }
 
+const EMPTY_ENTRIES: readonly Entry[] = [];
+
 export function createServerHookPipeline(): ServerHookPipeline {
   const registry = new Map<HookName, Entry[]>();
+  const sortedCache = new Map<HookName, readonly Entry[]>();
   let seq = 0;
 
-  const sorted = (name: HookName): Entry[] => {
+  const rebuildSorted = (name: HookName): void => {
     const list = registry.get(name);
-    if (!list) return [];
+    if (!list || list.length === 0) {
+      sortedCache.delete(name);
+      return;
+    }
     // `priority` desc, then `seq` asc — stable and identical on every machine.
-    return [...list].sort((a, b) => b.priority - a.priority || a.seq - b.seq);
+    sortedCache.set(
+      name,
+      [...list].sort((a, b) => b.priority - a.priority || a.seq - b.seq),
+    );
   };
 
   return {
@@ -125,6 +136,7 @@ export function createServerHookPipeline(): ServerHookPipeline {
       const list = registry.get(name) ?? [];
       list.push(entry);
       registry.set(name, list);
+      rebuildSorted(name);
 
       let active = true;
       return () => {
@@ -135,11 +147,19 @@ export function createServerHookPipeline(): ServerHookPipeline {
         const idx = current.indexOf(entry);
         if (idx >= 0) current.splice(idx, 1);
         if (current.length === 0) registry.delete(name);
+        rebuildSorted(name);
       };
     },
 
-    async run(name, payload) {
-      const list = sorted(name);
+    has(name) {
+      const cached = sortedCache.get(name);
+      return cached !== undefined && cached.length > 0;
+    },
+
+    run(name, payload) {
+      const list = sortedCache.get(name) ?? EMPTY_ENTRIES;
+      if (list.length === 0) return Promise.resolve(payload);
+
       const dispatch = async (index: number, current: unknown): Promise<unknown> => {
         const entry = list[index];
         if (!entry) return current;
@@ -157,7 +177,7 @@ export function createServerHookPipeline(): ServerHookPipeline {
         if (forwarded) return forwardedResult;
         return current;
       };
-      return (await dispatch(0, payload)) as typeof payload;
+      return dispatch(0, payload) as Promise<typeof payload>;
     },
 
     names() {
@@ -165,7 +185,7 @@ export function createServerHookPipeline(): ServerHookPipeline {
     },
 
     handlers(name) {
-      return sorted(name).map((entry) => entry.id);
+      return (sortedCache.get(name) ?? EMPTY_ENTRIES).map((entry) => entry.id);
     },
 
     size() {

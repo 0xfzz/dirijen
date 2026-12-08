@@ -1,0 +1,224 @@
+import type { Session } from '@dirijen/web-sdk';
+import { Button, IconButton, Popover, PopoverContent, PopoverTrigger, useToast } from '@dirijen/web-sdk/ui';
+import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { ArrowsClockwise, Copy, FolderSimple, GitBranch } from '@phosphor-icons/react';
+import {
+  formatGitBranchLabel,
+  formatGitStatusTokens,
+  useSessionGitContext,
+} from '../hooks/use-git-context.ts';
+
+interface SessionCwdContextBarProps {
+  readonly session: Session;
+  readonly compact?: boolean | undefined;
+}
+
+export function SessionCwdContextBar({ session, compact = false }: SessionCwdContextBarProps) {
+  const toast = useToast();
+  const { gitContext, refresh } = useSessionGitContext(session);
+
+  const branchLabel = formatGitBranchLabel(gitContext);
+  const statusTokens = formatGitStatusTokens(gitContext);
+
+  const copyText = (value: string, label: string): void => {
+    void copyToClipboard(value).then((ok) => {
+      if (ok) toast.push(`Copied ${label}.`, 'info');
+    });
+  };
+
+  const dirtyCount = gitContext?.changedCount ?? 0;
+  const ahead = gitContext?.ahead ?? 0;
+  const behind = gitContext?.behind ?? 0;
+
+  return (
+    <div
+      data-ui="session-cwd-context"
+      className="flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden text-ui-2xs text-muted-foreground"
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        data-ui="session-cwd-path"
+        onClick={() => copyText(session.cwd, 'folder path')}
+        title={`Copy folder path: ${session.cwd}`}
+        className="h-4 min-h-0 min-w-8 shrink justify-start gap-1 overflow-hidden rounded px-0.5 py-0 font-mono text-ui-2xs font-normal text-muted-foreground/85 coarse:before:hidden hover:bg-muted/50 hover:text-foreground"
+      >
+        <FolderSimple size={11} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
+        <span className="min-w-0 truncate">{session.cwd}</span>
+      </Button>
+
+      {branchLabel !== null ? (
+        <>
+          <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">
+            ·
+          </span>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                data-ui="session-git-branch"
+                aria-label={`Git branch ${branchLabel}`}
+                title={[
+                  `Branch: ${branchLabel}`,
+                  gitContext?.upstream ? `Upstream: ${gitContext.upstream}` : null,
+                  dirtyCount > 0 ? `${dirtyCount} uncommitted change(s)` : 'Working tree clean',
+                  gitContext?.relativeSubdir ? `Subfolder: ${gitContext.relativeSubdir}` : null,
+                  'Click for full directory & git details',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                className="h-4 min-h-0 min-w-0 max-w-[55%] shrink justify-start gap-1 overflow-hidden rounded bg-muted/45 px-1.5 py-0 font-mono text-ui-2xs font-normal text-foreground/90 coarse:before:hidden hover:bg-muted/80 hover:text-foreground"
+              >
+                <GitBranch size={11} className="shrink-0 text-brand" aria-hidden="true" />
+                <span className="min-w-0 truncate font-medium">{branchLabel}</span>
+                {!compact && statusTokens.length > 0 ? (
+                  <span
+                    data-ui="session-git-tokens"
+                    className="hidden shrink-0 items-center gap-1 text-muted-foreground/80 @[440px]/thread:inline-flex"
+                  >
+                    {statusTokens.map((token) => (
+                      <span key={token} className={cn(token.endsWith('*') ? 'font-medium text-warning' : '')}>
+                        {token}
+                      </span>
+                    ))}
+                  </span>
+                ) : dirtyCount > 0 ? (
+                  <span className="shrink-0 font-medium text-warning">{`${dirtyCount}*`}</span>
+                ) : null}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              sideOffset={6}
+              data-ui="session-git-popover"
+              className="w-[min(24rem,calc(100vw-16px))] space-y-2.5 p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-ui-xs font-semibold text-foreground">
+                  <GitBranch size={13} className="shrink-0 text-brand" aria-hidden="true" />
+                  <span>Directory &amp; Git Context</span>
+                </div>
+                <IconButton
+                  label="Refresh git status"
+                  size="icon-sm"
+                  onClick={refresh}
+                  className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+                >
+                  <ArrowsClockwise size={12} aria-hidden="true" />
+                </IconButton>
+              </div>
+
+              <dl className="m-0 space-y-2 text-ui-xs">
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-ui-2xs font-medium text-muted-foreground">Working directory</dt>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => copyText(session.cwd, 'folder path')}
+                      className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
+                    >
+                      <Copy size={11} aria-hidden="true" />
+                      <span>Copy</span>
+                    </Button>
+                  </div>
+                  <dd className="m-0 rounded bg-muted/45 px-2 py-1 font-mono text-ui-2xs break-all text-foreground">
+                    {session.cwd}
+                  </dd>
+                </div>
+
+                {gitContext?.repoRoot && gitContext.relativeSubdir ? (
+                  <div className="grid grid-cols-1 gap-1.5 rounded bg-muted/30 px-2 py-1.5">
+                    <div>
+                      <dt className="text-ui-2xs text-muted-foreground">Repository root</dt>
+                      <dd className="m-0 font-mono text-ui-2xs break-all text-foreground">
+                        {gitContext.repoRoot}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-ui-2xs text-muted-foreground">Relative subfolder</dt>
+                      <dd className="m-0 font-mono text-ui-2xs break-all text-foreground">
+                        {gitContext.relativeSubdir}
+                      </dd>
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between gap-1">
+                      <dt className="text-ui-2xs text-muted-foreground">Branch</dt>
+                      {gitContext?.branch ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => copyText(gitContext.branch ?? '', 'branch name')}
+                          className="h-4 px-1 text-ui-2xs text-muted-foreground hover:text-foreground"
+                        >
+                          <Copy size={10} aria-hidden="true" />
+                        </Button>
+                      ) : null}
+                    </div>
+                    <dd className="m-0 truncate font-mono text-ui-xs font-medium text-foreground">
+                      {branchLabel}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="text-ui-2xs text-muted-foreground">HEAD commit</dt>
+                    <dd className="m-0 font-mono text-ui-xs text-foreground">
+                      {gitContext?.headShortSha ?? (gitContext?.unborn ? 'Initial (no commits)' : '—')}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="text-ui-2xs text-muted-foreground">Working tree</dt>
+                    <dd
+                      className={cn(
+                        'm-0 text-ui-xs font-medium',
+                        dirtyCount > 0 ? 'text-warning' : 'text-foreground',
+                      )}
+                    >
+                      {dirtyCount > 0
+                        ? `${dirtyCount} uncommitted ${dirtyCount === 1 ? 'file' : 'files'}`
+                        : 'Clean'}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="text-ui-2xs text-muted-foreground">Worktree</dt>
+                    <dd className="m-0 text-ui-xs text-foreground">
+                      {gitContext?.isLinkedWorktree ? 'Linked worktree' : 'Primary worktree'}
+                    </dd>
+                  </div>
+                </div>
+
+                {gitContext?.upstream ? (
+                  <div className="border-t border-border/60 pt-1.5">
+                    <dt className="text-ui-2xs text-muted-foreground">Upstream tracking</dt>
+                    <dd className="m-0 flex flex-wrap items-center gap-1.5 font-mono text-ui-2xs text-foreground">
+                      <span>{gitContext.upstream}</span>
+                      {ahead > 0 || behind > 0 ? (
+                        <span className="text-muted-foreground">
+                          {`(${[ahead > 0 ? `${ahead} ahead` : null, behind > 0 ? `${behind} behind` : null].filter(Boolean).join(', ')})`}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">(up to date)</span>
+                      )}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            </PopoverContent>
+          </Popover>
+        </>
+      ) : null}
+    </div>
+  );
+}

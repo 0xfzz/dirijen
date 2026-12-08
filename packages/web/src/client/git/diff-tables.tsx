@@ -145,7 +145,7 @@ export function UnifiedDiffTable({
   onRowClick,
 }: UnifiedDiffTableProps) {
   return (
-    <div className={cn('font-mono text-ui-xs leading-5', wrap ? 'w-full' : 'min-w-max')}>
+    <div data-no-swipe="true" className={cn('font-mono text-ui-xs leading-5', wrap ? 'w-full' : 'min-w-max')}>
       {rows.map((row) => {
         const lineNumber =
           row.kind === 'removed' ? (row.oldLine ?? row.newLine) : (row.newLine ?? row.oldLine);
@@ -186,7 +186,7 @@ export function SplitDiffTable({
   onRowClick,
 }: SplitDiffTableProps) {
   return (
-    <div className="divide-y divide-border/20 font-mono text-ui-xs leading-5">
+    <div data-no-swipe="true" className="divide-y divide-border/20 font-mono text-ui-xs leading-5">
       {pairs.map((pair) => {
         const left = pair.left;
         const right = pair.right;

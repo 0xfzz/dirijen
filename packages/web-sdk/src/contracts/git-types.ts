@@ -97,6 +97,23 @@ export type GitPanelBlobOutcome =
   | { readonly state: 'vetoed'; readonly reason: string }
   | { readonly state: 'error'; readonly code: string; readonly message: string };
 
+/** Detailed working-directory and git branch summary for a session's `cwd`. */
+export interface SessionGitContext {
+  readonly cwd: string;
+  readonly isGitRepo: boolean;
+  readonly repoRoot?: string | undefined;
+  readonly relativeSubdir?: string | undefined;
+  readonly branch?: string | null | undefined;
+  readonly detached?: boolean | undefined;
+  readonly unborn?: boolean | undefined;
+  readonly headShortSha?: string | undefined;
+  readonly upstream?: string | undefined;
+  readonly ahead?: number | undefined;
+  readonly behind?: number | undefined;
+  readonly changedCount?: number | undefined;
+  readonly isLinkedWorktree?: boolean | undefined;
+}
+
 /** Repo-relative path check: rejects traversal, NULs, backslashes, and absolute paths. */
 export function isRepoPath(path: string): boolean {
   return (

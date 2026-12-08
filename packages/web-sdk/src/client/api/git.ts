@@ -5,10 +5,12 @@ import type {
   GitPanelPatchesOutcome,
   GitPanelSide,
   GitPanelStatusOutcome,
+  SessionGitContext,
 } from '@dirijen/web-sdk';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 export interface GitApi {
+  gitContext(id: string): Promise<SessionGitContext>;
   gitHistory(id: string): Promise<GitPanelHistoryOutcome>;
   gitStatus(id: string, opts: { mode: GitPanelMode; commit?: string }): Promise<GitPanelStatusOutcome>;
   gitPatch(
@@ -23,6 +25,7 @@ export interface GitApi {
 
 export function createGitApi(transport: HttpTransport): GitApi {
   return {
+    gitContext: (id) => transport.call('GET', `/api/sessions/${enc(id)}/git/context`),
     gitHistory: (id) => transport.call('GET', `/api/sessions/${enc(id)}/git/history`),
     gitStatus: (id, opts) =>
       transport.call(

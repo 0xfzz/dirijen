@@ -3,8 +3,8 @@ import type { ShellLayout } from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
 import { Overridable, Sheet, Slot, useToast } from '@dirijen/web-sdk/ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Group, Panel, Separator } from 'react-resizable-panels';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
@@ -22,8 +22,12 @@ import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
 import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
 import { useInspectorPanelRegistry } from './panels/registry.tsx';
 import type { Route } from './router/route.ts';
-import { ShellDialogs } from './shell-dialogs.tsx';
 import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
+
+const LazyShellDialogs = lazy(() =>
+  import('./shell-dialogs.tsx').then((mod) => ({ default: mod.ShellDialogs })),
+);
+
 import { SessionsSidebar, type SidebarActions } from './sidebar/sessions-sidebar.tsx';
 import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
 import { refusalOf } from './thread/controls/refusal.tsx';
@@ -547,9 +551,38 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
     />
   );
 
+  const dialogsEverOpenedRef = useRef(false);
+  const anyDialogOpen =
+    workspaceDialog.open ||
+    paneManager.paneDialog.open ||
+    worktreeTarget !== null ||
+    renameTarget !== null ||
+    deleteTarget !== null ||
+    policyOpen;
+  if (anyDialogOpen) dialogsEverOpenedRef.current = true;
+
+  const groupRef = useGroupRef();
   const wideDetail = panelRegistry.isWide(effectiveDetailTab);
-  const showGroup = !compact && (sessionsOpen || detailOpen);
-  const groupKey = `${sessionsOpen ? 's' : ''}-${detailOpen ? (wideDetail ? 'dw' : 'd') : ''}`;
+  const groupSig = `${sessionsOpen ? 's' : ''}-${detailOpen ? (wideDetail ? 'dw' : 'd') : ''}`;
+  const prevGroupSigRef = useRef<string | null>(null);
+
+  // Keep `<Group id="dirijen-shell">` stably mounted across panel/width toggles so
+  // switching between normal and wide inspector tabs never remounts `mainPane` or
+  // orphans a previous ResizeObserver tree inside `react-resizable-panels`.
+  useEffect(() => {
+    if (compact || (detailOpen && detailMaximized)) return;
+    if (prevGroupSigRef.current === null) {
+      prevGroupSigRef.current = groupSig;
+      return;
+    }
+    if (prevGroupSigRef.current === groupSig) return;
+    prevGroupSigRef.current = groupSig;
+    try {
+      groupRef.current?.setLayout(resolveGroupLayout(layout, sessionsOpen, detailOpen, wideDetail));
+    } catch {
+      // Panels settle on next commit if layout update races mount.
+    }
+  }, [compact, detailMaximized, detailOpen, groupRef, groupSig, layout, sessionsOpen, wideDetail]);
 
   return (
     <SessionSyncProvider sync={sessionSync}>
@@ -592,9 +625,9 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
                   <div className="hidden">{mainPane}</div>
                   <div className="min-h-0 flex-1">{detail}</div>
                 </>
-              ) : showGroup ? (
+              ) : (
                 <Group
-                  key={groupKey}
+                  groupRef={groupRef}
                   id="dirijen-shell"
                   orientation="horizontal"
                   className="min-h-0 flex-1"
@@ -637,38 +670,40 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
                     </>
                   ) : null}
                 </Group>
-              ) : (
-                <div className="min-h-0 flex-1">{mainPane}</div>
               )
             }
           />
         </div>
 
-        <ShellDialogs
-          client={client}
-          allSessions={allSessions}
-          selectedId={selectedId}
-          activeSessionId={session?.id}
-          currentPaneState={currentPaneState}
-          paneCount={sessionsState.panes.length}
-          workspaceDialog={workspaceDialog}
-          onWorkspaceDialogOpenChange={(open) => setWorkspaceDialog((prev) => ({ ...prev, open }))}
-          paneDialog={paneManager.paneDialog}
-          onPaneDialogOpenChange={(open) => paneManager.setPaneDialog((prev) => ({ ...prev, open }))}
-          worktreeTarget={worktreeTarget}
-          onClearWorktreeTarget={() => setWorktreeTarget(null)}
-          renameTarget={renameTarget}
-          onClearRenameTarget={() => setRenameTarget(null)}
-          deleteTarget={deleteTarget}
-          onClearDeleteTarget={() => setDeleteTarget(null)}
-          policyOpen={policyOpen}
-          onPolicyOpenChange={setPolicyOpen}
-          onSelect={onSelect}
-          onOpenPane={paneManager.handleOpenPane}
-          onOpenNewSession={openNewSession}
-          commitPaneState={commitPaneState}
-          sessionsActions={sessionsState}
-        />
+        {dialogsEverOpenedRef.current ? (
+          <Suspense fallback={null}>
+            <LazyShellDialogs
+              client={client}
+              allSessions={allSessions}
+              selectedId={selectedId}
+              activeSessionId={session?.id}
+              currentPaneState={currentPaneState}
+              paneCount={sessionsState.panes.length}
+              workspaceDialog={workspaceDialog}
+              onWorkspaceDialogOpenChange={(open) => setWorkspaceDialog((prev) => ({ ...prev, open }))}
+              paneDialog={paneManager.paneDialog}
+              onPaneDialogOpenChange={(open) => paneManager.setPaneDialog((prev) => ({ ...prev, open }))}
+              worktreeTarget={worktreeTarget}
+              onClearWorktreeTarget={() => setWorktreeTarget(null)}
+              renameTarget={renameTarget}
+              onClearRenameTarget={() => setRenameTarget(null)}
+              deleteTarget={deleteTarget}
+              onClearDeleteTarget={() => setDeleteTarget(null)}
+              policyOpen={policyOpen}
+              onPolicyOpenChange={setPolicyOpen}
+              onSelect={onSelect}
+              onOpenPane={paneManager.handleOpenPane}
+              onOpenNewSession={openNewSession}
+              commitPaneState={commitPaneState}
+              sessionsActions={sessionsState}
+            />
+          </Suspense>
+        ) : null}
         <SelectionMentionAction />
       </AttentionSlotProvider>
     </SessionSyncProvider>

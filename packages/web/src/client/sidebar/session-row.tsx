@@ -132,18 +132,25 @@ export function SessionRowItem({
                 onSelect(session.id);
                 onNavigated?.();
               }}
-              style={selected ? { backgroundColor: tone.active } : undefined}
+              style={
+                selected
+                  ? {
+                      backgroundColor: tone.active,
+                      boxShadow: `inset 0 0 0 1px ${tone.border}`,
+                    }
+                  : undefined
+              }
               className={cn(
-                'h-auto min-h-10.5 w-full flex-col items-stretch justify-start gap-0.5 rounded-lg px-2 py-1.5 text-left font-normal whitespace-normal',
+                'h-auto min-h-9 w-full flex-col items-stretch justify-start gap-0.5 rounded-md px-2 py-1.5 text-left font-normal whitespace-normal',
                 canDrag ? 'active:cursor-grabbing' : '',
                 hasMenu ? 'pr-8 touch-or-compact:pr-9' : '',
                 selected
-                  ? 'text-foreground shadow-2xs hover:brightness-98 dark:hover:brightness-105'
-                  : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.05]',
+                  ? 'text-foreground hover:brightness-98 dark:hover:brightness-105'
+                  : 'text-foreground/90 hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.045]',
               )}
             >
               <span className="flex w-full items-center gap-1.5">
-                <span className="min-w-0 flex-1 truncate text-ui-md font-medium">{title}</span>
+                <span className="min-w-0 flex-1 truncate text-ui-sm font-medium">{title}</span>
                 {inOpenPane && !selected ? (
                   <span
                     title="Open in split pane"

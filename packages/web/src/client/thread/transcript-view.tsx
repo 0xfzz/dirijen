@@ -12,7 +12,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { ArrowBendUpLeft, ArrowDown, CaretRight, ChatCircleDots, CircleNotch } from '@phosphor-icons/react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { BlockView } from '../transcript/block-view.tsx';
@@ -24,12 +24,16 @@ interface TranscriptViewProps {
   busy?: boolean;
   hasOlder?: boolean | undefined;
   loadingOlder?: boolean | undefined;
+  initialVisibleCount?: number | undefined;
   onLoadOlder?: (() => void) | undefined;
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
 }
 
 /** Distance from the bottom, in px, that still counts as "pinned" (exceeds pb-16 = 64px padding). */
 const PIN_THRESHOLD = 72;
+const INITIAL_VISIBLE_MESSAGES = 60;
+const VISIBLE_WINDOW_STEP = 60;
+const MESSAGE_ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: 'auto 96px' } as const;
 
 function distanceFromBottom(node: HTMLElement): number {
   return node.scrollHeight - node.scrollTop - node.clientHeight;
@@ -260,6 +264,7 @@ const MessageRow = memo(function MessageRow({
     <div
       data-role={message.role}
       data-agent-id={message.agentId ?? undefined}
+      style={MESSAGE_ROW_STYLE}
       className={isUser ? 'group flex min-w-0 justify-end' : 'group flex min-w-0 justify-start'}
     >
       <DisplayTarget
@@ -396,6 +401,7 @@ export function TranscriptView({
   busy = false,
   hasOlder = false,
   loadingOlder = false,
+  initialVisibleCount = INITIAL_VISIBLE_MESSAGES,
   onLoadOlder,
   resolveAttachmentUrl,
 }: TranscriptViewProps) {
@@ -409,6 +415,32 @@ export function TranscriptView({
   const jumpRafRef = useRef<number | null>(null);
   const layoutSettlingRef = useRef(false);
   const layoutRafRef = useRef<number | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
+  const prevFirstMsgIdRef = useRef<string | null>(null);
+  const pendingExpandHeightRef = useRef<number | null>(null);
+
+  const firstMsgId = messages[0]?.id ?? null;
+  if (firstMsgId !== prevFirstMsgIdRef.current) {
+    prevFirstMsgIdRef.current = firstMsgId;
+    pendingExpandHeightRef.current = null;
+    if (visibleLimit !== initialVisibleCount) {
+      setVisibleLimit(initialVisibleCount);
+    }
+  }
+
+  const hiddenCount = Math.max(0, messages.length - visibleLimit);
+  const visibleMessages = useMemo(
+    () => (hiddenCount > 0 ? messages.slice(hiddenCount) : messages),
+    [hiddenCount, messages],
+  );
+
+  const showEarlier = useCallback((): void => {
+    const node = scrollerRef.current;
+    if (node !== null && pendingExpandHeightRef.current === null) {
+      pendingExpandHeightRef.current = node.scrollHeight;
+    }
+    setVisibleLimit((prev) => prev + VISIBLE_WINDOW_STEP);
+  }, []);
 
   const snapToBottom = useCallback((stopMomentum = false): void => {
     const node = scrollerRef.current;
@@ -542,13 +574,32 @@ export function TranscriptView({
     const next = distance <= PIN_THRESHOLD;
     pinnedRef.current = next;
     setPinned(next);
-  }, [snapToBottom]);
 
-  // Re-pin after new content only when the user has not scrolled away.
+    if (scrollTop < 140 && hiddenCount > 0) {
+      showEarlier();
+    }
+  }, [hiddenCount, showEarlier, snapToBottom]);
+
+  // Preserve viewport position when prepending earlier windowed messages; otherwise stay pinned.
   useLayoutEffect(() => {
-    void messages;
+    const expandBefore = pendingExpandHeightRef.current;
+    if (expandBefore !== null) {
+      pendingExpandHeightRef.current = null;
+      const node = scrollerRef.current;
+      if (node !== null) {
+        const delta = node.scrollHeight - expandBefore;
+        if (delta > 0) node.scrollTop += delta;
+        metricsRef.current = {
+          scrollTop: node.scrollTop,
+          clientHeight: node.clientHeight,
+          scrollHeight: node.scrollHeight,
+        };
+      }
+      return;
+    }
+    void visibleMessages;
     if (pinnedRef.current) snapToBottom();
-  }, [messages, snapToBottom]);
+  }, [snapToBottom, visibleMessages]);
 
   // Keep pinned when async blocks, pane switches, or viewport/keyboard resizes change transcript height.
   useEffect(() => {
@@ -614,6 +665,13 @@ export function TranscriptView({
           ref={innerRef}
           className="mx-auto w-full max-w-[var(--chat-content-max-width)] space-y-6 px-4 pt-6 pb-16 max-compact:px-3"
         >
+          {hiddenCount > 0 ? (
+            <div className="flex justify-center">
+              <Button type="button" variant="outline" size="sm" onClick={showEarlier}>
+                {`Show earlier messages (${hiddenCount} older)`}
+              </Button>
+            </div>
+          ) : null}
           {hasOlder ? (
             <div className="flex justify-center">
               <Button type="button" variant="outline" size="sm" onClick={onLoadOlder} disabled={loadingOlder}>
@@ -644,7 +702,7 @@ export function TranscriptView({
               />
             </div>
           ) : (
-            messages.map((message) => (
+            visibleMessages.map((message) => (
               <MessageRow key={message.id} message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
             ))
           )}

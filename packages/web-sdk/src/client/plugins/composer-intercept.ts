@@ -75,3 +75,29 @@ export async function runComposerInterceptors(
   await dispatch(0, initial);
   return !cancelled;
 }
+
+export type ComposerPromptMode = 'replace' | 'append' | 'send';
+
+export interface ComposerPromptDispatch {
+  readonly text: string;
+  readonly mode: ComposerPromptMode;
+  readonly onBusy?: 'queue' | 'steer';
+}
+
+type ComposerPromptListener = (request: ComposerPromptDispatch) => void;
+const promptDispatchListeners = new Set<ComposerPromptListener>();
+
+export function subscribeComposerPromptDispatch(listener: ComposerPromptListener): () => void {
+  promptDispatchListeners.add(listener);
+  return () => {
+    promptDispatchListeners.delete(listener);
+  };
+}
+
+export function dispatchComposerPrompt(request: ComposerPromptDispatch): boolean {
+  if (request.text.trim() === '' || promptDispatchListeners.size === 0) return false;
+  for (const listener of promptDispatchListeners) {
+    listener(request);
+  }
+  return true;
+}

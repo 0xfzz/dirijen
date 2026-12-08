@@ -79,6 +79,7 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
 
 /** Opaque body for any error whose details must never reach a client. */
 const INTERNAL_ERROR_MESSAGE = 'internal server error';
+const SECURITY_HEADER_ENTRIES = Object.entries(SECURITY_RESPONSE_HEADERS);
 
 interface ErrorShape {
   status: ContentfulStatusCode;
@@ -173,7 +174,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
 
   app.use('*', async (c, next) => {
     await next();
-    for (const [name, value] of Object.entries(SECURITY_RESPONSE_HEADERS)) {
+    for (const [name, value] of SECURITY_HEADER_ENTRIES) {
       c.header(name, value);
     }
     if (c.req.path.startsWith('/api/')) {
@@ -187,7 +188,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
 
   app.onError((err, c) => {
     const shaped = extractErrorShape(err);
-    for (const [name, value] of Object.entries(SECURITY_RESPONSE_HEADERS)) {
+    for (const [name, value] of SECURITY_HEADER_ENTRIES) {
       c.header(name, value);
     }
     c.header('cache-control', 'no-store');

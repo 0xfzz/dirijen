@@ -1,6 +1,6 @@
 import { Button, CopyButton, Separator, useToast } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, memo, type ReactNode } from 'react';
 import { isFileUrl, isSafeHttpUrl, lexMarkdown, type MarkdownToken } from '@/lib/engines/markdown.ts';
 
 /**
@@ -21,7 +21,11 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
         </span>
         <CopyButton text={code} label="Copy code" />
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-ui-sm leading-relaxed text-foreground">
+      <pre
+        data-scrollable-x="true"
+        data-no-swipe="true"
+        className="overflow-x-auto overscroll-x-contain p-3 font-mono text-ui-sm leading-relaxed text-foreground"
+      >
         <code>{code}</code>
       </pre>
     </div>
@@ -173,7 +177,12 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
     }
     case 'table':
       return (
-        <div key={key} className="my-2 overflow-x-auto rounded-lg border border-border">
+        <div
+          key={key}
+          data-scrollable-x="true"
+          data-no-swipe="true"
+          className="my-2 overflow-x-auto overscroll-x-contain rounded-lg border border-border"
+        >
           <table className="w-full border-collapse text-left text-ui-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40">
@@ -273,11 +282,11 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
   }
 }
 
-export function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const tokens = lexMarkdown(text);
   return (
     <div data-block="text" className="min-w-0 max-w-full space-y-2 text-foreground">
       {tokens.map((token, idx) => renderBlockToken(token, `b-${idx}`))}
     </div>
   );
-}
+});

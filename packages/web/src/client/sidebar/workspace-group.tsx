@@ -76,18 +76,23 @@ export function WorkspaceGroupSection({
       {...dropProps}
       style={{ backgroundColor: tone.bg, borderColor: tone.border }}
       className={cn(
-        'group/ws mb-2.5 rounded-xl border p-1.5 transition-all last:mb-0',
+        'group/ws mb-2 rounded-lg border p-1 transition-all last:mb-0',
         isDropTarget ? 'ring-2 ring-primary/70 ring-offset-1 ring-offset-sidebar' : '',
         isDropAvailable && !isDropTarget ? 'border-dashed' : '',
       )}
     >
-      <div className="flex items-center justify-between gap-1 px-1 py-0.5">
-        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-ui-xs font-semibold tracking-tight text-foreground transition-colors [&[data-state=open]>svg:first-child]:rotate-90">
+      <div className="flex items-center justify-between gap-1 px-1 py-0.5 select-none">
+        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-ui-xs font-semibold tracking-tight text-foreground/95 transition-colors hover:text-foreground [&[data-state=open]>svg:first-child]:rotate-90">
           <CaretRight
             size={10}
             weight="bold"
-            className="shrink-0 text-muted-foreground transition-transform"
+            className="shrink-0 text-muted-foreground/80 transition-transform"
             aria-hidden="true"
+          />
+          <span
+            aria-hidden="true"
+            style={{ backgroundColor: tone.accent }}
+            className="size-1.5 shrink-0 rounded-full"
           />
           <DisplayTarget
             input={{
@@ -109,7 +114,9 @@ export function WorkspaceGroupSection({
               Drop here
             </span>
           ) : (
-            <span className="px-1 font-mono text-ui-2xs text-muted-foreground">{group.totalCount}</span>
+            <span className="rounded bg-foreground/[0.055] px-1.5 py-0.2 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+              {group.totalCount}
+            </span>
           )}
 
           {onCreateInWorkspace === undefined || view !== 'active' ? null : (
@@ -164,7 +171,7 @@ export function WorkspaceGroupSection({
         </div>
       </div>
 
-      <CollapsibleContent className="mt-1 space-y-1.5">
+      <CollapsibleContent style={{ borderColor: tone.border }} className="mt-1 space-y-1 border-t pt-1">
         {visibleSessions.length > 0 ? (
           <ul className="space-y-0.5">
             {visibleSessions.map((session) => (
@@ -181,7 +188,7 @@ export function WorkspaceGroupSection({
             ))}
           </ul>
         ) : (
-          <div className="rounded-lg border border-dashed border-border/70 bg-background/50 px-2.5 py-2 text-center text-ui-xs text-muted-foreground">
+          <div className="px-2 py-1.5 text-center text-ui-2xs text-muted-foreground/75">
             No conversations yet
           </div>
         )}

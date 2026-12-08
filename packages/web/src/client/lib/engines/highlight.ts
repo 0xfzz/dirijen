@@ -130,17 +130,42 @@ const TOKEN_CLASS_NAMES: Readonly<Record<ShjToken, string>> = {
   err: 'text-destructive',
 };
 
-/** Create a `HighlightEngine` backed by `@speed-highlight/core`. */
+const HIGHLIGHT_LINE_CACHE_MAX = 8192;
+const HIGHLIGHT_LINE_MAX_CHARS = 512;
+
+/** Create a `HighlightEngine` backed by `@speed-highlight/core` with a bounded line LRU cache. */
 export function createSpeedHighlightEngine(
   extraLanguages: Readonly<Record<string, ShjLanguageData>> = {},
 ): HighlightEngine {
   const languages: Record<string, ShjLanguageData> = { ...SHJ_LANGUAGES, ...extraLanguages };
+  const tokenizeOpts = { languages };
+  const langCache = new Map<string, string>();
+  const lineCacheByLang = new Map<string, Map<string, readonly HighlightToken[]>>();
+  let totalCachedLines = 0;
 
   const resolveLanguage = (language: string): string => {
+    const cached = langCache.get(language);
+    if (cached !== undefined) return cached;
     const normalized = language.trim().toLowerCase();
-    if (normalized === '') return 'plain';
-    const mapped = LANGUAGE_ALIASES[normalized] ?? normalized;
-    return mapped in languages ? mapped : 'plain';
+    let resolved = 'plain';
+    if (normalized !== '') {
+      const mapped = LANGUAGE_ALIASES[normalized] ?? normalized;
+      if (mapped in languages) resolved = mapped;
+    }
+    if (langCache.size < 128) langCache.set(language, resolved);
+    return resolved;
+  };
+
+  const evictOldest = (): void => {
+    for (const [lang, perLang] of lineCacheByLang) {
+      const oldestKey = perLang.keys().next().value;
+      if (oldestKey !== undefined) {
+        perLang.delete(oldestKey);
+        totalCachedLines -= 1;
+        if (perLang.size === 0) lineCacheByLang.delete(lang);
+        return;
+      }
+    }
   };
 
   return {
@@ -152,6 +177,20 @@ export function createSpeedHighlightEngine(
       const grammar = languages[langKey] ?? plain;
       if (grammar === plain) return [{ text: line }];
 
+      const cacheable = line.length <= HIGHLIGHT_LINE_MAX_CHARS;
+      let perLang: Map<string, readonly HighlightToken[]> | undefined;
+      if (cacheable) {
+        perLang = lineCacheByLang.get(langKey);
+        if (perLang !== undefined) {
+          const cached = perLang.get(line);
+          if (cached !== undefined) {
+            perLang.delete(line);
+            perLang.set(line, cached);
+            return cached;
+          }
+        }
+      }
+
       const tokens: HighlightToken[] = [];
       tokenizeWith(
         line,
@@ -160,8 +199,20 @@ export function createSpeedHighlightEngine(
           if (text === '') return;
           tokens.push(kind !== undefined ? { text, kind } : { text });
         },
-        { languages },
+        tokenizeOpts,
       );
+
+      if (cacheable) {
+        if (!perLang) {
+          perLang = new Map();
+          lineCacheByLang.set(langKey, perLang);
+        }
+        if (totalCachedLines >= HIGHLIGHT_LINE_CACHE_MAX) {
+          evictOldest();
+        }
+        perLang.set(line, tokens);
+        totalCachedLines += 1;
+      }
       return tokens;
     },
 

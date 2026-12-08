@@ -12,7 +12,7 @@ import {
   TooltipTrigger,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Check, DotsThree, PushPin } from '@phosphor-icons/react';
+import { Check, PushPin, SidebarSimple } from '@phosphor-icons/react';
 import { useState } from 'react';
 import {
   COMPACT_PIN_LIMIT,
@@ -102,7 +102,7 @@ export function PanelLauncher({
 
   return (
     <div
-      className="flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/35 p-0.5"
+      className="flex items-center gap-0.5 rounded-md bg-muted/45 p-0.5"
       role="toolbar"
       aria-label="Right panel controls"
       data-ui="panel-launcher"
@@ -120,10 +120,10 @@ export function PanelLauncher({
               ? 'hidden @[460px]/thread:inline-flex'
               : 'hidden @[240px]/thread:inline-flex'
           : idx >= 2
-            ? 'hidden @[350px]/thread:inline-flex'
+            ? 'hidden @[350px]/thread:inline-flex @[860px]/workspace:inline-flex'
             : idx === 1
-              ? 'hidden @[280px]/thread:inline-flex'
-              : 'hidden @[240px]/thread:inline-flex';
+              ? 'hidden @[280px]/thread:inline-flex @[780px]/workspace:inline-flex'
+              : 'hidden @[240px]/thread:inline-flex @[700px]/workspace:inline-flex';
         return (
           <Tooltip key={entry.id}>
             <TooltipTrigger asChild>
@@ -137,14 +137,14 @@ export function PanelLauncher({
                 data-panel-id={entry.id}
                 onClick={() => onToggle(entry.id)}
                 className={cn(
-                  'relative size-7 rounded-md',
+                  'relative size-6.5 rounded-[5px] coarse:before:-inset-x-0.5',
                   containerHideCls,
                   active
-                    ? 'bg-background text-foreground shadow-elev-1'
+                    ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/70'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                {plugin?.renderIcon(15) ?? null}
+                {plugin?.renderIcon(14) ?? null}
               </Button>
             </TooltipTrigger>
             <TooltipContent>
@@ -170,13 +170,13 @@ export function PanelLauncher({
                 aria-haspopup="menu"
                 data-ui="panel-launcher-more"
                 className={cn(
-                  'relative size-7 rounded-md',
+                  'relative size-6.5 rounded-[5px] coarse:before:-inset-x-0.5',
                   unpinnedActive
-                    ? 'bg-background text-foreground shadow-elev-1'
+                    ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/70'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                <DotsThree size={16} weight="bold" aria-hidden="true" />
+                <SidebarSimple size={14} className="-scale-x-100" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>

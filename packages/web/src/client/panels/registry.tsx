@@ -5,12 +5,7 @@ import {
 } from '@dirijen/web-sdk/client';
 import { EmptyState, ScrollArea } from '@dirijen/web-sdk/ui';
 import { FolderOpen, GitDiff, SlidersHorizontal, Terminal, Wrench } from '@phosphor-icons/react';
-import { useMemo, useSyncExternalStore } from 'react';
-import { FilesPanel } from '@/files/files-panel.tsx';
-import { GitPanel } from '@/git/git-panel.tsx';
-import { SessionControls } from '../thread/controls/session-controls.tsx';
-import { LogsPanel } from './logs-panel.tsx';
-import { OverviewPanel } from './overview-panel.tsx';
+import { lazy, Suspense, useMemo, useSyncExternalStore } from 'react';
 import { getRightPanelMeta, RIGHT_PANELS, type RightPanelId } from './panel-pins.ts';
 import {
   createInspectorPanelRegistry,
@@ -18,6 +13,16 @@ import {
   type InspectorPanelRegistry,
   type InspectorPanelRenderContext,
 } from './plugin-registry.ts';
+
+const LazyFilesPanel = lazy(() => import('@/files/files-panel.tsx').then((m) => ({ default: m.FilesPanel })));
+const LazyGitPanel = lazy(() => import('@/git/git-panel.tsx').then((m) => ({ default: m.GitPanel })));
+const LazySessionControls = lazy(() =>
+  import('../thread/controls/session-controls.tsx').then((m) => ({ default: m.SessionControls })),
+);
+const LazyLogsPanel = lazy(() => import('./logs-panel.tsx').then((m) => ({ default: m.LogsPanel })));
+const LazyOverviewPanel = lazy(() =>
+  import('./overview-panel.tsx').then((m) => ({ default: m.OverviewPanel })),
+);
 
 export type { InspectorPanelPlugin, InspectorPanelRegistry, InspectorPanelRenderContext };
 export { createInspectorPanelRegistry };
@@ -27,20 +32,35 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     ...getRightPanelMeta('files'),
     wide: true,
     renderIcon: (size) => <FolderOpen size={size} aria-hidden="true" />,
-    renderBody: ({ session }) => <FilesPanel session={session} />,
+    renderBody: ({ session }) => (
+      <Suspense fallback={null}>
+        <LazyFilesPanel session={session} />
+      </Suspense>
+    ),
   },
   {
     ...getRightPanelMeta('git'),
     wide: true,
     renderIcon: (size) => <GitDiff size={size} aria-hidden="true" />,
-    renderBody: ({ session, open }) => <GitPanel session={session} active={open} />,
+    renderBody: ({ session, open }) => (
+      <Suspense fallback={null}>
+        <LazyGitPanel session={session} active={open} />
+      </Suspense>
+    ),
   },
   {
     ...getRightPanelMeta('overview'),
     badgeCount: ({ waitingCount }) => waitingCount,
     renderIcon: (size) => <SlidersHorizontal size={size} aria-hidden="true" />,
     renderBody: ({ session, workspace, waiting, onOpenPolicy }) => (
-      <OverviewPanel session={session} workspace={workspace} waiting={waiting} onOpenPolicy={onOpenPolicy} />
+      <Suspense fallback={null}>
+        <LazyOverviewPanel
+          session={session}
+          workspace={workspace}
+          waiting={waiting}
+          onOpenPolicy={onOpenPolicy}
+        />
+      </Suspense>
     ),
   },
   {
@@ -61,7 +81,9 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
         <ScrollArea className="h-full">
           <div className="p-3">
             {/* Keyed by session: staged values and refusals belong to one conversation. */}
-            <SessionControls key={session.id} client={client} session={session} messages={messages} />
+            <Suspense fallback={null}>
+              <LazySessionControls key={session.id} client={client} session={session} messages={messages} />
+            </Suspense>
           </div>
         </ScrollArea>
       ),
@@ -69,7 +91,11 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
   {
     ...getRightPanelMeta('logs'),
     renderIcon: (size) => <Terminal size={size} aria-hidden="true" />,
-    renderBody: ({ open }) => <LogsPanel active={open} />,
+    renderBody: ({ open }) => (
+      <Suspense fallback={null}>
+        <LazyLogsPanel active={open} />
+      </Suspense>
+    ),
   },
 ];
 

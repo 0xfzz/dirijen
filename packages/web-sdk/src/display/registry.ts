@@ -46,10 +46,12 @@ export function orderTranslators(translators: readonly DisplayTranslator[]): Dis
 
 export function createDisplayAdapter(initial: readonly DisplayTranslator[] = []): DisplayAdapter {
   const list = [...initial];
+  let ordered = orderTranslators(list);
   const listeners = new Set<() => void>();
   let version = 0;
 
   const notify = (): void => {
+    ordered = orderTranslators(list);
     version += 1;
     for (const listener of listeners) {
       listener();
@@ -58,7 +60,7 @@ export function createDisplayAdapter(initial: readonly DisplayTranslator[] = [])
 
   return {
     get translators() {
-      return list;
+      return ordered;
     },
 
     subscribe(listener) {
@@ -85,7 +87,10 @@ export function createDisplayAdapter(initial: readonly DisplayTranslator[] = [])
     },
 
     translate(input, sdk) {
-      const chain = orderTranslators(list).filter((translator) => matches(translator, input));
+      const chain: DisplayTranslator[] = [];
+      for (const translator of ordered) {
+        if (matches(translator, input)) chain.push(translator);
+      }
       let index = 0;
       const next = (): DisplayUnit | null => {
         const translator = chain[index++];

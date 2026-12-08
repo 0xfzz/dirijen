@@ -97,6 +97,8 @@ export async function bootstrapPlugins(options: {
         document.head.appendChild(link);
       }
       if (plugin.clientUrl !== undefined) {
+        const { ensureHostGlobals } = await import('./host-globals.ts');
+        ensureHostGlobals();
         const module = (await import(/* @vite-ignore */ plugin.clientUrl)) as {
           default?: { activate?: (sdk: ClientPluginSdk) => unknown };
           activate?: (sdk: ClientPluginSdk) => unknown;

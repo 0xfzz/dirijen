@@ -6,7 +6,7 @@
  */
 
 import { realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import {
   type GitPanelBlobOutcome,
   type GitPanelCommit,
@@ -20,6 +20,7 @@ import {
   type GitPanelStatusOutcome,
   isCommitSha,
   isRepoPath,
+  type SessionGitContext,
 } from '@dirijen/web-sdk';
 import { isPathInside, readBoundedFile } from '../files/fs-safety.ts';
 import { defaultGitRunner, type GitExecResult, type GitRunner } from './git-runner.ts';
@@ -634,5 +635,141 @@ export async function readGitBlob(
     state: 'ok',
     text: res.stdout.slice(0, GIT_PANEL_MAX_BLOB_BYTES),
     truncated: utf8ByteLength(res.stdout) > GIT_PANEL_MAX_BLOB_BYTES,
+  };
+}
+
+export interface ParsedBranchHeaders {
+  readonly branch: string | null;
+  readonly detached: boolean;
+  readonly unborn: boolean;
+  readonly headShortSha?: string | undefined;
+  readonly upstream?: string | undefined;
+  readonly ahead?: number | undefined;
+  readonly behind?: number | undefined;
+}
+
+export function parsePorcelainBranchHeadersZ(output: string): ParsedBranchHeaders {
+  let branch: string | null = null;
+  let detached = false;
+  let unborn = false;
+  let headShortSha: string | undefined;
+  let upstream: string | undefined;
+  let ahead: number | undefined;
+  let behind: number | undefined;
+
+  for (const record of output.split('\0')) {
+    if (!record.startsWith('# ')) continue;
+    if (record.startsWith('# branch.oid ')) {
+      const oid = record.slice('# branch.oid '.length).trim();
+      if (oid === '(initial)') {
+        unborn = true;
+      } else if (isCommitSha(oid)) {
+        headShortSha = oid.slice(0, 7);
+      }
+    } else if (record.startsWith('# branch.head ')) {
+      const head = record.slice('# branch.head '.length).trim();
+      if (head === '(detached)') {
+        detached = true;
+        branch = null;
+      } else if (head !== '') {
+        branch = head;
+      }
+    } else if (record.startsWith('# branch.upstream ')) {
+      const up = record.slice('# branch.upstream '.length).trim();
+      if (up !== '') upstream = up;
+    } else if (record.startsWith('# branch.ab ')) {
+      const match = /^\+(\d+)\s+-(\d+)$/.exec(record.slice('# branch.ab '.length).trim());
+      if (match) {
+        ahead = Number(match[1]);
+        behind = Number(match[2]);
+      }
+    }
+  }
+
+  return {
+    branch,
+    detached,
+    unborn,
+    ...(headShortSha !== undefined ? { headShortSha } : {}),
+    ...(upstream !== undefined ? { upstream } : {}),
+    ...(ahead !== undefined ? { ahead } : {}),
+    ...(behind !== undefined ? { behind } : {}),
+  };
+}
+
+export async function readGitContext(
+  cwd: string,
+  runner: GitRunner = defaultGitRunner,
+): Promise<SessionGitContext> {
+  const normalizedCwd = resolve(cwd);
+  const realCwd = await realpath(normalizedCwd).catch(() => normalizedCwd);
+
+  const [statusRes, revParseRes] = await Promise.all([
+    runGit(runner, normalizedCwd, [...GLOBAL_SAFETY_ARGS, 'status', '--porcelain=v2', '--branch', '-z']),
+    runGit(
+      runner,
+      normalizedCwd,
+      [...GLOBAL_SAFETY_ARGS, 'rev-parse', '--show-toplevel', '--git-dir', '--git-common-dir'],
+      16 * 1024,
+    ),
+  ]);
+
+  if (!statusRes.ok || statusRes.exitCode !== 0) {
+    return { cwd: normalizedCwd, isGitRepo: false };
+  }
+
+  const headers = parsePorcelainBranchHeadersZ(statusRes.stdout);
+  const changedCount = parsePorcelainV2(statusRes.stdout).filter(
+    (entry) => entry.staged || entry.worktree || entry.untracked,
+  ).length;
+
+  let repoRoot: string | undefined;
+  let relativeSubdir: string | undefined;
+  let isLinkedWorktree: boolean | undefined;
+
+  if (revParseRes.ok && revParseRes.exitCode === 0) {
+    const lines = revParseRes.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '');
+    const rawTop = lines[0];
+    const rawGitDir = lines[1];
+    const rawCommonDir = lines[2];
+
+    if (rawTop !== undefined) {
+      const resolvedTop = await realpath(resolve(normalizedCwd, rawTop)).catch(() =>
+        resolve(normalizedCwd, rawTop),
+      );
+      repoRoot = resolvedTop;
+      const rel = relative(resolvedTop, realCwd).replace(/\\/g, '/');
+      if (rel !== '' && !rel.startsWith('..')) {
+        relativeSubdir = rel;
+      }
+    }
+    if (rawGitDir !== undefined && rawCommonDir !== undefined) {
+      const absGitDir = await realpath(resolve(normalizedCwd, rawGitDir)).catch(() =>
+        resolve(normalizedCwd, rawGitDir),
+      );
+      const absCommonDir = await realpath(resolve(normalizedCwd, rawCommonDir)).catch(() =>
+        resolve(normalizedCwd, rawCommonDir),
+      );
+      isLinkedWorktree = absGitDir !== absCommonDir;
+    }
+  }
+
+  return {
+    cwd: normalizedCwd,
+    isGitRepo: true,
+    ...(repoRoot !== undefined ? { repoRoot } : {}),
+    ...(relativeSubdir !== undefined ? { relativeSubdir } : {}),
+    branch: headers.branch,
+    ...(headers.detached ? { detached: true } : {}),
+    ...(headers.unborn ? { unborn: true } : {}),
+    ...(headers.headShortSha !== undefined ? { headShortSha: headers.headShortSha } : {}),
+    ...(headers.upstream !== undefined ? { upstream: headers.upstream } : {}),
+    ...(headers.ahead !== undefined ? { ahead: headers.ahead } : {}),
+    ...(headers.behind !== undefined ? { behind: headers.behind } : {}),
+    changedCount,
+    ...(isLinkedWorktree !== undefined ? { isLinkedWorktree } : {}),
   };
 }

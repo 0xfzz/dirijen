@@ -66,8 +66,8 @@ function PaneCard({
       data-drop-target={dropActive ? 'true' : undefined}
       {...dropProps}
       className={cn(
-        'rounded-xl border border-border/75 bg-card/55 p-1.5 transition-colors',
-        isActive ? 'border-ring/65 bg-card shadow-2xs' : '',
+        'rounded-lg p-1 transition-colors',
+        isActive ? 'bg-sidebar-accent/70' : '',
         dropActive ? 'ring-2 ring-primary/70' : '',
       )}
     >

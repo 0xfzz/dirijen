@@ -9,6 +9,11 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { ShieldCheck, SlidersHorizontal } from '@phosphor-icons/react';
 import { useApp } from '../hooks/app-context.tsx';
+import {
+  formatGitBranchLabel,
+  formatGitStatusTokens,
+  useSessionGitContext,
+} from '../hooks/use-git-context.ts';
 import { declaredDefaultMode, liveModeLabel, liveModelLabel } from '../lib/live-values.ts';
 import { sessionStateLabel } from '../sidebar/session-title.ts';
 import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
@@ -30,6 +35,7 @@ interface OverviewPanelProps {
 export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: OverviewPanelProps) {
   const { client } = useApp();
   const { adapter } = useAdapterInfo(client, session?.adapterId);
+  const { gitContext } = useSessionGitContext(session);
 
   if (session === undefined) {
     return (
@@ -53,6 +59,8 @@ export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: Ove
     );
   }
 
+  const branchLabel = formatGitBranchLabel(gitContext);
+  const gitDetail = formatGitStatusTokens(gitContext).join(' · ');
   const facts: FactItem[] = [
     { label: 'Adapter', value: session.adapterId },
     { label: 'State', value: sessionStateLabel(session.state), mono: false },
@@ -60,6 +68,21 @@ export function OverviewPanel({ session, workspace, waiting, onOpenPolicy }: Ove
     { label: 'Mode', value: liveModeLabel(session, declaredDefaultMode(session.availableModes)) },
     { label: 'Workspace', value: workspace?.name ?? session.workspaceId, mono: false },
     { label: 'Folder', value: session.cwd, copyable: true },
+    ...(gitContext?.repoRoot !== undefined && gitContext.relativeSubdir !== undefined
+      ? [
+          { label: 'Repo root', value: gitContext.repoRoot, copyable: true },
+          { label: 'Subfolder', value: gitContext.relativeSubdir, copyable: true },
+        ]
+      : []),
+    ...(branchLabel !== null
+      ? [
+          {
+            label: 'Branch',
+            value: gitDetail === '' ? branchLabel : `${branchLabel} (${gitDetail})`,
+            copyable: true,
+          },
+        ]
+      : []),
     { label: 'Native id', value: session.nativeId ?? 'none yet', copyable: session.nativeId !== null },
   ];
 

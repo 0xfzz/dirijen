@@ -8,10 +8,12 @@ import {
   applySessionFilters,
   applySessionSorts,
   type ClientPluginSdk,
+  type ComposerPromptDispatch,
   createClientPluginSdk,
   getRegisteredInspectorPanels,
   getRegisteredPaneTemplates,
   runComposerInterceptors,
+  subscribeComposerPromptDispatch,
   subscribeInspectorPanels,
   subscribePaneTemplates,
   subscribeSessionExtensions,
@@ -102,6 +104,9 @@ test('lintPluginUi passes on template & example-stats, and rejects raw elements 
   const exampleLint = lintPluginUi({ root: join(REPO_ROOT, 'plugins/example-stats') });
   assert.equal(exampleLint.ok, true, JSON.stringify(exampleLint.violations));
 
+  const quickPromptLint = lintPluginUi({ root: join(REPO_ROOT, 'plugins/quick-prompt') });
+  assert.equal(quickPromptLint.ok, true, JSON.stringify(quickPromptLint.violations));
+
   const badDir = await mkdtemp(join(tmpdir(), 'dirijen-bad-plugin-'));
   t.after(() => rm(badDir, { recursive: true, force: true }));
   await mkdir(join(badDir, 'src'), { recursive: true });
@@ -185,6 +190,19 @@ test('createClientPluginSdk tracks reactive UI, DisplayTranslator sdk arg, inter
   assert.equal(cancelled, false);
   assert.deepEqual(submitted, ['hello!']);
   cancelDispose();
+
+  const dispatchedPrompts: ComposerPromptDispatch[] = [];
+  const unsubPromptDispatch = subscribeComposerPromptDispatch((req) => dispatchedPrompts.push(req));
+  assert.equal(sdk.composer.loadPrompt('Continue', { mode: 'send', onBusy: 'queue' }), true);
+  assert.deepEqual(dispatchedPrompts, [{ text: 'Continue', mode: 'send', onBusy: 'queue' }]);
+  const restrictedSdk = createClientPluginSdk({
+    displayAdapter: adapter,
+    pluginId: 'no-composer-cap',
+    capabilities: ['ui:slots'],
+  });
+  assert.equal(restrictedSdk.composer.loadPrompt('Blocked'), false);
+  assert.equal(dispatchedPrompts.length, 1);
+  unsubPromptDispatch();
 
   sdk.sessions.extendFilter((s) => s.title !== 'hidden');
   sdk.sessions.extendSort((a, b) => a.title!.localeCompare(b.title!));

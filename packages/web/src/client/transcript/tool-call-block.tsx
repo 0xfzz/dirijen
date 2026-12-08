@@ -95,7 +95,10 @@ function Payload({ label, value }: { label: string; value: unknown }) {
         <span className="text-ui-2xs font-medium text-muted-foreground">{label}</span>
         <CopyButton text={text} label={`Copy ${label}`} />
       </div>
-      <pre className="max-h-64 overflow-auto rounded-md border border-border/70 bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <pre
+        data-no-swipe="true"
+        className="max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border/70 bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+      >
         {text}
       </pre>
     </div>

@@ -484,6 +484,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     mountOverrideRoutes(app) {
       app.use('/api/*', async (c, next) => {
         if (
+          stagedRoutes.length === 0 ||
           c.req.path.startsWith('/api/plugins/') ||
           c.req.path === '/api/plugins' ||
           c.req.path.startsWith('/api/auth/')
@@ -501,16 +502,22 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     },
     mountRoutes(app) {
       app.use('/api/plugins/*', async (c, next) => {
-        const ownStages = stagedRoutes.filter((stage) => !stage.override);
-        if (ownStages.length > 0) {
-          const res = await dispatchHonoStages(ownStages, c, orderRankMap());
-          if (res !== undefined) return res;
+        if (stagedRoutes.length > 0) {
+          const ownStages = stagedRoutes.filter((stage) => !stage.override);
+          if (ownStages.length > 0) {
+            const res = await dispatchHonoStages(ownStages, c, orderRankMap());
+            if (res !== undefined) return res;
+          }
         }
         await next();
       });
     },
     mountMiddleware(app) {
       app.use('*', async (c, next) => {
+        if (stagedMiddleware.length === 0) {
+          await next();
+          return;
+        }
         const rank = orderRankMap();
         const matching = [...stagedMiddleware]
           .filter(

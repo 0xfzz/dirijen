@@ -50,8 +50,10 @@ export function DiffLinesView({
   const hasLineNumbers = rows.some((line) => line.oldLine !== undefined || line.newLine !== undefined);
   return (
     <div
+      data-scrollable-x="true"
+      data-no-swipe="true"
       className={cn(
-        'overflow-auto rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
+        'overflow-auto overscroll-x-contain rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
         maxHeightClass,
       )}
     >
@@ -136,8 +138,10 @@ export function CodeWriteView({
   return (
     <div
       data-slot="code-write-view"
+      data-scrollable-x="true"
+      data-no-swipe="true"
       className={cn(
-        'overflow-auto rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
+        'overflow-auto overscroll-x-contain rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
         maxHeightClass,
       )}
     >

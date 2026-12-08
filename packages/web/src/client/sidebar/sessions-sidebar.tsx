@@ -225,17 +225,17 @@ export function SessionsSidebar({
       >
         <div
           data-slot="sidebar-header"
-          className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 @[200px]/sidebar:gap-1.5 @[200px]/sidebar:px-3"
+          className="flex h-10 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 select-none touch-or-compact:h-11 @[200px]/sidebar:px-3"
         >
-          <span className="min-w-0 flex-1 truncate text-ui-lg font-semibold tracking-tight">Dirijen</span>
+          <span className="min-w-0 flex-1 truncate text-ui-md font-semibold tracking-tight">Dirijen</span>
           {onCreate === undefined ? null : (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="xs"
               aria-label="New conversation"
               onClick={onCreate}
-              className="gap-1 px-1.5 font-medium @[210px]/sidebar:px-2"
+              className="h-7 gap-1 rounded-md px-1.5 font-medium text-muted-foreground hover:text-foreground @[210px]/sidebar:px-2"
             >
               <Plus size={13} weight="bold" aria-hidden="true" />
               <span className="hidden @[210px]/sidebar:inline">New chat</span>

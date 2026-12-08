@@ -7,6 +7,29 @@ import { HttpError } from '../http.ts';
 import type { LogBuffer } from '../log-buffer.ts';
 import { createSseResponse, parseOptionalIntQuery, type WireModule, type WireServices } from '../router.ts';
 
+const sseEncoder = new TextEncoder();
+
+function encodeSseFrame(payload: unknown, id?: string): Uint8Array {
+  const data = JSON.stringify(payload);
+  return sseEncoder.encode(id !== undefined ? `id: ${id}\ndata: ${data}\n\n` : `data: ${data}\n\n`);
+}
+
+const sharedFrameCacheByState = new WeakMap<
+  object,
+  WeakMap<object, { readonly item: StreamItem; readonly bytes: Uint8Array }>
+>();
+
+function getSharedFrameCache(
+  key: object,
+): WeakMap<object, { readonly item: StreamItem; readonly bytes: Uint8Array }> {
+  let cache = sharedFrameCacheByState.get(key);
+  if (cache === undefined) {
+    cache = new WeakMap();
+    sharedFrameCacheByState.set(key, cache);
+  }
+  return cache;
+}
+
 const VALID_LOG_LEVELS = new Set<LogLevel>(['debug', 'info', 'warn', 'error']);
 const PLUGIN_LOG_SOURCE_RE = /^plugin:[a-z0-9][a-z0-9-]*$/;
 
@@ -98,24 +121,86 @@ export function attachEventLogBridge(
   };
 }
 
+interface SharedSubscriber {
+  onItem(item: StreamItem, encodedBytes: Uint8Array): void;
+}
+
+function createSharedEventBroadcaster(
+  subscribeEvents: () => ReturnType<WireServices['dirijen']['events']['subscribe']>,
+  clientState: WireServices['clientState'],
+) {
+  const subscribers = new Set<SharedSubscriber>();
+  let iterator: AsyncIterator<ReturnType<WireServices['clientState']['decorateStreamItem']>> | null = null;
+  let running = false;
+
+  const ensurePump = (): void => {
+    if (running) return;
+    running = true;
+    const it = subscribeEvents()[Symbol.asyncIterator]();
+    iterator = it as AsyncIterator<ReturnType<WireServices['clientState']['decorateStreamItem']>>;
+    void (async () => {
+      try {
+        while (running && subscribers.size > 0) {
+          const next = await it.next();
+          if (next.done || !running || subscribers.size === 0) break;
+          const item = clientState.decorateStreamItem(next.value);
+          const bytes = encodeSseFrame(item, String(item.seq));
+          for (const sub of subscribers) {
+            sub.onItem(item, bytes);
+          }
+        }
+      } catch {
+        // Core closed or stream stopped.
+      } finally {
+        if (iterator === it) {
+          iterator = null;
+          running = false;
+        }
+        void it.return?.();
+      }
+    })();
+  };
+
+  const stopIfEmpty = (): void => {
+    if (subscribers.size > 0) return;
+    running = false;
+    const it = iterator;
+    iterator = null;
+    if (it) void it.return?.();
+  };
+
+  return {
+    subscribe(sub: SharedSubscriber): () => void {
+      subscribers.add(sub);
+      ensurePump();
+      return () => {
+        subscribers.delete(sub);
+        stopIfEmpty();
+      };
+    },
+  };
+}
+
 export const eventRoutes: WireModule = {
   name: 'events',
   register(app, { dirijen, clientState, logBuffer, hooks, paneEvents, pluginEvents }) {
+    let broadcaster: ReturnType<typeof createSharedEventBroadcaster> | null = null;
+    const frameCache = getSharedFrameCache(clientState);
+
     app.get('/api/events', (c) => {
+      const activeBroadcaster =
+        broadcaster ?? createSharedEventBroadcaster(() => dirijen.events.subscribe({}), clientState);
+      broadcaster = activeBroadcaster;
       const sessionId = c.req.query('sessionId');
       const backfill = c.req.query('backfill') !== '0' && c.req.query('backfill') !== 'false';
       const sinceHeader = c.req.header('last-event-id');
       const since = parseOptionalIntQuery(c.req.query('since') ?? sinceHeader, 'since');
 
-      return createSseResponse(c, async ({ sendFrame }) => {
+      return createSseResponse(c, async ({ sendFrame, sendRaw }) => {
         const filter = { ...(sessionId ? { sessionId } : {}) };
         let lastSeq = since ?? -1;
         let ready = false;
-        const buffered: Array<ReturnType<typeof clientState.decorateStreamItem>> = [];
-
-        const iterator = dirijen.events
-          .subscribe({ ...filter, ...(since !== undefined ? { since } : {}) })
-          [Symbol.asyncIterator]();
+        const buffered: Array<{ readonly item: StreamItem; readonly bytes: Uint8Array }> = [];
         let aborted = false;
         let pluginSeq = Date.now();
         const activePluginEvents = pluginEvents;
@@ -146,12 +231,17 @@ export const eventRoutes: WireModule = {
             })
           : () => {};
 
+        const hasPublishHooks = hooks !== undefined && (hooks.has ? hooks.has('events.onPublish') : true);
         /** Serializes frames through `events.onPublish` so plugins see one policy point. */
         let publishChain: Promise<void> = Promise.resolve();
-        const publishFrame = (frame: StreamItem, eventId: string): void => {
+        const publishFrame = (frame: StreamItem, eventId: string, preEncoded?: Uint8Array): void => {
           if (aborted) return;
-          if (hooks === undefined) {
-            sendFrame(frame, eventId);
+          if (!hasPublishHooks || hooks === undefined) {
+            if (preEncoded !== undefined) {
+              sendRaw(preEncoded);
+            } else {
+              sendFrame(frame, eventId);
+            }
             return;
           }
           publishChain = publishChain
@@ -195,49 +285,60 @@ export const eventRoutes: WireModule = {
           );
         });
 
-        const emit = (rawItem: Parameters<typeof clientState.decorateStreamItem>[0]): void => {
-          const item = clientState.decorateStreamItem(rawItem);
+        const emitEncoded = (item: StreamItem, bytes: Uint8Array): void => {
           if (item.seq <= lastSeq) return;
           lastSeq = item.seq;
-          publishFrame(item, String(item.seq));
+          publishFrame(item, String(item.seq), bytes);
         };
 
-        void (async () => {
-          try {
-            while (!aborted) {
-              const next = await iterator.next();
-              if (next.done || aborted) break;
-              if (!ready) {
-                buffered.push(next.value);
-              } else {
-                emit(next.value);
-              }
-            }
-          } catch {
-            // Closed on client abort.
+        const emitRawHistory = (rawItem: Parameters<typeof clientState.decorateStreamItem>[0]): void => {
+          if (rawItem.seq <= lastSeq) return;
+          let cached = frameCache.get(rawItem);
+          if (cached === undefined) {
+            const decorated = clientState.decorateStreamItem(rawItem);
+            cached = { item: decorated, bytes: encodeSseFrame(decorated, String(decorated.seq)) };
+            frameCache.set(rawItem, cached);
           }
-        })();
+          emitEncoded(cached.item, cached.bytes);
+        };
 
-        if (backfill) {
+        const unsubscribeCore = activeBroadcaster.subscribe({
+          onItem(item, bytes) {
+            if (aborted) return;
+            if (sessionId && item.sessionId !== sessionId) return;
+            if (!ready) {
+              buffered.push({ item, bytes });
+              return;
+            }
+            emitEncoded(item, bytes);
+          },
+        });
+
+        const abortCleanup = (): void => {
+          aborted = true;
+          buffered.length = 0;
+          unsubscribeCore();
+          unsubscribePlugins();
+          unsubscribePanes();
+        };
+
+        if (backfill || since !== undefined) {
           for (const past of await dirijen.events.history({
             ...filter,
             ...(since !== undefined ? { since } : {}),
           })) {
-            emit(past);
+            if (aborted) return abortCleanup;
+            emitRawHistory(past);
           }
         }
 
         ready = true;
-        for (const queuedItem of buffered.splice(0, buffered.length)) {
-          emit(queuedItem);
+        for (const entry of buffered.splice(0, buffered.length)) {
+          if (aborted) return abortCleanup;
+          emitEncoded(entry.item, entry.bytes);
         }
 
-        return () => {
-          aborted = true;
-          unsubscribePlugins();
-          unsubscribePanes();
-          void iterator.return?.();
-        };
+        return abortCleanup;
       });
     });
 

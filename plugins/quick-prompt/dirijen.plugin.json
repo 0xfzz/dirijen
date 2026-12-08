@@ -1,0 +1,12 @@
+{
+  "id": "quick-prompt",
+  "displayName": "Quick Prompt",
+  "description": "One-click customizable prompt chips rendered cleanly above the composer.",
+  "apiVersion": "^1.0.0",
+  "layer": "user",
+  "priority": 100,
+  "server": "./dist/server.js",
+  "client": "./dist/client.js",
+  "styles": "./dist/styles.css",
+  "capabilities": ["ui:slots", "composer:providers", "wire:routes", "events:publish"]
+}

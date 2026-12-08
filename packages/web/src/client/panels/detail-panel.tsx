@@ -55,12 +55,12 @@ export function DetailPanel({
       data-panel-active={activeTab}
       className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground pt-[env(safe-area-inset-top)]"
     >
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-3">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-3 select-none touch-or-compact:h-11">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 text-muted-foreground" aria-hidden="true">
             {plugin?.renderIcon(15) ?? null}
           </span>
-          <span className="truncate text-ui-lg font-semibold">{plugin?.title ?? ''}</span>
+          <span className="truncate text-ui-md font-semibold">{plugin?.title ?? ''}</span>
           {badgeCount > 0 ? (
             <StatusBadge tone="warning" className="shrink-0">
               {`${badgeCount} waiting`}

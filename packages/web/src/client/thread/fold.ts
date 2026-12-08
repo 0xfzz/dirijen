@@ -57,7 +57,9 @@ export interface Folder {
 }
 
 export function createFolder(seed: readonly Message[]): Folder {
-  const messages: Message[] = seed.map(cloneMessage);
+  // Clone lazily on first mutation so untouched seeded messages preserve referential
+  // identity for `React.memo` and avoid full-transcript allocation on open.
+  const messages: Message[] = seed.slice();
   /** turnId|agentId → index into `messages` for the currently-open author. */
   const open = new Map<string, number>();
   /** Where each core turn began, so `session.rolledBack` can cut immediately. */
@@ -495,10 +497,12 @@ export function createFolder(seed: readonly Message[]): Folder {
   const folderStates = new Map<string, unknown>();
 
   return {
-    messages: () => messages.slice(),
+    messages: () => {
+      if (dirty.size > 0) dirty = new Set<number>();
+      return messages.slice();
+    },
     folderState: (folderId: string) => folderStates.get(folderId),
     apply(item: StreamItem): void {
-      dirty = new Set<number>();
       const where = whereFor(item);
       for (const folder of getThreadEventFolders()) {
         const current = folderStates.has(folder.id) ? folderStates.get(folder.id) : folder.initial;

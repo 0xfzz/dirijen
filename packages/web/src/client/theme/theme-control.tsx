@@ -49,7 +49,7 @@ function ThemeIcon({ preference, size = 14 }: { preference: ThemePreference; siz
  * choice that clears storage, and plugin-registered themes appear below when present.
  */
 export function ThemeControl({
-  labelClassName = 'hidden wide:inline',
+  labelClassName = 'hidden',
   triggerClassName,
 }: {
   labelClassName?: string;
@@ -90,8 +90,8 @@ export function ThemeControl({
               variant="ghost"
               size="xs"
               className={cn(
-                'app-theme-toggle size-8 gap-1.5 px-0 text-muted-foreground hover:text-foreground',
-                triggerClassName ?? 'wide:h-7 wide:w-auto wide:px-2',
+                'app-theme-toggle size-7 gap-1.5 rounded-md px-0 text-muted-foreground coarse:before:-inset-x-0.5 hover:text-foreground',
+                triggerClassName,
               )}
               aria-label={`Theme: ${preference}`}
             >

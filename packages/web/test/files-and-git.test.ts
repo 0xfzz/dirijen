@@ -13,6 +13,7 @@ import type {
   SessionFilesListData,
   SessionFilesSearchData,
   SessionFilesTextData,
+  SessionGitContext,
 } from '@dirijen/web-sdk';
 import {
   buildPromptReference,
@@ -36,6 +37,7 @@ import {
   unpinRightPanel,
   visiblePinnedPanels,
 } from '../src/client/panels/panel-pins.ts';
+import { parsePorcelainBranchHeadersZ } from '../src/server/git/git-panel.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession } from './helpers.ts';
@@ -353,6 +355,47 @@ test('session git routes read history, uncommitted + commit status/patch/blob, a
   if (unbornStatus.body.state === 'ok') {
     assert.ok(unbornStatus.body.files.some((f) => f.path === 'fresh.txt' && f.untracked));
   }
+
+  // Detailed cwd + branch context: repo root, subfolder, branch, HEAD, dirty count.
+  const ctx = await booted.call<SessionGitContext>(`/api/sessions/${s1}/git/context`);
+  assert.equal(ctx.status, 200);
+  assert.equal(ctx.body.isGitRepo, true);
+  assert.equal(typeof ctx.body.branch, 'string');
+  assert.equal(ctx.body.headShortSha, firstSha.slice(0, 7));
+  assert.equal(ctx.body.changedCount, 2);
+  assert.equal(ctx.body.relativeSubdir, undefined);
+  assert.equal(ctx.body.isLinkedWorktree, false);
+
+  const sSub = (await createTestSession(booted, { adapterId: 'demo', cwd: join(repoDir, 'src') })).body
+    .id as string;
+  const subCtx = await booted.call<SessionGitContext>(`/api/sessions/${sSub}/git/context`);
+  assert.equal(subCtx.body.isGitRepo, true);
+  assert.equal(subCtx.body.relativeSubdir, 'src');
+
+  const unbornCtx = await booted.call<SessionGitContext>(`/api/sessions/${s2}/git/context`);
+  assert.equal(unbornCtx.body.isGitRepo, true);
+  assert.equal(unbornCtx.body.unborn, true);
+});
+
+test('parsePorcelainBranchHeadersZ reads branch, detached HEAD, upstream and ahead/behind', () => {
+  const onBranch = parsePorcelainBranchHeadersZ(
+    '# branch.oid 6fa21f8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0# branch.head feat/ui\0# branch.upstream origin/feat/ui\0# branch.ab +2 -1\0',
+  );
+  assert.equal(onBranch.branch, 'feat/ui');
+  assert.equal(onBranch.headShortSha, '6fa21f8');
+  assert.equal(onBranch.upstream, 'origin/feat/ui');
+  assert.equal(onBranch.ahead, 2);
+  assert.equal(onBranch.behind, 1);
+
+  const detached = parsePorcelainBranchHeadersZ(
+    '# branch.oid 6fa21f8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0# branch.head (detached)\0',
+  );
+  assert.equal(detached.branch, null);
+  assert.equal(detached.detached, true);
+
+  const unborn = parsePorcelainBranchHeadersZ('# branch.oid (initial)\0# branch.head main\0');
+  assert.equal(unborn.unborn, true);
+  assert.equal(unborn.branch, 'main');
 });
 
 test('browser e2e: Files and Git Changes panels preview content and mention selected lines into composer', async (t) => {

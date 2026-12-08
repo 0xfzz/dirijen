@@ -20,6 +20,83 @@ export interface ThreadState {
   loadOlder: () => void;
 }
 
+interface CachedThreadEntry {
+  readonly folder: Folder;
+  watermark: number;
+  dirty: boolean;
+}
+
+interface HubCacheBucket {
+  readonly entries: Map<string, CachedThreadEntry>;
+  readonly activeCounts: Map<string, number>;
+}
+
+const MAX_CACHED_THREADS = 8;
+const threadCaches = new WeakMap<EventHub, HubCacheBucket>();
+
+function hubThreadBucket(events: EventHub): HubCacheBucket {
+  let bucket = threadCaches.get(events);
+  if (bucket === undefined) {
+    const entries = new Map<string, CachedThreadEntry>();
+    const activeCounts = new Map<string, number>();
+    bucket = { entries, activeCounts };
+    threadCaches.set(events, bucket);
+    // Keep cached inactive transcripts (e.g. off-page mobile panes) live and gap-free
+    // without re-fetching HTTP snapshots on every page flip.
+    events.subscribe((item: StreamItem) => {
+      if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
+        for (const entry of entries.values()) entry.dirty = true;
+        return;
+      }
+      if (item.sessionId == null) return;
+      if ((activeCounts.get(item.sessionId) ?? 0) > 0) return;
+      const entry = entries.get(item.sessionId);
+      if (entry === undefined || entry.dirty) return;
+      if (item.stream !== 'plugin' && item.seq <= entry.watermark) return;
+      entry.folder.apply(item);
+      if (item.stream !== 'plugin') entry.watermark = item.seq;
+    });
+  }
+  return bucket;
+}
+
+function acquireCachedSession(events: EventHub, sessionId: string): () => void {
+  const { activeCounts } = hubThreadBucket(events);
+  activeCounts.set(sessionId, (activeCounts.get(sessionId) ?? 0) + 1);
+  return () => {
+    const next = (activeCounts.get(sessionId) ?? 0) - 1;
+    if (next <= 0) {
+      activeCounts.delete(sessionId);
+    } else {
+      activeCounts.set(sessionId, next);
+    }
+  };
+}
+
+function getCachedThread(events: EventHub, sessionId: string): CachedThreadEntry | undefined {
+  const { entries } = hubThreadBucket(events);
+  const entry = entries.get(sessionId);
+  if (entry === undefined || entry.dirty) return undefined;
+  entries.delete(sessionId);
+  entries.set(sessionId, entry);
+  return entry;
+}
+
+function setCachedThread(events: EventHub, sessionId: string, entry: CachedThreadEntry): void {
+  const { entries } = hubThreadBucket(events);
+  entries.delete(sessionId);
+  entries.set(sessionId, entry);
+  while (entries.size > MAX_CACHED_THREADS) {
+    const oldest = entries.keys().next().value;
+    if (oldest === undefined) break;
+    entries.delete(oldest);
+  }
+}
+
+function deleteCachedThread(events: EventHub, sessionId: string): void {
+  threadCaches.get(events)?.entries.delete(sessionId);
+}
+
 /**
  * The active transcript.
  *
@@ -60,6 +137,41 @@ export function useThread(
   const generationRef = useRef(0);
   const loadingRef = useRef(false);
   const bufferedRef = useRef<StreamItem[]>([]);
+  const flushRafRef = useRef<number | null>(null);
+  const flushPendingRef = useRef(false);
+
+  const cancelScheduledFlush = useCallback((): void => {
+    flushPendingRef.current = false;
+    if (flushRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(flushRafRef.current);
+    }
+    flushRafRef.current = null;
+  }, []);
+
+  const flushNow = useCallback((): void => {
+    cancelScheduledFlush();
+    const folder = folderRef.current;
+    if (folder !== null) setMessages(folder.messages());
+  }, [cancelScheduledFlush]);
+
+  const scheduleFlush = useCallback(
+    (immediate: boolean): void => {
+      if (immediate || typeof requestAnimationFrame !== 'function') {
+        flushNow();
+        return;
+      }
+      flushPendingRef.current = true;
+      if (flushRafRef.current !== null) return;
+      flushRafRef.current = requestAnimationFrame(() => {
+        flushRafRef.current = null;
+        if (!flushPendingRef.current) return;
+        flushPendingRef.current = false;
+        const folder = folderRef.current;
+        if (folder !== null) setMessages(folder.messages());
+      });
+    },
+    [flushNow],
+  );
 
   const load = useCallback(
     async (id: string): Promise<void> => {
@@ -91,6 +203,7 @@ export function useThread(
         folderRef.current = folder;
         watermarkRef.current = watermark;
         loadingRef.current = false;
+        setCachedThread(events, id, { folder, watermark, dirty: false });
         setOwnerSessionId(id);
         setMessages(folder.messages());
         setError(null);
@@ -106,28 +219,46 @@ export function useThread(
         }
       }
     },
-    [client],
+    [client, events],
   );
 
   useEffect(() => {
+    cancelScheduledFlush();
     folderRef.current = null;
     watermarkRef.current = 0;
     bufferedRef.current = [];
-    setOwnerSessionId(null);
-    setMessages([]);
-    setError(null);
 
     if (sessionId === null) {
       generationRef.current += 1;
       loadingRef.current = false;
+      setOwnerSessionId(null);
+      setMessages([]);
+      setError(null);
       setLoading(false);
       return;
     }
 
-    void load(sessionId);
+    const releaseSession = acquireCachedSession(events, sessionId);
+    const cached = getCachedThread(events, sessionId);
+    if (cached !== undefined) {
+      generationRef.current += 1;
+      loadingRef.current = false;
+      folderRef.current = cached.folder;
+      watermarkRef.current = cached.watermark;
+      setOwnerSessionId(sessionId);
+      setMessages(cached.folder.messages());
+      setError(null);
+      setLoading(false);
+    } else {
+      setOwnerSessionId(null);
+      setMessages([]);
+      setError(null);
+      void load(sessionId);
+    }
 
-    return events.subscribe((item: StreamItem) => {
+    const unsubscribe = events.subscribe((item: StreamItem) => {
       if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
+        deleteCachedThread(events, sessionId);
         void load(sessionId);
         return;
       }
@@ -140,10 +271,32 @@ export function useThread(
       const folder = folderRef.current;
       if (folder === null) return;
       folder.apply(item);
-      if (item.stream !== 'plugin') watermarkRef.current = item.seq;
-      setMessages(folder.messages());
+      if (item.stream !== 'plugin') {
+        watermarkRef.current = item.seq;
+        const cachedEntry = hubThreadBucket(events).entries.get(sessionId);
+        if (cachedEntry !== undefined && cachedEntry.folder === folder) {
+          cachedEntry.watermark = item.seq;
+        }
+      }
+
+      const isUrgent =
+        (item.stream === 'agent' &&
+          (item.event.type === 'turn.completed' ||
+            item.event.type === 'error' ||
+            item.event.type === 'permission.request')) ||
+        (item.stream === 'runtime' &&
+          (item.event.type === 'session.state' ||
+            item.event.type === 'prompt.submitted' ||
+            item.event.type === 'session.rolledBack'));
+      scheduleFlush(isUrgent);
     });
-  }, [events, load, sessionId]);
+
+    return () => {
+      releaseSession();
+      unsubscribe();
+      cancelScheduledFlush();
+    };
+  }, [cancelScheduledFlush, events, load, scheduleFlush, sessionId]);
 
   // Page the newest harness history in when an adopted session opens.
   const fetchOlder = useCallback(

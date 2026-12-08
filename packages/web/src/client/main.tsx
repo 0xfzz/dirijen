@@ -6,34 +6,29 @@
  * the workspace shell once signed in.
  */
 
-import * as WebSdk from '@dirijen/web-sdk';
-import * as WebSdkClient from '@dirijen/web-sdk/client';
 import { createClient, createClientPluginSdk } from '@dirijen/web-sdk/client';
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
-import * as WebSdkDisplay from '@dirijen/web-sdk/display';
-import * as WebSdkUi from '@dirijen/web-sdk/ui';
 import { Overridable, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
-import * as WebSdkUiFormat from '@dirijen/web-sdk/ui/format';
-import * as WebSdkUiUtils from '@dirijen/web-sdk/ui/utils';
 import { IconContext } from '@phosphor-icons/react';
-import * as React from 'react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as ReactJsxRuntime from 'react/jsx-runtime';
-import * as ReactDOM from 'react-dom';
-import * as ReactDomClient from 'react-dom/client';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LoginScreen } from './auth/login-screen.tsx';
 import { defaultDisplayAdapter } from './display/adapter.tsx';
-import { GalleryPage } from './gallery/gallery-page.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub, type EventHub } from './hooks/event-hub.ts';
 import { bootstrapPlugins } from './plugins/bootstrap.ts';
-import { PluginsManagerPage } from './plugins/manager-page.tsx';
 import { registerServiceWorker } from './pwa/register.ts';
 import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
 import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
 import { Shell } from './shell.tsx';
 import { initTheme } from './theme/index.ts';
+
+const LazyGalleryPage = lazy(() =>
+  import('./gallery/gallery-page.tsx').then((mod) => ({ default: mod.GalleryPage })),
+);
+const LazyPluginsManagerPage = lazy(() =>
+  import('./plugins/manager-page.tsx').then((mod) => ({ default: mod.PluginsManagerPage })),
+);
 
 const ICON_CONTEXT_VALUE = { weight: 'duotone' } as const;
 
@@ -48,11 +43,19 @@ interface OverlayPageEntry {
 const OVERLAY_PAGE_REGISTRY: Readonly<Record<string, OverlayPageEntry>> = {
   gallery: {
     overridableId: 'page.gallery',
-    render: (onBack) => <GalleryPage onBack={onBack} />,
+    render: (onBack) => (
+      <Suspense fallback={null}>
+        <LazyGalleryPage onBack={onBack} />
+      </Suspense>
+    ),
   },
   plugins: {
     overridableId: 'page.plugins',
-    render: (onBack) => <PluginsManagerPage onBack={onBack} />,
+    render: (onBack) => (
+      <Suspense fallback={null}>
+        <LazyPluginsManagerPage onBack={onBack} />
+      </Suspense>
+    ),
   },
 };
 
@@ -277,36 +280,6 @@ function App() {
     </IconContext.Provider>
   );
 }
-
-const HOST_MODULES: Record<string, unknown> = {
-  react: React,
-  'react-dom': ReactDOM,
-  'react-dom/client': ReactDomClient,
-  'react/jsx-runtime': ReactJsxRuntime,
-  'react/jsx-dev-runtime': {
-    Fragment: ReactJsxRuntime.Fragment,
-    jsxDEV: (type: unknown, props: unknown, key: unknown, isStaticChildren?: boolean) =>
-      (isStaticChildren ? ReactJsxRuntime.jsxs : ReactJsxRuntime.jsx)(
-        type as never,
-        props as never,
-        key as never,
-      ),
-  },
-  '@dirijen/web-sdk': WebSdk,
-  '@dirijen/web-sdk/display': WebSdkDisplay,
-  '@dirijen/web-sdk/ui': WebSdkUi,
-  '@dirijen/web-sdk/ui/utils': WebSdkUiUtils,
-  '@dirijen/web-sdk/ui/format': WebSdkUiFormat,
-  '@dirijen/web-sdk/client': WebSdkClient,
-};
-
-(window as unknown as { __DIRIJEN_HOST__?: unknown }).__DIRIJEN_HOST__ = {
-  version: '0.1.0',
-  modules: HOST_MODULES,
-  resolve(specifier: string) {
-    return HOST_MODULES[specifier] ?? null;
-  },
-};
 
 const container = document.getElementById('root');
 if (container === null) {

@@ -1,6 +1,6 @@
 import type { Block } from '@dirijen/web-sdk';
 import type { DisplayInput } from '@dirijen/web-sdk/display';
-import { type ComponentType, useMemo } from 'react';
+import { type ComponentType, memo, useMemo } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { AttentionBlockView } from './attention-block.tsx';
 import { CompactionBlockView } from './compaction-block.tsx';
@@ -95,7 +95,7 @@ export function BuiltInBlockView({
  * to the built-in renderer when no translator claims it (malformed / future
  * payloads). `plain` is carried in the display context.
  */
-export function BlockView({
+export const BlockView = memo(function BlockView({
   block,
   plain = false,
   linkedDiffs,
@@ -110,7 +110,7 @@ export function BlockView({
     return <UnknownBlockView block={block} />;
   }
   return <TranslatedBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} />;
-}
+});
 
 function TranslatedBlockView({
   block,

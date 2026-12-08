@@ -1,6 +1,5 @@
 import type { Session } from '@dirijen/web-sdk';
 import {
-  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -19,15 +18,12 @@ import {
   TooltipTrigger,
   useToast,
 } from '@dirijen/web-sdk/ui';
-import { copyToClipboard, shortPath } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowsInSimple,
   ArrowsOutSimple,
-  CaretDown,
   Columns,
-  DotsThreeVertical,
-  FolderSimple,
+  DotsThree,
   GitBranch,
   PencilSimple,
   SidebarSimple,
@@ -47,13 +43,17 @@ import { availability, firstReason, idleAvailability } from './controls/capabili
 import { ExportDialog, useSessionExport } from './controls/export-control.tsx';
 import { RefusalNotice } from './controls/refusal.tsx';
 import { RenameDialog } from './controls/rename-dialog.tsx';
+import { SessionCwdContextBar } from './cwd-context-pill.tsx';
 import { usePaneActions } from './pane-actions-context.tsx';
+import { SplitCandidateMenuItems } from './split-candidate-items.tsx';
 
 export interface SplitCandidate {
   readonly id: string;
   readonly title: string;
   readonly state: Session['state'];
   readonly adapterId: string;
+  /** `dirijen` = created in Dirijen (prioritized); `native` = adopted from a harness's own history. */
+  readonly origin?: 'dirijen' | 'native' | undefined;
 }
 
 interface ThreadHeaderProps {
@@ -202,16 +202,10 @@ export function ThreadHeader({
     });
   };
 
-  const copyPath = (): void => {
-    if (session === undefined) return;
-    void copyToClipboard(session.cwd).then((ok) => {
-      if (ok) toast.push('Copied folder path.', 'info');
-    });
-  };
-
   const activeTurn = session?.state === 'working' || session?.state === 'starting';
   const showStateBadge = session !== undefined && session.state !== 'idle';
-  const compactSplitCell = isCompact && !showShellControls && !isMaximizedPane;
+  const isSplitCell = !showShellControls;
+  const compactSplitCell = isCompact && isSplitCell && !isMaximizedPane;
   const effectiveCreateNamedPane = showShellControls ? onCreateNamedPane : undefined;
   const effectiveSplitWithSession = showShellControls ? onOpenInPane : undefined;
   const effectiveToggleMaximize = showShellControls ? undefined : onToggleMaximizePane;
@@ -220,12 +214,13 @@ export function ThreadHeader({
   return (
     <>
       <header
+        data-ui="thread-header"
+        data-pane-focused={isSplitCell ? (isFocusedPane ? 'true' : 'false') : undefined}
         className={cn(
-          'flex shrink-0 items-center gap-1.5 @[440px]/thread:gap-2 overflow-hidden border-b border-border bg-background px-2 @[440px]/thread:px-3',
-          compactSplitCell ? cn('h-9', isFocusedPane ? 'bg-brand-soft' : '') : 'h-12',
-          // In a split, the focused pane's header carries a brand wash so the active
-          // column is readable before you reach its ring or badge.
-          !compactSplitCell && !showShellControls && isFocusedPane ? 'border-b-brand/40 bg-brand-soft' : '',
+          'flex shrink-0 items-center gap-1.5 overflow-hidden border-b px-2 select-none transition-colors duration-(--duration-fast) @[440px]/thread:px-2.5',
+          isSplitCell
+            ? cn('h-8 border-border/70', isFocusedPane ? 'bg-background' : 'bg-muted/20')
+            : 'h-10 border-border bg-sidebar/75 touch-or-compact:h-11',
         )}
       >
         {showShellControls && onToggleSessions !== undefined ? (
@@ -233,17 +228,17 @@ export function ThreadHeader({
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                variant={sessionsOpen ? 'secondary' : 'ghost'}
-                size="xs"
+                variant="ghost"
+                size="icon-sm"
                 aria-label={sessionsOpen ? 'Hide conversations' : 'Show conversations'}
+                aria-pressed={sessionsOpen}
                 onClick={onToggleSessions}
                 className={cn(
-                  'size-8 shrink-0 gap-1.5 px-0 @[520px]/thread:h-7 @[520px]/thread:w-auto @[520px]/thread:px-2',
+                  'size-7 shrink-0 rounded-md',
                   sessionsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 <SidebarSimple size={15} aria-hidden="true" />
-                <span className="hidden @[520px]/thread:inline">Chats</span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>
@@ -252,19 +247,20 @@ export function ThreadHeader({
           </Tooltip>
         ) : null}
 
-        <div className="min-w-0 flex-1 overflow-hidden pl-0.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pl-0.5">
           {session === undefined ? (
-            <h1 className="m-0 truncate text-ui-lg font-semibold leading-tight text-foreground">{title}</h1>
+            <h1 className="m-0 min-w-0 flex-1 truncate text-ui-md font-semibold leading-tight text-foreground">
+              {title}
+            </h1>
           ) : (
-            <div className="group/title flex max-w-full min-w-0 items-center gap-1.5 overflow-hidden">
-              {paneNumber !== undefined && !showShellControls ? (
+            <>
+              {paneNumber !== undefined && isSplitCell ? (
                 <span
                   data-ui="pane-number-badge"
+                  title={`Pane ${paneNumber} (Alt+${paneNumber})`}
                   className={cn(
-                    'inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded px-1 font-mono text-ui-2xs font-semibold tabular-nums',
-                    isFocusedPane
-                      ? 'bg-brand text-brand-foreground'
-                      : 'border border-border bg-muted/50 text-muted-foreground',
+                    'inline-flex shrink-0 items-center justify-center font-mono text-ui-2xs font-semibold tabular-nums',
+                    isFocusedPane ? 'text-brand' : 'text-muted-foreground/70',
                   )}
                 >
                   {paneNumber}
@@ -272,8 +268,8 @@ export function ThreadHeader({
               ) : null}
               <h1
                 className={cn(
-                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden font-semibold leading-tight',
-                  compactSplitCell ? 'text-ui-sm' : 'text-ui-lg',
+                  'group/title m-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[460px]/thread:max-w-[40%]',
+                  isSplitCell ? 'text-ui-xs' : 'text-ui-md',
                 )}
               >
                 <Button
@@ -283,37 +279,35 @@ export function ThreadHeader({
                   onClick={() => setRenameOpen(true)}
                   title="Click to rename conversation"
                   className={cn(
-                    'h-auto min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left font-semibold leading-tight text-foreground hover:bg-transparent group-hover/title:underline',
-                    compactSplitCell ? 'text-ui-sm' : 'text-ui-lg',
+                    'h-auto min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left leading-tight hover:bg-transparent group-hover/title:underline',
+                    isSplitCell
+                      ? cn(
+                          'text-ui-xs',
+                          isFocusedPane
+                            ? 'font-semibold text-foreground'
+                            : 'font-medium text-muted-foreground',
+                        )
+                      : 'text-ui-md font-semibold text-foreground',
                   )}
                 >
                   <span className="truncate">{title}</span>
                 </Button>
               </h1>
-            </div>
-          )}
-          {session === undefined || compactSplitCell ? null : (
-            <div className="flex min-w-0 max-w-full items-center gap-1 overflow-hidden text-ui-2xs text-muted-foreground">
-              <span className="min-w-0 truncate font-medium text-foreground">{session.adapterId}</span>
-              <span aria-hidden="true" className="shrink-0">
-                ·
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={copyPath}
-                title={`Copy folder path: ${session.cwd}`}
-                className="h-auto min-h-0 min-w-0 max-w-full flex-1 shrink overflow-hidden justify-start gap-1 p-0 font-mono text-ui-2xs font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
-              >
-                <FolderSimple size={11} className="shrink-0" aria-hidden="true" />
-                <span className="min-w-0 truncate">{shortPath(session.cwd)}</span>
-              </Button>
-            </div>
+              {compactSplitCell ? null : (
+                <div
+                  className={cn(
+                    'hidden min-w-0 flex-[2] overflow-hidden',
+                    isSplitCell ? '@[460px]/thread:block' : '@[520px]/thread:block',
+                  )}
+                >
+                  <SessionCwdContextBar session={session} />
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5 @[440px]/thread:gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
           <Slot
             id="thread.header.right"
             context={{ session, title, busy: activeTurn, waitingCount }}
@@ -323,7 +317,7 @@ export function ThreadHeader({
             <StatusBadge
               tone={sessionTone(session.state)}
               pulse={activeTurn}
-              className="hidden @[500px]/thread:inline-flex"
+              className="hidden @[420px]/thread:inline-flex"
             >
               {sessionStateLabel(session.state)}
             </StatusBadge>
@@ -333,15 +327,20 @@ export function ThreadHeader({
             {showShellControls ? <ConnectionIndicator status={status} /> : null}
           </span>
 
-          {!showShellControls && isFocusedPane && !compactSplitCell ? (
-            <Badge
-              variant="brand"
-              size="status"
-              data-ui="pane-focused-badge"
-              className="hidden @[360px]/thread:inline-flex"
+          {isSplitCell && !compactSplitCell && effectiveToggleMaximize !== undefined ? (
+            <IconButton
+              label={isMaximizedPane ? 'Restore split layout' : 'Fullscreen pane'}
+              size="icon-sm"
+              data-ui="pane-header-maximize"
+              onClick={effectiveToggleMaximize}
+              className="hidden size-6 rounded-md text-muted-foreground/75 hover:text-foreground @[320px]/thread:inline-flex"
             >
-              Active
-            </Badge>
+              {isMaximizedPane ? (
+                <ArrowsInSimple size={12} aria-hidden="true" />
+              ) : (
+                <ArrowsOutSimple size={12} aria-hidden="true" />
+              )}
+            </IconButton>
           ) : null}
 
           {session === undefined ? null : (
@@ -352,22 +351,15 @@ export function ThreadHeader({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="xs"
+                      size="icon-sm"
                       aria-label="Conversation actions"
                       data-ui="conversation-actions-trigger"
                       className={cn(
-                        'gap-1 px-0 text-muted-foreground @[460px]/thread:h-7 @[460px]/thread:w-auto @[460px]/thread:px-2 hover:text-foreground',
-                        compactSplitCell ? 'size-6' : 'size-8',
+                        'rounded-md px-0 text-muted-foreground/80 hover:text-foreground',
+                        isSplitCell ? 'size-6' : 'size-7',
                       )}
                     >
-                      <DotsThreeVertical
-                        size={15}
-                        weight="bold"
-                        className="@[460px]/thread:hidden"
-                        aria-hidden="true"
-                      />
-                      <span className="hidden @[460px]/thread:inline">Actions</span>
-                      <CaretDown size={11} className="hidden @[460px]/thread:inline" aria-hidden="true" />
+                      <DotsThree size={15} weight="bold" aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
@@ -432,19 +424,10 @@ export function ThreadHeader({
                           <span className="text-ui-sm">Add to pane…</span>
                         </DropdownMenuSubTrigger>
                         <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
-                          {splitCandidates.map((candidate) => (
-                            <DropdownMenuItem
-                              key={candidate.id}
-                              onSelect={() => effectiveSplitWithSession(candidate.id)}
-                            >
-                              <div className="flex min-w-0 flex-1 items-center gap-2">
-                                <span className="min-w-0 flex-1 truncate text-ui-sm">{candidate.title}</span>
-                                <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
-                                  {candidate.adapterId}
-                                </span>
-                              </div>
-                            </DropdownMenuItem>
-                          ))}
+                          <SplitCandidateMenuItems
+                            candidates={splitCandidates}
+                            onSelect={effectiveSplitWithSession}
+                          />
                         </DropdownMenuSubContent>
                       </DropdownMenuSub>
                     ) : null}
@@ -499,40 +482,32 @@ export function ThreadHeader({
           )}
 
           {showShellControls && onTogglePanel !== undefined ? (
-            <PanelLauncher
-              hasSession={session !== undefined}
-              activePanel={activePanel}
-              waitingCount={waitingCount}
-              compact={isCompact}
-              onToggle={onTogglePanel}
-            />
+            <>
+              <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border/80" />
+              <PanelLauncher
+                hasSession={session !== undefined}
+                activePanel={activePanel}
+                waitingCount={waitingCount}
+                compact={isCompact}
+                onToggle={onTogglePanel}
+              />
+            </>
           ) : null}
 
           {showShellControls ? (
-            <ThemeControl
-              labelClassName="hidden @[580px]/thread:inline"
-              triggerClassName="@[580px]/thread:h-7 @[580px]/thread:w-auto @[580px]/thread:px-2"
-            />
+            <ThemeControl labelClassName="hidden" triggerClassName="size-7 rounded-md" />
           ) : null}
 
           {effectiveClosePane === undefined ? null : (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <IconButton
-                  label={`Close pane (${title})`}
-                  size="icon-sm"
-                  data-ui="close-pane"
-                  onClick={effectiveClosePane}
-                  className={cn(
-                    'text-muted-foreground hover:text-foreground',
-                    compactSplitCell ? 'size-6' : 'size-7',
-                  )}
-                >
-                  <X size={13} aria-hidden="true" />
-                </IconButton>
-              </TooltipTrigger>
-              <TooltipContent>Close pane</TooltipContent>
-            </Tooltip>
+            <IconButton
+              label={`Close pane (${title})`}
+              size="icon-sm"
+              data-ui="close-pane"
+              onClick={effectiveClosePane}
+              className="size-6 rounded-md text-muted-foreground/75 hover:text-foreground"
+            >
+              <X size={12} aria-hidden="true" />
+            </IconButton>
           )}
         </div>
       </header>

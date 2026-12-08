@@ -48,32 +48,41 @@ export function parseCoreLogLine(
 }
 
 export class LogBuffer {
-  private readonly entries: LogEntry[] = [];
+  private readonly ring: Array<LogEntry | undefined>;
+  private head = 0;
+  private count = 0;
   private readonly listeners = new Set<(entry: LogEntry) => void>();
   private readonly maxEntries: number;
   private nextId = 1;
 
   constructor(maxEntries = DEFAULT_MAX_ENTRIES) {
-    this.maxEntries = maxEntries;
+    this.maxEntries = Math.max(1, maxEntries);
+    this.ring = new Array<LogEntry | undefined>(this.maxEntries);
   }
 
   push(input: Omit<LogEntry, 'id' | 'ts'> & { ts?: number }): LogEntry {
-    const entry: LogEntry = {
-      id: this.nextId++,
-      ts: input.ts ?? Date.now(),
-      level: input.level,
-      source: input.source,
-      message: input.message,
-      ...(input.data === undefined ? {} : { data: input.data }),
-    };
+    const id = this.nextId++;
+    const ts = input.ts ?? Date.now();
+    const entry: LogEntry =
+      input.data === undefined
+        ? { id, ts, level: input.level, source: input.source, message: input.message }
+        : { id, ts, level: input.level, source: input.source, message: input.message, data: input.data };
 
-    this.entries.push(entry);
-    if (this.entries.length > this.maxEntries) {
-      this.entries.splice(0, this.entries.length - this.maxEntries);
+    if (this.count < this.maxEntries) {
+      let slot = this.head + this.count;
+      if (slot >= this.maxEntries) slot -= this.maxEntries;
+      this.ring[slot] = entry;
+      this.count += 1;
+    } else {
+      this.ring[this.head] = entry;
+      const nextHead = this.head + 1;
+      this.head = nextHead >= this.maxEntries ? 0 : nextHead;
     }
 
-    for (const listener of this.listeners) {
-      listener(entry);
+    if (this.listeners.size > 0) {
+      for (const listener of this.listeners) {
+        listener(entry);
+      }
     }
     return entry;
   }
@@ -84,16 +93,39 @@ export class LogBuffer {
 
   list(query: LogQuery = {}): LogEntry[] {
     const afterId = query.afterId ?? 0;
-    const filtered = this.entries.filter(
-      (entry) =>
+    const limit = query.limit;
+    if (limit !== undefined && limit >= 0) {
+      if (limit === 0) return [];
+      const reversed: LogEntry[] = [];
+      for (let i = this.count - 1; i >= 0; i -= 1) {
+        const entry = this.ring[(this.head + i) % this.maxEntries];
+        if (!entry) continue;
+        if (entry.id <= afterId) break;
+        if (
+          (query.level === undefined || entry.level === query.level) &&
+          (query.source === undefined || entry.source === query.source)
+        ) {
+          reversed.push(entry);
+          if (reversed.length >= limit) break;
+        }
+      }
+      reversed.reverse();
+      return reversed;
+    }
+
+    const matched: LogEntry[] = [];
+    for (let i = 0; i < this.count; i += 1) {
+      const entry = this.ring[(this.head + i) % this.maxEntries];
+      if (!entry) continue;
+      if (
         entry.id > afterId &&
         (query.level === undefined || entry.level === query.level) &&
-        (query.source === undefined || entry.source === query.source),
-    );
-    if (query.limit !== undefined && query.limit >= 0 && filtered.length > query.limit) {
-      return filtered.slice(filtered.length - query.limit);
+        (query.source === undefined || entry.source === query.source)
+      ) {
+        matched.push(entry);
+      }
     }
-    return filtered;
+    return matched;
   }
 
   subscribe(listener: (entry: LogEntry) => void): () => void {
@@ -115,10 +147,11 @@ export function tapStderrLogs(buffer: LogBuffer): () => void {
     const combined = remainder + text;
     const lines = combined.split(/\r?\n/);
     remainder = lines.pop() ?? '';
+    const batchTs = Date.now();
     for (const line of lines) {
       const parsed = parseCoreLogLine(line);
       if (parsed !== null) {
-        buffer.push({ source: 'core', ...parsed });
+        buffer.push({ source: 'core', ...parsed, ts: batchTs });
       }
     }
   };

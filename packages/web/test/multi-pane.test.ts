@@ -25,6 +25,7 @@ import {
   toggleMaximizePane,
   visibleMobileSlice,
 } from '../src/client/thread/panes.ts';
+import { buildSplitCandidates } from '../src/client/thread/split-candidates.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, post, subscribe } from './helpers.ts';
@@ -163,6 +164,30 @@ test('pane layout helpers derive splits from saved panes and never invent one', 
   assert.equal(mobilePageForIndex(2), 1);
   assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 0), ['p1', 'p2']);
   assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 1), ['p3', 'p4']);
+});
+
+test('open-conversation candidates prioritize Dirijen-created, Dirijen-named sessions over adopted history', () => {
+  const make = (id: string, patch: Partial<Session>): Session => ({
+    ...fakeSession(id, 'ws_a', id),
+    ...patch,
+  });
+  const sessions: Session[] = [
+    make('native-new', { adopted: true, title: 'Imported chat', updatedAt: 9000 }),
+    make('derived-new', { title: undefined, updatedAt: 8000 }),
+    make('named-old', { title: 'My Dirijen name', titleSource: 'user', updatedAt: 1000 }),
+    make('named-new', { title: 'Newest named', titleSource: 'user', updatedAt: 5000 }),
+    make('open-one', { title: 'Already open', titleSource: 'user', updatedAt: 9999 }),
+    make('archived-one', { title: 'Archived', titleSource: 'user', archived: true }),
+  ];
+
+  const ranked = buildSplitCandidates(sessions, new Set(['open-one']));
+  assert.deepEqual(
+    ranked.map((c) => c.id),
+    ['named-new', 'named-old', 'derived-new', 'native-new'],
+  );
+  assert.equal(ranked[0]?.title, 'Newest named');
+  assert.equal(ranked[0]?.origin, 'dirijen');
+  assert.equal(ranked.at(-1)?.origin, 'native');
 });
 
 test('groupSessionsByWorkspace keeps all sessions inside workspaces while groupTopLevelPanes builds cross-workspace panes', () => {
@@ -469,6 +494,13 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
     );
     await browser.evaluate(
       `[...document.querySelectorAll('[role="menuitem"]')].find((el) => (el.textContent ?? '').includes('Open in split pane'))?.click()`,
+    );
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="session-pane"][data-pane-session-id="${sid}"]') !== null`,
+        ),
+      { label: `Pane ${sid} opened in split` },
     );
   }
 
@@ -867,11 +899,57 @@ test('browser e2e: named pane setup supports grid templates, drag-drop/select, f
     { label: 'Exiting fullscreen restores split template' },
   );
 
-  // 5. Verify resizable separators render cleanly.
-  const hasSeparators = await browser.evaluate<boolean>(
-    `document.querySelectorAll('[data-ui="pane-grid"] [role="separator"]').length >= 2`,
+  // 5. Verify resizable separators render cleanly and support double-click / keyboard reset.
+  const sepStateBefore = await browser.evaluate<{
+    count: number;
+    hasLabel: boolean;
+    valuenow: string | null;
+  }>(`(() => {
+    const seps = document.querySelectorAll('[data-ui="pane-grid"] [role="separator"]');
+    const first = seps[0];
+    return {
+      count: seps.length,
+      hasLabel: Boolean(first?.getAttribute('aria-label')),
+      valuenow: first?.getAttribute('aria-valuenow') ?? null,
+    };
+  })()`);
+  assert.equal(sepStateBefore.count >= 2, true);
+  assert.equal(sepStateBefore.hasLabel, true);
+
+  // Focus separator and resize via Shift+ArrowRight, then double-click to reset.
+  await browser.evaluate(`(() => {
+    const sep = document.querySelector('[data-ui="pane-grid"] [role="separator"]');
+    sep?.focus();
+  })()`);
+  await browser.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'ArrowRight',
+    code: 'ArrowRight',
+    modifiers: 8,
+  });
+  await browser.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'ArrowRight',
+    code: 'ArrowRight',
+    modifiers: 8,
+  });
+  const afterKeyVal = await browser.evaluate<string | null>(
+    `document.querySelector('[data-ui="pane-grid"] [role="separator"]')?.getAttribute('aria-valuenow') ?? null`,
   );
-  assert.equal(hasSeparators, true);
+  if (sepStateBefore.valuenow !== null && afterKeyVal !== null) {
+    assert.notEqual(afterKeyVal, sepStateBefore.valuenow, 'Keyboard resize must adjust separator value');
+  }
+  await browser.evaluate(`(() => {
+    const sep = document.querySelector('[data-ui="pane-grid"] [role="separator"]');
+    sep?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  })()`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-grid"] [role="separator"]')?.getAttribute('aria-valuenow') === ${JSON.stringify(sepStateBefore.valuenow)}`,
+      ),
+    { label: 'Double-clicking separator restores default split sizes' },
+  );
 
   // 6. Click "Alpha API" INSIDE Workspace A -> shows it independently (NOT opening Cross Squad!), even though it belongs to Cross Squad!
   await browser.clickSelector(`[data-workspace-id="${wsA.id}"] [data-session-id="${s1.id}"] button`);
@@ -911,6 +989,224 @@ test('browser e2e: named pane setup supports grid templates, drag-drop/select, f
         `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
       ),
     { label: 'Browser reload restores saved cross-workspace pane settings and layout template' },
+  );
+
+  assert.equal(
+    browser.errors.length,
+    0,
+    `Expected zero browser/console errors, got: ${browser.errors.join(' | ')}`,
+  );
+});
+
+async function dispatchTouchSwipe(
+  browser: BrowserPage,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+): Promise<void> {
+  await browser.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: fromX, y: fromY, id: 1 }],
+  });
+  await new Promise((r) => setTimeout(r, 35));
+  await browser.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: Math.round((fromX + toX) / 2), y: Math.round((fromY + toY) / 2), id: 1 }],
+  });
+  await new Promise((r) => setTimeout(r, 35));
+  await browser.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: toX, y: toY, id: 1 }],
+  });
+  await new Promise((r) => setTimeout(r, 35));
+  await browser.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  });
+  await new Promise((r) => setTimeout(r, 60));
+}
+
+test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swipe regions, and obeys swipe mode setting', {
+  timeout: 45_000,
+}, async (t) => {
+  const bin = findChromiumBinary();
+  if (bin === null) {
+    t.skip('No local Chromium binary found');
+    return;
+  }
+
+  const b = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  t.after(() => b.dispose());
+
+  const ws = (await b.call<Workspace>('/api/workspaces', post({ name: 'Mobile Swipe' }))).body;
+  const s1 = (await createTestSession(b, { workspaceId: ws.id, title: 'Pane One' })).body;
+  const s2 = (await createTestSession(b, { workspaceId: ws.id, title: 'Pane Two' })).body;
+  const s3 = (await createTestSession(b, { workspaceId: ws.id, title: 'Pane Three' })).body;
+  const s4 = (await createTestSession(b, { workspaceId: ws.id, title: 'Pane Four' })).body;
+
+  await b.call('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: 'pane_mobile_swipe',
+      name: 'Mobile Quad',
+      sessionIds: [s1.id, s2.id, s3.id, s4.id],
+      settings: { template: 'grid-2x2', slots: [s1.id, s2.id, s3.id, s4.id] },
+    }),
+  });
+
+  // Put a fenced code block inside Pane One so we can verify code horizontal scroll protection.
+  await b.call(
+    `/api/sessions/${s1.id}/prompt`,
+    post({
+      text: '```ts\nconst veryLongCodeLineForHorizontalScroll = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";\n```',
+    }),
+  );
+
+  const browser = await BrowserPage.launch(bin, { width: 390, height: 844 });
+  t.after(() => browser.close());
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await browser.send('Emulation.setEmitTouchEventsForMouse', {
+    enabled: true,
+    configuration: 'mobile',
+  });
+
+  await browser.goto(`${b.server.url}/pane/pane_mobile_swipe`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-swipe-mode') === 'bar'`,
+      ),
+    { label: 'Mobile pane renders 2 page dots and defaults to bar swipe mode', timeoutMs: 15_000 },
+  );
+
+  // 1. Default `'bar'` mode ignores body horizontal swipes on the pane grid.
+  const bodyRect = await browser.evaluate<{ midX: number; midY: number }>(`(() => {
+    const r = document.querySelector('[data-ui="pane-grid"]').getBoundingClientRect();
+    return { midX: Math.round(r.left + r.width / 2), midY: Math.round(r.top + r.height * 0.75) };
+  })()`);
+  await dispatchTouchSwipe(browser, bodyRect.midX + 80, bodyRect.midY, bodyRect.midX - 80, bodyRect.midY);
+  assert.equal(
+    await browser.evaluate<string | null>(
+      `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-mobile-page')`,
+    ),
+    '0',
+    'Body swipe must not switch mobile page while mode is Pane bar only',
+  );
+
+  // 2. Swiping left on the top WorkspacePaneBar (outside dropdown triggers) advances to page 1.
+  const barCoords = await browser.evaluate<{ rightX: number; leftX: number; midY: number }>(`(() => {
+    const pager = document.querySelector('[data-ui="mobile-pane-pager"]').getBoundingClientRect();
+    return {
+      rightX: Math.round(pager.right - 6),
+      leftX: Math.round(pager.left + 6),
+      midY: Math.round(pager.top + pager.height / 2),
+    };
+  })()`);
+  await dispatchTouchSwipe(browser, barCoords.rightX, barCoords.midY, barCoords.leftX, barCoords.midY);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-mobile-page') === '1'`,
+      ),
+    { label: 'Horizontal swipe across pane bar advances to page 2' },
+  );
+
+  // 3. Tapping page dot 0 switches back to page 0.
+  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="0"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-mobile-page') === '0'`,
+      ),
+    { label: 'Clicking first page dot switches back to page 1' },
+  );
+
+  // 4. Switch swipe mode setting to 'anywhere' via mobile switcher menu.
+  await browser.clickSelector('[data-ui="mobile-pane-switcher"]');
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`document.querySelector('[data-ui="pane-swipe-mode-trigger"]') !== null`),
+    { label: 'Swipe pages submenu trigger renders in mobile switcher menu' },
+  );
+  await browser.clickSelector('[data-ui="pane-swipe-mode-trigger"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="anywhere"]') !== null`,
+      ),
+    { label: 'Swipe mode options render' },
+  );
+  await browser.clickSelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="anywhere"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-swipe-mode') === 'anywhere'`,
+      ),
+    { label: 'Swipe mode updated to anywhere' },
+  );
+
+  // Guarded body swipe starting inside `<pre data-no-swipe="true">` must NOT switch pages.
+  const preCoords = await browser.evaluate<{ x: number; y: number } | null>(`(() => {
+    const pre = document.querySelector('[data-ui="pane-grid"] pre[data-no-swipe="true"]');
+    if (!pre) return null;
+    const r = pre.getBoundingClientRect();
+    return { x: Math.round(r.left + Math.min(r.width - 10, 220)), y: Math.round(r.top + r.height / 2) };
+  })()`);
+  if (preCoords !== null) {
+    await dispatchTouchSwipe(browser, preCoords.x, preCoords.y, Math.max(40, preCoords.x - 160), preCoords.y);
+    assert.equal(
+      await browser.evaluate<string | null>(
+        `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-mobile-page')`,
+      ),
+      '0',
+      'Swipe starting inside a code block must not change mobile page even in anywhere mode',
+    );
+  }
+
+  // Body swipe from non-interactive pane area switches page in `'anywhere'` mode.
+  await dispatchTouchSwipe(browser, bodyRect.midX + 90, bodyRect.midY, bodyRect.midX - 90, bodyRect.midY);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-mobile-page') === '1'`,
+      ),
+    { label: 'Guarded body swipe advances to page 2 in anywhere mode' },
+  );
+
+  // 5. Switch swipe mode to `'off'` -> bar swipe must not move page back.
+  await browser.clickSelector('[data-ui="mobile-pane-switcher"]');
+  await browser.clickSelector('[data-ui="pane-swipe-mode-trigger"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="off"]') !== null`,
+      ),
+    { label: 'Off option visible' },
+  );
+  await browser.clickSelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="off"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-swipe-mode') === 'off'`,
+      ),
+    { label: 'Swipe mode updated to off' },
+  );
+  await dispatchTouchSwipe(browser, barCoords.leftX, barCoords.midY, barCoords.rightX, barCoords.midY);
+  assert.equal(
+    await browser.evaluate<string | null>(
+      `document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-mobile-page')`,
+    ),
+    '1',
+    'Bar swipe must stay disabled when swipe mode is Off',
   );
 
   assert.equal(

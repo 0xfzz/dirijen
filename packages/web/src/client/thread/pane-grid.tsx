@@ -1,16 +1,31 @@
 import type { PaneLayoutNode, PaneLayoutSplitNode, PaneTemplateId } from '@dirijen/web-sdk';
 import { getPaneTemplatesSnapshot, subscribePaneTemplates } from '@dirijen/web-sdk/client';
-import { Fragment, type ReactNode, useSyncExternalStore } from 'react';
-import { Group, type Layout, Panel, Separator } from 'react-resizable-panels';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@dirijen/web-sdk/ui';
+import { ArrowsCounterClockwise } from '@phosphor-icons/react';
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { Group, type Layout, Panel, Separator, useGroupRef } from 'react-resizable-panels';
 import type { GridSlotEntry } from './pane-slot-cell.tsx';
 import { defaultTemplateForCount, findPaneTemplate } from './pane-template-registry.ts';
 
 const H_SEP_CLASS =
-  'w-1 shrink-0 bg-border/80 transition-colors hover:bg-ring/70 active:bg-ring data-[separator=active]:bg-ring';
+  'group/sep relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-y-0 before:-inset-x-1.5 before:z-10 before:content-[""]';
 const V_SEP_CLASS =
-  'h-1 shrink-0 bg-border/80 transition-colors hover:bg-ring/70 active:bg-ring data-[separator=active]:bg-ring';
+  'group/sep relative flex h-px shrink-0 cursor-row-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-x-0 before:-inset-y-1.5 before:z-10 before:content-[""]';
 const V_SEP_TOUCH_CLASS =
-  'flex h-2.5 shrink-0 items-center justify-center bg-border/60 transition-colors active:bg-ring/60 data-[separator=active]:bg-ring/60';
+  'group/sep relative flex h-5 shrink-0 cursor-row-resize items-center justify-center border-y border-border/50 bg-muted/30 transition-colors active:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand/20';
 
 export interface PaneLayoutRendererProps {
   readonly cells: readonly GridSlotEntry[];
@@ -19,6 +34,7 @@ export interface PaneLayoutRendererProps {
   readonly sizes?: Readonly<Record<string, number>> | undefined;
   readonly resetNonce: number;
   readonly onLayoutUserChange: (layout: Record<string, number>) => void;
+  readonly onResetSizes?: (() => void) | undefined;
   readonly renderCell: (cell: GridSlotEntry) => ReactNode;
 }
 
@@ -91,6 +107,224 @@ function resolveSplitLayoutNode(
   return fallback?.layout ?? { type: 'slot', id: 'slot-0', slotIndex: 0 };
 }
 
+function PaneSeparator({
+  vertical,
+  compact,
+  hasCustomSizes,
+  onResetSizes,
+  onKeyboardStep,
+}: {
+  readonly vertical: boolean;
+  readonly compact: boolean;
+  readonly hasCustomSizes: boolean;
+  readonly onResetSizes?: (() => void) | undefined;
+  readonly onKeyboardStep: (deltaPct: number) => boolean;
+}) {
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const sepClass = vertical ? (compact ? V_SEP_TOUCH_CLASS : V_SEP_CLASS) : H_SEP_CLASS;
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Home' && onResetSizes !== undefined) {
+      event.preventDefault();
+      onResetSizes();
+      return;
+    }
+    const step = event.shiftKey ? 10 : 2;
+    let delta = 0;
+    if (!vertical) {
+      if (event.key === 'ArrowLeft') delta = -step;
+      else if (event.key === 'ArrowRight') delta = step;
+    } else {
+      if (event.key === 'ArrowUp') delta = -step;
+      else if (event.key === 'ArrowDown') delta = step;
+    }
+    if (delta !== 0 && onKeyboardStep(delta)) {
+      event.preventDefault();
+    }
+  };
+
+  return (
+    <Separator
+      disableDoubleClick
+      aria-label={vertical ? 'Resize panes vertically' : 'Resize panes horizontally'}
+      data-ui="pane-separator"
+      title={
+        onResetSizes !== undefined
+          ? 'Drag or use arrow keys (Shift for 10%) to resize · Double-click to reset'
+          : 'Drag or use arrow keys to resize'
+      }
+      onKeyDown={handleKeyDown}
+      onDoubleClick={
+        onResetSizes !== undefined
+          ? (event) => {
+              event.preventDefault();
+              onResetSizes();
+            }
+          : undefined
+      }
+      onPointerUp={(event) => {
+        if (event.pointerType === 'mouse' || onResetSizes === undefined) return;
+        const now = Date.now();
+        const prev = lastTapRef.current;
+        if (
+          prev !== null &&
+          now - prev.time < 320 &&
+          Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 12
+        ) {
+          lastTapRef.current = null;
+          onResetSizes();
+        } else {
+          lastTapRef.current = { time: now, x: event.clientX, y: event.clientY };
+        }
+      }}
+      onContextMenu={
+        onResetSizes !== undefined
+          ? (event) => {
+              event.preventDefault();
+              setMenuOpen(true);
+            }
+          : undefined
+      }
+      className={sepClass}
+    >
+      <span
+        aria-hidden="true"
+        className={
+          vertical
+            ? compact
+              ? 'pointer-events-none z-20 h-1 w-9 rounded-full bg-muted-foreground/40 transition-all group-data-[separator=active]/sep:w-12 group-data-[separator=active]/sep:bg-brand'
+              : 'pointer-events-none z-20 h-0.5 w-8 rounded-full bg-brand opacity-0 transition-opacity group-hover/sep:opacity-100 group-focus-visible/sep:opacity-100 group-data-[separator=active]/sep:opacity-100'
+            : 'pointer-events-none z-20 h-8 w-0.5 rounded-full bg-brand opacity-0 transition-opacity group-hover/sep:opacity-100 group-focus-visible/sep:opacity-100 group-data-[separator=active]/sep:opacity-100'
+        }
+      />
+      {onResetSizes !== undefined ? (
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center">
+            <DropdownMenuItem disabled={!hasCustomSizes} onSelect={onResetSizes}>
+              <ArrowsCounterClockwise
+                size={13}
+                className="shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>{hasCustomSizes ? 'Reset split sizes' : 'Default split sizes'}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </Separator>
+  );
+}
+
+function SplitGroup({
+  node,
+  activeChildren,
+  groupId,
+  root,
+  compact,
+  sizes,
+  defaults,
+  resetNonce,
+  onLayoutUserChange,
+  onResetSizes,
+  renderChildContent,
+}: {
+  readonly node: PaneLayoutSplitNode;
+  readonly activeChildren: readonly PaneLayoutNode[];
+  readonly groupId: string;
+  readonly root: boolean;
+  readonly compact: boolean;
+  readonly sizes?: Readonly<Record<string, number>> | undefined;
+  readonly defaults: Record<string, number>;
+  readonly resetNonce: number;
+  readonly onLayoutUserChange: (layout: Record<string, number>) => void;
+  readonly onResetSizes?: (() => void) | undefined;
+  readonly renderChildContent: (child: PaneLayoutNode) => ReactNode;
+}) {
+  const groupRef = useGroupRef();
+  const prevResetNonceRef = useRef(resetNonce);
+  const vertical = node.orientation === 'vertical';
+  const hasCustomSizes = sizes !== undefined && Object.keys(sizes).length > 0;
+
+  useEffect(() => {
+    if (prevResetNonceRef.current === resetNonce) return;
+    prevResetNonceRef.current = resetNonce;
+    try {
+      groupRef.current?.setLayout(defaults);
+    } catch {
+      // Ignore if group unmounted before reset effect settled.
+    }
+  }, [defaults, groupRef, resetNonce]);
+
+  const handleChanged = (next: Layout, meta: { isUserInteraction?: boolean; requestedLayout?: Layout }) => {
+    if (meta.isUserInteraction) {
+      onLayoutUserChange(meta.requestedLayout ?? next);
+    }
+  };
+
+  const adjustSiblingPair = (separatorIndex: number, deltaPct: number): boolean => {
+    const api = groupRef.current;
+    const prevChild = activeChildren[separatorIndex - 1];
+    const nextChild = activeChildren[separatorIndex];
+    if (!api || prevChild === undefined || nextChild === undefined) return false;
+    const current = api.getLayout();
+    const curPrev = current[prevChild.id] ?? defaults[prevChild.id] ?? 50;
+    const curNext = current[nextChild.id] ?? defaults[nextChild.id] ?? 50;
+    const pairTotal = curPrev + curNext;
+    const prevMin = prevChild.minSize ?? 18;
+    const nextMin = nextChild.minSize ?? 18;
+    const nextPrev = Math.max(
+      prevMin,
+      Math.min(pairTotal - nextMin, Math.round((curPrev + deltaPct) * 100) / 100),
+    );
+    const nextRight = Math.round((pairTotal - nextPrev) * 100) / 100;
+    if (Math.abs(nextPrev - curPrev) < 0.01) return true;
+    const updated: Layout = {
+      ...current,
+      [prevChild.id]: nextPrev,
+      [nextChild.id]: nextRight,
+    };
+    api.setLayout(updated);
+    onLayoutUserChange(updated);
+    return true;
+  };
+
+  return (
+    <Group
+      groupRef={groupRef}
+      id={groupId}
+      orientation={node.orientation}
+      className={root ? 'min-h-0 flex-1' : 'h-full min-h-0'}
+      defaultLayout={resolveGroupLayout(sizes, defaults)}
+      onLayoutChanged={handleChanged}
+    >
+      {activeChildren.map((child, idx) => {
+        const minSize = String(child.minSize ?? 18);
+        return (
+          <Fragment key={child.id}>
+            {idx > 0 ? (
+              <PaneSeparator
+                vertical={vertical}
+                compact={compact}
+                hasCustomSizes={hasCustomSizes}
+                onResetSizes={onResetSizes}
+                onKeyboardStep={(deltaPct) => adjustSiblingPair(idx, deltaPct)}
+              />
+            ) : null}
+            <Panel id={child.id} minSize={minSize} className="min-h-0 min-w-0">
+              {renderChildContent(child)}
+            </Panel>
+          </Fragment>
+        );
+      })}
+    </Group>
+  );
+}
+
 /**
  * Interprets any declarative `PaneLayoutNode` tree (`PaneTemplateSpec['layout']`)
  * onto `react-resizable-panels`. Isolated behind `PaneLayoutRendererProps` so the
@@ -103,6 +337,7 @@ export function PaneResizableGrid({
   sizes,
   resetNonce,
   onLayoutUserChange,
+  onResetSizes,
   renderCell,
 }: PaneLayoutRendererProps) {
   useSyncExternalStore(subscribePaneTemplates, getPaneTemplatesSnapshot, getPaneTemplatesSnapshot);
@@ -115,19 +350,10 @@ export function PaneResizableGrid({
     );
   }
 
-  const identitySig = cells.map((c) => `${c.slotIndex}:${c.session?.id ?? 'empty'}`).join(',');
-  const layoutKeyPrefix = `${compact ? 'mobile' : template}:${identitySig}:${resetNonce}`;
+  const topologyKeyPrefix = `${compact ? 'mobile' : template}:${count}`;
   const rootNode = resolveSplitLayoutNode(cells, template, compact);
 
-  const handleChanged = (next: Layout, meta: { isUserInteraction?: boolean; requestedLayout?: Layout }) => {
-    if (meta.isUserInteraction) {
-      onLayoutUserChange(meta.requestedLayout ?? next);
-    }
-  };
-
   const renderSplit = (node: PaneLayoutSplitNode, depthKey: string, root: boolean): ReactNode => {
-    const vertical = node.orientation === 'vertical';
-    const sepClass = vertical ? (compact ? V_SEP_TOUCH_CLASS : V_SEP_CLASS) : H_SEP_CLASS;
     const activeChildren = node.children.filter((child) =>
       child.type === 'slot' ? cells[child.slotIndex] !== undefined : true,
     );
@@ -141,40 +367,27 @@ export function PaneResizableGrid({
     const groupId = root ? node.id : `${node.id}:${depthKey}`;
 
     return (
-      <Group
-        key={`${layoutKeyPrefix}:${depthKey}`}
-        id={groupId}
-        orientation={node.orientation}
-        className={root ? 'min-h-0 flex-1' : 'h-full min-h-0'}
-        defaultLayout={resolveGroupLayout(sizes, defaults)}
-        onLayoutChanged={handleChanged}
-      >
-        {activeChildren.map((child, idx) => {
-          const minSize = String(child.minSize ?? 18);
-          const content =
-            child.type === 'slot'
-              ? (() => {
-                  const cell = cells[child.slotIndex];
-                  return cell !== undefined ? renderCell(cell) : null;
-                })()
-              : renderSplit(child, child.id, false);
-
-          return (
-            <Fragment key={child.id}>
-              {idx > 0 ? (
-                <Separator className={sepClass}>
-                  {vertical && compact ? (
-                    <span className="h-1 w-9 rounded-full bg-muted-foreground/40" aria-hidden="true" />
-                  ) : null}
-                </Separator>
-              ) : null}
-              <Panel id={child.id} minSize={minSize} className="min-h-0 min-w-0">
-                {content}
-              </Panel>
-            </Fragment>
-          );
-        })}
-      </Group>
+      <SplitGroup
+        key={`${topologyKeyPrefix}:${depthKey}`}
+        node={node}
+        activeChildren={activeChildren}
+        groupId={groupId}
+        root={root}
+        compact={compact}
+        sizes={sizes}
+        defaults={defaults}
+        resetNonce={resetNonce}
+        onLayoutUserChange={onLayoutUserChange}
+        onResetSizes={onResetSizes}
+        renderChildContent={(child) =>
+          child.type === 'slot'
+            ? (() => {
+                const cell = cells[child.slotIndex];
+                return cell !== undefined ? renderCell(cell) : null;
+              })()
+            : renderSplit(child, child.id, false)
+        }
+      />
     );
   };
 

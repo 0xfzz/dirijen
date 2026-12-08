@@ -36,12 +36,32 @@ function describe(error: unknown): string {
 export function createEventHub(client: EventsApi): EventHub {
   const listeners = new Set<(item: StreamItem) => void>();
   const statusListeners = new Set<() => void>();
-  const recentItems: StreamItem[] = [];
+  const recentRing = new Array<StreamItem | undefined>(MAX_RECENT_EVENTS);
+  let ringHead = 0;
+  let ringCount = 0;
   let current: EventHubStatus = { connected: false, error: null, lastSeq: 0 };
 
   const notifyStatus = (patch: Partial<EventHubStatus>): void => {
     current = { ...current, ...patch };
     for (const listener of statusListeners) listener();
+  };
+
+  const pushRecent = (item: StreamItem): void => {
+    if (ringCount < MAX_RECENT_EVENTS) {
+      recentRing[(ringHead + ringCount) % MAX_RECENT_EVENTS] = item;
+      ringCount += 1;
+      return;
+    }
+    recentRing[ringHead] = item;
+    ringHead = (ringHead + 1) % MAX_RECENT_EVENTS;
+  };
+
+  const snapshotRecent = (): StreamItem[] => {
+    const out = new Array<StreamItem>(ringCount);
+    for (let i = 0; i < ringCount; i += 1) {
+      out[i] = recentRing[(ringHead + i) % MAX_RECENT_EVENTS] as StreamItem;
+    }
+    return out;
   };
 
   const stream = client.events({
@@ -50,10 +70,7 @@ export function createEventHub(client: EventsApi): EventHub {
     onError: (error) => notifyStatus({ connected: false, error: describe(error) }),
     onItem: (item) => {
       if (item.seq > current.lastSeq) current = { ...current, lastSeq: item.seq };
-      recentItems.push(item);
-      if (recentItems.length > MAX_RECENT_EVENTS) {
-        recentItems.splice(0, recentItems.length - MAX_RECENT_EVENTS);
-      }
+      pushRecent(item);
       for (const listener of listeners) listener(item);
     },
   });
@@ -68,12 +85,14 @@ export function createEventHub(client: EventsApi): EventHub {
       return () => statusListeners.delete(listener);
     },
     status: () => current,
-    recent: () => [...recentItems],
+    recent: snapshotRecent,
     close() {
       stream.close();
       listeners.clear();
       statusListeners.clear();
-      recentItems.length = 0;
+      recentRing.fill(undefined);
+      ringHead = 0;
+      ringCount = 0;
     },
   };
 }

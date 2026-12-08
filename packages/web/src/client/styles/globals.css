@@ -207,25 +207,31 @@
   --brand-foreground: #f8f7f4;
   --brand-soft: color-mix(in oklab, var(--brand) 10%, var(--card));
 
-  /* Soft, desaturated workspace tints calibrated to the warm light shell. */
-  --ws-0-bg: #e1e6ee;
-  --ws-0-border: #ced6e2;
-  --ws-0-active: #d2dbe7;
-  --ws-1-bg: #dfe9e2;
-  --ws-1-border: #cadad0;
-  --ws-1-active: #ceded3;
-  --ws-2-bg: #ede5d5;
-  --ws-2-border: #dcd0ba;
-  --ws-2-active: #e2d7c2;
-  --ws-3-bg: #ebe0dc;
-  --ws-3-border: #dbcac4;
-  --ws-3-active: #e0d1cc;
-  --ws-4-bg: #e5e1ed;
-  --ws-4-border: #d3cddf;
-  --ws-4-active: #d9d3e6;
-  --ws-5-bg: #e3e7d9;
-  --ws-5-border: #d0d7c3;
-  --ws-5-active: #d7ddc9;
+  /* Harmonious OKLab workspace tints calibrated cleanly against --sidebar. */
+  --ws-0-accent: #3b82f6;
+  --ws-0-bg: color-mix(in oklab, var(--ws-0-accent) 7%, var(--sidebar));
+  --ws-0-border: color-mix(in oklab, var(--ws-0-accent) 20%, var(--sidebar-border));
+  --ws-0-active: color-mix(in oklab, var(--ws-0-accent) 14%, var(--sidebar));
+  --ws-1-accent: #10b981;
+  --ws-1-bg: color-mix(in oklab, var(--ws-1-accent) 7%, var(--sidebar));
+  --ws-1-border: color-mix(in oklab, var(--ws-1-accent) 20%, var(--sidebar-border));
+  --ws-1-active: color-mix(in oklab, var(--ws-1-accent) 14%, var(--sidebar));
+  --ws-2-accent: #d97706;
+  --ws-2-bg: color-mix(in oklab, var(--ws-2-accent) 7%, var(--sidebar));
+  --ws-2-border: color-mix(in oklab, var(--ws-2-accent) 20%, var(--sidebar-border));
+  --ws-2-active: color-mix(in oklab, var(--ws-2-accent) 14%, var(--sidebar));
+  --ws-3-accent: #e11d48;
+  --ws-3-bg: color-mix(in oklab, var(--ws-3-accent) 6.5%, var(--sidebar));
+  --ws-3-border: color-mix(in oklab, var(--ws-3-accent) 20%, var(--sidebar-border));
+  --ws-3-active: color-mix(in oklab, var(--ws-3-accent) 13%, var(--sidebar));
+  --ws-4-accent: #7c3aed;
+  --ws-4-bg: color-mix(in oklab, var(--ws-4-accent) 7%, var(--sidebar));
+  --ws-4-border: color-mix(in oklab, var(--ws-4-accent) 20%, var(--sidebar-border));
+  --ws-4-active: color-mix(in oklab, var(--ws-4-accent) 14%, var(--sidebar));
+  --ws-5-accent: #0d9488;
+  --ws-5-bg: color-mix(in oklab, var(--ws-5-accent) 7%, var(--sidebar));
+  --ws-5-border: color-mix(in oklab, var(--ws-5-accent) 20%, var(--sidebar-border));
+  --ws-5-active: color-mix(in oklab, var(--ws-5-accent) 14%, var(--sidebar));
 }
 
 .dark {
@@ -329,25 +335,31 @@
   --brand: #60a5fa;
   --brand-foreground: #191919;
 
-  /* Muted workspace tints tuned for dark neutral surfaces. */
-  --ws-0-bg: #20262f;
-  --ws-0-border: #2c3542;
-  --ws-0-active: #2a3340;
-  --ws-1-bg: #1e2823;
-  --ws-1-border: #2a3931;
-  --ws-1-active: #27362e;
-  --ws-2-bg: #29251d;
-  --ws-2-border: #393326;
-  --ws-2-active: #342e23;
-  --ws-3-bg: #2a201f;
-  --ws-3-border: #3b2d2b;
-  --ws-3-active: #352826;
-  --ws-4-bg: #25222d;
-  --ws-4-border: #342f40;
-  --ws-4-active: #2f2b3b;
-  --ws-5-bg: #22261e;
-  --ws-5-border: #30362a;
-  --ws-5-active: #2c3125;
+  /* Harmonious OKLab workspace tints tuned for dark neutral surfaces. */
+  --ws-0-accent: #60a5fa;
+  --ws-0-bg: color-mix(in oklab, var(--ws-0-accent) 8.5%, var(--sidebar));
+  --ws-0-border: color-mix(in oklab, var(--ws-0-accent) 22%, var(--sidebar-border));
+  --ws-0-active: color-mix(in oklab, var(--ws-0-accent) 17%, var(--sidebar));
+  --ws-1-accent: #34d399;
+  --ws-1-bg: color-mix(in oklab, var(--ws-1-accent) 8%, var(--sidebar));
+  --ws-1-border: color-mix(in oklab, var(--ws-1-accent) 22%, var(--sidebar-border));
+  --ws-1-active: color-mix(in oklab, var(--ws-1-accent) 16%, var(--sidebar));
+  --ws-2-accent: #f59e0b;
+  --ws-2-bg: color-mix(in oklab, var(--ws-2-accent) 8%, var(--sidebar));
+  --ws-2-border: color-mix(in oklab, var(--ws-2-accent) 22%, var(--sidebar-border));
+  --ws-2-active: color-mix(in oklab, var(--ws-2-accent) 16%, var(--sidebar));
+  --ws-3-accent: #fb7185;
+  --ws-3-bg: color-mix(in oklab, var(--ws-3-accent) 8%, var(--sidebar));
+  --ws-3-border: color-mix(in oklab, var(--ws-3-accent) 22%, var(--sidebar-border));
+  --ws-3-active: color-mix(in oklab, var(--ws-3-accent) 16%, var(--sidebar));
+  --ws-4-accent: #a78bfa;
+  --ws-4-bg: color-mix(in oklab, var(--ws-4-accent) 8.5%, var(--sidebar));
+  --ws-4-border: color-mix(in oklab, var(--ws-4-accent) 22%, var(--sidebar-border));
+  --ws-4-active: color-mix(in oklab, var(--ws-4-accent) 17%, var(--sidebar));
+  --ws-5-accent: #2dd4bf;
+  --ws-5-bg: color-mix(in oklab, var(--ws-5-accent) 8%, var(--sidebar));
+  --ws-5-border: color-mix(in oklab, var(--ws-5-accent) 22%, var(--sidebar-border));
+  --ws-5-active: color-mix(in oklab, var(--ws-5-accent) 16%, var(--sidebar));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -768,5 +780,57 @@
 
   [data-slot="toast"][data-state="open"] {
     animation: pi-toast-in var(--duration-normal) var(--ease-enter);
+  }
+
+  @keyframes dirijen-pane-enter {
+    from {
+      opacity: 0.55;
+      transform: scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes dirijen-pane-slide-next {
+    from {
+      opacity: 0.65;
+      transform: translate3d(16px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes dirijen-pane-slide-prev {
+    from {
+      opacity: 0.65;
+      transform: translate3d(-16px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  [data-ui="pane-fullscreen"] {
+    animation: dirijen-pane-enter var(--duration-fast) var(--ease-enter);
+  }
+
+  [data-ui="pane-grid"][data-swipe-transition="next"] > * {
+    animation: dirijen-pane-slide-next var(--duration-fast) var(--ease-enter);
+  }
+
+  [data-ui="pane-grid"][data-swipe-transition="prev"] > * {
+    animation: dirijen-pane-slide-prev var(--duration-fast) var(--ease-enter);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-ui="pane-fullscreen"],
+    [data-ui="pane-grid"][data-swipe-transition] > * {
+      animation: none;
+    }
   }
 }

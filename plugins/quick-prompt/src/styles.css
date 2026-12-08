@@ -1,0 +1,9 @@
+@layer dirijen-plugins {
+  .quick-prompt-strip {
+    scrollbar-width: none;
+  }
+
+  .quick-prompt-strip::-webkit-scrollbar {
+    display: none;
+  }
+}

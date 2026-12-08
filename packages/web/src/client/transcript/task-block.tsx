@@ -37,7 +37,10 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
       </CollapsibleTrigger>
       {hasOutput ? (
         <CollapsibleContent className="border-t border-border/60">
-          <pre className="max-h-64 overflow-auto p-3 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <pre
+            data-no-swipe="true"
+            className="max-h-64 overflow-auto overscroll-x-contain p-3 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+          >
             {block.output}
           </pre>
         </CollapsibleContent>

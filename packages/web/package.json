@@ -27,7 +27,15 @@
     "typecheck": "tsc -p .",
     "test": "bun run lint:ui && bun run build && bun run typecheck && bun test test/*.test.ts",
     "test:coverage": "bun run lint:ui && bun run build && bun run typecheck && bun test --coverage test/*.test.ts",
-    "test:e2e": "bun run build && DIRIJEN_REQUIRE_E2E=1 bun test test/e2e.test.ts"
+    "test:e2e": "bun run build && DIRIJEN_REQUIRE_E2E=1 bun test test/e2e.test.ts",
+    "bench": "bun bench/run-all.ts",
+    "bench:bundle": "bun bench/bundle.bench.ts",
+    "bench:server": "bun bench/server.bench.ts",
+    "bench:state-sse": "bun bench/state-sse.bench.ts",
+    "bench:engines": "bun bench/engines.bench.ts",
+    "bench:browser": "bun bench/browser.bench.ts",
+    "bench:memory": "bun bench/memory.bench.ts",
+    "bench:compare": "bun bench/compare.ts"
   },
   "dependencies": {
     "@dirijen/adapter-agy": "*",
