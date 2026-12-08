@@ -97,3 +97,35 @@ test('S5 — the log is bounded by retain in SQLite and migrates legacy NDJSON c
   assert.ok((await stat(join(dir, 'dirijen.db'))).size < 128 * 1024, 'bounded sqlite database');
   await rm(dir, { recursive: true, force: true });
 });
+
+test('S-ctx — store lock and permissions go through CoreCtx, not the host process', async () => {
+  const dir = await tmp();
+  const real = createCtx({ quiet: true });
+  const chmods: string[] = [];
+  const held = new Set<string>();
+  const alive = new Set<number>();
+  const ctx = {
+    ...real,
+    fs: { ...real.fs, chmodIfExists: async (path: string) => void chmods.push(path) },
+    process: {
+      pid: 4242,
+      platform: 'linux',
+      isAlive: (pid: number) => alive.has(pid),
+      claimLock: (p: string) => void held.add(p),
+      releaseLock: (p: string) => void held.delete(p),
+      holdsLock: (p: string) => held.has(p),
+    },
+  };
+  // A lock from a (fake) dead process is stale and taken over.
+  await real.fs.write(join(dir, 'dirijen.lock'), JSON.stringify({ pid: 999_999, at: 0 }));
+  const store = createStore(ctx, { dir });
+  await store.load();
+  assert.equal(held.size, 1);
+  assert.ok(chmods.some((p) => p.endsWith('dirijen.db')));
+  // Same fake pid, registry says held: refused.
+  const second = createStore(ctx, { dir });
+  await assert.rejects(second.load(), StateLockedError);
+  await store.close();
+  assert.equal(held.size, 0);
+  await rm(dir, { recursive: true, force: true });
+});

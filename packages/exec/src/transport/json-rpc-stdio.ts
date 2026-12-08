@@ -165,7 +165,12 @@ export interface CliExecResult {
 export type CliRunner = (
   cmd: string,
   args: readonly string[],
-  opts?: { readonly cwd?: string; readonly env?: Record<string, string>; readonly timeoutMs?: number },
+  opts?: {
+    readonly cwd?: string;
+    readonly env?: Record<string, string>;
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+  },
 ) => Promise<CliExecResult>;
 
 async function readStreamText(stream: ByteStream): Promise<string> {
@@ -182,10 +187,20 @@ async function readStreamText(stream: ByteStream): Promise<string> {
 export function createCoreCliRunner(injectedCtx?: CoreCtx): CliRunner {
   const ctx = injectedCtx ?? createCtx({ quiet: true });
   return async (cmd, args, opts = {}) => {
+    opts.signal?.throwIfAborted();
     const controller = new AbortController();
     const timeoutMs = opts.timeoutMs ?? 3_000;
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     timer.unref();
+
+    const onCallerAbort = (): void => {
+      controller.abort(opts.signal?.reason);
+    };
+    opts.signal?.addEventListener('abort', onCallerAbort, { once: true });
 
     const child = ctx.spawn(cmd, [...args], {
       cwd: opts.cwd,
@@ -198,12 +213,16 @@ export function createCoreCliRunner(injectedCtx?: CoreCtx): CliRunner {
         readStreamText(child.stderr),
         child.exited,
       ]);
-      if (controller.signal.aborted) {
+      if (timedOut) {
         throw new DirijenError('ADAPTER_FAILED', `${cmd} timed out after ${timeoutMs}ms`);
+      }
+      if (opts.signal?.aborted) {
+        opts.signal.throwIfAborted();
       }
       return { exitCode, stdout, stderr };
     } finally {
       clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onCallerAbort);
       await child.stop().catch(() => {});
     }
   };

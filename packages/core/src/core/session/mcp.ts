@@ -6,6 +6,7 @@ import type { AgentAdapter, AgentSession, McpServerSpec } from '../../contract/a
 import type { Session } from '../../contract/api.ts';
 import { type McpServerStatus, mergeMcpStatus } from '../../contract/mcp.ts';
 import type { Bus } from '../bus.ts';
+import type { CoreCtx } from '../ctx.ts';
 import type { Lifecycle } from './lifecycle.ts';
 
 function sanitizeSpecTarget(spec: McpServerSpec): string | undefined {
@@ -45,6 +46,7 @@ export interface ResolveMcpDeps {
   env?: Record<string, string>;
   bus: Bus;
   lifecycle: Lifecycle;
+  log?: CoreCtx['log'];
   refresh?: boolean;
 }
 
@@ -54,7 +56,7 @@ export interface ResolveMcpDeps {
  * preserving earlier runtime state when no live query method exists.
  */
 export async function resolveSessionMcp(deps: ResolveMcpDeps): Promise<McpServerStatus[]> {
-  const { session, adapter, handle, env, bus, lifecycle, refresh = false } = deps;
+  const { session, adapter, handle, env, bus, lifecycle, log, refresh = false } = deps;
   if (!refresh && session.mcpStatus !== undefined) {
     return session.mcpStatus;
   }
@@ -62,9 +64,17 @@ export async function resolveSessionMcp(deps: ResolveMcpDeps): Promise<McpServer
   const seeded = seedSessionMcpStatus(session.mcpServers);
   const [configServers, liveServers] = await Promise.all([
     adapter.listMcpServers
-      ? adapter.listMcpServers({ cwd: session.cwd, env }).catch(() => undefined)
+      ? adapter.listMcpServers({ cwd: session.cwd, env }).catch((error: unknown) => {
+          log?.debug({ msg: 'adapter.listMcpServers failed', adapterId: adapter.id, error: String(error) });
+          return undefined;
+        })
       : Promise.resolve(undefined),
-    handle?.mcpServers ? handle.mcpServers().catch(() => undefined) : Promise.resolve(undefined),
+    handle?.mcpServers
+      ? handle.mcpServers().catch((error: unknown) => {
+          log?.debug({ msg: 'handle.mcpServers failed', sessionId: session.id, error: String(error) });
+          return undefined;
+        })
+      : Promise.resolve(undefined),
   ]);
 
   const preservedRuntime = liveServers ?? session.mcpStatus?.filter((entry) => entry.source === 'runtime');

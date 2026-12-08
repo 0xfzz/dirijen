@@ -10,9 +10,6 @@ export {
   eventsFromPiRecord,
   type PiEventState,
   toolKindFor,
-  uiNoticeEvents,
-  uiRequestDraft,
-  uiResponseFor,
 } from './pi-events.ts';
 export { foldPiTranscript, readPiHistory } from './pi-history.ts';
 export { isPiProjectTrusted, listPiMcpServers } from './pi-mcp.ts';
@@ -23,5 +20,6 @@ export {
   piAgentDir,
   piSessionsRoot,
 } from './pi-sessions.ts';
+export { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
 
 export default createPiAdapter();

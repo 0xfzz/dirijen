@@ -7,9 +7,10 @@
  * session's title is its first prompt (`type:"last-prompt"`, field `lastPrompt`),
  * else its first user text block, else its `summary` line on older builds.
  */
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { type FileHandle, open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { NativeSessionInfo } from '@dirijen/core/adapter';
+import { extractTextBlocks, isRecord, resolveHomeDir, truncateSessionTitle } from '@dirijen/exec';
 
 /** How much of a transcript is read to find its title. Titles are near the top. */
 const TITLE_SCAN_BYTES = 64 * 1024;
@@ -17,22 +18,14 @@ const TITLE_SCAN_BYTES = 64 * 1024;
 export const encodeProjectDir = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '-');
 
 /**
- * A user message's text: either a plain string, or the first `text` block of an
+ * A user message's text: either a plain string, or `text` blocks of an
  * array. Both shapes are real and the array is the common one — measured over 40
  * transcripts, user content was a block array 2,936 times against 43 plain strings.
  * Tool results share that array, so they are skipped rather than becoming titles.
  */
 function userText(content: unknown): string | undefined {
-  if (typeof content === 'string') return content.trim() === '' ? undefined : content;
-  if (!Array.isArray(content)) return undefined;
-  for (const block of content) {
-    if (typeof block !== 'object' || block === null) continue;
-    const record = block as Record<string, unknown>;
-    if (record.type === 'text' && typeof record.text === 'string' && record.text.trim() !== '') {
-      return record.text;
-    }
-  }
-  return undefined;
+  const text = extractTextBlocks(content);
+  return text && text.trim() !== '' ? text : undefined;
 }
 
 /**
@@ -49,30 +42,29 @@ export function describeHead(text: string): { title?: string; cwd?: string } {
   let cwd: string | undefined;
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
-    let line: Record<string, unknown>;
+    let parsed: unknown;
     try {
-      line = JSON.parse(raw) as Record<string, unknown>;
+      parsed = JSON.parse(raw);
     } catch {
       continue;
     }
-    if (line.type === 'summary' && typeof line.summary === 'string') summary = line.summary;
-    if (prompt === undefined && line.type === 'last-prompt' && typeof line.lastPrompt === 'string') {
-      prompt = line.lastPrompt;
+    if (!isRecord(parsed)) continue;
+    if (parsed.type === 'summary' && typeof parsed.summary === 'string') summary = parsed.summary;
+    if (prompt === undefined && parsed.type === 'last-prompt' && typeof parsed.lastPrompt === 'string') {
+      prompt = parsed.lastPrompt;
     }
-    if (prompt === undefined && line.type === 'user') {
-      const message = line.message as { content?: unknown } | undefined;
-      prompt = userText(message?.content);
+    if (prompt === undefined && parsed.type === 'user' && isRecord(parsed.message)) {
+      prompt = userText(parsed.message.content);
     }
     // The transcript records the directory it ran in (`cwd`, on 248 of one file's
     // lines), which is the only trustworthy source for it: the project DIRECTORY
     // NAME is lossy (every non-alphanumeric becomes '-'), so it cannot be decoded
     // back and must never be guessed from.
-    if (cwd === undefined && typeof line.cwd === 'string' && line.cwd.trim() !== '') {
-      cwd = line.cwd;
+    if (cwd === undefined && typeof parsed.cwd === 'string' && parsed.cwd.trim() !== '') {
+      cwd = parsed.cwd;
     }
   }
-  const title = (summary ?? prompt ?? '').trim().replace(/\s+/g, ' ');
-  const capped = title === '' ? undefined : title.length > 80 ? `${title.slice(0, 77)}...` : title;
+  const capped = truncateSessionTitle(summary ?? prompt);
   return { ...(capped === undefined ? {} : { title: capped }), ...(cwd === undefined ? {} : { cwd }) };
 }
 
@@ -90,11 +82,26 @@ export function titleOf(text: string): string | undefined {
   return describeHead(text).title;
 }
 
+/** Read at most `maxBytes` from the start of a transcript file without loading the full file. */
+export async function readHead(path: string, maxBytes = TITLE_SCAN_BYTES): Promise<string> {
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(path, 'r');
+    const buf = Buffer.allocUnsafe(maxBytes);
+    const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
+    return buf.toString('utf8', 0, bytesRead);
+  } catch {
+    return '';
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
 export async function listClaudeSessions(opts: {
   cwd?: string;
   env?: Record<string, string>;
 }): Promise<NativeSessionInfo[]> {
-  const home = opts.env?.HOME ?? process.env.HOME ?? '';
+  const home = resolveHomeDir(opts.env);
   const root = join(home, '.claude', 'projects');
   const dirs = opts.cwd ? [encodeProjectDir(opts.cwd)] : await readdir(root).catch(() => [] as string[]);
 
@@ -107,7 +114,7 @@ export async function listClaudeSessions(opts: {
       const path = join(projectDir, file);
       const info = await stat(path).catch(() => undefined);
       if (!info) continue;
-      const head = (await readFile(path, 'utf8').catch(() => '')).slice(0, TITLE_SCAN_BYTES);
+      const head = await readHead(path, TITLE_SCAN_BYTES);
       const described = describeHead(head);
       // An explicitly scoped listing is asking about THAT directory, so the scope
       // wins. Unscoped, each session reports the directory it actually ran in —

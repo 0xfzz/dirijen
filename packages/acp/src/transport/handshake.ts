@@ -108,8 +108,8 @@ function openSession(
 
 /**
  * Apply the requested model with the spec's declared method. Re-sent every turn,
- * because a fresh harness process does not remember a switch (verified: agy
- * reverts to its default on session/load in a new process).
+ * because a fresh harness process does not remember a switch (verified: some agents
+ * revert to its default on session/load in a new process).
  */
 export async function applyModel(rpc: RpcClient, opts: HandshakeOptions, sessionId: string): Promise<void> {
   if (!opts.model) return;
@@ -118,7 +118,7 @@ export async function applyModel(rpc: RpcClient, opts: HandshakeOptions, session
     throw new ModelError(
       'MODEL_UNSUPPORTED',
       `this harness declares no way to select a model over ACP, so '${opts.model}' cannot be applied`,
-      'Add [models.set] to its manifest, or omit the model.',
+      'Declare models.set for it, or omit the model.',
     );
   }
   const reply = await rpc.request(set.method, set.params({ session: sessionId, model: opts.model }));

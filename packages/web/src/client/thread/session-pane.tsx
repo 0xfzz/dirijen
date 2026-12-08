@@ -4,10 +4,9 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 import { useApp, useSessionSync } from '../hooks/app-context.tsx';
-import type { EventHubStatus } from '../hooks/event-hub.ts';
 import { useThread } from '../hooks/use-thread.ts';
-import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
+import { usePaneActions } from './pane-actions-context.tsx';
 import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
 import { TranscriptView } from './transcript-view.tsx';
 
@@ -21,26 +20,15 @@ export interface PaneThreadSnapshot {
 interface SessionPaneProps {
   readonly session: Session;
   readonly adapter: AdapterSummary | undefined;
-  readonly status: EventHubStatus;
   readonly waitingCount: number;
-  readonly compact: boolean;
   readonly multiPane: boolean;
   readonly isFocused: boolean;
   readonly isMaximized?: boolean | undefined;
   readonly paneNumber?: number | undefined;
+  readonly slotIndex?: number | undefined;
   readonly hidden?: boolean | undefined;
-  readonly sessionsOpen: boolean;
-  readonly activePanel: RightPanelId | null;
-  readonly onFocusPane: (sessionId: string) => void;
-  readonly onClosePane?: (() => void) | undefined;
-  readonly onToggleMaximizePane?: (() => void) | undefined;
-  readonly onCreateNamedPane?: (() => void) | undefined;
-  readonly onSnapshotChange: (snapshot: PaneThreadSnapshot) => void;
-  readonly onToggleSessions: () => void;
-  readonly onTogglePanel: (panel: RightPanelId) => void;
-  readonly onDeleteSession: (session: Session) => void;
   readonly splitCandidates?: readonly SplitCandidate[] | undefined;
-  readonly onSplitWithSession?: ((sessionId: string) => void) | undefined;
+  readonly onSnapshotChange: (snapshot: PaneThreadSnapshot) => void;
 }
 
 /**
@@ -51,27 +39,17 @@ interface SessionPaneProps {
 export function SessionPane({
   session,
   adapter,
-  status,
   waitingCount,
-  compact,
   multiPane,
   isFocused,
   isMaximized = false,
   paneNumber,
+  slotIndex,
   hidden = false,
-  sessionsOpen,
-  activePanel,
-  onFocusPane,
-  onClosePane,
-  onToggleMaximizePane,
-  onCreateNamedPane,
-  onSnapshotChange,
-  onToggleSessions,
-  onTogglePanel,
-  onDeleteSession,
   splitCandidates,
-  onSplitWithSession,
+  onSnapshotChange,
 }: SessionPaneProps) {
+  const { compact, onFocusPane, onClosePane, onClearSlot, onToggleMaximizePane } = usePaneActions();
   const { client, events } = useApp();
   const { upsertSession } = useSessionSync();
   const paneRef = useRef<HTMLElement>(null);
@@ -112,6 +90,19 @@ export function SessionPane({
     }
   };
 
+  const handleCloseThisPane = multiPane
+    ? () => {
+        if (onClearSlot !== undefined && slotIndex !== undefined) {
+          onClearSlot(slotIndex);
+        } else {
+          onClosePane(session.id);
+        }
+      }
+    : undefined;
+
+  const handleToggleMaximizeThisPane =
+    multiPane && onToggleMaximizePane !== undefined ? () => onToggleMaximizePane(session.id) : undefined;
+
   return (
     <section
       ref={paneRef}
@@ -146,23 +137,14 @@ export function SessionPane({
           <ThreadHeader
             session={session}
             title={title}
-            status={status}
             waitingCount={waitingCount}
-            compact={compact}
-            sessionsOpen={sessionsOpen}
-            activePanel={activePanel}
             showShellControls={!multiPane}
             isFocusedPane={multiPane && isFocused}
             isMaximizedPane={isMaximized}
             paneNumber={paneNumber}
-            onToggleSessions={multiPane ? undefined : onToggleSessions}
-            onTogglePanel={multiPane ? undefined : onTogglePanel}
-            onDelete={onDeleteSession}
-            onClosePane={multiPane ? onClosePane : undefined}
-            onToggleMaximizePane={multiPane ? onToggleMaximizePane : undefined}
-            onCreateNamedPane={multiPane ? undefined : onCreateNamedPane}
+            onClosePane={handleCloseThisPane}
+            onToggleMaximizePane={handleToggleMaximizeThisPane}
             splitCandidates={multiPane ? undefined : splitCandidates}
-            onSplitWithSession={multiPane ? undefined : onSplitWithSession}
           />
         )}
       />

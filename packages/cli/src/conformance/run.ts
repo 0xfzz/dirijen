@@ -1,7 +1,7 @@
 /**
- * The `npm run conformance` entrypoint.
+ * The `bun run conformance` entrypoint.
  *
- *   node src/conformance/run.ts --adapter <module> [<adapter-id> …]
+ *   bun src/conformance/run.ts --adapter <module> [<adapter-id> …]
  *
  * Core ships no harness, so the wrappers to check are loaded the same way the
  * CLI loads them (`--adapter`, `DIRIJEN_ADAPTERS`). With no ids, every loaded
@@ -26,6 +26,7 @@ try {
     console.log(`\n=== ${id} ===`);
     const results = await runConformance(dirijen, id);
     for (const result of results) {
+      if (!result.pass && !result.skipped) process.exitCode = 1;
       const mark = result.skipped ? 'skip' : result.pass ? 'ok  ' : 'FAIL';
       console.log(`${mark} ${result.id.padEnd(10)} ${result.name}`);
       if (result.detail) console.log(`     ${result.detail}`);

@@ -8,12 +8,14 @@ import {
   clearGridSlot,
   closePane,
   collapseToActivePane,
+  defaultTemplateForCount,
   extractWorkspacePaneSettings,
   focusPane,
   MAX_OPEN_PANES,
-  openSessionInPane,
   openWorkspacePaneState,
   type PaneLayoutState,
+  paneNameFromSessions,
+  paneWithMember,
   setPaneSizes,
   setPaneTemplate,
   toggleMaximizePane,
@@ -28,7 +30,6 @@ export interface PaneDialogState {
 export interface UsePaneManagerOptions {
   readonly client: PaneApi;
   readonly panes: readonly Pane[];
-  readonly loading: boolean;
   readonly paneSessions: readonly Session[];
   readonly sessionById: ReadonlyMap<string, Session>;
   readonly currentPaneState: PaneLayoutState;
@@ -45,7 +46,6 @@ export interface UsePaneManagerOptions {
 export function usePaneManager({
   client,
   panes,
-  loading,
   paneSessions,
   sessionById,
   currentPaneState,
@@ -56,7 +56,6 @@ export function usePaneManager({
   const toast = useToast();
   const [paneDialog, setPaneDialog] = useState<PaneDialogState>({ open: false, pane: null });
   const panePersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hydratedPaneRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -71,26 +70,6 @@ export function usePaneManager({
     },
     [panes],
   );
-
-  // Hydrate server-saved pane settings when booting from a URL like `?pane=pane_a`
-  // before local storage has been populated.
-  useEffect(() => {
-    if (loading) return;
-    const targetId = currentPaneState.workspacePaneId;
-    if (!targetId || hydratedPaneRef.current === targetId) return;
-    const found = findPaneById(targetId);
-    if (!found) return;
-    hydratedPaneRef.current = targetId;
-    const validIds = new Set(sessionById.keys());
-    if (
-      currentPaneState.template === undefined &&
-      currentPaneState.slots === undefined &&
-      currentPaneState.sizes === undefined &&
-      currentPaneState.maximizedSessionId == null
-    ) {
-      commitPaneState(openWorkspacePaneState(found, validIds, currentPaneState.activeId ?? undefined));
-    }
-  }, [commitPaneState, currentPaneState, findPaneById, loading, sessionById]);
 
   const persistActivePaneSettings = useCallback(
     (nextState: PaneLayoutState, immediate = false) => {
@@ -124,18 +103,6 @@ export function usePaneManager({
       }
     },
     [client, findPaneById, sessionById, upsertPane],
-  );
-
-  const handleOpenInPane = useCallback(
-    (sessionId: string) => {
-      const result = openSessionInPane(currentPaneState, sessionId);
-      if (result.status === 'max-reached') {
-        toast.push(`You can open up to ${MAX_OPEN_PANES} panes at once.`, 'info');
-        return;
-      }
-      commitPaneState(result.state);
-    },
-    [commitPaneState, currentPaneState, toast],
   );
 
   const handleFocusPane = useCallback(
@@ -191,11 +158,87 @@ export function usePaneManager({
 
   const handleOpenPane = useCallback(
     (pane: Pane, focusSessionId?: string) => {
-      hydratedPaneRef.current = pane.id;
       const validIds = new Set(sessionById.keys());
       commitPaneState(openWorkspacePaneState(pane, validIds, focusSessionId));
     },
     [commitPaneState, sessionById],
+  );
+
+  /**
+   * Opens `sessionId` next to what is already open.
+   *
+   * A split only exists as a saved pane, so this either adds the session to the
+   * open pane, reuses a pane that already holds both, or creates a new one —
+   * never an unsaved layout that the URL cannot round-trip.
+   */
+  const handleOpenInPane = useCallback(
+    (sessionId: string) => {
+      if (!sessionById.has(sessionId)) return;
+      if (currentPaneState.workspacePaneId && currentPaneState.paneIds.includes(sessionId)) {
+        commitPaneState(focusPane(currentPaneState, sessionId));
+        return;
+      }
+
+      const openPane = findPaneById(currentPaneState.workspacePaneId);
+      if (openPane) {
+        const next = paneWithMember(openPane, sessionId);
+        if (next === null) {
+          toast.push(`“${openPane.name}” already holds ${MAX_OPEN_PANES} sessions.`, 'info');
+          return;
+        }
+        void client
+          .updatePane(openPane.id, next)
+          .then((updated) => {
+            upsertPane(updated);
+            commitPaneState(openWorkspacePaneState(updated, new Set(sessionById.keys()), sessionId));
+          })
+          .catch((error: unknown) => {
+            toast.push(refusalOf(error).message, 'destructive');
+          });
+        return;
+      }
+
+      const companionId = currentPaneState.activeId ?? currentPaneState.paneIds[0] ?? null;
+      const reusable = panes.find((candidate) => {
+        if (!candidate.sessionIds.includes(sessionId)) return false;
+        return companionId === null || candidate.sessionIds.includes(companionId);
+      });
+      if (reusable) {
+        handleOpenPane(reusable, sessionId);
+        return;
+      }
+      if (companionId === null) {
+        commitPaneState({ paneIds: [sessionId], activeId: sessionId });
+        return;
+      }
+
+      const members = [companionId, sessionId];
+      void client
+        .createPane({
+          name: paneNameFromSessions([sessionById.get(companionId), sessionById.get(sessionId)]),
+          sessionIds: members,
+          settings: { template: defaultTemplateForCount(members.length), slots: members },
+        })
+        .then((created) => {
+          upsertPane(created);
+          toast.push(`Created pane “${created.name}”.`, 'success');
+          commitPaneState(openWorkspacePaneState(created, new Set(sessionById.keys()), sessionId));
+        })
+        .catch((error: unknown) => {
+          toast.push(refusalOf(error).message, 'destructive');
+        });
+    },
+    [
+      client,
+      commitPaneState,
+      currentPaneState,
+      findPaneById,
+      handleOpenPane,
+      panes,
+      sessionById,
+      toast,
+      upsertPane,
+    ],
   );
 
   const handleAssignSlotSession = useCallback(
@@ -327,11 +370,6 @@ export function usePaneManager({
     });
   }, [currentPaneState.workspacePaneId, findPaneById, paneSessions, panes, sessionById]);
 
-  const canSaveAsWorkspacePane = useMemo(
-    () => paneSessions.length > 1 && matchingSavedPane === undefined,
-    [matchingSavedPane, paneSessions.length],
-  );
-
   const openPaneIdsSet = useMemo(() => new Set(paneSessions.map((s) => s.id)), [paneSessions]);
 
   const openCreatePaneDialog = useCallback((initialSessionIds?: readonly string[]) => {
@@ -352,7 +390,6 @@ export function usePaneManager({
     openCreatePaneDialog,
     openEditPaneDialog,
     matchingSavedPane,
-    canSaveAsWorkspacePane,
     openPaneIdsSet,
     handleOpenInPane,
     handleFocusPane,

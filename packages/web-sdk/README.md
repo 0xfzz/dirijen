@@ -19,7 +19,7 @@ packages/web-sdk/
    ├─ display/          Display IR types & translator adapter registry
    ├─ plugins/          manifest schema, lifecycle FSM, topological load-order resolver
    ├─ server/           Node/Hono plugin server context, core hook pipeline, HTTP errors, settings, SSE
-   ├─ dev/              `buildPlugin()` (esbuild + `__DIRIJEN_HOST__` shim + `@layer`) and `lintPluginUi()`
+   ├─ dev/              `buildPlugin()` (`Bun.build` primary / `esbuild` Node fallback + `__DIRIJEN_HOST__` shim + `@layer`) and `lintPluginUi()`
    ├─ client/
    │  ├─ api/           segmented interface-C HTTP/SSE API ports (`panes.ts`, `sessions.ts`, `workspaces.ts`, ...)
    │  ├─ hooks/         React viewport & layout hooks (`@dirijen/web-sdk/client/hooks`, `@dirijen/web-sdk/client/hooks/*`)

@@ -1,0 +1,252 @@
+/**
+ * Session prompt execution, message/history/export projection, drafts, and prompt history routes.
+ */
+
+import type { PromptOpts, Turn } from '@dirijen/core';
+import { HttpError } from '../http.ts';
+import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
+import { toMarkdown } from '../transcript-markdown.ts';
+import { runAfterHook } from './hook-seams.ts';
+import {
+  messagesQuerySchema,
+  nativeHistoryQuerySchema,
+  promptHistoryQuerySchema,
+  promptSchema,
+  updateDraftSchema,
+} from './session-schemas.ts';
+
+export const sessionMessageRoutes: WireModule = {
+  name: 'session-messages',
+  register(app, { dirijen, clientState, defaultTurnTimeoutMs, hooks }) {
+    app.post('/api/sessions/:id/prompt', async (c) => {
+      const id = c.req.param('id');
+      const body = await parseJsonBody(c, promptSchema);
+      const rawText = body.text ?? '';
+      const attachmentInputs = body.attachments ?? [];
+      if (rawText.trim() === '' && attachmentInputs.length === 0) {
+        throw new HttpError(400, 'INVALID_BODY', "prompt requires non-blank 'text' or 'attachments'");
+      }
+
+      const before = await dirijen.sessions.get(id);
+      const { coreAttachments, displayAttachments } =
+        attachmentInputs.length > 0
+          ? await clientState.attachments.resolvePromptInputs(attachmentInputs)
+          : { coreAttachments: [], displayAttachments: [] };
+      const syntheticText = rawText.trim() === '' && coreAttachments.length > 0;
+      let promptText = syntheticText ? 'See attached.' : rawText;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.beforePrompt', { sessionId: id, text: promptText })) as {
+          text?: string;
+          cancel?: boolean;
+          reason?: string;
+        };
+        if (hooked?.cancel === true) {
+          throw new HttpError(409, 'INVALID_STATE', hooked.reason ?? 'prompt rejected by plugin hook');
+        }
+        if (typeof hooked?.text === 'string') promptText = hooked.text;
+      }
+
+      const options: PromptOpts = {
+        ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
+        ...(body.effort !== undefined ? { effort: body.effort } : {}),
+        ...(body.onBusy !== undefined ? { onBusy: body.onBusy } : {}),
+        timeoutMs: body.timeoutMs ?? defaultTurnTimeoutMs,
+        ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
+        await: false,
+      };
+
+      const hasAttachmentPayload = displayAttachments.length > 0 || syntheticText;
+      const afterSeq = hasAttachmentPayload
+        ? ((await dirijen.events.history({ sessionId: id })).at(-1)?.seq ?? 0)
+        : 0;
+      const pendingPrompt = clientState.preparePromptAttachments(
+        id,
+        afterSeq,
+        promptText,
+        displayAttachments,
+        syntheticText,
+      );
+
+      let turn: Turn;
+      try {
+        if (body.onBusy === 'queue' && before.state === 'working') {
+          const call = dirijen.sessions.prompt(id, promptText, options);
+          call.catch(() => pendingPrompt.cancel());
+          const early = await Promise.race([
+            call.then(
+              (turned) => ({ turn: turned }),
+              (error: unknown) => ({ error }),
+            ),
+            new Promise<'queued'>((resolveRace) => setImmediate(() => resolveRace('queued'))),
+          ]);
+          if (early === 'queued') {
+            await clientState.onPromptSubmitted(id, rawText);
+            await runAfterHook(hooks, 'session.afterPrompt', { sessionId: id, queued: true });
+            return c.json({ sessionId: id, queued: true, accepted: true, state: before.state }, 202);
+          }
+          if ('error' in early) throw early.error;
+          turn = early.turn;
+        } else {
+          turn = await dirijen.sessions.prompt(id, promptText, options);
+        }
+      } catch (error) {
+        pendingPrompt.cancel();
+        throw error;
+      }
+
+      if (hasAttachmentPayload) {
+        const recent = await dirijen.events.history({ sessionId: id, since: afterSeq });
+        const matched = recent.find(
+          (item) =>
+            item.stream === 'runtime' &&
+            item.event.type === 'prompt.submitted' &&
+            item.event.text === promptText,
+        );
+        if (matched) {
+          await pendingPrompt.bindSeq(matched.seq);
+        }
+      }
+
+      await clientState.onPromptSubmitted(id, rawText);
+      let finalTurn = turn;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.afterPrompt', { sessionId: id, turn: finalTurn })) as {
+          turn?: typeof finalTurn;
+        };
+        if (hooked?.turn !== undefined) finalTurn = hooked.turn;
+      }
+      const session = clientState.decorateSession(await dirijen.sessions.get(id));
+      return c.json(
+        {
+          sessionId: id,
+          turnId: finalTurn.id,
+          accepted: true,
+          state: session.state,
+        },
+        202,
+      );
+    });
+
+    app.get('/api/sessions/:id/messages', async (c) => {
+      const id = c.req.param('id');
+      const q = parseQuery(c, messagesQuerySchema);
+      const limit = parseOptionalIntQuery(q.limit, 'limit');
+      const afterSeq = parseOptionalIntQuery(q.afterSeq, 'afterSeq');
+      const beforeSeq = parseOptionalIntQuery(q.beforeSeq, 'beforeSeq');
+      const roles = q.roles
+        ?.split(',')
+        .map((role) => role.trim())
+        .filter((role) => role !== '') as Array<'user' | 'assistant' | 'system'> | undefined;
+
+      const [messages, history] = await Promise.all([
+        dirijen.sessions.messages(id, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(afterSeq !== undefined ? { afterSeq } : {}),
+          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+          ...(roles && roles.length > 0 ? { roles } : {}),
+        }),
+        dirijen.events.history({ sessionId: id }),
+      ]);
+      const headSeq = history.at(-1)?.seq ?? 0;
+      c.header('x-dirijen-seq', String(headSeq));
+      let finalMessages = messages;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('messages.beforeRespond', {
+          sessionId: id,
+          messages: finalMessages,
+        })) as { messages?: typeof finalMessages };
+        if (Array.isArray(hooked?.messages)) {
+          finalMessages = hooked.messages;
+        }
+      }
+      return c.json(clientState.decorateMessages(id, finalMessages), 200);
+    });
+
+    app.get('/api/sessions/:id/history', async (c) => {
+      const q = parseQuery(c, nativeHistoryQuerySchema);
+      const limit = parseOptionalIntQuery(q.limit, 'limit');
+      const history = await dirijen.sessions.nativeHistory(c.req.param('id'), {
+        ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      });
+      return c.json(history, 200);
+    });
+
+    app.get('/api/sessions/:id/export', async (c) => {
+      const format = c.req.query('format') === 'markdown' ? 'markdown' : 'json';
+      const exportId = c.req.param('id');
+      const { messages } = await runAfterHook(hooks, 'messages.beforeRespond', {
+        sessionId: exportId,
+        messages: await dirijen.sessions.messages(exportId),
+        export: true,
+      });
+      const text = format === 'markdown' ? toMarkdown(messages) : JSON.stringify(messages, null, 2);
+      const contentType =
+        format === 'markdown' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8';
+      return c.text(text, 200, { 'content-type': contentType });
+    });
+
+    app.get('/api/sessions/:id/draft', async (c) => {
+      const id = c.req.param('id');
+      await dirijen.sessions.get(id);
+      const draft = clientState.getDraft(id);
+      return c.json(draft ?? { sessionId: id, text: '', references: [], updatedAt: 0 }, 200);
+    });
+
+    app.put('/api/sessions/:id/draft', async (c) => {
+      const id = c.req.param('id');
+      await dirijen.sessions.get(id);
+      const body = await parseJsonBody(c, updateDraftSchema);
+      const refs = (body.references ?? []) as unknown as Parameters<typeof clientState.saveDraft>[2];
+      let saveText = body.text;
+      let saveRefs = refs;
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.beforeDraftSave', {
+          sessionId: id,
+          text: saveText,
+          references: saveRefs,
+        })) as { text?: string; references?: typeof saveRefs; cancel?: boolean; reason?: string };
+        if (hooked?.cancel === true) {
+          throw new HttpError(400, 'INVALID_BODY', hooked.reason ?? 'draft save rejected by plugin hook');
+        }
+        if (typeof hooked?.text === 'string') saveText = hooked.text;
+        if (Array.isArray(hooked?.references)) saveRefs = hooked.references;
+      }
+      const saved = clientState.saveDraft(id, saveText, saveRefs);
+      const { draft } = await runAfterHook(hooks, 'session.afterDraftSave', {
+        sessionId: id,
+        draft: saved ?? { sessionId: id, text: '', references: [], updatedAt: 0 },
+      });
+      return c.json(draft, 200);
+    });
+
+    app.delete('/api/sessions/:id/draft', async (c) => {
+      const id = c.req.param('id');
+      await dirijen.sessions.get(id);
+      if (hooks !== undefined) {
+        const hooked = (await hooks.run('session.beforeDraftDelete', { sessionId: id })) as {
+          cancel?: boolean;
+          reason?: string;
+        };
+        if (hooked?.cancel === true) {
+          throw new HttpError(409, 'INVALID_STATE', hooked.reason ?? 'draft clear blocked by plugin hook');
+        }
+      }
+      clientState.clearDraft(id);
+      await runAfterHook(hooks, 'session.afterDraftDelete', { sessionId: id });
+      return c.body(null, 204);
+    });
+
+    app.get('/api/prompts/history', async (c) => {
+      const q = parseQuery(c, promptHistoryQuerySchema);
+      const limit = parseOptionalIntQuery(q.limit, 'limit');
+      const items = clientState.listPromptHistory({
+        ...(q.sessionId ? { sessionId: q.sessionId } : {}),
+        ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
+        ...(q.q !== undefined ? { q: q.q } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      });
+      return c.json(items, 200);
+    });
+  },
+};

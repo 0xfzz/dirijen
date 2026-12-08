@@ -15,6 +15,7 @@ import { type AuthService, createDisabledAuthService } from './auth.ts';
 import type { ClientState } from './client-state.ts';
 import { HttpError } from './http.ts';
 import { LogBuffer } from './log-buffer.ts';
+import type { PluginEventBus } from './plugins/events.ts';
 import type { PluginManager } from './plugins/manager.ts';
 import { DEFAULT_TURN_TIMEOUT_MS, statusForErrorCode, type WireModule, type WireServices } from './router.ts';
 import { adapterRoutes } from './routes/adapters.ts';
@@ -24,12 +25,15 @@ import { authRoutes } from './routes/auth.ts';
 import { attachEventLogBridge, eventRoutes } from './routes/events.ts';
 import { paneRoutes } from './routes/panes.ts';
 import { policyRoutes } from './routes/policy.ts';
+import { sessionControlsRoutes } from './routes/session-controls.ts';
 import { sessionFileRoutes } from './routes/session-files.ts';
 import { sessionGitRoutes } from './routes/session-git.ts';
+import { sessionMessageRoutes } from './routes/session-messages.ts';
 import { sessionRoutes } from './routes/sessions.ts';
 import { systemRoutes } from './routes/system.ts';
 import { workspaceRoutes } from './routes/workspaces.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
+import type { PaneEventBus } from './state/pane-events.ts';
 import { createStaticFetch } from './static.ts';
 
 export type { WireModule, WireServices } from './router.ts';
@@ -50,6 +54,10 @@ export interface WireDeps {
   readonly extraModules?: readonly WireModule[];
   /** Optional plugin manager, used to mount staged middleware before host routes. */
   readonly pluginManager?: PluginManager;
+  /** Optional instance-scoped pane event bus (defaults to `clientState.paneEvents`). */
+  readonly paneEvents?: PaneEventBus;
+  /** Optional instance-scoped plugin event bus (defaults to `pluginManager.events`). */
+  readonly pluginEvents?: PluginEventBus;
 }
 
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
@@ -60,6 +68,8 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   paneRoutes,
   attachmentRoutes,
   sessionRoutes,
+  sessionControlsRoutes,
+  sessionMessageRoutes,
   sessionFileRoutes,
   sessionGitRoutes,
   attentionRoutes,
@@ -143,6 +153,8 @@ function isSpaFallbackCandidate(pathname: string): boolean {
 export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void } {
   const logBuffer = deps.logBuffer ?? new LogBuffer();
   const auth = deps.auth ?? createDisabledAuthService();
+  const paneEvents = deps.paneEvents ?? deps.clientState.paneEvents;
+  const pluginEvents = deps.pluginEvents ?? deps.pluginManager?.events;
   const services: WireServices = {
     dirijen: deps.dirijen,
     clientState: deps.clientState,
@@ -153,6 +165,8 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
     cwd: deps.cwd ?? process.cwd(),
     defaultTurnTimeoutMs: deps.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
     ...(deps.hooks !== undefined ? { hooks: deps.hooks } : {}),
+    ...(paneEvents !== undefined ? { paneEvents } : {}),
+    ...(pluginEvents !== undefined ? { pluginEvents } : {}),
   };
 
   const app = new Hono();

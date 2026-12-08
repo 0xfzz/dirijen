@@ -1,4 +1,3 @@
-import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
 import {
   Button,
   Collapsible,
@@ -15,83 +14,58 @@ import {
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, DotsThree, GitBranch, PencilSimple, Plus } from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
-import { type DraggedSessionPayload, hasDraggedSessionType, readDraggedSession } from './session-drag.ts';
+import { hasDraggedSessionType } from './session-drag.ts';
 import { SessionRowItem } from './session-row.tsx';
+import { useSidebarActions } from './sidebar-context.tsx';
+import { useSessionDropTarget } from './use-session-drop.ts';
 import type { WorkspaceGroup } from './workspace-grouping.ts';
 import type { WorkspaceTone } from './workspace-tone.ts';
 
 interface WorkspaceGroupSectionProps {
   readonly group: WorkspaceGroup;
-  readonly workspaces: readonly Workspace[];
-  readonly panes: readonly Pane[];
   readonly tone: WorkspaceTone;
   readonly view: 'active' | 'archived';
   readonly selectedId: string | null;
   readonly openPaneIds?: ReadonlySet<string> | undefined;
   readonly attentionBySession: ReadonlyMap<string, number>;
-  readonly draggingSession?: DraggedSessionPayload | null | undefined;
-  readonly isDropTarget?: boolean | undefined;
-  readonly onSelect: (sessionId: string) => void;
-  readonly onOpenInPane?: ((sessionId: string) => void) | undefined;
-  readonly onCreatePane?: ((initialSession?: Session) => void) | undefined;
-  readonly onAssignSessionToPane?: ((sessionId: string, paneId: string) => void) | undefined;
-  readonly onNavigated?: (() => void) | undefined;
-  readonly onCreateInWorkspace?: ((cwd: string, workspaceId: string) => void) | undefined;
-  readonly onEditWorkspace?: ((workspace: Workspace) => void) | undefined;
-  readonly onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
-  readonly onRenameSession?: ((session: Session) => void) | undefined;
-  readonly onArchiveSession?: ((session: Session) => void) | undefined;
-  readonly onDeleteSession?: ((session: Session) => void) | undefined;
-  readonly onMoveSessionToWorkspace?: ((sessionId: string, targetWorkspaceId: string) => void) | undefined;
-  readonly onSessionDragStart?: ((payload: DraggedSessionPayload) => void) | undefined;
-  readonly onSessionDragEnd?: (() => void) | undefined;
-  readonly onDragOverWorkspace?: ((workspaceId: string) => void) | undefined;
-  readonly onDragLeaveWorkspace?: ((workspaceId: string) => void) | undefined;
-  readonly onDropSessionOnWorkspace?:
-    | ((workspaceId: string, payload: DraggedSessionPayload) => void)
-    | undefined;
 }
 
 export function WorkspaceGroupSection({
   group,
-  workspaces,
-  panes,
   tone,
   view,
   selectedId,
   openPaneIds,
   attentionBySession,
-  draggingSession,
-  isDropTarget = false,
-  onSelect,
-  onOpenInPane,
-  onCreatePane,
-  onAssignSessionToPane,
-  onNavigated,
-  onCreateInWorkspace,
-  onEditWorkspace,
-  onCreateWorktree,
-  onRenameSession,
-  onArchiveSession,
-  onDeleteSession,
-  onMoveSessionToWorkspace,
-  onSessionDragStart,
-  onSessionDragEnd,
-  onDragOverWorkspace,
-  onDragLeaveWorkspace,
-  onDropSessionOnWorkspace,
 }: WorkspaceGroupSectionProps) {
+  const {
+    draggingSession,
+    onCreateInWorkspace,
+    onEditWorkspace,
+    onCreateWorktree,
+    onMoveSessionToWorkspace,
+  } = useSidebarActions();
+
   const ws = group.workspace;
   const visibleSessions = group.allSessions;
   const latestSessionCwd = visibleSessions[0]?.cwd ?? '';
 
-  const canAcceptDrop = (dataTransfer: DataTransfer | null | undefined): boolean => {
-    if (onDropSessionOnWorkspace === undefined) return false;
-    if (draggingSession !== undefined && draggingSession !== null) {
-      return draggingSession.sourceWorkspaceId !== ws.id;
-    }
-    return hasDraggedSessionType(dataTransfer);
-  };
+  const { dropActive: isDropTarget, dropProps } = useSessionDropTarget(
+    (payload) => {
+      if (payload.sourceWorkspaceId !== ws.id) {
+        onMoveSessionToWorkspace?.(payload.sessionId, ws.id);
+      }
+    },
+    {
+      canAccept: (dataTransfer) => {
+        if (onMoveSessionToWorkspace === undefined) return false;
+        if (draggingSession != null) return draggingSession.sourceWorkspaceId !== ws.id;
+        return hasDraggedSessionType(dataTransfer);
+      },
+      fallbackPayload: draggingSession,
+    },
+  );
+
   const isDropAvailable = draggingSession != null && draggingSession.sourceWorkspaceId !== ws.id;
 
   return (
@@ -99,29 +73,7 @@ export function WorkspaceGroupSection({
       defaultOpen={true}
       data-workspace-id={ws.id}
       data-drop-target={isDropTarget ? 'true' : undefined}
-      onDragEnter={(event) => {
-        if (!canAcceptDrop(event.dataTransfer)) return;
-        event.preventDefault();
-        onDragOverWorkspace?.(ws.id);
-      }}
-      onDragOver={(event) => {
-        if (!canAcceptDrop(event.dataTransfer)) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        onDragOverWorkspace?.(ws.id);
-      }}
-      onDragLeave={(event) => {
-        const next = event.relatedTarget as Node | null;
-        if (next && event.currentTarget.contains(next)) return;
-        onDragLeaveWorkspace?.(ws.id);
-      }}
-      onDrop={(event) => {
-        if (onDropSessionOnWorkspace === undefined) return;
-        const payload = readDraggedSession(event.dataTransfer) ?? draggingSession ?? null;
-        if (!payload || payload.sourceWorkspaceId === ws.id) return;
-        event.preventDefault();
-        onDropSessionOnWorkspace(ws.id, payload);
-      }}
+      {...dropProps}
       style={{ backgroundColor: tone.bg, borderColor: tone.border }}
       className={cn(
         'group/ws mb-2.5 rounded-xl border p-1.5 transition-all last:mb-0',
@@ -220,25 +172,11 @@ export function WorkspaceGroupSection({
                 key={session.id}
                 session={session}
                 workspace={ws}
-                workspaces={workspaces}
-                panes={panes}
                 attentionCount={attentionBySession.get(session.id) ?? 0}
                 selected={session.id === selectedId}
                 inOpenPane={openPaneIds?.has(session.id)}
                 showSubBadge={group.hasMultipleFolders}
-                isDragging={draggingSession?.sessionId === session.id}
                 tone={tone}
-                onSelect={onSelect}
-                onOpenInPane={onOpenInPane}
-                onAssignToPane={onAssignSessionToPane}
-                onCreatePaneWithSession={onCreatePane}
-                onNavigated={onNavigated}
-                onRenameSession={onRenameSession}
-                onArchiveSession={onArchiveSession}
-                onDeleteSession={onDeleteSession}
-                onMoveSessionToWorkspace={onMoveSessionToWorkspace}
-                onSessionDragStart={onSessionDragStart}
-                onSessionDragEnd={onSessionDragEnd}
               />
             ))}
           </ul>

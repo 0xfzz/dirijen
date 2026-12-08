@@ -17,21 +17,16 @@
  * while a live session keeps writing: paging older never shifts.
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
-import { pageNewestFirst } from '@dirijen/exec';
+import { extractTextBlocks, isRecord, pageNewestFirst, resolveHomeDir } from '@dirijen/exec';
 
 type Line = Record<string, unknown>;
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 async function findTranscript(nativeId: string, env?: Record<string, string>): Promise<string | undefined> {
   // The id becomes a file name, so anything that could escape the folder is refused.
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
-  const root = join(env?.HOME ?? process.env.HOME ?? homedir(), '.claude', 'projects');
+  const root = join(resolveHomeDir(env), '.claude', 'projects');
   let folders: string[];
   try {
     folders = await readdir(root);
@@ -49,15 +44,6 @@ async function findTranscript(nativeId: string, env?: Record<string, string>): P
   return undefined;
 }
 
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((part) => (isObject(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : ''))
-    .filter((text) => text !== '')
-    .join('\n');
-}
-
 /** The transcript text -> the thread a reader sees. Pure, so it is tested without a disk. */
 export function foldTranscript(text: string, sessionId: string): Message[] {
   const messages: Message[] = [];
@@ -69,7 +55,7 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
     let line: Line;
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (!isObject(parsed)) return;
+      if (!isRecord(parsed)) return;
       line = parsed;
     } catch {
       // A line cut off mid-write by a live session is skipped, not fatal.
@@ -78,7 +64,7 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
     // Subagent work and harness-injected context are not the conversation.
     if (line.isSidechain === true || line.isMeta === true) return;
     const message = line.message;
-    if (!isObject(message)) return;
+    if (!isRecord(message)) return;
     const at = typeof line.timestamp === 'string' ? Date.parse(line.timestamp) : Number.NaN;
     const when = Number.isNaN(at) ? 0 : at;
 
@@ -86,17 +72,17 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
       const content = message.content;
       if (Array.isArray(content)) {
         for (const part of content) {
-          if (!isObject(part) || part.type !== 'tool_result') continue;
+          if (!isRecord(part) || part.type !== 'tool_result') continue;
           const call = typeof part.tool_use_id === 'string' ? toolBlocks.get(part.tool_use_id) : undefined;
           if (!call) continue;
           call.status = part.is_error === true ? 'failed' : 'ok';
           call.result = part.content;
-          const output = textOf(part.content);
-          if (output !== '') call.output = output;
+          const output = extractTextBlocks(part.content);
+          if (output !== undefined) call.output = output;
         }
       }
-      const said = textOf(content);
-      if (said.trim() === '') return;
+      const said = extractTextBlocks(content);
+      if (!said || said.trim() === '') return;
       messages.push({
         id: `native_${index}`,
         sessionId,
@@ -118,7 +104,7 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
       messages.push(target);
     }
     for (const part of message.content) {
-      if (!isObject(part)) continue;
+      if (!isRecord(part)) continue;
       if (part.type === 'text' && typeof part.text === 'string') {
         target.blocks.push({ type: 'text', text: part.text });
       } else if (part.type === 'thinking' && typeof part.thinking === 'string') {

@@ -1,5 +1,11 @@
+import {
+  getInspectorPanelsSnapshot,
+  getRegisteredInspectorPanels,
+  subscribeInspectorPanels,
+} from '@dirijen/web-sdk/client';
 import { EmptyState, ScrollArea } from '@dirijen/web-sdk/ui';
 import { FolderOpen, GitDiff, SlidersHorizontal, Terminal, Wrench } from '@phosphor-icons/react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { FilesPanel } from '@/files/files-panel.tsx';
 import { GitPanel } from '@/git/git-panel.tsx';
 import { SessionControls } from '../thread/controls/session-controls.tsx';
@@ -69,6 +75,47 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
 
 export const defaultInspectorPanelRegistry: InspectorPanelRegistry<RightPanelId> =
   createInspectorPanelRegistry<RightPanelId>(defaultInspectorPanels, 'overview');
+
+/** Reactive right-panel registry combining built-ins and plugin-contributed panels. */
+export function useInspectorPanelRegistry(): InspectorPanelRegistry<RightPanelId> {
+  const version = useSyncExternalStore(
+    subscribeInspectorPanels,
+    getInspectorPanelsSnapshot,
+    getInspectorPanelsSnapshot,
+  );
+  return useMemo(() => {
+    void version;
+    const contributed = getRegisteredInspectorPanels();
+    if (contributed.length === 0) return defaultInspectorPanelRegistry;
+
+    const builtinIds = new Set(defaultInspectorPanels.map((panel) => panel.id));
+    const extras: InspectorPanelPlugin<RightPanelId>[] = contributed
+      .filter((panel) => !builtinIds.has(panel.id))
+      .map((panel) => ({
+        id: panel.id,
+        title: panel.title,
+        description: panel.description,
+        sessionOnly: panel.sessionOnly ?? false,
+        ariaLabel: panel.ariaLabel ?? panel.title,
+        ...(panel.activeAriaLabel !== undefined ? { activeAriaLabel: panel.activeAriaLabel } : {}),
+        ...(panel.wide !== undefined ? { wide: panel.wide } : {}),
+        ...(panel.badgeCount !== undefined ? { badgeCount: panel.badgeCount } : {}),
+        renderIcon: panel.renderIcon,
+        renderBody: (ctx) =>
+          panel.renderBody({
+            session: ctx.session,
+            workspace: ctx.workspace,
+            messages: ctx.messages,
+            pending: ctx.pending,
+            waiting: ctx.waiting,
+            open: ctx.open,
+          }),
+      }));
+
+    if (extras.length === 0) return defaultInspectorPanelRegistry;
+    return createInspectorPanelRegistry<RightPanelId>([...defaultInspectorPanels, ...extras], 'overview');
+  }, [version]);
+}
 
 // Sanity guard: keep panel plugin registration aligned with RIGHT_PANELS policy order.
 void RIGHT_PANELS;

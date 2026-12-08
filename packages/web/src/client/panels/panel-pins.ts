@@ -3,7 +3,8 @@
  * launcher and its pin/unpin overflow menu.
  */
 
-export type RightPanelId = 'files' | 'git' | 'overview' | 'tools' | 'logs';
+export type BuiltInRightPanelId = 'files' | 'git' | 'overview' | 'tools' | 'logs';
+export type RightPanelId = BuiltInRightPanelId | (string & {});
 
 export interface RightPanelMeta<TId extends string = RightPanelId> {
   readonly id: TId;
@@ -14,7 +15,7 @@ export interface RightPanelMeta<TId extends string = RightPanelId> {
   readonly activeAriaLabel?: string;
 }
 
-const PANEL_MAP: Readonly<Record<RightPanelId, RightPanelMeta<RightPanelId>>> = {
+const PANEL_MAP: Readonly<Record<BuiltInRightPanelId, RightPanelMeta<BuiltInRightPanelId>>> = {
   files: {
     id: 'files',
     title: 'Files',
@@ -69,11 +70,11 @@ export const PIN_LIMIT_MESSAGE = 'You can pin up to 3 panels. Unpin one first.';
 const STORAGE_KEY = 'dirijen.pinnedPanels.v1';
 const VALID_IDS = new Set<string>(RIGHT_PANELS.map((panel) => panel.id));
 
-export function isRightPanelId(value: string): value is RightPanelId {
+export function isRightPanelId(value: string): value is BuiltInRightPanelId {
   return VALID_IDS.has(value);
 }
 
-export function getRightPanelMeta(id: RightPanelId): RightPanelMeta {
+export function getRightPanelMeta(id: BuiltInRightPanelId): RightPanelMeta {
   return PANEL_MAP[id];
 }
 

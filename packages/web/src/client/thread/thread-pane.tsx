@@ -7,7 +7,8 @@ import { useApp } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionIsBusy, sessionListTitle, sessionTitle } from '../sidebar/session-title.ts';
-import { OnboardingState } from './onboarding-state.tsx';
+import { type OnboardingProps, OnboardingState } from './onboarding-state.tsx';
+import { type PaneActions, PaneActionsProvider } from './pane-actions-context.tsx';
 import { type PaneLayoutRendererProps, PaneResizableGrid } from './pane-grid.tsx';
 import { EmptyPaneSlot, FilledDropCell, type GridSlotEntry } from './pane-slot-cell.tsx';
 import {
@@ -21,58 +22,37 @@ import { type PaneThreadSnapshot, SessionPane } from './session-pane.tsx';
 import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
 import { ComposerTargetStrip, WorkspacePaneBar, type WorkspacePaneSummary } from './workspace-pane-bar.tsx';
 
-export type { GridSlotEntry, PaneLayoutRendererProps };
+export type { GridSlotEntry, PaneActions, PaneLayoutRendererProps };
+
+export interface ThreadPaneViewState {
+  readonly paneSessions: readonly Session[];
+  readonly gridSlots?: readonly (Session | null)[] | undefined;
+  readonly activeSession: Session | undefined;
+  readonly template?: PaneTemplateId | undefined;
+  readonly sizes?: Readonly<Record<string, number>> | undefined;
+  readonly maximizedSessionId?: string | null | undefined;
+  readonly savedPaneName?: string | undefined;
+}
+
+export interface ThreadPaneShellState {
+  readonly adapters: readonly AdapterSummary[];
+  readonly allSessions: readonly Session[];
+  readonly attentionPending: readonly AttentionRequest[];
+  readonly status: EventHubStatus;
+  readonly compact?: boolean;
+  readonly hasSessions: boolean;
+  readonly sessionsOpen?: boolean;
+  readonly activePanel?: RightPanelId | null | undefined;
+}
 
 interface ThreadPaneProps {
-  paneSessions: readonly Session[];
-  gridSlots?: readonly (Session | null)[] | undefined;
-  activeSession: Session | undefined;
-  adapters: readonly AdapterSummary[];
-  allSessions: readonly Session[];
-  attentionPending: readonly AttentionRequest[];
-  status: EventHubStatus;
-  compact?: boolean;
-  hasSessions: boolean;
-  template?: PaneTemplateId | undefined;
-  sizes?: Readonly<Record<string, number>> | undefined;
-  maximizedSessionId?: string | null | undefined;
+  readonly paneState: ThreadPaneViewState;
+  readonly shellState: ThreadPaneShellState;
+  readonly onboarding: OnboardingProps;
+  readonly actions: PaneActions;
   /** Swappable split-pane grid engine; defaults to `PaneResizableGrid`. */
-  layoutRenderer?: ComponentType<PaneLayoutRendererProps> | undefined;
-  onboarding: {
-    adapters: Parameters<typeof OnboardingState>[0]['adapters'];
-    sessions: Parameters<typeof OnboardingState>[0]['sessions'];
-    workspaces?: Parameters<typeof OnboardingState>[0]['workspaces'];
-    serverCwd?: string;
-    recentFolders?: readonly string[];
-    refreshing: boolean;
-    onRefresh: () => void;
-    draft?: Parameters<typeof OnboardingState>[0]['draft'];
-    onSelectSession?: Parameters<typeof OnboardingState>[0]['onSelectSession'];
-    onWorkspaceCreated?: Parameters<typeof OnboardingState>[0]['onWorkspaceCreated'];
-    onCreateWorktree?: Parameters<typeof OnboardingState>[0]['onCreateWorktree'];
-    /** Select a session the onboarding form just created. */
-    onSessionCreated: Parameters<typeof OnboardingState>[0]['onSessionCreated'];
-  };
-  sessionsOpen?: boolean;
-  activePanel?: RightPanelId | null | undefined;
-  savedPaneName?: string | undefined;
-  onSaveAsPane?: (() => void) | undefined;
-  onEditPaneSetup?: (() => void) | undefined;
-  onCreateNamedPane?: (() => void) | undefined;
-  onAssignSlotSession?: ((slotIndex: number, sessionId: string) => void) | undefined;
-  onClearSlot?: ((slotIndex: number) => void) | undefined;
-  onChangeTemplate?: ((template: PaneTemplateId) => void) | undefined;
-  onChangeSizes?: ((sizes: Record<string, number>) => void) | undefined;
-  onResetSizes?: (() => void) | undefined;
-  onToggleMaximizePane?: ((sessionId: string) => void) | undefined;
-  onToggleSessions?: (() => void) | undefined;
-  onTogglePanel?: ((panel: RightPanelId) => void) | undefined;
-  onDeleteSession?: ((session: Session) => void) | undefined;
-  onFocusPane: (sessionId: string) => void;
-  onClosePane: (sessionId: string) => void;
-  onOpenInPane: (sessionId: string) => void;
-  onCollapsePanes: () => void;
-  onActiveSnapshotChange?: ((snapshot: PaneThreadSnapshot | null) => void) | undefined;
+  readonly layoutRenderer?: ComponentType<PaneLayoutRendererProps> | undefined;
+  readonly onActiveSnapshotChange?: ((snapshot: PaneThreadSnapshot | null) => void) | undefined;
 }
 
 function countPendingForSession(
@@ -95,41 +75,34 @@ function countPendingForSession(
  * bound to the currently focused pane.
  */
 export function ThreadPane({
-  paneSessions,
-  gridSlots,
-  activeSession,
-  adapters,
-  allSessions,
-  attentionPending,
-  status,
-  compact = false,
-  hasSessions,
-  template,
-  sizes,
-  maximizedSessionId = null,
-  layoutRenderer: LayoutRenderer = PaneResizableGrid,
+  paneState,
+  shellState,
   onboarding,
-  sessionsOpen = false,
-  activePanel = null,
-  savedPaneName,
-  onSaveAsPane,
-  onEditPaneSetup,
-  onCreateNamedPane,
-  onAssignSlotSession,
-  onClearSlot,
-  onChangeTemplate,
-  onChangeSizes,
-  onResetSizes,
-  onToggleMaximizePane,
-  onToggleSessions,
-  onTogglePanel,
-  onDeleteSession,
-  onFocusPane,
-  onClosePane,
-  onOpenInPane,
-  onCollapsePanes,
+  actions,
+  layoutRenderer: LayoutRenderer = PaneResizableGrid,
   onActiveSnapshotChange,
 }: ThreadPaneProps) {
+  const {
+    paneSessions,
+    gridSlots,
+    activeSession,
+    template,
+    sizes,
+    maximizedSessionId = null,
+    savedPaneName,
+  } = paneState;
+  const {
+    adapters,
+    allSessions,
+    attentionPending,
+    status,
+    compact = false,
+    hasSessions,
+    sessionsOpen = false,
+    activePanel = null,
+  } = shellState;
+  const { onAssignSlotSession, onChangeSizes, onResetSizes, onFocusPane } = actions;
+
   const { client } = useApp();
   const [snapshotsBySession, setSnapshotsBySession] = useState<Readonly<Record<string, PaneThreadSnapshot>>>(
     {},
@@ -139,6 +112,17 @@ export function ThreadPane({
   const [composerFocused, setComposerFocused] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const lastActiveIdRef = useRef<string | undefined>(activeSession?.id);
+
+  const paneScopeValue = useMemo(
+    () => ({
+      ...actions,
+      status,
+      compact,
+      sessionsOpen,
+      activePanel,
+    }),
+    [actions, activePanel, compact, sessionsOpen, status],
+  );
 
   const normalizedCells = useMemo<GridSlotEntry[]>(() => {
     if (gridSlots && gridSlots.length > 0) {
@@ -222,55 +206,30 @@ export function ThreadPane({
 
   if (normalizedCells.length === 0) {
     return (
-      <main
-        id="main-content"
-        tabIndex={-1}
-        aria-label="Workspace"
-        className="@container/workspace flex h-full min-h-0 flex-col bg-background outline-none"
-      >
-        <div className="@container/thread flex min-h-0 flex-1 flex-col">
-          <Overridable
-            id="thread.header"
-            props={{ session: undefined, title: hasSessions ? 'Dirijen' : 'Welcome', compact }}
-            fallback={() => (
-              <ThreadHeader
-                session={undefined}
-                title={hasSessions ? 'Dirijen' : 'Welcome'}
-                status={status}
-                compact={compact}
-                sessionsOpen={sessionsOpen}
-                activePanel={activePanel}
-                onToggleSessions={onToggleSessions}
-                onTogglePanel={onTogglePanel}
-              />
-            )}
-          />
-          <Slot id="thread.empty" context={{ hasSessions }} />
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-            <div className="my-auto w-full">
-              <Overridable
-                id="app.onboarding"
-                fallback={() => (
-                  <OnboardingState
-                    adapters={onboarding.adapters}
-                    sessions={onboarding.sessions}
-                    workspaces={onboarding.workspaces}
-                    serverCwd={onboarding.serverCwd}
-                    recentFolders={onboarding.recentFolders}
-                    refreshing={onboarding.refreshing}
-                    onRefresh={onboarding.onRefresh}
-                    draft={onboarding.draft}
-                    onSelectSession={onboarding.onSelectSession}
-                    onWorkspaceCreated={onboarding.onWorkspaceCreated}
-                    onCreateWorktree={onboarding.onCreateWorktree}
-                    onSessionCreated={onboarding.onSessionCreated}
-                  />
-                )}
-              />
+      <PaneActionsProvider value={paneScopeValue}>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          aria-label="Workspace"
+          className="@container/workspace flex h-full min-h-0 flex-col bg-background outline-none"
+        >
+          <div className="@container/thread flex min-h-0 flex-1 flex-col">
+            <Overridable
+              id="thread.header"
+              props={{ session: undefined, title: hasSessions ? 'Dirijen' : 'Welcome', compact }}
+              fallback={() => (
+                <ThreadHeader session={undefined} title={hasSessions ? 'Dirijen' : 'Welcome'} />
+              )}
+            />
+            <Slot id="thread.empty" context={{ hasSessions }} />
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+              <div className="my-auto w-full">
+                <Overridable id="app.onboarding" fallback={() => <OnboardingState {...onboarding} />} />
+              </div>
             </div>
           </div>
-        </div>
-      </main>
+        </main>
+      </PaneActionsProvider>
     );
   }
 
@@ -330,37 +289,14 @@ export function ThreadPane({
         key={paneSession.id}
         session={paneSession}
         adapter={paneAdapter}
-        status={status}
         waitingCount={countPendingForSession(attentionPending, paneSession.id, now)}
-        compact={compact}
         multiPane={isGridView}
         isFocused={isFocused}
         isMaximized={isFullscreenCell}
         paneNumber={isGridView ? cell.slotIndex + 1 : undefined}
-        sessionsOpen={sessionsOpen}
-        activePanel={activePanel}
-        onFocusPane={onFocusPane}
-        onClosePane={
-          isGridView
-            ? () => {
-                if (onClearSlot !== undefined) {
-                  onClearSlot(cell.slotIndex);
-                } else {
-                  onClosePane(paneSession.id);
-                }
-              }
-            : undefined
-        }
-        onToggleMaximizePane={
-          isGridView && onToggleMaximizePane ? () => onToggleMaximizePane(paneSession.id) : undefined
-        }
-        onCreateNamedPane={!isGridView ? onCreateNamedPane : undefined}
-        onSnapshotChange={handleSnapshotChange}
-        onToggleSessions={() => onToggleSessions?.()}
-        onTogglePanel={(panel) => onTogglePanel?.(panel)}
-        onDeleteSession={(target) => onDeleteSession?.(target)}
+        slotIndex={cell.slotIndex}
         splitCandidates={isGridView ? undefined : splitCandidates}
-        onSplitWithSession={isGridView ? undefined : onOpenInPane}
+        onSnapshotChange={handleSnapshotChange}
       />
     );
 
@@ -373,136 +309,131 @@ export function ThreadPane({
   };
 
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      aria-label="Workspace"
-      className="@container/workspace flex h-full min-h-0 flex-col bg-background outline-none"
-    >
-      {isGridView ? (
-        <WorkspacePaneBar
-          panes={paneSummaries}
-          activeId={activeSession?.id ?? null}
-          slotCount={normalizedCells.length}
-          template={effectiveTemplate}
-          hasCustomSizes={sizes !== undefined && Object.keys(sizes).length > 0}
-          maximizedSessionId={maximizedSession?.id ?? null}
-          compact={compact}
-          keyboardFocusMode={keyboardFocusedPane}
-          mobilePage={safeMobilePage}
-          mobilePages={mobilePages}
-          sessionsOpen={sessionsOpen}
-          activePanel={activePanel}
-          activeWaitingCount={activeWaitingCount}
-          addableSessions={splitCandidates}
-          savedPaneName={savedPaneName}
-          onSaveAsPane={onSaveAsPane}
-          onEditPaneSetup={onEditPaneSetup}
-          onChangeTemplate={onChangeTemplate}
-          onResetSizes={handleResetSizes}
-          onToggleMaximizePane={onToggleMaximizePane}
-          onMobilePageChange={setMobilePage}
-          onToggleSessions={() => onToggleSessions?.()}
-          onFocusPane={onFocusPane}
-          onClosePane={onClosePane}
-          onAddPane={onOpenInPane}
-          onCollapsePanes={onCollapsePanes}
-          onTogglePanel={(panel) => onTogglePanel?.(panel)}
-        />
-      ) : null}
-
-      <div
-        data-ui="pane-grid"
-        data-pane-template={
-          maximizedSession !== undefined
-            ? 'fullscreen'
-            : keyboardFocusedPane
-              ? 'mobile-keyboard'
-              : compact && isGridView
-                ? 'mobile-2'
-                : effectiveTemplate
-        }
-        data-pane-count={normalizedCells.length}
-        data-visible-panes={visibleCells.length}
-        data-mobile-page={compact && mobilePages > 1 ? safeMobilePage : undefined}
-        onTouchStart={(event) => {
-          if (
-            !compact ||
-            mobilePages <= 1 ||
-            maximizedSession !== undefined ||
-            keyboardFocusedPane ||
-            event.touches.length !== 1
-          ) {
-            return;
-          }
-          const touch = event.touches[0];
-          if (touch) {
-            touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
-          }
-        }}
-        onTouchEnd={(event) => {
-          const start = touchStartRef.current;
-          touchStartRef.current = null;
-          if (!start || !compact || mobilePages <= 1 || maximizedSession !== undefined || keyboardFocusedPane)
-            return;
-          const touch = event.changedTouches[0];
-          if (!touch) return;
-          const dx = touch.clientX - start.x;
-          const dy = touch.clientY - start.y;
-          if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && Date.now() - start.time < 700) {
-            if (dx < 0 && safeMobilePage < mobilePages - 1) {
-              setMobilePage(safeMobilePage + 1);
-            } else if (dx > 0 && safeMobilePage > 0) {
-              setMobilePage(safeMobilePage - 1);
-            }
-          }
-        }}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+    <PaneActionsProvider value={paneScopeValue}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        aria-label="Workspace"
+        className="@container/workspace flex h-full min-h-0 flex-col bg-background outline-none"
       >
-        {maximizedSession !== undefined ? (
-          <div data-ui="pane-fullscreen" className="flex min-h-0 flex-1 flex-col">
-            {renderGridCell({ slotIndex: 0, session: maximizedSession }, true)}
-          </div>
-        ) : (
-          <LayoutRenderer
-            cells={visibleCells}
+        {isGridView ? (
+          <WorkspacePaneBar
+            panes={paneSummaries}
+            activeId={activeSession?.id ?? null}
+            slotCount={normalizedCells.length}
             template={effectiveTemplate}
-            compact={compact}
-            sizes={sizes}
-            resetNonce={resetNonce}
-            onLayoutUserChange={handleLayoutUserChange}
-            renderCell={(cell) => renderGridCell(cell, false)}
+            hasCustomSizes={sizes !== undefined && Object.keys(sizes).length > 0}
+            maximizedSessionId={maximizedSession?.id ?? null}
+            keyboardFocusMode={keyboardFocusedPane}
+            mobilePage={safeMobilePage}
+            mobilePages={mobilePages}
+            activeWaitingCount={activeWaitingCount}
+            addableSessions={splitCandidates}
+            savedPaneName={savedPaneName}
+            onResetSizes={handleResetSizes}
+            onMobilePageChange={setMobilePage}
           />
-        )}
-      </div>
-
-      <div
-        className="@container/thread shrink-0 bg-background"
-        onFocusCapture={() => setComposerFocused(true)}
-        onBlurCapture={(event) => {
-          const next = event.relatedTarget as Node | null;
-          if (next && event.currentTarget.contains(next)) return;
-          setComposerFocused(false);
-        }}
-      >
-        {activeSession !== undefined ? (
-          <>
-            <ComposerTargetStrip
-              panes={paneSummaries}
-              activeId={activeSession.id}
-              onSelectTarget={onFocusPane}
-            />
-            <Composer
-              key={`composer:${activeSession.id}`}
-              client={client}
-              sessionId={activeSession.id}
-              session={activeSession}
-              messages={activeMessages}
-              busy={sessionIsBusy(activeSession.state)}
-            />
-          </>
         ) : null}
-      </div>
-    </main>
+
+        <div
+          data-ui="pane-grid"
+          data-pane-template={
+            maximizedSession !== undefined
+              ? 'fullscreen'
+              : keyboardFocusedPane
+                ? 'mobile-keyboard'
+                : compact && isGridView
+                  ? 'mobile-2'
+                  : effectiveTemplate
+          }
+          data-pane-count={normalizedCells.length}
+          data-visible-panes={visibleCells.length}
+          data-mobile-page={compact && mobilePages > 1 ? safeMobilePage : undefined}
+          onTouchStart={(event) => {
+            if (
+              !compact ||
+              mobilePages <= 1 ||
+              maximizedSession !== undefined ||
+              keyboardFocusedPane ||
+              event.touches.length !== 1
+            ) {
+              return;
+            }
+            const touch = event.touches[0];
+            if (touch) {
+              touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+            }
+          }}
+          onTouchEnd={(event) => {
+            const start = touchStartRef.current;
+            touchStartRef.current = null;
+            if (
+              !start ||
+              !compact ||
+              mobilePages <= 1 ||
+              maximizedSession !== undefined ||
+              keyboardFocusedPane
+            )
+              return;
+            const touch = event.changedTouches[0];
+            if (!touch) return;
+            const dx = touch.clientX - start.x;
+            const dy = touch.clientY - start.y;
+            if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && Date.now() - start.time < 700) {
+              if (dx < 0 && safeMobilePage < mobilePages - 1) {
+                setMobilePage(safeMobilePage + 1);
+              } else if (dx > 0 && safeMobilePage > 0) {
+                setMobilePage(safeMobilePage - 1);
+              }
+            }
+          }}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          {maximizedSession !== undefined ? (
+            <div data-ui="pane-fullscreen" className="flex min-h-0 flex-1 flex-col">
+              {renderGridCell({ slotIndex: 0, session: maximizedSession }, true)}
+            </div>
+          ) : (
+            <LayoutRenderer
+              cells={visibleCells}
+              template={effectiveTemplate}
+              compact={compact}
+              sizes={sizes}
+              resetNonce={resetNonce}
+              onLayoutUserChange={handleLayoutUserChange}
+              renderCell={(cell) => renderGridCell(cell, false)}
+            />
+          )}
+        </div>
+
+        <div
+          className="@container/thread shrink-0 bg-background"
+          onFocusCapture={() => setComposerFocused(true)}
+          onBlurCapture={(event) => {
+            const next = event.relatedTarget as Node | null;
+            if (next && event.currentTarget.contains(next)) return;
+            setComposerFocused(false);
+          }}
+        >
+          {activeSession !== undefined ? (
+            <>
+              <ComposerTargetStrip
+                panes={paneSummaries}
+                activeId={activeSession.id}
+                onSelectTarget={onFocusPane}
+              />
+              <Composer
+                key={`composer:${activeSession.id}`}
+                client={client}
+                sessionId={activeSession.id}
+                session={activeSession}
+                messages={activeMessages}
+                busy={sessionIsBusy(activeSession.state)}
+              />
+            </>
+          ) : null}
+        </div>
+      </main>
+    </PaneActionsProvider>
   );
 }

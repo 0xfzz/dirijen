@@ -13,7 +13,7 @@ import {
   Textarea,
   useToast,
 } from '@dirijen/web-sdk/ui';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { usePolicyApi } from '../hooks/app-context.tsx';
 import { shouldShowFieldError, validateJsonInput, validateRequiredText } from '../lib/form-validation.ts';
 import { useAction } from '../thread/controls/action.ts';
@@ -45,6 +45,8 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
   const client = usePolicyApi();
   const toast = useToast();
   const baseId = useId();
+  const rulesInputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [kind, setKind] = useState<'' | NonNullable<PolicyIntent['kind']>>('');
   const [tool, setTool] = useState('');
@@ -95,7 +97,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
     if (addAction.pending) return;
     setRulesAttempted(true);
     if (rawRulesError !== null) {
-      document.getElementById(`${baseId}-rules`)?.focus();
+      rulesInputRef.current?.focus();
       return;
     }
     const rules = JSON.parse(rulesText) as unknown[];
@@ -115,7 +117,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
     if (loadAction.pending) return;
     setFileAttempted(true);
     if (rawFileError !== null) {
-      document.getElementById(`${baseId}-file`)?.focus();
+      fileInputRef.current?.focus();
       return;
     }
     const target = file.trim();
@@ -251,6 +253,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
             error={rulesError}
           >
             <Textarea
+              ref={rulesInputRef}
               id={`${baseId}-rules`}
               aria-label="Policy rules as JSON"
               variant="mono"
@@ -279,6 +282,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
         <form noValidate onSubmit={loadFile} className="space-y-3">
           <Field label="Policy file path on server" htmlFor={`${baseId}-file`} required error={fileError}>
             <Input
+              ref={fileInputRef}
               id={`${baseId}-file`}
               aria-label="Rules file path on the server"
               value={file}

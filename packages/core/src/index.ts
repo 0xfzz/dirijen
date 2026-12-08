@@ -52,7 +52,7 @@ export type {
   AttentionOutcome,
   AttentionRequest,
 } from './contract/attention.ts';
-export { ATTENTION_KINDS } from './contract/attention.ts';
+export { ATTENTION_KINDS, ATTENTION_OPTION_KINDS, toAttentionOptionKind } from './contract/attention.ts';
 export type { Command, CommandInput } from './contract/commands.ts';
 export { isCommandName } from './contract/commands.ts';
 export type {

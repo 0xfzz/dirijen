@@ -1,6 +1,4 @@
 /** Building a harness's argv: pure functions from a spec and the run options. */
-import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   type Attachment,
@@ -110,7 +108,7 @@ export function attachmentPaths(attachments: readonly Attachment[]): string[] {
  * `ps` or process accounting. Written 0600 through `ctx.fs.write`.
  */
 export async function stageJsonFile(ctx: CoreCtx, payload: unknown, label: string): Promise<string> {
-  const path = join(tmpdir(), `dirijen-${label}-${process.pid}-${randomUUID()}.json`);
+  const path = join(ctx.tmpDir(), `dirijen-${label}-${ctx.process.pid}-${ctx.randomId()}.json`);
   await ctx.fs.write(path, JSON.stringify(payload));
   return path;
 }

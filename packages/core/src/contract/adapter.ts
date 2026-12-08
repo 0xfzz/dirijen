@@ -396,6 +396,8 @@ export interface AdapterInfo {
   capabilities: Capabilities;
   auth: AuthProfile;
   attention: AttentionCapabilities;
+  /** What the adapter declares for an unanswered request; required when it cannot ask. */
+  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
   probe: ProbeResult | null;
   /** Every adapter is installed by the caller; core ships none. */
   source: 'user';

@@ -30,8 +30,8 @@ special-case itself in core.
 ## 2. Conformance first (`@dirijen/cli`)
 
 ```bash
-node packages/cli/src/cli.ts conformance muse --adapter ./muse-spec.ts
-npm --prefix packages/cli run conformance -- --adapter @dirijen/adapter-claude
+bun packages/cli/src/cli.ts conformance muse --adapter ./muse-spec.ts
+bun --cwd packages/cli run conformance -- --adapter @dirijen/adapter-claude
 ```
 
 Representative output:
@@ -44,7 +44,7 @@ skip C11   non-structured adapter declares onNoAnswer
 skip C2–C5, C9 event contract and fixture replay
         needs a live run; record real output and replay with replayMapLine
 skip C12–C17 attention and lifecycle
-        covered by packages/core/test/attention.test.ts (run `npm test`)
+        covered by packages/core/test/attention.test.ts (run `bun test`)
 
 2/2 passed, 3 skipped
 ```
@@ -189,9 +189,9 @@ goes red *before* a user sees a blank reply.
 Fixtures cannot catch process-level bugs. Run the real binary at least once:
 
 ```bash
-node packages/cli/src/cli.ts adapters --adapter ./muse-spec.ts
-node packages/cli/src/cli.ts run muse "hello" --adapter ./muse-spec.ts
-node packages/cli/src/cli.ts run muse "hello" --adapter ./muse-spec.ts --json
+bun packages/cli/src/cli.ts adapters --adapter ./muse-spec.ts
+bun packages/cli/src/cli.ts run muse "hello" --adapter ./muse-spec.ts
+bun packages/cli/src/cli.ts run muse "hello" --adapter ./muse-spec.ts --json
 ```
 
 Every process bug in [08](../08-field-notes.md) — wrong `PWD`, a colliding session
@@ -202,10 +202,10 @@ id, a dangling flag, EPIPE — was invisible to fixtures and obvious here.
 ## 6. The CI shape
 
 ```bash
-npm test          # tsc --strict first, then node --test
+bun test          # tsc --strict first, then bun test
 ```
 
-`npm test` runs the **typecheck before the tests**, on purpose: the code had never
+`bun test` runs the **typecheck before the tests**, on purpose: the code had never
 been typechecked once, and the very first `tsc` run found ten real errors, including
 a crash in one of the guard clauses. A green test run over untyped code is not green.
 

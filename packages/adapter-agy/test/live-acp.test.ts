@@ -1,7 +1,7 @@
 /**
  * LIVE: the real `agy acp`, a real model. Costs tokens, so it is skipped unless asked for:
  *
- *   DIRIJEN_LIVE_AGY=1 npm test
+ *   DIRIJEN_LIVE_AGY=1 bun test
  *
  * Verified 2026-11-29 against `agy 1.5.19`: memory across turns in one session, a stable
  * native id, and an interrupt that ends a held turn as `cancelled` (`session/cancel`).

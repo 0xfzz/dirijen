@@ -81,9 +81,10 @@ export function useThread(
             void load(id);
             return;
           }
-          if (item.sessionId !== id || item.seq <= watermark) continue;
+          if (item.sessionId !== id) continue;
+          if (item.stream !== 'plugin' && item.seq <= watermark) continue;
           folder.apply(item);
-          watermark = item.seq;
+          if (item.stream !== 'plugin') watermark = item.seq;
         }
         bufferedRef.current = [];
 
@@ -135,11 +136,11 @@ export function useThread(
         bufferedRef.current.push(item);
         return;
       }
-      if (item.seq <= watermarkRef.current) return;
+      if (item.stream !== 'plugin' && item.seq <= watermarkRef.current) return;
       const folder = folderRef.current;
       if (folder === null) return;
       folder.apply(item);
-      watermarkRef.current = item.seq;
+      if (item.stream !== 'plugin') watermarkRef.current = item.seq;
       setMessages(folder.messages());
     });
   }, [events, load, sessionId]);

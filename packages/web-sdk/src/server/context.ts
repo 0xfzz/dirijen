@@ -9,6 +9,7 @@
  */
 
 import type {
+  Session as CoreSession,
   Dirijen,
   Message,
   SqlDatabase,
@@ -18,7 +19,22 @@ import type {
   SqlStatement,
 } from '@dirijen/core';
 import type { Hono, MiddlewareHandler } from 'hono';
-import type { GitPanelScope, LogLevel, LogSource, Pane, Session, Workspace } from '../contracts/api.ts';
+import type {
+  GitPanelHistoryOutcome,
+  GitPanelScope,
+  GitPanelStatusOutcome,
+  LogEntry,
+  LogLevel,
+  LogSource,
+  Pane,
+  PromptHistoryEntry,
+  Session,
+  SessionDraft,
+  SessionFilesListData,
+  SessionFilesTextData,
+  Message as WebMessage,
+  Workspace,
+} from '../contracts/api.ts';
 import type { HttpError } from '../shared/http-error.ts';
 import type { ServerHookPipeline } from './hooks.ts';
 
@@ -38,16 +54,30 @@ export interface PluginTranscriptMarkdown {
   toMarkdown(messages: readonly Message[]): string;
 }
 
+/** Failure outcome returned by read-only host file browsing helpers. */
+export interface PluginFileFailure {
+  readonly ok: false;
+  readonly code: string;
+  readonly message: string;
+}
+
 /** Read-only file browsing a plugin may use; the host adapts its own service. */
 export interface PluginFilesService {
-  listDirectory(root: string, rel: string, includeHidden: boolean): Promise<unknown>;
-  readText(root: string, rel: string): Promise<unknown>;
+  listDirectory(
+    root: string,
+    rel: string,
+    includeHidden: boolean,
+  ): Promise<(SessionFilesListData & { readonly ok: true }) | PluginFileFailure>;
+  readText(
+    root: string,
+    rel: string,
+  ): Promise<(SessionFilesTextData & { readonly ok: true }) | PluginFileFailure>;
 }
 
 /** Read-only git inspection a plugin may use; the host adapts its own service. */
 export interface PluginGitService {
-  readGitHistory(root: string): Promise<unknown>;
-  readGitStatus(root: string, scope: GitPanelScope): Promise<unknown>;
+  readGitHistory(root: string): Promise<GitPanelHistoryOutcome>;
+  readGitStatus(root: string, scope: GitPanelScope): Promise<GitPanelStatusOutcome>;
 }
 
 /** Runtime services the kernel hands to plugins (PRD §5.2). */
@@ -63,18 +93,40 @@ export interface PluginClientState {
   getWorkspace(id: string): Workspace;
   listPanes(): readonly Pane[];
   getPane(id: string): Pane;
+  sessionIdsInWorkspace(workspaceId: string): readonly string[];
+  getDraft(sessionId: string): SessionDraft | null;
+  listPromptHistory(opts?: {
+    sessionId?: string;
+    workspaceId?: string;
+    q?: string;
+    limit?: number;
+  }): readonly PromptHistoryEntry[];
+  isAttachmentReferenced(attachmentId: string): boolean;
+  decorateSession(session: CoreSession): Session;
+  listSessions(
+    sessions: readonly CoreSession[],
+    filter?: { archived?: boolean; state?: string; workspaceId?: string },
+  ): readonly Session[];
+  decorateMessages(sessionId: string, messages: readonly Message[]): readonly WebMessage[];
 }
 
 /** Structural view of the kernel's `LogBuffer`. */
 export interface PluginLogBuffer {
-  push(entry: { level: LogLevel; source: LogSource; message: string; data?: Record<string, unknown> }): {
-    readonly id: number;
-  };
+  push(entry: {
+    level: LogLevel;
+    source: LogSource;
+    message: string;
+    data?: Record<string, unknown>;
+    ts?: number;
+  }): LogEntry;
   lastId(): number;
-  list(query?: { afterId?: number; level?: LogLevel; source?: LogSource; limit?: number }): readonly {
-    id: number;
-  }[];
-  subscribe(listener: (entry: { id: number }) => void): () => void;
+  list(query?: {
+    afterId?: number;
+    level?: LogLevel;
+    source?: LogSource;
+    limit?: number;
+  }): readonly LogEntry[];
+  subscribe(listener: (entry: LogEntry) => void): () => void;
 }
 
 /** Structural view of the kernel's `AuthService` (the middleware enables route auth). */

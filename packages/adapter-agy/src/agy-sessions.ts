@@ -25,7 +25,6 @@
  *      exactly like "this harness has no sessions".
  */
 import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   type CoreCtx,
@@ -35,6 +34,7 @@ import {
   type SqlDatabase,
   type SqlDriver,
 } from '@dirijen/core/adapter';
+import { createCoreCliRunner, resolveHomeDir } from '@dirijen/exec';
 
 /** Two or more spaces separate columns, which keeps "42.3 MB" as one cell. */
 const COLUMN_GAP = /\s{2,}/;
@@ -139,7 +139,7 @@ export function workspacesFromMetadata(raw: unknown): Map<string, string> {
 }
 
 /** Every agy store under `~/.gemini`, rather than one guessed directory name. */
-function stores(root: string, ...segments: string[]): string[] {
+export function findAgyStorePaths(root: string, ...segments: string[]): string[] {
   const found: string[] = [];
   // A machine that has never run agy has no store at all. That is a missing
   // enrichment, not a failed listing, so it must not throw.
@@ -170,7 +170,7 @@ function stores(root: string, ...segments: string[]): string[] {
  */
 async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Promise<Map<string, string>> {
   const found = new Map<string, string>();
-  const databases = stores(root, 'conversation_summaries.db');
+  const databases = findAgyStorePaths(root, 'conversation_summaries.db');
   if (databases.length === 0) return found;
 
   for (const path of databases) {
@@ -204,7 +204,7 @@ async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Pro
 /** The same mapping from agy's JSON cache, for a runtime without `node:sqlite`. */
 function workspacesFromCaches(root: string): Map<string, string> {
   const found = new Map<string, string>();
-  for (const path of stores(root, 'cache', 'conversation_metadata.json')) {
+  for (const path of findAgyStorePaths(root, 'cache', 'conversation_metadata.json')) {
     try {
       for (const [id, workspace] of workspacesFromMetadata(JSON.parse(readFileSync(path, 'utf8')))) {
         if (!found.has(id)) found.set(id, workspace);
@@ -217,8 +217,8 @@ function workspacesFromCaches(root: string): Map<string, string> {
 }
 
 /** conversation id -> the directory it ran in, from whichever agy stores answer. */
-export async function workspaceDirs(root: string): Promise<Map<string, string>> {
-  const merged = await workspacesFromSummaries(root);
+export async function workspaceDirs(root: string, sqlDriver?: SqlDriver): Promise<Map<string, string>> {
+  const merged = await workspacesFromSummaries(root, sqlDriver);
   // Both answer on a normal machine; the database wins where they disagree because
   // it covers strictly more conversations. They are merged only for the entries the
   // database could not speak for.
@@ -247,36 +247,29 @@ export function scopeByDirectory(
 /**
  * `agy conversations list` -> its stdout, or `undefined` when the CLI failed.
  *
- * Spawned through `ctx.spawn`, so the whole process group is stopped on timeout and
- * the host event loop is never blocked: the previous `spawnSync` stalled every other
- * session for up to 30 s, and its `timeout` reached only the leader.
+ * Routed through `createCoreCliRunner`, so the whole process group is stopped on
+ * timeout/abort, stderr is drained, and the host event loop is never blocked.
  */
 async function readConversationTable(
   ctx: CoreCtx,
   env?: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
-  const child = ctx.spawn('agy', ['conversations', 'list', '--limit', '0', '--sort', 'age'], {
-    env,
-    ...(signal ? { signal } : {}),
-  });
-  // Stays armed through the exit await: a process that closes stdout but lingers
-  // must still be stopped rather than waited on forever.
-  const timer = setTimeout(() => {
-    void child.stop();
-  }, LIST_TIMEOUT_MS);
-  timer.unref();
-  let stdout = '';
+  const run = createCoreCliRunner(ctx);
   try {
-    for await (const line of ctx.lines(child.stdout)) stdout += `${line}\n`;
+    const { exitCode, stdout } = await run(
+      'agy',
+      ['conversations', 'list', '--limit', '0', '--sort', 'age'],
+      {
+        env,
+        timeoutMs: LIST_TIMEOUT_MS,
+        signal,
+      },
+    );
+    return exitCode === 0 ? stdout : undefined;
   } catch {
-    // The CLI exited while we were reading; the exit status is the real report.
+    return undefined;
   }
-  const status = await child.exited;
-  clearTimeout(timer);
-  // SIGTERM the group even after the leader exited: whatever it spawned shares it.
-  await child.stop();
-  return status === 0 ? stdout : undefined;
 }
 
 /**
@@ -293,13 +286,15 @@ export async function listAgyConversations(opts: {
   ctx?: CoreCtx;
   /** Cancels the listing and stops the whole process tree. */
   signal?: AbortSignal;
+  /** Optional portable SQLite driver override. */
+  sqlDriver?: SqlDriver;
 }): Promise<NativeSessionInfo[]> {
   const ctx = opts.ctx ?? createCtx({ quiet: true });
   const stdout = await readConversationTable(ctx, opts.env, opts.signal);
   if (stdout === undefined) return [];
 
-  const home = opts.env?.HOME ?? process.env.HOME ?? homedir();
-  const dirs = await workspaceDirs(join(home, '.gemini'));
+  const home = resolveHomeDir(opts.env);
+  const dirs = await workspaceDirs(join(home, '.gemini'), opts.sqlDriver);
   const enriched = conversationsFromTable(stdout).map((session) => {
     const cwd = dirs.get(session.nativeId);
     return cwd === undefined ? session : { ...session, cwd };

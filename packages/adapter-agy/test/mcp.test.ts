@@ -29,6 +29,8 @@ test('listAgyMcpServers reads ~/.gemini/antigravity/mcp_config.json without leak
 
     const servers = await listAgyMcpServers({ homeDir: dir });
     assert.equal(JSON.stringify(servers).includes('SUPER_SECRET_PASSWORD'), false);
+    const viaEnv = await listAgyMcpServers({ env: { HOME: dir } });
+    assert.deepEqual(viaEnv, servers);
     assert.deepEqual(servers, [
       {
         name: 'issue-tracker',

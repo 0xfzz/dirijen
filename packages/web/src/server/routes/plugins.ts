@@ -11,31 +11,25 @@
  * bytes, and symlinked leaves (`openSafeRegularFile` uses `O_NOFOLLOW`).
  */
 
-import { cp, rm, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
-import type { DirijenPluginManifest } from '@dirijen/web-sdk';
+import { stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { assetMimeTypeFor, type DirijenPluginManifest } from '@dirijen/web-sdk';
 import { resolvePluginOrder } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
 import { isPathInside, readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
 import { HttpError } from '../http.ts';
 import { layerForSource, readPluginManifest } from '../plugins/discovery.ts';
 import type { PluginManager } from '../plugins/manager.ts';
+import {
+  createFsPluginStorage,
+  type PluginStoragePort,
+  userPluginsDirFromSources,
+} from '../plugins/storage.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
 import { SECURITY_RESPONSE_HEADERS } from '../security-headers.ts';
+import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const MAX_ASSET_BYTES = 4 * 1024 * 1024;
-
-const ASSET_TYPES: Record<string, string> = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-  '.map': 'application/json; charset=utf-8',
-};
 
 const installSchema = v.object({
   path: v.pipe(
@@ -63,7 +57,16 @@ function contentSecurityForPlugin(): Record<string, string> {
   return { ...SECURITY_RESPONSE_HEADERS, 'cache-control': 'no-store' };
 }
 
-export function createPluginRoutesModule(manager: PluginManager): WireModule {
+export interface PluginRoutesOptions {
+  /** Install/uninstall storage; defaults to the user-tier source directory. */
+  readonly storage?: PluginStoragePort;
+}
+
+export function createPluginRoutesModule(
+  manager: PluginManager,
+  options: PluginRoutesOptions = {},
+): WireModule {
+  const storage = options.storage ?? createFsPluginStorage(userPluginsDirFromSources(manager.sources));
   return {
     name: 'plugins',
     register(app) {
@@ -118,15 +121,23 @@ export function createPluginRoutesModule(manager: PluginManager): WireModule {
           return c.json({ plugin: manifestPreview, preview: true, restartRequired: false }, 200);
         }
 
-        const userDir = join(homedir(), '.dirijen', 'plugins', manifest.id);
-        const exists = await stat(userDir).catch(() => null);
-        if (exists) {
-          if (!body.overwrite) {
+        const before = await runBeforeHook(
+          manager.hooks,
+          'plugin.beforeInstall',
+          { pluginId: manifest.id, sourcePath: source, overwrite: body.overwrite === true, manifest },
+          { status: 409, code: 'INVALID_STATE', reason: 'plugin install blocked by plugin hook' },
+        );
+
+        const userDir = storage.targetFor(manifest.id);
+        if (userDir === null) {
+          throw new HttpError(409, 'CONFLICT', 'no user plugin directory is configured');
+        }
+        if (await storage.exists(userDir)) {
+          if (!before.overwrite) {
             throw new HttpError(409, 'CONFLICT', `plugin '${manifest.id}' is already installed`);
           }
-          await rm(userDir, { recursive: true, force: true });
         }
-        await cp(source, userDir, { recursive: true });
+        await storage.install(before.sourcePath, userDir);
 
         // The installed plugin always lives in the host-controlled user tier;
         // the effective layer is derived from that source, never from the
@@ -137,11 +148,15 @@ export function createPluginRoutesModule(manager: PluginManager): WireModule {
         ]);
         const resolvedPlugin = resolvedOrder.order[0] ?? resolvedOrder.errors[0];
         const snapshot = resolvedPlugin ? await manager.manager.registerPlugin(resolvedPlugin) : undefined;
+        const after = await runAfterHook(manager.hooks, 'plugin.afterInstall', {
+          plugin: snapshot ?? { ...manifestPreview, sourcePath: userDir },
+          restartRequired: snapshot?.capabilities.includes('harness:provider') ?? false,
+        });
 
         return c.json(
           {
-            plugin: snapshot ?? { ...manifestPreview, sourcePath: userDir },
-            restartRequired: snapshot?.capabilities.includes('harness:provider') ?? false,
+            plugin: after.plugin,
+            restartRequired: after.restartRequired,
           },
           201,
         );
@@ -149,41 +164,82 @@ export function createPluginRoutesModule(manager: PluginManager): WireModule {
 
       app.post('/api/plugins/reorder', async (c) => {
         const body = await parseJsonBody(c, reorderSchema);
-        return c.json({ plugins: manager.manager.reorder(body.order) }, 200);
+        const before = await runBeforeHook(
+          manager.hooks,
+          'plugin.beforeReorder',
+          { order: body.order },
+          { status: 409, code: 'INVALID_STATE', reason: 'plugin reorder blocked by plugin hook' },
+        );
+        const plugins = manager.manager.reorder(before.order);
+        const after = await runAfterHook(manager.hooks, 'plugin.afterReorder', { plugins });
+        return c.json({ plugins: after.plugins }, 200);
       });
 
       app.post('/api/plugins/:id/enable', async (c) => {
         const plugin = manager.manager.get(c.req.param('id'));
-        const snapshot = await manager.manager.enable(plugin.id);
-        return c.json(
-          { plugin: snapshot, restartRequired: snapshot.capabilities.includes('harness:provider') },
-          200,
+        await runBeforeHook(
+          manager.hooks,
+          'plugin.beforeEnable',
+          { pluginId: plugin.id },
+          { status: 409, code: 'INVALID_STATE', reason: 'plugin enable blocked by plugin hook' },
         );
+        const snapshot = await manager.manager.enable(plugin.id);
+        const after = await runAfterHook(manager.hooks, 'plugin.afterEnable', {
+          plugin: snapshot,
+          restartRequired: snapshot.capabilities.includes('harness:provider'),
+        });
+        return c.json({ plugin: after.plugin, restartRequired: after.restartRequired }, 200);
       });
 
       app.post('/api/plugins/:id/disable', async (c) => {
         const plugin = manager.manager.get(c.req.param('id'));
+        await runBeforeHook(
+          manager.hooks,
+          'plugin.beforeDisable',
+          { pluginId: plugin.id },
+          { status: 409, code: 'INVALID_STATE', reason: 'plugin disable blocked by plugin hook' },
+        );
         const snapshot = await manager.manager.disable(plugin.id);
-        return c.json({ plugin: snapshot, restartRequired: false }, 200);
+        const after = await runAfterHook(manager.hooks, 'plugin.afterDisable', {
+          plugin: snapshot,
+          restartRequired: false,
+        });
+        return c.json({ plugin: after.plugin, restartRequired: after.restartRequired }, 200);
       });
 
       app.patch('/api/plugins/:id/settings', async (c) => {
         const body = await parseJsonBody(c, settingsSchema);
         const id = c.req.param('id');
         manager.manager.get(id);
-        manager.manager.updateSettings(id, body.settings);
-        return c.json({ plugin: manager.manager.get(id) }, 200);
+        const before = await runBeforeHook(
+          manager.hooks,
+          'plugin.beforeUpdateSettings',
+          { pluginId: id, settings: body.settings },
+          { status: 400, code: 'INVALID_BODY', reason: 'plugin settings update rejected by plugin hook' },
+        );
+        manager.manager.updateSettings(id, before.settings);
+        const after = await runAfterHook(manager.hooks, 'plugin.afterUpdateSettings', {
+          plugin: manager.manager.get(id),
+        });
+        return c.json({ plugin: after.plugin }, 200);
       });
 
       app.delete('/api/plugins/:id', async (c) => {
         const id = c.req.param('id');
         const plugin = manager.manager.get(id);
+        await runBeforeHook(
+          manager.hooks,
+          'plugin.beforeUninstall',
+          { pluginId: id, sourcePath: plugin.sourcePath },
+          { status: 409, code: 'INVALID_STATE', reason: 'plugin uninstall blocked by plugin hook' },
+        );
         await manager.manager.remove(id);
         // An external plugin installed under the user dir is removed with it.
-        const userRoot = join(homedir(), '.dirijen', 'plugins');
-        if (isPathInside(userRoot, resolve(plugin.sourcePath))) {
-          await rm(plugin.sourcePath, { recursive: true, force: true });
-        }
+        await storage.uninstall(plugin.sourcePath);
+        await runAfterHook(manager.hooks, 'plugin.afterUninstall', {
+          pluginId: id,
+          sourcePath: plugin.sourcePath,
+        });
         return c.body(null, 204);
       });
 
@@ -208,7 +264,7 @@ export function createPluginRoutesModule(manager: PluginManager): WireModule {
         const read = await readBoundedFile(target, MAX_ASSET_BYTES);
         if (!read.ok) throw new HttpError(404, 'NOT_FOUND', 'asset not found');
 
-        const type = ASSET_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream';
+        const type = assetMimeTypeFor(target);
         return c.body(new Uint8Array(read.buffer), 200, {
           ...contentSecurityForPlugin(),
           'content-type': type,

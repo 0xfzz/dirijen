@@ -121,7 +121,7 @@ core/                    ─✗─ wrappers / toolkits   (test/boundaries.test.t
 - **Injected I/O.** Everything goes through `CoreCtx` (spawn, fs, clock, log).
   Tests use a fake agent (`test/harness/`), not a real CLI and not a mocking
   library.
-- **No runtime dependencies, no build step.** Node ≥ 22.18 runs the `.ts`
+- **No runtime dependencies, no build step.** Bun ≥ 1.3 or Node ≥ 22.18 runs the `.ts`
   directly.
 
 If a change doesn't serve one of the four unifications (one contract, one event
@@ -130,9 +130,9 @@ stream, one session model, one transcript), it doesn't belong here.
 ## Commands
 
 ```bash
-npm test                                                  # this package: tsc (strict) + node --test
-npm test                                                  # from the repo root: biome + every package's tests
-npm --prefix ../cli run conformance -- --adapter @dirijen/adapter-claude   # contract battery in @dirijen/cli
+bun test                                                  # this package: tsc (strict) + bun test
+bun test                                                  # from the repo root: biome + every package's tests
+bun --cwd ../cli run conformance -- --adapter @dirijen/adapter-claude   # contract battery in @dirijen/cli
 ```
 
 ## Known gaps
@@ -148,5 +148,5 @@ turn. UI-only concepts like session rename and archive live in client packages
 
 Every wrapper depends on `contract/` and `@dirijen/core/adapter`. A change there
 must keep all of `packages/*` green, so run the root
-`npm test`, not just this package's. Removing or renaming a field is a contract
+`bun test`, not just this package's. Removing or renaming a field is a contract
 change: say so in the PR, and consider `CONTRACT_VERSION`.

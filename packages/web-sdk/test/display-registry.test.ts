@@ -1,7 +1,7 @@
 /**
  * Unified Display adapter runtime tests — the chain-of-responsibility is the one
  * piece of real runtime logic in Phase 2, so it gets direct coverage rather than
- * relying on a consumer. Kept as pure `.ts`: `node --test` runs it without a JSX
+ * relying on a consumer. Kept as pure `.ts`: `bun test` runs it without a JSX
  * transform, and the registry itself never touches React.
  */
 

@@ -188,6 +188,25 @@ function hasMeaningfulInput(value: unknown): boolean {
   return true;
 }
 
+function mergeToolMeta(
+  existing: ToolCallBlock,
+  patch: {
+    input?: unknown;
+    title?: string;
+    name?: string;
+    kind?: ToolCallBlock['kind'];
+    locations?: ToolCallBlock['locations'];
+  },
+): void {
+  if (patch.name !== undefined && patch.name !== '') existing.name = patch.name;
+  if (patch.input !== undefined && (existing.input === undefined || hasMeaningfulInput(patch.input))) {
+    existing.input = patch.input;
+  }
+  if (patch.title !== undefined && patch.title !== '') existing.title = patch.title;
+  if (patch.kind !== undefined) existing.kind = patch.kind;
+  if (patch.locations !== undefined && patch.locations.length > 0) existing.locations = patch.locations;
+}
+
 const AGENT: Handlers<AgentEvent> = {
   'turn.started'(builder, _event, where) {
     if (!where.agentId) closeMainMessage(builder);
@@ -199,12 +218,12 @@ const AGENT: Handlers<AgentEvent> = {
   'tool.call'(builder, event, where) {
     const existing = builder.toolIndex.get(event.id)?.block;
     if (existing) {
-      if (event.input !== undefined && (existing.input === undefined || hasMeaningfulInput(event.input))) {
-        existing.input = event.input;
-      }
-      if (event.title !== undefined && event.title !== '') existing.title = event.title;
-      if (event.kind !== undefined) existing.kind = event.kind;
-      if (event.locations !== undefined && event.locations.length > 0) existing.locations = event.locations;
+      mergeToolMeta(existing, {
+        input: event.input,
+        title: event.title,
+        kind: event.kind,
+        locations: event.locations,
+      });
       return;
     }
     const owner = assistantFor(builder, where);
@@ -246,13 +265,7 @@ const AGENT: Handlers<AgentEvent> = {
     if (existing) {
       existing.status = event.status;
       if (event.result !== undefined) existing.result = event.result;
-      if (event.title !== undefined && event.title !== '') existing.title = event.title;
-      if (event.name !== undefined && event.name !== '') existing.name = event.name;
-      if (event.input !== undefined && (existing.input === undefined || hasMeaningfulInput(event.input))) {
-        existing.input = event.input;
-      }
-      if (event.kind !== undefined) existing.kind = event.kind;
-      if (event.locations !== undefined && event.locations.length > 0) existing.locations = event.locations;
+      mergeToolMeta(existing, event);
       return;
     }
     // A result with no call — never drop it. Prefer the name the adapter

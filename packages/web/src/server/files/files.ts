@@ -23,7 +23,7 @@ import {
 } from '@dirijen/web-sdk';
 import { contentDispositionFilename, isInlineSafeMediaType } from './content-disposition.ts';
 import { DOWNLOAD_MAX_BYTES, resolveWithinRoot, sanitizeRelPath } from './files-policy.ts';
-import { openSafeRegularFile, readBoundedFile } from './fs-safety.ts';
+import { isPathInside, openSafeRegularFile, readBoundedFile } from './fs-safety.ts';
 
 export type FileErrorCode =
   | 'bad_request'
@@ -57,10 +57,6 @@ function failure(code: FileErrorCode, message: string): FileFailure {
   return { ok: false, code, message };
 }
 
-function isInside(root: string, candidate: string): boolean {
-  return candidate === root || candidate.startsWith(root.endsWith('/') ? root : `${root}/`);
-}
-
 async function resolveEntry(rootAbs: string, rel: string): Promise<FileResolution> {
   const sanctioned = sanitizeRelPath(rel);
   if (!sanctioned.ok) return failure('bad_request', sanctioned.error);
@@ -83,7 +79,7 @@ async function resolveEntry(rootAbs: string, rel: string): Promise<FileResolutio
   } catch {
     return failure('not_found', 'path does not exist');
   }
-  if (!isInside(rootReal, parentReal)) {
+  if (!isPathInside(rootReal, parentReal)) {
     return failure('outside_root', 'path escapes the project directory');
   }
 
@@ -98,22 +94,20 @@ async function resolveEntry(rootAbs: string, rel: string): Promise<FileResolutio
   return { ok: true, abs };
 }
 
+const STATUS_BY_FILE_CODE: Readonly<Record<FileErrorCode, number>> = {
+  bad_request: 400,
+  unknown_session: 404,
+  not_found: 404,
+  not_directory: 404,
+  not_file: 404,
+  permission: 403,
+  symlink: 403,
+  outside_root: 403,
+  too_large: 413,
+};
+
 export function statusForFileCode(code: FileErrorCode): number {
-  switch (code) {
-    case 'bad_request':
-      return 400;
-    case 'unknown_session':
-    case 'not_found':
-    case 'not_directory':
-    case 'not_file':
-      return 404;
-    case 'permission':
-    case 'symlink':
-    case 'outside_root':
-      return 403;
-    case 'too_large':
-      return 413;
-  }
+  return STATUS_BY_FILE_CODE[code];
 }
 
 export async function listDirectory(

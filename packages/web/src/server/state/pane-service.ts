@@ -7,6 +7,7 @@ import {
   type WorkspacePaneSettings,
 } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
+import type { PaneStreamEvent } from './pane-events.ts';
 
 export function normalizePaneSettings(
   raw: WorkspacePaneSettings | undefined,
@@ -134,7 +135,11 @@ export interface PaneRegistry {
 /**
  * Top-level, cross-workspace Pane registry (same hierarchy level as Workspaces).
  */
-export function createPaneRegistry(hooks: { persist: () => Promise<void> }): PaneRegistry {
+export function createPaneRegistry(hooks: {
+  persist: () => Promise<void>;
+  publishEvent?: (event: PaneStreamEvent) => void;
+}): PaneRegistry {
+  const publishPaneEvent = hooks.publishEvent ?? (() => {});
   const panes = new Map<string, Pane>();
   let paneCounter = 0;
 
@@ -150,7 +155,7 @@ export function createPaneRegistry(hooks: { persist: () => Promise<void> }): Pan
   const requirePane = (id: string): Pane => {
     const trimmed = id.trim();
     const pane = panes.get(trimmed);
-    if (!pane) throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no pane '${trimmed}'`);
+    if (!pane) throw new HttpError(404, 'PANE_NOT_FOUND', `no pane '${trimmed}'`);
     return pane;
   };
 
@@ -200,6 +205,7 @@ export function createPaneRegistry(hooks: { persist: () => Promise<void> }): Pan
       );
       panes.set(pane.id, pane);
       await hooks.persist();
+      publishPaneEvent({ type: 'pane.created', pane: clonePane(pane) });
       return clonePane(pane);
     },
 
@@ -217,6 +223,7 @@ export function createPaneRegistry(hooks: { persist: () => Promise<void> }): Pan
       );
       panes.set(next.id, next);
       await hooks.persist();
+      publishPaneEvent({ type: 'pane.updated', pane: clonePane(next) });
       return clonePane(next);
     },
 
@@ -245,6 +252,8 @@ export function createPaneRegistry(hooks: { persist: () => Promise<void> }): Pan
           createdAt: pane.createdAt,
           ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
         });
+        const updated = panes.get(id);
+        if (updated) publishPaneEvent({ type: 'pane.updated', pane: clonePane(updated) });
       }
       return changed;
     },
@@ -252,9 +261,10 @@ export function createPaneRegistry(hooks: { persist: () => Promise<void> }): Pan
     async deletePane(id) {
       const trimmed = id.trim();
       if (!panes.delete(trimmed)) {
-        throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no pane '${trimmed}'`);
+        throw new HttpError(404, 'PANE_NOT_FOUND', `no pane '${trimmed}'`);
       }
       await hooks.persist();
+      publishPaneEvent({ type: 'pane.deleted', paneId: trimmed });
     },
   };
 }

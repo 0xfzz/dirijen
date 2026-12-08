@@ -66,11 +66,10 @@ export async function runConformance(dirijen: Dirijen, adapterId: string): Promi
   if (info.attention.structured) {
     results.push(ok('C11', 'structured adapter may ask (no onNoAnswer required)'));
   } else {
-    const adapter = info.attention;
     results.push(
-      adapter.kinds.length >= 0
-        ? skip('C11', 'non-structured adapter declares onNoAnswer', 'declared on the adapter spec')
-        : fail('C11', 'non-structured adapter declares onNoAnswer', 'missing declaration'),
+      info.onNoAnswer !== undefined
+        ? ok('C11', 'non-structured adapter declares onNoAnswer')
+        : fail('C11', 'non-structured adapter declares onNoAnswer', 'missing onNoAnswer declaration'),
     );
   }
 
@@ -86,7 +85,7 @@ export async function runConformance(dirijen: Dirijen, adapterId: string): Promi
   // C12–C18 — attention, exercised by test/attention.test.ts against the fake
   // adapter, which is the only harness we can drive without credentials.
   results.push(
-    skip('C12–C18', 'attention and lifecycle', 'covered by test/attention.test.ts (run `node --test`)'),
+    skip('C12–C18', 'attention and lifecycle', 'covered by test/attention.test.ts (run `bun test`)'),
   );
 
   return results;

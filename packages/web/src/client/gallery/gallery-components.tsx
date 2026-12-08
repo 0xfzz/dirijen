@@ -340,7 +340,7 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
                 <IconButton label="Secondary icon action" variant="secondary" size="icon-sm">
                   <Terminal size={14} aria-hidden="true" />
                 </IconButton>
-                <CopyButton text="npm run lint:ui" label="Copy lint command" toastMessage="Copied command" />
+                <CopyButton text="bun run lint:ui" label="Copy lint command" toastMessage="Copied command" />
               </div>
 
               <SegmentedControl

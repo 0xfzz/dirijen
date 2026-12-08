@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { createDirijen } from '@dirijen/core';
 import type { AttentionRequestDraft, RunOptions } from '@dirijen/core/adapter';
@@ -169,6 +169,9 @@ test('B — resume uses the declared convention, never a hardcoded --resume', ()
   assert.deepEqual(launch.argv, ['novel', 'run', '--continue-with', 'abc']);
 });
 
+// Guard tests whose own word lists legitimately name harnesses.
+const GUARD_VOCABULARY = new Set(['boundaries.test.ts']);
+
 const HARNESS_NAMES = [
   'claude',
   'codex',
@@ -179,6 +182,7 @@ const HARNESS_NAMES = [
   'anthropic',
   'openai',
   'deepseek',
+  'pi',
 ];
 
 /**
@@ -252,6 +256,8 @@ test('C — no code in core names a specific harness', async () => {
   const SRCS = [
     new URL('../src/', import.meta.url).pathname,
     new URL('../../core/src/', import.meta.url).pathname,
+    new URL('../../acp/src/', import.meta.url).pathname,
+    new URL('../../core/test/', import.meta.url).pathname,
   ];
 
   async function collect(dir: string): Promise<string[]> {
@@ -259,7 +265,7 @@ test('C — no code in core names a specific harness', async () => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) out.push(...(await collect(path)));
-      else if (entry.name.endsWith('.ts')) out.push(path);
+      else if (entry.name.endsWith('.ts') && !GUARD_VOCABULARY.has(entry.name)) out.push(path);
     }
     return out;
   }
@@ -278,10 +284,14 @@ test('C1 — not even a comment in core or exec names a harness', async () => {
   const SRCS = [
     new URL('../src/', import.meta.url).pathname,
     new URL('../../core/src/', import.meta.url).pathname,
+    new URL('../../acp/src/', import.meta.url).pathname,
+    new URL('../../core/test/', import.meta.url).pathname,
   ];
   const offenders: string[] = [];
   for (const SRC of SRCS) {
-    const files = (await readdir(SRC, { recursive: true })).filter((f) => f.endsWith('.ts'));
+    const files = (await readdir(SRC, { recursive: true })).filter(
+      (f) => f.endsWith('.ts') && !GUARD_VOCABULARY.has(basename(f)),
+    );
     for (const file of files) {
       const lines = (await readFile(join(SRC, file), 'utf8')).split('\n');
       lines.forEach((line, i) => {
@@ -305,6 +315,26 @@ test('C2 — the guard catches the evasions a text regex missed', async () => {
   assert.ok(await flagged(`const o = { opencode: 1 };`), 'property name');
   assert.ok(!(await flagged(`// claude is documented here\nconst a = 1;`)), 'comments are allowed');
   assert.ok(!(await flagged(`const agency = 'legacy';`)), 'no false positive on substrings');
+});
+
+test('C3 — dual-runtime packages (core, exec, acp) contain no static bun: imports', async () => {
+  const { readdir, readFile } = await import('node:fs/promises');
+  const SRCS = [
+    new URL('../src/', import.meta.url).pathname,
+    new URL('../../core/src/', import.meta.url).pathname,
+    new URL('../../acp/src/', import.meta.url).pathname,
+  ];
+  const offenders: string[] = [];
+  for (const SRC of SRCS) {
+    const files = (await readdir(SRC, { recursive: true })).filter((f) => f.endsWith('.ts'));
+    for (const file of files) {
+      const source = await readFile(join(SRC, file), 'utf8');
+      for (const match of source.matchAll(/(?:from|import)\s+['"](bun:[^'"]+)['"]/g)) {
+        offenders.push(`${file} -> ${match[1]}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], 'dual-runtime packages must not use static bun: imports');
 });
 
 test('D — a question vocabulary is a function, so any harness shape maps', () => {

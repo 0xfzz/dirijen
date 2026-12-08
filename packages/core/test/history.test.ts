@@ -196,7 +196,7 @@ test('project resets prior messages when session.deleted or session.created recu
       event: {
         type: 'session.created',
         sessionId: 'ses_24',
-        adapterId: 'agy',
+        adapterId: 'agent-a',
         parentSessionId: null,
         cwd: '/tmp',
       },
@@ -213,7 +213,7 @@ test('project resets prior messages when session.deleted or session.created recu
       seq: 3,
       at: 102,
       sessionId: 'ses_24',
-      adapterId: 'agy',
+      adapterId: 'agent-a',
       parentSessionId: null,
       turnId: 'turn_1',
       event: { type: 'text.delta', text: 'quota reached' },
@@ -233,7 +233,7 @@ test('project resets prior messages when session.deleted or session.created recu
       event: {
         type: 'session.created',
         sessionId: 'ses_24',
-        adapterId: 'pi',
+        adapterId: 'agent-b',
         parentSessionId: null,
         cwd: '/tmp',
       },

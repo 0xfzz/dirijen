@@ -182,12 +182,14 @@ export function onStart(ctx) {
 test('server hooks, SSE events.publish, install preview/live registration, and bootstrap?safeMode=1 work end to end', async (t) => {
   const pluginsRoot = await mkdtemp(join(tmpdir(), 'dirijen-hooks-root-'));
   const stagingRoot = await mkdtemp(join(tmpdir(), 'dirijen-install-src-'));
+  const userPluginsRoot = await mkdtemp(join(tmpdir(), 'dirijen-install-user-'));
   const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-hooks-state-'));
   const installedId = `live-install-${process.pid}`;
 
   t.after(async () => {
     await rm(pluginsRoot, { recursive: true, force: true });
     await rm(stagingRoot, { recursive: true, force: true });
+    await rm(userPluginsRoot, { recursive: true, force: true });
     await rm(stateDir, { recursive: true, force: true });
   });
 
@@ -225,7 +227,10 @@ export function onStart(ctx) {
   const booted = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
     spec: demoSpec({ fast: true, noPermission: true }),
-    pluginSources: [{ type: 'workspace', dir: pluginsRoot } satisfies PluginSource],
+    pluginSources: [
+      { type: 'workspace', dir: pluginsRoot } satisfies PluginSource,
+      { type: 'user', dir: userPluginsRoot } satisfies PluginSource,
+    ],
   });
   t.after(async () => {
     await booted.fetch(`/api/plugins/${encodeURIComponent(installedId)}`, { method: 'DELETE' });

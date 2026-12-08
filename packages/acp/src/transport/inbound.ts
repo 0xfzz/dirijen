@@ -7,11 +7,11 @@
  *   - a notification    -> mapped onto events and queued for the turn loop
  */
 
-import type { AgentEvent, AttentionOutcome, RunOptions } from '@dirijen/core/adapter';
+import type { AgentEvent, AttentionOutcome, CoreCtx, RunOptions } from '@dirijen/core/adapter';
+import { obj } from '@dirijen/exec';
 import {
   type AcpPermissionFields,
   type AcpQuestion,
-  asRecord,
   draftFromPermissionRequest,
   eventsFromUpdate,
   optionForOutcome,
@@ -27,6 +27,7 @@ export interface InboundOptions {
   attention: () => RunOptions['attention'] | undefined;
   question?: AcpQuestion | null;
   permissionFields?: AcpPermissionFields;
+  log?: CoreCtx['log'];
 }
 
 type NativeOptions = Array<{ optionId: string; kind: string }>;
@@ -53,7 +54,7 @@ export function createInboundHandler(
     // The request is published BEFORE the answer is awaited, so a UI can render it.
     let outcome: AttentionOutcome;
     try {
-      outcome = await attention.onRequest(draft as never);
+      outcome = await attention.onRequest(draft);
     } catch {
       outcome = { type: 'selected', optionId: refusalOption(nativeOptions) };
     }
@@ -61,7 +62,7 @@ export function createInboundHandler(
   };
 
   const onUpdate = (params: unknown): void => {
-    const update = asRecord(asRecord(params)?.update);
+    const update = obj(obj(params)?.update);
 
     // A decision question is declared by the HARNESS, not assumed by the transport:
     // its spec supplies the predicate and field paths, so a second harness needs
@@ -69,8 +70,15 @@ export function createInboundHandler(
     const draft = opts.question?.map(update);
     if (draft) {
       const attention = opts.attention();
-      if (attention?.onRequest) void attention.onRequest(draft as never).catch(() => {});
-      else emit({ type: 'raw', transport: 'acp', payload: update });
+      if (attention?.onRequest) {
+        // Turn-ending question asks resolve asynchronously via the next turn; log
+        // any dispatch error instead of dropping it silently.
+        void attention.onRequest(draft).catch((error: unknown) => {
+          opts.log?.debug({ msg: 'acp question dispatch failed', error: String(error) });
+        });
+      } else {
+        emit({ type: 'raw', transport: 'acp', payload: update });
+      }
       return;
     }
     for (const event of eventsFromUpdate(update)) emit(event);

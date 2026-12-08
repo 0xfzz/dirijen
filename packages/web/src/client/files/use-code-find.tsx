@@ -1,0 +1,165 @@
+import { Button, Input } from '@dirijen/web-sdk/ui';
+import { ArrowDown, ArrowUp, X } from '@phosphor-icons/react';
+import { type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { findMatchingLines } from './code-preview-perf.ts';
+
+/**
+ * In-file find state, deferred match computation, and scroll-to-match synchronization.
+ */
+export function useCodeFind({
+  lines,
+  scrollToLine,
+}: {
+  lines: readonly string[];
+  scrollToLine: (lineNum: number) => void;
+}) {
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const deferredFindQuery = useDeferredValue(findQuery);
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const pendingFocusFindRef = useRef(false);
+
+  const matchResult = useMemo(() => findMatchingLines(lines, deferredFindQuery), [deferredFindQuery, lines]);
+  const matchLineNumbers = matchResult.lineNumbers;
+  const matchLineSet = useMemo(() => new Set(matchLineNumbers), [matchLineNumbers]);
+  const safeMatchIdx =
+    matchLineNumbers.length === 0 ? 0 : Math.min(activeMatchIdx, matchLineNumbers.length - 1);
+  const activeMatchLine = matchLineNumbers[safeMatchIdx] ?? null;
+
+  useEffect(() => {
+    if (activeMatchLine === null) return;
+    scrollToLine(activeMatchLine);
+  }, [activeMatchLine, scrollToLine]);
+
+  const toggleFind = useCallback((): void => {
+    setFindOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        pendingFocusFindRef.current = true;
+      } else {
+        setFindQuery('');
+      }
+      return next;
+    });
+  }, []);
+
+  const closeFind = useCallback((): void => {
+    setFindOpen(false);
+    setFindQuery('');
+  }, []);
+
+  const stepMatch = useCallback(
+    (delta: 1 | -1): void => {
+      if (matchLineNumbers.length === 0) return;
+      setActiveMatchIdx((idx) => (idx + delta + matchLineNumbers.length) % matchLineNumbers.length);
+    },
+    [matchLineNumbers.length],
+  );
+
+  const handleMenuCloseAutoFocus = useCallback((event: Event): void => {
+    if (!pendingFocusFindRef.current) return;
+    event.preventDefault();
+    pendingFocusFindRef.current = false;
+    requestAnimationFrame(() => findInputRef.current?.focus());
+  }, []);
+
+  return {
+    findOpen,
+    findQuery,
+    setFindQuery: (next: string) => {
+      setFindQuery(next);
+      setActiveMatchIdx(0);
+    },
+    findInputRef,
+    matchLineNumbers,
+    matchLineSet,
+    matchCapped: matchResult.capped,
+    safeMatchIdx,
+    activeMatchLine,
+    toggleFind,
+    closeFind,
+    stepMatch,
+    handleMenuCloseAutoFocus,
+  };
+}
+
+export function CodeFindBar({
+  inputRef,
+  query,
+  matchCount,
+  matchCapped,
+  safeMatchIdx,
+  onQueryChange,
+  onStepMatch,
+  onClose,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  matchCount: number;
+  matchCapped: boolean;
+  safeMatchIdx: number;
+  onQueryChange: (next: string) => void;
+  onStepMatch: (delta: 1 | -1) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-border/70 bg-background/80 px-2.5 py-1.5">
+      <Input
+        ref={inputRef}
+        value={query}
+        onChange={(event) => onQueryChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && matchCount > 0) {
+            event.preventDefault();
+            onStepMatch(event.shiftKey ? -1 : 1);
+          } else if (event.key === 'Escape') {
+            onClose();
+          }
+        }}
+        placeholder="Find text in file…"
+        aria-label="Find text in file"
+        className="h-7 min-w-0 flex-1 compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
+      />
+      {query.trim() === '' ? null : (
+        <span className="shrink-0 text-right font-mono text-ui-2xs tabular-nums text-muted-foreground">
+          {matchCount === 0
+            ? '0 hits'
+            : `${safeMatchIdx + 1}/${matchCount.toLocaleString()}${matchCapped ? '+' : ''}`}
+        </span>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={matchCount === 0}
+        aria-label="Previous match"
+        className="size-7 shrink-0"
+        onClick={() => onStepMatch(-1)}
+      >
+        <ArrowUp size={12} aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={matchCount === 0}
+        aria-label="Next match"
+        className="size-7 shrink-0"
+        onClick={() => onStepMatch(1)}
+      >
+        <ArrowDown size={12} aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Close find"
+        className="size-7 shrink-0"
+        onClick={onClose}
+      >
+        <X size={12} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}

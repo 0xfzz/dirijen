@@ -20,6 +20,7 @@ import { createFilesApi, type FilesApi } from './files.ts';
 import { createGitApi, type GitApi } from './git.ts';
 import { createLogsApi, type LogStreamOptions, type LogsApi } from './logs.ts';
 import { createPaneApi, type PaneApi } from './panes.ts';
+import { createPluginsApi, type PluginsApi } from './plugins.ts';
 import { createPolicyApi, type PolicyApi } from './policy.ts';
 import { createSessionApi, type SessionApi } from './sessions.ts';
 import { createSystemApi, type SystemApi } from './system.ts';
@@ -42,6 +43,7 @@ export type {
   LogsApi,
   OpenSseStreamOptions,
   PaneApi,
+  PluginsApi,
   PolicyApi,
   SessionApi,
   SystemApi,
@@ -58,6 +60,7 @@ export {
   createHttpTransport,
   createLogsApi,
   createPaneApi,
+  createPluginsApi,
   createPolicyApi,
   createSessionApi,
   createSystemApi,
@@ -85,8 +88,11 @@ export interface WireClient
     AttentionApi,
     PolicyApi,
     LogsApi,
-    EventsApi {
+    EventsApi,
+    PluginsApi {
   readonly baseUrl: string;
+  readonly call?: HttpTransport['call'];
+  readonly openSseStream?: HttpTransport['openSseStream'];
 }
 
 /** Construct a full interface C browser client by composing domain API adapters. */
@@ -94,6 +100,8 @@ export function createClient(options: ClientOptions = {}): WireClient {
   const transport = createHttpTransport(options);
   return {
     baseUrl: transport.baseUrl,
+    call: transport.call,
+    openSseStream: transport.openSseStream,
     ...createAuthApi(transport),
     ...createSystemApi(transport),
     ...createAdapterApi(transport),
@@ -107,5 +115,6 @@ export function createClient(options: ClientOptions = {}): WireClient {
     ...createPolicyApi(transport),
     ...createLogsApi(transport),
     ...createEventsApi(transport),
+    ...createPluginsApi(transport),
   };
 }

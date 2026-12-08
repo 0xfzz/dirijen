@@ -1,6 +1,6 @@
 import type { SessionApi } from '@dirijen/web-sdk/client';
 import { Button, Input, Label } from '@dirijen/web-sdk/ui';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { validateRequiredText } from '../../lib/form-validation.ts';
 import { useAction } from './action.ts';
 import { availability, firstReason, idleAvailability } from './capability.ts';
@@ -23,6 +23,8 @@ export function OperationsControl({
 }: ControlProps<Pick<SessionApi, 'shell' | 'stopTask'>>) {
   const idle = idleAvailability(session.state);
   const baseId = useId();
+  const shellInputRef = useRef<HTMLInputElement>(null);
+  const taskInputRef = useRef<HTMLInputElement>(null);
 
   const shellGate = availability(adapter, 'shell');
   const shellBlock = firstReason(shellGate, idle);
@@ -44,7 +46,7 @@ export function OperationsControl({
     if (shellBlock !== null || shellAction.pending) return;
     setShellAttempted(true);
     if (command.trim() === '') {
-      document.getElementById(`${baseId}-shell`)?.focus();
+      shellInputRef.current?.focus();
       return;
     }
     shellAction.run(async () => {
@@ -60,7 +62,7 @@ export function OperationsControl({
     if (tasksBlock !== null || taskAction.pending) return;
     setTaskAttempted(true);
     if (taskId.trim() === '') {
-      document.getElementById(`${baseId}-task`)?.focus();
+      taskInputRef.current?.focus();
       return;
     }
     taskAction.run(async () => {
@@ -79,6 +81,7 @@ export function OperationsControl({
         </Label>
         <div className="flex items-center gap-2">
           <Input
+            ref={shellInputRef}
             id={`${baseId}-shell`}
             aria-label="Shell command to run in the session"
             aria-invalid={shellError !== null ? true : undefined}
@@ -118,6 +121,7 @@ export function OperationsControl({
         </Label>
         <div className="flex items-center gap-2">
           <Input
+            ref={taskInputRef}
             id={`${baseId}-task`}
             aria-label="Background task id to stop"
             aria-invalid={taskError !== null ? true : undefined}

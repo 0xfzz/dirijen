@@ -13,35 +13,46 @@ export interface PluginSettingsUpdatedEvent {
   readonly at: number;
 }
 
-const listeners = new Set<(event: PluginStreamEvent) => void>();
-
-export function subscribePluginEvents(listener: (event: PluginStreamEvent) => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export interface PluginEventBus {
+  subscribe(listener: (event: PluginStreamEvent) => void): () => void;
+  publish(
+    pluginId: string,
+    type: string,
+    data: unknown,
+    options?: { readonly sessionId?: string | null },
+  ): void;
+  publishSettingsUpdated(pluginId: string, settings: unknown): void;
 }
 
-export function publishPluginEvent(
-  pluginId: string,
-  type: string,
-  data: unknown,
-  options?: { readonly sessionId?: string | null },
-): void {
-  const event: PluginStreamEvent = {
-    type,
-    pluginId,
-    data,
-    ...(options?.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
-    at: Date.now(),
-  };
-  for (const listener of listeners) {
-    try {
-      listener(event);
-    } catch {
-      // A failing subscriber must not block plugin event broadcast.
+/** Create an isolated plugin-event bus scoped to one `PluginManager` / `WireServices` instance. */
+export function createPluginEventBus(): PluginEventBus {
+  const listeners = new Set<(event: PluginStreamEvent) => void>();
+
+  const publish: PluginEventBus['publish'] = (pluginId, type, data, options) => {
+    const event: PluginStreamEvent = {
+      type,
+      pluginId,
+      data,
+      ...(options?.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
+      at: Date.now(),
+    };
+    for (const listener of listeners) {
+      try {
+        listener(event);
+      } catch {
+        // A failing subscriber must not block plugin event broadcast.
+      }
     }
-  }
-}
+  };
 
-export function publishPluginSettingsUpdated(pluginId: string, settings: unknown): void {
-  publishPluginEvent(pluginId, 'plugin.settingsUpdated', settings);
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    publish,
+    publishSettingsUpdated(pluginId, settings) {
+      publish(pluginId, 'plugin.settingsUpdated', settings);
+    },
+  };
 }

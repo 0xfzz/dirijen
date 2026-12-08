@@ -29,7 +29,11 @@ export function createSseResponse(
         .then(async () => {
           await fn();
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          if (!closed) {
+            console.debug('[sse] write failed:', error instanceof Error ? error.message : String(error));
+          }
+        });
     };
 
     const sendFrame = (payload: unknown, id?: string): void => {
@@ -69,7 +73,8 @@ export function createSseResponse(
           timer = setInterval(() => {
             sendComment('ping');
           }, DEFAULT_SSE_KEEPALIVE_MS);
-        } catch {
+        } catch (error) {
+          console.debug('[sse] connect failed:', error instanceof Error ? error.message : String(error));
           finish();
         }
       })();

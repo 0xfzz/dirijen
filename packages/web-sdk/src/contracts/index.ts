@@ -9,4 +9,5 @@
 export * from './api.ts';
 export * from './file-kind.ts';
 export * from './git-types.ts';
+export * from './plugins.ts';
 export * from './prompt-reference.ts';

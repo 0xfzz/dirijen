@@ -1,10 +1,4 @@
-import {
-  buildPromptReference,
-  languageFromPath,
-  MENTION_OWN_ATTRIBUTE,
-  type MentionLineRange,
-  mentionRange,
-} from '@dirijen/web-sdk';
+import { languageFromPath, MENTION_OWN_ATTRIBUTE } from '@dirijen/web-sdk';
 import {
   Badge,
   Button,
@@ -13,13 +7,10 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Input,
 } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
-  ArrowDown,
-  ArrowUp,
   BracketsCurly,
   CaretDown,
   Check,
@@ -28,22 +19,14 @@ import {
   MagnifyingGlass,
   SlidersHorizontal,
   TextAlignLeft,
-  X,
 } from '@phosphor-icons/react';
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
-import { useEscapeDismiss } from '@/lib/use-selection-mention.ts';
+import { useMemo, useRef, useState } from 'react';
 import { tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
 import {
   analyzeCodeText,
-  clampMentionSnippet,
-  computeVirtualWindow,
-  FALLBACK_VIEWPORT_HEIGHT_PX,
-  findMatchingLines,
   isJsonFilename,
   LINE_HEIGHT_PX,
   MAX_DISPLAY_LINE_CHARS,
-  scrollTopForLine,
   sliceLineForDisplay,
   splitTextLines,
   tryFormatJson,
@@ -51,6 +34,9 @@ import {
 } from './code-preview-perf.ts';
 import { FloatingMentionPill } from './floating-mention-pill.tsx';
 import { useZoomScale, ZoomToolbarControls } from './previewers/zoom.tsx';
+import { CodeFindBar, useCodeFind } from './use-code-find.tsx';
+import { useCodeLineSelection } from './use-code-line-selection.ts';
+import { useVirtualCodeWindow } from './use-virtual-code-window.ts';
 
 interface CodePreviewProps {
   text: string;
@@ -66,41 +52,6 @@ function gutterWidthClass(lineCount: number): string {
   return 'w-11';
 }
 
-function lineNumberFromNode(node: Node | null): number | null {
-  let el: Element | null = node instanceof Element ? node : (node?.parentElement ?? null);
-  while (el !== null) {
-    const raw = el.getAttribute('data-line-number');
-    if (raw !== null) {
-      const parsed = Number(raw);
-      return Number.isFinite(parsed) && parsed >= 1 ? parsed : null;
-    }
-    el = el.parentElement;
-  }
-  return null;
-}
-
-function rangeLines(container: HTMLElement, range: Range): MentionLineRange | null {
-  const directStart = lineNumberFromNode(range.startContainer);
-  const directEnd = lineNumberFromNode(range.endContainer);
-  if (directStart !== null && directEnd !== null) {
-    return mentionRange(directStart, directEnd);
-  }
-  let minLine = Number.POSITIVE_INFINITY;
-  let maxLine = 0;
-  for (const row of container.querySelectorAll<HTMLElement>('[data-line-number]')) {
-    if (!range.intersectsNode(row)) continue;
-    const n = Number(row.getAttribute('data-line-number'));
-    if (!Number.isFinite(n) || n < 1) continue;
-    if (n < minLine) minLine = n;
-    if (n > maxLine) maxLine = n;
-  }
-  return maxLine > 0 ? mentionRange(minLine, maxLine) : null;
-}
-
-function anchorFromRect(rect: DOMRect): FloatingAnchor {
-  return clampFloatingAnchor(rect, { maxWidth: 280, height: 48 });
-}
-
 /**
  * Interactive line-numbered syntax-highlighted code viewer.
  *
@@ -111,6 +62,7 @@ function anchorFromRect(rect: DOMRect): FloatingAnchor {
  */
 export function CodePreview({ text, filename, mentionLabel, truncated = false }: CodePreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const pointerSelectedOnDownRef = useRef(false);
   const zoom = useZoomScale({
     containerRef,
     minScale: 0.75,
@@ -129,252 +81,31 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
   const language = useMemo(() => languageFromPath(filename), [filename]);
 
   const [wrap, setWrap] = useState<boolean>(() => stats.defaultWrap);
-  const [wrappedOffset, setWrappedOffset] = useState(0);
   const [expandedLongLines, setExpandedLongLines] = useState<ReadonlySet<number>>(() => new Set());
-  const [findOpen, setFindOpen] = useState(false);
-  const [findQuery, setFindQuery] = useState('');
-  const deferredFindQuery = useDeferredValue(findQuery);
-  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [copiedFile, setCopiedFile] = useState(false);
-
-  const [scrollMetrics, setScrollMetrics] = useState<{ scrollTop: number; viewportHeight: number }>({
-    scrollTop: 0,
-    viewportHeight: FALLBACK_VIEWPORT_HEIGHT_PX,
-  });
 
   const useVirtual = !wrap && stats.isLargeLines;
   const useWrappedChunk = wrap && stats.isLargeLines && lines.length > WRAPPED_WINDOW_CHUNK;
 
-  const virtualWindow = useMemo(
-    () =>
-      useVirtual
-        ? computeVirtualWindow({
-            totalLines: lines.length,
-            scrollTop: scrollMetrics.scrollTop,
-            viewportHeight: scrollMetrics.viewportHeight,
-            lineHeight: lineHeightPx,
-          })
-        : null,
-    [lineHeightPx, lines.length, scrollMetrics.scrollTop, scrollMetrics.viewportHeight, useVirtual],
-  );
-  const virtualWindowRef = useRef(virtualWindow);
-  virtualWindowRef.current = virtualWindow;
+  const {
+    virtualWindow,
+    wrappedOffset,
+    setWrappedOffset,
+    visibleStart,
+    visibleEnd,
+    handleScroll,
+    scrollToLine,
+    resetScroll,
+  } = useVirtualCodeWindow({
+    containerRef,
+    lineCount: lines.length,
+    lineHeightPx,
+    useVirtual,
+    useWrappedChunk,
+  });
 
-  // Track viewport size for accurate virtual scrolling
-  useEffect(() => {
-    const scroller = containerRef.current;
-    if (scroller === null || !useVirtual) return;
-
-    const updateHeight = (): void => {
-      const rawHeight = scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX;
-      const cappedHeight = Math.min(
-        rawHeight,
-        (typeof window !== 'undefined' ? window.innerHeight : rawHeight) || rawHeight,
-      );
-      const nextHeight = Math.max(LINE_HEIGHT_PX, cappedHeight);
-      setScrollMetrics((prev) =>
-        Math.abs(nextHeight - prev.viewportHeight) >= LINE_HEIGHT_PX / 2
-          ? { scrollTop: scroller.scrollTop, viewportHeight: nextHeight }
-          : prev,
-      );
-    };
-    updateHeight();
-
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(updateHeight);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [useVirtual]);
-
-  // Line selection via gutter click/drag OR text highlight
-  const [selectedRange, setSelectedRange] = useState<MentionLineRange | null>(null);
-  const [selectedTextOverride, setSelectedTextOverride] = useState<string | null>(null);
-  const [anchor, setAnchor] = useState<FloatingAnchor | null>(null);
-  const gutterDragAnchor = useRef<number | null>(null);
-  const pointerSelectedOnDownRef = useRef(false);
-  const findInputRef = useRef<HTMLInputElement>(null);
-  const pendingFocusFindRef = useRef(false);
-
-  const matchResult = useMemo(() => findMatchingLines(lines, deferredFindQuery), [deferredFindQuery, lines]);
-  const matchLineNumbers = matchResult.lineNumbers;
-  const matchLineSet = useMemo(() => new Set(matchLineNumbers), [matchLineNumbers]);
-  const safeMatchIdx =
-    matchLineNumbers.length === 0 ? 0 : Math.min(activeMatchIdx, matchLineNumbers.length - 1);
-  const activeMatchLine = matchLineNumbers[safeMatchIdx] ?? null;
-
-  useEffect(() => {
-    if (activeMatchLine === null) return;
-    const scroller = containerRef.current;
-    if (scroller === null) return;
-
-    if (useVirtual) {
-      const viewportHeight = Math.min(
-        scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX,
-        (typeof window !== 'undefined' ? window.innerHeight : FALLBACK_VIEWPORT_HEIGHT_PX) ||
-          FALLBACK_VIEWPORT_HEIGHT_PX,
-      );
-      const targetTop = scrollTopForLine(activeMatchLine, {
-        totalLines: lines.length,
-        viewportHeight,
-        lineHeight: lineHeightPx,
-      });
-      scroller.scrollTop = targetTop;
-      setScrollMetrics({ scrollTop: targetTop, viewportHeight });
-      return;
-    }
-
-    if (useWrappedChunk) {
-      const targetChunk = Math.floor((activeMatchLine - 1) / WRAPPED_WINDOW_CHUNK) * WRAPPED_WINDOW_CHUNK;
-      setWrappedOffset(targetChunk);
-      requestAnimationFrame(() => {
-        const row = containerRef.current?.querySelector<HTMLElement>(
-          `[data-line-number="${activeMatchLine}"]`,
-        );
-        row?.scrollIntoView({ block: 'center', behavior: 'auto' });
-      });
-      return;
-    }
-
-    const row = scroller.querySelector<HTMLElement>(`[data-line-number="${activeMatchLine}"]`);
-    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [activeMatchLine, lineHeightPx, lines.length, useVirtual, useWrappedChunk]);
-
-  const clearSelection = useCallback((): void => {
-    setSelectedRange(null);
-    setSelectedTextOverride(null);
-    setAnchor(null);
-    gutterDragAnchor.current = null;
-  }, []);
-
-  // End gutter drag on window pointerup
-  useEffect(() => {
-    const onUp = (): void => {
-      gutterDragAnchor.current = null;
-    };
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    return () => {
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-  }, []);
-
-  // Listen for native text selection inside this code view (plus touch handle release)
-  useEffect(() => {
-    let frame = 0;
-    const onSelectionChange = (): void => {
-      if (gutterDragAnchor.current !== null) return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const container = containerRef.current;
-        const sel = document.getSelection();
-        if (container === null || sel === null || sel.isCollapsed || sel.rangeCount === 0) return;
-        const range = sel.getRangeAt(0);
-        if (!container.contains(range.commonAncestorContainer)) return;
-        const selectedStr = range.toString();
-        if (selectedStr.trim() === '') return;
-
-        const normalized = rangeLines(container, range);
-        if (normalized === null) return;
-
-        const rect = range.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) return;
-        setSelectedRange(normalized);
-        setSelectedTextOverride(selectedStr);
-        setAnchor(anchorFromRect(rect));
-      });
-    };
-    document.addEventListener('selectionchange', onSelectionChange);
-    document.addEventListener('pointerup', onSelectionChange);
-    document.addEventListener('pointercancel', onSelectionChange);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('selectionchange', onSelectionChange);
-      document.removeEventListener('pointerup', onSelectionChange);
-      document.removeEventListener('pointercancel', onSelectionChange);
-    };
-  }, []);
-
-  // Keep pill anchored on scroll while selection stays in view; dismiss on Esc
-  useEscapeDismiss(selectedRange !== null, clearSelection);
-  useEffect(() => {
-    if (selectedRange === null) return;
-    const remeasure = (): void => {
-      const scroller = containerRef.current;
-      if (scroller === null) return;
-      const scrollerRect = scroller.getBoundingClientRect();
-      let rect: DOMRect | null = null;
-      const sel = document.getSelection();
-      if (sel !== null && !sel.isCollapsed && sel.rangeCount > 0) {
-        const range = sel.getRangeAt(0);
-        if (scroller.contains(range.commonAncestorContainer)) {
-          const r = range.getBoundingClientRect();
-          if (r.width > 0 || r.height > 0) rect = r;
-        }
-      }
-      if (rect === null) {
-        const row = scroller.querySelector<HTMLElement>(`[data-line-number="${selectedRange.end}"]`);
-        if (row !== null) rect = row.getBoundingClientRect();
-      }
-      if (rect === null || rect.bottom < scrollerRect.top || rect.top > scrollerRect.bottom) {
-        setAnchor(null);
-        return;
-      }
-      const clampedRect = new DOMRect(
-        rect.left,
-        Math.max(rect.top, scrollerRect.top),
-        rect.width,
-        Math.max(0, Math.min(rect.bottom, scrollerRect.bottom) - Math.max(rect.top, scrollerRect.top)),
-      );
-      setAnchor(anchorFromRect(clampedRect));
-    };
-    const scroller = containerRef.current;
-    scroller?.addEventListener('scroll', remeasure, { passive: true });
-    window.addEventListener('resize', remeasure);
-    return () => {
-      scroller?.removeEventListener('scroll', remeasure);
-      window.removeEventListener('resize', remeasure);
-    };
-  }, [selectedRange]);
-
-  const mentionReference = useMemo(() => {
-    if (selectedRange === null) return null;
-    const rawSnippet =
-      selectedTextOverride !== null
-        ? selectedTextOverride
-        : lines.slice(selectedRange.start - 1, selectedRange.end).join('\n');
-    return buildPromptReference({
-      kind: 'selection',
-      label: mentionLabel,
-      range: selectedRange,
-      text: clampMentionSnippet(rawSnippet),
-    });
-  }, [lines, mentionLabel, selectedRange, selectedTextOverride]);
-
-  const selectGutterLine = (lineNum: number, shiftKey: boolean, target: HTMLElement): void => {
-    document.getSelection()?.removeAllRanges();
-    setSelectedTextOverride(null);
-    if (shiftKey && selectedRange !== null) {
-      const next = mentionRange(selectedRange.start, lineNum);
-      if (next) {
-        setSelectedRange(next);
-        setAnchor(anchorFromRect(target.getBoundingClientRect()));
-      }
-      return;
-    }
-    gutterDragAnchor.current = lineNum;
-    setSelectedRange({ start: lineNum, end: lineNum });
-    setAnchor(anchorFromRect(target.getBoundingClientRect()));
-  };
-
-  const extendGutterDrag = (lineNum: number, buttons: number, target: HTMLElement): void => {
-    if (gutterDragAnchor.current === null || buttons !== 1) return;
-    const next = mentionRange(gutterDragAnchor.current, lineNum);
-    if (next) {
-      setSelectedRange(next);
-      setAnchor(anchorFromRect(target.getBoundingClientRect()));
-    }
-  };
+  const find = useCodeFind({ lines, scrollToLine });
+  const selection = useCodeLineSelection({ containerRef, lines, mentionLabel });
 
   const toggleExpandLongLine = (lineNum: number): void => {
     setExpandedLongLines((prev) => {
@@ -390,11 +121,8 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       setJsonFormattedText(null);
       setJsonFormatError(null);
       setExpandedLongLines(new Set());
-      setWrappedOffset(0);
-      setScrollMetrics((prev) => ({ ...prev, scrollTop: 0 }));
-      if (containerRef.current !== null) containerRef.current.scrollTop = 0;
-      const rawStats = analyzeCodeText(text, splitTextLines(text));
-      setWrap(rawStats.defaultWrap);
+      resetScroll();
+      setWrap(analyzeCodeText(text, splitTextLines(text)).defaultWrap);
       return;
     }
     if (truncated) {
@@ -407,41 +135,11 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       return;
     }
     const formattedLines = splitTextLines(result.formatted);
-    const formattedStats = analyzeCodeText(result.formatted, formattedLines);
     setJsonFormatError(null);
     setJsonFormattedText(result.formatted);
     setExpandedLongLines(new Set());
-    setWrappedOffset(0);
-    setScrollMetrics((prev) => ({ ...prev, scrollTop: 0 }));
-    if (containerRef.current !== null) containerRef.current.scrollTop = 0;
-    setWrap(formattedStats.defaultWrap);
-  };
-
-  const handleScroll = (): void => {
-    if (!useVirtual) return;
-    const scroller = containerRef.current;
-    if (scroller === null) return;
-    const viewportHeight = Math.min(
-      scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX,
-      (typeof window !== 'undefined' ? window.innerHeight : FALLBACK_VIEWPORT_HEIGHT_PX) ||
-        FALLBACK_VIEWPORT_HEIGHT_PX,
-    );
-    const nextWindow = computeVirtualWindow({
-      totalLines: lines.length,
-      scrollTop: scroller.scrollTop,
-      viewportHeight,
-      lineHeight: lineHeightPx,
-    });
-    const prev = virtualWindowRef.current;
-    if (
-      prev === null ||
-      nextWindow.startIndex !== prev.startIndex ||
-      nextWindow.endIndex !== prev.endIndex ||
-      nextWindow.topSpacerPx !== prev.topSpacerPx ||
-      nextWindow.bottomSpacerPx !== prev.bottomSpacerPx
-    ) {
-      setScrollMetrics({ scrollTop: scroller.scrollTop, viewportHeight });
-    }
+    resetScroll();
+    setWrap(analyzeCodeText(result.formatted, formattedLines).defaultWrap);
   };
 
   const copyFile = (): void => {
@@ -452,14 +150,6 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
     });
   };
 
-  const visibleStart =
-    virtualWindow !== null ? virtualWindow.startIndex : useWrappedChunk ? wrappedOffset : 0;
-  const visibleEnd =
-    virtualWindow !== null
-      ? virtualWindow.endIndex
-      : useWrappedChunk
-        ? Math.min(lines.length, wrappedOffset + WRAPPED_WINDOW_CHUNK)
-        : lines.length;
   const visibleLines = useMemo(
     () => lines.slice(visibleStart, visibleEnd),
     [lines, visibleEnd, visibleStart],
@@ -491,7 +181,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                variant={findOpen || wrap || jsonFormattedText !== null ? 'secondary' : 'ghost'}
+                variant={find.findOpen || wrap || jsonFormattedText !== null ? 'secondary' : 'ghost'}
                 size="xs"
                 aria-label="Code options"
                 data-ui="code-preview-options"
@@ -505,31 +195,12 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             <DropdownMenuContent
               align="end"
               className="w-48"
-              onCloseAutoFocus={(event) => {
-                if (pendingFocusFindRef.current) {
-                  event.preventDefault();
-                  pendingFocusFindRef.current = false;
-                  requestAnimationFrame(() => findInputRef.current?.focus());
-                }
-              }}
+              onCloseAutoFocus={find.handleMenuCloseAutoFocus}
             >
-              <DropdownMenuItem
-                data-ui="code-find-toggle"
-                onSelect={() => {
-                  setFindOpen((prev) => {
-                    const next = !prev;
-                    if (next) {
-                      pendingFocusFindRef.current = true;
-                    } else {
-                      setFindQuery('');
-                    }
-                    return next;
-                  });
-                }}
-              >
+              <DropdownMenuItem data-ui="code-find-toggle" onSelect={find.toggleFind}>
                 <MagnifyingGlass size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="flex-1">Find in file</span>
-                {findOpen ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
+                {find.findOpen ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setWrap((prev) => !prev)}>
                 <TextAlignLeft size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -618,77 +289,17 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
         </div>
       ) : null}
 
-      {findOpen ? (
-        <div className="flex shrink-0 items-center gap-1.5 border-b border-border/70 bg-background/80 px-2.5 py-1.5">
-          <Input
-            ref={findInputRef}
-            value={findQuery}
-            onChange={(event) => {
-              setFindQuery(event.target.value);
-              setActiveMatchIdx(0);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && matchLineNumbers.length > 0) {
-                event.preventDefault();
-                setActiveMatchIdx((idx) =>
-                  event.shiftKey
-                    ? (idx - 1 + matchLineNumbers.length) % matchLineNumbers.length
-                    : (idx + 1) % matchLineNumbers.length,
-                );
-              } else if (event.key === 'Escape') {
-                setFindOpen(false);
-                setFindQuery('');
-              }
-            }}
-            placeholder="Find text in file…"
-            aria-label="Find text in file"
-            className="h-7 min-w-0 flex-1 compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
-          />
-          {findQuery.trim() === '' ? null : (
-            <span className="shrink-0 text-right font-mono text-ui-2xs tabular-nums text-muted-foreground">
-              {matchLineNumbers.length === 0
-                ? '0 hits'
-                : `${safeMatchIdx + 1}/${matchLineNumbers.length.toLocaleString()}${matchResult.capped ? '+' : ''}`}
-            </span>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={matchLineNumbers.length === 0}
-            aria-label="Previous match"
-            className="size-7 shrink-0"
-            onClick={() =>
-              setActiveMatchIdx((idx) => (idx - 1 + matchLineNumbers.length) % matchLineNumbers.length)
-            }
-          >
-            <ArrowUp size={12} aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={matchLineNumbers.length === 0}
-            aria-label="Next match"
-            className="size-7 shrink-0"
-            onClick={() => setActiveMatchIdx((idx) => (idx + 1) % matchLineNumbers.length)}
-          >
-            <ArrowDown size={12} aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close find"
-            className="size-7 shrink-0"
-            onClick={() => {
-              setFindOpen(false);
-              setFindQuery('');
-            }}
-          >
-            <X size={12} aria-hidden="true" />
-          </Button>
-        </div>
+      {find.findOpen ? (
+        <CodeFindBar
+          inputRef={find.findInputRef}
+          query={find.findQuery}
+          matchCount={find.matchLineNumbers.length}
+          matchCapped={find.matchCapped}
+          safeMatchIdx={find.safeMatchIdx}
+          onQueryChange={find.setFindQuery}
+          onStepMatch={find.stepMatch}
+          onClose={find.closeFind}
+        />
       ) : null}
 
       <div
@@ -714,9 +325,11 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
           {visibleLines.map((line, relIdx) => {
             const lineNum = visibleStart + relIdx + 1;
             const selected =
-              selectedRange !== null && lineNum >= selectedRange.start && lineNum <= selectedRange.end;
-            const isMatch = matchLineSet.has(lineNum);
-            const isCurrentMatch = activeMatchLine === lineNum;
+              selection.selectedRange !== null &&
+              lineNum >= selection.selectedRange.start &&
+              lineNum <= selection.selectedRange.end;
+            const isMatch = find.matchLineSet.has(lineNum);
+            const isCurrentMatch = find.activeMatchLine === lineNum;
             const isExpanded = expandedLongLines.has(lineNum);
             const lineSlice = sliceLineForDisplay(line, isExpanded);
             return (
@@ -749,17 +362,17 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     }
                     event.preventDefault();
                     pointerSelectedOnDownRef.current = true;
-                    selectGutterLine(lineNum, event.shiftKey, event.currentTarget);
+                    selection.selectGutterLine(lineNum, event.shiftKey, event.currentTarget);
                   }}
                   onClick={(event) => {
                     if (pointerSelectedOnDownRef.current) {
                       pointerSelectedOnDownRef.current = false;
                       return;
                     }
-                    selectGutterLine(lineNum, event.shiftKey, event.currentTarget);
+                    selection.selectGutterLine(lineNum, event.shiftKey, event.currentTarget);
                   }}
                   onPointerEnter={(event) => {
-                    extendGutterDrag(lineNum, event.buttons, event.currentTarget);
+                    selection.extendGutterDrag(lineNum, event.buttons, event.currentTarget);
                   }}
                   className={cn(
                     'h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border/35 px-2 py-0 font-mono text-ui-2xs leading-5 tabular-nums select-none hover:bg-accent/60',
@@ -797,9 +410,9 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       </div>
 
       <FloatingMentionPill
-        reference={mentionReference}
-        anchor={anchor}
-        onClear={clearSelection}
+        reference={selection.mentionReference}
+        anchor={selection.anchor}
+        onClear={selection.clearSelection}
         containerDataUi="code-mention-pill"
         clearAriaLabel="Clear line selection"
       />

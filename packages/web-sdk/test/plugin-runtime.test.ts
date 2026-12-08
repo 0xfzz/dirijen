@@ -7,9 +7,12 @@ import { fileURLToPath } from 'node:url';
 import {
   applySessionFilters,
   applySessionSorts,
+  type ClientPluginSdk,
   createClientPluginSdk,
+  getRegisteredInspectorPanels,
   getRegisteredPaneTemplates,
   runComposerInterceptors,
+  subscribeInspectorPanels,
   subscribePaneTemplates,
   subscribeSessionExtensions,
 } from '../src/client/index.ts';
@@ -218,16 +221,71 @@ test('createClientPluginSdk tracks reactive UI, DisplayTranslator sdk arg, inter
   assert.equal(paneTicks, 1);
   assert.equal(getRegisteredPaneTemplates().length, 1);
 
+  let panelTicks = 0;
+  const unsubPanels = subscribeInspectorPanels(() => {
+    panelTicks += 1;
+  });
+  sdk.ui.panel({
+    id: 'plugin-ext-a:panel',
+    title: 'Custom Panel',
+    description: 'Plugin right panel',
+    renderIcon: () => null,
+    renderBody: () => 'panel',
+  });
+  assert.equal(panelTicks, 1);
+  assert.equal(getRegisteredInspectorPanels().length, 1);
+
+  // Host-injected ports: api/events exist only when the host provides them and
+  // every subscription the plugin opens is closed by disposeAll().
+  let eventsClosed = 0;
+  let streamsClosed = 0;
+  const portsSdk = createClientPluginSdk({
+    displayAdapter: adapter,
+    pluginId: 'ext-ports',
+    client: {
+      call: (async () => ({ ok: true })) as unknown as NonNullable<ClientPluginSdk['api']>['call'],
+      openSseStream: (() => ({
+        close: () => {
+          streamsClosed += 1;
+        },
+        lastSeq: 0,
+        closed: false,
+      })) as unknown as NonNullable<ClientPluginSdk['api']>['openSseStream'],
+    },
+    events: {
+      subscribe: () => () => {
+        eventsClosed += 1;
+      },
+    },
+  });
+  assert.deepEqual(
+    await portsSdk.api?.call('GET', '/api/plugins/x/state'),
+    { ok: true },
+    'call result passes through',
+  );
+  assert.equal(typeof portsSdk.events?.subscribe(() => {}), 'function');
+  portsSdk.api?.openSseStream({ buildUrl: () => '/stream', cursorOf: () => 0 });
+  portsSdk.disposeAll();
+  assert.equal(eventsClosed, 1);
+  assert.equal(streamsClosed, 1);
+  assert.equal(
+    createClientPluginSdk({ displayAdapter: adapter }).api,
+    undefined,
+    'no wire client, no api port',
+  );
+
   sdk.disposeAll();
   assert.equal(getComponentOverrides('thread.pane').length, 0);
   assert.equal(getSlotItems('composer.actions.right', null).length, 0);
   assert.equal(getRegisteredPaneTemplates().length, 0);
+  assert.equal(getRegisteredInspectorPanels().length, 0);
   assert.equal(adapter.translators.length, 0);
 
   unsubAdapter();
   unsubUi();
   unsubExt();
   unsubPanes();
+  unsubPanels();
 });
 
 test('PluginLifecycleManager enforces enable() requires/safeMode/apiVersion and capability checks', async () => {

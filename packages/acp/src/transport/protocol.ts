@@ -3,13 +3,11 @@
  * translate between ACP frames and our contract.
  *
  * Nothing here touches a process or a clock, so every mapper is unit-testable with
- * a literal. The transport (`../acp.ts`) is the only place that does I/O.
+ * a literal. The transport (`../transport.ts`) is the only place that does I/O.
  */
 import {
-  type AgentEvent,
   type Attachment,
   type AttentionOption,
-  type AttentionOptionKind,
   type AttentionOutcome,
   type AttentionRequestDraft,
   type Command,
@@ -17,11 +15,12 @@ import {
   type Model,
   type PermissionMode,
   type PlanStep,
-  TOOL_KINDS,
-  type ToolKind,
-  type ToolLocation,
-  type ToolStatus,
+  toAttentionOptionKind,
 } from '@dirijen/core/adapter';
+import { obj } from '@dirijen/exec';
+
+export { eventsFromUpdate } from './updates.ts';
+export { obj as asRecord };
 
 export interface AcpModels {
   fromHandshake?: (result: unknown) => { available: Model[]; current?: string };
@@ -64,43 +63,28 @@ export interface RpcMessage {
   error?: { code: number; message: string; data?: unknown };
 }
 
-/** ACP option kinds map onto ours; anything else is `other`. */
-const OPTION_KIND: Record<string, AttentionOptionKind> = {
-  allow_once: 'allow_once',
-  allow_always: 'allow_always',
-  reject_once: 'reject_once',
-  reject_always: 'reject_always',
-};
-
-export const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-
 /** Map a `session/request_permission` frame onto our attention draft. */
 export function draftFromPermissionRequest(
   params: unknown,
   fields?: AcpPermissionFields,
 ): {
-  draft: Record<string, unknown>;
+  draft: AttentionRequestDraft;
   nativeOptions: Array<{ optionId: string; kind: string }>;
 } {
-  const record = asRecord(params) ?? {};
-  const toolCall = asRecord(record.toolCall) ?? {};
+  const record = obj(params) ?? {};
+  const toolCall = obj(record.toolCall) ?? {};
 
   const rawOptions = Array.isArray(record.options) ? record.options : [];
-  const options: AttentionOption[] = rawOptions
-    .map(asRecord)
-    .filter((o): o is Record<string, unknown> => o !== undefined)
-    .map((option, index) => {
-      const kind = String(option.kind ?? 'other');
-      return {
-        id: String(option.optionId ?? option.id ?? `opt_${index}`),
-        label: String(option.name ?? option.optionId ?? `option ${index}`),
-        kind: OPTION_KIND[kind] ?? 'other',
-        severity: kind.startsWith('reject') ? 'dangerous' : 'normal',
-      };
-    });
+  const optionRecords = rawOptions.map(obj).filter((o): o is Record<string, unknown> => o !== undefined);
+  const options: AttentionOption[] = optionRecords.map((option, index) => {
+    const kind = String(option.kind ?? 'other');
+    return {
+      id: String(option.optionId ?? option.id ?? `opt_${index}`),
+      label: String(option.name ?? option.optionId ?? `option ${index}`),
+      kind: toAttentionOptionKind(kind),
+      severity: kind.startsWith('reject') ? 'dangerous' : 'normal',
+    };
+  });
 
   const title =
     typeof toolCall.title === 'string' && toolCall.title
@@ -133,10 +117,10 @@ export function draftFromPermissionRequest(
         path: pathValue,
       },
     },
-    nativeOptions: rawOptions
-      .map(asRecord)
-      .filter((o): o is Record<string, unknown> => o !== undefined)
-      .map((o) => ({ optionId: String(o.optionId ?? ''), kind: String(o.kind ?? '') })),
+    nativeOptions: optionRecords.map((o) => ({
+      optionId: String(o.optionId ?? ''),
+      kind: String(o.kind ?? ''),
+    })),
   };
 }
 
@@ -173,195 +157,16 @@ export function optionForOutcome(
       // ACP has no defer. "Ask me next time" for a once-option is a refusal now,
       // and we say so rather than pretending we deferred.
       return { optionId: refuse() };
-    default:
-      return { optionId: first ?? 'deny' };
-  }
-}
-
-const VALID_TOOL_KINDS = new Set<string>(TOOL_KINDS);
-
-function toolKindFrom(raw: unknown): ToolKind | undefined {
-  return typeof raw === 'string' && VALID_TOOL_KINDS.has(raw) ? (raw as ToolKind) : undefined;
-}
-
-function toolLocationsFrom(raw: unknown): ToolLocation[] | undefined {
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  const out: ToolLocation[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    if (!rec) continue;
-    const path = typeof rec.path === 'string' ? rec.path : undefined;
-    if (!path) continue;
-    const line = typeof rec.line === 'number' && Number.isFinite(rec.line) ? rec.line : undefined;
-    out.push(line !== undefined ? { path, line } : { path });
-  }
-  return out.length > 0 ? out : undefined;
-}
-
-function isEmptyPlainObject(value: unknown): boolean {
-  const rec = asRecord(value);
-  return rec !== undefined && Object.keys(rec).length === 0;
-}
-
-function toolInputFrom(record: Record<string, unknown>): unknown {
-  const raw = record.rawInput ?? record.args;
-  if (raw === undefined) return undefined;
-  // OpenCode ACP sends `{}` on initial pending/final frames before/after real input arrives.
-  return isEmptyPlainObject(raw) ? undefined : raw;
-}
-
-function toolResultFrom(record: Record<string, unknown>): unknown {
-  const rawOutput = record.rawOutput;
-  const content = record.content;
-  const hasStructuredDiff = Array.isArray(content) && content.some((item) => asRecord(item)?.type === 'diff');
-
-  if (rawOutput === undefined || (isEmptyPlainObject(rawOutput) && content !== undefined)) {
-    return content;
-  }
-  if (hasStructuredDiff) {
-    const outRec = asRecord(rawOutput);
-    if (outRec && outRec.content === undefined) {
-      return { ...outRec, content };
+    case 'answers':
+    case 'submitted':
+      // Form/question answers are not a permission choice; never turn them into an allow.
+      return { optionId: refuse() };
+    default: {
+      // A new outcome variant fails the build here, and fails closed at runtime.
+      const unhandled: never = outcome;
+      void unhandled;
+      return { optionId: refuse() };
     }
-    if (!outRec) return content;
-  }
-  return rawOutput;
-}
-
-function terminalToolStatus(status: string): ToolStatus | undefined {
-  if (status === 'completed') return 'ok';
-  if (status === 'failed') return 'failed';
-  if (status === 'cancelled' || status === 'canceled' || status === 'declined' || status === 'rejected') {
-    return 'declined';
-  }
-  return undefined;
-}
-
-/** Map one `session/update` onto normalized events. */
-export function eventsFromUpdate(update: unknown): AgentEvent[] {
-  const record = asRecord(update);
-  if (!record) return [];
-  const kind = String(record.sessionUpdate ?? '');
-
-  switch (kind) {
-    case 'agent_message_chunk': {
-      const content = asRecord(record.content);
-      if (content?.type === 'text' && typeof content.text === 'string') {
-        return [{ type: 'text.delta', text: content.text }];
-      }
-      return [{ type: 'raw', transport: 'acp', payload: record }];
-    }
-    case 'agent_thought_chunk': {
-      const content = asRecord(record.content);
-      if (content?.type === 'text' && typeof content.text === 'string') {
-        return [{ type: 'thinking.delta', text: content.text }];
-      }
-      return [{ type: 'raw', transport: 'acp', payload: record }];
-    }
-    case 'tool_call': {
-      const id = String(record.toolCallId ?? '');
-      const title = typeof record.title === 'string' && record.title !== '' ? record.title : undefined;
-      const name = typeof record.name === 'string' && record.name !== '' ? record.name : (title ?? 'tool');
-      const input = toolInputFrom(record);
-      const kind = toolKindFrom(record.kind);
-      const locations = toolLocationsFrom(record.locations);
-      return [
-        {
-          type: 'tool.call',
-          id,
-          name,
-          ...(input !== undefined ? { input } : {}),
-          ...(title !== undefined ? { title } : {}),
-          ...(kind !== undefined ? { kind } : {}),
-          ...(locations !== undefined ? { locations } : {}),
-        },
-      ];
-    }
-    case 'tool_call_update': {
-      const id = String(record.toolCallId ?? '');
-      const status = String(record.status ?? '');
-      const title = typeof record.title === 'string' && record.title !== '' ? record.title : undefined;
-      const explicitName = typeof record.name === 'string' && record.name !== '' ? record.name : undefined;
-      const input = toolInputFrom(record);
-      const kind = toolKindFrom(record.kind);
-      const locations = toolLocationsFrom(record.locations);
-      const resolvedStatus = terminalToolStatus(status);
-
-      // Non-terminal updates (`pending`, `in_progress`) often carry the real input,
-      // locations, kind, or title after an empty initial `tool_call` frame.
-      if (resolvedStatus === undefined) {
-        if (
-          explicitName === undefined &&
-          title === undefined &&
-          input === undefined &&
-          kind === undefined &&
-          locations === undefined
-        ) {
-          return [];
-        }
-        return [
-          {
-            type: 'tool.call',
-            id,
-            name: explicitName ?? title ?? 'tool',
-            ...(input !== undefined ? { input } : {}),
-            ...(title !== undefined ? { title } : {}),
-            ...(kind !== undefined ? { kind } : {}),
-            ...(locations !== undefined ? { locations } : {}),
-          },
-        ];
-      }
-
-      const result = toolResultFrom(record);
-      return [
-        {
-          type: 'tool.result',
-          id,
-          status: resolvedStatus,
-          ...(result !== undefined ? { result } : {}),
-          ...(title !== undefined ? { title } : {}),
-          ...(explicitName !== undefined ? { name: explicitName } : {}),
-          ...(input !== undefined ? { input } : {}),
-          ...(kind !== undefined ? { kind } : {}),
-          ...(locations !== undefined ? { locations } : {}),
-        },
-      ];
-    }
-    case 'usage_update': {
-      // ACP's `usage_update` IS the window reading: `used` tokens inside a `size`
-      // window, sent as the turn progresses. It used to fall through to `raw` on
-      // the grounds that it is "context-window usage, not token billing" — true
-      // when `Usage` carried billing fields only. `Usage` now names
-      // contextTokens/contextWindow, so this is precisely what it is.
-      const used = typeof record.used === 'number' ? record.used : undefined;
-      const size = typeof record.size === 'number' ? record.size : undefined;
-      if (used === undefined && size === undefined) {
-        return [{ type: 'raw', transport: 'acp', payload: record }];
-      }
-      return [
-        {
-          type: 'usage',
-          ...(used === undefined ? {} : { contextTokens: used }),
-          ...(size === undefined ? {} : { contextWindow: size }),
-        },
-      ];
-    }
-    case 'available_commands_update':
-      return [{ type: 'commands', commands: commandsFromAcp(record.availableCommands) }];
-    case 'plan_update':
-      return [{ type: 'plan', ...planFromAcp(record) }];
-    case 'plan_removed':
-      // The `plan` event can describe an empty plan, but it has no way to express
-      // a plan being gone rather than empty. Inventing a wrong type would be
-      // worse than keeping the frame (ch. 8 §8.3.1).
-      return [{ type: 'raw', transport: 'acp', payload: record }];
-    case 'session_info_update': {
-      const title = typeof record.title === 'string' && record.title ? record.title : undefined;
-      // A frame carrying only a timestamp tells us nothing a consumer can show.
-      return title ? [{ type: 'session.info', title }] : [];
-    }
-    default:
-      return [{ type: 'raw', transport: 'acp', payload: record }];
   }
 }
 
@@ -376,12 +181,12 @@ export function commandsFromAcp(raw: unknown): Command[] {
   if (!Array.isArray(raw)) return [];
   const out: Command[] = [];
   for (const element of raw) {
-    const record = asRecord(element);
+    const record = obj(element);
     if (!record) continue;
     if (record.type !== undefined && record.type !== 'command') continue;
     const name = typeof record.name === 'string' ? record.name.trim() : '';
     if (!name || /\s/.test(name)) continue;
-    const input = asRecord(record.input);
+    const input = obj(record.input);
     const hint = input && typeof input.hint === 'string' ? input.hint : undefined;
     out.push({
       name,
@@ -398,11 +203,11 @@ export function planFromAcp(record: Record<string, unknown>): {
   steps: PlanStep[];
   title?: string;
 } {
-  const raw = record.entries ?? record.steps ?? asRecord(record.plan)?.entries;
+  const raw = record.entries ?? record.steps ?? obj(record.plan)?.entries;
   const list = Array.isArray(raw) ? raw : [];
   const steps: PlanStep[] = [];
   for (const element of list) {
-    const entry = asRecord(element);
+    const entry = obj(element);
     if (!entry) continue;
     const title =
       typeof entry.content === 'string' ? entry.content : typeof entry.title === 'string' ? entry.title : '';
@@ -467,8 +272,6 @@ export function promptContentFrom(text: string, attachments: Attachment[] | unde
   return blocks;
 }
 
-/** How long a cancelled turn may take to unwind before the tree is stopped. */
-
 export interface NegotiatedCapabilities {
   loadSession: boolean;
   canResume: boolean;
@@ -479,10 +282,10 @@ export interface NegotiatedCapabilities {
 }
 
 export function negotiatedCapabilities(initResult: unknown): NegotiatedCapabilities {
-  const caps = asRecord(asRecord(initResult)?.agentCapabilities) ?? {};
-  const prompt = asRecord(caps.promptCapabilities) ?? {};
-  const mcp = asRecord(caps.mcpCapabilities) ?? {};
-  const session = asRecord(caps.sessionCapabilities) ?? {};
+  const caps = obj(obj(initResult)?.agentCapabilities) ?? {};
+  const prompt = obj(caps.promptCapabilities) ?? {};
+  const mcp = obj(caps.mcpCapabilities) ?? {};
+  const session = obj(caps.sessionCapabilities) ?? {};
   return {
     loadSession: caps.loadSession === true,
     canResume: session.resume !== undefined && session.resume !== null,
@@ -495,11 +298,11 @@ export function negotiatedCapabilities(initResult: unknown): NegotiatedCapabilit
 
 /** ACP `modes.availableModes` -> our `PermissionMode[]`, in the agent's vocabulary. */
 export function modesFromSession(raw: unknown): PermissionMode[] {
-  const list = asRecord(raw)?.availableModes;
+  const list = obj(raw)?.availableModes;
   if (!Array.isArray(list)) return [];
   const out: PermissionMode[] = [];
   for (const element of list) {
-    const record = asRecord(element);
+    const record = obj(element);
     if (!record) continue;
     const id = typeof record.id === 'string' ? record.id : '';
     if (!id) continue;

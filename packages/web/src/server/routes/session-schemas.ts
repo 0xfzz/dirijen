@@ -1,0 +1,164 @@
+import * as v from 'valibot';
+import { HttpError } from '../http.ts';
+
+export const nonNulString = v.pipe(
+  v.string(),
+  v.check((val) => !val.includes('\0'), 'must not contain NUL bytes'),
+);
+
+export const onNoAnswerSchema = v.picklist(['deny', 'cancel', 'defer', 'allow_once']);
+
+export const nonBlankString = v.pipe(
+  nonNulString,
+  v.transform((s) => s.trim()),
+  v.minLength(1),
+);
+
+export const createSessionSchema = v.object({
+  adapterId: v.pipe(
+    v.string(),
+    v.transform((s) => s.trim()),
+    v.minLength(1),
+  ),
+  cwd: nonBlankString,
+  model: v.optional(v.string()),
+  permissionMode: v.optional(v.string()),
+  title: v.optional(v.string()),
+  workspaceId: nonBlankString,
+  onNoAnswer: v.optional(onNoAnswerSchema),
+});
+
+export const resumeLatestSchema = v.object({
+  adapterId: v.optional(v.string()),
+  archived: v.optional(v.boolean()),
+});
+
+export const resumeNativeSchema = v.object({
+  adapterId: v.pipe(
+    v.string(),
+    v.transform((s) => s.trim()),
+    v.minLength(1),
+  ),
+  nativeId: v.pipe(
+    v.string(),
+    v.transform((s) => s.trim()),
+    v.minLength(1),
+  ),
+  cwd: nonBlankString,
+  title: v.optional(v.string()),
+  workspaceId: nonBlankString,
+});
+
+export const setModelSchema = v.object({
+  model: v.nullable(v.string()),
+});
+
+export const setModeSchema = v.object({
+  permissionMode: v.nullable(v.string()),
+});
+
+export const setConfigSchema = v.object({
+  optionId: v.pipe(
+    v.string(),
+    v.transform((s) => s.trim()),
+    v.minLength(1),
+  ),
+  value: v.union([v.string(), v.boolean()]),
+});
+
+export const forkSchema = v.object({
+  title: v.optional(v.string()),
+  model: v.optional(v.string()),
+  permissionMode: v.optional(v.string()),
+  onNoAnswer: v.optional(onNoAnswerSchema),
+});
+
+export const rollbackSchema = v.object({
+  turnId: v.pipe(v.string(), v.minLength(1)),
+});
+
+export const renameSchema = v.object({
+  title: v.pipe(
+    nonNulString,
+    v.transform((s) => s.trim()),
+    v.minLength(1),
+  ),
+});
+
+export const archiveSchema = v.object({
+  archived: v.optional(v.boolean()),
+});
+
+export const setWorkspaceSchema = v.object({
+  workspaceId: nonBlankString,
+});
+
+export const updateDraftSchema = v.object({
+  text: nonNulString,
+  references: v.optional(v.array(v.record(v.string(), v.unknown()))),
+});
+
+export const promptHistoryQuerySchema = v.object({
+  sessionId: v.optional(v.string()),
+  workspaceId: v.optional(v.string()),
+  q: v.optional(v.string()),
+  limit: v.optional(v.string()),
+});
+
+export const shellSchema = v.object({
+  command: v.pipe(v.string(), v.minLength(1)),
+});
+
+export const steerSchema = v.object({
+  text: v.pipe(
+    nonNulString,
+    v.check((s) => s.trim().length > 0, 'text cannot be empty'),
+  ),
+});
+
+const attachmentInputSchema = v.object({
+  id: v.optional(v.string()),
+  uri: v.optional(v.string()),
+  name: v.optional(v.string()),
+  mediaType: v.optional(v.string()),
+});
+
+export const promptSchema = v.object({
+  text: v.optional(nonNulString),
+  interactive: v.optional(v.boolean()),
+  timeoutMs: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
+  effort: v.optional(v.string()),
+  onBusy: v.optional(v.picklist(['reject', 'queue', 'steer'])),
+  attachments: v.optional(v.array(attachmentInputSchema)),
+});
+
+export const listSessionsQuerySchema = v.object({
+  adapterId: v.optional(v.string()),
+  workspaceId: v.optional(v.string()),
+  state: v.optional(v.string()),
+  needingAttention: v.optional(v.string()),
+  archived: v.optional(v.string()),
+});
+
+export const messagesQuerySchema = v.object({
+  limit: v.optional(v.string()),
+  afterSeq: v.optional(v.string()),
+  beforeSeq: v.optional(v.string()),
+  roles: v.optional(v.string()),
+});
+
+export const nativeHistoryQuerySchema = v.object({
+  cursor: v.optional(v.string()),
+  limit: v.optional(v.string()),
+});
+
+export const mcpQuerySchema = v.object({
+  refresh: v.optional(v.string()),
+});
+
+export function parseOptionalBoolQuery(raw: string | undefined, field: string): boolean | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  if (raw === '1' || raw === 'true') return true;
+  if (raw === '0' || raw === 'false') return false;
+  throw new HttpError(400, 'INVALID_QUERY', `'${field}' must be boolean (0/1/true/false)`);
+}

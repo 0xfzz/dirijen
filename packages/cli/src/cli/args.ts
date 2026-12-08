@@ -1,12 +1,24 @@
 /**
- * Argument parsing for the dev CLI.
+ * Argument parsing for the dev CLI, backed by `node:util` `parseArgs`.
  *
- * Pure: an argv array in, an `Args` out. Boolean flags are declared, so a value
- * flag can never swallow the positional that follows a boolean one.
+ * Pure: an argv array in, an `Args` out. Boolean and string flags are declared
+ * explicitly so a boolean flag can never swallow the positional after it.
  */
+import { parseArgs as parseNodeArgs } from 'node:util';
 
-/** Flags that take no value. Anything else starting with `--` consumes the next token. */
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['json', 'refresh']);
+const CLI_OPTIONS = {
+  json: { type: 'boolean' },
+  refresh: { type: 'boolean' },
+  adapter: { type: 'string', multiple: true },
+  cwd: { type: 'string', multiple: true },
+  model: { type: 'string', multiple: true },
+  permission: { type: 'string', multiple: true },
+  policy: { type: 'string', multiple: true },
+  agent: { type: 'string', multiple: true },
+  kind: { type: 'string', multiple: true },
+  tool: { type: 'string', multiple: true },
+  command: { type: 'string', multiple: true },
+} as const;
 
 export interface Args {
   /** The subcommand; `help` when none was given. */
@@ -23,35 +35,30 @@ export interface Args {
 
 export function parseArgs(argv: readonly string[]): Args {
   const [command = 'help', ...rest] = argv;
-  const flags = new Map<string, string | true>();
-  const repeated = new Map<string, string[]>();
-  const positionals: string[] = [];
+  const { values, positionals } = parseNodeArgs({
+    args: [...rest],
+    options: CLI_OPTIONS,
+    strict: false,
+    allowPositionals: true,
+  });
 
-  for (let i = 0; i < rest.length; i += 1) {
-    const token = rest[i] as string;
-    if (!token.startsWith('--')) {
-      positionals.push(token);
-      continue;
-    }
-    const name = token.slice(2);
-    const next = rest[i + 1];
-    if (BOOLEAN_FLAGS.has(name) || next === undefined || next.startsWith('--')) {
-      flags.set(name, true);
-    } else {
-      flags.set(name, next);
-      repeated.set(name, [...(repeated.get(name) ?? []), next]);
-      i += 1;
-    }
-  }
+  const all = (name: string): string[] => {
+    const raw = (values as Record<string, unknown>)[name];
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is string => typeof item === 'string');
+  };
 
   return {
     command,
     flag(name) {
-      const value = flags.get(name);
-      return typeof value === 'string' ? value : undefined;
+      const list = all(name);
+      return list.length > 0 ? list[list.length - 1] : undefined;
     },
-    all: (name) => [...(repeated.get(name) ?? [])],
-    has: (name) => flags.has(name),
+    all,
+    has(name) {
+      const raw = (values as Record<string, unknown>)[name];
+      return Array.isArray(raw) ? raw.length > 0 : raw !== undefined;
+    },
     positional: (index) => positionals[index],
   };
 }

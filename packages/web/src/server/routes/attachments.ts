@@ -5,20 +5,32 @@
 import { MAX_ATTACHMENT_BYTES } from '../files/attachments.ts';
 import { contentDispositionFilename, isInlineSafeMediaType } from '../files/content-disposition.ts';
 import { readBoundedRequestBytes, type WireModule } from '../router.ts';
+import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 export const attachmentRoutes: WireModule = {
   name: 'attachments',
-  register(app, { clientState }) {
+  register(app, { clientState, hooks }) {
     app.post('/api/attachments', async (c) => {
       const data = await readBoundedRequestBytes(c.req.raw, MAX_ATTACHMENT_BYTES);
       const name = c.req.query('name');
       const mediaType = c.req.header('content-type') ?? undefined;
+      const before = await runBeforeHook(
+        hooks,
+        'attachment.beforeUpload',
+        {
+          size: data.byteLength,
+          ...(name !== undefined ? { name } : {}),
+          ...(mediaType !== undefined ? { mediaType } : {}),
+        },
+        { status: 400, code: 'INVALID_BODY', reason: 'attachment upload rejected by plugin hook' },
+      );
       const uploaded = await clientState.attachments.stage({
         data,
-        ...(name !== undefined ? { name } : {}),
-        ...(mediaType !== undefined ? { mediaType } : {}),
+        ...(before.name !== undefined ? { name: before.name } : {}),
+        ...(before.mediaType !== undefined ? { mediaType: before.mediaType } : {}),
       });
-      return c.json(uploaded, 201);
+      const after = await runAfterHook(hooks, 'attachment.afterUpload', { attachment: uploaded });
+      return c.json(after.attachment, 201);
     });
 
     app.get('/api/attachments/:id', async (c) => {
@@ -39,9 +51,17 @@ export const attachmentRoutes: WireModule = {
 
     app.delete('/api/attachments/:id', async (c) => {
       const id = c.req.param('id');
-      if (!clientState.isAttachmentReferenced(id)) {
+      await runBeforeHook(
+        hooks,
+        'attachment.beforeDelete',
+        { attachmentId: id },
+        { status: 409, code: 'INVALID_STATE', reason: 'attachment deletion blocked by plugin hook' },
+      );
+      const removed = !clientState.isAttachmentReferenced(id);
+      if (removed) {
         await clientState.attachments.remove(id);
       }
+      await runAfterHook(hooks, 'attachment.afterDelete', { attachmentId: id, removed });
       return c.body(null, 204);
     });
   },

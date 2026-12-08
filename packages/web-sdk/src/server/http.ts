@@ -30,6 +30,7 @@ type WireErrorCode =
   | 'CSRF_REJECTED'
   | 'OUTSIDE_ROOT'
   | 'NOT_FOUND'
+  | 'PANE_NOT_FOUND'
   | 'WORKSPACE_NOT_FOUND'
   | 'CONFLICT'
   | 'BODY_TOO_LARGE'
@@ -61,6 +62,7 @@ const WIRE_STATUS: Record<WireErrorCode, ContentfulStatusCode> = {
   CSRF_REJECTED: 403,
   OUTSIDE_ROOT: 403,
   NOT_FOUND: 404,
+  PANE_NOT_FOUND: 404,
   WORKSPACE_NOT_FOUND: 404,
   CONFLICT: 409,
   BODY_TOO_LARGE: 413,

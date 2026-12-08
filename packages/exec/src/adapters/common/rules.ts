@@ -3,25 +3,17 @@ import {
   type AgentEvent,
   ATTENTION_KINDS,
   type AttentionOption,
-  type AttentionOptionKind,
   type AttentionOutcome,
   type AttentionRequestDraft,
   type Command,
   type McpServerStatus,
   type Question,
   type RunOptions,
+  toAttentionOptionKind,
   validCommands,
 } from '@dirijen/core/adapter';
 import { isRecord } from '../../data/get.ts';
 import type { ControlSpec, Line, StreamRule } from '../../spec.ts';
-
-export const ATTENTION_OPTION_KINDS: readonly AttentionOptionKind[] = [
-  'allow_once',
-  'allow_always',
-  'reject_once',
-  'reject_always',
-  'other',
-];
 
 function parseQuestions(raw: unknown): Question[] | undefined {
   if (!Array.isArray(raw)) return undefined;
@@ -58,11 +50,10 @@ function parseQuestions(raw: unknown): Question[] | undefined {
 export function draftFromLine(payload: Record<string, unknown>): AttentionRequestDraft {
   const rawOptions = Array.isArray(payload.options) ? payload.options : [];
   const options: AttentionOption[] = rawOptions.filter(isRecord).map((option, index) => {
-    const kind = String(option.kind ?? 'other') as AttentionOptionKind;
     return {
       id: String(option.id ?? `opt_${index}`),
       label: String(option.label ?? option.id ?? `option ${index}`),
-      kind: ATTENTION_OPTION_KINDS.includes(kind) ? kind : 'other',
+      kind: toAttentionOptionKind(option.kind),
       severity: option.severity === 'dangerous' ? 'dangerous' : 'normal',
       detail: typeof option.detail === 'string' ? option.detail : undefined,
     };

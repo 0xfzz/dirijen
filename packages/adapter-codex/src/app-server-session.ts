@@ -1,0 +1,255 @@
+/**
+ * Long-lived Codex app-server session lifecycle (`connect` + `openThread`).
+ */
+import {
+  type AgentEvent,
+  type AgentSession,
+  type CoreCtx,
+  DirijenError,
+  type McpServerStatus,
+  mergeMcpStatus,
+  type RunOptions,
+  type SessionLaunch,
+} from '@dirijen/core/adapter';
+import { createEventQueue, obj, str } from '@dirijen/exec';
+import {
+  approvalDraft,
+  decisionFor,
+  eventsFromNotification,
+  SILENT_NOTIFICATIONS,
+  threadOf,
+} from './app-server-events.ts';
+import { applyMcpStartupUpdate, mcpStatusesFromListResponse } from './codex-mcp.ts';
+import { type RpcClient, startRpc } from './rpc.ts';
+
+/** Open one app server, run `initialize`, and hand back its client. */
+export async function connect(
+  ctx: CoreCtx,
+  argv: string[],
+  cwd?: string,
+  env?: Record<string, string>,
+): Promise<RpcClient> {
+  const rpc = startRpc(ctx, argv, { cwd, env });
+  try {
+    await rpc.request('initialize', {
+      clientInfo: { name: 'dirijen', title: 'Dirijen', version: '0.1.0' },
+      capabilities: { experimentalApi: true },
+    });
+  } catch (error) {
+    // Do not leak the spawned server when the handshake fails.
+    await rpc.close();
+    throw error;
+  }
+  rpc.notify('initialized');
+  return rpc;
+}
+
+async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promise<string> {
+  const threadParams = { cwd: launch.cwd, ...(launch.model ? { model: launch.model } : {}) };
+  let thread: unknown;
+  try {
+    if (launch.fork) {
+      thread = await rpc.request('thread/fork', { threadId: launch.fork, ...threadParams });
+    } else if (launch.resume) {
+      thread = await rpc.request('thread/resume', { threadId: launch.resume, ...threadParams });
+    } else {
+      thread = await rpc.request('thread/start', threadParams);
+    }
+  } catch (error) {
+    await rpc.close();
+    throw error;
+  }
+  const threadId = str(obj(obj(thread)?.thread)?.id);
+  if (!threadId) {
+    await rpc.close();
+    throw new DirijenError('INVALID_STATE', 'the app server did not return a thread id');
+  }
+  return threadId;
+}
+
+/**
+ * Open a long-lived session: one app server, one thread. The thread is started, resumed
+ * or forked, as the launch says, and its id is the harness's id for the conversation.
+ */
+export async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): Promise<AgentSession> {
+  const rpc = await connect(ctx, argv, launch.cwd, launch.env);
+  const threadId = await startOrResumeThread(rpc, launch);
+
+  const queue = createEventQueue<AgentEvent>();
+  const next = async (): Promise<AgentEvent> => {
+    const event = await queue.next();
+    if (!event) throw new DirijenError('INVALID_STATE', 'codex app-server event stream closed');
+    return event;
+  };
+
+  // The attention channel and turn id of the turn running now, if any.
+  let attention: RunOptions['attention'] | undefined;
+  let activeTurn: string | undefined;
+  let turnErrorSeen = false;
+  let announced = false;
+  let currentMcp: McpServerStatus[] = [];
+
+  const fetchLiveMcp = async (timeoutMs = 2_000): Promise<McpServerStatus[]> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const response = await Promise.race([
+        rpc.request('mcpServerStatus/list', { detail: 'toolsAndAuthOnly' }),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), timeoutMs);
+          timer.unref();
+        }),
+      ]);
+      if (response !== undefined) {
+        currentMcp = mergeMcpStatus(currentMcp, mcpStatusesFromListResponse(response));
+      }
+    } catch {
+      /* app-server versions without mcpServerStatus/list degrade gracefully */
+    } finally {
+      clearTimeout(timer);
+    }
+    return currentMcp;
+  };
+
+  rpc.onNotification(({ method, params }) => {
+    if (method === 'mcpServer/startupStatus/updated') {
+      const noteThread = threadOf(params);
+      if (noteThread && noteThread !== threadId) return;
+      const nextMcp = applyMcpStartupUpdate(currentMcp, params);
+      if (nextMcp) {
+        currentMcp = nextMcp;
+        queue.push({ type: 'mcp.servers', servers: nextMcp });
+      }
+      return;
+    }
+    if (threadOf(params) !== threadId) return;
+    const events = eventsFromNotification(method, params);
+    // A failed turn is reported once: if an error notification already said why, the
+    // turn's own end adds nothing; if none did, its error is the reason.
+    const turn = obj(obj(params)?.turn);
+    if (method === 'turn/completed' && str(turn?.status) === 'failed' && !turnErrorSeen) {
+      queue.push({
+        type: 'error',
+        message: str(obj(turn?.error)?.message) ?? 'the turn failed',
+        failureClass: 'provider_error',
+      });
+    }
+    if (events.some((event) => event.type === 'error')) turnErrorSeen = true;
+    if (events.length === 0 && !SILENT_NOTIFICATIONS.has(method)) {
+      // Known to the protocol, not to this mapping: keep it, never drop it.
+      queue.push({ type: 'raw', transport: 'app-server', payload: { method, params } });
+      return;
+    }
+    for (const event of events) queue.push(event);
+  });
+
+  rpc.onServerRequest((request) => {
+    const draft = approvalDraft(request);
+    if (!draft) {
+      rpc.respondError(request.id, `dirijen does not handle the server request '${request.method}'`);
+      return;
+    }
+    if (!attention?.onRequest) {
+      rpc.respond(request.id, { decision: 'decline' });
+      return;
+    }
+    attention.onRequest(draft).then(
+      (outcome) => rpc.respond(request.id, { decision: decisionFor(outcome) }),
+      () => rpc.respond(request.id, { decision: 'cancel' }),
+    );
+  });
+
+  void rpc.exited.then((code) => {
+    // The server died: tell a waiting turn, so it ends rather than hangs.
+    if (activeTurn !== undefined) {
+      queue.push({
+        type: 'error',
+        message: `codex app-server exited with ${code}`,
+        code: 'EXIT_NONZERO',
+        fatal: true,
+      });
+      queue.push({ type: 'turn.completed', stopReason: 'error' });
+    }
+    // Fail after pushing so buffered turn events drain first, while an idle
+    // waiter (such as compaction between turns) wakes and rejects immediately.
+    queue.fail(new DirijenError('INVALID_STATE', `codex app-server exited with ${code}`));
+  });
+
+  return {
+    nativeId: threadId,
+
+    async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
+      attention = turn.attention;
+      try {
+        const started = await rpc.request<{ turn: { id: string } }>('turn/start', {
+          threadId,
+          input: [{ type: 'text', text: turn.prompt, text_elements: [] }],
+          ...(turn.model ? { model: turn.model } : {}),
+        });
+        activeTurn = started.turn.id;
+        turnErrorSeen = false;
+        if (!announced) {
+          announced = true;
+          yield {
+            type: 'session.started',
+            sessionId: threadId,
+            ...(turn.model ? { model: turn.model } : {}),
+          };
+          const liveMcp = await fetchLiveMcp(500);
+          if (liveMcp.length > 0) {
+            yield { type: 'mcp.servers', servers: liveMcp };
+          }
+        }
+        for (;;) {
+          const event = await next();
+          yield event;
+          if (event.type === 'turn.completed') return;
+        }
+      } finally {
+        // Also runs when the consumer stops early or `next()` throws.
+        activeTurn = undefined;
+        attention = undefined;
+      }
+    },
+
+    async interrupt() {
+      if (activeTurn === undefined) return;
+      await rpc.request('turn/interrupt', { threadId, turnId: activeTurn });
+    },
+
+    async steer(text: string) {
+      if (activeTurn === undefined) throw new DirijenError('INVALID_STATE', 'no turn is running to steer');
+      await rpc.request('turn/steer', {
+        threadId,
+        expectedTurnId: activeTurn,
+        input: [{ type: 'text', text, text_elements: [] }],
+      });
+    },
+
+    // The model is sent with each turn, so a change applies to the next one.
+    async setModel() {},
+
+    async *compact(): AsyncIterable<AgentEvent> {
+      yield { type: 'compaction', status: 'started' };
+      await rpc.request('thread/compact/start', { threadId });
+      for (;;) {
+        const event = await next();
+        if (event.type === 'compaction' && event.status !== 'started') {
+          yield event;
+          return;
+        }
+      }
+    },
+
+    async rollback(target) {
+      await rpc.request('thread/revert', { threadId, beforeTurnId: target.nativeTurnId ?? target.turnId });
+    },
+
+    async mcpServers() {
+      return fetchLiveMcp();
+    },
+
+    async close() {
+      await rpc.close();
+    },
+  };
+}

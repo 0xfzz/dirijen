@@ -11,6 +11,7 @@ import {
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseQuery, statusForErrorCode, type WireModule } from '../router.ts';
+import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const attentionQuerySchema = v.object({
   sessionId: v.optional(v.string()),
@@ -122,7 +123,7 @@ export const attentionRoutes: WireModule = {
       let kind: AttentionKind | undefined;
       if (q.kind !== undefined && q.kind !== '') {
         if (!ATTENTION_KINDS.includes(q.kind as AttentionKind)) {
-          throw new HttpError(400, 'INVALID_BODY', `invalid attention kind '${q.kind}'`);
+          throw new HttpError(400, 'INVALID_QUERY', `invalid attention kind '${q.kind}'`);
         }
         kind = q.kind as AttentionKind;
       }
@@ -179,8 +180,15 @@ export const attentionRoutes: WireModule = {
       if (acceptance === 'accepted' && found?.behaviour === 'turn-ending') {
         const nextPrompt = formatTurnEndingAnswerPrompt(found, finalOutcome);
         if (nextPrompt !== null) {
-          await dirijen.sessions.prompt(sessionId, nextPrompt, { await: false });
+          const { text } = await runBeforeHook(
+            hooks,
+            'session.beforePrompt',
+            { sessionId, text: nextPrompt, source: 'attention' },
+            { status: 409, code: 'INVALID_STATE', reason: 'prompt rejected by plugin hook' },
+          );
+          const turn = await dirijen.sessions.prompt(sessionId, text, { await: false });
           await clientState.onPromptSubmitted(sessionId);
+          await runAfterHook(hooks, 'session.afterPrompt', { sessionId, turn, source: 'attention' });
         }
       }
       return c.json({ acceptance, requestId, sessionId }, 200);

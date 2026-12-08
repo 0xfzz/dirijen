@@ -7,6 +7,7 @@ import { MAX_WORKSPACE_PANE_SESSIONS } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, type WireModule } from '../router.ts';
+import { runAfterHook } from './hook-seams.ts';
 
 const paneSettingsSchema = v.object({
   // Open string IDs allow plugin-registered layout templates to round-trip without schema edits.
@@ -113,7 +114,8 @@ export const paneRoutes: WireModule = {
         }
       }
       const updated = await clientState.updatePane(id, patchBody);
-      return c.json(updated, 200);
+      const { pane } = await runAfterHook(hooks, 'pane.afterUpdate', { pane: updated });
+      return c.json(pane, 200);
     });
 
     app.delete('/api/panes/:id', async (c) => {
@@ -128,6 +130,7 @@ export const paneRoutes: WireModule = {
         }
       }
       await clientState.deletePane(id);
+      await runAfterHook(hooks, 'pane.afterDelete', { paneId: id });
       return c.body(null, 204);
     });
   },

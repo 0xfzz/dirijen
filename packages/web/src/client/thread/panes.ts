@@ -2,16 +2,10 @@ import type {
   PaneGridTemplate,
   PaneTemplateId,
   PaneTemplateSpec,
+  Session,
   WorkspacePane,
   WorkspacePaneSettings,
 } from '@dirijen/web-sdk';
-import {
-  createBrowserStorage,
-  type KeyValueStorage,
-  readJsonStorage,
-  removeStorageItem,
-  writeJsonStorage,
-} from '@dirijen/web-sdk/client';
 import {
   allPaneTemplates,
   BUILTIN_PANE_TEMPLATES,
@@ -27,8 +21,6 @@ import {
 
 export const MAX_OPEN_PANES = 4;
 export const MOBILE_MAX_VISIBLE_PANES = 2;
-
-const PANE_STORAGE_KEY = 'dirijen.paneLayout.v1';
 
 export type PaneTemplateMeta = PaneTemplateSpec;
 export {
@@ -58,12 +50,6 @@ export type OpenPaneResult = {
   readonly state: PaneLayoutState;
   readonly status: 'added' | 'focused' | 'max-reached';
 };
-
-function sanitizeTemplate(raw: unknown): PaneTemplateId | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  return trimmed !== '' ? trimmed : undefined;
-}
 
 function sanitizeSizes(raw: unknown): Record<string, number> | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -213,26 +199,41 @@ export function resolveGridSlots(
 }
 
 /**
- * Standard click selection:
- * - `null` clears panes and opens New Conversation.
- * - Already-open session focuses its pane without disrupting the active split.
- * - Independent session outside the active split switches cleanly to that standalone session,
- *   leaving saved named panes intact to return to later.
+ * Inserts `sessionId` into saved `pane`, filling the first empty slot before
+ * appending. Returns `null` when the pane already holds it or is full — panes
+ * are the only way to hold more than one conversation, so a caller must never
+ * invent a split without one.
  */
-export function selectSessionInPanes(state: PaneLayoutState, sessionId: string | null): PaneLayoutState {
-  if (sessionId === null || sessionId.trim() === '') {
-    return { paneIds: [], activeId: null };
-  }
-  if (state.paneIds.includes(sessionId)) {
-    return withPreservedSettings(state.paneIds, sessionId, {
-      workspacePaneId: state.workspacePaneId,
-      template: state.template,
-      slots: state.slots,
-      sizes: state.sizes,
-      maximizedSessionId: state.maximizedSessionId ? sessionId : null,
-    });
-  }
-  return { paneIds: [sessionId], activeId: sessionId };
+export function paneWithMember(
+  pane: WorkspacePane,
+  sessionId: string,
+): { sessionIds: string[]; settings: WorkspacePaneSettings } | null {
+  const id = sessionId.trim();
+  if (id === '') return null;
+  if (pane.sessionIds.includes(id)) return null;
+  if (pane.sessionIds.length >= MAX_OPEN_PANES) return null;
+
+  const sessionIds = [...pane.sessionIds, id];
+  const slots = [...(pane.settings?.slots ?? pane.sessionIds)];
+  const emptyIdx = slots.indexOf(null);
+  if (emptyIdx !== -1) slots[emptyIdx] = id;
+  else slots.push(id);
+
+  return {
+    sessionIds,
+    settings: { ...pane.settings, slots: slots.slice(0, MAX_OPEN_PANES) },
+  };
+}
+
+/** Names a pane created from an inline "add to pane" action, from its members. */
+export function paneNameFromSessions(sessions: ReadonlyArray<Session | undefined>): string {
+  const titles = sessions
+    .map((session) => session?.title?.trim() ?? '')
+    .filter((title) => title !== '')
+    .slice(0, 2);
+  if (titles.length === 0) return 'New pane';
+  const joined = titles.join(' + ');
+  return joined.length > 48 ? `${joined.slice(0, 47)}…` : joined;
 }
 
 /** Assigns `sessionId` into grid `slotIndex`, shifting it from any previous slot. */
@@ -538,128 +539,6 @@ export function extractWorkspacePaneSettings(state: PaneLayoutState): WorkspaceP
     ...(sizes !== undefined ? { sizes } : {}),
     ...(maxId !== undefined ? { maximizedSessionId: maxId } : {}),
   };
-}
-
-/** Parses `?session=...&panes=id1,id2,...&pane=paneId` from browser URL search params. */
-export function readPaneStateFromSearch(search: string): PaneLayoutState {
-  const params = new URLSearchParams(search);
-  const rawActive = params.get('session');
-  const activeId = rawActive && rawActive.trim() !== '' ? rawActive.trim() : null;
-  const rawWorkspacePane = params.get('pane');
-  const workspacePaneId =
-    rawWorkspacePane && rawWorkspacePane.trim() !== '' ? rawWorkspacePane.trim() : undefined;
-  const rawPanes = params.get('panes');
-  if (!rawPanes || rawPanes.trim() === '') {
-    if (activeId === null) {
-      return workspacePaneId !== undefined
-        ? { paneIds: [], activeId: null, workspacePaneId }
-        : { paneIds: [], activeId: null };
-    }
-    return {
-      paneIds: [activeId],
-      activeId,
-      ...(workspacePaneId !== undefined ? { workspacePaneId } : {}),
-    };
-  }
-  return normalizePaneState(rawPanes.split(','), activeId, { workspacePaneId });
-}
-
-/** Applies current pane state onto a `URL` search params object. */
-export function applyPaneStateToUrl(url: URL, state: PaneLayoutState): void {
-  if (state.activeId === null || state.activeId === '') {
-    url.searchParams.delete('session');
-  } else {
-    url.searchParams.set('session', state.activeId);
-  }
-  if (state.paneIds.length > 1) {
-    url.searchParams.set('panes', state.paneIds.join(','));
-  } else {
-    url.searchParams.delete('panes');
-  }
-  if (state.workspacePaneId && (state.paneIds.length > 1 || (state.slots?.length ?? 0) > 1)) {
-    url.searchParams.set('pane', state.workspacePaneId);
-  } else {
-    url.searchParams.delete('pane');
-  }
-}
-
-function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((id, i) => id === b[i]);
-}
-
-/** Saves current pane layout & split sizes into the injected `KeyValueStorage` port. */
-export function saveStoredPaneState(
-  state: PaneLayoutState,
-  storage: KeyValueStorage = createBrowserStorage(),
-): void {
-  if (state.paneIds.length === 0 && !state.workspacePaneId) {
-    removeStorageItem(storage, PANE_STORAGE_KEY);
-    return;
-  }
-  writeJsonStorage(storage, PANE_STORAGE_KEY, {
-    paneIds: state.paneIds,
-    activeId: state.activeId,
-    ...(state.workspacePaneId ? { workspacePaneId: state.workspacePaneId } : {}),
-    ...(state.template ? { template: state.template } : {}),
-    ...(state.slots ? { slots: state.slots } : {}),
-    ...(state.sizes ? { sizes: state.sizes } : {}),
-    ...(state.maximizedSessionId ? { maximizedSessionId: state.maximizedSessionId } : {}),
-  });
-}
-
-export function loadStoredPaneState(
-  storage: KeyValueStorage = createBrowserStorage(),
-): PaneLayoutState | null {
-  const parsed = readJsonStorage<unknown>(storage, PANE_STORAGE_KEY);
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const record = parsed as Record<string, unknown>;
-  if (!Array.isArray(record.paneIds)) return null;
-  const ids = record.paneIds.filter((v): v is string => typeof v === 'string');
-  const workspacePaneId = typeof record.workspacePaneId === 'string' ? record.workspacePaneId : undefined;
-  if (ids.length === 0 && !workspacePaneId) return null;
-  const activeId = typeof record.activeId === 'string' ? record.activeId : null;
-  const template = sanitizeTemplate(record.template);
-  const slots = sanitizeSlots(record.slots);
-  const sizes = sanitizeSizes(record.sizes);
-  const maximizedSessionId =
-    typeof record.maximizedSessionId === 'string' ? record.maximizedSessionId : undefined;
-  return normalizePaneState(ids, activeId, {
-    workspacePaneId,
-    template,
-    slots,
-    sizes,
-    maximizedSessionId,
-  });
-}
-
-/**
- * Resolves initial pane state from URL + stored `KeyValueStorage` port:
- * - Explicit `?session`/`?panes`/`?pane` URL selects those sessions and merges matching stored settings.
- * - Clean `/` reloads restore saved pane layout from storage if present.
- */
-export function resolveInitialPaneState(
-  search: string,
-  storage: KeyValueStorage = createBrowserStorage(),
-): PaneLayoutState {
-  const urlState = readPaneStateFromSearch(search);
-  const stored = loadStoredPaneState(storage);
-  const params = new URLSearchParams(search);
-  const hasUrlSelection = params.has('session') || params.has('panes') || params.has('pane');
-
-  if (!hasUrlSelection) {
-    return stored ?? urlState;
-  }
-  if (stored === null) return urlState;
-
-  const sameWorkspacePane =
-    urlState.workspacePaneId !== undefined && urlState.workspacePaneId === stored.workspacePaneId;
-  const sameSplit = urlState.paneIds.length > 1 && sameIdSet(urlState.paneIds, stored.paneIds);
-
-  if (sameWorkspacePane || sameSplit) {
-    return normalizePaneState(urlState.paneIds, urlState.activeId, stored);
-  }
-  return urlState;
 }
 
 // --- Mobile responsive paging (max 2 visible panes per page) ---

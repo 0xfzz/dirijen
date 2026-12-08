@@ -14,13 +14,14 @@
  */
 
 import { Button, Checkbox, Field, Input, Label, Select, SelectItem, Textarea } from '@dirijen/web-sdk/ui';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import {
   type SchemaFieldConstraints,
   shouldShowFieldError,
   validateJsonInput,
   validateSchemaValue,
 } from '../lib/form-validation.ts';
+import { useFieldFocus } from '../lib/use-field-focus.ts';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,
@@ -304,6 +305,8 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
   const parsed = parseForm(request.schema);
   const canSubmit = canOffer(gates, 'submitted');
   const formId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusField = useFieldFocus(formRef);
 
   const [values, setValues] = useState<Record<string, FieldValue>>(() => {
     const initial: Record<string, FieldValue> = {};
@@ -333,7 +336,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
 
     if (parsed === null) {
       if (rawJsonError !== null) {
-        document.getElementById(`${formId}-json`)?.focus();
+        focusField(`${formId}-json`);
         return;
       }
       const parsedJson = JSON.parse(raw) as Record<string, unknown>;
@@ -343,7 +346,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
 
     const firstInvalid = parsed.fields.find((field) => fieldErrors.get(field.key) !== null);
     if (firstInvalid !== undefined) {
-      document.getElementById(`${formId}-${firstInvalid.key}`)?.focus();
+      focusField(`${formId}-${firstInvalid.key}`);
       return;
     }
 
@@ -352,7 +355,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
 
   return (
     <AttentionFrame request={request}>
-      <form noValidate onSubmit={handleSubmit} className="space-y-3">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-3">
         {parsed === null ? (
           <Field
             label="Form values (JSON object)"

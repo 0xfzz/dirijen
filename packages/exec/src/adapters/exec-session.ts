@@ -21,11 +21,18 @@ import { buildLaunch, compileRules, type Launch, mcpServerConfig, stageJsonFile 
 
 /** How long a control request waits for its answer before the operation fails. */
 const CONTROL_REPLY_MS = 10_000;
+const CONTROL_TIMEOUT = Symbol('control-timeout');
+
+export interface OpenExecSessionOptions {
+  /** Override how long control requests (`setModel`, `setMode`) wait for a reply. */
+  controlTimeoutMs?: number;
+}
 
 export async function openExecSession(
   ctx: CoreCtx,
   spec: ExecAdapterSpec,
   launch: SessionLaunch,
+  opts: OpenExecSessionOptions = {},
 ): Promise<AgentSession> {
   const frames = spec.session;
   if (!frames) throw new DirijenError('ADAPTER_INVALID', `adapter '${spec.id}' declares no session`);
@@ -62,6 +69,17 @@ export async function openExecSession(
     return `dirijen-${spec.id}-${requestSeq}`;
   };
   const reply = (data: string): void => process.write(data);
+  const controlTimeoutMs = opts.controlTimeoutMs ?? CONTROL_REPLY_MS;
+
+  // Share one in-flight `process.next()` promise so a timed-out `control()` race
+  // never leaves a competing `lines.next()` waiter behind.
+  let inFlightNext: Promise<string | null> | undefined;
+  const nextLine = (): Promise<string | null> => {
+    inFlightNext ??= process.next().finally(() => {
+      inFlightNext = undefined;
+    });
+    return inFlightNext;
+  };
 
   /**
    * Send one control frame and wait for the harness to answer it, if the spec says
@@ -73,10 +91,24 @@ export async function openExecSession(
     process.write(JSON.stringify(frame(id)));
     const answered = frames.response;
     if (!answered) return;
-    const deadline = ctx.clock.now() + CONTROL_REPLY_MS;
+    const deadline = ctx.clock.now() + controlTimeoutMs;
     while (ctx.clock.now() < deadline) {
-      const line = await process.next();
-      if (line === null) break;
+      const remaining = deadline - ctx.clock.now();
+      if (remaining <= 0) break;
+      const ac = new AbortController();
+      let line: string | null | typeof CONTROL_TIMEOUT;
+      try {
+        line = await Promise.race<string | null | typeof CONTROL_TIMEOUT>([
+          nextLine(),
+          ctx.sleep(remaining, ac.signal).then(
+            () => CONTROL_TIMEOUT,
+            () => CONTROL_TIMEOUT,
+          ),
+        ]);
+      } finally {
+        ac.abort();
+      }
+      if (line === CONTROL_TIMEOUT || line === null) break;
       const parsed = safeParse(line);
       if (parsed === undefined) continue;
       const verdict = answered(parsed, id);
@@ -107,7 +139,7 @@ export async function openExecSession(
       process.write(JSON.stringify(frames.turnFrame(turn.prompt)));
 
       while (true) {
-        const line = await process.next();
+        const line = await nextLine();
         if (line === null) {
           yield {
             type: 'error',

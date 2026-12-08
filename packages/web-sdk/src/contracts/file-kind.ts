@@ -394,6 +394,52 @@ const MIME_BY_EXT: Record<string, string> = {
   '.tsv': 'text/tab-separated-values; charset=utf-8',
 };
 
+const ASSET_ONLY_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  '.map': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.properties': 'text/plain; charset=utf-8',
+  '.bcmap': 'application/octet-stream',
+  '.pfb': 'application/octet-stream',
+  '.bin': 'application/octet-stream',
+  '.dat': 'application/octet-stream',
+};
+
+const EXT_BY_MIME: Readonly<Record<string, string>> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+  'image/svg+xml': '.svg',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'text/markdown': '.md',
+  'application/json': '.json',
+  'text/csv': '.csv',
+};
+
+/**
+ * Canonical MIME lookup for static web assets and plugin `dist/` bundles.
+ * Falls back to `'application/octet-stream'` for unknown extensions.
+ */
+export function assetMimeTypeFor(name: string): string {
+  const ext = extensionOf(name);
+  return MIME_BY_EXT[ext] ?? ASSET_ONLY_MIME_BY_EXT[ext] ?? 'application/octet-stream';
+}
+
+/** Return the preferred file extension (including leading dot) for a media type, or `''`. */
+export function extensionForMimeType(mediaType: string): string {
+  const base = mediaType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return EXT_BY_MIME[base] ?? '';
+}
+
 /**
  * An allowlisted content type for in-tab rendering and download. Returns null
  * for unknown/executable-ish content, which the server forces to download as

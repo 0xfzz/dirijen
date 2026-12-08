@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { createCtx } from '@dirijen/core/adapter';
 import {
   classifyFailure,
   createPiEventState,
@@ -13,6 +14,7 @@ import {
   uiRequestDraft,
   uiResponseFor,
 } from '../src/index.ts';
+import { detectPiAuth } from '../src/pi-probe.ts';
 import { readLfLines } from '../src/rpc.ts';
 
 test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles turn', () => {
@@ -321,4 +323,47 @@ test('pi-sessions and pi-history — encode dirs, describe head, fold transcript
   const tool = msgs[1]?.blocks.find((b) => b.type === 'tool_call');
   assert.equal(tool?.type === 'tool_call' && tool.status, 'ok');
   assert.equal(tool?.type === 'tool_call' && tool.output, 'console.log(1)');
+});
+
+test('detectPiAuth isolates explicit env from host process.env', async () => {
+  const ctx = createCtx({ quiet: true });
+  const prevKey = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = 'sk-host-leak-check';
+  try {
+    // Explicit empty env must not fall back to host process.env.
+    const isolated = await detectPiAuth(ctx, { HOME: '/nonexistent-dirijen-test-home' });
+    assert.equal(isolated.state, 'unauthenticated');
+
+    const withKey = await detectPiAuth(ctx, {
+      HOME: '/nonexistent-dirijen-test-home',
+      OPENAI_API_KEY: 'sk-injected',
+    });
+    assert.deepEqual(withKey, { state: 'authenticated', mode: 'api-key' });
+  } finally {
+    if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = prevKey;
+  }
+});
+
+test('extension UI mapping — editor and unknown method fallback', () => {
+  const editorReq = {
+    type: 'extension_ui_request',
+    id: 'ui-ed',
+    method: 'editor',
+    title: 'Edit notes',
+    prefill: 'draft',
+  };
+  const draft = uiRequestDraft(editorReq);
+  assert.ok(draft);
+  assert.equal(draft.questions?.[0]?.header, 'draft');
+  assert.deepEqual(uiResponseFor(editorReq, { type: 'selected', optionId: 'saved' }), {
+    type: 'extension_ui_response',
+    id: 'ui-ed',
+    value: 'saved',
+  });
+  assert.deepEqual(uiResponseFor({ id: 'u1', method: 'unknown_method' }, { type: 'approved' }), {
+    type: 'extension_ui_response',
+    id: 'u1',
+    cancelled: true,
+  });
 });

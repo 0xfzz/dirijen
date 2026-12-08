@@ -1,0 +1,196 @@
+/**
+ * ACP `session/update` translation via a declarative handler registry.
+ */
+import {
+  type AgentEvent,
+  TOOL_KINDS,
+  type ToolKind,
+  type ToolLocation,
+  type ToolStatus,
+} from '@dirijen/core/adapter';
+import { obj } from '@dirijen/exec';
+import { commandsFromAcp, planFromAcp } from './protocol.ts';
+
+const VALID_TOOL_KINDS = new Set<string>(TOOL_KINDS);
+
+function toolKindFrom(raw: unknown): ToolKind | undefined {
+  return typeof raw === 'string' && VALID_TOOL_KINDS.has(raw) ? (raw as ToolKind) : undefined;
+}
+
+function toolLocationsFrom(raw: unknown): ToolLocation[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: ToolLocation[] = [];
+  for (const item of raw) {
+    const rec = obj(item);
+    if (!rec) continue;
+    const path = typeof rec.path === 'string' ? rec.path : undefined;
+    if (!path) continue;
+    const line = typeof rec.line === 'number' && Number.isFinite(rec.line) ? rec.line : undefined;
+    out.push(line !== undefined ? { path, line } : { path });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function isEmptyPlainObject(value: unknown): boolean {
+  const rec = obj(value);
+  return rec !== undefined && Object.keys(rec).length === 0;
+}
+
+function toolInputFrom(record: Record<string, unknown>): unknown {
+  const raw = record.rawInput ?? record.args;
+  if (raw === undefined) return undefined;
+  // Some ACP agents send `{}` on initial pending/final frames before/after real input arrives.
+  return isEmptyPlainObject(raw) ? undefined : raw;
+}
+
+function toolResultFrom(record: Record<string, unknown>): unknown {
+  const rawOutput = record.rawOutput;
+  const content = record.content;
+  const hasStructuredDiff = Array.isArray(content) && content.some((item) => obj(item)?.type === 'diff');
+
+  if (rawOutput === undefined || (isEmptyPlainObject(rawOutput) && content !== undefined)) {
+    return content;
+  }
+  if (hasStructuredDiff) {
+    const outRec = obj(rawOutput);
+    if (outRec && outRec.content === undefined) {
+      return { ...outRec, content };
+    }
+    if (!outRec) return content;
+  }
+  return rawOutput;
+}
+
+function terminalToolStatus(status: string): ToolStatus | undefined {
+  if (status === 'completed') return 'ok';
+  if (status === 'failed') return 'failed';
+  if (status === 'cancelled' || status === 'canceled' || status === 'declined' || status === 'rejected') {
+    return 'declined';
+  }
+  return undefined;
+}
+
+function textChunkHandler(eventType: 'text.delta' | 'thinking.delta'): UpdateHandler {
+  return (record) => {
+    const content = obj(record.content);
+    if (content?.type === 'text' && typeof content.text === 'string') {
+      return [{ type: eventType, text: content.text }];
+    }
+    return [{ type: 'raw', transport: 'acp', payload: record }];
+  };
+}
+
+function toolMetadata(record: Record<string, unknown>) {
+  const id = String(record.toolCallId ?? '');
+  const title = typeof record.title === 'string' && record.title !== '' ? record.title : undefined;
+  const explicitName = typeof record.name === 'string' && record.name !== '' ? record.name : undefined;
+  const input = toolInputFrom(record);
+  const kind = toolKindFrom(record.kind);
+  const locations = toolLocationsFrom(record.locations);
+  return { id, title, explicitName, input, kind, locations };
+}
+
+type UpdateHandler = (record: Record<string, unknown>) => AgentEvent[];
+
+const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
+  agent_message_chunk: textChunkHandler('text.delta'),
+  agent_thought_chunk: textChunkHandler('thinking.delta'),
+
+  tool_call(record) {
+    const { id, title, explicitName, input, kind, locations } = toolMetadata(record);
+    return [
+      {
+        type: 'tool.call',
+        id,
+        name: explicitName ?? title ?? 'tool',
+        ...(input !== undefined ? { input } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(kind !== undefined ? { kind } : {}),
+        ...(locations !== undefined ? { locations } : {}),
+      },
+    ];
+  },
+
+  tool_call_update(record) {
+    const { id, title, explicitName, input, kind, locations } = toolMetadata(record);
+    const resolvedStatus = terminalToolStatus(String(record.status ?? ''));
+
+    // Non-terminal updates (`pending`, `in_progress`) often carry the real input,
+    // locations, kind, or title after an empty initial `tool_call` frame.
+    if (resolvedStatus === undefined) {
+      if (
+        explicitName === undefined &&
+        title === undefined &&
+        input === undefined &&
+        kind === undefined &&
+        locations === undefined
+      ) {
+        return [];
+      }
+      return [
+        {
+          type: 'tool.call',
+          id,
+          name: explicitName ?? title ?? 'tool',
+          ...(input !== undefined ? { input } : {}),
+          ...(title !== undefined ? { title } : {}),
+          ...(kind !== undefined ? { kind } : {}),
+          ...(locations !== undefined ? { locations } : {}),
+        },
+      ];
+    }
+
+    const result = toolResultFrom(record);
+    return [
+      {
+        type: 'tool.result',
+        id,
+        status: resolvedStatus,
+        ...(result !== undefined ? { result } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(explicitName !== undefined ? { name: explicitName } : {}),
+        ...(input !== undefined ? { input } : {}),
+        ...(kind !== undefined ? { kind } : {}),
+        ...(locations !== undefined ? { locations } : {}),
+      },
+    ];
+  },
+
+  usage_update(record) {
+    const used = typeof record.used === 'number' ? record.used : undefined;
+    const size = typeof record.size === 'number' ? record.size : undefined;
+    if (used === undefined && size === undefined) {
+      return [{ type: 'raw', transport: 'acp', payload: record }];
+    }
+    return [
+      {
+        type: 'usage',
+        ...(used === undefined ? {} : { contextTokens: used }),
+        ...(size === undefined ? {} : { contextWindow: size }),
+      },
+    ];
+  },
+
+  available_commands_update: (record) => [
+    { type: 'commands', commands: commandsFromAcp(record.availableCommands) },
+  ],
+
+  plan_update: (record) => [{ type: 'plan', ...planFromAcp(record) }],
+
+  // `plan` cannot express a plan being removed rather than empty; preserve the raw frame.
+  plan_removed: (record) => [{ type: 'raw', transport: 'acp', payload: record }],
+
+  session_info_update(record) {
+    const title = typeof record.title === 'string' && record.title ? record.title : undefined;
+    return title ? [{ type: 'session.info', title }] : [];
+  },
+};
+
+/** Map one `session/update` onto normalized events. */
+export function eventsFromUpdate(update: unknown): AgentEvent[] {
+  const record = obj(update);
+  if (!record) return [];
+  const kind = String(record.sessionUpdate ?? '');
+  const handler = UPDATE_HANDLERS[kind];
+  return handler ? handler(record) : [{ type: 'raw', transport: 'acp', payload: record }];
+}

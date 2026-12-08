@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   IconButton,
+  Overridable,
   ScrollArea,
   SearchInput,
   SegmentedControl,
@@ -41,48 +42,48 @@ import {
   Sparkle,
   X,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PaneSection } from './pane-section.tsx';
 import type { DraggedSessionPayload } from './session-drag.ts';
+import { type SidebarActions, SidebarActionsProvider } from './sidebar-context.tsx';
 import { WorkspaceGroupSection } from './workspace-group.tsx';
 import { groupSessionsByWorkspace, groupTopLevelPanes } from './workspace-grouping.ts';
 import { assignWorkspaceTones, workspaceToneByIndex } from './workspace-tone.ts';
 
+export type { SidebarActions };
+
+export interface SidebarTabSpec {
+  readonly id: 'workspaces' | 'panes';
+  readonly dataUi: string;
+  readonly label: (counts: { readonly workspaces: number; readonly panes: number }) => string;
+}
+
+/** Declarative sidebar navigation tabs registry. */
+export const SIDEBAR_TABS: readonly SidebarTabSpec[] = [
+  {
+    id: 'workspaces',
+    dataUi: 'sidebar-view-workspaces',
+    label: ({ workspaces }) => `Workspaces (${workspaces})`,
+  },
+  {
+    id: 'panes',
+    dataUi: 'sidebar-view-panes',
+    label: ({ panes }) => `Panes (${panes})`,
+  },
+];
+
 interface SessionsSidebarProps {
-  sessions: readonly Session[];
-  archivedSessions?: readonly Session[];
-  workspaces: readonly Workspace[];
-  panes?: readonly Pane[];
-  pending: readonly AttentionRequest[];
-  selectedId: string | null;
-  openPaneIds?: ReadonlySet<string> | undefined;
-  activePaneId?: string | null | undefined;
-  loading: boolean;
-  error: string | null;
-  onSelect: (sessionId: string) => void;
-  onOpenInPane?: ((sessionId: string) => void) | undefined;
-  onOpenPane?: ((pane: Pane, focusSessionId?: string) => void) | undefined;
-  onCreatePane?: ((initialSession?: Session) => void) | undefined;
-  onEditPane?: ((pane: Pane) => void) | undefined;
-  onDeletePane?: ((pane: Pane) => void) | undefined;
-  onAssignSessionToPane?: ((sessionId: string, paneId: string) => void) | undefined;
-  onRemoveSessionFromPane?: ((sessionId: string, paneId: string) => void) | undefined;
-  onRefresh: () => void;
-  onCreate?: (() => void) | undefined;
-  onCreateInWorkspace?: ((cwd: string, workspaceId: string) => void) | undefined;
-  onCreateWorkspace?: (() => void) | undefined;
-  onEditWorkspace?: ((workspace: Workspace) => void) | undefined;
-  onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
-  onOpenPolicy?: (() => void) | undefined;
-  onOpenPlugins?: (() => void) | undefined;
-  onOpenGallery?: (() => void) | undefined;
-  onLogout?: (() => void) | undefined;
-  onRenameSession?: ((session: Session) => void) | undefined;
-  onArchiveSession?: ((session: Session) => void) | undefined;
-  onDeleteSession?: ((session: Session) => void) | undefined;
-  onMoveSessionToWorkspace?: ((sessionId: string, targetWorkspaceId: string) => void) | undefined;
-  /** Compact only: close the drawer after a selection or from header. */
-  onNavigated?: (() => void) | undefined;
+  readonly sessions: readonly Session[];
+  readonly archivedSessions?: readonly Session[];
+  readonly workspaces: readonly Workspace[];
+  readonly panes?: readonly Pane[];
+  readonly pending: readonly AttentionRequest[];
+  readonly selectedId: string | null;
+  readonly openPaneIds?: ReadonlySet<string> | undefined;
+  readonly activePaneId?: string | null | undefined;
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly actions: SidebarActions;
 }
 
 /**
@@ -101,52 +102,76 @@ export function SessionsSidebar({
   activePaneId,
   loading,
   error,
-  onSelect,
-  onOpenInPane,
-  onOpenPane,
-  onCreatePane,
-  onEditPane,
-  onDeletePane,
-  onAssignSessionToPane,
-  onRemoveSessionFromPane,
-  onRefresh,
-  onCreate,
-  onCreateInWorkspace,
-  onCreateWorkspace,
-  onEditWorkspace,
-  onCreateWorktree,
-  onOpenPolicy,
-  onOpenPlugins,
-  onOpenGallery,
-  onLogout,
-  onRenameSession,
-  onArchiveSession,
-  onDeleteSession,
-  onMoveSessionToWorkspace,
-  onNavigated,
+  actions,
 }: SessionsSidebarProps) {
+  const {
+    onOpenPane,
+    onCreatePane,
+    onEditPane,
+    onDeletePane,
+    onAssignSessionToPane,
+    onRemoveSessionFromPane,
+    onRefresh,
+    onCreate,
+    onCreateWorkspace,
+    onOpenPolicy,
+    onOpenPlugins,
+    onOpenGallery,
+    onLogout,
+    onMoveSessionToWorkspace,
+    onNavigated,
+  } = actions;
+
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<'active' | 'archived'>('active');
-  const [navView, setNavView] = useState<'workspaces' | 'panes'>('workspaces');
+  const [navView, setNavView] = useState<SidebarTabSpec['id']>('workspaces');
   const [draggingSession, setDraggingSession] = useState<DraggedSessionPayload | null>(null);
-  const [dragOverWorkspaceId, setDragOverWorkspaceId] = useState<string | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (draggingSession === null) return;
-    const clearDrag = (): void => {
-      setDraggingSession(null);
-      setDragOverWorkspaceId(null);
-    };
+    const clearDrag = (): void => setDraggingSession(null);
     window.addEventListener('dragend', clearDrag);
     return () => window.removeEventListener('dragend', clearDrag);
   }, [draggingSession]);
 
-  const moveSession = (sessionId: string, targetWorkspaceId: string): void => {
+  const moveSession = useCallback(
+    (sessionId: string, targetWorkspaceId: string): void => {
+      setDraggingSession(null);
+      onMoveSessionToWorkspace?.(sessionId, targetWorkspaceId);
+    },
+    [onMoveSessionToWorkspace],
+  );
+
+  const handleSessionDragStart = useCallback((payload: DraggedSessionPayload): void => {
+    setDraggingSession(payload);
+  }, []);
+
+  const handleSessionDragEnd = useCallback((): void => {
     setDraggingSession(null);
-    setDragOverWorkspaceId(null);
-    onMoveSessionToWorkspace?.(sessionId, targetWorkspaceId);
-  };
+  }, []);
+
+  const sidebarScopeValue = useMemo(
+    () => ({
+      ...actions,
+      onMoveSessionToWorkspace: onMoveSessionToWorkspace !== undefined ? moveSession : undefined,
+      workspaces,
+      panes,
+      draggingSession,
+      onSessionDragStart: handleSessionDragStart,
+      onSessionDragEnd: handleSessionDragEnd,
+    }),
+    [
+      actions,
+      draggingSession,
+      handleSessionDragEnd,
+      handleSessionDragStart,
+      moveSession,
+      onMoveSessionToWorkspace,
+      panes,
+      workspaces,
+    ],
+  );
 
   // Focus conversation search when triggered via global Cmd/Ctrl+K shortcut.
   useEffect(() => {
@@ -193,313 +218,305 @@ export function SessionsSidebar({
   const workspaceTones = useMemo(() => assignWorkspaceTones(workspaces), [workspaces]);
 
   return (
-    <aside
-      aria-label="Conversations"
-      className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground pt-[env(safe-area-inset-top)]"
-    >
-      <div
-        data-slot="sidebar-header"
-        className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 @[200px]/sidebar:gap-1.5 @[200px]/sidebar:px-3"
+    <SidebarActionsProvider value={sidebarScopeValue}>
+      <aside
+        aria-label="Conversations"
+        className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground pt-[env(safe-area-inset-top)]"
       >
-        <span className="min-w-0 flex-1 truncate text-ui-lg font-semibold tracking-tight">Dirijen</span>
-        {onCreate === undefined ? null : (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            aria-label="New conversation"
-            onClick={onCreate}
-            className="gap-1 px-1.5 font-medium @[210px]/sidebar:px-2"
-          >
-            <Plus size={13} weight="bold" aria-hidden="true" />
-            <span className="hidden @[210px]/sidebar:inline">New chat</span>
-          </Button>
-        )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <div
+          data-slot="sidebar-header"
+          className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 @[200px]/sidebar:gap-1.5 @[200px]/sidebar:px-3"
+        >
+          <span className="min-w-0 flex-1 truncate text-ui-lg font-semibold tracking-tight">Dirijen</span>
+          {onCreate === undefined ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              aria-label="New conversation"
+              onClick={onCreate}
+              className="gap-1 px-1.5 font-medium @[210px]/sidebar:px-2"
+            >
+              <Plus size={13} weight="bold" aria-hidden="true" />
+              <span className="hidden @[210px]/sidebar:inline">New chat</span>
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton
+                label="Workspace and pane actions"
+                size="icon-sm"
+                data-ui="sidebar-new-menu"
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <DotsThree size={15} weight="bold" aria-hidden="true" />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {onCreatePane === undefined ? null : (
+                <DropdownMenuItem data-ui="sidebar-new-pane" onSelect={() => onCreatePane()}>
+                  <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span>New pane…</span>
+                </DropdownMenuItem>
+              )}
+              {onCreateWorkspace === undefined ? null : (
+                <DropdownMenuItem data-ui="sidebar-new-workspace" onSelect={onCreateWorkspace}>
+                  <FolderPlus size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span>New workspace…</span>
+                </DropdownMenuItem>
+              )}
+              {onCreatePane !== undefined || onCreateWorkspace !== undefined ? (
+                <DropdownMenuSeparator />
+              ) : null}
+              <DropdownMenuItem data-ui="sidebar-refresh" onSelect={onRefresh}>
+                <ArrowsClockwise size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>Refresh list</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {onNavigated === undefined ? null : (
             <IconButton
-              label="Workspace and pane actions"
+              label="Close conversations"
               size="icon-sm"
-              data-ui="sidebar-new-menu"
+              onClick={onNavigated}
               className="text-muted-foreground hover:text-foreground"
             >
-              <DotsThree size={15} weight="bold" aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </IconButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            {onCreatePane === undefined ? null : (
-              <DropdownMenuItem data-ui="sidebar-new-pane" onSelect={() => onCreatePane()}>
-                <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span>New pane…</span>
-              </DropdownMenuItem>
-            )}
-            {onCreateWorkspace === undefined ? null : (
-              <DropdownMenuItem data-ui="sidebar-new-workspace" onSelect={onCreateWorkspace}>
-                <FolderPlus size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span>New workspace…</span>
-              </DropdownMenuItem>
-            )}
-            {onCreatePane !== undefined || onCreateWorkspace !== undefined ? <DropdownMenuSeparator /> : null}
-            <DropdownMenuItem data-ui="sidebar-refresh" onSelect={onRefresh}>
-              <ArrowsClockwise size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span>Refresh list</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {onNavigated === undefined ? null : (
-          <IconButton
-            label="Close conversations"
-            size="icon-sm"
-            onClick={onNavigated}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X size={14} aria-hidden="true" />
-          </IconButton>
-        )}
-      </div>
+          )}
+        </div>
 
-      <Tabs
-        value={navView}
-        onValueChange={(next) => setNavView(next === 'panes' ? 'panes' : 'workspaces')}
-        className="min-h-0 flex-1 flex-col gap-0 touch-or-compact:gap-0"
-      >
-        <div className="shrink-0 space-y-2 px-2.5 py-2">
-          <Slot id="sidebar.header" className="flex flex-wrap items-center gap-1" />
-          <TabsList aria-label="Sidebar sections" data-ui="sidebar-view-tabs" className="w-full">
-            <TabsTrigger value="workspaces" data-ui="sidebar-view-workspaces" className="flex-1">
-              {`Workspaces (${workspaces.length})`}
-            </TabsTrigger>
-            <TabsTrigger value="panes" data-ui="sidebar-view-panes" className="flex-1">
-              {`Panes (${panes.length})`}
-            </TabsTrigger>
-          </TabsList>
-          <SearchInput
-            ref={filterRef}
-            value={filter}
-            onValueChange={setFilter}
-            placeholder="Search chats…"
-            aria-label="Filter conversations"
-            clearLabel="Clear filter"
-            trailingHint={
-              <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground wide:inline">
-                ⌘K
-              </kbd>
-            }
-            className="bg-background/60 compact:text-ui-md"
-          />
-
-          {navView === 'workspaces' && (archivedSessions.length > 0 || view === 'archived') ? (
-            <SegmentedControl
-              aria-label="Conversation status filter"
-              fullWidth
-              value={view}
-              onValueChange={setView}
-              options={[
-                { value: 'active', label: `Active (${sessions.length})` },
-                { value: 'archived', label: `Archived (${archivedSessions.length})` },
-              ]}
+        <Tabs
+          value={navView}
+          onValueChange={(next) => {
+            const matched = SIDEBAR_TABS.find((tab) => tab.id === next);
+            setNavView(matched ? matched.id : 'workspaces');
+          }}
+          className="min-h-0 flex-1 flex-col gap-0 touch-or-compact:gap-0"
+        >
+          <div className="shrink-0 space-y-2 px-2.5 py-2">
+            <Slot id="sidebar.header" className="flex flex-wrap items-center gap-1" />
+            <TabsList aria-label="Sidebar sections" data-ui="sidebar-view-tabs" className="w-full">
+              {SIDEBAR_TABS.map((tab) => (
+                <TabsTrigger key={tab.id} value={tab.id} data-ui={tab.dataUi} className="flex-1">
+                  {tab.label({ workspaces: workspaces.length, panes: panes.length })}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <SearchInput
+              ref={filterRef}
+              value={filter}
+              onValueChange={setFilter}
+              placeholder="Search chats…"
+              aria-label="Filter conversations"
+              clearLabel="Clear filter"
+              trailingHint={
+                <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground wide:inline">
+                  ⌘K
+                </kbd>
+              }
+              className="bg-background/60 compact:text-ui-md"
             />
-          ) : null}
-        </div>
 
-        {error === null ? null : (
-          <div className="px-2.5 pb-2">
-            <Alert variant="destructive" className="px-3 py-2">
-              <AlertDescription className="text-ui-xs">{error}</AlertDescription>
-            </Alert>
+            {navView === 'workspaces' && (archivedSessions.length > 0 || view === 'archived') ? (
+              <SegmentedControl
+                aria-label="Conversation status filter"
+                fullWidth
+                value={view}
+                onValueChange={setView}
+                options={[
+                  { value: 'active', label: `Active (${sessions.length})` },
+                  { value: 'archived', label: `Archived (${archivedSessions.length})` },
+                ]}
+              />
+            ) : null}
           </div>
-        )}
 
-        <ScrollArea className="min-h-0 flex-1">
-          <TabsContent value="workspaces">
-            <nav aria-label="Conversation history" className="px-2 pb-3">
-              {loading && activeList.length === 0 ? (
-                <div className="space-y-2 px-2 py-3">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-11 w-full rounded-lg" />
-                  <Skeleton className="h-11 w-full rounded-lg" />
-                  <span className="sr-only">Loading…</span>
-                </div>
-              ) : groups.length === 0 ? (
-                <div className="py-2">
-                  <EmptyState
-                    size="compact"
-                    surface="card"
-                    icon={<ChatCircleDots size={16} aria-hidden="true" />}
-                    title={
-                      filter.trim() !== ''
-                        ? 'No matching chats'
-                        : view === 'archived'
-                          ? 'No archived chats'
-                          : 'No conversations yet'
-                    }
-                    hint={
-                      filter.trim() !== ''
-                        ? 'Try a different keyword or clear the search filter.'
-                        : view === 'archived'
-                          ? 'Archived conversations will appear here.'
-                          : 'Start a new conversation to see it grouped by workspace.'
-                    }
-                  />
-                </div>
-              ) : (
-                groups.map((group, groupIndex) => (
-                  <WorkspaceGroupSection
-                    key={group.workspace.id}
-                    group={group}
-                    workspaces={workspaces}
-                    panes={panes}
-                    tone={workspaceTones.get(group.workspace.id) ?? workspaceToneByIndex(groupIndex)}
-                    view={view}
-                    selectedId={selectedId}
-                    openPaneIds={openPaneIds}
-                    attentionBySession={attentionBySession}
-                    draggingSession={draggingSession}
-                    isDropTarget={dragOverWorkspaceId === group.workspace.id}
-                    onSelect={onSelect}
-                    onOpenInPane={onOpenInPane}
-                    onCreatePane={onCreatePane}
-                    onAssignSessionToPane={onAssignSessionToPane}
-                    onNavigated={onNavigated}
-                    onCreateInWorkspace={onCreateInWorkspace}
-                    onEditWorkspace={onEditWorkspace}
-                    onCreateWorktree={onCreateWorktree}
-                    onRenameSession={onRenameSession}
-                    onArchiveSession={onArchiveSession}
-                    onDeleteSession={onDeleteSession}
-                    onMoveSessionToWorkspace={moveSession}
-                    onSessionDragStart={(payload) => {
-                      setDraggingSession(payload);
-                      setDragOverWorkspaceId(null);
-                    }}
-                    onSessionDragEnd={() => {
-                      setDraggingSession(null);
-                      setDragOverWorkspaceId(null);
-                    }}
-                    onDragOverWorkspace={(workspaceId) => setDragOverWorkspaceId(workspaceId)}
-                    onDragLeaveWorkspace={(workspaceId) =>
-                      setDragOverWorkspaceId((prev) => (prev === workspaceId ? null : prev))
-                    }
-                    onDropSessionOnWorkspace={(targetWorkspaceId, payload) => {
-                      if (payload.sourceWorkspaceId !== targetWorkspaceId) {
-                        moveSession(payload.sessionId, targetWorkspaceId);
-                      }
-                    }}
-                  />
-                ))
-              )}
-            </nav>
-          </TabsContent>
-
-          <TabsContent value="panes">
-            <div className="px-2 pb-3">
-              {loading && panes.length === 0 ? (
-                <div className="space-y-2 px-2 py-3">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-11 w-full rounded-lg" />
-                  <span className="sr-only">Loading…</span>
-                </div>
-              ) : paneEntries.length === 0 ? (
-                <div className="py-2">
-                  <EmptyState
-                    size="compact"
-                    surface="card"
-                    icon={<Columns size={16} aria-hidden="true" />}
-                    title={filter.trim() !== '' ? 'No matching panes' : 'No panes yet'}
-                    hint={
-                      filter.trim() !== ''
-                        ? 'Try a different keyword or clear the search filter.'
-                        : 'Group sessions from any workspace into one saved layout.'
-                    }
-                    action={
-                      filter.trim() === '' && onCreatePane !== undefined ? (
-                        <Button type="button" variant="outline" size="xs" onClick={() => onCreatePane()}>
-                          New pane
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-                </div>
-              ) : onOpenPane !== undefined &&
-                onCreatePane !== undefined &&
-                onEditPane !== undefined &&
-                onDeletePane !== undefined &&
-                onAssignSessionToPane !== undefined &&
-                onRemoveSessionFromPane !== undefined ? (
-                <PaneSection
-                  entries={paneEntries}
-                  activePaneId={activePaneId}
-                  onOpenPane={onOpenPane}
-                  onEditPane={onEditPane}
-                  onDeletePane={onDeletePane}
-                  onAssignSessionToPane={onAssignSessionToPane}
-                  onRemoveSessionFromPane={onRemoveSessionFromPane}
-                  onNavigated={onNavigated}
-                />
-              ) : null}
+          {error === null ? null : (
+            <div className="px-2.5 pb-2">
+              <Alert variant="destructive" className="px-3 py-2">
+                <AlertDescription className="text-ui-xs">{error}</AlertDescription>
+              </Alert>
             </div>
-          </TabsContent>
-        </ScrollArea>
-      </Tabs>
+          )}
 
-      {onOpenPolicy !== undefined ||
-      onOpenPlugins !== undefined ||
-      onOpenGallery !== undefined ||
-      onLogout !== undefined ? (
-        <div className="flex shrink-0 flex-col border-t border-sidebar-border">
-          <Slot id="sidebar.footer" className="flex flex-wrap items-center gap-1 px-2 pt-2" />
-          <div className="flex shrink-0 items-center gap-1 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Workspace tools and account"
-                  data-ui="sidebar-footer-menu"
-                  className="min-w-0 flex-1 justify-between gap-2 text-muted-foreground hover:text-foreground"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <SlidersHorizontal size={15} className="shrink-0" aria-hidden="true" />
-                    <span className="truncate">Tools &amp; settings</span>
-                  </span>
-                  <CaretDown size={12} className="shrink-0 opacity-75" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" className="w-56">
-                {onOpenPolicy === undefined ? null : (
-                  <DropdownMenuItem data-ui="sidebar-menu-policy" onSelect={onOpenPolicy}>
-                    <ShieldCheck size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span>Policy rules…</span>
-                  </DropdownMenuItem>
+          <ScrollArea className="min-h-0 flex-1">
+            <TabsContent value="workspaces">
+              <nav aria-label="Conversation history" className="px-2 pb-3">
+                {loading && activeList.length === 0 ? (
+                  <div className="space-y-2 px-2 py-3">
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-11 w-full rounded-lg" />
+                    <Skeleton className="h-11 w-full rounded-lg" />
+                    <span className="sr-only">Loading…</span>
+                  </div>
+                ) : groups.length === 0 ? (
+                  <div className="py-2">
+                    <Overridable
+                      id="sidebar.empty.workspaces"
+                      props={{ filter, view }}
+                      fallback={() => (
+                        <EmptyState
+                          size="compact"
+                          surface="card"
+                          icon={<ChatCircleDots size={16} aria-hidden="true" />}
+                          title={
+                            filter.trim() !== ''
+                              ? 'No matching chats'
+                              : view === 'archived'
+                                ? 'No archived chats'
+                                : 'No conversations yet'
+                          }
+                          hint={
+                            filter.trim() !== ''
+                              ? 'Try a different keyword or clear the search filter.'
+                              : view === 'archived'
+                                ? 'Archived conversations will appear here.'
+                                : 'Start a new conversation to see it grouped by workspace.'
+                          }
+                        />
+                      )}
+                    />
+                  </div>
+                ) : (
+                  groups.map((group, groupIndex) => (
+                    <WorkspaceGroupSection
+                      key={group.workspace.id}
+                      group={group}
+                      tone={workspaceTones.get(group.workspace.id) ?? workspaceToneByIndex(groupIndex)}
+                      view={view}
+                      selectedId={selectedId}
+                      openPaneIds={openPaneIds}
+                      attentionBySession={attentionBySession}
+                    />
+                  ))
                 )}
-                {onOpenPlugins === undefined ? null : (
-                  <DropdownMenuItem data-ui="sidebar-menu-plugins" onSelect={onOpenPlugins}>
-                    <PuzzlePiece size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span>Plugins…</span>
-                  </DropdownMenuItem>
-                )}
-                {onOpenGallery === undefined ? null : (
-                  <DropdownMenuItem data-ui="sidebar-menu-gallery" onSelect={onOpenGallery}>
-                    <Sparkle size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span>UI components gallery</span>
-                  </DropdownMenuItem>
-                )}
-                {onLogout !== undefined &&
-                (onOpenPolicy !== undefined || onOpenPlugins !== undefined || onOpenGallery !== undefined) ? (
-                  <DropdownMenuSeparator />
+              </nav>
+            </TabsContent>
+
+            <TabsContent value="panes">
+              <div className="px-2 pb-3">
+                {loading && panes.length === 0 ? (
+                  <div className="space-y-2 px-2 py-3">
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-11 w-full rounded-lg" />
+                    <span className="sr-only">Loading…</span>
+                  </div>
+                ) : paneEntries.length === 0 ? (
+                  <div className="py-2">
+                    <Overridable
+                      id="sidebar.empty.panes"
+                      props={{ filter, onCreatePane }}
+                      fallback={() => (
+                        <EmptyState
+                          size="compact"
+                          surface="card"
+                          icon={<Columns size={16} aria-hidden="true" />}
+                          title={filter.trim() !== '' ? 'No matching panes' : 'No panes yet'}
+                          hint={
+                            filter.trim() !== ''
+                              ? 'Try a different keyword or clear the search filter.'
+                              : 'Group sessions from any workspace into one saved layout.'
+                          }
+                          action={
+                            filter.trim() === '' && onCreatePane !== undefined ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                onClick={() => onCreatePane()}
+                              >
+                                New pane
+                              </Button>
+                            ) : undefined
+                          }
+                        />
+                      )}
+                    />
+                  </div>
+                ) : onOpenPane !== undefined &&
+                  onCreatePane !== undefined &&
+                  onEditPane !== undefined &&
+                  onDeletePane !== undefined &&
+                  onAssignSessionToPane !== undefined &&
+                  onRemoveSessionFromPane !== undefined ? (
+                  <PaneSection
+                    entries={paneEntries}
+                    activePaneId={activePaneId}
+                    onOpenPane={onOpenPane}
+                    onEditPane={onEditPane}
+                    onDeletePane={onDeletePane}
+                    onAssignSessionToPane={onAssignSessionToPane}
+                    onRemoveSessionFromPane={onRemoveSessionFromPane}
+                    onNavigated={onNavigated}
+                  />
                 ) : null}
-                {onLogout === undefined ? null : (
-                  <DropdownMenuItem variant="destructive" data-ui="sidebar-menu-logout" onSelect={onLogout}>
-                    <SignOut size={14} className="shrink-0" aria-hidden="true" />
-                    <span>Sign out</span>
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+              </div>
+            </TabsContent>
+          </ScrollArea>
+        </Tabs>
+
+        {onOpenPolicy !== undefined ||
+        onOpenPlugins !== undefined ||
+        onOpenGallery !== undefined ||
+        onLogout !== undefined ? (
+          <div className="flex shrink-0 flex-col border-t border-sidebar-border">
+            <Slot id="sidebar.footer" className="flex flex-wrap items-center gap-1 px-2 pt-2" />
+            <div className="flex shrink-0 items-center gap-1 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Workspace tools and account"
+                    data-ui="sidebar-footer-menu"
+                    className="min-w-0 flex-1 justify-between gap-2 text-muted-foreground hover:text-foreground"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <SlidersHorizontal size={15} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">Tools &amp; settings</span>
+                    </span>
+                    <CaretDown size={12} className="shrink-0 opacity-75" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" className="w-56">
+                  {onOpenPolicy === undefined ? null : (
+                    <DropdownMenuItem data-ui="sidebar-menu-policy" onSelect={onOpenPolicy}>
+                      <ShieldCheck size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span>Policy rules…</span>
+                    </DropdownMenuItem>
+                  )}
+                  {onOpenPlugins === undefined ? null : (
+                    <DropdownMenuItem data-ui="sidebar-menu-plugins" onSelect={onOpenPlugins}>
+                      <PuzzlePiece size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span>Plugins…</span>
+                    </DropdownMenuItem>
+                  )}
+                  {onOpenGallery === undefined ? null : (
+                    <DropdownMenuItem data-ui="sidebar-menu-gallery" onSelect={onOpenGallery}>
+                      <Sparkle size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span>UI components gallery</span>
+                    </DropdownMenuItem>
+                  )}
+                  {onLogout !== undefined &&
+                  (onOpenPolicy !== undefined ||
+                    onOpenPlugins !== undefined ||
+                    onOpenGallery !== undefined) ? (
+                    <DropdownMenuSeparator />
+                  ) : null}
+                  {onLogout === undefined ? null : (
+                    <DropdownMenuItem variant="destructive" data-ui="sidebar-menu-logout" onSelect={onLogout}>
+                      <SignOut size={14} className="shrink-0" aria-hidden="true" />
+                      <span>Sign out</span>
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
-        </div>
-      ) : null}
-    </aside>
+        ) : null}
+      </aside>
+    </SidebarActionsProvider>
   );
 }

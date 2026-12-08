@@ -4,7 +4,12 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import type { McpServerConnectionState, McpServerSource, McpServerStatus } from '@dirijen/core/adapter';
+import type {
+  CoreCtx,
+  McpServerConnectionState,
+  McpServerSource,
+  McpServerStatus,
+} from '@dirijen/core/adapter';
 import { isRecord, str } from './get.ts';
 
 const MCP_STATUS_MAP: Readonly<Record<string, McpServerConnectionState>> = Object.freeze({
@@ -233,10 +238,17 @@ export function stripJsonc(text: string): string {
 /** Read and parse a JSON (or JSONC) config object; returns `undefined` on missing/malformed files. */
 export async function readJsonConfig(
   path: string,
-  opts: { allowJsonc?: boolean; readText?: (filePath: string) => Promise<string> } = {},
+  opts: {
+    allowJsonc?: boolean;
+    readText?: (filePath: string) => Promise<string>;
+    fs?: Pick<CoreCtx['fs'], 'read'>;
+    ctx?: Pick<CoreCtx, 'fs'>;
+  } = {},
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const raw = await (opts.readText ? opts.readText(path) : readFile(path, 'utf8'));
+    const fsReader = opts.fs ?? opts.ctx?.fs;
+    const reader = opts.readText ?? (fsReader ? (p: string) => fsReader.read(p) : undefined);
+    const raw = await (reader ? reader(path) : readFile(path, 'utf8'));
     const text = opts.allowJsonc ? stripJsonc(raw) : raw;
     const parsed: unknown = JSON.parse(text);
     return isRecord(parsed) ? parsed : undefined;

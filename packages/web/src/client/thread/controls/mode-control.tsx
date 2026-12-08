@@ -8,6 +8,7 @@ import {
   DialogTitle,
   Input,
   OptionListItem,
+  Overridable,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -192,19 +193,25 @@ export function ModeDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Approval mode">
-      <DialogHeader>
-        <DialogTitle className="flex-1">Approval mode</DialogTitle>
-        <DialogClose label="Close approval mode" onClick={() => onOpenChange(false)} />
-      </DialogHeader>
-      <DialogBody>
-        <ModePickerBody
-          client={client}
-          session={session}
-          adapter={adapter}
-          onApplied={() => onOpenChange(false)}
-        />
-      </DialogBody>
-    </Dialog>
+    <Overridable
+      id="dialog.mode"
+      props={{ open, onOpenChange, client, session, adapter }}
+      fallback={() => (
+        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Approval mode">
+          <DialogHeader>
+            <DialogTitle className="flex-1">Approval mode</DialogTitle>
+            <DialogClose label="Close approval mode" onClick={() => onOpenChange(false)} />
+          </DialogHeader>
+          <DialogBody>
+            <ModePickerBody
+              client={client}
+              session={session}
+              adapter={adapter}
+              onApplied={() => onOpenChange(false)}
+            />
+          </DialogBody>
+        </Dialog>
+      )}
+    />
   );
 }

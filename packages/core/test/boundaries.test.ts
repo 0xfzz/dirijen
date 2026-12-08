@@ -62,12 +62,12 @@ test('core/ and data/ import no third-party packages', async () => {
     for (const file of await filesUnder(join(SRC, dir))) {
       for (const spec of importsOf(await readFile(file, 'utf8'))) {
         const isRelative = spec.startsWith('.');
-        const isRuntimeBuiltin = spec.startsWith('node:') || spec.startsWith('bun:');
+        const isRuntimeBuiltin = spec.startsWith('node:');
         if (!isRelative && !isRuntimeBuiltin) offenders.push(`${file} -> ${spec}`);
       }
     }
   }
-  assert.deepEqual(offenders, [], 'only relative imports and runtime builtins');
+  assert.deepEqual(offenders, [], 'only relative imports and node: builtins (no static bun: imports)');
 });
 
 test('no EventEmitter in the core stream (async generators instead)', async () => {
@@ -82,7 +82,7 @@ test('no EventEmitter in the core stream (async generators instead)', async () =
 test('no adapter-id branching inside core/', async () => {
   // `if (adapter.id === '<some harness>')` in core is rejected in review (ch. 8 §8.10).
   // The list below is the guard's own vocabulary — the one place core's tests name a harness.
-  const harnessIds = ['claude', 'codex', 'agy', 'opencode'];
+  const harnessIds = ['claude', 'codex', 'agy', 'opencode', 'pi'];
   const offenders: string[] = [];
   for (const file of await filesUnder(join(SRC, 'core'))) {
     const source = await readFile(file, 'utf8');

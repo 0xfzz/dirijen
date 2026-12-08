@@ -7,6 +7,7 @@ import {
   DialogClose,
   DialogHeader,
   DialogTitle,
+  Overridable,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -190,23 +191,29 @@ export function PastPromptsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Past prompts">
-      <DialogHeader>
-        <DialogTitle className="flex-1">Past prompts</DialogTitle>
-        <DialogClose label="Close past prompts" onClick={() => onOpenChange(false)} />
-      </DialogHeader>
-      <DialogBody>
-        <PastPromptsPanel
-          client={client}
-          session={session}
-          open={open}
-          showHeading={false}
-          onSelect={(text) => {
-            onSelectPrompt(text);
-            onOpenChange(false);
-          }}
-        />
-      </DialogBody>
-    </Dialog>
+    <Overridable
+      id="dialog.pastPrompts"
+      props={{ open, onOpenChange, client, session, onSelectPrompt }}
+      fallback={() => (
+        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Past prompts">
+          <DialogHeader>
+            <DialogTitle className="flex-1">Past prompts</DialogTitle>
+            <DialogClose label="Close past prompts" onClick={() => onOpenChange(false)} />
+          </DialogHeader>
+          <DialogBody>
+            <PastPromptsPanel
+              client={client}
+              session={session}
+              open={open}
+              showHeading={false}
+              onSelect={(text) => {
+                onSelectPrompt(text);
+                onOpenChange(false);
+              }}
+            />
+          </DialogBody>
+        </Dialog>
+      )}
+    />
   );
 }

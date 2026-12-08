@@ -2,7 +2,7 @@
  * SQLite-backed persistence adapter for `@dirijen/web` workspaces, strict
  * non-orphan session metadata, per-session composer drafts, and prompt history.
  *
- * Uses built-in `node:sqlite` (`DatabaseSync`, WAL + foreign keys) with
+ * Uses `@dirijen/core`'s portable `SqlDriver` (`bun:sqlite` on Bun, `node:sqlite` on Node, WAL + foreign keys) with
  * one-time automatic migration from legacy `workspaces.json` / `ui-sessions.json`
  * files when first opened on an existing state directory.
  */
@@ -164,7 +164,11 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
           try {
             const raw = JSON.parse(row.panes_json) as unknown;
             if (Array.isArray(raw) && raw.length > 0) parsedPanes = raw;
-          } catch {
+          } catch (error) {
+            console.warn(
+              `[state-store] malformed workspaces.panes_json for '${row.id}':`,
+              error instanceof Error ? error.message : String(error),
+            );
             parsedPanes = undefined;
           }
         }
@@ -192,7 +196,11 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
         if (row.prompt_attachments_json) {
           try {
             extraAttachments = JSON.parse(row.prompt_attachments_json) as Record<string, unknown>;
-          } catch {
+          } catch (error) {
+            console.warn(
+              `[state-store] malformed session_meta.prompt_attachments_json for '${row.session_id}':`,
+              error instanceof Error ? error.message : String(error),
+            );
             extraAttachments = {};
           }
         }
@@ -228,14 +236,22 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
           if (Array.isArray(parsedIds)) {
             sessionIds = parsedIds.filter((v): v is string => typeof v === 'string');
           }
-        } catch {
+        } catch (error) {
+          console.warn(
+            `[state-store] malformed panes.session_ids_json for '${row.id}':`,
+            error instanceof Error ? error.message : String(error),
+          );
           sessionIds = [];
         }
         let settings: Pane['settings'];
         if (row.settings_json) {
           try {
             settings = JSON.parse(row.settings_json) as Pane['settings'];
-          } catch {
+          } catch (error) {
+            console.warn(
+              `[state-store] malformed panes.settings_json for '${row.id}':`,
+              error instanceof Error ? error.message : String(error),
+            );
             settings = undefined;
           }
         }
@@ -369,7 +385,11 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
       try {
         const parsed = JSON.parse(row.references_json) as unknown;
         if (Array.isArray(parsed)) references = parsed as PromptReference[];
-      } catch {
+      } catch (error) {
+        console.warn(
+          `[state-store] malformed prompt_drafts.references_json for '${row.session_id}':`,
+          error instanceof Error ? error.message : String(error),
+        );
         references = [];
       }
       return {

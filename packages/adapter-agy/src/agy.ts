@@ -21,22 +21,17 @@
  */
 import type { AcpAdapterSpec } from '@dirijen/acp';
 import type { AttentionOption, AttentionRequestDraft, Question } from '@dirijen/core/adapter';
-import { get, str } from '@dirijen/exec';
+import { formatQuestionsDetail, get, obj, str } from '@dirijen/exec';
 import { readAgyHistory } from './agy-history.ts';
 import { listAgyMcpServers } from './agy-mcp.ts';
 import { listAgyConversations } from './agy-sessions.ts';
-
-const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 
 /** An option is either a bare string or an object with a label/value field. */
 function readOption(option: unknown, index: number): AttentionOption {
   if (typeof option === 'string') {
     return { id: `${index + 1}:${option}`, label: option, kind: 'other', severity: 'normal' };
   }
-  const record = asRecord(option);
+  const record = obj(option);
   if (!record) {
     const text = String(option);
     return { id: `${index + 1}:${text}`, label: text, kind: 'other', severity: 'normal' };
@@ -52,7 +47,7 @@ function readOption(option: unknown, index: number): AttentionOption {
  * `args.questions[]` shape, same option reading.
  */
 export function questionFromUpdate(update: unknown): AttentionRequestDraft | null {
-  const frame = asRecord(update);
+  const frame = obj(update);
   if (!frame) return null;
   if (frame.sessionUpdate !== 'tool_call' || frame.name !== 'ask_question') return null;
 
@@ -85,12 +80,7 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
   }
   if (questions.length === 0) return null;
 
-  const detail = questions
-    .map((question) => {
-      const opts = question.options?.map((option) => `  - ${option.label}`).join('\n');
-      return opts ? `${question.prompt}\n${opts}` : question.prompt;
-    })
-    .join('\n');
+  const detail = formatQuestionsDetail(questions);
 
   return {
     kind: 'question',
@@ -203,5 +193,5 @@ export const agySpec: AcpAdapterSpec = {
   // cannot be applied rather than returning nothing.
   nativeSessions: listAgyConversations,
   nativeHistory: readAgyHistory,
-  mcpServers: () => listAgyMcpServers(),
+  mcpServers: (mcpOpts) => listAgyMcpServers({ env: mcpOpts.env }),
 };

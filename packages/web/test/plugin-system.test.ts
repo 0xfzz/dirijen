@@ -220,8 +220,31 @@ function testContext(db: SqlDatabase, pluginId: string): PluginServerContext {
     hooks: createServerHookPipeline(),
     harness: { providers: [] },
     services: {
-      files: { listDirectory: async () => ({}), readText: async () => '' },
-      git: { readGitHistory: async () => ({}), readGitStatus: async () => ({}) },
+      files: {
+        listDirectory: async () => ({
+          ok: true,
+          kind: 'directory',
+          path: '',
+          entries: [],
+          truncated: false,
+          total: 0,
+        }),
+        readText: async () => ({
+          ok: true,
+          kind: 'text',
+          path: '',
+          fileKind: 'text',
+          text: '',
+          size: 0,
+          mtimeMs: 0,
+          truncated: false,
+          binary: false,
+        }),
+      },
+      git: {
+        readGitHistory: async () => ({ state: 'ok', commits: [] }),
+        readGitStatus: async () => ({ state: 'ok', files: [], omittedFiles: 0 }),
+      },
       transcriptMarkdown: { toMarkdown: () => '' },
     },
   };

@@ -10,6 +10,19 @@
  * must scan it too, or every primitive class (positioning, z-index, animations)
  * is dropped from the built CSS. */
 @source "../../../../web-sdk/src/ui/**/*.{ts,tsx}";
+/* Plugins style their UI with these same primitives and tokens, but their
+ * sources live outside this package — scan the tracked plugin roots or a
+ * plugin's own layout utilities (grid, flex-col, arbitrary sizes) vanish from
+ * the build and only its primitive defaults survive.
+ *
+ * `src/server/plugins/discovery.ts` (`defaultPluginSources`) is the canonical
+ * list; the two entries below must stay in step with its workspace roots, which
+ * `test/plugin-sources.test.ts` enforces. Its user-layer root
+ * (`<home>/.dirijen/plugins`) is deliberately not scanned: a machine path must
+ * never enter tracked CSS, so plugins installed outside the repo are limited to
+ * the primitives the shared kit already ships. */
+@source "../../../../../plugins/*/src/**/*.{ts,tsx}";
+@source "../../../../../.dirijen/plugins/*/src/**/*.{ts,tsx}";
 
 @custom-variant dark (&:is(.dark *));
 

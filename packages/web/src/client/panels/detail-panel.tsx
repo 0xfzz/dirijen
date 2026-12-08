@@ -4,7 +4,7 @@ import { ArrowsIn, ArrowsOut, X } from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import type { RightPanelId } from './panel-pins.ts';
-import { defaultInspectorPanelRegistry, type InspectorPanelRegistry } from './registry.tsx';
+import { type InspectorPanelRegistry, useInspectorPanelRegistry } from './registry.tsx';
 
 export type InspectorTab = RightPanelId;
 
@@ -34,12 +34,14 @@ export function DetailPanel({
   open = true,
   tab = 'overview',
   maximized = false,
-  registry = defaultInspectorPanelRegistry,
+  registry: explicitRegistry,
   onToggleMaximize,
   onClose,
   onOpenPolicy,
 }: DetailPanelProps) {
   const { client } = useApp();
+  const liveRegistry = useInspectorPanelRegistry();
+  const registry = explicitRegistry ?? liveRegistry;
 
   const activeTab: InspectorTab = registry.resolveActiveId(tab, session !== undefined);
   const plugin = registry.get(activeTab) ?? registry.plugins[0];

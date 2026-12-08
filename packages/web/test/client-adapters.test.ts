@@ -164,6 +164,50 @@ test('Segregated domain API adapters encode routes, query params, and snapshot h
   assert.equal(fullClient.baseUrl, 'http://127.0.0.1:4321');
 });
 
+test('EventsApi keeps its resume cursor in the core sequence space across plugin frames', async () => {
+  const encoder = new TextEncoder();
+  const transport = createHttpTransport({
+    baseUrl: 'http://127.0.0.1:4321',
+    fetchImpl: (async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('data: {"stream":"agent","seq":5,"event":{"type":"turn.started"}}\n\n'),
+          );
+          controller.enqueue(
+            encoder.encode(
+              'data: {"stream":"plugin","seq":1796643420147,"sessionId":"s1","pluginId":"pi-workflow","event":{"type":"workflow.todo"}}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              'data: {"stream":"pane","seq":1796643420148,"paneId":"pane_1","event":{"type":"pane.updated","pane":{"id":"pane_1","name":"Live","sessionIds":[],"createdAt":0}}}\n\n',
+            ),
+          );
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as typeof fetch,
+  });
+
+  const eventsApi = createEventsApi(transport);
+  await new Promise<void>((resolve) => {
+    let seen = 0;
+    const stream = eventsApi.events({
+      sessionId: 's1',
+      onItem: () => {
+        seen += 1;
+        if (seen < 3) return;
+        // Plugin and pane frames are live-only; letting one move the cursor would
+        // make the next reconnect ask for a seq far above every core event.
+        assert.equal(stream.lastSeq, 5);
+        stream.close();
+        resolve();
+      },
+    });
+  });
+});
+
 test('EventsApi and LogsApi track cursors across SSE frames without duplication', async () => {
   const urls: string[] = [];
   const encoder = new TextEncoder();

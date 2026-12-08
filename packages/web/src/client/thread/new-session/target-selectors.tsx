@@ -22,80 +22,65 @@ import {
   Laptop,
   X,
 } from '@phosphor-icons/react';
+import type { RefObject } from 'react';
 
-export interface TargetSelectorsProps {
-  readonly workspaces: readonly Workspace[];
-  readonly selectedWorkspaceId: string;
-  readonly selectedWorkspace: Workspace | undefined;
-  readonly creatingWorkspace: boolean;
-  readonly newWorkspaceName: string;
-  readonly workspaceError: string | null;
-  readonly folderChoices: readonly string[];
+export interface WorkspaceTargetController {
+  readonly list: readonly Workspace[];
+  readonly selectedId: string;
+  readonly selected: Workspace | undefined;
+  readonly creating: boolean;
+  readonly newName: string;
+  readonly error: string | null;
+  readonly popoverOpen: boolean;
+  readonly nameInputRef?: RefObject<HTMLInputElement | null> | undefined;
+  readonly onPopoverOpenChange: (open: boolean) => void;
+  readonly onChoose: (nextId: string) => void;
+  readonly onToggleCreate: (creating: boolean) => void;
+  readonly onNewNameChange: (name: string) => void;
+  readonly onBlur: () => void;
+  readonly onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
+}
+
+export interface FolderTargetController {
+  readonly choices: readonly string[];
   readonly cwd: string;
-  readonly folderError: string | null;
   readonly serverCwd: string;
-  readonly folderPopoverOpen: boolean;
-  readonly workspacePopoverOpen: boolean;
+  readonly error: string | null;
+  readonly popoverOpen: boolean;
   readonly browserOpen: boolean;
+  readonly cwdInputRef?: RefObject<HTMLInputElement | null> | undefined;
   readonly loadDirs: (path?: string) => Promise<FsDirsResponse>;
   readonly createDir: (parent: string, name: string) => Promise<FsDirsResponse>;
-  readonly onFolderPopoverOpenChange: (open: boolean) => void;
-  readonly onWorkspacePopoverOpenChange: (open: boolean) => void;
+  readonly onPopoverOpenChange: (open: boolean) => void;
   readonly onBrowserOpenChange: (open: boolean) => void;
-  readonly onChooseWorkspace: (nextId: string) => void;
-  readonly onToggleCreateWorkspace: (creating: boolean) => void;
-  readonly onNewWorkspaceNameChange: (name: string) => void;
-  readonly onWorkspaceBlur: () => void;
   readonly onCwdChange: (nextCwd: string) => void;
-  readonly onCwdBlur: () => void;
-  readonly onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
+  readonly onBlur: () => void;
+}
+
+export interface TargetSelectorsProps {
+  readonly workspace: WorkspaceTargetController;
+  readonly folder: FolderTargetController;
 }
 
 /**
  * Compact top bar above the onboarding/new-session composer for switching
  * the active working folder and workspace via clean inline popovers.
  */
-export function TargetSelectors({
-  workspaces,
-  selectedWorkspaceId,
-  selectedWorkspace,
-  creatingWorkspace,
-  newWorkspaceName,
-  workspaceError,
-  folderChoices,
-  cwd,
-  folderError,
-  serverCwd,
-  folderPopoverOpen,
-  workspacePopoverOpen,
-  browserOpen,
-  loadDirs,
-  createDir,
-  onFolderPopoverOpenChange,
-  onWorkspacePopoverOpenChange,
-  onBrowserOpenChange,
-  onChooseWorkspace,
-  onToggleCreateWorkspace,
-  onNewWorkspaceNameChange,
-  onWorkspaceBlur,
-  onCwdChange,
-  onCwdBlur,
-  onCreateWorktree,
-}: TargetSelectorsProps) {
-  const trimmedCwd = cwd.trim();
+export function TargetSelectors({ workspace, folder }: TargetSelectorsProps) {
+  const trimmedCwd = folder.cwd.trim();
   const folderLabel = trimmedCwd === '' ? 'Select folder' : folderName(trimmedCwd);
-  const showNewWorkspaceInput = workspaces.length === 0 || creatingWorkspace;
+  const showNewWorkspaceInput = workspace.list.length === 0 || workspace.creating;
   const workspaceLabel = showNewWorkspaceInput
-    ? newWorkspaceName.trim() || 'New workspace'
-    : (selectedWorkspace?.name ?? 'Select workspace');
+    ? workspace.newName.trim() || 'New workspace'
+    : (workspace.selected?.name ?? 'Select workspace');
 
   return (
     <div className="mb-2 flex flex-wrap items-center gap-1 px-0.5">
       <Popover
-        open={folderPopoverOpen}
+        open={folder.popoverOpen}
         onOpenChange={(open) => {
-          onFolderPopoverOpenChange(open);
-          if (!open) onBrowserOpenChange(false);
+          folder.onPopoverOpenChange(open);
+          if (!open) folder.onBrowserOpenChange(false);
         }}
       >
         <PopoverTrigger
@@ -106,7 +91,7 @@ export function TargetSelectors({
           title={trimmedCwd === '' ? 'Choose working folder' : trimmedCwd}
           className={cn(
             'h-7 max-w-56 gap-1.5 rounded-lg px-2 text-ui-sm font-medium text-muted-foreground hover:text-foreground',
-            folderError !== null ? 'text-destructive' : '',
+            folder.error !== null ? 'text-destructive' : '',
           )}
         >
           <FolderSimple size={14} className="shrink-0 opacity-80" aria-hidden="true" />
@@ -119,14 +104,14 @@ export function TargetSelectors({
           align="start"
           className="w-[min(30rem,calc(100vw-24px))] space-y-2.5 p-3"
         >
-          {browserOpen ? (
+          {folder.browserOpen ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <Button
                   type="button"
                   variant="ghost"
                   size="xs"
-                  onClick={() => onBrowserOpenChange(false)}
+                  onClick={() => folder.onBrowserOpenChange(false)}
                   className="-ml-1 gap-1 px-1.5 text-muted-foreground hover:text-foreground"
                 >
                   <ArrowLeft size={12} aria-hidden="true" />
@@ -135,15 +120,15 @@ export function TargetSelectors({
                 <span className="text-ui-xs font-medium text-muted-foreground">Browse folders</span>
               </div>
               <FolderBrowser
-                loadDirs={loadDirs}
-                createDir={createDir}
-                initialPath={trimmedCwd || serverCwd}
+                loadDirs={folder.loadDirs}
+                createDir={folder.createDir}
+                initialPath={trimmedCwd || folder.serverCwd}
                 selectedPaths={trimmedCwd ? [trimmedCwd] : []}
                 selectCurrentLabel="Use folder"
                 onSelect={(picked) => {
-                  onCwdChange(picked);
-                  onBrowserOpenChange(false);
-                  onFolderPopoverOpenChange(false);
+                  folder.onCwdChange(picked);
+                  folder.onBrowserOpenChange(false);
+                  folder.onPopoverOpenChange(false);
                 }}
               />
             </div>
@@ -154,37 +139,38 @@ export function TargetSelectors({
                   Working folder
                 </Label>
                 <Input
+                  ref={folder.cwdInputRef}
                   id="new-session-cwd"
-                  value={cwd}
+                  value={folder.cwd}
                   required
                   aria-required="true"
-                  aria-invalid={folderError !== null ? true : undefined}
-                  aria-describedby={folderError !== null ? 'new-session-cwd-error' : undefined}
-                  onChange={(event) => onCwdChange(event.target.value)}
-                  onBlur={onCwdBlur}
+                  aria-invalid={folder.error !== null ? true : undefined}
+                  aria-describedby={folder.error !== null ? 'new-session-cwd-error' : undefined}
+                  onChange={(event) => folder.onCwdChange(event.target.value)}
+                  onBlur={folder.onBlur}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && cwd.trim() !== '') {
+                    if (event.key === 'Enter' && folder.cwd.trim() !== '') {
                       event.preventDefault();
-                      onFolderPopoverOpenChange(false);
+                      folder.onPopoverOpenChange(false);
                     }
                   }}
-                  placeholder={serverCwd || '/path/to/project'}
+                  placeholder={folder.serverCwd || '/path/to/project'}
                   spellCheck={false}
                   autoComplete="off"
                   className="h-8 font-mono text-ui-xs touch-or-compact:text-base"
                 />
-                {folderError === null ? null : (
+                {folder.error === null ? null : (
                   <p id="new-session-cwd-error" role="alert" className="text-ui-2xs text-destructive">
-                    {folderError}
+                    {folder.error}
                   </p>
                 )}
               </div>
 
-              {folderChoices.length > 0 ? (
+              {folder.choices.length > 0 ? (
                 <div className="space-y-1">
                   <div className="text-ui-2xs font-medium text-muted-foreground">Recent folders</div>
                   <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto">
-                    {folderChoices.map((path) => (
+                    {folder.choices.map((path) => (
                       <OptionListItem
                         key={path}
                         label={folderName(path)}
@@ -192,8 +178,8 @@ export function TargetSelectors({
                         descriptionMono
                         selected={trimmedCwd === path}
                         onClick={() => {
-                          onCwdChange(path);
-                          onFolderPopoverOpenChange(false);
+                          folder.onCwdChange(path);
+                          folder.onPopoverOpenChange(false);
                         }}
                       />
                     ))}
@@ -206,20 +192,20 @@ export function TargetSelectors({
                   type="button"
                   variant="outline"
                   size="xs"
-                  onClick={() => onBrowserOpenChange(true)}
+                  onClick={() => folder.onBrowserOpenChange(true)}
                   className="gap-1.5"
                 >
                   <FolderOpen size={13} aria-hidden="true" />
                   <span>Browse…</span>
                 </Button>
-                {onCreateWorktree !== undefined && selectedWorkspace && trimmedCwd !== '' ? (
+                {workspace.onCreateWorktree !== undefined && workspace.selected && trimmedCwd !== '' ? (
                   <Button
                     type="button"
                     variant="ghost"
                     size="xs"
                     onClick={() => {
-                      onFolderPopoverOpenChange(false);
-                      onCreateWorktree(selectedWorkspace);
+                      folder.onPopoverOpenChange(false);
+                      if (workspace.selected) workspace.onCreateWorktree?.(workspace.selected);
                     }}
                     className="gap-1.5 text-muted-foreground hover:text-foreground"
                   >
@@ -233,7 +219,7 @@ export function TargetSelectors({
         </PopoverContent>
       </Popover>
 
-      <Popover open={workspacePopoverOpen} onOpenChange={onWorkspacePopoverOpenChange}>
+      <Popover open={workspace.popoverOpen} onOpenChange={workspace.onPopoverOpenChange}>
         <PopoverTrigger
           id="new-session-workspace-trigger"
           variant="ghost"
@@ -241,7 +227,7 @@ export function TargetSelectors({
           aria-label={`Workspace: ${workspaceLabel}`}
           className={cn(
             'h-7 max-w-48 gap-1.5 rounded-lg px-2 text-ui-sm font-medium text-muted-foreground hover:text-foreground',
-            workspaceError !== null ? 'text-destructive' : '',
+            workspace.error !== null ? 'text-destructive' : '',
           )}
         >
           <Laptop size={14} className="shrink-0 opacity-80" aria-hidden="true" />
@@ -263,12 +249,12 @@ export function TargetSelectors({
                 >
                   New workspace
                 </Label>
-                {workspaces.length > 0 ? (
+                {workspace.list.length > 0 ? (
                   <IconButton
                     label="Choose existing workspace"
                     variant="ghost"
                     size="icon-sm"
-                    onClick={() => onToggleCreateWorkspace(false)}
+                    onClick={() => workspace.onToggleCreate(false)}
                     className="size-6"
                   >
                     <X size={12} aria-hidden="true" />
@@ -276,27 +262,28 @@ export function TargetSelectors({
                 ) : null}
               </div>
               <Input
+                ref={workspace.nameInputRef}
                 id="new-session-workspace-name"
-                value={newWorkspaceName}
+                value={workspace.newName}
                 required
                 aria-required="true"
-                aria-invalid={workspaceError !== null ? true : undefined}
-                aria-describedby={workspaceError !== null ? 'new-session-workspace-error' : undefined}
-                onChange={(event) => onNewWorkspaceNameChange(event.target.value)}
-                onBlur={onWorkspaceBlur}
+                aria-invalid={workspace.error !== null ? true : undefined}
+                aria-describedby={workspace.error !== null ? 'new-session-workspace-error' : undefined}
+                onChange={(event) => workspace.onNewNameChange(event.target.value)}
+                onBlur={workspace.onBlur}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && newWorkspaceName.trim() !== '') {
+                  if (event.key === 'Enter' && workspace.newName.trim() !== '') {
                     event.preventDefault();
-                    onWorkspacePopoverOpenChange(false);
+                    workspace.onPopoverOpenChange(false);
                   }
                 }}
                 placeholder="e.g. Work, Personal, Research"
                 autoComplete="off"
                 className="h-8 text-ui-xs touch-or-compact:text-base"
               />
-              {workspaceError === null ? null : (
+              {workspace.error === null ? null : (
                 <p id="new-session-workspace-error" role="alert" className="text-ui-2xs text-destructive">
-                  {workspaceError}
+                  {workspace.error}
                 </p>
               )}
               <div className="flex justify-end">
@@ -304,8 +291,8 @@ export function TargetSelectors({
                   type="button"
                   variant="secondary"
                   size="xs"
-                  disabled={newWorkspaceName.trim() === ''}
-                  onClick={() => onWorkspacePopoverOpenChange(false)}
+                  disabled={workspace.newName.trim() === ''}
+                  onClick={() => workspace.onPopoverOpenChange(false)}
                 >
                   Done
                 </Button>
@@ -315,14 +302,14 @@ export function TargetSelectors({
             <>
               <div className="text-ui-xs font-medium text-foreground">Workspace</div>
               <div className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
-                {workspaces.map((ws) => (
+                {workspace.list.map((ws) => (
                   <OptionListItem
                     key={ws.id}
                     label={ws.name}
-                    selected={ws.id === selectedWorkspaceId}
+                    selected={ws.id === workspace.selectedId}
                     onClick={() => {
-                      onChooseWorkspace(ws.id);
-                      onWorkspacePopoverOpenChange(false);
+                      workspace.onChoose(ws.id);
+                      workspace.onPopoverOpenChange(false);
                     }}
                   />
                 ))}
@@ -332,7 +319,7 @@ export function TargetSelectors({
                   type="button"
                   variant="ghost"
                   size="xs"
-                  onClick={() => onToggleCreateWorkspace(true)}
+                  onClick={() => workspace.onToggleCreate(true)}
                   className="w-full justify-start gap-1.5 text-muted-foreground hover:text-foreground"
                 >
                   <FolderPlus size={13} aria-hidden="true" />

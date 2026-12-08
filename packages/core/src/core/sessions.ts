@@ -6,8 +6,8 @@
  *     `guards`, writes state through `lifecycle`, and delegates the heavy work.
  *   - It receives an `AgentAdapter` **value** and never imports `adapters/`, so
  *     the port stays one-way (Ports & Adapters).
- *   - Collaborators are built once and injected (`factory`, `reducer`, `turn`,
- *     `models`, `workspaces`, `queue`), so each is testable without a runtime.
+ *   - Collaborators are built once and injected (`factory`, `lifecycle`, `models`,
+ *     `reduce`, `queue`, `turns`), so each is testable without a runtime.
  *   - Attention travels as **values** (`Acceptance`), never exceptions.
  *   - All I/O is `ctx`.
  */
@@ -147,21 +147,32 @@ function matches(session: Session, filter: SessionFilter): boolean {
 
 /** A configuration value must match its option: a choice, a flag, or text. */
 function assertConfigValue(option: ConfigOption, value: string | boolean): void {
-  if (option.type === 'boolean' && typeof value !== 'boolean') {
-    throw new DirijenError('INVALID_STATE', `'${option.id}' takes true or false`);
-  }
-  if (option.type === 'text' && typeof value !== 'string') {
-    throw new DirijenError('INVALID_STATE', `'${option.id}' takes text`);
-  }
-  if (option.type === 'select') {
-    const choices = option.choices ?? [];
-    if (typeof value !== 'string' || !choices.some((choice) => choice.value === value)) {
-      const offered = choices.map((choice) => choice.value).join(', ');
-      throw new DirijenError(
-        'INVALID_STATE',
-        `'${value}' is not a choice for '${option.id}'`,
-        `Choices: ${offered}.`,
-      );
+  switch (option.type) {
+    case 'boolean':
+      if (typeof value !== 'boolean') {
+        throw new DirijenError('INVALID_STATE', `'${option.id}' takes true or false`);
+      }
+      return;
+    case 'text':
+      if (typeof value !== 'string') {
+        throw new DirijenError('INVALID_STATE', `'${option.id}' takes text`);
+      }
+      return;
+    case 'select': {
+      const choices = option.choices ?? [];
+      if (typeof value !== 'string' || !choices.some((choice) => choice.value === value)) {
+        const offered = choices.map((choice) => choice.value).join(', ');
+        throw new DirijenError(
+          'INVALID_STATE',
+          `'${value}' is not a choice for '${option.id}'`,
+          `Choices: ${offered}.`,
+        );
+      }
+      return;
+    }
+    default: {
+      const unhandled: never = option.type;
+      throw new DirijenError('INVALID_STATE', `unsupported config option type '${String(unhandled)}'`);
     }
   }
 }
@@ -375,7 +386,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       const newest = store
         .allSessions()
         .filter((session) => matches(session, filter))
-        .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        .sort(byRecency)[0];
       if (!newest) {
         throw new DirijenError(
           'SESSION_NOT_FOUND',
@@ -558,6 +569,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
         env: opts.env,
         bus,
         lifecycle,
+        log: ctx.log,
         refresh: mcpOpts?.refresh,
       });
     },

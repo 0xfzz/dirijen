@@ -56,6 +56,14 @@ export function createFs(): CoreCtx['fs'] {
       // `mode` is ignored for a directory that already exists; tighten it.
       await chmod(path, 0o700).catch(() => undefined);
     },
+    chmodIfExists: async (path, mode) => {
+      try {
+        await stat(path);
+        await chmod(path, mode);
+      } catch {
+        /* absent (e.g. -wal/-shm cleaned after checkpoint) */
+      }
+    },
     size: async (path) => {
       try {
         return (await stat(path)).size;

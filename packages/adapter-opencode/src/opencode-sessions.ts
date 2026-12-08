@@ -9,13 +9,11 @@
  * `_meta['opencode/child-session']` so we can exclude them cleanly.
  */
 import { type CoreCtx, createCtx, type NativeSessionInfo } from '@dirijen/core/adapter';
+import { isRecord, type JsonRpcStdioTransport, startJsonRpcStdioTransport } from '@dirijen/exec';
 
 const LIST_LIMIT = 200;
 const MAX_PAGES = 10;
 const LIST_TIMEOUT_MS = 30_000;
-
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function parseUpdatedAt(raw: unknown): number | undefined {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
@@ -37,10 +35,10 @@ export function sessionsFromAcpList(sessions: unknown, cwd?: string): NativeSess
   if (!Array.isArray(sessions)) return [];
   const found: NativeSessionInfo[] = [];
   for (const raw of sessions) {
-    if (!isObj(raw)) continue;
+    if (!isRecord(raw)) continue;
     const id = typeof raw.sessionId === 'string' ? raw.sessionId : '';
     if (id === '') continue;
-    if (isObj(raw._meta) && raw._meta['opencode/child-session'] !== undefined) continue;
+    if (isRecord(raw._meta) && raw._meta['opencode/child-session'] !== undefined) continue;
     const directory = typeof raw.cwd === 'string' && raw.cwd !== '' ? raw.cwd : undefined;
     if (cwd !== undefined && directory !== cwd) continue;
     const title = typeof raw.title === 'string' && raw.title.trim() !== '' ? raw.title.trim() : undefined;
@@ -68,66 +66,42 @@ export async function listOpencodeSessions(opts: {
   signal?: AbortSignal;
 }): Promise<NativeSessionInfo[]> {
   const ctx = opts.ctx ?? createCtx({ quiet: true });
-  const child = ctx.spawn('opencode', ['acp'], {
+  let transport: JsonRpcStdioTransport | undefined;
+  // Replies are matched by JSON-RPC id; the transport also drains stderr and fails
+  // pending requests when the child exits.
+  const onMessage = (msg: Record<string, unknown>): void => {
+    if (typeof msg.id !== 'number') return;
+    transport?.resolvePending(String(msg.id), msg);
+  };
+  const started = startJsonRpcStdioTransport({
+    ctx,
+    argv: ['opencode', 'acp'],
     env: opts.env,
-    ...(opts.signal ? { signal: opts.signal } : {}),
+    label: 'opencode acp',
+    onMessage,
   });
+  transport = started;
+  const onAbort = (): void => void started.close();
+  if (opts.signal?.aborted) onAbort();
+  else opts.signal?.addEventListener('abort', onAbort, { once: true });
 
   let nextId = 1;
-  const pending = new Map<number, { resolve: (msg: Obj) => void; reject: (err: Error) => void }>();
-  let dead = false;
-
-  const failAll = (err: Error) => {
-    dead = true;
-    for (const entry of pending.values()) entry.reject(err);
-    pending.clear();
+  const request = (method: string, params: unknown): Promise<Record<string, unknown>> => {
+    const id = nextId++;
+    return started.request<Record<string, unknown>>(String(id), method, {
+      jsonrpc: '2.0',
+      id,
+      method,
+      params,
+    });
   };
 
-  void (async () => {
-    try {
-      for await (const line of ctx.lines(child.stdout)) {
-        if (!line.trim()) continue;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (!isObj(parsed) || typeof parsed.id !== 'number') continue;
-        const entry = pending.get(parsed.id);
-        if (!entry) continue;
-        pending.delete(parsed.id);
-        entry.resolve(parsed);
-      }
-    } catch {
-      /* child closed */
-    }
-  })();
-
-  // A dead child answers nothing, and `ctx.spawn` already installed the stdin 'error'
-  // guard that keeps a mid-write EPIPE from becoming an uncaught exception.
-  void child.exited.then(() => failAll(new Error('opencode acp exited')));
-
-  const request = (method: string, params: unknown): Promise<Obj> =>
-    new Promise((resolve, reject) => {
-      if (dead) {
-        reject(new Error('opencode acp exited'));
-        return;
-      }
-      const id = nextId++;
-      pending.set(id, { resolve, reject });
-      child.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-    });
-
-  const timer = setTimeout(() => {
-    failAll(new Error('opencode session/list timed out'));
-    void child.stop();
-  }, LIST_TIMEOUT_MS);
+  const timer = setTimeout(() => void started.close(), LIST_TIMEOUT_MS);
   timer.unref();
 
   try {
     const init = await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    if (isObj(init.error)) return [];
+    if (isRecord(init.error)) return [];
 
     const out: NativeSessionInfo[] = [];
     const seen = new Set<string>();
@@ -139,7 +113,7 @@ export async function listOpencodeSessions(opts: {
       if (cursor !== undefined) params.cursor = cursor;
 
       const reply = await request('session/list', params);
-      if (isObj(reply.error) || !isObj(reply.result)) break;
+      if (isRecord(reply.error) || !isRecord(reply.result)) break;
 
       for (const item of sessionsFromAcpList(reply.result.sessions, opts.cwd)) {
         if (seen.has(item.nativeId)) continue;
@@ -160,7 +134,7 @@ export async function listOpencodeSessions(opts: {
     return [];
   } finally {
     clearTimeout(timer);
-    child.end();
-    await child.stop();
+    opts.signal?.removeEventListener('abort', onAbort);
+    await started.close();
   }
 }

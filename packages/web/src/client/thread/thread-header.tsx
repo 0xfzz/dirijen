@@ -39,7 +39,6 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import { PanelLauncher } from '../panels/panel-launcher.tsx';
-import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionStateLabel } from '../sidebar/session-title.ts';
 import { ThemeControl } from '../theme/theme-control.tsx';
 import { useAction } from './controls/action.ts';
@@ -48,6 +47,7 @@ import { availability, firstReason, idleAvailability } from './controls/capabili
 import { ExportDialog, useSessionExport } from './controls/export-control.tsx';
 import { RefusalNotice } from './controls/refusal.tsx';
 import { RenameDialog } from './controls/rename-dialog.tsx';
+import { usePaneActions } from './pane-actions-context.tsx';
 
 export interface SplitCandidate {
   readonly id: string;
@@ -57,29 +57,20 @@ export interface SplitCandidate {
 }
 
 interface ThreadHeaderProps {
-  session: Session | undefined;
-  title: string;
-  status: EventHubStatus;
-  waitingCount?: number;
-  compact?: boolean;
-  sessionsOpen?: boolean;
-  activePanel?: RightPanelId | null | undefined;
+  readonly session: Session | undefined;
+  readonly title: string;
+  readonly waitingCount?: number;
   /** False inside individual split-pane cells when workspace chrome owns top controls. */
-  showShellControls?: boolean;
+  readonly showShellControls?: boolean;
   /** Highlight when this pane is the active target for the single composer. */
-  isFocusedPane?: boolean;
+  readonly isFocusedPane?: boolean;
   /** True when this pane is expanded fullscreen over sibling panes. */
-  isMaximizedPane?: boolean;
+  readonly isMaximizedPane?: boolean;
   /** 1-based slot number shown inside split pane headers to match the composer target strip. */
-  paneNumber?: number | undefined;
-  onToggleSessions?: (() => void) | undefined;
-  onTogglePanel?: ((panel: RightPanelId) => void) | undefined;
-  onDelete?: ((session: Session) => void) | undefined;
-  onClosePane?: (() => void) | undefined;
-  onToggleMaximizePane?: (() => void) | undefined;
-  onCreateNamedPane?: (() => void) | undefined;
-  splitCandidates?: readonly SplitCandidate[] | undefined;
-  onSplitWithSession?: ((sessionId: string) => void) | undefined;
+  readonly paneNumber?: number | undefined;
+  readonly onClosePane?: (() => void) | undefined;
+  readonly onToggleMaximizePane?: (() => void) | undefined;
+  readonly splitCandidates?: readonly SplitCandidate[] | undefined;
 }
 
 /** Connection state: silent when live, clear badge only when reconnecting. */
@@ -141,24 +132,27 @@ function MenuItem({
 export function ThreadHeader({
   session,
   title,
-  status,
   waitingCount = 0,
-  compact: isCompact = false,
-  sessionsOpen = false,
-  activePanel = null,
   showShellControls = true,
   isFocusedPane = false,
   isMaximizedPane = false,
   paneNumber,
-  onToggleSessions,
-  onTogglePanel,
-  onDelete,
   onClosePane,
   onToggleMaximizePane,
-  onCreateNamedPane,
   splitCandidates,
-  onSplitWithSession,
 }: ThreadHeaderProps) {
+  const {
+    status,
+    compact: isCompact,
+    sessionsOpen,
+    activePanel,
+    onToggleSessions,
+    onTogglePanel,
+    onDeleteSession,
+    onCreateNamedPane,
+    onOpenInPane,
+  } = usePaneActions();
+
   const client = useSessionApi();
   const adapterApi = useAdapterApi();
   const { upsertSession } = useSessionSync();
@@ -218,6 +212,10 @@ export function ThreadHeader({
   const activeTurn = session?.state === 'working' || session?.state === 'starting';
   const showStateBadge = session !== undefined && session.state !== 'idle';
   const compactSplitCell = isCompact && !showShellControls && !isMaximizedPane;
+  const effectiveCreateNamedPane = showShellControls ? onCreateNamedPane : undefined;
+  const effectiveSplitWithSession = showShellControls ? onOpenInPane : undefined;
+  const effectiveToggleMaximize = showShellControls ? undefined : onToggleMaximizePane;
+  const effectiveClosePane = showShellControls ? undefined : onClosePane;
 
   return (
     <>
@@ -391,16 +389,16 @@ export function ThreadHeader({
                     </div>
                   </div>
                 </DropdownMenuItem>
-                {onToggleMaximizePane !== undefined ||
+                {effectiveToggleMaximize !== undefined ||
                 (showShellControls &&
-                  (onCreateNamedPane !== undefined ||
-                    (onSplitWithSession !== undefined &&
+                  (effectiveCreateNamedPane !== undefined ||
+                    (effectiveSplitWithSession !== undefined &&
                       splitCandidates !== undefined &&
                       splitCandidates.length > 0))) ? (
                   <>
                     <DropdownMenuSeparator />
-                    {onToggleMaximizePane !== undefined ? (
-                      <DropdownMenuItem data-ui="pane-fullscreen-toggle" onSelect={onToggleMaximizePane}>
+                    {effectiveToggleMaximize !== undefined ? (
+                      <DropdownMenuItem data-ui="pane-fullscreen-toggle" onSelect={effectiveToggleMaximize}>
                         {isMaximizedPane ? (
                           <ArrowsInSimple
                             size={14}
@@ -419,25 +417,25 @@ export function ThreadHeader({
                         </span>
                       </DropdownMenuItem>
                     ) : null}
-                    {showShellControls && onCreateNamedPane !== undefined ? (
-                      <DropdownMenuItem data-ui="new-pane-trigger" onSelect={onCreateNamedPane}>
+                    {showShellControls && effectiveCreateNamedPane !== undefined ? (
+                      <DropdownMenuItem data-ui="new-pane-trigger" onSelect={effectiveCreateNamedPane}>
                         <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span className="text-ui-sm">New pane…</span>
                       </DropdownMenuItem>
                     ) : showShellControls &&
-                      onSplitWithSession !== undefined &&
+                      effectiveSplitWithSession !== undefined &&
                       splitCandidates !== undefined &&
                       splitCandidates.length > 0 ? (
                       <DropdownMenuSub>
                         <DropdownMenuSubTrigger data-ui="split-pane-trigger">
                           <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span className="text-ui-sm">Split view with…</span>
+                          <span className="text-ui-sm">Add to pane…</span>
                         </DropdownMenuSubTrigger>
                         <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
                           {splitCandidates.map((candidate) => (
                             <DropdownMenuItem
                               key={candidate.id}
-                              onSelect={() => onSplitWithSession(candidate.id)}
+                              onSelect={() => effectiveSplitWithSession(candidate.id)}
                             >
                               <div className="flex min-w-0 flex-1 items-center gap-2">
                                 <span className="min-w-0 flex-1 truncate text-ui-sm">{candidate.title}</span>
@@ -490,8 +488,8 @@ export function ThreadHeader({
                   reason={null}
                   onSelect={archive}
                 />
-                {onDelete === undefined ? null : (
-                  <DropdownMenuItem variant="destructive" onSelect={() => onDelete(session)}>
+                {onDeleteSession === undefined ? null : (
+                  <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
                     <Trash size={14} className="shrink-0" aria-hidden="true" />
                     <span className="text-ui-sm">Delete permanently…</span>
                   </DropdownMenuItem>
@@ -517,14 +515,14 @@ export function ThreadHeader({
             />
           ) : null}
 
-          {onClosePane === undefined ? null : (
+          {effectiveClosePane === undefined ? null : (
             <Tooltip>
               <TooltipTrigger asChild>
                 <IconButton
                   label={`Close pane (${title})`}
                   size="icon-sm"
                   data-ui="close-pane"
-                  onClick={onClosePane}
+                  onClick={effectiveClosePane}
                   className={cn(
                     'text-muted-foreground hover:text-foreground',
                     compactSplitCell ? 'size-6' : 'size-7',

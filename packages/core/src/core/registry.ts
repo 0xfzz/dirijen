@@ -73,6 +73,7 @@ export function toAdapterInfo(
     capabilities: adapter.capabilities,
     auth: adapter.auth,
     attention: adapter.attention,
+    onNoAnswer: adapter.onNoAnswer,
     probe,
     source,
     models: {

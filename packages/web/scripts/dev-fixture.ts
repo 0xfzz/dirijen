@@ -14,10 +14,10 @@
  * end of the pipe is `test/fixtures/agent.mjs`, which speaks the same NDJSON
  * convention a real CLI does.
  *
- *   node scripts/dev-fixture.ts                 # http://127.0.0.1:8792
- *   node scripts/dev-fixture.ts --port 9000
- *   node scripts/dev-fixture.ts --no-perm       # skip the blocking permission ask
- *   node scripts/dev-fixture.ts --ask           # ask a turn-ending question
+ *   bun scripts/dev-fixture.ts                 # http://127.0.0.1:8792
+ *   bun scripts/dev-fixture.ts --port 9000
+ *   bun scripts/dev-fixture.ts --no-perm       # skip the blocking permission ask
+ *   bun scripts/dev-fixture.ts --ask           # ask a turn-ending question
  *
  * This is a development and verification tool. It is not the product entrypoint
  * and it never claims to be: `server.ts` is what `dirijen-web` runs.

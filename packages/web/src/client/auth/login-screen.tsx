@@ -16,7 +16,7 @@ import {
   useFieldControl,
 } from '@dirijen/web-sdk/ui';
 import { Eye, EyeSlash, LockKey, SignIn, WarningCircle } from '@phosphor-icons/react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type RefObject, useRef, useState } from 'react';
 import { shouldShowFieldError, validateRequiredText } from '../lib/form-validation.ts';
 
 interface LoginScreenProps {
@@ -26,6 +26,7 @@ interface LoginScreenProps {
 }
 
 function PassphraseInput({
+  inputRef,
   value,
   disabled,
   reveal,
@@ -34,6 +35,7 @@ function PassphraseInput({
   onBlur,
   onToggleReveal,
 }: {
+  inputRef: RefObject<HTMLInputElement | null>;
   value: string;
   disabled: boolean;
   reveal: boolean;
@@ -46,6 +48,7 @@ function PassphraseInput({
   return (
     <div id="dirijen-passphrase-field" className="relative flex items-center">
       <Input
+        ref={inputRef}
         {...fieldProps}
         type={reveal ? 'text' : 'password'}
         autoComplete="current-password"
@@ -79,6 +82,7 @@ function PassphraseInput({
  * refresh cookies on sign-in.
  */
 export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }: LoginScreenProps) {
+  const passphraseInputRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState('');
   const [reveal, setReveal] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -97,7 +101,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
     if (submitting) return;
     setAttempted(true);
     if (requiredError !== null) {
-      document.getElementById('dirijen-passphrase')?.focus();
+      passphraseInputRef.current?.focus();
       return;
     }
 
@@ -152,6 +156,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
             )}
             <Field label="Passphrase" htmlFor="dirijen-passphrase" required error={fieldError}>
               <PassphraseInput
+                inputRef={passphraseInputRef}
                 value={password}
                 disabled={submitting}
                 reveal={reveal}

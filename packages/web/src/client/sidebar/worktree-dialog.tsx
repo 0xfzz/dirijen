@@ -10,13 +10,14 @@ import {
   DialogTitle,
   Field,
   Input,
+  Overridable,
   Select,
   SelectItem,
   useToast,
 } from '@dirijen/web-sdk/ui';
 import { folderName, shortPath } from '@dirijen/web-sdk/ui/format';
 import { GitBranch } from '@phosphor-icons/react';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkspaceApi } from '../hooks/app-context.tsx';
 import { shouldShowFieldError, validateGitBranchName } from '../lib/form-validation.ts';
 import { type Refusal, RefusalNotice, refusalOf } from '../thread/controls/refusal.tsx';
@@ -44,6 +45,8 @@ export function WorktreeDialog({
 }: WorktreeDialogProps) {
   const client = useWorkspaceApi();
   const toast = useToast();
+  const branchInputRef = useRef<HTMLInputElement>(null);
+  const baseInputRef = useRef<HTMLInputElement>(null);
 
   const gitRoots = useMemo(() => {
     const roots: Array<{ cwd: string; label: string }> = [];
@@ -94,11 +97,11 @@ export function WorktreeDialog({
     if (!workspace || pending) return;
     setAttempted(true);
     if (rawBranchError !== null) {
-      document.getElementById('worktree-branch')?.focus();
+      branchInputRef.current?.focus();
       return;
     }
     if (rawBaseError !== null) {
-      document.getElementById('worktree-base')?.focus();
+      baseInputRef.current?.focus();
       return;
     }
 
@@ -120,87 +123,100 @@ export function WorktreeDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} aria-label="New git worktree">
-      <DialogHeader>
-        <div className="min-w-0 flex-1">
-          <DialogTitle className="flex items-center gap-2">
-            <GitBranch size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="truncate">New isolated branch worktree</span>
-          </DialogTitle>
-          <DialogDescription>
-            Creates a linked worktree folder next to the repo so parallel chats stay isolated.
-          </DialogDescription>
-        </div>
-        <DialogClose label="Close new git worktree dialog" onClick={() => onOpenChange(false)} />
-      </DialogHeader>
+    <Overridable
+      id="dialog.worktree"
+      props={{ open, onOpenChange, workspace, candidateFolders, defaultRepoCwd, onCreated }}
+      fallback={() => (
+        <Dialog open={open} onOpenChange={onOpenChange} aria-label="New git worktree">
+          <DialogHeader>
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="flex items-center gap-2">
+                <GitBranch size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate">New isolated branch worktree</span>
+              </DialogTitle>
+              <DialogDescription>
+                Creates a linked worktree folder next to the repo so parallel chats stay isolated.
+              </DialogDescription>
+            </div>
+            <DialogClose label="Close new git worktree dialog" onClick={() => onOpenChange(false)} />
+          </DialogHeader>
 
-      <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-        <DialogBody>
-          <div className="space-y-3 pt-1">
-            <RefusalNotice refusal={refusal} />
+          <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+            <DialogBody>
+              <div className="space-y-3 pt-1">
+                <RefusalNotice refusal={refusal} />
 
-            {gitRoots.length > 1 ? (
-              <Field label="Repository folder" htmlFor="worktree-repo" required>
-                <Select id="worktree-repo" value={repoCwd} onValueChange={setRepoCwd} disabled={pending}>
-                  {gitRoots.map((root) => (
-                    <SelectItem key={root.cwd} value={root.cwd} title={root.cwd}>
-                      {root.label} ({shortPath(root.cwd, 2)})
-                    </SelectItem>
-                  ))}
-                </Select>
-              </Field>
-            ) : gitRoots[0] ? (
-              <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-ui-xs text-muted-foreground">
-                Repository:{' '}
-                <span className="font-mono text-foreground" title={gitRoots[0].cwd}>
-                  {shortPath(gitRoots[0].cwd, 3)}
-                </span>
+                {gitRoots.length > 1 ? (
+                  <Field label="Repository folder" htmlFor="worktree-repo" required>
+                    <Select id="worktree-repo" value={repoCwd} onValueChange={setRepoCwd} disabled={pending}>
+                      {gitRoots.map((root) => (
+                        <SelectItem key={root.cwd} value={root.cwd} title={root.cwd}>
+                          {root.label} ({shortPath(root.cwd, 2)})
+                        </SelectItem>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : gitRoots[0] ? (
+                  <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-ui-xs text-muted-foreground">
+                    Repository:{' '}
+                    <span className="font-mono text-foreground" title={gitRoots[0].cwd}>
+                      {shortPath(gitRoots[0].cwd, 3)}
+                    </span>
+                  </div>
+                ) : null}
+
+                <Field label="New branch name" htmlFor="worktree-branch" required error={branchError}>
+                  <Input
+                    ref={branchInputRef}
+                    id="worktree-branch"
+                    value={branch}
+                    required
+                    disabled={pending}
+                    onChange={(event) => setBranch(event.target.value)}
+                    onBlur={() => setBranchTouched(true)}
+                    placeholder="e.g. feat/auth-flow"
+                    enterKeyHint="next"
+                    spellCheck={false}
+                    autoComplete="off"
+                    autoFocus
+                    className="font-mono compact:text-ui-sm"
+                  />
+                </Field>
+
+                <Field label="Base branch or commit" htmlFor="worktree-base" error={baseError}>
+                  <Input
+                    ref={baseInputRef}
+                    id="worktree-base"
+                    value={baseBranch}
+                    disabled={pending}
+                    onChange={(event) => setBaseBranch(event.target.value)}
+                    onBlur={() => setBaseTouched(true)}
+                    placeholder="Current HEAD (e.g. main)"
+                    enterKeyHint="done"
+                    spellCheck={false}
+                    autoComplete="off"
+                    className="font-mono compact:text-ui-sm"
+                  />
+                </Field>
               </div>
-            ) : null}
+            </DialogBody>
 
-            <Field label="New branch name" htmlFor="worktree-branch" required error={branchError}>
-              <Input
-                id="worktree-branch"
-                value={branch}
-                required
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => onOpenChange(false)}
                 disabled={pending}
-                onChange={(event) => setBranch(event.target.value)}
-                onBlur={() => setBranchTouched(true)}
-                placeholder="e.g. feat/auth-flow"
-                enterKeyHint="next"
-                spellCheck={false}
-                autoComplete="off"
-                autoFocus
-                className="font-mono compact:text-ui-sm"
-              />
-            </Field>
-
-            <Field label="Base branch or commit" htmlFor="worktree-base" error={baseError}>
-              <Input
-                id="worktree-base"
-                value={baseBranch}
-                disabled={pending}
-                onChange={(event) => setBaseBranch(event.target.value)}
-                onBlur={() => setBaseTouched(true)}
-                placeholder="Current HEAD (e.g. main)"
-                enterKeyHint="done"
-                spellCheck={false}
-                autoComplete="off"
-                className="font-mono compact:text-ui-sm"
-              />
-            </Field>
-          </div>
-        </DialogBody>
-
-        <DialogFooter>
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={pending || !workspace}>
-            {pending ? 'Creating…' : 'Create worktree'}
-          </Button>
-        </DialogFooter>
-      </form>
-    </Dialog>
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={pending || !workspace}>
+                {pending ? 'Creating…' : 'Create worktree'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Dialog>
+      )}
+    />
   );
 }

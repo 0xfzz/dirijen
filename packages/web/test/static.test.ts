@@ -5,7 +5,7 @@
  * these tests are the only thing standing between `public/` and `server.ts`.
  *
  * The shell served here is the **built** app (`build.mjs` output), not source:
- * `npm test` builds first, so what is asserted is what a browser actually gets.
+ * `bun test` builds first, so what is asserted is what a browser actually gets.
  */
 
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type Session, type Workspace } from '@dirijen/web-sdk';
+import { MAX_WORKSPACE_PANE_SESSIONS, type Session, type Workspace } from '@dirijen/web-sdk';
 import {
   Button,
   DropdownMenu,
@@ -24,68 +24,58 @@ import {
   Trash,
 } from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
-import { type DraggedSessionPayload, writeDraggedSession } from './session-drag.ts';
+import { writeDraggedSession } from './session-drag.ts';
 import { sessionListTitle, sessionStateLabel } from './session-title.ts';
+import { useSidebarActions } from './sidebar-context.tsx';
 import type { WorkspaceTone } from './workspace-tone.ts';
 
 interface SessionRowItemProps {
   readonly session: Session;
   readonly workspace: Workspace;
-  readonly workspaces?: readonly Workspace[] | undefined;
   readonly attentionCount: number;
   readonly selected: boolean;
   readonly inOpenPane?: boolean | undefined;
-  readonly panes?: readonly Pane[] | undefined;
   readonly showSubBadge: boolean;
-  readonly isDragging?: boolean | undefined;
   readonly tone: WorkspaceTone;
-  readonly onSelect: (sessionId: string) => void;
-  readonly onOpenInPane?: ((sessionId: string) => void) | undefined;
-  readonly onAssignToPane?: ((sessionId: string, paneId: string) => void) | undefined;
-  readonly onCreatePaneWithSession?: ((session?: Session) => void) | undefined;
-  readonly onNavigated?: (() => void) | undefined;
-  readonly onRenameSession?: ((session: Session) => void) | undefined;
-  readonly onArchiveSession?: ((session: Session) => void) | undefined;
-  readonly onDeleteSession?: ((session: Session) => void) | undefined;
-  readonly onMoveSessionToWorkspace?: ((sessionId: string, targetWorkspaceId: string) => void) | undefined;
-  readonly onSessionDragStart?: ((payload: DraggedSessionPayload) => void) | undefined;
-  readonly onSessionDragEnd?: (() => void) | undefined;
 }
 
 export function SessionRowItem({
   session,
   workspace,
-  workspaces,
   attentionCount,
   selected,
   inOpenPane = false,
-  panes,
   showSubBadge,
-  isDragging = false,
   tone,
-  onSelect,
-  onOpenInPane,
-  onAssignToPane,
-  onCreatePaneWithSession,
-  onNavigated,
-  onRenameSession,
-  onArchiveSession,
-  onDeleteSession,
-  onMoveSessionToWorkspace,
-  onSessionDragStart,
-  onSessionDragEnd,
 }: SessionRowItemProps) {
+  const {
+    workspaces,
+    panes,
+    draggingSession,
+    onSelect,
+    onOpenInPane,
+    onAssignSessionToPane,
+    onCreatePane,
+    onNavigated,
+    onRenameSession,
+    onArchiveSession,
+    onDeleteSession,
+    onMoveSessionToWorkspace,
+    onSessionDragStart,
+    onSessionDragEnd,
+  } = useSidebarActions();
+
+  const isDragging = draggingSession?.sessionId === session.id;
   const showStateWord = session.state !== 'idle';
   const title = sessionListTitle(session);
   const time = formatRelativeTime(session.updatedAt ?? session.createdAt);
   const subLabel = folderName(session.cwd);
   const otherWorkspaces =
-    workspaces === undefined || onMoveSessionToWorkspace === undefined
+    onMoveSessionToWorkspace === undefined
       ? []
       : workspaces.filter((candidate) => candidate.id !== workspace.id);
-  const canDrag = onSessionDragStart !== undefined;
-  const assignablePanes = panes ?? [];
-  const canGroupToPane = onAssignToPane !== undefined || onCreatePaneWithSession !== undefined;
+  const canDrag = onMoveSessionToWorkspace !== undefined;
+  const canGroupToPane = onAssignSessionToPane !== undefined || onCreatePane !== undefined;
   const hasMenu =
     onOpenInPane !== undefined ||
     canGroupToPane ||
@@ -128,7 +118,7 @@ export function SessionRowItem({
               onDragEnd={
                 canDrag
                   ? () => {
-                      onSessionDragEnd?.();
+                      onSessionDragEnd();
                     }
                   : undefined
               }
@@ -274,8 +264,8 @@ export function SessionRowItem({
                         </DropdownMenuSubTrigger>
                         <DropdownMenuPortal>
                           <DropdownMenuSubContent className="max-h-60 w-52 overflow-y-auto">
-                            {onCreatePaneWithSession === undefined ? null : (
-                              <DropdownMenuItem onSelect={() => onCreatePaneWithSession(session)}>
+                            {onCreatePane === undefined ? null : (
+                              <DropdownMenuItem onSelect={() => onCreatePane(session)}>
                                 <Plus
                                   size={13}
                                   className="shrink-0 text-muted-foreground"
@@ -284,12 +274,12 @@ export function SessionRowItem({
                                 <span>New pane…</span>
                               </DropdownMenuItem>
                             )}
-                            {assignablePanes.length > 0 && onCreatePaneWithSession !== undefined ? (
+                            {panes.length > 0 && onCreatePane !== undefined ? (
                               <DropdownMenuSeparator />
                             ) : null}
-                            {onAssignToPane === undefined
+                            {onAssignSessionToPane === undefined
                               ? null
-                              : assignablePanes.map((pane) => {
+                              : panes.map((pane) => {
                                   const alreadyIn = pane.sessionIds.includes(session.id);
                                   const full = pane.sessionIds.length >= MAX_WORKSPACE_PANE_SESSIONS;
                                   return (
@@ -297,7 +287,7 @@ export function SessionRowItem({
                                       key={pane.id}
                                       disabled={alreadyIn || full}
                                       onSelect={() => {
-                                        if (!alreadyIn && !full) onAssignToPane(session.id, pane.id);
+                                        if (!alreadyIn && !full) onAssignSessionToPane(session.id, pane.id);
                                       }}
                                     >
                                       <Columns

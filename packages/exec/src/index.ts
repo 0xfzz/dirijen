@@ -11,6 +11,13 @@ export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
 export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';
 export { get, isRecord, num, obj, str } from './data/get.ts';
 export {
+  classifyFailureMessage,
+  extractTextBlocks,
+  formatQuestionsDetail,
+  resolveHomeDir,
+  truncateSessionTitle,
+} from './data/helpers.ts';
+export {
   mcpStatusesFromRecord,
   normalizeMcpStatus,
   readJsonConfig,
@@ -20,6 +27,7 @@ export {
 export { uniqueModels } from './data/models-spec.ts';
 export { permissionModesFrom } from './data/permissions.ts';
 export * from './spec.ts';
+export { createEventQueue, type EventQueue } from './transport/event-queue.ts';
 export { type ExecOptions, runExec } from './transport/exec.ts';
 export {
   type CliExecResult,

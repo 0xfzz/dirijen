@@ -9,7 +9,6 @@
  * bindings live here backed by SQLite.
  */
 
-import { readFile } from 'node:fs/promises';
 import type {
   AdapterInfo,
   Message as CoreMessage,
@@ -39,6 +38,7 @@ import {
   type PendingTurnEntry,
   savePromptAttachmentRecord,
 } from './state/attachment-correlator.ts';
+import { createPaneEventBus, type PaneEventBus } from './state/pane-events.ts';
 import { createPaneRegistry } from './state/pane-service.ts';
 import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
 import { createSqliteStateStore, type StateStore } from './state/store.ts';
@@ -106,36 +106,11 @@ export function decorateAdapterInfo(info: AdapterInfo): AdapterInfo {
   };
 }
 
-/** Read a policy JSON file (`[...]`, `{ policy: [...] }`, or `{ rules: [...] }`). */
-export async function readPolicyRulesFile(file: string): Promise<unknown[]> {
-  let rawText: string;
-  try {
-    rawText = await readFile(file, 'utf8');
-  } catch (error) {
-    throw new HttpError(400, 'INVALID_BODY', `could not read policy file '${file}': ${String(error)}`);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch (error) {
-    throw new HttpError(400, 'INVALID_BODY', `not valid JSON in '${file}': ${String(error)}`);
-  }
-  const obj = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
-  const rules = Array.isArray(parsed)
-    ? parsed
-    : Array.isArray(obj?.policy)
-      ? obj.policy
-      : Array.isArray(obj?.rules)
-        ? obj.rules
-        : undefined;
-  if (!rules || rules.length === 0) {
-    throw new HttpError(400, 'INVALID_BODY', `${file}: expected a JSON array of rules`);
-  }
-  return rules;
-}
+export { readPolicyRulesFile } from './policy-file.ts';
 
 export interface ClientState {
   readonly attachments: AttachmentStore;
+  readonly paneEvents: PaneEventBus;
   listWorkspaces(): Workspace[];
   getWorkspace(id: string): Workspace;
   createWorkspace(input: { name: string }): Promise<Workspace>;
@@ -240,8 +215,10 @@ export async function createClientState(
     },
   });
 
+  const paneEvents = createPaneEventBus();
   const paneRegistry = createPaneRegistry({
     persist: enqueuePersist,
+    publishEvent: paneEvents.publish,
   });
 
   const { map: workspaces, requireWorkspaceRecord } = workspaceRegistry;
@@ -327,6 +304,7 @@ export async function createClientState(
 
   return {
     attachments,
+    paneEvents,
     listWorkspaces: workspaceRegistry.listWorkspaces,
     getWorkspace: workspaceRegistry.getWorkspace,
     createWorkspace: workspaceRegistry.createWorkspace,

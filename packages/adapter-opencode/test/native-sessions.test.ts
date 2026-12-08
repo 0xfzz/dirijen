@@ -119,3 +119,46 @@ test('both opencode specs declare nativeSessions', () => {
   assert.equal(typeof opencodeSpec.nativeSessions, 'function');
   assert.equal(typeof opencodeAcpSpec.nativeSessions, 'function');
 });
+
+test('listOpencodeSessions survives a child that floods stderr (drained, no deadlock)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-oc-stderr-'));
+  const bin = join(dir, 'opencode');
+  const script = `#!/usr/bin/env node
+import { createInterface } from 'node:readline';
+const noise = 'x'.repeat(1024);
+for (let i = 0; i < 512; i++) process.stderr.write(noise + '\\n');
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const m = JSON.parse(line);
+  if (m.method === 'initialize') return send({ jsonrpc: '2.0', id: m.id, result: {} });
+  if (m.method === 'session/list') {
+    return send({ jsonrpc: '2.0', id: m.id, result: { sessions: [{ sessionId: 'ses_x', title: 'T' }] } });
+  }
+});
+`;
+  await writeFile(bin, script);
+  await chmod(bin, 0o755);
+  try {
+    const found = await listOpencodeSessions({ env: { PATH: `${dir}:${process.env.PATH ?? ''}` } });
+    assert.deepEqual(
+      found.map((s) => s.nativeId),
+      ['ses_x'],
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('listOpencodeSessions returns [] when the child exits immediately', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-oc-dead-'));
+  const bin = join(dir, 'opencode');
+  await writeFile(bin, '#!/usr/bin/env node\nprocess.exit(1);\n');
+  await chmod(bin, 0o755);
+  try {
+    const found = await listOpencodeSessions({ env: { PATH: `${dir}:${process.env.PATH ?? ''}` } });
+    assert.deepEqual(found, []);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -1,4 +1,4 @@
-# Dependencies (npm workspaces install everything into the root)
+# Dependencies (workspaces install everything into the root)
 node_modules/
 
 # Build and test output
@@ -9,6 +9,7 @@ coverage/
 
 # Runtime state written by the sample server (sessions, events, lock file)
 .state/
+.dirijen/
 
 # Local planning artifacts and PRDs
 .artifact/

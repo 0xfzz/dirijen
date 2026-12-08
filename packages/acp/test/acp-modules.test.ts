@@ -58,6 +58,20 @@ test('rpc — a response settles only the request that caused it', async () => {
   assert.equal(sent.length, 2);
 });
 
+test('rpc — rejectAll rejects all in-flight requests on EOF', async () => {
+  const rpc = createRpcClient(() => {});
+  const settled = rpc.request('done', {});
+  rpc.settle({ jsonrpc: '2.0', id: '1', result: { ok: true } });
+  assert.deepEqual((await settled).result, { ok: true });
+
+  const inflightA = rpc.request('initialize', {});
+  const inflightB = rpc.request('session/prompt', {});
+  rpc.rejectAll('stdout closed');
+
+  await assert.rejects(inflightA, { code: 'INVALID_STATE', message: /initialize: stdout closed/ });
+  await assert.rejects(inflightB, { code: 'INVALID_STATE', message: /session\/prompt: stdout closed/ });
+});
+
 test('handshake — a new session sends initialize then session/new', async () => {
   const { rpc, seen } = scriptedAgent({
     initialize: () => ({ agentCapabilities: {} }),

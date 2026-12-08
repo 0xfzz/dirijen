@@ -44,12 +44,7 @@ import type {
   AttentionRequestDraft,
   Question,
 } from '@dirijen/core/adapter';
-import { type ControlSpec, type Line, str } from '@dirijen/exec';
-
-const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+import { type ControlSpec, formatQuestionsDetail, type Line, obj, str } from '@dirijen/exec';
 
 /** `<question><option>`, 1-based — stable, and it is what a UI sends back. */
 const optionKey = (question: number, option: number): string => `q${question + 1}o${option + 1}`;
@@ -59,7 +54,7 @@ function questionsFrom(input: Record<string, unknown>): { questions: Question[];
   const raw = Array.isArray(input.questions) ? input.questions : [];
   const questions: Question[] = [];
   for (const [index, element] of raw.entries()) {
-    const frame = asRecord(element);
+    const frame = obj(element);
     const prompt = str(frame?.question);
     if (!frame || !prompt) continue;
 
@@ -68,7 +63,7 @@ function questionsFrom(input: Record<string, unknown>): { questions: Question[];
     // check is here and not a truthiness check on `options`.
     const rawOptions = Array.isArray(frame.options) ? frame.options : [];
     for (const [position, rawOption] of rawOptions.entries()) {
-      const option = asRecord(rawOption);
+      const option = obj(rawOption);
       const label = str(option?.label);
       if (!option || !label) continue;
       const detail = str(option.description);
@@ -111,12 +106,7 @@ function questionDraft(
 ): AttentionRequestDraft | null {
   const { questions, raw } = questionsFrom(input);
   if (questions.length === 0) return null;
-  const detail = questions
-    .map((question) => {
-      const options = question.options?.map((option) => `  - ${option.label}`).join('\n');
-      return options ? `${question.prompt}\n${options}` : question.prompt;
-    })
-    .join('\n');
+  const detail = formatQuestionsDetail(questions);
   return {
     kind: 'question',
     // The ask blocks the turn and the answer resumes it in place (fact 2 above).
@@ -137,7 +127,7 @@ function questionDraft(
  */
 function approvalDraft(request: Record<string, unknown>, requestId: string): AttentionRequestDraft {
   const tool = str(request.tool_name) ?? 'tool';
-  const input = asRecord(request.input) ?? {};
+  const input = obj(request.input) ?? {};
   const command = str(input.command);
   const path = str(input.file_path) ?? str(input.path) ?? str(input.notebook_path);
   const detail = command ?? path;
@@ -201,7 +191,7 @@ const replyEnvelope = (requestId: string | undefined, response: unknown): unknow
  * rather than as an empty answer set it would read as a real reply.
  */
 export function claudeReply(draft: AttentionRequestDraft, outcome: AttentionOutcome): unknown {
-  const requestId = str(asRecord(draft.native)?.requestId);
+  const requestId = str(obj(draft.native)?.requestId);
   const questions = draft.questions ?? [];
 
   if (questions.length > 0) {
@@ -213,7 +203,7 @@ export function claudeReply(draft: AttentionRequestDraft, outcome: AttentionOutc
       });
     }
     // `questions` must be echoed back: the CLI validates the answer against them.
-    const raw = asRecord(draft.native)?.questions ?? [];
+    const raw = obj(draft.native)?.questions ?? [];
     return replyEnvelope(requestId, { behavior: 'allow', updatedInput: { questions: raw, answers } });
   }
 
@@ -223,8 +213,8 @@ export function claudeReply(draft: AttentionRequestDraft, outcome: AttentionOutc
     (outcome.type === 'selected' && outcome.optionId !== 'deny');
   if (allowed) {
     // An approval may carry the input the user edited (updatedInput); otherwise the original stands.
-    const original = asRecord(asRecord(draft.native)?.input) ?? {};
-    const edited = outcome.type === 'approved' ? asRecord(outcome.input) : undefined;
+    const original = obj(obj(draft.native)?.input) ?? {};
+    const edited = outcome.type === 'approved' ? obj(outcome.input) : undefined;
     return replyEnvelope(requestId, { behavior: 'allow', updatedInput: edited ?? original });
   }
   return replyEnvelope(requestId, {
@@ -248,7 +238,7 @@ export const claudePromptFrame = (prompt: string): unknown => ({
  */
 export function claudeResponse(line: Line, requestId: string): boolean | null {
   if (line.type !== 'control_response') return null;
-  const body = asRecord(line.response);
+  const body = obj(line.response);
   if (body?.request_id !== requestId) return null;
   return body.subtype === 'success';
 }
@@ -257,10 +247,10 @@ export function claudeResponse(line: Line, requestId: string): boolean | null {
 export const claudeControl: ControlSpec = {
   ask: (frame: Line): AttentionRequestDraft | null => {
     if (frame.type !== 'control_request') return null;
-    const request = asRecord(frame.request);
+    const request = obj(frame.request);
     if (request?.subtype !== 'can_use_tool') return null;
     const requestId = str(frame.request_id) ?? '';
-    const input = asRecord(request.input) ?? {};
+    const input = obj(request.input) ?? {};
     const tool = str(request.tool_name) ?? '';
     if (tool === 'AskUserQuestion') return questionDraft(input, requestId, tool);
     return approvalDraft(request, requestId);

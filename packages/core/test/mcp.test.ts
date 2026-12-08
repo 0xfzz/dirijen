@@ -118,7 +118,9 @@ test('sessions.mcpServers discovers config + live status, caches, refreshes, and
       adapterId: 'mcp-mock',
       cwd: dir,
       onNoAnswer: 'deny',
-      mcpServers: [{ name: 'inline', transport: 'http', url: 'https://user:secret@mcp.local/sse?key=1' }],
+      mcpServers: [
+        { name: 'inline', transport: 'http', url: 'https://user:secret@mcp.example.com/sse?key=1' },
+      ],
     });
     sessionId = session.id;
 
@@ -129,7 +131,7 @@ test('sessions.mcpServers discovers config + live status, caches, refreshes, and
       initial.map((s) => [s.name, s.status, s.source, s.target]),
       [
         ['drive', 'configured', 'config', 'npx @mcp/drive'],
-        ['inline', 'configured', 'session', 'https://mcp.local'],
+        ['inline', 'configured', 'session', 'https://mcp.example.com'],
       ],
     );
 

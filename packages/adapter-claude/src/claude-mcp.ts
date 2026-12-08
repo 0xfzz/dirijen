@@ -2,7 +2,6 @@
  * Claude Code MCP discovery + runtime init extraction.
  */
 
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type McpServerStatus, mergeMcpStatus } from '@dirijen/core/adapter';
 import {
@@ -11,6 +10,7 @@ import {
   mcpStatusesFromRecord,
   normalizeMcpStatus,
   readJsonConfig,
+  resolveHomeDir,
   str,
 } from '@dirijen/exec';
 
@@ -71,7 +71,7 @@ export function extractClaudeMcpServers(line: Line): McpServerStatus[] | undefin
 export async function listClaudeMcpServers(
   opts: { cwd?: string; env?: Record<string, string>; homeDir?: string } = {},
 ): Promise<McpServerStatus[]> {
-  const home = opts.homeDir ?? homedir();
+  const home = resolveHomeDir(opts.env, opts.homeDir);
   const [userConfig, projectConfig] = await Promise.all([
     readJsonConfig(join(home, '.claude.json')),
     opts.cwd ? readJsonConfig(join(opts.cwd, '.mcp.json')) : Promise.resolve(undefined),

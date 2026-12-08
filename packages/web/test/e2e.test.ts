@@ -1670,9 +1670,11 @@ export function activate(sdk: ClientPluginSdk) {
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `window.location.pathname === '/' && document.querySelector('[data-slot="plugins-manager"]') === null`,
+          `window.location.pathname.startsWith('/session/') &&
+           document.querySelector('[data-slot="plugins-manager"]') === null &&
+           document.querySelector('[data-slot="app-shell"]') !== null`,
         ),
-      { label: 'Browser Back returns from /plugins to Shell' },
+      { label: 'Browser Back returns from /plugins to the conversation' },
     );
     await browser.evaluate(`window.history.forward()`);
     await browser.waitFor(

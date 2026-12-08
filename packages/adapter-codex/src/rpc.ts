@@ -48,7 +48,7 @@ export function startRpc(
   const dispatch = (message: Record<string, unknown>): void => {
     const hasId = message.id !== undefined && message.id !== null;
     if (hasId && typeof message.method !== 'string') {
-      const key = String(Number(message.id));
+      const key = String(message.id);
       if (isRecord(message.error)) {
         transport.rejectPending(
           key,

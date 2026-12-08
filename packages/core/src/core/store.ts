@@ -12,8 +12,6 @@
  * split by table prefix, never by file.
  */
 
-import { chmod, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '../contract/api.ts';
 import type { PendingAttention } from '../contract/attention.ts';
@@ -23,6 +21,7 @@ import type { CoreCtx } from './ctx.ts';
 import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
 import { StateLockedError } from './errors.ts';
 import { createDefaultSqlDriver } from './sqlite-driver.ts';
+import { eventMeta, migrateLegacyState } from './store-migrate.ts';
 
 export interface Store {
   putSession(session: Session): void;
@@ -51,11 +50,8 @@ export interface Store {
 
 export interface StoreOptions {
   dir: string;
-  flushDelayMs?: number;
   /** Newest log items kept in SQLite and memory. Default 20 000. */
   retain?: number;
-  /** Compact legacy logs at migration time once they exceed this. Default 64 MiB. */
-  maxLogBytes?: number;
   /** Skip the stateDir lock (tests that deliberately share a dir). */
   unlocked?: boolean;
   /** Runtime SQL driver overriding the built-in SQLite opener. */
@@ -63,51 +59,20 @@ export interface StoreOptions {
 }
 
 const DB_FILE = 'dirijen.db';
-const LEGACY_SESSIONS = 'sessions.json';
-const LEGACY_ATTENTION = 'attention.json';
-const LEGACY_LOG = 'events.ndjson';
 const LOCK = 'dirijen.lock';
 
-/**
- * State dirs locked by THIS process. The pid in a lock file cannot distinguish
- * two runtimes in one process, so same-pid ownership is checked here instead.
- */
-const HELD = new Set<string>();
-
-const pidAlive = (pid: number): boolean => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM: it exists, it is just not ours to signal.
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-};
-
-export function defaultStateDir(): string {
-  return join(homedir(), '.dirijen');
-}
-
-async function chmodIfExists(path: string, mode: number): Promise<void> {
-  try {
-    await stat(path);
-    await chmod(path, mode);
-  } catch {
-    /* file absent (e.g. -wal/-shm cleaned after checkpoint) */
-  }
-}
-
-async function secureDbPermissions(dbPath: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  await chmodIfExists(dbPath, 0o600);
-  await chmodIfExists(`${dbPath}-wal`, 0o600);
-  await chmodIfExists(`${dbPath}-shm`, 0o600);
+export function defaultStateDir(ctx: CoreCtx): string {
+  return join(ctx.homeDir(), '.dirijen');
 }
 
 export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
   const { dir } = opts;
   const file = (name: string): string => `${dir}/${name}`;
+
+  const secureDbPermissions = async (dbPath: string): Promise<void> => {
+    if (ctx.process.platform === 'win32') return;
+    for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) await ctx.fs.chmodIfExists(path, 0o600);
+  };
 
   const sessions = new Map<string, Session>();
   const requests = new Map<string, PendingAttention>();
@@ -133,10 +98,10 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
    */
   const acquireLock = async (): Promise<void> => {
     const path = file(LOCK);
-    const mine = JSON.stringify({ pid: process.pid, at: ctx.clock.now() });
+    const mine = JSON.stringify({ pid: ctx.process.pid, at: ctx.clock.now() });
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (await ctx.fs.createExclusive(path, mine)) {
-        HELD.add(path);
+        ctx.process.claimLock(path);
         locked = true;
         return;
       }
@@ -146,8 +111,8 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
       } catch {
         /* torn or empty lock: treat as stale */
       }
-      if (holder === process.pid && HELD.has(path)) throw new StateLockedError(dir, holder);
-      if (holder === process.pid || !pidAlive(holder)) {
+      if (holder === ctx.process.pid && ctx.process.holdsLock(path)) throw new StateLockedError(dir, holder);
+      if (holder === ctx.process.pid || !ctx.process.isAlive(holder)) {
         ctx.log.warn({ msg: 'removing stale state lock', holder });
         await ctx.fs.remove(path);
         continue;
@@ -160,41 +125,9 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
   const releaseLock = async (): Promise<void> => {
     if (!locked) return;
     locked = false;
-    HELD.delete(file(LOCK));
+    ctx.process.releaseLock(file(LOCK));
     await ctx.fs.remove(file(LOCK)).catch(() => undefined);
   };
-
-  const readLegacyJson = async <T>(name: string, fallback: T): Promise<T> => {
-    const path = file(name);
-    if (!(await ctx.fs.exists(path))) return fallback;
-    try {
-      return JSON.parse(await ctx.fs.read(path)) as T;
-    } catch (error) {
-      ctx.log.warn({ msg: `could not read legacy ${name}`, error: String(error) });
-      return fallback;
-    }
-  };
-
-  const streamLegacyLog = async (): Promise<StreamItem[]> => {
-    const path = file(LEGACY_LOG);
-    if (!(await ctx.fs.exists(path))) return [];
-    const ring: StreamItem[] = [];
-    for await (const line of ctx.fs.readLines(path)) {
-      if (!line.trim()) continue;
-      try {
-        ring.push(JSON.parse(line) as StreamItem);
-        if (ring.length > retain) ring.shift();
-      } catch {
-        ctx.log.warn({ msg: 'skipping malformed legacy log line', length: line.length });
-      }
-    }
-    return ring;
-  };
-
-  const eventMeta = (item: StreamItem): { sessionId: string | null; eventType: string } => ({
-    sessionId: item.sessionId ?? null,
-    eventType: String((item.event as { type?: unknown } | undefined)?.type ?? ''),
-  });
 
   const store: Store = {
     putSession(session) {
@@ -302,47 +235,15 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
       );
 
       // One-time import from legacy JSON / NDJSON files when SQLite is fresh.
-      const sessionCount = (db.prepare('SELECT COUNT(*) AS n FROM core_sessions').get() as { n: number }).n;
-      const attentionCount = (db.prepare('SELECT COUNT(*) AS n FROM core_attention').get() as { n: number })
-        .n;
-      const eventCount = (db.prepare('SELECT COUNT(*) AS n FROM core_events').get() as { n: number }).n;
-
-      if (sessionCount === 0 && attentionCount === 0 && eventCount === 0) {
-        const legacySessions = await readLegacyJson<Session[]>(LEGACY_SESSIONS, []);
-        const legacyAttention = await readLegacyJson<PendingAttention[]>(LEGACY_ATTENTION, []);
-        const legacyLog = await streamLegacyLog();
-
-        if (legacySessions.length > 0 || legacyAttention.length > 0 || legacyLog.length > 0) {
-          db.exec('BEGIN IMMEDIATE;');
-          try {
-            for (const s of legacySessions) {
-              const normalized: Session = {
-                ...s,
-                commands: s.commands ?? [],
-                forkFrom: s.forkFrom ?? null,
-              };
-              upsertSessionStmt.run(normalized.id, JSON.stringify(normalized), normalized.updatedAt);
-            }
-            for (const r of legacyAttention) {
-              upsertAttentionStmt.run(r.request.id, r.request.sessionId, JSON.stringify(r));
-            }
-            for (const item of legacyLog) {
-              const { sessionId, eventType } = eventMeta(item);
-              insertEventStmt.run(item.seq, sessionId, item.stream, eventType, JSON.stringify(item));
-            }
-            db.exec('COMMIT;');
-          } catch (error) {
-            db.exec('ROLLBACK;');
-            throw error;
-          }
-          ctx.log.info({
-            msg: 'migrated legacy core state to sqlite',
-            sessions: legacySessions.length,
-            attention: legacyAttention.length,
-            events: legacyLog.length,
-          });
-        }
-      }
+      await migrateLegacyState({
+        ctx,
+        db,
+        dir,
+        retain,
+        upsertSessionStmt,
+        upsertAttentionStmt,
+        insertEventStmt,
+      });
 
       pruneEventsStmt.run(retain);
 

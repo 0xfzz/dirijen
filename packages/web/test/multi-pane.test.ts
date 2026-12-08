@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
-import { createMemoryStorage, registerPaneTemplate } from '@dirijen/web-sdk/client';
+import { registerPaneTemplate } from '@dirijen/web-sdk/client';
 import { groupSessionsByWorkspace, groupTopLevelPanes } from '../src/client/sidebar/workspace-grouping.ts';
 import {
-  applyPaneStateToUrl,
   assignSessionToGridSlot,
   clampMobilePage,
   clearGridSlot,
@@ -12,19 +11,15 @@ import {
   collapseToActivePane,
   extractWorkspacePaneSettings,
   findPaneTemplate,
+  focusPane,
   getPaneTemplateSlotCount,
-  loadStoredPaneState,
   MAX_OPEN_PANES,
   MOBILE_MAX_VISIBLE_PANES,
   mobilePageCount,
   mobilePageForIndex,
-  openSessionInPane,
   openWorkspacePaneState,
+  paneWithMember,
   pruneStalePanes,
-  readPaneStateFromSearch,
-  resolveInitialPaneState,
-  saveStoredPaneState,
-  selectSessionInPanes,
   setPaneSizes,
   setPaneTemplate,
   toggleMaximizePane,
@@ -32,7 +27,7 @@ import {
 } from '../src/client/thread/panes.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
-import { boot, createTestSession, post } from './helpers.ts';
+import { boot, createTestSession, post, subscribe } from './helpers.ts';
 
 function fakeSession(id: string, workspaceId: string, title = id): Session {
   return {
@@ -76,68 +71,51 @@ async function selectSidebarView(browser: BrowserPage, view: 'workspaces' | 'pan
   );
 }
 
-test('pane layout state helpers enforce max 4 panes, focus transitions, and URL round-trip', () => {
+test('pane layout helpers derive splits from saved panes and never invent one', () => {
   assert.equal(MAX_OPEN_PANES, 4);
 
-  let state = readPaneStateFromSearch('?session=s1');
-  assert.deepEqual(state, { paneIds: ['s1'], activeId: 's1' });
+  const valid = new Set(['s1', 's2', 's3', 's4', 's5']);
+  const pair: Pane = {
+    id: 'pane_pair',
+    name: 'Pair',
+    sessionIds: ['s1', 's2'],
+    createdAt: 1000,
+    settings: { template: 'columns-2', slots: ['s1', 's2'] },
+  };
 
-  const open2 = openSessionInPane(state, 's2');
-  assert.equal(open2.status, 'added');
-  state = open2.state;
+  // A split is reconstructed from its pane, with focus carried in view state.
+  const state = openWorkspacePaneState(pair, valid);
+  assert.deepEqual(state.paneIds, ['s1', 's2']);
+  assert.equal(state.activeId, 's1');
+  assert.equal(state.workspacePaneId, 'pane_pair');
+  assert.equal(focusPane(state, 's2').activeId, 's2');
 
-  const openAgain = openSessionInPane(state, 's1');
-  assert.equal(openAgain.status, 'focused');
-  assert.deepEqual(openAgain.state, { paneIds: ['s1', 's2'], activeId: 's1' });
-
-  state = openSessionInPane(state, 's3').state;
-  state = openSessionInPane(state, 's4').state;
-  assert.deepEqual(state, { paneIds: ['s1', 's2', 's3', 's4'], activeId: 's4' });
-
-  // 5th session hits MAX_OPEN_PANES cap cleanly.
-  const open5 = openSessionInPane(state, 's5');
-  assert.equal(open5.status, 'max-reached');
-  assert.deepEqual(open5.state.paneIds, ['s1', 's2', 's3', 's4']);
-
-  // Standard select on an already-open session focuses its pane instead of tearing down split.
-  assert.deepEqual(selectSessionInPanes(state, 's2'), {
-    paneIds: ['s1', 's2', 's3', 's4'],
-    activeId: 's2',
-  });
-
-  // Closing active pane selects adjacent pane cleanly.
-  assert.deepEqual(closePane(selectSessionInPanes(state, 's2'), 's2'), {
-    paneIds: ['s1', 's3', 's4'],
-    activeId: 's3',
-  });
-
-  // Pruning stale sessions removes vanished IDs and updates activeId.
-  assert.deepEqual(pruneStalePanes(state, new Set(['s1', 's3'])), {
-    paneIds: ['s1', 's3'],
-    activeId: 's1',
-  });
-
-  // URL round-trip keeps ?session and ?panes aligned.
-  const url = new URL('http://example.com/');
-  applyPaneStateToUrl(url, { paneIds: ['s1', 's2', 's3'], activeId: 's2' });
-  assert.equal(url.searchParams.get('session'), 's2');
-  assert.equal(url.searchParams.get('panes'), 's1,s2,s3');
-  assert.deepEqual(readPaneStateFromSearch(url.search), {
-    paneIds: ['s1', 's2', 's3'],
-    activeId: 's2',
-  });
-
-  const single = collapseToActivePane({ paneIds: ['s1', 's2'], activeId: 's2' });
-  applyPaneStateToUrl(url, single);
-  assert.equal(url.searchParams.get('session'), 's2');
-  assert.equal(url.searchParams.get('panes'), null);
-
-  // Switching to an independent session outside the active split navigates cleanly to standalone view.
-  const independent = selectSessionInPanes(
-    { paneIds: ['s1', 's2'], activeId: 's1', workspacePaneId: 'pane_a', template: 'rows-2' },
-    's5',
+  // Membership is a pane edit: first empty slot wins, duplicates and overflow refuse.
+  const grown = paneWithMember(
+    { ...pair, settings: { template: 'triple', slots: ['s1', 's2', null] } },
+    's3',
   );
-  assert.deepEqual(independent, { paneIds: ['s5'], activeId: 's5' });
+  assert.deepEqual(grown?.sessionIds, ['s1', 's2', 's3']);
+  assert.deepEqual(grown?.settings.slots, ['s1', 's2', 's3']);
+  assert.equal(paneWithMember(pair, 's1'), null);
+  assert.equal(
+    paneWithMember({ ...pair, sessionIds: ['s1', 's2', 's3', 's4'] }, 's5'),
+    null,
+    'a pane holds at most MAX_OPEN_PANES sessions',
+  );
+
+  // Closing a member promotes an adjacent pane and prunes unknown ids.
+  assert.deepEqual(closePane(state, 's2').paneIds, ['s1']);
+  // The template id is canonicalized, and a pruned member leaves its slot empty
+  // rather than collapsing the split.
+  assert.deepEqual(pruneStalePanes(state, new Set(['s1'])), {
+    paneIds: ['s1'],
+    activeId: 's1',
+    workspacePaneId: 'pane_pair',
+    template: 'cols-2',
+    slots: ['s1', null],
+  });
+  assert.deepEqual(collapseToActivePane(state), { paneIds: ['s1'], activeId: 's1' });
 
   // Template, split sizes, and fullscreen state transitions round-trip cleanly.
   const styled = setPaneSizes(
@@ -288,6 +266,108 @@ test('top-level /api/panes persists cross-workspace panes (up to 4) and prunes d
   assert.deepEqual(paneAfterDelete.sessionIds, [ids[4], ids[2], ids[3]]);
   assert.deepEqual(paneAfterDelete.settings?.slots, [null, ids[4], ids[2], ids[3]]);
   assert.equal(paneAfterDelete.settings?.maximizedSessionId, undefined);
+});
+
+test('pane mutations stream live over /api/events for every open view', async (t) => {
+  const b = await boot();
+  t.after(() => b.dispose());
+  const stream = subscribe(b.server.url);
+  t.after(() => stream.close());
+
+  const session = (await createTestSession(b, { title: 'pane member' })).body;
+
+  const created = await b.call<Pane>('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({ id: 'pane_live', name: 'Live', sessionIds: [session.id] }),
+  });
+  assert.equal(created.status, 201);
+  const createdFrame = await stream.waitFor(
+    (item) => item.stream === 'pane' && item.event?.type === 'pane.created',
+  );
+  assert.equal(createdFrame.paneId, 'pane_live');
+  assert.deepEqual(createdFrame.event.pane.sessionIds, [session.id]);
+
+  const patched = await b.call<Pane>('/api/panes/pane_live', {
+    method: 'PATCH',
+    body: JSON.stringify({ name: 'Renamed', settings: { template: 'columns-2', slots: [session.id, null] } }),
+  });
+  assert.equal(patched.status, 200);
+  const updatedFrame = await stream.waitFor(
+    (item) => item.stream === 'pane' && item.event?.type === 'pane.updated',
+  );
+  assert.equal(updatedFrame.paneId, 'pane_live');
+  assert.equal(updatedFrame.event.pane.name, 'Renamed');
+  assert.equal(updatedFrame.event.pane.settings.template, 'columns-2');
+
+  const deleted = await b.call('/api/panes/pane_live', { method: 'DELETE' });
+  assert.equal(deleted.status, 204);
+  const deletedFrame = await stream.waitFor(
+    (item) => item.stream === 'pane' && item.event?.type === 'pane.deleted',
+  );
+  assert.equal(deletedFrame.paneId, 'pane_live');
+});
+
+test('browser e2e: deep links address sessions and saved panes by path, and a pane follows live edits', {
+  timeout: 45_000,
+}, async (t) => {
+  const bin = findChromiumBinary();
+  if (bin === null) {
+    t.skip('No local Chromium binary found');
+    return;
+  }
+
+  const b = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  t.after(() => b.dispose());
+
+  const ws = (await b.call<Workspace>('/api/workspaces', post({ name: 'Routing' }))).body;
+  const s1 = (await createTestSession(b, { workspaceId: ws.id, title: 'Routing one' })).body;
+  const s2 = (await createTestSession(b, { workspaceId: ws.id, title: 'Routing two' })).body;
+
+  await b.call('/api/panes', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: 'pane_route',
+      name: 'Routing pane',
+      sessionIds: [s1.id, s2.id],
+      settings: { template: 'columns-2', slots: [s1.id, s2.id] },
+    }),
+  });
+
+  const browser = await BrowserPage.launch(bin);
+  t.after(() => browser.close());
+
+  // One conversation: `/session/<id>` renders it alone.
+  await browser.goto(`${b.server.url}/session/${s1.id}`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `location.pathname === '/session/${s1.id}' && document.querySelectorAll('[data-pane-session-id]').length === 1`,
+      ),
+    { label: 'session path renders a single pane', timeoutMs: 15_000 },
+  );
+
+  // Legacy query links rewrite to the path form and open the saved pane.
+  await browser.goto(`${b.server.url}/?session=${s1.id}&panes=${s1.id},${s2.id}&pane=pane_route`);
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `location.pathname === '/pane/pane_route' && document.querySelectorAll('[data-pane-session-id]').length === 2`,
+      ),
+    { label: 'legacy pane link redirects to /pane/<id> with both members', timeoutMs: 15_000 },
+  );
+
+  // A pane edit from anywhere else reaches this view without a reload.
+  await b.call('/api/panes/pane_route', {
+    method: 'PATCH',
+    body: JSON.stringify({ sessionIds: [s2.id], settings: { template: 'single', slots: [s2.id] } }),
+  });
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`document.querySelectorAll('[data-pane-session-id]').length === 1`),
+    { label: 'open pane re-derives from the live pane frame', timeoutMs: 15_000 },
+  );
 });
 
 test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 shared composer', {
@@ -536,51 +616,31 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
   );
 });
 
-test('pane storage uses injected KeyValueStorage port and supports plugin-registered templates', () => {
-  const memoryStorage = createMemoryStorage();
-  const unregister = registerPaneTemplate({
-    id: 'plugin:custom-tri',
-    label: 'Plugin Tri Split',
-    shortLabel: 'Plugin 3',
+test('plugin-registered pane templates resolve for saved panes and unknown templates degrade safely', () => {
+  registerPaneTemplate({
+    id: 'triple-even',
+    label: 'Triple',
+    shortLabel: '3',
     slotCount: 3,
-    selectableInSetup: true,
-    preview: { cols: 3, rows: 1, cells: [{}, {}, {}] },
     layout: {
       type: 'split',
-      id: 'plugin:custom-tri-group',
+      id: 'triple-root',
       orientation: 'horizontal',
       children: [
-        { type: 'slot', id: 'slot-0', slotIndex: 0 },
-        { type: 'slot', id: 'slot-1', slotIndex: 1 },
-        { type: 'slot', id: 'slot-2', slotIndex: 2 },
+        { type: 'slot', id: 'triple-0', slotIndex: 0 },
+        { type: 'slot', id: 'triple-1', slotIndex: 1 },
+        { type: 'slot', id: 'triple-2', slotIndex: 2 },
       ],
     },
+    preview: { cols: 3, rows: 1, cells: [{}, {}, {}] },
   });
-  try {
-    assert.equal(findPaneTemplate('plugin:custom-tri')?.shortLabel, 'Plugin 3');
-    assert.equal(getPaneTemplateSlotCount('plugin:custom-tri'), 3);
 
-    saveStoredPaneState(
-      {
-        paneIds: ['s1', 's2', 's3'],
-        activeId: 's2',
-        workspacePaneId: 'pane_custom',
-        template: 'plugin:custom-tri',
-        slots: ['s1', 's2', 's3'],
-      },
-      memoryStorage,
-    );
+  const registered = getPaneTemplateSlotCount('triple-even', 3);
+  assert.equal(registered, 3);
 
-    const loaded = loadStoredPaneState(memoryStorage);
-    assert.equal(loaded?.template, 'plugin:custom-tri');
-    assert.equal(loaded?.activeId, 's2');
-
-    const restored = resolveInitialPaneState('', memoryStorage);
-    assert.equal(restored.workspacePaneId, 'pane_custom');
-    assert.equal(restored.template, 'plugin:custom-tri');
-  } finally {
-    unregister();
-  }
+  // An unknown template id still yields a usable slot count instead of throwing.
+  assert.equal(getPaneTemplateSlotCount('plugin-template-missing', 2) >= 1, true);
+  assert.equal(findPaneTemplate('triple-even')?.label, 'Triple');
 });
 
 test('ServerHookPipeline intercepts pane create, update, delete and allows plugin template ids', async (t) => {

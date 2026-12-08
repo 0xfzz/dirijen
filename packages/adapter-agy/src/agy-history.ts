@@ -16,8 +16,6 @@
  * and are skipped. A step whose bytes do not parse is skipped too, so a future agy
  * that changes a field degrades to a thinner thread, never an error.
  */
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   type Block,
@@ -27,7 +25,8 @@ import {
   openSqlDatabase,
   type SqlDriver,
 } from '@dirijen/core/adapter';
-import { pageNewestFirst } from '@dirijen/exec';
+import { pageNewestFirst, resolveHomeDir } from '@dirijen/exec';
+import { findAgyStorePaths } from './agy-sessions.ts';
 
 interface Field {
   num: number;
@@ -175,24 +174,13 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
 /** `~/.gemini/<app>/conversations/<id>.db`, whichever app directory holds it. */
 function findConversation(nativeId: string, home: string): string | undefined {
   if (!/^[A-Za-z0-9-]+$/.test(nativeId)) return undefined;
-  const root = join(home, '.gemini');
-  let apps: string[];
-  try {
-    apps = readdirSync(root);
-  } catch {
-    return undefined;
-  }
-  for (const app of apps) {
-    const path = join(root, app, 'conversations', `${nativeId}.db`);
-    if (existsSync(path)) return path;
-  }
-  return undefined;
+  return findAgyStorePaths(join(home, '.gemini'), 'conversations', `${nativeId}.db`)[0];
 }
 
 export async function readAgyHistory(
   opts: NativeHistoryRequest & { sqlDriver?: SqlDriver },
 ): Promise<NativeHistoryPage> {
-  const path = findConversation(opts.nativeId, opts.env?.HOME ?? process.env.HOME ?? homedir());
+  const path = findConversation(opts.nativeId, resolveHomeDir(opts.env));
   if (!path) return { messages: [] };
   try {
     const db = openSqlDatabase(path, { readonly: true }, opts.sqlDriver);

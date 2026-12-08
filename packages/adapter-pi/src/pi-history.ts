@@ -3,18 +3,9 @@
  */
 import { readFile } from 'node:fs/promises';
 import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
-import { isRecord, num, pageNewestFirst, str } from '@dirijen/exec';
+import { extractTextBlocks, isRecord, num, pageNewestFirst, str } from '@dirijen/exec';
 import { extractContentText, toolKindFor, toolLocationsFor } from './pi-events.ts';
 import { findPiSessionFile } from './pi-sessions.ts';
-
-function textBlocksOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((part) => (isRecord(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : ''))
-    .filter((text) => text !== '')
-    .join('\n');
-}
 
 function timestampOf(entry: Record<string, unknown>, message: Record<string, unknown>): number {
   const msgTs = num(message.timestamp);
@@ -47,8 +38,8 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
     const at = timestampOf(entry, msg);
 
     if (role === 'user') {
-      const said = textBlocksOf(msg.content);
-      if (said.trim() === '') return;
+      const said = extractTextBlocks(msg.content);
+      if (!said || said.trim() === '') return;
       messages.push({
         id: `native_${index}`,
         sessionId,

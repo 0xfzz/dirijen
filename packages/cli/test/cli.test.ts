@@ -30,6 +30,26 @@ test('parseArgs — a trailing value flag with nothing after it is just present'
   assert.equal(args.flag('model'), undefined);
 });
 
+test('parseArgs — repeatable flags, --flag=value, and last-wins value flags', () => {
+  const args = parseArgs([
+    'run',
+    '--adapter',
+    './a.ts',
+    '--adapter=./b.ts',
+    '--cwd=/first',
+    '--cwd',
+    '/second',
+    '--refresh',
+    'mytool',
+    'hello',
+  ]);
+  assert.deepEqual(args.all('adapter'), ['./a.ts', './b.ts']);
+  assert.equal(args.flag('cwd'), '/second');
+  assert.equal(args.has('refresh'), true);
+  assert.equal(args.positional(0), 'mytool');
+  assert.equal(args.positional(1), 'hello');
+});
+
 test('commands — every command in the help text is registered', () => {
   const listed = [...HELP.matchAll(/^ {2}dirijen (\w+)/gm)].map((m) => m[1]);
   for (const name of listed)

@@ -21,7 +21,7 @@ import {
   type NativeHistoryPage,
   type NativeHistoryRequest,
 } from '@dirijen/core/adapter';
-import { pageNewestFirst } from '@dirijen/exec';
+import { isRecord, pageNewestFirst } from '@dirijen/exec';
 
 const EXPORT_TIMEOUT_MS = 60_000;
 
@@ -33,14 +33,14 @@ export interface ReadOpencodeHistoryOptions extends NativeHistoryRequest {
   signal?: AbortSignal;
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-function toolOutputFrom(state: Obj): string | undefined {
+function toolOutputFrom(state: Record<string, unknown>): string | undefined {
   if (typeof state.output === 'string') return state.output;
   if (Array.isArray(state.content)) {
     const parts = state.content
-      .filter((item): item is Obj => isObj(item) && typeof item.text === 'string' && item.text !== '')
+      .filter(
+        (item): item is Record<string, unknown> =>
+          isRecord(item) && typeof item.text === 'string' && item.text !== '',
+      )
       .map((item) => item.text as string);
     if (parts.length > 0) return parts.join('\n');
   }
@@ -51,7 +51,7 @@ function toolOutputFrom(state: Obj): string | undefined {
 function blocksFromParts(parts: unknown[]): Block[] {
   const blocks: Block[] = [];
   for (const part of parts) {
-    if (!isObj(part)) continue;
+    if (!isRecord(part)) continue;
     if (part.type === 'text' && typeof part.text === 'string' && part.text !== '') {
       blocks.push({ type: 'text', text: part.text });
     } else if (part.type === 'reasoning' && typeof part.text === 'string' && part.text !== '') {
@@ -59,7 +59,7 @@ function blocksFromParts(parts: unknown[]): Block[] {
     } else if (part.type === 'tool') {
       const id = typeof part.id === 'string' ? part.id : typeof part.callID === 'string' ? part.callID : '';
       if (!id) continue;
-      const state = isObj(part.state) ? part.state : {};
+      const state = isRecord(part.state) ? part.state : {};
       const status =
         state.status === 'completed' ? 'ok' : state.status === 'error' ? 'failed' : 'in_progress';
       const name =
@@ -71,8 +71,8 @@ function blocksFromParts(parts: unknown[]): Block[] {
           : typeof part.title === 'string' && part.title !== ''
             ? part.title
             : undefined;
-      const meta = isObj(state.metadata) ? state.metadata : undefined;
-      const filediff = meta && isObj(meta.filediff) ? meta.filediff : undefined;
+      const meta = isRecord(state.metadata) ? state.metadata : undefined;
+      const filediff = meta && isRecord(meta.filediff) ? meta.filediff : undefined;
       blocks.push({
         type: 'tool_call',
         id,
@@ -88,9 +88,9 @@ function blocksFromParts(parts: unknown[]): Block[] {
   return blocks;
 }
 
-function modelFromEntry(entry: Obj): string | undefined {
+function modelFromEntry(entry: Record<string, unknown>): string | undefined {
   if (typeof entry.model === 'string' && entry.model !== '') return entry.model;
-  if (isObj(entry.model) && typeof entry.model.id === 'string' && entry.model.id !== '') {
+  if (isRecord(entry.model) && typeof entry.model.id === 'string' && entry.model.id !== '') {
     const provider = typeof entry.model.providerID === 'string' ? entry.model.providerID : '';
     return provider && !entry.model.id.includes('/') ? `${provider}/${entry.model.id}` : entry.model.id;
   }
@@ -99,16 +99,16 @@ function modelFromEntry(entry: Obj): string | undefined {
 
 /** An export document -> the thread. Pure, so it is tested against recorded JSON. */
 export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
-  if (!isObj(doc) || !Array.isArray(doc.messages)) return [];
+  if (!isRecord(doc) || !Array.isArray(doc.messages)) return [];
   const out: Message[] = [];
   doc.messages.forEach((entry, index) => {
-    if (!isObj(entry)) return;
+    if (!isRecord(entry)) return;
 
     // v2 export shape: top-level `type` (`user` | `assistant` | `system`), `text` / `content`.
-    if (typeof entry.type === 'string' && !isObj(entry.info)) {
+    if (typeof entry.type === 'string' && !isRecord(entry.info)) {
       if (entry.type !== 'user' && entry.type !== 'assistant') return;
       const role = entry.type;
-      const created = isObj(entry.time) && typeof entry.time.created === 'number' ? entry.time.created : 0;
+      const created = isRecord(entry.time) && typeof entry.time.created === 'number' ? entry.time.created : 0;
       const blocks: Block[] = Array.isArray(entry.content)
         ? blocksFromParts(entry.content)
         : typeof entry.text === 'string' && entry.text !== ''
@@ -125,10 +125,10 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
     }
 
     // Legacy v1 fallback: `{ info: { role, time, modelID }, parts }`.
-    if (!isObj(entry.info) || !Array.isArray(entry.parts)) return;
+    if (!isRecord(entry.info) || !Array.isArray(entry.parts)) return;
     const role = entry.info.role === 'user' ? 'user' : 'assistant';
     const created =
-      isObj(entry.info.time) && typeof entry.info.time.created === 'number' ? entry.info.time.created : 0;
+      isRecord(entry.info.time) && typeof entry.info.time.created === 'number' ? entry.info.time.created : 0;
     const blocks = blocksFromParts(entry.parts);
     if (blocks.length === 0) return;
     const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
@@ -136,6 +136,16 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
     out.push(message);
   });
   return out;
+}
+
+async function drainStream(stream: AsyncIterable<unknown>): Promise<void> {
+  try {
+    for await (const _chunk of stream) {
+      /* drain stderr to avoid pipe backpressure */
+    }
+  } catch {
+    /* pipe closed with child */
+  }
 }
 
 /**
@@ -161,29 +171,33 @@ async function runToFile(
   }, EXPORT_TIMEOUT_MS);
   timer.unref();
   const encoder = new TextEncoder();
+  const stderrDrain = drainStream(child.stderr);
   try {
-    const handle = await open(file, 'w');
     try {
-      for await (const chunk of child.stdout) {
-        const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
-        let offset = 0;
-        while (offset < bytes.byteLength) {
-          const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);
-          offset += bytesWritten;
+      const handle = await open(file, 'w');
+      try {
+        for await (const chunk of child.stdout) {
+          const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
+          let offset = 0;
+          while (offset < bytes.byteLength) {
+            const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);
+            offset += bytesWritten;
+          }
         }
+      } finally {
+        await handle.close();
       }
-    } finally {
-      await handle.close();
+    } catch {
+      // stdout closed early or the write failed; the exit status is the real report.
+      await child.stop();
     }
-  } catch {
-    // stdout closed early or the write failed; the exit status is the real report.
-    await child.stop();
+    const [status] = await Promise.all([child.exited, stderrDrain]);
+    return status;
+  } finally {
+    clearTimeout(timer);
+    // SIGTERM the group even after the leader exited: whatever it spawned shares it.
+    await child.stop().catch(() => {});
   }
-  const status = await child.exited;
-  clearTimeout(timer);
-  // SIGTERM the group even after the leader exited: whatever it spawned shares it.
-  await child.stop();
-  return status;
 }
 
 /**

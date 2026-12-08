@@ -13,7 +13,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeSpec } from '../src/claude.ts';
-import { describeHead, encodeProjectDir, listClaudeSessions, titleOf } from '../src/claude-sessions.ts';
+import {
+  describeHead,
+  encodeProjectDir,
+  listClaudeSessions,
+  readHead,
+  titleOf,
+} from '../src/claude-sessions.ts';
 
 const line = (value: unknown): string => JSON.stringify(value);
 
@@ -114,6 +120,29 @@ test('a listing reports each session its OWN directory', async () => {
     assert.equal(scoped.length, 1);
     assert.equal(scoped[0]?.cwd, '/home/me/alpha');
     assert.equal(scoped[0]?.title, 'in /home/me/alpha');
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('readHead bounds transcript reads to 64 KB', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'claude-head-scan-'));
+  try {
+    const cwd = '/home/me/bounded';
+    const dir = join(home, '.claude', 'projects', encodeProjectDir(cwd));
+    await mkdir(dir, { recursive: true });
+    const filePath = join(dir, '33333333-3333-3333-3333-333333333333.jsonl');
+    const firstLine = `${line({ type: 'last-prompt', lastPrompt: 'Head title' })}\n`;
+    const paddingLine = `${line({ type: 'assistant', padding: 'x'.repeat(70 * 1024) })}\n`;
+    const pastLimitLine = `${line({ type: 'summary', summary: 'Should not be read past 64 KB' })}\n`;
+    await writeFile(filePath, firstLine + paddingLine + pastLimitLine, 'utf8');
+
+    const head = await readHead(filePath);
+    assert.equal(Buffer.byteLength(head, 'utf8'), 64 * 1024);
+
+    const sessions = await listClaudeSessions({ cwd, env: { HOME: home } });
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0]?.title, 'Head title');
   } finally {
     await rm(home, { recursive: true, force: true });
   }

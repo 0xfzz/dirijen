@@ -10,6 +10,15 @@
 /** Width at or below which docked panels become overlay drawers (matches `--breakpoint-compact`). */
 export const COMPACT_VIEWPORT_WIDTH = 720;
 
+/** Width at or above which tablet/desktop composer behaviors activate. */
+export const TABLET_VIEWPORT_WIDTH = 768;
+
+/** Width at or above which wide layout refinements activate (matches `--breakpoint-wide`). */
+export const WIDE_VIEWPORT_WIDTH = 900;
+
+/** Minimum width where sidebar and wide inspector panel can coexist without crowding the thread. */
+export const SPLIT_PANEL_VIEWPORT_WIDTH = 1040;
+
 /** A short landscape window (a phone turned sideways) is compact regardless of width. */
 export const SHORT_LANDSCAPE_HEIGHT = 500;
 
@@ -17,6 +26,41 @@ export type ViewportOrientation = 'portrait' | 'landscape';
 
 /** Matches `@custom-variant touch-or-compact` in `styles/globals.css`. */
 export const TOUCH_OR_COMPACT_MEDIA_QUERY = `(pointer: coarse), (max-width: ${COMPACT_VIEWPORT_WIDTH}px), (max-height: ${SHORT_LANDSCAPE_HEIGHT}px) and (orientation: landscape)`;
+
+/** SSR-safe `window.innerWidth` reader. */
+export function getViewportWidth(fallback = 0): number {
+  return typeof window !== 'undefined' ? window.innerWidth : fallback;
+}
+
+/** SSR-safe `window.matchMedia(query).matches` helper. */
+export function matchesMediaQuery(query: string, fallback = false): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return fallback;
+  return window.matchMedia(query).matches;
+}
+
+/** `true` when the primary pointer is coarse (touchscreen). */
+export function isCoarsePointer(): boolean {
+  return matchesMediaQuery('(pointer: coarse)');
+}
+
+/** `true` when viewport width is at least `minWidth` px (SSR-safe). */
+export function isViewportAtLeast(minWidth: number): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia(`(min-width: ${minWidth}px)`).matches;
+  }
+  return window.innerWidth >= minWidth;
+}
+
+/** `true` when viewport width is strictly below `maxWidth` px (SSR-safe). */
+export function isViewportBelow(maxWidth: number): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < maxWidth;
+}
+
+/** `true` when viewport width meets `--breakpoint-wide` (>= 900px). */
+export function isWideViewport(width = getViewportWidth()): boolean {
+  return width >= WIDE_VIEWPORT_WIDTH;
+}
 
 /** Compact viewports use overlay drawers instead of docked resizable panels. */
 export function isCompactViewport(width: number, height: number, orientation: ViewportOrientation): boolean {

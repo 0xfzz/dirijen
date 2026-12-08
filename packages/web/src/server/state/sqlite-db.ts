@@ -1,8 +1,8 @@
 /**
  * Shared SQLite connection & schema bootstrap for `@dirijen/web`.
  *
- * Uses Node's built-in synchronous C++ SQLite binding (`node:sqlite`
- * `DatabaseSync`) with WAL mode, `foreign_keys = ON`, and `0o600` permissions so
+ * Uses `@dirijen/core`'s portable `SqlDriver` (`bun:sqlite` on Bun, `node:sqlite`
+ * on Node) with WAL mode, `foreign_keys = ON`, and `0o600` permissions so
  * workspace, session-ownership, draft, history, attachment, and auth state
  * stay fast, atomic, and relational inside `<stateDir>/dirijen.db`.
  *

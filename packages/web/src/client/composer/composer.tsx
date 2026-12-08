@@ -1,40 +1,26 @@
-import type { AdapterInfo, Message, Session } from '@dirijen/web-sdk';
-import { composePromptWithReferences } from '@dirijen/web-sdk';
-import type {
-  AdapterApi,
-  AttachmentsApi,
-  ComposerDraft,
-  SessionApi,
-  SystemApi,
-} from '@dirijen/web-sdk/client';
-import { runComposerInterceptors, shouldSubmitPromptOnEnter } from '@dirijen/web-sdk/client';
+import type { AdapterInfo, Message, PromptReference, Session } from '@dirijen/web-sdk';
+import type { AdapterApi, AttachmentsApi, SessionApi, SystemApi } from '@dirijen/web-sdk/client';
+import { shouldSubmitPromptOnEnter } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { AttachmentStrip, Input, Overridable, Slot, Textarea, useToast } from '@dirijen/web-sdk/ui';
-import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
+import { AttachmentStrip, Input, Overridable, Slot, Textarea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { UploadSimple } from '@phosphor-icons/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSessionSync } from '../hooks/app-context.tsx';
-import {
-  clearCachedDraft,
-  readCachedDraft,
-  subscribeComposerPromptLoad,
-  writeCachedDraft,
-} from '../lib/prompt-drafts.ts';
-import { rememberSessionTitle } from '../sidebar/session-title.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { availability, steerAvailability } from '../thread/controls/capability.ts';
-import { type Refusal, RefusalNotice, refusalOf } from '../thread/controls/refusal.tsx';
+import { RefusalNotice } from '../thread/controls/refusal.tsx';
 import { AutocompletePopover } from './autocomplete-popover.tsx';
 import {
   createSlashCommandProvider,
   createWorkspaceFileProvider,
   findMentionMatch,
 } from './completion-providers.tsx';
-import { type BusyBehaviour, ComposerReferencesBar, ComposerToolbar } from './composer-toolbar.tsx';
+import { ComposerReferencesBar, ComposerToolbar } from './composer-toolbar.tsx';
 import { useAttachmentDrafts } from './use-attachment-drafts.ts';
 import { useProviderAutocomplete } from './use-autocomplete.ts';
 import { useComposerMentions } from './use-composer-mentions.ts';
+import { useComposerSubmit } from './use-composer-submit.ts';
+import { usePromptDraftSync } from './use-prompt-draft-sync.ts';
 
 export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
   AttachmentsApi &
@@ -77,78 +63,20 @@ export function Composer({
   busy,
   adapter: injectedAdapter,
 }: ComposerProps) {
-  const toast = useToast();
   const touchOrCompact = useTouchOrCompact();
-  const { upsertSession } = useSessionSync();
-  const initialDraft = useMemo(() => readCachedDraft(sessionId), [sessionId]);
-  const [text, setText] = useState(() => initialDraft.text);
-  const [cursorPos, setCursorPos] = useState(() => initialDraft.text.length);
-  const [refusal, setRefusal] = useState<Refusal | null>(null);
-  const [sending, setSending] = useState<BusyBehaviour | 'send' | null>(null);
-  const [stopping, setStopping] = useState(false);
+  const initialTouchOrCompactRef = useRef(touchOrCompact);
   const [mentionQuery, setMentionQuery] = useState('');
-  const [pastPrompts, setPastPrompts] = useState<string[]>([]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const focusTextareaOnMenuCloseRef = useRef(false);
-  const localDirtyRef = useRef(false);
-  const draftStateRef = useRef({
-    text: initialDraft.text,
-    references: initialDraft.references,
+
+  const draftSync = usePromptDraftSync({
+    client,
+    sessionId,
+    messages,
+    textareaRef,
   });
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const historyIndexRef = useRef(-1);
-  const historyStashRef = useRef('');
-
-  const persistDraftServer = useCallback(
-    (nextText: string, nextRefs: readonly import('@dirijen/web-sdk').PromptReference[]) => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        void client.saveDraft(sessionId, { text: nextText, references: [...nextRefs] }).catch(() => {});
-      }, 300);
-    },
-    [client, sessionId],
-  );
-
-  const commitDraftText = useCallback(
-    (nextText: string): void => {
-      localDirtyRef.current = true;
-      historyIndexRef.current = -1;
-      draftStateRef.current.text = nextText;
-      setText(nextText);
-      writeCachedDraft(sessionId, nextText, draftStateRef.current.references);
-      persistDraftServer(nextText, draftStateRef.current.references);
-    },
-    [persistDraftServer, sessionId],
-  );
-
-  const resizeTextarea = useCallback((el: HTMLTextAreaElement | null = textareaRef.current): void => {
-    if (el === null) return;
-    el.style.height = 'auto';
-    const next = Math.min(192, Math.max(24, el.scrollHeight));
-    el.style.height = `${next}px`;
-  }, []);
-
-  const focusWithCaret = useCallback(
-    (nextText: string, nextCaret: number): void => {
-      commitDraftText(nextText);
-      setCursorPos(nextCaret);
-      requestAnimationFrame(() => {
-        const el = textareaRef.current;
-        if (el !== null) {
-          el.focus();
-          el.setSelectionRange(nextCaret, nextCaret);
-          resizeTextarea(el);
-        }
-      });
-    },
-    [commitDraftText, resizeTextarea],
-  );
 
   const directAdapter = useAdapterInfo(
     client,
@@ -159,7 +87,8 @@ export function Composer({
   const steer = steerAvailability(adapter);
   const imagesAvail = availability(adapter, 'images');
 
-  const clearError = useCallback(() => setRefusal(null), []);
+  const clearRefusalRef = useRef<() => void>(() => {});
+  const clearError = useCallback(() => clearRefusalRef.current(), []);
   const {
     drafts,
     dragOver,
@@ -176,78 +105,31 @@ export function Composer({
     handleDrop,
   } = useAttachmentDrafts(client, sessionId, imagesAvail, clearError);
 
-  const { references, removePromptReference, clearReferences, replaceReferences } = useComposerMentions(
-    sessionId,
-    text,
-    textareaRef,
-    useCallback(
-      (nextText: string, nextCaret: number) => {
-        commitDraftText(nextText);
-        setCursorPos(nextCaret);
-        setRefusal(null);
-      },
-      [commitDraftText],
-    ),
-    initialDraft.references,
-    useCallback(
-      (nextRefs: readonly import('@dirijen/web-sdk').PromptReference[]) => {
-        localDirtyRef.current = true;
-        draftStateRef.current.references = nextRefs;
-        writeCachedDraft(sessionId, draftStateRef.current.text, nextRefs);
-        persistDraftServer(draftStateRef.current.text, nextRefs);
-      },
-      [persistDraftServer, sessionId],
-    ),
+  const onApplyMention = useCallback(
+    (nextText: string, nextCaret: number) => {
+      draftSync.commitDraftText(nextText);
+      draftSync.setCursorPos(nextCaret);
+      clearRefusalRef.current();
+    },
+    [draftSync.commitDraftText, draftSync.setCursorPos],
   );
 
-  // Hydrate server-persisted draft + past prompt list on mount, and flush pending draft edits on unmount.
-  useEffect(() => {
-    let live = true;
-    void client
-      .getDraft(sessionId)
-      .then((remote) => {
-        if (!live || localDirtyRef.current) return;
-        const cached = readCachedDraft(sessionId);
-        if (remote.updatedAt > cached.updatedAt && (remote.text !== '' || remote.references.length > 0)) {
-          draftStateRef.current = { text: remote.text, references: remote.references };
-          writeCachedDraft(sessionId, remote.text, remote.references, remote.updatedAt);
-          setText(remote.text);
-          setCursorPos(remote.text.length);
-          replaceReferences(remote.references);
-        }
-      })
-      .catch(() => {});
+  const onReferencesChange = useCallback(
+    (nextRefs: readonly PromptReference[]) => {
+      draftSync.commitDraftReferences(nextRefs);
+    },
+    [draftSync.commitDraftReferences],
+  );
 
-    void client
-      .promptHistory({ sessionId, limit: 40 })
-      .then((entries) => {
-        if (!live) return;
-        setPastPrompts(entries.map((entry) => entry.text));
-      })
-      .catch(() => {});
-
-    return () => {
-      live = false;
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-        if (localDirtyRef.current) {
-          void client
-            .saveDraft(sessionId, {
-              text: draftStateRef.current.text,
-              references: [...draftStateRef.current.references],
-            })
-            .catch(() => {});
-        }
-      }
-    };
-  }, [client, replaceReferences, sessionId]);
-
-  useEffect(() => {
-    return subscribeComposerPromptLoad((incomingText) => {
-      focusWithCaret(incomingText, incomingText.length);
-    });
-  }, [focusWithCaret]);
+  const { references, removePromptReference, clearReferences, replaceReferences } = useComposerMentions(
+    sessionId,
+    draftSync.text,
+    textareaRef,
+    onApplyMention,
+    draftSync.initialReferences,
+    onReferencesChange,
+  );
+  draftSync.replaceReferencesRef.current = replaceReferences;
 
   const commands = useMemo(() => session?.commands ?? [], [session?.commands]);
   const slashProvider = useMemo(() => createSlashCommandProvider(commands), [commands]);
@@ -262,148 +144,67 @@ export function Composer({
   );
 
   const slashMenu = useProviderAutocomplete(slashProvider, {
-    text,
-    cursorPos,
+    text: draftSync.text,
+    cursorPos: draftSync.cursorPos,
     hideWhenEmpty: true,
-    onApply: (nextText, nextCaret) => {
-      focusWithCaret(nextText, nextCaret);
-    },
+    onApply: draftSync.focusWithCaret,
   });
 
   const mentionMenu = useProviderAutocomplete(fileProvider, {
-    text,
-    cursorPos,
+    text: draftSync.text,
+    cursorPos: draftSync.cursorPos,
     disabled: slashMenu.open,
-    onApply: (nextText, nextCaret) => {
-      focusWithCaret(nextText, nextCaret);
-    },
+    onApply: draftSync.focusWithCaret,
   });
 
-  // Focus composer and size textarea when a new session's Composer mounts.
+  const resetSlashMenu = slashMenu.reset;
+  const { refusal, clearRefusal, sending, stopping, send, stop } = useComposerSubmit({
+    client,
+    sessionId,
+    session,
+    text: draftSync.text,
+    references,
+    readyAttachments,
+    uploadingAny,
+    hasAttachmentErrors,
+    onResetMenus: resetSlashMenu,
+    onClearAfterSubmit: draftSync.clearAfterSubmit,
+    onClearReferences: clearReferences,
+    onConsumeSubmittedDrafts: consumeSubmittedDrafts,
+  });
+  clearRefusalRef.current = clearRefusal;
+
+  // Focus composer when a new session's Composer mounts on non-compact viewports.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (!window.matchMedia('(min-width: 768px)').matches) return;
+    if (initialTouchOrCompactRef.current) return;
     textareaRef.current?.focus();
   }, []);
 
-  useLayoutEffect(() => {
-    resizeTextarea(textareaRef.current);
-  });
-
   const triggerMentionAtCursor = (): void => {
     const el = textareaRef.current;
-    const caret = el?.selectionStart ?? text.length;
-    if (findMentionMatch(text, caret) !== null && session?.cwd !== undefined) {
+    const caret = el?.selectionStart ?? draftSync.text.length;
+    if (findMentionMatch(draftSync.text, caret) !== null && session?.cwd !== undefined) {
       mentionMenu.reset();
       el?.focus();
       return;
     }
-    const before = text.slice(0, caret);
-    const after = text.slice(caret);
+    const before = draftSync.text.slice(0, caret);
+    const after = draftSync.text.slice(caret);
     const needsLeadingSpace = before !== '' && !/[\s([{'"`,]$/.test(before);
     const insert = needsLeadingSpace ? ' @' : '@';
     mentionMenu.reset();
-    focusWithCaret(`${before}${insert}${after}`, before.length + insert.length);
+    draftSync.focusWithCaret(`${before}${insert}${after}`, before.length + insert.length);
   };
 
   const triggerSlashMenu = (): void => {
-    const nextText = text.startsWith('/') ? text : `/${text}`;
+    const nextText = draftSync.text.startsWith('/') ? draftSync.text : `/${draftSync.text}`;
     slashMenu.reset();
-    focusWithCaret(nextText, nextText.length);
+    draftSync.focusWithCaret(nextText, nextText.length);
   };
 
-  const hasText = text.trim() !== '';
+  const hasText = draftSync.text.trim() !== '';
   const hasContent = hasText || readyAttachments.length > 0 || references.length > 0;
   const canSubmit = sending === null && !uploadingAny && !hasAttachmentErrors && hasContent;
-
-  const send = (onBusy?: BusyBehaviour): void => {
-    const trimmed = text.trim();
-    if (sending !== null || uploadingAny || hasAttachmentErrors) return;
-    if (trimmed === '' && readyAttachments.length === 0 && references.length === 0) return;
-
-    const composedText = references.length > 0 ? composePromptWithReferences(trimmed, references) : trimmed;
-
-    setSending(onBusy ?? 'send');
-    setRefusal(null);
-    slashMenu.reset();
-
-    if (
-      session !== undefined &&
-      (session.title === undefined || session.title.trim() === '') &&
-      !composedText.startsWith('/')
-    ) {
-      const titleSeed =
-        trimmed !== ''
-          ? trimmed
-          : references.length > 0
-            ? references.map((item) => item.name).join(', ')
-            : readyAttachments.map((item) => item.name).join(', ');
-      const derived = deriveTitleFromText(titleSeed, 72);
-      if (derived !== null) {
-        rememberSessionTitle(session.id, derived);
-        void client
-          .rename(session.id, { title: derived })
-          .then(upsertSession)
-          .catch(() => {});
-      }
-    }
-
-    const submittedKeys = new Set(readyAttachments.map((item) => item.key));
-    const attachmentsPayload = readyAttachments.map((item) => ({
-      id: item.uploaded.id,
-      name: item.uploaded.name,
-      mediaType: item.uploaded.mediaType,
-    }));
-
-    const initialDraft: ComposerDraft = {
-      text: composedText,
-      references: [...references],
-      attachments: attachmentsPayload,
-      onBusy,
-    };
-
-    void runComposerInterceptors(initialDraft, async (finalDraft) => {
-      const nextText = typeof finalDraft.text === 'string' ? finalDraft.text : composedText;
-      const nextAttachments = Array.isArray(finalDraft.attachments)
-        ? (finalDraft.attachments as typeof attachmentsPayload)
-        : attachmentsPayload;
-      const accepted = await client.prompt(sessionId, {
-        ...(nextText !== '' ? { text: nextText } : {}),
-        ...(onBusy === undefined ? {} : { onBusy }),
-        ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : {}),
-      });
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      localDirtyRef.current = false;
-      historyIndexRef.current = -1;
-      draftStateRef.current = { text: '', references: [] };
-      clearCachedDraft(sessionId);
-      setText('');
-      setCursorPos(0);
-      clearReferences();
-      consumeSubmittedDrafts(submittedKeys);
-      if (trimmed !== '') {
-        setPastPrompts((prev) => (prev[0] === trimmed ? prev : [trimmed, ...prev.slice(0, 39)]));
-      }
-      if (accepted.queued === true) toast.push('Queued behind current turn.', 'info');
-      else if (onBusy === 'steer') toast.push('Sent into the running turn.', 'info');
-    })
-      .catch((error: unknown) => setRefusal(refusalOf(error)))
-      .finally(() => setSending(null));
-  };
-
-  const stop = (): void => {
-    if (stopping) return;
-    setStopping(true);
-    setRefusal(null);
-    void client
-      .interrupt(sessionId)
-      .then(() => toast.push('Interrupt requested.', 'info'))
-      .catch((error: unknown) => setRefusal(refusalOf(error)))
-      .finally(() => setStopping(false));
-  };
 
   const placeholder = busy
     ? steer.available
@@ -508,86 +309,24 @@ export function Composer({
                 <Textarea
                   ref={textareaRef}
                   variant="bare"
-                  value={text}
+                  value={draftSync.text}
                   onPaste={handlePaste}
                   onClick={(event) => {
-                    setCursorPos(event.currentTarget.selectionStart ?? text.length);
+                    draftSync.setCursorPos(event.currentTarget.selectionStart ?? draftSync.text.length);
                   }}
                   onSelect={(event) => {
-                    setCursorPos(event.currentTarget.selectionStart ?? text.length);
+                    draftSync.setCursorPos(event.currentTarget.selectionStart ?? draftSync.text.length);
                   }}
                   onChange={(event) => {
-                    commitDraftText(event.target.value);
-                    setCursorPos(event.target.selectionStart ?? event.target.value.length);
+                    draftSync.commitDraftText(event.target.value);
+                    draftSync.setCursorPos(event.target.selectionStart ?? event.target.value.length);
                     slashMenu.reset();
                     mentionMenu.reset();
                   }}
                   onKeyDown={(event) => {
                     if (slashMenu.handleKeyDown(event)) return;
                     if (mentionMenu.handleKeyDown(event)) return;
-
-                    if (
-                      (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
-                      !event.shiftKey &&
-                      !event.metaKey &&
-                      !event.ctrlKey &&
-                      !event.altKey
-                    ) {
-                      const caret = event.currentTarget.selectionStart ?? 0;
-                      const selEnd = event.currentTarget.selectionEnd ?? caret;
-                      const items =
-                        pastPrompts.length > 0
-                          ? pastPrompts
-                          : messages
-                              .filter((m) => m.role === 'user')
-                              .flatMap((m) =>
-                                m.blocks
-                                  .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-                                  .map((b) => b.text.trim())
-                                  .filter((t) => t !== ''),
-                              )
-                              .reverse();
-                      if (event.key === 'ArrowUp' && caret === 0 && selEnd === 0 && items.length > 0) {
-                        event.preventDefault();
-                        if (historyIndexRef.current === -1) {
-                          historyStashRef.current = text;
-                          historyIndexRef.current = 0;
-                        } else if (historyIndexRef.current + 1 < items.length) {
-                          historyIndexRef.current += 1;
-                        }
-                        const chosen = items[historyIndexRef.current] ?? '';
-                        draftStateRef.current.text = chosen;
-                        setText(chosen);
-                        setCursorPos(0);
-                        writeCachedDraft(sessionId, chosen, draftStateRef.current.references);
-                        requestAnimationFrame(() => {
-                          const el = textareaRef.current;
-                          if (el) {
-                            el.setSelectionRange(0, 0);
-                            resizeTextarea(el);
-                          }
-                        });
-                        return;
-                      }
-                      if (event.key === 'ArrowDown' && historyIndexRef.current >= 0) {
-                        event.preventDefault();
-                        const nextIdx = historyIndexRef.current - 1;
-                        historyIndexRef.current = nextIdx;
-                        const restored = nextIdx < 0 ? historyStashRef.current : (items[nextIdx] ?? '');
-                        draftStateRef.current.text = restored;
-                        setText(restored);
-                        setCursorPos(restored.length);
-                        writeCachedDraft(sessionId, restored, draftStateRef.current.references);
-                        requestAnimationFrame(() => {
-                          const el = textareaRef.current;
-                          if (el) {
-                            el.setSelectionRange(restored.length, restored.length);
-                            resizeTextarea(el);
-                          }
-                        });
-                        return;
-                      }
-                    }
+                    if (draftSync.handleHistoryKeyDown(event)) return;
 
                     if (
                       shouldSubmitPromptOnEnter(
@@ -614,30 +353,30 @@ export function Composer({
               </div>
 
               <ComposerToolbar
-                client={client}
-                session={session}
-                adapter={adapter}
-                messages={messages}
-                commands={commands}
-                busy={busy}
-                sending={sending}
-                stopping={stopping}
-                canSubmit={canSubmit}
-                hasContent={hasContent}
-                uploadingAny={uploadingAny}
-                hasAttachmentErrors={hasAttachmentErrors}
-                draftCount={drafts.length}
-                mentionMenuOpen={mentionMenu.open}
-                imagesAvail={imagesAvail}
-                steer={steer}
-                fileInputRef={fileInputRef}
-                textareaRef={textareaRef}
-                focusTextareaOnMenuCloseRef={focusTextareaOnMenuCloseRef}
-                onTriggerMention={triggerMentionAtCursor}
-                onTriggerSlash={triggerSlashMenu}
-                onSelectPastPrompt={(chosenText) => focusWithCaret(chosenText, chosenText.length)}
-                onSend={send}
-                onStop={stop}
+                sessionContext={{ client, session, adapter, messages, commands }}
+                submission={{
+                  busy,
+                  sending,
+                  stopping,
+                  canSubmit,
+                  hasContent,
+                  uploadingAny,
+                  hasAttachmentErrors,
+                  steer,
+                  onSend: send,
+                  onStop: stop,
+                }}
+                draftControls={{
+                  draftCount: drafts.length,
+                  mentionMenuOpen: mentionMenu.open,
+                  imagesAvail,
+                  fileInputRef,
+                  textareaRef,
+                  focusTextareaOnMenuCloseRef,
+                  onTriggerMention: triggerMentionAtCursor,
+                  onTriggerSlash: triggerSlashMenu,
+                  onSelectPastPrompt: (chosenText) => draftSync.focusWithCaret(chosenText, chosenText.length),
+                }}
               />
             </section>
           )}

@@ -17,7 +17,7 @@ import * as WebSdkUiFormat from '@dirijen/web-sdk/ui/format';
 import * as WebSdkUiUtils from '@dirijen/web-sdk/ui/utils';
 import { IconContext } from '@phosphor-icons/react';
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as ReactJsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
 import * as ReactDomClient from 'react-dom/client';
@@ -30,52 +30,43 @@ import { createEventHub, type EventHub } from './hooks/event-hub.ts';
 import { bootstrapPlugins } from './plugins/bootstrap.ts';
 import { PluginsManagerPage } from './plugins/manager-page.tsx';
 import { registerServiceWorker } from './pwa/register.ts';
+import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
+import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
 import { Shell } from './shell.tsx';
 import { initTheme } from './theme/index.ts';
-import {
-  applyPaneStateToUrl,
-  type PaneLayoutState,
-  resolveInitialPaneState,
-  saveStoredPaneState,
-} from './thread/panes.ts';
 
-const GALLERY_PATHS = new Set(['/__ui-gallery', '/gallery']);
-const PLUGINS_PATHS = new Set(['/plugins']);
 const ICON_CONTEXT_VALUE = { weight: 'duotone' } as const;
 
-function isGalleryPath(pathname: string): boolean {
-  return GALLERY_PATHS.has(pathname);
-}
-
-function isPluginsPath(pathname: string): boolean {
-  return PLUGINS_PATHS.has(pathname);
-}
-
-function readInitialPanes(): PaneLayoutState {
-  if (typeof window === 'undefined') return { paneIds: [], activeId: null };
-  return resolveInitialPaneState(window.location.search);
-}
-
-function writeUrlState(pathname: string, panes: PaneLayoutState, push = false): void {
-  if (typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
-  url.pathname = pathname;
-  if (isGalleryPath(pathname) || isPluginsPath(pathname)) {
-    url.searchParams.delete('session');
-    url.searchParams.delete('panes');
-    url.searchParams.delete('pane');
-  } else {
-    applyPaneStateToUrl(url, panes);
-    saveStoredPaneState(panes);
-  }
-  const next = `${url.pathname}${url.search}${url.hash}`;
-  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-    if (push) window.history.pushState(null, '', next);
-    else window.history.replaceState(null, '', next);
-  }
-}
-
 type AuthPhase = 'checking' | 'login' | 'ready';
+
+interface OverlayPageEntry {
+  readonly overridableId: string;
+  readonly render: (onBack: () => void) => ReactNode;
+}
+
+/** Declarative overlay page registry mapping page ids to `<Overridable>` slots. */
+const OVERLAY_PAGE_REGISTRY: Readonly<Record<string, OverlayPageEntry>> = {
+  gallery: {
+    overridableId: 'page.gallery',
+    render: (onBack) => <GalleryPage onBack={onBack} />,
+  },
+  plugins: {
+    overridableId: 'page.plugins',
+    render: (onBack) => <PluginsManagerPage onBack={onBack} />,
+  },
+};
+
+function renderOverlayPage(pageId: string, onBack: () => void): ReactNode {
+  const entry = OVERLAY_PAGE_REGISTRY[pageId];
+  const overridableId = entry?.overridableId ?? `page.${pageId}`;
+  return (
+    <Overridable
+      id={overridableId}
+      props={{ pageId, onBack }}
+      fallback={() => entry?.render(onBack) ?? null}
+    />
+  );
+}
 
 function App() {
   const onExpireRef = useRef<() => void>(() => {});
@@ -96,14 +87,22 @@ function App() {
   const [events, setEvents] = useState<EventHub | null>(null);
   const [pluginsReady, setPluginsReady] = useState(false);
 
-  const [galleryOpen, setGalleryOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? isGalleryPath(window.location.pathname) : false,
-  );
-  const [pluginsOpen, setPluginsOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? PLUGINS_PATHS.has(window.location.pathname) : false,
-  );
-  const [paneState, setPaneState] = useState<PaneLayoutState>(() => readInitialPanes());
-  const selectedId = paneState.activeId;
+  const { route } = useRoute();
+  // Gallery and plugin pages are overlays: remember the pane or conversation that
+  // was open so their Back affordance returns there instead of to home.
+  const lastMainHrefRef = useRef('/');
+
+  useEffect(() => {
+    // Legacy `?session=`/`?pane=` links are rewritten to their path form once, so
+    // old bookmarks and plugin links keep working without a reload.
+    canonicalizeLocation();
+  }, []);
+
+  useEffect(() => {
+    if (!isOverlayPageRoute(route)) {
+      lastMainHrefRef.current = `${window.location.pathname}${window.location.search}`;
+    }
+  }, [route]);
 
   useEffect(() => {
     onExpireRef.current = () => {
@@ -165,7 +164,13 @@ function App() {
     let active = true;
     void bootstrapPlugins({
       client,
-      sdkFactory: (pluginId) => createClientPluginSdk({ displayAdapter: defaultDisplayAdapter, pluginId }),
+      sdkFactory: (pluginId) =>
+        createClientPluginSdk({
+          displayAdapter: defaultDisplayAdapter,
+          pluginId,
+          client,
+          events,
+        }),
     })
       .catch(() => {})
       .finally(() => {
@@ -189,51 +194,19 @@ function App() {
     });
   }, [client]);
 
-  const updatePaneState = useCallback((next: PaneLayoutState) => {
-    setPaneState(next);
-    writeUrlState('/', next);
-  }, []);
-
   const onSelect = useCallback((sessionId: string | null) => {
     const trimmed = sessionId?.trim() ?? '';
-    const next: PaneLayoutState =
-      trimmed !== '' ? { paneIds: [trimmed], activeId: trimmed } : { paneIds: [], activeId: null };
-    setPaneState(next);
-    writeUrlState('/', next);
+    navigate(trimmed === '' ? { kind: 'home' } : { kind: 'session', sessionId: trimmed });
   }, []);
 
-  const openGallery = useCallback(() => {
-    setGalleryOpen(true);
-    writeUrlState('/__ui-gallery', { paneIds: [], activeId: null }, true);
-  }, []);
+  const openGallery = useCallback(() => navigate({ kind: 'gallery' }), []);
+  const openPlugins = useCallback(() => navigate({ kind: 'plugins' }), []);
 
-  const closeGallery = useCallback(() => {
-    setGalleryOpen(false);
-    writeUrlState('/', paneState, true);
-  }, [paneState]);
-
-  const openPlugins = useCallback(() => {
-    setPluginsOpen(true);
-    setGalleryOpen(false);
-    writeUrlState('/plugins', { paneIds: [], activeId: null }, true);
-  }, []);
-
-  const closePlugins = useCallback(() => {
-    setPluginsOpen(false);
-    writeUrlState('/', paneState, true);
-  }, [paneState]);
-
-  useEffect(() => {
-    const onPopState = (): void => {
-      const path = window.location.pathname;
-      setGalleryOpen(isGalleryPath(path));
-      setPluginsOpen(isPluginsPath(path));
-      if (!isGalleryPath(path) && !isPluginsPath(path)) {
-        setPaneState(readInitialPanes());
-      }
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+  // Overlay pages are pushed entries; their own Back affordance replaces the
+  // overlay entry with the pane or conversation it was opened from, so the user
+  // never lands on an empty home screen with their work gone.
+  const closeOverlay = useCallback(() => {
+    navigateHref(lastMainHrefRef.current, { replace: true });
   }, []);
 
   // The theme module owns `.dark`; prepaint script already applied it before CSS.
@@ -242,6 +215,8 @@ function App() {
   }, []);
 
   useVisualViewportSync();
+
+  const activePageId = pageIdOfRoute(route);
 
   return (
     <IconContext.Provider value={ICON_CONTEXT_VALUE}>
@@ -272,25 +247,21 @@ function App() {
                     <Slot
                       id="nav.pages"
                       context={{
-                        selectedId,
-                        pluginsOpen,
-                        galleryOpen,
+                        selectedId: route.kind === 'session' ? route.sessionId : null,
+                        route,
+                        pluginsOpen: activePageId === 'plugins',
+                        galleryOpen: activePageId === 'gallery',
                         openPlugins,
                         openGallery,
                         onSelect,
                       }}
                     />
-                    {galleryOpen ? (
-                      <GalleryPage onBack={closeGallery} />
-                    ) : pluginsOpen ? (
-                      <PluginsManagerPage onBack={closePlugins} />
+                    {activePageId !== null ? (
+                      renderOverlayPage(activePageId, closeOverlay)
                     ) : (
                       <Shell
-                        selectedId={selectedId}
-                        paneIds={paneState.paneIds}
-                        paneLayout={paneState}
+                        route={route}
                         onSelect={onSelect}
-                        onPaneStateChange={updatePaneState}
                         onOpenPlugins={openPlugins}
                         onOpenGallery={openGallery}
                         onLogout={authEnabled ? handleLogout : undefined}

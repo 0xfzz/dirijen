@@ -17,6 +17,8 @@ import type { Dirijen } from '@dirijen/core';
 import { CONTRACT_VERSION } from '@dirijen/core';
 import type { PluginCapability } from '@dirijen/web-sdk';
 import type {
+  PluginFilesService,
+  PluginGitService,
   PluginHarnessProvider,
   PluginServerContext,
   PluginServerModule,
@@ -34,7 +36,7 @@ import {
   PluginLifecycleManager,
   resolvePluginOrder,
 } from '@dirijen/web-sdk/server';
-import type { Context, Hono, MiddlewareHandler } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import type { AuthService } from '../auth.ts';
 import type { ClientState } from '../client-state.ts';
 import * as filesService from '../files/files.ts';
@@ -44,7 +46,8 @@ import type { HarnessProvider } from '../harness-registry.ts';
 import type { LogBuffer } from '../log-buffer.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
 import { discoverPlugins, type PluginSource } from './discovery.ts';
-import { publishPluginEvent, publishPluginSettingsUpdated } from './events.ts';
+import { createPluginEventBus, type PluginEventBus } from './events.ts';
+import { createPluginAuthService, createPluginClientState } from './readonly-ports.ts';
 import { createPluginScopedDb } from './scoped-db.ts';
 import { createSqlitePluginLifecycleStore } from './store.ts';
 
@@ -65,6 +68,8 @@ export interface PluginManagerOptions {
   readonly harnessProviders?: readonly { id: string }[];
   /** CLI/config priority overrides for conflict resolution. */
   readonly priorityOverrides?: ReadonlyMap<string, number>;
+  /** Optional instance-scoped plugin event bus (defaults to a fresh bus). */
+  readonly pluginEvents?: PluginEventBus;
 }
 
 export interface PluginRouteMountStage {
@@ -85,6 +90,7 @@ export interface PluginManager {
   readonly manager: PluginLifecycleManager;
   readonly sources: readonly PluginSource[];
   readonly safeMode: boolean;
+  readonly events: PluginEventBus;
   list(): PluginSnapshot[];
   bootstrap(): PluginSnapshot[];
   /** Mount active `wire:override` plugin sub-apps ahead of host routes. */
@@ -136,6 +142,7 @@ export async function discoverPluginHarnessProviders(options: {
   readonly db: SqlDatabase;
   readonly sources: readonly PluginSource[];
   readonly safeMode?: boolean;
+  readonly logBuffer?: LogBuffer;
 }): Promise<HarnessProvider[]> {
   const discovered = await discoverPlugins(options.sources);
   const store = createSqlitePluginLifecycleStore(options.db);
@@ -163,8 +170,14 @@ export async function discoverPluginHarnessProviders(options: {
       const multi = mod.harnessProviders ?? mod.default?.harnessProviders;
       if (single) out.push(single);
       if (multi) out.push(...multi);
-    } catch {
+    } catch (error) {
       // Malformed provider plugins are isolated later during full plugin boot.
+      options.logBuffer?.push({
+        level: 'warn',
+        source: 'web',
+        message: `failed to pre-load harness provider plugin '${plugin.id}'`,
+        data: { error: error instanceof Error ? error.message : String(error) },
+      });
     }
   }
   return out;
@@ -197,6 +210,15 @@ function matchesPrefix(prefix: string, reqPath: string): boolean {
   return reqPath === prefix || reqPath.startsWith(`${prefix}/`);
 }
 
+const UNMATCHED_STAGE_HEADER = 'x-dirijen-plugin-unmatched';
+
+function wrapPluginSubApp(subApp: Hono): Hono {
+  const wrapper = new Hono();
+  wrapper.route('/', subApp);
+  wrapper.notFound((_c) => new Response(null, { status: 404, headers: { [UNMATCHED_STAGE_HEADER]: '1' } }));
+  return wrapper;
+}
+
 async function dispatchHonoStages(
   stages: readonly PluginRouteMountStage[],
   c: Context,
@@ -209,11 +231,12 @@ async function dispatchHonoStages(
   for (const stage of sorted) {
     if (!matchesPrefix(stage.path, reqPath)) continue;
     const subPath = stage.path === '/' ? reqPath : reqPath.slice(stage.path.length) || '/';
-    if (stage.app.router.match(c.req.method, subPath)[0].length === 0) continue;
     const url = new URL(c.req.url);
     url.pathname = subPath;
     const subReq = new Request(url.toString(), c.req.raw);
-    return await stage.app.fetch(subReq, c.env);
+    const res = await stage.app.fetch(subReq, c.env);
+    if (res.headers.get(UNMATCHED_STAGE_HEADER) === '1') continue;
+    return res;
   }
   return undefined;
 }
@@ -222,6 +245,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
   const discovered = await discoverPlugins(options.sources);
   const store = createSqlitePluginLifecycleStore(options.db);
   const hooks = createServerHookPipeline();
+  const pluginEvents = options.pluginEvents ?? createPluginEventBus();
 
   const priorityOverrides = options.priorityOverrides ?? new Map<string, number>();
   const resolution = resolvePluginOrder(discovered, {
@@ -235,11 +259,15 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     },
   });
 
+  // Plugins only ever see these read-only facades, never the mutable services.
+  const pluginClientState = createPluginClientState(options.clientState);
+  const pluginAuth = createPluginAuthService(options.auth);
+
   const wire: PluginWireServices = {
     dirijen: options.dirijen,
-    clientState: options.clientState,
+    clientState: pluginClientState,
     logBuffer: options.logBuffer,
-    auth: options.auth,
+    auth: pluginAuth,
     version: options.version,
     startedAt: options.startedAt,
     cwd: options.cwd,
@@ -289,8 +317,8 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
 
     return {
       dirijen: options.dirijen,
-      clientState: options.clientState,
-      auth: options.auth,
+      clientState: pluginClientState,
+      auth: pluginAuth,
       logBuffer: options.logBuffer,
       // The raw kernel `SqlDatabase` is a privileged handle: gate it behind
       // `db:own-tables` so an untrusted plugin cannot read or write host rows.
@@ -338,7 +366,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
                 sessionId?: string | null;
               };
               if (payload?.cancel === true) return;
-              publishPluginEvent(
+              pluginEvents.publish(
                 pluginId,
                 payload?.event?.type ?? type,
                 payload?.event?.data !== undefined ? payload.event.data : data,
@@ -357,9 +385,15 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
         },
       },
       services: {
-        files: filesService,
-        git: gitService,
-        transcriptMarkdown: { toMarkdown },
+        files: Object.freeze<PluginFilesService>({
+          listDirectory: (root, rel, includeHidden) => filesService.listDirectory(root, rel, includeHidden),
+          readText: (root, rel) => filesService.readText(root, rel),
+        }),
+        git: Object.freeze<PluginGitService>({
+          readGitHistory: (root) => gitService.readGitHistory(root),
+          readGitStatus: (root, scope) => gitService.readGitStatus(root, scope),
+        }),
+        transcriptMarkdown: Object.freeze({ toMarkdown }),
       },
       routes: {
         mount(path, subApp) {
@@ -390,7 +424,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
             pluginId,
             path: normalized,
             override: isOverride,
-            app: subApp,
+            app: wrapPluginSubApp(subApp),
           };
           stagedRoutes.push(stage);
           manager.onDispose(pluginId, () => {
@@ -400,6 +434,13 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
         },
         use(path, middleware) {
           const normalized = normalizePrefix(path);
+          if (isProtectedControlPlanePath(normalized, pluginId)) {
+            throw new HttpError(
+              403,
+              'CAPABILITY_DENIED',
+              `plugin '${pluginId}' cannot mount middleware on protected path '${normalized}'`,
+            );
+          }
           const isOverride = !isOwnPluginPath(normalized, pluginId);
           assertCap(
             isOverride ? 'wire:override' : 'wire:routes',
@@ -422,7 +463,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     loadServerModule,
     hostApiVersion: `${CONTRACT_VERSION}.0.0`,
     safeMode: options.safeMode === true,
-    onSettingsUpdated: publishPluginSettingsUpdated,
+    onSettingsUpdated: pluginEvents.publishSettingsUpdated,
     log: (level, message, data) =>
       options.logBuffer.push({ level, source: 'web', message, ...(data ? { data } : {}) }),
   });
@@ -437,6 +478,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     manager,
     sources: options.sources,
     safeMode: options.safeMode === true,
+    events: pluginEvents,
     list: () => manager.list(),
     bootstrap: () => manager.activeClientPlugins(),
     mountOverrideRoutes(app) {
@@ -471,22 +513,35 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
       app.use('*', async (c, next) => {
         const rank = orderRankMap();
         const matching = [...stagedMiddleware]
-          .filter((stage) => matchesPrefix(stage.path, c.req.path))
+          .filter(
+            (stage) =>
+              matchesPrefix(stage.path, c.req.path) &&
+              // Catch-all prefixes must never intercept the auth/plugin control plane.
+              !isProtectedControlPlanePath(
+                c.req.path,
+                isOwnPluginPath(stage.path, stage.pluginId) ? stage.pluginId : '',
+              ),
+          )
           .sort((a, b) => (rank.get(a.pluginId) ?? 0) - (rank.get(b.pluginId) ?? 0));
         if (matching.length === 0) {
           await next();
           return;
         }
         let idx = 0;
-        const dispatch = async (): Promise<void> => {
+        // A middleware may short-circuit by returning a Response (Hono contract).
+        const run = async (): Promise<Response | undefined> => {
           const stage = matching[idx++];
           if (!stage) {
             await next();
-            return;
+            return undefined;
           }
-          await stage.middleware(c, dispatch);
+          const forward = async (): Promise<void> => {
+            const downstream = await run();
+            if (downstream !== undefined) c.res = downstream;
+          };
+          return (await stage.middleware(c, forward)) ?? undefined;
         };
-        await dispatch();
+        return await run();
       });
     },
   };

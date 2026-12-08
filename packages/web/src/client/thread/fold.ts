@@ -505,7 +505,7 @@ export function createFolder(seed: readonly Message[]): Folder {
         const nextState = folder.reduce(current, item);
         if (nextState !== undefined) folderStates.set(folder.id, nextState);
       }
-      if (item.stream === 'plugin') return;
+      if (item.stream === 'plugin' || item.stream === 'pane') return;
       if (item.stream === 'runtime') applyRuntime(item.event, where);
       else applyAgent(item.event, where);
     },

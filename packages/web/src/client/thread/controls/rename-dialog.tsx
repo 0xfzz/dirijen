@@ -11,8 +11,9 @@ import {
   DialogTitle,
   Field,
   Input,
+  Overridable,
 } from '@dirijen/web-sdk/ui';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { shouldShowFieldError, validateRequiredText } from '../../lib/form-validation.ts';
 import { rememberSessionTitle } from '../../sidebar/session-title.ts';
@@ -39,6 +40,7 @@ export function RenameDialog({
   onRenamed?: ((session: Session) => void) | undefined;
 }) {
   const { upsertSession } = useSessionSync();
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useStaged(session.title ?? '');
   const [touched, setTouched] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -60,7 +62,7 @@ export function RenameDialog({
     if (action.pending) return;
     setAttempted(true);
     if (rawTitleError !== null) {
-      document.getElementById('rename-title')?.focus();
+      titleInputRef.current?.focus();
       return;
     }
     action.run(async () => {
@@ -75,49 +77,56 @@ export function RenameDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Rename conversation">
-      <DialogHeader>
-        <div className="min-w-0 flex-1">
-          <DialogTitle>Rename conversation</DialogTitle>
-          <DialogDescription>
-            Custom names stay pinned and are never overwritten by automatic suggestions.
-          </DialogDescription>
-        </div>
-        <DialogClose label="Close rename" onClick={() => onOpenChange(false)} />
-      </DialogHeader>
-      <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-        <DialogBody>
-          <div className="space-y-2">
-            <Field label="Title" htmlFor="rename-title" required error={titleError}>
-              <Input
-                id="rename-title"
-                value={title}
-                required
-                onChange={(event) => setTitle(event.target.value)}
-                onBlur={() => setTouched(true)}
-                placeholder={session.title ?? 'A name you will recognise'}
-                enterKeyHint="done"
+    <Overridable
+      id="dialog.renameSession"
+      props={{ client, session, open, onOpenChange, onRenamed }}
+      fallback={() => (
+        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Rename conversation">
+          <DialogHeader>
+            <div className="min-w-0 flex-1">
+              <DialogTitle>Rename conversation</DialogTitle>
+              <DialogDescription>
+                Custom names stay pinned and are never overwritten by automatic suggestions.
+              </DialogDescription>
+            </div>
+            <DialogClose label="Close rename" onClick={() => onOpenChange(false)} />
+          </DialogHeader>
+          <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+            <DialogBody>
+              <div className="space-y-2">
+                <Field label="Title" htmlFor="rename-title" required error={titleError}>
+                  <Input
+                    ref={titleInputRef}
+                    id="rename-title"
+                    value={title}
+                    required
+                    onChange={(event) => setTitle(event.target.value)}
+                    onBlur={() => setTouched(true)}
+                    placeholder={session.title ?? 'A name you will recognise'}
+                    enterKeyHint="done"
+                    disabled={action.pending}
+                    autoFocus
+                  />
+                </Field>
+                <RefusalNotice refusal={action.refusal} />
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => onOpenChange(false)}
                 disabled={action.pending}
-                autoFocus
-              />
-            </Field>
-            <RefusalNotice refusal={action.refusal} />
-          </div>
-        </DialogBody>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => onOpenChange(false)}
-            disabled={action.pending}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={action.pending}>
-            {action.pending ? 'Saving…' : 'Save'}
-          </Button>
-        </DialogFooter>
-      </form>
-    </Dialog>
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={action.pending}>
+                {action.pending ? 'Saving…' : 'Save'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Dialog>
+      )}
+    />
   );
 }

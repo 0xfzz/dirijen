@@ -23,4 +23,4 @@ Reference manual for the shared contract surface, plugin lifecycle, server/clien
 | `@dirijen/web-sdk/client/hooks` / `/*` | `src/client/hooks/*.ts` | No (React layout & viewport hooks) |
 | `@dirijen/web-sdk/client/plugins/react` | `src/client/plugins/react-context.ts` | No (React context bridge for `ClientPluginSdk`) |
 | `@dirijen/web-sdk/server` | `src/server/index.ts` | Yes (Node/Hono server context, lifecycle FSM, resolver, hooks, valibot `v`) |
-| `@dirijen/web-sdk/dev` | `src/dev/index.ts` | Yes (esbuild plugin bundler & AST UI linter) |
+| `@dirijen/web-sdk/dev` | `src/dev/index.ts` | Yes (`Bun.build` / `esbuild` plugin bundler & AST UI linter) |

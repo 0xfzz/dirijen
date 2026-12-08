@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createDirijen, type Dirijen } from '@dirijen/core';
-import type { DirijenError } from '@dirijen/core/adapter';
+import { createCtx, type DirijenError } from '@dirijen/core/adapter';
+import { openExecSession } from '../src/adapters/exec-session.ts';
 import { defineExecAdapter, type ExecAdapterSpec, type Line, str } from '../src/index.ts';
 
 const AGENT = new URL('./harness/session-agent.mjs', import.meta.url).pathname;
@@ -217,5 +218,27 @@ test('exec session — native sessions are listed and an imported one is resumed
     assert.equal((await d.sessions.get(imported.id)).nativeId, 'stored-7');
   } finally {
     await done();
+  }
+});
+
+test('exec session — control reply timeout rejects promptly when a child never answers', async () => {
+  const silentSpec: ExecAdapterSpec = {
+    ...persistentSpec(),
+    launch: { argv: ['node', '-e', 'process.stdin.resume()'], prompt: { via: 'stdin' } },
+  };
+  const ctx = createCtx({ quiet: true });
+  const session = await openExecSession(
+    ctx,
+    silentSpec,
+    { sessionId: 's-timeout', cwd: process.cwd() },
+    { controlTimeoutMs: 25 },
+  );
+  try {
+    await assert.rejects(session.setModel?.('model-x') ?? Promise.resolve(), {
+      code: 'INVALID_STATE',
+      message: /did not answer the model 'model-x' in time/,
+    });
+  } finally {
+    await session.close();
   }
 });

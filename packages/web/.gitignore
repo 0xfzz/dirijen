@@ -6,7 +6,7 @@
 .env.*
 !.env.example
 
-# Build outputs — `node build.mjs` regenerates these from src/client + index.html.
+# Build outputs — `bun build.mjs` regenerates these from src/client + index.html.
 public/app.js
 public/app.js.map
 public/globals.css

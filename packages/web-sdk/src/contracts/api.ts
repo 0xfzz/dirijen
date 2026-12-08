@@ -253,7 +253,7 @@ export interface HealthInfo {
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-export type LogSource = 'core' | 'web';
+export type LogSource = 'core' | 'web' | `plugin:${string}`;
 
 export interface LogEntry {
   id: number;
@@ -524,6 +524,21 @@ export type {
   SessionFilesTextData,
 } from './git-types.ts';
 export type {
+  PluginBootstrapEntry,
+  PluginBootstrapResponse,
+  PluginInstallBody,
+  PluginInstallPreview,
+  PluginInstallPreviewResponse,
+  PluginInstallResponse,
+  PluginListResponse,
+  PluginReorderBody,
+  PluginReorderResponse,
+  PluginSettingsResponse,
+  PluginSettingsUpdateBody,
+  PluginSnapshot,
+  PluginToggleResponse,
+} from './plugins.ts';
+export type {
   Acceptance,
   AdapterInfo,
   Attachment,
@@ -558,5 +573,18 @@ export interface PluginStreamItem {
   };
 }
 
-/** Web-level stream item: core agent/runtime events plus plugin events. */
-export type StreamItem = CoreStreamItem | PluginStreamItem;
+/** Live pane state, multiplexed onto `/api/events` next to agent/runtime events. */
+export interface PaneStreamItem {
+  readonly stream: 'pane';
+  readonly seq: number;
+  readonly at: number;
+  /** Panes are global; kept for a uniform field set with the other streams. */
+  readonly sessionId: null;
+  readonly paneId: string;
+  readonly event:
+    | { readonly type: 'pane.created' | 'pane.updated'; readonly pane: Pane }
+    | { readonly type: 'pane.deleted' };
+}
+
+/** Web-level stream item: core agent/runtime events plus plugin and pane events. */
+export type StreamItem = CoreStreamItem | PluginStreamItem | PaneStreamItem;

@@ -31,6 +31,10 @@ export interface EventsApi {
  * same `StreamItem`, and `subscribe({ since })` is exclusive of `seq <= since`.
  * So a reconnect asks for `since=lastSeq` and receives precisely the missed tail
  * — no gap (nothing skipped) and no duplicate (nothing replayed).
+ *
+ * Plugin frames carry their own (epoch-based) sequence space and are never
+ * replayed by `/api/events`, so they must not advance the cursor: a reconnect
+ * that asked `since=<plugin seq>` would filter out every core event.
  */
 export function createEventsApi(transport: HttpTransport): EventsApi {
   return {
@@ -46,7 +50,7 @@ export function createEventsApi(transport: HttpTransport): EventsApi {
             backfill: isInitial && opts.backfill === false ? '0' : undefined,
           })}`;
         },
-        cursorOf: (item) => item.seq,
+        cursorOf: (item) => (item.stream === 'plugin' || item.stream === 'pane' ? 0 : item.seq),
         onItem: opts.onItem,
         onError: opts.onError,
         onOpen: opts.onOpen,

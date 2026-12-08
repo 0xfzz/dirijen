@@ -18,6 +18,8 @@ import type { AuthService } from './auth.ts';
 import type { ClientState } from './client-state.ts';
 import { HttpError } from './http.ts';
 import type { LogBuffer } from './log-buffer.ts';
+import type { PluginEventBus } from './plugins/events.ts';
+import type { PaneEventBus } from './state/pane-events.ts';
 
 export {
   createSseResponse,
@@ -41,6 +43,8 @@ export interface WireServices {
   readonly cwd: string;
   readonly defaultTurnTimeoutMs: number;
   readonly hooks?: import('@dirijen/web-sdk/server').ServerHookPipeline;
+  readonly paneEvents?: PaneEventBus;
+  readonly pluginEvents?: PluginEventBus;
 }
 
 export interface WireModule {
@@ -68,11 +72,11 @@ export function parseGitScopeQuery(
 ): GitPanelScope {
   const mode = modeRaw ?? 'uncommitted';
   if (mode !== 'uncommitted' && mode !== 'commit') {
-    throw new HttpError(400, 'INVALID_BODY', "git scope 'mode' must be 'uncommitted' or 'commit'");
+    throw new HttpError(400, 'INVALID_QUERY', "git scope 'mode' must be 'uncommitted' or 'commit'");
   }
   if (mode === 'commit') {
     if (commitRaw === undefined || commitRaw.trim() === '') {
-      throw new HttpError(400, 'INVALID_BODY', "git scope 'commit' is required when mode=commit");
+      throw new HttpError(400, 'INVALID_QUERY', "git scope 'commit' is required when mode=commit");
     }
     return { sessionId, mode: 'commit', commit: commitRaw.trim() };
   }

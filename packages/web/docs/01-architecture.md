@@ -44,7 +44,7 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 
 ## Client Structure (`src/client/`)
 
-The React application builds with `build.mjs` (`esbuild` + `@tailwindcss/cli`) into `public/`:
+The React application builds with `build.mjs` (`Bun.build` + `@tailwindcss/cli`) into `public/`:
 
 | Path | Responsibility |
 |---|---|

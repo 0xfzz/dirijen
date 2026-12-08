@@ -11,9 +11,9 @@
  * Auth is fail-closed by default on EVERY bind (including `127.0.0.1` so
  * reverse-proxy / tunnel deployments cannot expose sessions unauthenticated):
  *
- *   DIRIJEN_WEB_PASSWORD=… node server.ts
- *   node server.ts --host 0.0.0.0 --port 9000 --password-file ./secret --trust-proxy
- *   node server.ts --no-auth                 # explicit opt-out for local loopback dev only
+ *   DIRIJEN_WEB_PASSWORD=… bun server.ts
+ *   bun server.ts --host 0.0.0.0 --port 9000 --password-file ./secret --trust-proxy
+ *   bun server.ts --no-auth                 # explicit opt-out for local loopback dev only
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -162,6 +162,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
           db: webDb.db,
           sources: pluginSources,
           safeMode: opts.safeMode ?? false,
+          logBuffer,
         });
     // Built-in wrappers are loaded only when no explicit provider list was supplied.
     const configuredProviders = opts.providers;
@@ -453,7 +454,7 @@ async function main(argv: string[]): Promise<void> {
   process.on('SIGTERM', () => stop('SIGTERM'));
 }
 
-// Run only when executed directly (`node server.ts`), not when imported by a test.
+// Run only when executed directly (`bun server.ts`), not when imported by a test.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch((error: unknown) => {
     process.stderr.write(`\n  ${error instanceof Error ? error.message : String(error)}\n\n`);

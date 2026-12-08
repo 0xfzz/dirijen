@@ -32,6 +32,24 @@ export type AttentionOptionKind =
   | 'reject_always'
   | 'other';
 
+const OPTION_KIND_SET: Record<AttentionOptionKind, true> = {
+  allow_once: true,
+  allow_always: true,
+  allow_session: true,
+  reject_once: true,
+  reject_always: true,
+  other: true,
+};
+
+/** Every option kind. Keyed by the union so a new kind fails the build here. */
+export const ATTENTION_OPTION_KINDS = Object.keys(OPTION_KIND_SET) as readonly AttentionOptionKind[];
+
+/** Narrow a harness-supplied string to an option kind; anything unknown is `other`. */
+export const toAttentionOptionKind = (value: unknown): AttentionOptionKind =>
+  typeof value === 'string' && (ATTENTION_OPTION_KINDS as readonly string[]).includes(value)
+    ? (value as AttentionOptionKind)
+    : 'other';
+
 export interface AttentionOption {
   /** Harness-native id, preserved so the adapter can round-trip it. */
   id: string;

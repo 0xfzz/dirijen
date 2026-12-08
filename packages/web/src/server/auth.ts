@@ -15,23 +15,36 @@
  *   - Same-origin / `Sec-Fetch-Site` CSRF guard for cookie-authenticated mutations
  */
 
-import { createHash, scrypt, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { Context, MiddlewareHandler } from 'hono';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { getCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
+import {
+  createScryptPasswordHasher,
+  type PasswordHasher,
+  randomBase64Url,
+  randomTokenBytes,
+  sha256Hex,
+} from './auth/crypto.ts';
+import {
+  ACCESS_COOKIE_NAME,
+  type ConnInfo,
+  type ConnInfoResolver,
+  createAuthRequestHelpers,
+  createWebConnInfoResolver,
+  extractBearerToken,
+  REFRESH_COOKIE_NAME,
+} from './auth/http-helpers.ts';
+import { LoginRateLimiter } from './auth/rate-limiter.ts';
+import { AuthStatePersistence, type RefreshFamilyRecord, type TokenDelivery } from './auth/store.ts';
 import { HttpError } from './http.ts';
-import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
+import type { WebDatabase } from './state/sqlite-db.ts';
 
-export const ACCESS_COOKIE_NAME = 'dirijen_at';
-export const REFRESH_COOKIE_NAME = 'dirijen_rt';
+export type { ConnInfo, ConnInfoResolver, PasswordHasher, TokenDelivery };
+export { ACCESS_COOKIE_NAME, createScryptPasswordHasher, createWebConnInfoResolver, REFRESH_COOKIE_NAME };
 
 const REFRESH_PREFIX = 'drj_rt_';
 const JWT_ISSUER = 'dirijen-web';
 const JWT_AUDIENCE = 'dirijen-web';
-const SCRYPT_KEY_BYTES = 64;
-const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 } as const;
 const MAX_PREVIOUS_HASHES_PER_FAMILY = 32;
 const MAX_ACTIVE_FAMILIES = 100;
 
@@ -41,21 +54,6 @@ export const PUBLIC_AUTH_PATHS = new Set<string>([
   '/api/auth/refresh',
   '/api/auth/logout',
 ]);
-
-export type TokenDelivery = 'cookie' | 'json';
-
-export interface ConnInfo {
-  readonly remoteAddress?: string;
-  readonly encrypted?: boolean;
-}
-
-export type ConnInfoResolver = (c: Context) => ConnInfo;
-
-export interface PasswordHasher {
-  readonly saltBytes: number;
-  hash(password: string, salt: Uint8Array): Promise<Uint8Array>;
-  verify(password: string, salt: Uint8Array, expectedDigest: Uint8Array): Promise<boolean>;
-}
 
 export interface AuthOptions {
   /** Set `false` only for explicit `--no-auth` local loopback usage. */
@@ -88,23 +86,6 @@ export interface AuthOptions {
   readonly lockoutMs?: number;
 }
 
-interface RefreshFamilyRecord {
-  readonly id: string;
-  readonly transport: TokenDelivery;
-  currentTokenHash: string;
-  previousTokenHashes: string[];
-  readonly createdAt: number;
-  readonly absoluteExpiresAt: number;
-  expiresAt: number;
-  lastUsedAt: number;
-}
-
-interface PersistedAuthState {
-  version: 1;
-  jwtSecret: string;
-  families: RefreshFamilyRecord[];
-}
-
 export interface IssuedAuthSession {
   readonly delivery: TokenDelivery;
   readonly familyId: string;
@@ -124,11 +105,6 @@ export interface VerifiedAccessClaims {
 export interface AuthenticatedContext {
   readonly via: 'bearer' | 'cookie';
   readonly claims: VerifiedAccessClaims;
-}
-
-interface RateBucket {
-  failures: number[];
-  lockedUntil: number;
 }
 
 export interface AuthService {
@@ -151,329 +127,6 @@ export interface AuthService {
   clearAuthCookies(c: Context): void;
   middleware(): MiddlewareHandler;
   close(): Promise<void>;
-}
-
-function randomTokenBytes(byteLength: number): Uint8Array {
-  const bytes = new Uint8Array(byteLength);
-  crypto.getRandomValues(bytes);
-  return bytes;
-}
-
-function randomBase64Url(byteLength: number): string {
-  return Buffer.from(randomTokenBytes(byteLength)).toString('base64url');
-}
-
-function sha256Hex(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
-function hashPasswordAsync(password: string, salt: Uint8Array): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    scrypt(password, salt, SCRYPT_KEY_BYTES, SCRYPT_OPTS, (error, derivedKey) => {
-      if (error) reject(error);
-      else resolve(derivedKey);
-    });
-  });
-}
-
-export function createScryptPasswordHasher(): PasswordHasher {
-  return {
-    saltBytes: 16,
-    hash: hashPasswordAsync,
-    async verify(candidate: string, salt: Uint8Array, expectedDigest: Uint8Array): Promise<boolean> {
-      if (candidate.length === 0 || candidate.length > 4096) return false;
-      const candidateDigest = await hashPasswordAsync(candidate, salt);
-      if (candidateDigest.length !== expectedDigest.length) return false;
-      return timingSafeEqual(candidateDigest, expectedDigest);
-    },
-  };
-}
-
-export function createWebConnInfoResolver(): ConnInfoResolver {
-  return (c: Context): ConnInfo => {
-    const bindings = c.env as
-      | {
-          remoteAddress?: string;
-          encrypted?: boolean;
-          server?: { incoming?: { socket?: { remoteAddress?: string; encrypted?: boolean } } };
-          incoming?: { socket?: { remoteAddress?: string; encrypted?: boolean } };
-        }
-      | undefined;
-
-    const incomingSocket = bindings?.incoming?.socket ?? bindings?.server?.incoming?.socket;
-    const remoteAddress = bindings?.remoteAddress ?? incomingSocket?.remoteAddress;
-    const encrypted = bindings?.encrypted ?? incomingSocket?.encrypted;
-
-    return {
-      ...(remoteAddress !== undefined ? { remoteAddress } : {}),
-      ...(encrypted !== undefined ? { encrypted } : {}),
-    };
-  };
-}
-
-function extractBearerToken(authHeader: string | undefined): string | null {
-  if (!authHeader) return null;
-  const match = /^Bearer\s+([^\s]+)$/i.exec(authHeader.trim());
-  return match?.[1] ?? null;
-}
-
-function firstHeaderToken(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const first = raw.split(',')[0]?.trim();
-  return first && first !== '' ? first : undefined;
-}
-
-class AuthStatePersistence {
-  private readonly stateDir: string | undefined;
-  private readonly injectedDb: WebDatabase | undefined;
-  private webDb: WebDatabase | null = null;
-
-  constructor(stateDir?: string, injectedDb?: WebDatabase) {
-    this.stateDir = stateDir;
-    this.injectedDb = injectedDb;
-  }
-
-  private async ensureDb(): Promise<WebDatabase> {
-    if (!this.webDb) {
-      this.webDb = this.injectedDb ?? (await openWebDatabase(this.stateDir, true));
-    }
-    return this.webDb;
-  }
-
-  async loadOrInit(): Promise<PersistedAuthState> {
-    if (!this.stateDir && !this.injectedDb) {
-      return {
-        version: 1,
-        jwtSecret: randomBase64Url(32),
-        families: [],
-      };
-    }
-
-    const { db } = await this.ensureDb();
-    const cfg = db.prepare('SELECT jwt_secret FROM auth_config WHERE id = 1').get() as
-      | { jwt_secret: string }
-      | undefined;
-
-    if (cfg && typeof cfg.jwt_secret === 'string' && cfg.jwt_secret.length >= 32) {
-      const rows = db.prepare('SELECT * FROM auth_families').all() as Array<{
-        id: string;
-        transport: TokenDelivery;
-        current_token_hash: string;
-        previous_token_hashes_json: string;
-        created_at: number;
-        absolute_expires_at: number;
-        expires_at: number;
-        last_used_at: number;
-      }>;
-      const families: RefreshFamilyRecord[] = [];
-      for (const row of rows) {
-        let prevHashes: string[] = [];
-        try {
-          const parsed = JSON.parse(row.previous_token_hashes_json) as unknown;
-          if (Array.isArray(parsed)) prevHashes = parsed.filter((x): x is string => typeof x === 'string');
-        } catch {
-          prevHashes = [];
-        }
-        const record: RefreshFamilyRecord = {
-          id: row.id,
-          transport: row.transport,
-          currentTokenHash: row.current_token_hash,
-          previousTokenHashes: prevHashes,
-          createdAt: row.created_at,
-          absoluteExpiresAt: row.absolute_expires_at,
-          expiresAt: row.expires_at,
-          lastUsedAt: row.last_used_at,
-        };
-        if (isValidFamilyRecord(record)) families.push(record);
-      }
-      return {
-        version: 1,
-        jwtSecret: cfg.jwt_secret,
-        families,
-      };
-    }
-
-    // One-time import from legacy `auth-state.json` when SQLite auth tables are fresh.
-    if (this.stateDir) {
-      try {
-        const raw = await readFile(join(this.stateDir, 'auth-state.json'), 'utf8');
-        const parsed = JSON.parse(raw) as Partial<PersistedAuthState>;
-        if (
-          parsed.version === 1 &&
-          typeof parsed.jwtSecret === 'string' &&
-          parsed.jwtSecret.length >= 32 &&
-          Array.isArray(parsed.families)
-        ) {
-          const imported: PersistedAuthState = {
-            version: 1,
-            jwtSecret: parsed.jwtSecret,
-            families: parsed.families.filter(isValidFamilyRecord),
-          };
-          await this.save(imported);
-          return imported;
-        }
-      } catch {
-        // No legacy auth state; initialize fresh keys.
-      }
-    }
-
-    const initial: PersistedAuthState = {
-      version: 1,
-      jwtSecret: randomBase64Url(32),
-      families: [],
-    };
-    await this.save(initial);
-    return initial;
-  }
-
-  async save(state: PersistedAuthState): Promise<void> {
-    if (!this.stateDir && !this.injectedDb) return;
-    const { db } = await this.ensureDb();
-    db.exec('BEGIN IMMEDIATE;');
-    try {
-      db.prepare('INSERT OR REPLACE INTO auth_config (id, jwt_secret, updated_at) VALUES (1, ?, ?)').run(
-        state.jwtSecret,
-        Date.now(),
-      );
-      db.prepare('DELETE FROM auth_families').run();
-      const insertFamily = db.prepare(
-        `INSERT INTO auth_families (
-          id, transport, current_token_hash, previous_token_hashes_json,
-          created_at, absolute_expires_at, expires_at, last_used_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const family of state.families) {
-        insertFamily.run(
-          family.id,
-          family.transport,
-          family.currentTokenHash,
-          JSON.stringify(family.previousTokenHashes),
-          family.createdAt,
-          family.absoluteExpiresAt,
-          family.expiresAt,
-          family.lastUsedAt,
-        );
-      }
-      db.exec('COMMIT;');
-    } catch (error) {
-      db.exec('ROLLBACK;');
-      throw error;
-    }
-  }
-
-  async close(): Promise<void> {
-    if (this.webDb && !this.injectedDb) {
-      await this.webDb.close();
-      this.webDb = null;
-    }
-  }
-}
-
-function isValidFamilyRecord(item: unknown): item is RefreshFamilyRecord {
-  if (typeof item !== 'object' || item === null) return false;
-  const r = item as Record<string, unknown>;
-  return (
-    typeof r.id === 'string' &&
-    (r.transport === 'cookie' || r.transport === 'json') &&
-    typeof r.currentTokenHash === 'string' &&
-    Array.isArray(r.previousTokenHashes) &&
-    r.previousTokenHashes.every((entry) => typeof entry === 'string') &&
-    typeof r.createdAt === 'number' &&
-    typeof r.absoluteExpiresAt === 'number' &&
-    typeof r.expiresAt === 'number' &&
-    typeof r.lastUsedAt === 'number'
-  );
-}
-
-class LoginRateLimiter {
-  private readonly perIp = new Map<string, RateBucket>();
-  private readonly globalBucket: RateBucket = { failures: [], lockedUntil: 0 };
-  private readonly maxPerIp: number;
-  private readonly maxGlobal: number;
-  private readonly windowMs: number;
-  private readonly lockoutMs: number;
-
-  constructor(opts: {
-    maxPerIp: number;
-    maxGlobal: number;
-    windowMs: number;
-    lockoutMs: number;
-  }) {
-    this.maxPerIp = opts.maxPerIp;
-    this.maxGlobal = opts.maxGlobal;
-    this.windowMs = opts.windowMs;
-    this.lockoutMs = opts.lockoutMs;
-  }
-
-  private prune(bucket: RateBucket, now: number): void {
-    const cutoff = now - this.windowMs;
-    if (bucket.failures.length > 0) {
-      bucket.failures = bucket.failures.filter((ts) => ts > cutoff);
-    }
-    if (bucket.lockedUntil > 0 && bucket.lockedUntil <= now) {
-      bucket.lockedUntil = 0;
-    }
-  }
-
-  checkAllowed(
-    clientIp: string,
-    now = Date.now(),
-  ): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
-    this.prune(this.globalBucket, now);
-    if (this.globalBucket.lockedUntil > now) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((this.globalBucket.lockedUntil - now) / 1000)),
-      };
-    }
-
-    const bucket = this.perIp.get(clientIp);
-    if (bucket) {
-      this.prune(bucket, now);
-      if (bucket.lockedUntil > now) {
-        return {
-          allowed: false,
-          retryAfterSeconds: Math.max(1, Math.ceil((bucket.lockedUntil - now) / 1000)),
-        };
-      }
-      if (bucket.failures.length === 0) {
-        this.perIp.delete(clientIp);
-      }
-    }
-
-    return { allowed: true };
-  }
-
-  recordFailure(clientIp: string, now = Date.now()): void {
-    this.prune(this.globalBucket, now);
-    this.globalBucket.failures.push(now);
-    if (this.globalBucket.failures.length >= this.maxGlobal) {
-      this.globalBucket.lockedUntil = now + this.lockoutMs;
-    }
-
-    const bucket = this.perIp.get(clientIp) ?? { failures: [], lockedUntil: 0 };
-    this.prune(bucket, now);
-    bucket.failures.push(now);
-    if (bucket.failures.length >= this.maxPerIp) {
-      bucket.lockedUntil = now + this.lockoutMs;
-    }
-    this.perIp.set(clientIp, bucket);
-
-    // Keep rate-limit map bounded under IP-flooding probes.
-    if (this.perIp.size > 1000) {
-      for (const [ip, candidate] of this.perIp) {
-        this.prune(candidate, now);
-        if (candidate.failures.length === 0 && candidate.lockedUntil <= now) {
-          this.perIp.delete(ip);
-        }
-        if (this.perIp.size <= 500) break;
-      }
-    }
-  }
-
-  recordSuccess(clientIp: string): void {
-    this.perIp.delete(clientIp);
-  }
 }
 
 export function createDisabledAuthService(trustProxy = false): AuthService {
@@ -555,6 +208,14 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
     lockoutMs: Math.max(1000, options.lockoutMs ?? 60_000),
   });
 
+  const { clientIpOf, isSecureRequest, enforceSameOrigin, setAuthCookies, clearAuthCookies } =
+    createAuthRequestHelpers({
+      trustProxy,
+      resolveConnInfo,
+      accessTtlSeconds,
+      refreshTtlSeconds,
+    });
+
   const pruneExpiredFamilies = (now: number): void => {
     for (const [id, record] of families) {
       if (record.expiresAt <= now || record.absoluteExpiresAt <= now) {
@@ -596,104 +257,6 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
       'HS256',
     );
     return { accessToken, expiresAt: exp * 1000 };
-  };
-
-  const clientIpOf = (c: Context): string => {
-    if (trustProxy) {
-      const cfIp = firstHeaderToken(c.req.header('cf-connecting-ip'));
-      if (cfIp) return cfIp;
-      const realIp = firstHeaderToken(c.req.header('x-real-ip'));
-      if (realIp) return realIp;
-      const forwardedFor = firstHeaderToken(c.req.header('x-forwarded-for'));
-      if (forwardedFor) return forwardedFor;
-    }
-    const info = resolveConnInfo(c);
-    if (info.remoteAddress) return info.remoteAddress;
-    return 'unknown';
-  };
-
-  const isSecureRequest = (c: Context): boolean => {
-    if (trustProxy) {
-      const xfProto = firstHeaderToken(c.req.header('x-forwarded-proto'))?.toLowerCase();
-      if (xfProto === 'https') return true;
-      if (xfProto === 'http') return false;
-    }
-    const info = resolveConnInfo(c);
-    if (info.encrypted === true) return true;
-    try {
-      return new URL(c.req.url).protocol === 'https:';
-    } catch {
-      return false;
-    }
-  };
-
-  const expectedOriginsForRequest = (c: Context): Set<string> => {
-    const origins = new Set<string>();
-    const scheme = isSecureRequest(c) ? 'https' : 'http';
-    const hostHeader = firstHeaderToken(c.req.header('host'));
-    if (hostHeader) origins.add(`${scheme}://${hostHeader}`);
-    if (trustProxy) {
-      const xfHost = firstHeaderToken(c.req.header('x-forwarded-host'));
-      if (xfHost) origins.add(`${scheme}://${xfHost}`);
-    }
-    try {
-      origins.add(new URL(c.req.url).origin);
-    } catch {
-      // Ignore malformed request URL.
-    }
-    return origins;
-  };
-
-  const enforceSameOrigin = (c: Context, opts: { requireHeader?: boolean } = {}): void => {
-    const secFetchSite = c.req.header('sec-fetch-site')?.trim().toLowerCase();
-    if (secFetchSite !== undefined) {
-      if (secFetchSite !== 'same-origin') {
-        throw new HttpError(403, 'CSRF_REJECTED', 'cross-origin cookie request rejected');
-      }
-      return;
-    }
-
-    const originHeader = c.req.header('origin')?.trim();
-    if (originHeader !== undefined) {
-      let parsedOrigin: string;
-      try {
-        parsedOrigin = new URL(originHeader).origin;
-      } catch {
-        throw new HttpError(403, 'CSRF_REJECTED', 'invalid request origin');
-      }
-      if (!expectedOriginsForRequest(c).has(parsedOrigin)) {
-        throw new HttpError(403, 'CSRF_REJECTED', 'cross-origin request rejected');
-      }
-      return;
-    }
-
-    if (opts.requireHeader) {
-      throw new HttpError(403, 'CSRF_REJECTED', 'same-origin header is required for cookie authentication');
-    }
-  };
-
-  const setAuthCookies = (c: Context, issued: IssuedAuthSession): void => {
-    const secure = isSecureRequest(c);
-    setCookie(c, ACCESS_COOKIE_NAME, issued.accessToken, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure,
-      path: '/api',
-      maxAge: accessTtlSeconds,
-    });
-    setCookie(c, REFRESH_COOKIE_NAME, issued.refreshToken, {
-      httpOnly: true,
-      sameSite: 'Strict',
-      secure,
-      path: '/api/auth',
-      maxAge: refreshTtlSeconds,
-    });
-  };
-
-  const clearAuthCookies = (c: Context): void => {
-    const secure = isSecureRequest(c);
-    deleteCookie(c, ACCESS_COOKIE_NAME, { path: '/api', httpOnly: true, sameSite: 'Lax', secure });
-    deleteCookie(c, REFRESH_COOKIE_NAME, { path: '/api/auth', httpOnly: true, sameSite: 'Strict', secure });
   };
 
   const verifyAccessToken = async (token: string): Promise<VerifiedAccessClaims | null> => {

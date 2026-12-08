@@ -1,4 +1,4 @@
-import type { PaneTemplateSpec } from '../../contracts/api.ts';
+import type { PaneTemplateSpec, StreamItem } from '../../contracts/api.ts';
 import type { DisplayAdapter } from '../../display/registry.ts';
 import type { DisplayTranslator } from '../../display/types.ts';
 import type { PluginCapability } from '../../plugins/manifest.ts';
@@ -8,7 +8,10 @@ import {
   registerSlotItem,
   type SlotItem,
 } from '../../ui/runtime/plugin-runtime-registry.ts';
+import type { WireClient } from '../api/index.ts';
+import type { EventStream, OpenSseStreamOptions } from '../runtime/http-transport.ts';
 import { type ComposerSubmitInterceptor, registerComposerInterceptor } from './composer-intercept.ts';
+import { type InspectorPanelRegistration, registerInspectorPanel } from './inspector-panels.ts';
 import { registerPaneTemplate } from './pane-templates.ts';
 import {
   registerSessionFilter,
@@ -100,6 +103,16 @@ export interface ClientPluginSdk {
         readonly render: SlotItem['render'];
       },
     ) => () => void;
+    panel: (registration: Omit<InspectorPanelRegistration, 'pluginId'>) => () => void;
+  };
+  /** Host event bus (interface C SSE items) so panels can react without polling. */
+  readonly events?: {
+    readonly subscribe: (listener: (item: StreamItem) => void) => () => void;
+  };
+  /** Raw wire ports for plugin-owned routes; both are host-authenticated. */
+  readonly api?: {
+    readonly call: <T>(method: string, path: string, body?: unknown, asText?: boolean) => Promise<T>;
+    readonly openSseStream: <T>(opts: OpenSseStreamOptions<T>) => EventStream;
   };
   readonly composer: {
     interceptSubmit: (
@@ -138,6 +151,8 @@ export function createClientPluginSdk(options: {
   pluginId?: string;
   /** Explicit grants; when omitted the host grant store for `pluginId` is used. */
   capabilities?: readonly PluginCapability[];
+  client?: Pick<WireClient, 'call' | 'openSseStream'>;
+  events?: { readonly subscribe: (listener: (item: StreamItem) => void) => () => void };
 }): ClientPluginSdk {
   const sdkPluginId = options.pluginId ?? 'plugin';
   const grantedCapabilities: ReadonlySet<PluginCapability> | undefined =
@@ -202,6 +217,10 @@ export function createClientPluginSdk(options: {
     );
   };
 
+  const eventsHub = options.events;
+  const clientCall = options.client?.call;
+  const clientStream = options.client?.openSseStream;
+
   const sdk: ClientPluginSdk = {
     ...(options.pluginId !== undefined ? { pluginId: options.pluginId } : {}),
     display: {
@@ -240,7 +259,30 @@ export function createClientPluginSdk(options: {
           ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
         }),
       slot: (slotId, item) => registerSlotInternal({ ...item, slotId }),
+      panel: (registration) => {
+        if (!allowed('ui:slots')) return withheld;
+        return track(registerInspectorPanel({ ...registration, pluginId: sdkPluginId }));
+      },
     },
+    ...(eventsHub
+      ? {
+          events: {
+            subscribe: (listener) => track(eventsHub.subscribe(listener)),
+          },
+        }
+      : {}),
+    ...(clientCall && clientStream
+      ? {
+          api: {
+            call: clientCall,
+            openSseStream: (opts) => {
+              const stream = clientStream(opts);
+              track(() => stream.close());
+              return stream;
+            },
+          },
+        }
+      : {}),
     composer: {
       interceptSubmit: (handler, opts) => {
         if (!allowed('composer:providers')) return withheld;

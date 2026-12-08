@@ -116,60 +116,72 @@ export function ComposerReferencesBar({
   );
 }
 
-interface ComposerToolbarProps {
-  client: Pick<AdapterApi, 'adapter' | 'adapterModels'> &
+export interface ComposerToolbarSessionContext {
+  readonly client: Pick<AdapterApi, 'adapter' | 'adapterModels'> &
     Pick<SessionApi, 'setModel' | 'setMode' | 'mcpServers' | 'promptHistory'>;
-  session: Session | undefined;
-  adapter: AdapterInfo | undefined;
-  messages: readonly Message[];
-  commands: readonly Command[];
-  busy: boolean;
-  sending: BusyBehaviour | 'send' | null;
-  stopping: boolean;
-  canSubmit: boolean;
-  hasContent: boolean;
-  uploadingAny: boolean;
-  hasAttachmentErrors: boolean;
-  draftCount: number;
-  mentionMenuOpen: boolean;
-  imagesAvail: Availability;
-  steer: Availability;
-  fileInputRef: RefObject<HTMLInputElement | null>;
-  textareaRef: RefObject<HTMLTextAreaElement | null>;
-  focusTextareaOnMenuCloseRef: RefObject<boolean>;
-  onTriggerMention: () => void;
-  onTriggerSlash: () => void;
-  onSelectPastPrompt: (text: string) => void;
-  onSend: (onBusy?: BusyBehaviour) => void;
-  onStop: () => void;
+  readonly session: Session | undefined;
+  readonly adapter: AdapterInfo | undefined;
+  readonly messages: readonly Message[];
+  readonly commands: readonly Command[];
 }
 
-export function ComposerToolbar({
-  client,
-  session,
-  adapter,
-  messages,
-  commands,
-  busy,
-  sending,
-  stopping,
-  canSubmit,
-  hasContent,
-  uploadingAny,
-  hasAttachmentErrors,
-  draftCount,
-  mentionMenuOpen,
-  imagesAvail,
-  steer,
-  fileInputRef,
-  textareaRef,
-  focusTextareaOnMenuCloseRef,
-  onTriggerMention,
-  onTriggerSlash,
-  onSelectPastPrompt,
-  onSend,
-  onStop,
-}: ComposerToolbarProps) {
+export interface ComposerToolbarSubmission {
+  readonly busy: boolean;
+  readonly sending: BusyBehaviour | 'send' | null;
+  readonly stopping: boolean;
+  readonly canSubmit: boolean;
+  readonly hasContent: boolean;
+  readonly uploadingAny: boolean;
+  readonly hasAttachmentErrors: boolean;
+  readonly steer: Availability;
+  readonly onSend: (onBusy?: BusyBehaviour) => void;
+  readonly onStop: () => void;
+}
+
+export interface ComposerToolbarDraftControls {
+  readonly draftCount: number;
+  readonly mentionMenuOpen: boolean;
+  readonly imagesAvail: Availability;
+  readonly fileInputRef: RefObject<HTMLInputElement | null>;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readonly focusTextareaOnMenuCloseRef: RefObject<boolean>;
+  readonly onTriggerMention: () => void;
+  readonly onTriggerSlash: () => void;
+  readonly onSelectPastPrompt: (text: string) => void;
+}
+
+interface ComposerToolbarProps {
+  readonly sessionContext: ComposerToolbarSessionContext;
+  readonly submission: ComposerToolbarSubmission;
+  readonly draftControls: ComposerToolbarDraftControls;
+}
+
+export function ComposerToolbar({ sessionContext, submission, draftControls }: ComposerToolbarProps) {
+  const { client, session, adapter, messages, commands } = sessionContext;
+  const {
+    busy,
+    sending,
+    stopping,
+    canSubmit,
+    hasContent,
+    uploadingAny,
+    hasAttachmentErrors,
+    steer,
+    onSend,
+    onStop,
+  } = submission;
+  const {
+    draftCount,
+    mentionMenuOpen,
+    imagesAvail,
+    fileInputRef,
+    textareaRef,
+    focusTextareaOnMenuCloseRef,
+    onTriggerMention,
+    onTriggerSlash,
+    onSelectPastPrompt,
+  } = draftControls;
+
   const [pastPromptsOpen, setPastPromptsOpen] = useState(false);
   const [modeDialogOpen, setModeDialogOpen] = useState(false);
   const modeLabel = liveModeLabel(session, declaredDefaultMode(session?.availableModes));

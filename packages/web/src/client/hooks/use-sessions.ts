@@ -331,6 +331,14 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
 
   useEffect(() => {
     return events.subscribe((item: StreamItem) => {
+      // Pane frames are live-only and global: apply them immediately, even while a
+      // session reload is in flight, so an open `/pane/<id>` view follows every
+      // mutation from other tabs, devices, or plugins.
+      if (item.stream === 'pane') {
+        if (item.event.type === 'pane.deleted') removePane(item.paneId);
+        else upsertPane(item.event.pane);
+        return;
+      }
       if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
         void load();
         return;
@@ -355,7 +363,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
         return applied.changed ? applied.next : prev;
       });
     });
-  }, [applyEvent, events, fetchCreated, load]);
+  }, [applyEvent, events, fetchCreated, load, removePane, upsertPane]);
 
   const { sessions, archivedSessions } = useMemo(() => {
     const live: Session[] = [];

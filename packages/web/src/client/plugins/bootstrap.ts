@@ -1,33 +1,12 @@
-import { type ClientPluginSdk, setClientPluginCapabilities, type WireClient } from '@dirijen/web-sdk/client';
-import type { PluginSnapshot } from '@dirijen/web-sdk/server';
+import type { PluginCapability } from '@dirijen/web-sdk';
+import { type ClientPluginSdk, type PluginsApi, setClientPluginCapabilities } from '@dirijen/web-sdk/client';
+import type { PluginBootstrapResponse } from '@dirijen/web-sdk/contracts';
 import { setPluginUiHandlers } from '@dirijen/web-sdk/ui';
 
 export interface BootstrapPluginResult {
   readonly id: string;
   readonly ok: boolean;
   readonly error?: string;
-}
-
-/** A client-facing capability name, from the shared plugin vocabulary. */
-type PluginCapability = PluginSnapshot['grantedCaps'][number];
-
-/**
- * The subset of `PluginSnapshot` the bootstrap projection carries today. The
- * grant fields are optional because the projection may omit them, in which case
- * the browser falls back to the control-plane list.
- */
-interface BootstrapClientPlugin {
-  readonly id: string;
-  readonly layer: string;
-  readonly clientUrl?: string | undefined;
-  readonly stylesUrl?: string | undefined;
-  readonly capabilities?: readonly PluginCapability[] | undefined;
-  readonly grantedCaps?: readonly PluginCapability[] | undefined;
-}
-
-interface BootstrapResponse {
-  readonly plugins?: readonly BootstrapClientPlugin[] | undefined;
-  readonly safeMode?: boolean | undefined;
 }
 
 type PluginDispose = () => void;
@@ -62,44 +41,37 @@ export function disposePluginClient(pluginId: string): void {
  * is the host-filtered set (server `trust.ts`); the browser must enforce that,
  * not the manifest's raw `capabilities`.
  */
-async function fetchGrantedCapabilities(): Promise<Map<string, readonly PluginCapability[]>> {
-  const response = await fetch('/api/plugins', { credentials: 'same-origin' });
-  if (!response.ok) throw new Error(`plugin list request failed: ${response.status}`);
-  const body = (await response.json()) as { plugins?: readonly PluginSnapshot[] | undefined };
+async function fetchGrantedCapabilities(
+  client: Pick<PluginsApi, 'list'>,
+): Promise<Map<string, readonly PluginCapability[]>> {
+  const body = await client.list();
   const grants = new Map<string, readonly PluginCapability[]>();
-  for (const plugin of body.plugins ?? []) {
+  for (const plugin of body.plugins) {
     grants.set(plugin.id, plugin.grantedCaps ?? plugin.capabilities ?? []);
   }
   return grants;
 }
 
 export async function bootstrapPlugins(options: {
-  readonly client: WireClient;
+  readonly client: PluginsApi;
   readonly sdkFactory: (pluginId: string) => ClientPluginSdk;
   readonly safeMode?: boolean;
 }): Promise<BootstrapPluginResult[]> {
   setPluginUiHandlers({
     onDisablePlugin: async (pluginId) => {
       disposePluginClient(pluginId);
-      await fetch(`/api/plugins/${encodeURIComponent(pluginId)}/disable`, {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
+      await options.client.disable(pluginId);
     },
   });
 
   const safeMode = options.safeMode ?? isBrowserSafeMode();
-  const bootstrapUrl = safeMode ? '/api/plugins/bootstrap?safeMode=1' : '/api/plugins/bootstrap';
 
-  let bootstrap: BootstrapResponse;
+  let bootstrap: PluginBootstrapResponse;
   let grants: Map<string, readonly PluginCapability[]>;
   try {
     [bootstrap, grants] = await Promise.all([
-      fetch(bootstrapUrl, { credentials: 'same-origin' }).then(async (response) => {
-        if (!response.ok) throw new Error(`bootstrap request failed: ${response.status}`);
-        return (await response.json()) as BootstrapResponse;
-      }),
-      fetchGrantedCapabilities(),
+      options.client.bootstrap({ safeMode }),
+      fetchGrantedCapabilities(options.client),
     ]);
   } catch (error) {
     return [{ id: '<bootstrap>', ok: false, error: error instanceof Error ? error.message : String(error) }];
@@ -115,7 +87,7 @@ export async function bootstrapPlugins(options: {
     }
     try {
       const disposers: PluginDispose[] = [];
-      const capabilities = plugin.grantedCaps ?? plugin.capabilities ?? grants.get(plugin.id) ?? [];
+      const capabilities = plugin.grantedCaps ?? grants.get(plugin.id) ?? plugin.capabilities ?? [];
       disposers.push(setClientPluginCapabilities(plugin.id, capabilities));
       if (plugin.stylesUrl !== undefined) {
         const link = document.createElement('link');

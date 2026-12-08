@@ -5,8 +5,8 @@
  * repo-root containment via realpath, and caps output sizes.
  */
 
-import { open, realpath } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import {
   type GitPanelBlobOutcome,
   type GitPanelCommit,
@@ -21,6 +21,7 @@ import {
   isCommitSha,
   isRepoPath,
 } from '@dirijen/web-sdk';
+import { isPathInside, readBoundedFile } from '../files/fs-safety.ts';
 import { defaultGitRunner, type GitExecResult, type GitRunner } from './git-runner.ts';
 
 const GLOBAL_SAFETY_ARGS: readonly string[] = ['-c', 'core.fsmonitor=false'];
@@ -58,19 +59,8 @@ async function resolveContained(root: string, path: string): Promise<string | un
   if (base === undefined) return undefined;
   const candidate = resolve(root, path);
   const real = await realpath(candidate).catch(() => candidate);
-  if (real !== base && !real.startsWith(`${base}${sep}`)) return undefined;
+  if (!isPathInside(base, real)) return undefined;
   return candidate;
-}
-
-async function boundedRead(path: string, maxBytes: number): Promise<Uint8Array> {
-  const handle = await open(path, 'r');
-  try {
-    const buffer = new Uint8Array(maxBytes + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
 }
 
 function isNotGitRepo(stderr: string): boolean {
@@ -609,16 +599,17 @@ export async function readGitBlob(
   }
 
   if (side === 'new' && scope.mode === 'uncommitted') {
-    try {
-      const buffer = await boundedRead(contained, GIT_PANEL_MAX_BLOB_BYTES);
-      return {
-        state: 'ok',
-        text: utf8Decoder.decode(buffer.subarray(0, GIT_PANEL_MAX_BLOB_BYTES)),
-        truncated: buffer.byteLength > GIT_PANEL_MAX_BLOB_BYTES,
-      };
-    } catch {
-      return { state: 'error', code: 'unreadable', message: 'blob could not be read' };
+    const read = await readBoundedFile(contained, GIT_PANEL_MAX_BLOB_BYTES, { probeOverflow: true });
+    if (!read.ok) {
+      return read.code === 'symlink'
+        ? { state: 'error', code: 'unsafe-path', message: read.message }
+        : { state: 'error', code: 'unreadable', message: 'blob could not be read' };
     }
+    return {
+      state: 'ok',
+      text: utf8Decoder.decode(read.buffer.subarray(0, GIT_PANEL_MAX_BLOB_BYTES)),
+      truncated: read.size > GIT_PANEL_MAX_BLOB_BYTES,
+    };
   }
 
   let rev: string;

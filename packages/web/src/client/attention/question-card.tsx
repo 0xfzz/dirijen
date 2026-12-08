@@ -12,7 +12,8 @@
 
 import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
+import { useFieldFocus } from '../lib/use-field-focus.ts';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionFrame,
@@ -41,6 +42,8 @@ function isAnswered(_question: Question, value: QuestionValue | undefined): bool
 export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
   const questions = request.questions ?? [];
   const cardId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusField = useFieldFocus(formRef);
   const [values, setValues] = useState<Record<string, QuestionValue>>(() => {
     const initial: Record<string, QuestionValue> = {};
     for (const question of questions) initial[question.id] = initialValue(question);
@@ -64,7 +67,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
     if (!complete) {
       const firstMissing = questions.find((question) => !isAnswered(question, values[question.id]));
       if (firstMissing !== undefined) {
-        document.getElementById(`${cardId}-${firstMissing.id}-control`)?.focus();
+        focusField(`${cardId}-${firstMissing.id}-control`);
       }
       return;
     }
@@ -78,7 +81,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
 
   return (
     <AttentionFrame request={request}>
-      <form noValidate onSubmit={handleSubmit} className="space-y-3">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-3">
         {questions.length > 1 ? (
           <div className="flex items-center justify-between gap-2">
             <span className="text-ui-2xs text-muted-foreground">

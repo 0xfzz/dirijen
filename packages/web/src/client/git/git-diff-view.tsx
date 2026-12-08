@@ -16,7 +16,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -24,7 +23,9 @@ import {
 import { FloatingMentionPill } from '@/files/floating-mention-pill.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
+import { useFloatingSelectionAnchor, usePointerDragEnd } from '@/lib/use-floating-selection.ts';
 import { useEscapeDismiss } from '@/lib/use-selection-mention.ts';
+import { isWideViewport } from '@/lib/viewport.ts';
 import { GitDiffHeader, SplitDiffTable, UnifiedDiffTable } from './diff-tables.tsx';
 import { gitFileName, gitPanelPatchNote } from './git-panel-view.ts';
 import type { ParsedPatchFile } from './patch-parser.ts';
@@ -96,7 +97,7 @@ export function GitDiffView({
     if (rect === undefined) return;
     setAnchor(
       clampFloatingAnchor(rect, {
-        maxWidth: window.innerWidth >= 900 ? 360 : 280,
+        maxWidth: isWideViewport() ? 360 : 280,
         height: 52,
       }),
     );
@@ -110,28 +111,12 @@ export function GitDiffView({
     [measureAnchor],
   );
 
-  useEffect(() => {
-    const finish = (): void => {
-      dragEndedRef.current = dragStateRef.current?.moved === true;
-      dragStateRef.current = null;
-    };
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
-    return () => {
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-    };
-  }, []);
+  usePointerDragEnd(() => {
+    dragEndedRef.current = dragStateRef.current?.moved === true;
+    dragStateRef.current = null;
+  });
 
-  useEffect(() => {
-    const node = scrollRef.current;
-    node?.addEventListener('scroll', measureAnchor, { passive: true });
-    window.addEventListener('resize', measureAnchor);
-    return () => {
-      node?.removeEventListener('scroll', measureAnchor);
-      window.removeEventListener('resize', measureAnchor);
-    };
-  }, [measureAnchor]);
+  useFloatingSelectionAnchor(scrollRef, measureAnchor);
 
   const clearSelection = useCallback((): void => {
     setSelectedRows(new Set());

@@ -25,7 +25,7 @@ export interface DirijenRuntimeOptions extends DirijenOptions {
 
 export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<Dirijen> {
   const ctx = opts.ctx ?? createCtx();
-  const stateDir = opts.stateDir ?? defaultStateDir();
+  const stateDir = opts.stateDir ?? defaultStateDir(ctx);
 
   const store =
     opts.store ?? createStore(ctx, { dir: stateDir, retain: opts.retain, sqlDriver: opts.sqlDriver });

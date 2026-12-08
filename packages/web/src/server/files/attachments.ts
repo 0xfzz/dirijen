@@ -8,26 +8,12 @@ import type {
   PromptAttachmentInput,
   UploadedAttachment,
 } from '@dirijen/web-sdk';
+import { extensionForMimeType } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 
 /** 20 MiB per uploaded file — ample for screenshots, PDFs, and code files without unbounded RAM. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-
-const EXT_BY_MIME: Readonly<Record<string, string>> = {
-  'image/png': '.png',
-  'image/jpeg': '.jpg',
-  'image/jpg': '.jpg',
-  'image/webp': '.webp',
-  'image/gif': '.gif',
-  'image/avif': '.avif',
-  'image/svg+xml': '.svg',
-  'application/pdf': '.pdf',
-  'text/plain': '.txt',
-  'text/markdown': '.md',
-  'application/json': '.json',
-  'text/csv': '.csv',
-};
 
 const VALID_ID_RE = /^att_[a-f0-9-]+$/i;
 
@@ -62,7 +48,7 @@ function sanitizeDisplayName(raw: string | undefined, mediaType: string): string
   const leaf = raw ? basename(raw.trim()) : '';
   const cleaned = leaf.replace(/[\0\r\n<>:"/\\|?*]+/g, '_').replace(/^\.+/, '');
   if (cleaned !== '') return cleaned.slice(0, 120);
-  const ext = EXT_BY_MIME[mediaType] ?? '';
+  const ext = extensionForMimeType(mediaType);
   return `attachment${ext}`;
 }
 
@@ -70,7 +56,7 @@ function sanitizeStorageFileName(displayName: string, mediaType: string): string
   const parsedExt = extname(displayName)
     .replace(/[^.a-zA-Z0-9_-]/g, '')
     .slice(0, 16);
-  const ext = parsedExt || (EXT_BY_MIME[mediaType] ?? '');
+  const ext = parsedExt || extensionForMimeType(mediaType);
   const stem = displayName.slice(0, displayName.length - extname(displayName).length);
   const safeStem =
     stem

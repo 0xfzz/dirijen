@@ -2,7 +2,7 @@
  * LIVE: the real `opencode acp`, a real model. Costs tokens, so it is skipped unless
  * you ask for it:
  *
- *   DIRIJEN_LIVE_OPENCODE=1 npm test
+ *   DIRIJEN_LIVE_OPENCODE=1 bun test
  *
  * Verified 2026-11-30 against `opencode 2.4.3`: memory across turns in one session,
  * a stable native id, a live mode switch, a live model switch (`session/set_config_option`),

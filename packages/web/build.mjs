@@ -2,25 +2,25 @@
 /**
  * The build — the one place in this repo where a build step exists.
  *
- * PLAN §4.2 fixes the toolchain deliberately: **esbuild + the Tailwind v4 CLI**,
+ * PLAN §4.2 fixes the toolchain deliberately: **Bun.build + the Tailwind v4 CLI**,
  * driven entirely from CSS. No Vite, no PostCSS, no `tailwind.config.js`. The
  * reference UI this package must stay visually consistent with builds the same
  * way, so we add no dependency it does not already use.
  *
  * Inputs → outputs:
  *
- *   src/client/main.tsx                 → public/app.js      (esbuild, ESM, minified)
+ *   src/client/main.tsx                 → public/app.js      (Bun.build, ESM, minified)
  *   src/client/styles/globals.css       → public/globals.css (Tailwind CLI)
  *   index.html                          → public/index.html  (copied)
  *
  * `public/` is the server's web root, so what is emitted here is exactly what a
  * browser can fetch — nothing else is reachable (§8).
  *
- *   node build.mjs            # production build
- *   node build.mjs --watch    # rebuild on change (dev)
+ *   bun build.mjs             # production build
+ *   bun build.mjs --watch     # rebuild on change (dev)
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -88,8 +88,7 @@ const aliasAt = {
   setup(builder) {
     builder.onResolve({ filter: /^@\// }, (args) => {
       const base = join(SRC, args.path.slice(2));
-      // shadcn writes `@/lib/utils` with no extension; esbuild's onResolve takes a
-      // returned path literally, so probe the candidates ourselves.
+      // Bundlers keep `@/lib/utils` extensionless; probe candidates explicitly.
       const candidates = [
         base,
         `${base}.tsx`,
@@ -313,37 +312,68 @@ async function main() {
   await clean();
 
   const started = Date.now();
+  const bundler = await createDefaultBundler();
   if (WATCH) {
-    const esbuild = await import('esbuild');
-    const context = await esbuild.context({
-      entryPoints: { app: ENTRY },
-      outdir: PUBLIC,
-      bundle: true,
-      format: 'esm',
-      platform: 'browser',
-      target: ['es2022'],
-      jsx: 'automatic',
-      minify: false,
-      sourcemap: 'inline',
-      splitting: true,
-      chunkNames: 'chunks/[name]-[hash]',
-      plugins: [aliasAt],
-      logLevel: 'info',
-      define: { 'process.env.NODE_ENV': JSON.stringify('development') },
+    const buildDevOnce = async () => {
+      await bundler.build({
+        entry: ENTRY,
+        outfile: join(PUBLIC, 'app.js'),
+        target: 'browser',
+        minify: false,
+        sourcemap: 'inline',
+        splitting: true,
+        plugins: [aliasAt],
+        define: { 'process.env.NODE_ENV': JSON.stringify('development') },
+      });
+      buildCss();
+      await stageFileViewerAssets();
+      await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
+      await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
+      // Registration is disabled in development, but keeping `public/` complete
+      // means a production build and `--watch` serve the same shape of shell.
+      await emitPwa('dev', devPrecache());
+    };
+
+    await buildDevOnce();
+    let timer;
+    let building = false;
+    let rerun = false;
+    const scheduleRebuild = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(async () => {
+        timer = undefined;
+        if (building) {
+          rerun = true;
+          return;
+        }
+        building = true;
+        try {
+          await buildDevOnce();
+          process.stdout.write('  rebuilt src/client\n');
+        } catch (error) {
+          process.stderr.write(`  rebuild failed: ${error instanceof Error ? error.message : String(error)}\n`);
+        } finally {
+          building = false;
+          if (rerun) {
+            rerun = false;
+            scheduleRebuild();
+          }
+        }
+      }, 100);
+    };
+
+    const watchers = [
+      watch(SRC, { recursive: true }, scheduleRebuild),
+      watch(join(ROOT, 'index.html'), scheduleRebuild),
+    ];
+    process.on('SIGINT', () => {
+      for (const w of watchers) w.close();
+      process.exit(0);
     });
-    await context.watch();
-    buildCss();
-    await stageFileViewerAssets();
-    await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
-    await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
-    // Registration is disabled in development, but keeping `public/` complete
-    // means a production build and `--watch` serve the same shape of shell.
-    await emitPwa('dev', devPrecache());
     process.stdout.write('\n  watching src/client — Ctrl-C to stop\n\n');
     return;
   }
 
-  const bundler = await createDefaultBundler();
   await bundler.build({
     entry: ENTRY,
     outfile: join(PUBLIC, 'app.js'),

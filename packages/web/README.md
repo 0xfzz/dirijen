@@ -66,7 +66,7 @@ The installed command is `dirijen-web`, and the package entrypoint is `server.ts
 ```
 packages/web/
 ├─ server.ts                  composition root: createDirijen() + HarnessProvider registry + HTTP/SSE + static
-├─ build.mjs                  esbuild (splitting: false) + Tailwind v4 CLI + asset copier
+├─ build.mjs                  Bun.build + Tailwind v4 CLI + asset copier
 ├─ index.html                 HTML shell + pre-paint theme script
 ├─ components.json            shadcn/ui lint configuration (validated against `@dirijen/web-sdk/ui`)
 ├─ scripts/dev-fixture.ts     local dev launcher backed by test/fixtures/spec.ts
@@ -132,6 +132,7 @@ with `Authorization: Bearer` headers, proactive + reactive refresh on `401`, and
 `HttpOnly` cookies (never placing auth tokens in URL query strings).
 
 Key UI workflows in `src/client/`:
+- **Path routing**: `/session/<id>`, `/pane/<id>` (a saved pane, the only form a split takes), `/plugins`, `/gallery`; legacy `?session=`/`?pane=` links are rewritten once on boot. `src/client/router/` owns parse/format plus a `useRoute()` store shared by the shell, sidebar, and plugin surfaces, so focus and drawer state stay out of the URL.
 - **Three-region shell & consolidated toolbars**: resizable sessions sidebar (grouped by workspaces, `Panes` section, `Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, compact `⋯` new menu & `Tools & settings` footer menu), main thread (`OnboardingState`, `WorkspacePaneBar` multi-pane split tabs & layout templates up to 4 concurrent panes with 1 shared composer, `TranscriptView` with `Load older` native history paging, slash-command / `@file` / past-prompts & mode menus under composer `+`, attachment uploads/previews, `ModelChip`, `McpChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, **Files** (virtualized code/JSON, Markdown, CSV, plus Flyfish `@file-viewer/*` universal previewer for PDF/Office/diagrams/images/3D/binary with zoom dropdown), **Changes** (staged/unstaged/untracked diffs with expandable context), **MCP**, and live **Logs** (`LogsPanel` streaming `/api/logs/stream` and `/api/events`).
 - **Searchable model picker**: `ModelSearchList` in `OnboardingState` (`AssistantModelPopover`) and composer `ModelChip` supports substring matching across id/name, Enter-to-select, and custom model ID fallback.
 - **Native session import & starters**: accessible from onboarding options (`+`) alongside folder and workspace target selectors.
@@ -145,7 +146,7 @@ two apps share a design language without sharing a codebase. `bun run lint:ui` e
 strict use of `@dirijen/web-sdk/ui` primitives, semantic CSS tokens, `@phosphor-icons/react`
 icons, and gallery coverage across `src/client/`.
 
-Build: **esbuild (`splitting: false`) + the Tailwind v4 CLI**, driven from CSS. No Vite,
+Build: **Bun.build + the Tailwind v4 CLI**, driven from CSS. No Vite,
 no PostCSS, no `tailwind.config.js` — the same zero-extra-tooling route the reference
 takes. `@dirijen/web` is the package in the repo with a frontend build step (`packages/core`
 has none).

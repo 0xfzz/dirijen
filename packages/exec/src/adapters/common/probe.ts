@@ -1,5 +1,6 @@
 /** Talking to the installed binary: probing, listing models, logging in. */
 import type { AgentAdapter, AuthState, CoreCtx, Model, ProbeResult } from '@dirijen/core/adapter';
+import { resolveHomeDir } from '../../data/helpers.ts';
 import { uniqueModels } from '../../data/models-spec.ts';
 import type { AuthSpec, LoginSpec, ModelsSpec, ProbeSpec } from '../../spec.ts';
 
@@ -39,13 +40,14 @@ async function authState(
   const spec = probe.auth;
   if (!spec || spec.kind === 'none') return { state: 'unknown' };
   const mode = auth.allowed[0] ?? 'api-key';
+  const mergedEnv = { ...ctx.env(), ...env };
   if (spec.kind === 'env') {
-    const value = env?.[spec.name] ?? process.env[spec.name];
+    const value = mergedEnv[spec.name];
     return value
       ? { state: 'authenticated', mode }
       : { state: 'unauthenticated', reason: `${spec.name} is not set` };
   }
-  const home = env?.HOME ?? process.env.HOME ?? '~';
+  const home = resolveHomeDir(mergedEnv, ctx.homeDir());
   const path = spec.path.replace(/^~/, home);
   return (await ctx.fs.exists(path))
     ? { state: 'authenticated', mode }

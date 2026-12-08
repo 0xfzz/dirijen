@@ -26,20 +26,22 @@ import {
   visiblePinnedPanels,
 } from './panel-pins.ts';
 import {
-  defaultInspectorPanelRegistry,
   type InspectorPanelPlugin,
   type InspectorPanelRegistry,
+  useInspectorPanelRegistry,
 } from './registry.tsx';
 
 export function RightPanelIcon({
   id,
   size = 15,
-  registry = defaultInspectorPanelRegistry,
+  registry: explicitRegistry,
 }: {
   id: RightPanelId;
   size?: number;
   registry?: InspectorPanelRegistry;
 }) {
+  const liveRegistry = useInspectorPanelRegistry();
+  const registry = explicitRegistry ?? liveRegistry;
   return <>{registry.get(id)?.renderIcon(size) ?? null}</>;
 }
 
@@ -62,9 +64,11 @@ export function PanelLauncher({
   activePanel,
   waitingCount = 0,
   compact = false,
-  registry = defaultInspectorPanelRegistry,
+  registry: explicitRegistry,
   onToggle,
 }: PanelLauncherProps) {
+  const liveRegistry = useInspectorPanelRegistry();
+  const registry = explicitRegistry ?? liveRegistry;
   const panels: readonly InspectorPanelPlugin<RightPanelId>[] = registry.plugins;
   const [pinnedIds, setPinnedIds] = useState<RightPanelId[]>(() => loadPinnedPanels(undefined, panels));
   const [pinError, setPinError] = useState<string | null>(null);

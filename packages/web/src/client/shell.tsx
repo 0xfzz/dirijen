@@ -3,37 +3,34 @@ import type { ShellLayout } from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
 import { Overridable, Sheet, Slot, useToast } from '@dirijen/web-sdk/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
 import { usePaneManager } from './hooks/use-pane-manager.ts';
+import { usePaneView } from './hooks/use-pane-view.ts';
 import { useSessions } from './hooks/use-sessions.ts';
-import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
-import { PolicyDialog } from './panels/policy-dialog.tsx';
-import { defaultInspectorPanelRegistry } from './panels/registry.tsx';
-import { PaneDialog } from './sidebar/pane-dialog.tsx';
-import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
-import { SessionsSidebar } from './sidebar/sessions-sidebar.tsx';
-import { WorkspaceDialog } from './sidebar/workspace-dialog.tsx';
-import { WorktreeDialog } from './sidebar/worktree-dialog.tsx';
-import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
-import { DeleteSessionDialog } from './thread/controls/delete-dialog.tsx';
-import { refusalOf } from './thread/controls/refusal.tsx';
-import { RenameDialog } from './thread/controls/rename-dialog.tsx';
-import type { NewSessionDraft } from './thread/onboarding-state.tsx';
 import {
-  closePane,
-  focusPane,
-  normalizePaneState,
-  type PaneLayoutState,
-  pruneStalePanes,
-  resolveGridSlots,
-} from './thread/panes.ts';
+  usePruneStalePanes,
+  useShellAnnouncements,
+  useShellShortcuts,
+  useShellTitle,
+} from './hooks/use-shell-effects.ts';
+import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
+import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
+import { useInspectorPanelRegistry } from './panels/registry.tsx';
+import type { Route } from './router/route.ts';
+import { ShellDialogs } from './shell-dialogs.tsx';
+import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
+import { SessionsSidebar, type SidebarActions } from './sidebar/sessions-sidebar.tsx';
+import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
+import { refusalOf } from './thread/controls/refusal.tsx';
+import type { NewSessionDraft } from './thread/onboarding-state.tsx';
+import { resolveGridSlots } from './thread/panes.ts';
 import type { PaneThreadSnapshot } from './thread/session-pane.tsx';
-import { ThreadPane } from './thread/thread-pane.tsx';
+import { type PaneActions, ThreadPane } from './thread/thread-pane.tsx';
 
 /** Panel ids double as the persisted-split keys, so a saved layout survives. */
 const PANEL_IDS = { sessions: 'sessions', main: 'main', detail: 'detail' } as const;
@@ -61,11 +58,9 @@ function resolveGroupLayout(
 }
 
 interface ShellProps {
-  selectedId: string | null;
-  paneIds?: readonly string[] | undefined;
-  paneLayout?: PaneLayoutState | undefined;
+  /** Current location: `/session/<id>`, `/pane/<id>`, or home. */
+  route: Route;
   onSelect: (sessionId: string | null) => void;
-  onPaneStateChange?: ((next: PaneLayoutState) => void) | undefined;
   onOpenPlugins?: (() => void) | undefined;
   onOpenGallery?: (() => void) | undefined;
   onLogout?: (() => void) | undefined;
@@ -81,16 +76,7 @@ interface ShellProps {
  * from the header and resizable with persisted widths. On compact viewports,
  * both side regions become overlay sheets.
  */
-export function Shell({
-  selectedId,
-  paneIds,
-  paneLayout,
-  onSelect,
-  onPaneStateChange,
-  onOpenPlugins,
-  onOpenGallery,
-  onLogout,
-}: ShellProps) {
+export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout }: ShellProps) {
   const { client, events } = useApp();
   const toast = useToast();
   const compact = useCompactViewport();
@@ -106,27 +92,34 @@ export function Shell({
 
   const attention = useAttention(client, events, sessionsState.adapters, allSessions);
 
-  const currentPaneState = useMemo<PaneLayoutState>(
-    () => paneLayout ?? normalizePaneState(paneIds ?? (selectedId ? [selectedId] : []), selectedId),
-    [paneIds, paneLayout, selectedId],
-  );
-
-  const commitPaneState = useCallback(
-    (next: PaneLayoutState) => {
-      if (onPaneStateChange !== undefined) {
-        onPaneStateChange(next);
-      } else {
-        onSelect(next.activeId);
-      }
-    },
-    [onPaneStateChange, onSelect],
-  );
-
   const sessionById = useMemo(() => {
     const map = new Map<string, Session>();
     for (const candidate of allSessions) map.set(candidate.id, candidate);
     return map;
   }, [allSessions]);
+
+  const knownSessionIds = useMemo(() => new Set(sessionById.keys()), [sessionById]);
+
+  const handleMissingPane = useCallback(
+    (paneId: string) => {
+      toast.push('That pane was deleted.', 'info');
+      if (route.kind === 'pane' && route.paneId === paneId) onSelect(null);
+    },
+    [onSelect, route, toast],
+  );
+
+  // The URL is the source of truth for what is open; the pane list (kept live by
+  // `pane.*` frames) is the source of truth for what a split contains.
+  const paneView = usePaneView({
+    route,
+    panes: sessionsState.panes,
+    sessionIds: knownSessionIds,
+    loading: sessionsState.loading,
+    onMissingPane: handleMissingPane,
+  });
+  const currentPaneState = paneView.layout;
+  const commitPaneState = paneView.commit;
+  const selectedId = currentPaneState.activeId ?? currentPaneState.paneIds[0] ?? null;
 
   const paneSessions = useMemo(
     () =>
@@ -178,20 +171,13 @@ export function Shell({
     }
   }, [compact]);
 
-  // Clear stale/deleted session selections once sessions finish loading.
-  useEffect(() => {
-    if (sessionsState.loading || sessionsState.error !== null) return;
-    if (currentPaneState.paneIds.length === 0 && currentPaneState.activeId === null) return;
-    const validIds = new Set(allSessions.map((candidate) => candidate.id));
-    const pruned = pruneStalePanes(currentPaneState, validIds);
-    if (
-      pruned.activeId !== currentPaneState.activeId ||
-      pruned.paneIds.length !== currentPaneState.paneIds.length ||
-      pruned.paneIds.some((id, i) => id !== currentPaneState.paneIds[i])
-    ) {
-      commitPaneState(pruned);
-    }
-  }, [allSessions, commitPaneState, currentPaneState, sessionsState.error, sessionsState.loading]);
+  usePruneStalePanes({
+    loading: sessionsState.loading,
+    error: sessionsState.error,
+    allSessions,
+    currentPaneState,
+    commitPaneState,
+  });
 
   const workspace = sessionsState.workspaces.find((candidate) => candidate.id === session?.workspaceId);
   const title =
@@ -208,89 +194,26 @@ export function Shell({
             req.sessionId === session.id && (req.expiresAt === undefined || req.expiresAt > Date.now()),
         ).length;
 
-  // Keep the browser tab title informative, including attention counts.
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (waitingCount > 0) {
-      document.title = `(${waitingCount}) ${title} · Dirijen`;
-    } else if (session !== undefined) {
-      document.title = `${title} · Dirijen`;
-    } else {
-      document.title = 'Dirijen';
-    }
-  }, [session, title, waitingCount]);
+  useShellTitle(session, title, waitingCount);
+  const liveAnnouncement = useShellAnnouncements(session, title, waitingCount, status.connected);
 
-  // Announce high-signal assistant and connection transitions for screen readers.
-  const [liveAnnouncement, setLiveAnnouncement] = useState('');
-  const prevStateRef = useRef<{
-    sessionId: string | undefined;
-    state: Session['state'] | undefined;
-    waitingCount: number;
-    connected: boolean;
-  }>({
-    sessionId: session?.id,
-    state: session?.state,
-    waitingCount,
-    connected: status.connected,
+  const openSearchFromShortcut = useCallback(() => {
+    setSessionsOpen(true);
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent('dirijen:focus-search'));
+    });
+  }, []);
+
+  const toggleSidebarShortcut = useCallback(() => {
+    setSessionsOpen((open) => !open);
+  }, []);
+
+  useShellShortcuts({
+    currentPaneState,
+    commitPaneState,
+    onOpenSearch: openSearchFromShortcut,
+    onToggleSidebar: toggleSidebarShortcut,
   });
-
-  useEffect(() => {
-    const prev = prevStateRef.current;
-    const sameSession = prev.sessionId === session?.id;
-    let nextMessage = '';
-    if (prev.connected !== status.connected) {
-      nextMessage = status.connected ? 'Live connection restored.' : 'Live connection lost, reconnecting.';
-    } else if (sameSession && prev.waitingCount === 0 && waitingCount > 0) {
-      nextMessage =
-        waitingCount === 1
-          ? 'Action needed: 1 request waiting for your answer.'
-          : `Action needed: ${waitingCount} requests waiting for your answer.`;
-    } else if (sameSession && session !== undefined && prev.state !== session.state) {
-      if ((prev.state === 'working' || prev.state === 'starting') && session.state === 'idle') {
-        nextMessage = `Reply finished in ${title}.`;
-      } else if (session.state === 'errored') {
-        nextMessage = `Conversation ${title} ended with an error.`;
-      }
-    }
-    prevStateRef.current = {
-      sessionId: session?.id,
-      state: session?.state,
-      waitingCount,
-      connected: status.connected,
-    };
-    if (nextMessage !== '') setLiveAnnouncement(nextMessage);
-  }, [session, status.connected, title, waitingCount]);
-
-  // Global keyboard shortcuts: Cmd/Ctrl+K searches chats, Cmd/Ctrl+B toggles the sidebar, Alt+1..4 focuses panes.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-        const idx = Number.parseInt(event.key, 10) - 1;
-        if (idx >= 0 && idx < currentPaneState.paneIds.length) {
-          const targetId = currentPaneState.paneIds[idx];
-          if (targetId !== undefined) {
-            event.preventDefault();
-            commitPaneState(focusPane(currentPaneState, targetId));
-          }
-        }
-        return;
-      }
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === 'k' && !event.shiftKey) {
-        event.preventDefault();
-        setSessionsOpen(true);
-        requestAnimationFrame(() => {
-          window.dispatchEvent(new CustomEvent('dirijen:focus-search'));
-        });
-      } else if (key === 'b' && !event.shiftKey) {
-        event.preventDefault();
-        setSessionsOpen((open) => !open);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commitPaneState, currentPaneState]);
 
   const recentFolders = useMemo(() => {
     const seen = new Set<string>();
@@ -403,10 +326,8 @@ export function Shell({
     },
   };
 
-  const effectiveDetailTab: InspectorTab = defaultInspectorPanelRegistry.resolveActiveId(
-    detailTab,
-    session !== undefined,
-  );
+  const panelRegistry = useInspectorPanelRegistry();
+  const effectiveDetailTab: InspectorTab = panelRegistry.resolveActiveId(detailTab, session !== undefined);
   const activePanel: InspectorTab | null = detailOpen ? effectiveDetailTab : null;
 
   const toggleDetailTab = useCallback(
@@ -418,17 +339,13 @@ export function Shell({
       }
       // On medium screens (<1040px), close sidebar before opening wide split panels
       // so the main thread and inspector stay legible side-by-side.
-      if (
-        defaultInspectorPanelRegistry.isWide(targetTab) &&
-        typeof window !== 'undefined' &&
-        window.innerWidth < 1040
-      ) {
+      if (panelRegistry.isWide(targetTab) && !canShowSidebarAndWideInspector()) {
         setSessionsOpen(false);
       }
       setDetailTab(targetTab);
       setDetailOpen(true);
     },
-    [detailOpen, effectiveDetailTab],
+    [detailOpen, effectiveDetailTab, panelRegistry],
   );
 
   const toggleSessions = useCallback((): void => {
@@ -437,21 +354,19 @@ export function Shell({
       if (
         next &&
         detailOpen &&
-        defaultInspectorPanelRegistry.isWide(effectiveDetailTab) &&
-        typeof window !== 'undefined' &&
-        window.innerWidth < 1040
+        panelRegistry.isWide(effectiveDetailTab) &&
+        !canShowSidebarAndWideInspector()
       ) {
         setDetailOpen(false);
         setDetailMaximized(false);
       }
       return next;
     });
-  }, [detailOpen, effectiveDetailTab]);
+  }, [detailOpen, effectiveDetailTab, panelRegistry]);
 
   const paneManager = usePaneManager({
     client,
     panes: sessionsState.panes,
-    loading: sessionsState.loading,
     paneSessions,
     sessionById,
     currentPaneState,
@@ -464,55 +379,123 @@ export function Shell({
     paneManager.openCreatePaneDialog();
   }, [paneManager.openCreatePaneDialog]);
 
+  const paneActions = useMemo<PaneActions>(
+    () => ({
+      onEditPaneSetup:
+        paneManager.matchingSavedPane !== undefined
+          ? () => {
+              if (paneManager.matchingSavedPane) {
+                paneManager.openEditPaneDialog(paneManager.matchingSavedPane);
+              }
+            }
+          : undefined,
+      onCreateNamedPane: handleCreateNamedPaneForActiveSession,
+      onAssignSlotSession: paneManager.handleAssignSlotSession,
+      onClearSlot: paneManager.handleClearSlot,
+      onChangeTemplate: paneManager.handleChangeTemplate,
+      onChangeSizes: paneManager.handleChangeSizes,
+      onResetSizes: paneManager.handleResetSizes,
+      onToggleMaximizePane: paneManager.handleToggleMaximizePane,
+      onToggleSessions: toggleSessions,
+      onTogglePanel: toggleDetailTab,
+      onDeleteSession: (target) => setDeleteTarget(target),
+      onFocusPane: paneManager.handleFocusPane,
+      onClosePane: paneManager.handleClosePane,
+      onOpenInPane: paneManager.handleOpenInPane,
+      onCollapsePanes: paneManager.handleCollapsePanes,
+    }),
+    [
+      handleCreateNamedPaneForActiveSession,
+      paneManager.handleAssignSlotSession,
+      paneManager.handleClearSlot,
+      paneManager.handleChangeTemplate,
+      paneManager.handleChangeSizes,
+      paneManager.handleResetSizes,
+      paneManager.handleToggleMaximizePane,
+      paneManager.handleFocusPane,
+      paneManager.handleClosePane,
+      paneManager.handleOpenInPane,
+      paneManager.handleCollapsePanes,
+      paneManager.matchingSavedPane,
+      paneManager.openEditPaneDialog,
+      toggleDetailTab,
+      toggleSessions,
+    ],
+  );
+
+  const sidebarActions = useMemo<SidebarActions>(
+    () => ({
+      onSelect: (id) => onSelect(id),
+      onOpenInPane: paneManager.handleOpenInPane,
+      onOpenPane: paneManager.handleOpenPane,
+      onCreatePane: (initialSession) =>
+        paneManager.openCreatePaneDialog(initialSession ? [initialSession.id] : undefined),
+      onEditPane: paneManager.openEditPaneDialog,
+      onDeletePane: paneManager.handleDeletePane,
+      onAssignSessionToPane: paneManager.handleAssignSessionToPane,
+      onRemoveSessionFromPane: paneManager.handleRemoveSessionFromPane,
+      onRefresh: sessionsState.refresh,
+      onCreate: () => openNewSession('new'),
+      onCreateInWorkspace: (cwd, workspaceId) => openNewSession('new', cwd, workspaceId),
+      onCreateWorkspace: () => setWorkspaceDialog({ open: true, workspace: null }),
+      onEditWorkspace: (target) => setWorkspaceDialog({ open: true, workspace: target }),
+      onCreateWorktree: (target) => setWorktreeTarget(target),
+      onOpenPolicy: () => setPolicyOpen(true),
+      onOpenPlugins,
+      onOpenGallery,
+      onLogout,
+      onRenameSession: (target) => setRenameTarget(target),
+      onArchiveSession: archiveSession,
+      onDeleteSession: (target) => setDeleteTarget(target),
+      onMoveSessionToWorkspace: moveSessionToWorkspace,
+      onNavigated: compact ? () => setSessionsOpen(false) : undefined,
+    }),
+    [
+      archiveSession,
+      compact,
+      moveSessionToWorkspace,
+      onLogout,
+      onOpenGallery,
+      onOpenPlugins,
+      onSelect,
+      openNewSession,
+      paneManager.handleAssignSessionToPane,
+      paneManager.handleDeletePane,
+      paneManager.handleOpenInPane,
+      paneManager.handleOpenPane,
+      paneManager.handleRemoveSessionFromPane,
+      paneManager.openCreatePaneDialog,
+      paneManager.openEditPaneDialog,
+      sessionsState.refresh,
+    ],
+  );
+
   const mainPane = (
     <Overridable
       id="thread.pane"
       fallback={() => (
         <ThreadPane
-          paneSessions={paneSessions}
-          gridSlots={gridSlots}
-          activeSession={session}
-          adapters={sessionsState.adapters}
-          allSessions={allSessions}
-          attentionPending={attention.pending}
-          status={status}
-          compact={compact}
-          hasSessions={sessionsState.sessions.length > 0}
-          template={currentPaneState.template}
-          sizes={currentPaneState.sizes}
-          maximizedSessionId={currentPaneState.maximizedSessionId}
+          paneState={{
+            paneSessions,
+            gridSlots,
+            activeSession: session,
+            template: currentPaneState.template,
+            sizes: currentPaneState.sizes,
+            maximizedSessionId: currentPaneState.maximizedSessionId,
+            savedPaneName: paneManager.matchingSavedPane?.name,
+          }}
+          shellState={{
+            adapters: sessionsState.adapters,
+            allSessions,
+            attentionPending: attention.pending,
+            status,
+            compact,
+            hasSessions: sessionsState.sessions.length > 0,
+            sessionsOpen,
+            activePanel,
+          }}
           onboarding={onboarding}
-          sessionsOpen={sessionsOpen}
-          activePanel={activePanel}
-          savedPaneName={paneManager.matchingSavedPane?.name}
-          onSaveAsPane={
-            paneManager.canSaveAsWorkspacePane
-              ? () => paneManager.openCreatePaneDialog(paneSessions.map((s) => s.id))
-              : undefined
-          }
-          onEditPaneSetup={
-            paneManager.matchingSavedPane !== undefined
-              ? () => {
-                  if (paneManager.matchingSavedPane) {
-                    paneManager.openEditPaneDialog(paneManager.matchingSavedPane);
-                  }
-                }
-              : undefined
-          }
-          onCreateNamedPane={handleCreateNamedPaneForActiveSession}
-          onAssignSlotSession={paneManager.handleAssignSlotSession}
-          onClearSlot={paneManager.handleClearSlot}
-          onChangeTemplate={paneManager.handleChangeTemplate}
-          onChangeSizes={paneManager.handleChangeSizes}
-          onResetSizes={paneManager.handleResetSizes}
-          onToggleMaximizePane={paneManager.handleToggleMaximizePane}
-          onToggleSessions={toggleSessions}
-          onTogglePanel={toggleDetailTab}
-          onDeleteSession={(target) => setDeleteTarget(target)}
-          onFocusPane={paneManager.handleFocusPane}
-          onClosePane={paneManager.handleClosePane}
-          onOpenInPane={paneManager.handleOpenInPane}
-          onCollapsePanes={paneManager.handleCollapsePanes}
+          actions={paneActions}
           onActiveSnapshotChange={handleActiveSnapshotChange}
         />
       )}
@@ -534,31 +517,7 @@ export function Shell({
           activePaneId={currentPaneState.workspacePaneId}
           loading={sessionsState.loading}
           error={sessionsState.error}
-          onSelect={(id) => onSelect(id)}
-          onOpenInPane={paneManager.handleOpenInPane}
-          onOpenPane={paneManager.handleOpenPane}
-          onCreatePane={(initialSession) =>
-            paneManager.openCreatePaneDialog(initialSession ? [initialSession.id] : undefined)
-          }
-          onEditPane={paneManager.openEditPaneDialog}
-          onDeletePane={paneManager.handleDeletePane}
-          onAssignSessionToPane={paneManager.handleAssignSessionToPane}
-          onRemoveSessionFromPane={paneManager.handleRemoveSessionFromPane}
-          onRefresh={sessionsState.refresh}
-          onCreate={() => openNewSession('new')}
-          onCreateInWorkspace={(cwd, workspaceId) => openNewSession('new', cwd, workspaceId)}
-          onCreateWorkspace={() => setWorkspaceDialog({ open: true, workspace: null })}
-          onEditWorkspace={(target) => setWorkspaceDialog({ open: true, workspace: target })}
-          onCreateWorktree={(target) => setWorktreeTarget(target)}
-          onOpenPolicy={() => setPolicyOpen(true)}
-          onOpenPlugins={onOpenPlugins}
-          onOpenGallery={onOpenGallery}
-          onLogout={onLogout}
-          onRenameSession={(target) => setRenameTarget(target)}
-          onArchiveSession={archiveSession}
-          onDeleteSession={(target) => setDeleteTarget(target)}
-          onMoveSessionToWorkspace={moveSessionToWorkspace}
-          onNavigated={compact ? () => setSessionsOpen(false) : undefined}
+          actions={sidebarActions}
         />
       )}
     />
@@ -575,6 +534,7 @@ export function Shell({
           pending={attention.pending}
           open={detailOpen}
           tab={effectiveDetailTab}
+          registry={panelRegistry}
           maximized={compact ? undefined : detailMaximized}
           onToggleMaximize={compact ? undefined : () => setDetailMaximized((prev) => !prev)}
           onClose={() => {
@@ -587,7 +547,7 @@ export function Shell({
     />
   );
 
-  const wideDetail = defaultInspectorPanelRegistry.isWide(effectiveDetailTab);
+  const wideDetail = panelRegistry.isWide(effectiveDetailTab);
   const showGroup = !compact && (sessionsOpen || detailOpen);
   const groupKey = `${sessionsOpen ? 's' : ''}-${detailOpen ? (wideDetail ? 'dw' : 'd') : ''}`;
 
@@ -684,92 +644,31 @@ export function Shell({
           />
         </div>
 
-        <WorkspaceDialog
-          open={workspaceDialog.open}
-          onOpenChange={(open) => setWorkspaceDialog((prev) => ({ ...prev, open }))}
-          workspace={workspaceDialog.workspace}
-          sessionCount={
-            workspaceDialog.workspace
-              ? allSessions.filter((s) => s.workspaceId === workspaceDialog.workspace?.id).length
-              : 0
-          }
-          onSaved={(saved) => {
-            sessionsState.upsertWorkspace(saved);
-            sessionsState.refresh();
-          }}
-          onDeleted={(deletedId) => {
-            sessionsState.removeWorkspace(deletedId);
-            if (selectedId && allSessions.some((s) => s.id === selectedId && s.workspaceId === deletedId)) {
-              onSelect(null);
-            }
-            sessionsState.refresh();
-          }}
+        <ShellDialogs
+          client={client}
+          allSessions={allSessions}
+          selectedId={selectedId}
+          activeSessionId={session?.id}
+          currentPaneState={currentPaneState}
+          paneCount={sessionsState.panes.length}
+          workspaceDialog={workspaceDialog}
+          onWorkspaceDialogOpenChange={(open) => setWorkspaceDialog((prev) => ({ ...prev, open }))}
+          paneDialog={paneManager.paneDialog}
+          onPaneDialogOpenChange={(open) => paneManager.setPaneDialog((prev) => ({ ...prev, open }))}
+          worktreeTarget={worktreeTarget}
+          onClearWorktreeTarget={() => setWorktreeTarget(null)}
+          renameTarget={renameTarget}
+          onClearRenameTarget={() => setRenameTarget(null)}
+          deleteTarget={deleteTarget}
+          onClearDeleteTarget={() => setDeleteTarget(null)}
+          policyOpen={policyOpen}
+          onPolicyOpenChange={setPolicyOpen}
+          onSelect={onSelect}
+          onOpenPane={paneManager.handleOpenPane}
+          onOpenNewSession={openNewSession}
+          commitPaneState={commitPaneState}
+          sessionsActions={sessionsState}
         />
-
-        <PaneDialog
-          open={paneManager.paneDialog.open}
-          onOpenChange={(open) => paneManager.setPaneDialog((prev) => ({ ...prev, open }))}
-          pane={paneManager.paneDialog.pane}
-          existingPaneCount={sessionsState.panes.length}
-          initialSessionIds={paneManager.paneDialog.initialSessionIds}
-          onSaved={(savedPane) => {
-            sessionsState.upsertPane(savedPane);
-            toast.push(`Saved pane “${savedPane.name}”.`, 'success');
-            paneManager.handleOpenPane(savedPane, savedPane.sessionIds[0]);
-          }}
-        />
-
-        <WorktreeDialog
-          open={worktreeTarget !== null}
-          onOpenChange={(open) => {
-            if (!open) setWorktreeTarget(null);
-          }}
-          workspace={worktreeTarget}
-          candidateFolders={
-            worktreeTarget
-              ? allSessions.filter((s) => s.workspaceId === worktreeTarget.id).map((s) => s.cwd)
-              : []
-          }
-          onCreated={(updatedWorkspace, subworkspace) => {
-            sessionsState.upsertWorkspace(updatedWorkspace);
-            sessionsState.refresh();
-            openNewSession('new', subworkspace.cwd, updatedWorkspace.id);
-          }}
-        />
-
-        {renameTarget === null ? null : (
-          <RenameDialog
-            client={client}
-            session={renameTarget}
-            open={true}
-            onOpenChange={(open) => {
-              if (!open) setRenameTarget(null);
-            }}
-            onRenamed={(updated) => {
-              sessionsState.upsertSession(updated);
-              toast.push(`Renamed to “${updated.title ?? ''}”.`, 'success');
-            }}
-          />
-        )}
-
-        {deleteTarget === null ? null : (
-          <DeleteSessionDialog
-            client={client}
-            session={deleteTarget}
-            open={true}
-            onOpenChange={(open) => {
-              if (!open) setDeleteTarget(null);
-            }}
-            onDeleted={(deletedId) => {
-              forgetSessionTitle(deletedId);
-              sessionsState.removeSession(deletedId);
-              toast.push('Conversation deleted.', 'success');
-              commitPaneState(closePane(currentPaneState, deletedId));
-            }}
-          />
-        )}
-
-        <PolicyDialog open={policyOpen} onOpenChange={setPolicyOpen} sessionId={session?.id} />
         <SelectionMentionAction />
       </AttentionSlotProvider>
     </SessionSyncProvider>

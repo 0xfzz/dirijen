@@ -8,8 +8,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Overridable,
   useToast,
 } from '@dirijen/web-sdk/ui';
+import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { Copy } from '@phosphor-icons/react';
 import { useState } from 'react';
 import type { ControlProps } from './control-props.ts';
@@ -51,15 +53,13 @@ export function useSessionExport(client: ExportClient, sessionId: string | undef
   };
 
   const copy = (): void => {
-    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-    if (clipboard === undefined) {
-      toast.push('No clipboard access — select the text and copy it.', 'warning');
-      return;
-    }
-    void clipboard
-      .writeText(text)
-      .then(() => toast.push('Export copied to clipboard.', 'success'))
-      .catch(() => toast.push('Clipboard refused — select the text and copy it.', 'warning'));
+    void copyToClipboard(text).then((ok) => {
+      if (ok) {
+        toast.push('Export copied to clipboard.', 'success');
+      } else {
+        toast.push('No clipboard access — select the text and copy it.', 'warning');
+      }
+    });
   };
 
   return { pending, format, text, open, setOpen, refusal, load, copy };
@@ -81,29 +81,35 @@ export function ExportDialog({
   onCopy: () => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="wide" aria-label="Session export">
-      <DialogHeader>
-        <DialogTitle>{session.title ?? session.id}</DialogTitle>
-        <DialogClose label="Close export" onClick={() => onOpenChange(false)} />
-      </DialogHeader>
-      <DialogBody>
-        <p className="pb-2 text-ui-xs text-muted-foreground">
-          Exported as {format} · {text.length} characters
-        </p>
-        <pre className="max-h-[50vh] overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-ui-sm whitespace-pre-wrap break-words">
-          {text}
-        </pre>
-      </DialogBody>
-      <DialogFooter>
-        <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-          Close
-        </Button>
-        <Button type="button" onClick={onCopy} className="gap-1.5">
-          <Copy size={14} aria-hidden="true" />
-          <span>Copy</span>
-        </Button>
-      </DialogFooter>
-    </Dialog>
+    <Overridable
+      id="dialog.export"
+      props={{ session, format, text, open, onOpenChange, onCopy }}
+      fallback={() => (
+        <Dialog open={open} onOpenChange={onOpenChange} size="wide" aria-label="Session export">
+          <DialogHeader>
+            <DialogTitle>{session.title ?? session.id}</DialogTitle>
+            <DialogClose label="Close export" onClick={() => onOpenChange(false)} />
+          </DialogHeader>
+          <DialogBody>
+            <p className="pb-2 text-ui-xs text-muted-foreground">
+              Exported as {format} · {text.length} characters
+            </p>
+            <pre className="max-h-[50vh] overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-ui-sm whitespace-pre-wrap break-words">
+              {text}
+            </pre>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+            <Button type="button" onClick={onCopy} className="gap-1.5">
+              <Copy size={14} aria-hidden="true" />
+              <span>Copy</span>
+            </Button>
+          </DialogFooter>
+        </Dialog>
+      )}
+    />
   );
 }
 

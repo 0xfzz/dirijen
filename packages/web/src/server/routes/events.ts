@@ -2,14 +2,17 @@
  * Live SSE event stream and server/core diagnostic log routes.
  */
 
-import type { LogLevel, LogSource } from '@dirijen/web-sdk';
+import type { LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import type { LogBuffer } from '../log-buffer.ts';
-import { subscribePluginEvents } from '../plugins/events.ts';
 import { createSseResponse, parseOptionalIntQuery, type WireModule, type WireServices } from '../router.ts';
 
 const VALID_LOG_LEVELS = new Set<LogLevel>(['debug', 'info', 'warn', 'error']);
-const VALID_LOG_SOURCES = new Set<LogSource>(['web', 'core']);
+const PLUGIN_LOG_SOURCE_RE = /^plugin:[a-z0-9][a-z0-9-]*$/;
+
+function isValidLogSource(value: string): value is LogSource {
+  return value === 'web' || value === 'core' || PLUGIN_LOG_SOURCE_RE.test(value);
+}
 
 function parseLogFilters(query: Record<string, string | undefined>): {
   afterId?: number;
@@ -23,15 +26,15 @@ function parseLogFilters(query: Record<string, string | undefined>): {
   let level: LogLevel | undefined;
   if (query.level !== undefined && query.level !== '') {
     if (!VALID_LOG_LEVELS.has(query.level as LogLevel)) {
-      throw new HttpError(400, 'INVALID_BODY', `invalid log level '${query.level}'`);
+      throw new HttpError(400, 'INVALID_QUERY', `invalid log level '${query.level}'`);
     }
     level = query.level as LogLevel;
   }
 
   let source: LogSource | undefined;
   if (query.source !== undefined && query.source !== '') {
-    if (!VALID_LOG_SOURCES.has(query.source as LogSource)) {
-      throw new HttpError(400, 'INVALID_BODY', `invalid log source '${query.source}'`);
+    if (!isValidLogSource(query.source)) {
+      throw new HttpError(400, 'INVALID_QUERY', `invalid log source '${query.source}'`);
     }
     source = query.source as LogSource;
   }
@@ -97,7 +100,7 @@ export function attachEventLogBridge(
 
 export const eventRoutes: WireModule = {
   name: 'events',
-  register(app, { dirijen, clientState, logBuffer, hooks }) {
+  register(app, { dirijen, clientState, logBuffer, hooks, paneEvents, pluginEvents }) {
     app.get('/api/events', (c) => {
       const sessionId = c.req.query('sessionId');
       const backfill = c.req.query('backfill') !== '0' && c.req.query('backfill') !== 'false';
@@ -115,52 +118,88 @@ export const eventRoutes: WireModule = {
           [Symbol.asyncIterator]();
         let aborted = false;
         let pluginSeq = Date.now();
-        const unsubscribePlugins = subscribePluginEvents((event) => {
-          if (aborted) return;
-          if (
-            sessionId &&
-            event.sessionId !== undefined &&
-            event.sessionId !== null &&
-            event.sessionId !== sessionId
-          ) {
-            return;
-          }
-          pluginSeq += 1;
-          const frame = {
-            stream: 'plugin',
-            seq: pluginSeq,
-            at: event.at,
-            sessionId: event.sessionId ?? null,
-            pluginId: event.pluginId,
-            event: { type: event.type, data: event.data },
-            type: event.type,
-          };
-          sendFrame(frame, String(pluginSeq));
-        });
+        const activePluginEvents = pluginEvents;
+        const unsubscribePlugins = activePluginEvents
+          ? activePluginEvents.subscribe((event) => {
+              if (aborted) return;
+              if (
+                sessionId &&
+                event.sessionId !== undefined &&
+                event.sessionId !== null &&
+                event.sessionId !== sessionId
+              ) {
+                return;
+              }
+              // Plugin frames already passed `events.onPublish` inside the plugin
+              // manager (with the plugin-shaped payload), so they go straight out.
+              pluginSeq += 1;
+              const frame = {
+                stream: 'plugin',
+                seq: pluginSeq,
+                at: event.at,
+                sessionId: event.sessionId ?? null,
+                pluginId: event.pluginId,
+                event: { type: event.type, data: event.data },
+                type: event.type,
+              };
+              sendFrame(frame, String(pluginSeq));
+            })
+          : () => {};
 
+        /** Serializes frames through `events.onPublish` so plugins see one policy point. */
         let publishChain: Promise<void> = Promise.resolve();
-        const emit = (rawItem: Parameters<typeof clientState.decorateStreamItem>[0]): void => {
-          const item = clientState.decorateStreamItem(rawItem);
-          if (item.seq <= lastSeq) return;
-          lastSeq = item.seq;
+        const publishFrame = (frame: StreamItem, eventId: string): void => {
+          if (aborted) return;
           if (hooks === undefined) {
-            sendFrame(item, String(item.seq));
+            sendFrame(frame, eventId);
             return;
           }
           publishChain = publishChain
             .then(async () => {
               if (aborted) return;
-              const hooked = (await hooks.run('events.onPublish', { item })) as {
-                item?: typeof item;
+              const hooked = (await hooks.run('events.onPublish', { item: frame })) as {
+                item?: StreamItem;
                 cancel?: boolean;
               };
               if (aborted || hooked?.cancel === true) return;
-              const outItem = hooked?.item ?? item;
-              sendFrame(outItem, String(outItem.seq));
+              sendFrame(hooked?.item ?? frame, eventId);
             })
-            .catch(() => {
-              if (!aborted) sendFrame(item, String(item.seq));
+            .catch((error: unknown) => {
+              logBuffer.push({
+                level: 'warn',
+                source: 'web',
+                message: 'events.onPublish hook failed; forwarding raw stream item',
+                data: { error: error instanceof Error ? error.message : String(error) },
+              });
+              if (!aborted) sendFrame(frame, eventId);
             });
+        };
+
+        // Pane state is live-only too: same frame rules as plugin frames, so the
+        // client keeps its replayable cursor in the core sequence space.
+        let paneSeq = Date.now();
+        const activePaneEvents = paneEvents ?? clientState.paneEvents;
+        const unsubscribePanes = activePaneEvents.subscribe((delivered) => {
+          if (aborted) return;
+          paneSeq += 1;
+          publishFrame(
+            {
+              stream: 'pane',
+              seq: paneSeq,
+              at: delivered.at,
+              sessionId: null,
+              paneId: delivered.paneId,
+              event: delivered.event,
+            },
+            String(paneSeq),
+          );
+        });
+
+        const emit = (rawItem: Parameters<typeof clientState.decorateStreamItem>[0]): void => {
+          const item = clientState.decorateStreamItem(rawItem);
+          if (item.seq <= lastSeq) return;
+          lastSeq = item.seq;
+          publishFrame(item, String(item.seq));
         };
 
         void (async () => {
@@ -196,6 +235,7 @@ export const eventRoutes: WireModule = {
         return () => {
           aborted = true;
           unsubscribePlugins();
+          unsubscribePanes();
           void iterator.return?.();
         };
       });

@@ -26,10 +26,10 @@ Scaffolds a starter TSX/TS plugin in `plugins/<plugin-id>/` from `packages/web-s
 
 ### Bundler (`buildPlugin(options?)`)
 
-Uses `esbuild` to compile plugin server and browser artifacts cleanly:
+Uses `Bun.build` on Bun (with `esbuild` as an optional Node fallback via `BundlerPort`) to compile plugin server and browser artifacts cleanly:
 
-1. **Server bundle** (`src/server.ts` &rarr; `dist/server.js`): ESM targeting Node 22 with host packages externalized.
-2. **Client bundle** (`src/client.tsx` &rarr; `dist/client.js`): Bundles plugin client code as browser ESM while rewriting bare imports (`react`, `react-dom`, `react-dom/client`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `@dirijen/web-sdk`, `@dirijen/web-sdk/ui`, `@dirijen/web-sdk/ui/utils`, `@dirijen/web-sdk/ui/format`, `@dirijen/web-sdk/client`, `@dirijen/web-sdk/display`) to read from `globalThis.__DIRIJEN_HOST__.resolve(...)` via an esbuild virtual shim plugin — keeping the strict CSP (`script-src 'self'`) intact without browser import maps or duplicate React copies.
+1. **Server bundle** (`src/server.ts` &rarr; `dist/server.js`): ESM targeting Bun (or Node 22 when running under Node) with host packages externalized.
+2. **Client bundle** (`src/client.tsx` &rarr; `dist/client.js`): Bundles plugin client code as browser ESM while rewriting bare imports (`react`, `react-dom`, `react-dom/client`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `@dirijen/web-sdk`, `@dirijen/web-sdk/ui`, `@dirijen/web-sdk/ui/utils`, `@dirijen/web-sdk/ui/format`, `@dirijen/web-sdk/client`, `@dirijen/web-sdk/display`) to read from `globalThis.__DIRIJEN_HOST__.resolve(...)` via a bundler virtual shim plugin (`createHostShimPlugin`) — keeping the strict CSP (`script-src 'self'`) intact without browser import maps or duplicate React copies.
 3. **CSS layer wrapping** (`src/styles.css` &rarr; `dist/styles.css`): Automatically wraps plugin CSS inside `@layer dirijen-plugins { ... }` unless already wrapped, respecting host `@layer utilities` precedence.
 
 ### UI Linter (`lintPluginUi(root)`)

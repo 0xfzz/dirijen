@@ -4,22 +4,23 @@
  */
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { NativeSessionInfo } from '@dirijen/core/adapter';
-import { isRecord, str } from '@dirijen/exec';
+import { extractTextBlocks, isRecord, resolveHomeDir, str, truncateSessionTitle } from '@dirijen/exec';
 import { readLfLines } from './rpc.ts';
 
 /** Resolve Pi's agent config directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
 export function piAgentDir(env?: Record<string, string>, homeDir?: string): string {
-  const override = env?.PI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR;
+  const source = env ?? process.env;
+  const override = source.PI_CODING_AGENT_DIR;
   if (override && override.trim() !== '') return override;
-  const home = homeDir ?? env?.HOME ?? process.env.HOME ?? homedir();
+  const home = resolveHomeDir(env, homeDir);
   return join(home, '.pi', 'agent');
 }
 
 export function piSessionsRoot(env?: Record<string, string>): string {
-  const override = env?.PI_CODING_AGENT_SESSION_DIR ?? process.env.PI_CODING_AGENT_SESSION_DIR;
+  const source = env ?? process.env;
+  const override = source.PI_CODING_AGENT_SESSION_DIR;
   if (override && override.trim() !== '') return override;
   return join(piAgentDir(env), 'sessions');
 }
@@ -30,15 +31,8 @@ export function encodePiSessionDir(cwd: string): string {
 }
 
 function userTextOf(content: unknown): string | undefined {
-  if (typeof content === 'string') return content.trim() === '' ? undefined : content;
-  if (!Array.isArray(content)) return undefined;
-  for (const part of content) {
-    if (!isRecord(part)) continue;
-    if (part.type === 'text' && typeof part.text === 'string' && part.text.trim() !== '') {
-      return part.text;
-    }
-  }
-  return undefined;
+  const text = extractTextBlocks(content);
+  return text && text.trim() !== '' ? text : undefined;
 }
 
 function createHeadScanner() {
@@ -79,8 +73,7 @@ function createHeadScanner() {
     },
 
     finish(): { nativeId?: string; cwd?: string; title?: string } {
-      const chosen = (sessionName ?? firstPrompt ?? '').trim().replace(/\s+/g, ' ');
-      const title = chosen === '' ? undefined : chosen.length > 80 ? `${chosen.slice(0, 77)}...` : chosen;
+      const title = truncateSessionTitle(sessionName ?? firstPrompt);
       return {
         ...(nativeId ? { nativeId } : {}),
         ...(cwd ? { cwd } : {}),

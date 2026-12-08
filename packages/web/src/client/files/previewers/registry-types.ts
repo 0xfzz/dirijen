@@ -97,31 +97,40 @@ export function formatMtime(mtimeMs: number | undefined): string {
   return new Date(mtimeMs).toLocaleString();
 }
 
+export type FileKindIconName =
+  | 'code'
+  | 'text'
+  | 'image'
+  | 'pdf'
+  | 'audio'
+  | 'video'
+  | 'document'
+  | 'spreadsheet'
+  | 'presentation'
+  | 'csv'
+  | 'archive';
+
+export interface FileKindMetaEntry {
+  readonly label: string;
+  readonly icon: FileKindIconName;
+}
+
+/** Single declarative metadata table for every `FileKind` label and icon. */
+export const FILE_KIND_META: Readonly<Record<FileKind, FileKindMetaEntry>> = {
+  text: { label: 'Source', icon: 'code' },
+  markdown: { label: 'Markdown', icon: 'text' },
+  image: { label: 'Image', icon: 'image' },
+  pdf: { label: 'PDF', icon: 'pdf' },
+  audio: { label: 'Audio', icon: 'audio' },
+  video: { label: 'Video', icon: 'video' },
+  document: { label: 'Document', icon: 'document' },
+  spreadsheet: { label: 'Spreadsheet', icon: 'spreadsheet' },
+  presentation: { label: 'Presentation', icon: 'presentation' },
+  csv: { label: 'CSV', icon: 'csv' },
+  archive: { label: 'Archive', icon: 'archive' },
+  binary: { label: 'Binary', icon: 'text' },
+};
+
 export function kindLabel(fileKind: FileKind): string {
-  switch (fileKind) {
-    case 'text':
-      return 'Source';
-    case 'markdown':
-      return 'Markdown';
-    case 'image':
-      return 'Image';
-    case 'pdf':
-      return 'PDF';
-    case 'audio':
-      return 'Audio';
-    case 'video':
-      return 'Video';
-    case 'document':
-      return 'Document';
-    case 'spreadsheet':
-      return 'Spreadsheet';
-    case 'presentation':
-      return 'Presentation';
-    case 'csv':
-      return 'CSV';
-    case 'archive':
-      return 'Archive';
-    default:
-      return 'Binary';
-  }
+  return (FILE_KIND_META[fileKind] ?? FILE_KIND_META.binary).label;
 }

@@ -24,7 +24,6 @@ import {
   ArrowsCounterClockwise,
   ArrowsInSimple,
   ArrowsOutSimple,
-  BookmarkSimple,
   CaretDown,
   CaretLeft,
   CaretRight,
@@ -37,8 +36,8 @@ import {
 } from '@phosphor-icons/react';
 import { useSyncExternalStore } from 'react';
 import { PanelLauncher } from '../panels/panel-launcher.tsx';
-import type { RightPanelId } from '../panels/panel-pins.ts';
 import { ThemeControl } from '../theme/theme-control.tsx';
+import { usePaneActions } from './pane-actions-context.tsx';
 import { PaneTemplatePreview } from './pane-template-preview.tsx';
 import {
   findPaneTemplate,
@@ -62,27 +61,14 @@ interface WorkspacePaneBarProps {
   readonly template?: PaneTemplateId | undefined;
   readonly hasCustomSizes?: boolean | undefined;
   readonly maximizedSessionId?: string | null | undefined;
-  readonly compact: boolean;
   readonly keyboardFocusMode?: boolean | undefined;
   readonly mobilePage: number;
   readonly mobilePages: number;
-  readonly sessionsOpen: boolean;
-  readonly activePanel: RightPanelId | null;
   readonly activeWaitingCount: number;
   readonly addableSessions: readonly SplitCandidate[];
   readonly savedPaneName?: string | undefined;
-  readonly onSaveAsPane?: (() => void) | undefined;
-  readonly onEditPaneSetup?: (() => void) | undefined;
-  readonly onChangeTemplate?: ((template: PaneTemplateId) => void) | undefined;
   readonly onResetSizes?: (() => void) | undefined;
-  readonly onToggleMaximizePane?: ((sessionId: string) => void) | undefined;
   readonly onMobilePageChange?: ((page: number) => void) | undefined;
-  readonly onToggleSessions: () => void;
-  readonly onFocusPane: (sessionId: string) => void;
-  readonly onClosePane: (sessionId: string) => void;
-  readonly onAddPane: (sessionId: string) => void;
-  readonly onCollapsePanes: () => void;
-  readonly onTogglePanel: (panel: RightPanelId) => void;
 }
 
 /**
@@ -97,28 +83,30 @@ export function WorkspacePaneBar({
   template,
   hasCustomSizes = false,
   maximizedSessionId = null,
-  compact,
   keyboardFocusMode = false,
   mobilePage,
   mobilePages,
-  sessionsOpen,
-  activePanel,
   activeWaitingCount,
   addableSessions,
   savedPaneName,
-  onSaveAsPane,
-  onEditPaneSetup,
-  onChangeTemplate,
   onResetSizes,
-  onToggleMaximizePane,
   onMobilePageChange,
-  onToggleSessions,
-  onFocusPane,
-  onClosePane,
-  onAddPane,
-  onCollapsePanes,
-  onTogglePanel,
 }: WorkspacePaneBarProps) {
+  const {
+    compact,
+    sessionsOpen,
+    activePanel,
+    onEditPaneSetup,
+    onChangeTemplate,
+    onToggleMaximizePane,
+    onToggleSessions,
+    onFocusPane,
+    onClosePane,
+    onOpenInPane: onAddPane,
+    onCollapsePanes,
+    onTogglePanel,
+  } = usePaneActions();
+
   useSyncExternalStore(subscribePaneTemplates, getPaneTemplatesSnapshot, getPaneTemplatesSnapshot);
   const effectiveSlotCount = Math.max(panes.length, slotCount);
   const canAddMore = panes.length < MAX_OPEN_PANES && addableSessions.length > 0;
@@ -163,7 +151,7 @@ export function WorkspacePaneBar({
                 variant={sessionsOpen ? 'secondary' : 'ghost'}
                 size="xs"
                 aria-label={sessionsOpen ? 'Hide conversations' : 'Show conversations'}
-                onClick={onToggleSessions}
+                onClick={() => onToggleSessions?.()}
                 className={cn(
                   'size-7 shrink-0 gap-1.5 px-0 @[640px]/workspace:w-auto @[640px]/workspace:px-2',
                   sessionsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
@@ -243,7 +231,7 @@ export function WorkspacePaneBar({
                       <DropdownMenuSub>
                         <DropdownMenuSubTrigger>
                           <Plus size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span>{`Add pane (${panes.length}/${MAX_OPEN_PANES})`}</span>
+                          <span>{`Add session (${panes.length}/${MAX_OPEN_PANES})`}</span>
                         </DropdownMenuSubTrigger>
                         <DropdownMenuSubContent className="max-h-64 w-[min(16rem,calc(100vw-32px))] overflow-y-auto">
                           {addableSessions.map((candidate) => (
@@ -295,16 +283,6 @@ export function WorkspacePaneBar({
                         aria-hidden="true"
                       />
                       <span>Setup pane…</span>
-                    </DropdownMenuItem>
-                  ) : null}
-                  {!savedPaneName && onSaveAsPane !== undefined ? (
-                    <DropdownMenuItem data-ui="save-pane-group" onSelect={onSaveAsPane}>
-                      <BookmarkSimple
-                        size={13}
-                        className="shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span>Save pane</span>
                     </DropdownMenuItem>
                   ) : null}
                   <DropdownMenuItem data-ui="collapse-panes" onSelect={onCollapsePanes}>
@@ -546,9 +524,7 @@ export function WorkspacePaneBar({
                       </DropdownMenuItem>
                     </>
                   ) : null}
-                  {onEditPaneSetup !== undefined || (!savedPaneName && onSaveAsPane !== undefined) ? (
-                    <DropdownMenuSeparator />
-                  ) : null}
+                  {onEditPaneSetup !== undefined ? <DropdownMenuSeparator /> : null}
                   {onEditPaneSetup !== undefined ? (
                     <DropdownMenuItem data-ui="edit-pane-setup" onSelect={onEditPaneSetup}>
                       <SlidersHorizontal
@@ -557,16 +533,6 @@ export function WorkspacePaneBar({
                         aria-hidden="true"
                       />
                       <span>Setup pane…</span>
-                    </DropdownMenuItem>
-                  ) : null}
-                  {!savedPaneName && onSaveAsPane !== undefined ? (
-                    <DropdownMenuItem data-ui="save-pane-group" onSelect={onSaveAsPane}>
-                      <BookmarkSimple
-                        size={13}
-                        className="shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span>Save pane</span>
                     </DropdownMenuItem>
                   ) : null}
                   <DropdownMenuSeparator />
@@ -609,7 +575,7 @@ export function WorkspacePaneBar({
               activePanel={activePanel}
               waitingCount={activeWaitingCount}
               compact={compact}
-              onToggle={onTogglePanel}
+              onToggle={(panel) => onTogglePanel?.(panel)}
             />
 
             <ThemeControl

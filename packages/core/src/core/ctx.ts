@@ -9,9 +9,12 @@
  * `Layer`: the same idea (explicit capabilities, swappable, testable) with a
  * plain object instead of an effect system (ch. 7 §8.10).
  */
+import { randomUUID } from 'node:crypto';
+import { homedir, tmpdir } from 'node:os';
 import { createLogger, lines, sleep, which } from './ctx/env.ts';
 import { createFs } from './ctx/fs.ts';
 import { spawnChild } from './ctx/process.ts';
+import { createProcessInfo } from './ctx/process-info.ts';
 
 /** Runtime-neutral readable byte or text stream accepted by `CoreCtx.lines`. */
 export type ByteStream = AsyncIterable<Uint8Array | string>;
@@ -67,7 +70,28 @@ export interface CoreCtx {
      * exists (no overwrite). The primitive a lock file is built on.
      */
     createExclusive(path: string, content: string): Promise<boolean>;
+    /** Set permissions if `path` exists; a missing path is not an error. */
+    chmodIfExists(path: string, mode: number): Promise<void>;
   };
+  /** Process identity and the in-process lock registry, so lock logic is testable with fakes. */
+  process: {
+    readonly pid: number;
+    readonly platform: string;
+    /** True when `pid` names a live process (a process we may not signal still counts). */
+    isAlive(pid: number): boolean;
+    /** Record that THIS process holds the lock at `path`. */
+    claimLock(path: string): void;
+    releaseLock(path: string): void;
+    holdsLock(path: string): boolean;
+  };
+  /** The user's home directory, the root of the default state dir. */
+  homeDir(): string;
+  /** The OS temporary directory, for staged JSON files. */
+  tmpDir(): string;
+  /** Generate a collision-free identifier (UUID v4). */
+  randomId(): string;
+  /** Process environment variables, injectable for tests. */
+  env(): Record<string, string | undefined>;
   clock: { now(): number };
   log: {
     debug(event: unknown): void;
@@ -85,6 +109,7 @@ export interface CoreCtx {
 export interface CtxOptions {
   quiet?: boolean;
   onLog?: (level: string, event: unknown) => void;
+  env?: Record<string, string | undefined>;
 }
 
 export function createCtx(opts: CtxOptions = {}): CoreCtx {
@@ -93,6 +118,11 @@ export function createCtx(opts: CtxOptions = {}): CoreCtx {
     spawn: (cmd, args, spawnOpts) => spawnChild(cmd, args, spawnOpts, log),
     lines,
     fs: createFs(),
+    process: createProcessInfo(),
+    homeDir: () => homedir(),
+    tmpDir: () => tmpdir(),
+    randomId: () => randomUUID(),
+    env: () => opts.env ?? process.env,
     clock: { now: () => Date.now() },
     log,
     which,
