@@ -4,7 +4,7 @@
 
 - **Single token owner:** `src/client/styles/globals.css` defines light (`:root`) and dark (`.dark`) custom properties, typography sizes, shadows, and semantic status tokens, compiled via `@tailwindcss/cli` (`build.mjs`) to `public/globals.css`.
 - **Pre-paint theme initialization:** `src/client/theme/prepaint.js` (copied to `public/theme-init.js`) applies the stored theme (`dirijen-web:theme`) before React mounts to prevent flicker. Custom plugin themes register into `@dirijen/web-sdk/client`'s `theme-registry.ts` and render in `src/client/theme/theme-control.tsx`.
-- **CSS Layer Ordering:** `globals.css` declares `@layer dirijen-plugins;` **before** `@import "tailwindcss" source(none);`. `buildPlugin()` in `@dirijen/web-sdk/dev` automatically wraps external plugin stylesheets in `@layer dirijen-plugins { ... }` so plugin styles inherit tokens cleanly and never override host `@layer utilities`.
+- **CSS Layer Ordering & Standalone Plugin Styles:** `globals.css` declares `@layer dirijen-plugins;` **before** `@import "tailwindcss" source(none);`. `buildPlugin()` in `@dirijen/web-sdk/dev` compiles Tailwind v4 utility classes found in plugin `.ts`/`.tsx` files against `@dirijen/web-sdk/styles/plugin-tokens.css` and wraps plugin CSS in `@layer dirijen-plugins { ... }` inside `dist/styles.css`, so plugins can style freely using utility classes without rebuilding `@dirijen/web` and without overriding host `@layer utilities`.
 
 ## Primitives, Gallery & `lint-shadcn.ts`
 
@@ -18,16 +18,18 @@ Because shared UI primitives and composites live in `packages/web-sdk/src/ui/com
 
 ## Extensibility Surfaces in the Shell
 
-Host components expose named [`<Slot />` and `<Overridable />`](../../web-sdk/docs/03-client-sdk-and-ui.md) mount points and wire all `DisplayDomain` surfaces through `src/client/display/adapter.tsx` (`DisplayTarget` + `DisplaySessionProvider`, which propagates `input.context.session` cleanly inside `SessionPane`) and `src/client/display/renderer.tsx` (`setDisplayRenderEnhancers` for Markdown, `@speed-highlight/core`, and `diff`):
+Host components expose declarative [`<Slot />`, `<Overridable />`, `<ActionBar />` / `<ActionMenuItems />`, and `<ScopeProvider />`](../../web-sdk/docs/03-client-sdk-and-ui.md) boundaries, wire built-in panels, pages, sidebar views, file previewers, and completion providers through the same `ExtensionPoints` as plugins, and route all `DisplayDomain` surfaces through `src/client/display/adapter.tsx` (`DisplayTarget` + `DisplaySessionProvider`, which propagates `input.context.session` cleanly inside `SessionPane`) and `src/client/display/renderer.tsx` (`setDisplayRenderEnhancers` for Markdown, `@speed-highlight/core`, and `diff`):
 
+- **`ExtensionPoints` & Scopes:** `ExtensionPoints.overlayPage`, `ExtensionPoints.inspectorPanel`, `ExtensionPoints.sidebarView`, `ExtensionPoints.filePreviewer`, `ExtensionPoints.completionProvider`, and `ExtensionPoints.paneTemplate`, paired with hierarchical `<ScopeProvider>` (`app -> workspace -> pane -> session -> textBuffer`).
+- **`<ActionBar />` / `<ActionMenuItems />` locations:** `composer.addMenu`, `composer.toolbar.left`, `composer.toolbar.right`, `sidebar.actions.menu`, `sidebar.footer.menu`, `session.item.menu`, `thread.header.menu`.
 - **`<Overridable />` IDs:** `app.login`, `app.root`, `app.onboarding`, `shell.sidebar`, `shell.layout`, `shell.inspector`, `sidebar.panes`, `pane.dialog`, `pane.bar`, `pane.emptySlot`, `thread.pane`, `thread.header`, `composer.root`, `inspector.panel`, `file.preview.header`.
 - **`<Slot />` IDs:** `nav.pages`, `shell.banner`, `sidebar.header`, `sidebar.footer`, `pane.card.actions`, `pane.bar.left`, `pane.bar.actions`, `pane.emptySlot.options`, `thread.empty`, `thread.header.right`, `transcript.above`, `transcript.below`, `composer.above`, `composer.below`, `composer.actions.left`, `composer.actions.right`, `inspector.header`, `file.preview.actions`.
 - **`DisplayDomain`s:** `transcript.block`, `transcript.message`, `attention.request`, `file.preview`, `git.change`, `tool.change`, `sidebar.session`, `sidebar.workspace`, `inspector.section`, `log.entry`, plus `plugin.*`.
 
 ## Plugin Manager UI (`/plugins`)
 
-`src/client/plugins/manager-page.tsx` provides live management over `/api/plugins/*`:
+`src/client/plugins/manager-page.tsx` (registered via `ExtensionPoints.overlayPage`) provides live management over `/api/plugins/*`:
 
-- Lists discovered/installed plugins with status badges (`active`, `disabled`, `error`, etc.), layer, priority, granted capabilities, and error alerts (`lastError` + restart banner when changes require a server restart).
-- Supports safe-mode reload (`?safeMode=1`), local plugin installation with dry-run capability preview (`preview: true`), enable/disable, priority reordering, schema-driven settings editing (`settingsSchema`), and uninstall.
+- Lists discovered/installed plugins with status badges (`active`, `disabled`, `error`, etc.), layer, priority, granted capabilities, and error alerts (`lastError` + restart banner when server changes require a restart).
+- Supports safe-mode reload (`?safeMode=1`), local plugin installation with dry-run capability preview (`preview: true`), enable/disable/reload/reorder (hot-applied in open browser sessions over SSE `plugin.lifecycle` with `?rev=` cache-busting), schema-driven settings editing (`settingsSchema`), and uninstall.
 - Runtime plugin errors inside any `<Slot />`, `<Overridable />`, or `DisplayRenderer` are contained by `PluginErrorBoundary` with a `Disable plugin` recovery action.

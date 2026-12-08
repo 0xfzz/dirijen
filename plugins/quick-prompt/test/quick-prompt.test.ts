@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +9,8 @@ import {
   DEFAULT_QUICK_PROMPTS,
   filterQuickPromptsForWorkspace,
   normalizeQuickPrompts,
+  type QuickPromptItem,
+  resolveStoredQuickPrompts,
 } from '../src/shared.ts';
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,13 +52,28 @@ test('quick-prompt normalization, filtering, and UI lint', () => {
     ['dup'],
   );
 
+  // Legacy `{ items }` objects (migrated from pre-KV server.ts) and corrupted values degrade safely.
+  assert.deepEqual(
+    resolveStoredQuickPrompts({ items: [{ id: 'legacy', label: 'Legacy', prompt: 'From DB' }] }),
+    [{ id: 'legacy', label: 'Legacy', prompt: 'From DB', action: 'insert' }],
+  );
+  assert.deepEqual(resolveStoredQuickPrompts({ items: [] }), []);
+  assert.equal(resolveStoredQuickPrompts(null), undefined);
+  assert.equal(resolveStoredQuickPrompts({ corrupted: true }), undefined);
+  assert.deepEqual(filterQuickPromptsForWorkspace({} as unknown as readonly QuickPromptItem[], 'ws_1'), []);
+
   const lint = lintPluginUi({ root: PLUGIN_ROOT });
   assert.equal(lint.ok, true, JSON.stringify(lint.violations));
 });
 
-test('quick-prompt server routes persist, validate, and reset prompts', async (t) => {
+test('quick-prompt builds standalone Tailwind CSS and persists via generic /api/plugins/:id/kv', async (t) => {
   const buildResult = await buildPlugin({ root: PLUGIN_ROOT });
   assert.equal(buildResult.ok, true, buildResult.error);
+  assert.deepEqual(buildResult.files, ['client.js', 'styles.css']);
+
+  const css = await readFile(join(PLUGIN_ROOT, 'dist/styles.css'), 'utf8');
+  assert.match(css, /^@layer dirijen-plugins \{/);
+  assert.ok(css.includes('.quick-prompt-strip') && css.includes('overflow-x'), 'standalone Tailwind utilities included');
 
   const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-quick-prompt-'));
   t.after(async () => {
@@ -79,49 +96,31 @@ test('quick-prompt server routes persist, validate, and reset prompts', async (t
     await server.close();
   });
 
-  const initialRes = await fetch(`${server.url}/api/plugins/quick-prompt/prompts`);
+  const initialRes = await fetch(`${server.url}/api/plugins/quick-prompt/kv?scope=global&key=prompts`);
   assert.equal(initialRes.status, 200);
-  const initialBody = (await initialRes.json()) as {
-    items: typeof DEFAULT_QUICK_PROMPTS;
-    customized: boolean;
-  };
-  assert.equal(initialBody.customized, false);
-  assert.equal(initialBody.items.length, DEFAULT_QUICK_PROMPTS.length);
-
-  const badRes = await fetch(`${server.url}/api/plugins/quick-prompt/prompts`, {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ nope: true }),
-  });
-  assert.equal(badRes.status, 400);
+  const initialBody = (await initialRes.json()) as { scope: string; key: string; value?: unknown };
+  assert.equal(initialBody.value, undefined);
 
   const customItems = [
     { id: 'custom-1', label: 'Fix lint', prompt: 'Fix all biome lint warnings.', action: 'send' },
     { id: 'custom-2', label: 'Explain', prompt: 'Explain this diff.', action: 'insert', workspaceId: 'ws_a' },
   ];
-  const putRes = await fetch(`${server.url}/api/plugins/quick-prompt/prompts`, {
+  const putRes = await fetch(`${server.url}/api/plugins/quick-prompt/kv`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ items: customItems }),
+    body: JSON.stringify({ scope: 'global', key: 'prompts', value: customItems }),
   });
   assert.equal(putRes.status, 200);
 
-  const savedRes = await fetch(`${server.url}/api/plugins/quick-prompt/prompts`);
-  const savedBody = (await savedRes.json()) as {
-    items: typeof customItems;
-    customized: boolean;
-  };
-  assert.equal(savedBody.customized, true);
-  assert.deepEqual(savedBody.items, customItems);
+  const savedRes = await fetch(`${server.url}/api/plugins/quick-prompt/kv?scope=global&key=prompts`);
+  const savedBody = (await savedRes.json()) as { value?: typeof customItems };
+  assert.deepEqual(savedBody.value, customItems);
 
-  const resetRes = await fetch(`${server.url}/api/plugins/quick-prompt/prompts/reset`, {
-    method: 'POST',
+  const resetRes = await fetch(`${server.url}/api/plugins/quick-prompt/kv?scope=global&key=prompts`, {
+    method: 'DELETE',
   });
   assert.equal(resetRes.status, 200);
-  const resetBody = (await resetRes.json()) as {
-    items: typeof DEFAULT_QUICK_PROMPTS;
-    customized: boolean;
-  };
-  assert.equal(resetBody.customized, false);
-  assert.equal(resetBody.items.length, DEFAULT_QUICK_PROMPTS.length);
+  const resetBody = (await resetRes.json()) as { deleted: boolean };
+  assert.equal(resetBody.deleted, true);
+  assert.equal(DEFAULT_QUICK_PROMPTS.length > 0, true);
 });

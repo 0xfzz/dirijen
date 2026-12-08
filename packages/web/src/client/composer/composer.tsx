@@ -1,8 +1,26 @@
 import type { AdapterInfo, Message, PromptReference, Session } from '@dirijen/web-sdk';
-import type { AdapterApi, AttachmentsApi, SessionApi, SystemApi } from '@dirijen/web-sdk/client';
-import { shouldSubmitPromptOnEnter, subscribeComposerPromptDispatch } from '@dirijen/web-sdk/client';
+import {
+  type AdapterApi,
+  type AttachmentsApi,
+  completionProviderExtensionPoint,
+  type SessionApi,
+  type SystemApi,
+  shouldSubmitPromptOnEnter,
+  subscribeComposerPromptDispatch,
+  type TextBufferCapability,
+  TextBufferCapabilityToken,
+} from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { AttachmentStrip, Input, Overridable, Slot, Textarea } from '@dirijen/web-sdk/ui';
+import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import {
+  AttachmentStrip,
+  Input,
+  Overridable,
+  PluginErrorBoundary,
+  Slot,
+  Textarea,
+  useProvideScopedCapability,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { UploadSimple } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,6 +29,7 @@ import { availability, steerAvailability } from '../thread/controls/capability.t
 import { RefusalNotice } from '../thread/controls/refusal.tsx';
 import { AutocompletePopover } from './autocomplete-popover.tsx';
 import {
+  type CompletionProvider,
   createSlashCommandProvider,
   createWorkspaceFileProvider,
   findMentionMatch,
@@ -143,6 +162,58 @@ export function Composer({
     [client, session],
   );
 
+  const pluginCompletionContributions = useExtensionContributions(completionProviderExtensionPoint);
+  const customCompletionProvider = useMemo<CompletionProvider<unknown>>(() => {
+    const entries = pluginCompletionContributions.map((contribution) => ({
+      contribution,
+      provider: contribution.spec.createProvider({ session }),
+    }));
+    const findMatchOwner = (text: string, cursor: number) => {
+      for (const item of entries) {
+        const matched = item.provider.match(text, cursor);
+        if (matched !== null) return { ...item, matched };
+      }
+      return null;
+    };
+    const activeForText = findMatchOwner(draftSync.text, draftSync.cursorPos);
+    const activeProvider = activeForText?.provider ?? entries[0]?.provider;
+    const activeContribution = activeForText?.contribution ?? entries[0]?.contribution;
+    return {
+      id: activeProvider?.id ?? 'plugin-completion',
+      label: activeProvider?.label ?? 'Suggestions',
+      ariaLabel: activeProvider?.ariaLabel ?? 'Suggestions',
+      shortcutHint: activeProvider?.shortcutHint ?? 'Tab · Enter',
+      ...(activeProvider?.maxHeightClass ? { maxHeightClass: activeProvider.maxHeightClass } : {}),
+      ...(activeProvider?.debounceMs !== undefined ? { debounceMs: activeProvider.debounceMs } : {}),
+      keyOf: (item) => (activeProvider ? activeProvider.keyOf(item) : String(item)),
+      match: (text, cursor) => {
+        if (entries.length === 0) return null;
+        return findMatchOwner(text, cursor)?.matched ?? null;
+      },
+      loadItems: (match, signal) => (activeProvider ? activeProvider.loadItems(match, signal) : []),
+      emptyMessage: (loading) => (activeProvider ? activeProvider.emptyMessage(loading) : ''),
+      ...(activeProvider?.shouldAcceptTabOrEnter
+        ? {
+            shouldAcceptTabOrEnter: (item: unknown, text: string) =>
+              activeProvider.shouldAcceptTabOrEnter?.(item, text) ?? true,
+          }
+        : {}),
+      apply: (item, match, text) =>
+        activeProvider ? activeProvider.apply(item, match, text) : { text, caret: match.end },
+      renderItem: (item) => {
+        if (!activeProvider || !activeContribution) return null;
+        return (
+          <PluginErrorBoundary
+            pluginId={activeContribution.pluginId}
+            resetKey={`${activeContribution.pluginId}:${activeProvider.id}`}
+          >
+            {renderWithPluginSdk(activeContribution.sdk, activeProvider.renderItem(item))}
+          </PluginErrorBoundary>
+        );
+      },
+    };
+  }, [draftSync.cursorPos, draftSync.text, pluginCompletionContributions, session]);
+
   const slashMenu = useProviderAutocomplete(slashProvider, {
     text: draftSync.text,
     cursorPos: draftSync.cursorPos,
@@ -157,7 +228,15 @@ export function Composer({
     onApply: draftSync.focusWithCaret,
   });
 
+  const customMenu = useProviderAutocomplete(customCompletionProvider, {
+    text: draftSync.text,
+    cursorPos: draftSync.cursorPos,
+    disabled: slashMenu.open || mentionMenu.open || pluginCompletionContributions.length === 0,
+    onApply: draftSync.focusWithCaret,
+  });
+
   const resetSlashMenu = slashMenu.reset;
+  const resetCustomMenu = customMenu.reset;
   const { refusal, clearRefusal, sending, stopping, send, sendDirect, stop } = useComposerSubmit({
     client,
     sessionId,
@@ -180,7 +259,49 @@ export function Composer({
     textareaRef.current?.focus();
   }, []);
 
-  // Accept prompt load/append/send requests dispatched by plugins via `sdk.composer.loadPrompt`.
+  const composerCapability = useMemo<TextBufferCapability>(
+    () => ({
+      getSnapshot: () => ({
+        text: draftSync.text,
+        selectionStart: textareaRef.current?.selectionStart ?? draftSync.text.length,
+        selectionEnd: textareaRef.current?.selectionEnd ?? draftSync.text.length,
+      }),
+      replace: (text) => {
+        draftSync.focusWithCaret(text, text.length);
+      },
+      insertAtCursor: (chunk) => {
+        const el = textareaRef.current;
+        const start = el?.selectionStart ?? draftSync.text.length;
+        const end = el?.selectionEnd ?? start;
+        const nextText = `${draftSync.text.slice(0, start)}${chunk}${draftSync.text.slice(end)}`;
+        draftSync.focusWithCaret(nextText, start + chunk.length);
+      },
+      append: (chunk) => {
+        const existing = draftSync.text;
+        const needsBreak = existing.trim() !== '' && !/[\s\n]$/.test(existing);
+        const separator = needsBreak ? (chunk.includes('\n') ? '\n' : ' ') : '';
+        const nextText = `${existing}${separator}${chunk}`;
+        draftSync.focusWithCaret(nextText, nextText.length);
+      },
+      submit: (opts) => {
+        const effectiveBusy = busy ? (opts?.onBusy ?? 'queue') : undefined;
+        sendDirect(draftSync.text, effectiveBusy);
+      },
+      focus: () => {
+        textareaRef.current?.focus();
+      },
+    }),
+    [busy, draftSync, sendDirect],
+  );
+
+  useProvideScopedCapability(TextBufferCapabilityToken, composerCapability, {
+    workspaceId: session?.workspaceId,
+    sessionId,
+    surface: 'composer',
+    targetId: `composer:${sessionId}`,
+  });
+
+  // Legacy fallback for headless tests that call `dispatchComposerPrompt` directly.
   useEffect(() => {
     return subscribeComposerPromptDispatch((req) => {
       if (req.mode === 'send') {
@@ -189,16 +310,12 @@ export function Composer({
         return;
       }
       if (req.mode === 'append') {
-        const existing = draftSync.text;
-        const needsBreak = existing.trim() !== '' && !/[\s\n]$/.test(existing);
-        const separator = needsBreak ? (req.text.includes('\n') ? '\n' : ' ') : '';
-        const nextText = `${existing}${separator}${req.text}`;
-        draftSync.focusWithCaret(nextText, nextText.length);
+        composerCapability.append(req.text);
         return;
       }
-      draftSync.focusWithCaret(req.text, req.text.length);
+      composerCapability.replace(req.text);
     });
-  }, [busy, draftSync.focusWithCaret, draftSync.text, sendDirect]);
+  }, [busy, composerCapability, sendDirect]);
 
   const triggerMentionAtCursor = (): void => {
     const el = textareaRef.current;
@@ -257,6 +374,17 @@ export function Composer({
             dataQuery={mentionQuery}
             onHoverIndex={mentionMenu.setActiveIndex}
             onSelect={mentionMenu.accept}
+          />
+        ) : null}
+
+        {customMenu.open ? (
+          <AutocompletePopover
+            provider={customMenu.provider}
+            items={customMenu.items}
+            activeIndex={customMenu.activeIndex}
+            loading={customMenu.loading}
+            onHoverIndex={customMenu.setActiveIndex}
+            onSelect={customMenu.accept}
           />
         ) : null}
 
@@ -342,10 +470,12 @@ export function Composer({
                     draftSync.setCursorPos(event.target.selectionStart ?? event.target.value.length);
                     slashMenu.reset();
                     mentionMenu.reset();
+                    resetCustomMenu();
                   }}
                   onKeyDown={(event) => {
                     if (slashMenu.handleKeyDown(event)) return;
                     if (mentionMenu.handleKeyDown(event)) return;
+                    if (customMenu.handleKeyDown(event)) return;
                     if (draftSync.handleHistoryKeyDown(event)) return;
 
                     if (

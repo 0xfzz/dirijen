@@ -8,6 +8,8 @@ export interface ComponentOverrideRegistration {
   readonly mode: ComponentOverrideMode;
   readonly priority: number;
   readonly pluginId: string;
+  /** Ambient SDK handle automatically injected by `<Overridable>`. */
+  readonly sdk?: unknown;
   readonly component?: (props: Record<string, unknown>) => ReactNode;
   readonly wrapper?: (
     props: { Original: (props: Record<string, unknown>) => ReactNode } & Record<string, unknown>,
@@ -19,6 +21,8 @@ export interface SlotItem {
   readonly slotId: string;
   readonly order: number;
   readonly pluginId: string;
+  /** Ambient SDK handle automatically injected by `<Slot>`. */
+  readonly sdk?: unknown;
   readonly when?: (context: unknown) => boolean;
   readonly render: (context: unknown) => ReactNode;
 }

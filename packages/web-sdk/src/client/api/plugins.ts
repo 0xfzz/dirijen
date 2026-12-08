@@ -3,6 +3,10 @@ import type {
   PluginInstallBody,
   PluginInstallPreviewResponse,
   PluginInstallResponse,
+  PluginKvGetResponse,
+  PluginKvPutBody,
+  PluginKvPutResponse,
+  PluginKvScopeKey,
   PluginListResponse,
   PluginReorderResponse,
   PluginSettingsResponse,
@@ -21,6 +25,15 @@ export interface PluginsApi {
   previewInstall(body: Omit<PluginInstallBody, 'preview'>): Promise<PluginInstallPreviewResponse>;
   install(body: Omit<PluginInstallBody, 'preview'>): Promise<PluginInstallResponse>;
   uninstall(id: string): Promise<void>;
+  kvGet?<T = unknown>(
+    id: string,
+    opts?: { readonly scope?: PluginKvScopeKey; readonly key?: string },
+  ): Promise<PluginKvGetResponse<T>>;
+  kvSet?<T = unknown>(id: string, body: PluginKvPutBody<T>): Promise<PluginKvPutResponse<T>>;
+  kvDelete?(
+    id: string,
+    opts: { readonly scope?: PluginKvScopeKey; readonly key: string },
+  ): Promise<{ readonly deleted: boolean }>;
 }
 
 export function createPluginsApi(transport: HttpTransport): PluginsApi {
@@ -35,5 +48,10 @@ export function createPluginsApi(transport: HttpTransport): PluginsApi {
     previewInstall: (body) => transport.call('POST', '/api/plugins/install', { ...body, preview: true }),
     install: (body) => transport.call('POST', '/api/plugins/install', { ...body, preview: false }),
     uninstall: (id) => transport.call('DELETE', `/api/plugins/${enc(id)}`),
+    kvGet: (id, opts = {}) =>
+      transport.call('GET', `/api/plugins/${enc(id)}/kv${query({ scope: opts.scope, key: opts.key })}`),
+    kvSet: (id, body) => transport.call('PUT', `/api/plugins/${enc(id)}/kv`, body),
+    kvDelete: (id, opts) =>
+      transport.call('DELETE', `/api/plugins/${enc(id)}/kv${query({ scope: opts.scope, key: opts.key })}`),
   };
 }

@@ -6,7 +6,7 @@
 import type { PluginSnapshot } from '../contracts/plugins.ts';
 import type { PluginServerContext } from '../server/context.ts';
 import { HttpError } from '../shared/http-error.ts';
-import type { PluginCapability, PluginLifecycleState } from './manifest.ts';
+import { hasGrantedCapability, type PluginCapability, type PluginLifecycleState } from './manifest.ts';
 import type { ResolvedPlugin } from './resolver.ts';
 
 export type { PluginSnapshot };
@@ -95,7 +95,7 @@ export function assertPluginCapability(
   required: PluginCapability,
   action: string,
 ): void {
-  if (!granted.includes(required)) {
+  if (!hasGrantedCapability(granted, required)) {
     throw new HttpError(
       403,
       'CAPABILITY_DENIED',

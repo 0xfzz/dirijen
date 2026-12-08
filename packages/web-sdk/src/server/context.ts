@@ -52,6 +52,11 @@ export type {
 
 export interface PluginTranscriptMarkdown {
   toMarkdown(messages: readonly Message[]): string;
+  registerFormatter?<TType extends string = string>(
+    type: TType,
+    formatter: (lines: string[], block: Record<string, unknown>) => void,
+    options?: { readonly priority?: number; readonly id?: string },
+  ): () => void;
 }
 
 /** Failure outcome returned by read-only host file browsing helpers. */
@@ -127,6 +132,14 @@ export interface PluginLogBuffer {
     limit?: number;
   }): readonly LogEntry[];
   subscribe(listener: (entry: LogEntry) => void): () => void;
+}
+
+/** Pre-scoped plugin logger writing to `logBuffer` under `source: 'plugin:<id>'`. */
+export interface PluginScopedLogger {
+  debug(message: string, data?: Record<string, unknown>): LogEntry;
+  info(message: string, data?: Record<string, unknown>): LogEntry;
+  warn(message: string, data?: Record<string, unknown>): LogEntry;
+  error(message: string, data?: Record<string, unknown>): LogEntry;
 }
 
 /** Structural view of the kernel's `AuthService` (the middleware enables route auth). */
@@ -216,6 +229,8 @@ export interface PluginServerContext {
   readonly clientState: PluginClientState;
   readonly auth: PluginAuthService;
   readonly logBuffer: PluginLogBuffer;
+  /** Logger pre-scoped to `source: 'plugin:<id>'`. */
+  readonly log?: PluginScopedLogger;
   readonly db: PluginDatabase;
   readonly scopedDb: PluginScopedDb;
   readonly wire: PluginWireServices;

@@ -7,6 +7,8 @@
  * hand control down; returning without calling `next()` cancels the submit.
  */
 
+import { createExtensionPoint } from '../../shared/extension-registry.ts';
+
 export interface ComposerDraft {
   readonly text: string;
   readonly references?: readonly unknown[];
@@ -26,17 +28,24 @@ export interface ComposerInterceptorRegistration {
   readonly handler: ComposerSubmitInterceptor;
 }
 
-const interceptors = new Map<string, ComposerInterceptorRegistration>();
+export const composerInterceptorExtensionPoint = createExtensionPoint<ComposerInterceptorRegistration>({
+  id: 'composer.interceptor',
+  capability: ['composer:providers', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => b.priority - a.priority || a.id.localeCompare(b.id),
+});
 
 export function registerComposerInterceptor(registration: ComposerInterceptorRegistration): () => void {
-  interceptors.set(registration.id, registration);
-  return () => {
-    interceptors.delete(registration.id);
-  };
+  return composerInterceptorExtensionPoint.contribute({
+    id: registration.id,
+    pluginId: registration.pluginId,
+    priority: registration.priority,
+    spec: registration,
+  });
 }
 
 export function getComposerInterceptors(): readonly ComposerInterceptorRegistration[] {
-  return [...interceptors.values()].sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
+  return composerInterceptorExtensionPoint.resolved().map((entry) => entry.spec);
 }
 
 export async function runComposerInterceptors(

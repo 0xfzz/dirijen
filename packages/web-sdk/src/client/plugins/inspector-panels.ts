@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AttentionRequest, Message, Session, Workspace } from '../../contracts/api.ts';
+import type { PluginLayer } from '../../plugins/manifest.ts';
+import { createExtensionPoint } from '../../shared/extension-registry.ts';
 
 export interface InspectorPanelRenderContextLike {
   readonly session: Session | undefined;
@@ -19,52 +21,44 @@ export interface InspectorPanelRegistration {
   readonly ariaLabel?: string;
   readonly activeAriaLabel?: string;
   readonly order?: number;
+  readonly priority?: number;
+  readonly layer?: PluginLayer;
   readonly pluginId?: string;
+  /** Ambient SDK handle automatically injected when rendering the panel body. */
+  readonly sdk?: unknown;
   readonly badgeCount?: (ctx: { readonly waitingCount: number }) => number;
   readonly renderIcon: (size: number) => ReactNode;
   readonly renderBody: (ctx: InspectorPanelRenderContextLike) => ReactNode;
 }
 
-const panels: InspectorPanelRegistration[] = [];
-const listeners = new Set<() => void>();
-let snapshotVersion = 0;
-
-function emitChange(): void {
-  snapshotVersion += 1;
-  for (const listener of listeners) {
-    listener();
-  }
-}
+export const inspectorPanelExtensionPoint = createExtensionPoint<InspectorPanelRegistration>({
+  id: 'inspector.panel',
+  capability: ['ui:slots', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => a.order - b.order || a.id.localeCompare(b.id),
+});
 
 export function subscribeInspectorPanels(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return inspectorPanelExtensionPoint.subscribe(listener);
 }
 
 export function getInspectorPanelsSnapshot(): number {
-  return snapshotVersion;
+  return inspectorPanelExtensionPoint.getSnapshot();
 }
 
 /** Register a custom right-sidebar inspector panel; returns a disposer for cleanup. */
 export function registerInspectorPanel(registration: InspectorPanelRegistration): () => void {
-  const idx = panels.findIndex((entry) => entry.id === registration.id);
-  if (idx >= 0) {
-    panels.splice(idx, 1, registration);
-  } else {
-    panels.push(registration);
-  }
-  emitChange();
-  return () => {
-    const current = panels.indexOf(registration);
-    if (current >= 0) {
-      panels.splice(current, 1);
-      emitChange();
-    }
-  };
+  return inspectorPanelExtensionPoint.contribute({
+    id: registration.id,
+    pluginId: registration.pluginId ?? registration.id,
+    ...(registration.layer !== undefined ? { layer: registration.layer } : {}),
+    priority: registration.priority ?? 0,
+    order: registration.order ?? 100,
+    ...(registration.sdk !== undefined ? { sdk: registration.sdk } : {}),
+    spec: registration,
+  });
 }
 
 export function getRegisteredInspectorPanels(): readonly InspectorPanelRegistration[] {
-  return [...panels].sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id));
+  return inspectorPanelExtensionPoint.resolved().map((entry) => entry.spec);
 }

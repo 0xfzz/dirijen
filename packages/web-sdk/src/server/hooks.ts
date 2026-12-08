@@ -73,6 +73,62 @@ export type HookName =
   // Plugin-owned hooks are namespaced as `plugin.<id>.<event>`.
   | `plugin.${string}`;
 
+/**
+ * Optional strongly-typed payloads for built-in core hooks. Unmapped hooks fall
+ * back to `Record<string, unknown>` / generic `P` while mapped hooks get full
+ * payload autocomplete without breaking existing untyped call sites.
+ */
+export interface HookPayloadMap {
+  'session.beforeCreate': { body: Record<string, unknown>; cancel?: boolean; reason?: string };
+  'session.afterCreate': { session: Record<string, unknown> };
+  'session.beforePrompt': {
+    sessionId: string;
+    body: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'session.afterPrompt': { sessionId: string; turn?: unknown; body?: Record<string, unknown> };
+  'attention.onRequest': { sessionId: string; request: unknown };
+  'attention.beforeAnswer': {
+    requestId: string;
+    body: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'attention.afterAnswer': { requestId: string; outcome: unknown };
+  'messages.beforeRespond': { sessionId: string; messages: readonly unknown[]; [key: string]: unknown };
+  'events.onPublish': {
+    item?: unknown;
+    stream?: string;
+    pluginId?: string;
+    event?: { type?: string; data?: unknown };
+    sessionId?: string | null;
+    cancel?: boolean;
+  };
+  'plugin.beforeInstall': {
+    pluginId: string;
+    sourcePath: string;
+    overwrite: boolean;
+    manifest: unknown;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'plugin.afterInstall': { plugin: unknown; restartRequired: boolean };
+  'plugin.beforeEnable': { pluginId: string; cancel?: boolean; reason?: string };
+  'plugin.afterEnable': { plugin: unknown; restartRequired: boolean };
+  'plugin.beforeDisable': { pluginId: string; cancel?: boolean; reason?: string };
+  'plugin.afterDisable': { plugin: unknown; restartRequired: boolean };
+  'plugin.beforeUpdateSettings': {
+    pluginId: string;
+    settings: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'plugin.afterUpdateSettings': { plugin: unknown };
+}
+
+export type HookPayloadFor<K extends HookName> = K extends keyof HookPayloadMap ? HookPayloadMap[K] : unknown;
+
 /** A chainable hook. Return `next(payload)` to continue, or a payload to stop. */
 export type HookHandler<P = unknown> = (payload: P, next: (nextPayload?: P) => Promise<P>) => Promise<P>;
 
@@ -81,6 +137,54 @@ export interface HookRegistrationOptions {
   readonly id?: string;
   /** Higher runs first. Default 0. */
   readonly priority?: number;
+}
+
+export interface OperationPipelineOptions<
+  TBefore extends Record<string, unknown>,
+  TAfter extends Record<string, unknown>,
+  TResult,
+> {
+  readonly hooks?: ServerHookPipeline | undefined;
+  readonly beforeHook: HookName;
+  readonly afterHook: HookName;
+  readonly input: TBefore;
+  readonly cancelError?: (reason: string) => Error;
+  readonly run: (
+    resolvedInput: TBefore,
+  ) => Promise<{ readonly result: TResult; readonly afterPayload: TAfter }>;
+}
+
+/**
+ * Uniform operation wrapper that executes `beforeHook` (supporting payload
+ * transforms and `{ cancel, reason }` vetoes), runs `run`, and invokes `afterHook`.
+ */
+export async function executeHookedOperation<
+  TBefore extends Record<string, unknown>,
+  TAfter extends Record<string, unknown>,
+  TResult = TAfter,
+>(opts: OperationPipelineOptions<TBefore, TAfter, TResult>): Promise<TAfter> {
+  let resolved = opts.input;
+  if (opts.hooks !== undefined) {
+    const hooked = (await opts.hooks.run(opts.beforeHook, resolved)) as
+      | (Partial<TBefore> & { cancel?: boolean; reason?: string })
+      | undefined;
+    if (hooked?.cancel === true) {
+      throw opts.cancelError
+        ? opts.cancelError(hooked.reason ?? 'operation cancelled by plugin hook')
+        : new Error(hooked.reason ?? 'operation cancelled by plugin hook');
+    }
+    if (typeof hooked === 'object' && hooked !== null) {
+      resolved = { ...resolved, ...hooked };
+    }
+  }
+
+  const { afterPayload } = await opts.run(resolved);
+  if (opts.hooks === undefined) return afterPayload;
+
+  const hookedAfter = await opts.hooks.run(opts.afterHook, afterPayload);
+  return typeof hookedAfter === 'object' && hookedAfter !== null
+    ? { ...afterPayload, ...(hookedAfter as Partial<TAfter>) }
+    : afterPayload;
 }
 
 export interface ServerHookPipeline {

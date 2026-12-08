@@ -35,6 +35,7 @@ export interface PluginBootstrapEntry {
   readonly layer: string;
   readonly priority: number;
   readonly loadOrder: number;
+  readonly rev?: string | undefined;
   readonly clientUrl?: string | undefined;
   readonly stylesUrl?: string | undefined;
   readonly settings?: unknown;
@@ -98,4 +99,25 @@ export interface PluginReorderBody {
 
 export interface PluginSettingsUpdateBody {
   readonly settings: Record<string, unknown>;
+}
+
+export type PluginKvScopeKey = 'global' | `workspace:${string}` | `session:${string}`;
+
+export interface PluginKvGetResponse<T = unknown> {
+  readonly scope: PluginKvScopeKey;
+  readonly key?: string;
+  readonly value?: T;
+  readonly entries?: Record<string, T>;
+}
+
+export interface PluginKvPutBody<T = unknown> {
+  readonly scope?: PluginKvScopeKey | undefined;
+  readonly key: string;
+  readonly value: T;
+}
+
+export interface PluginKvPutResponse<T = unknown> {
+  readonly scope: PluginKvScopeKey;
+  readonly key: string;
+  readonly value: T;
 }

@@ -49,14 +49,47 @@ export type PluginCapability =
   | 'ui:slots'
   | 'ui:override'
   | 'ui:pages'
+  | 'ui:contribute'
   | 'composer:providers'
   | 'theme:register'
+  | 'commands:register'
+  | 'storage:kv'
   | 'wire:routes'
   | 'wire:override'
   | 'hooks:core'
   | 'harness:provider'
   | 'db:own-tables'
   | 'events:publish';
+
+const UI_CONTRIBUTE_IMPLIES: readonly PluginCapability[] = [
+  'ui:slots',
+  'ui:pages',
+  'composer:providers',
+  'display:translate',
+];
+
+/** Check whether a granted capability set satisfies a required capability (including domain aliases). */
+export function hasGrantedCapability(
+  granted: readonly PluginCapability[] | ReadonlySet<PluginCapability>,
+  required: PluginCapability,
+): boolean {
+  const has = (cap: PluginCapability): boolean =>
+    Array.isArray(granted) ? granted.includes(cap) : (granted as ReadonlySet<PluginCapability>).has(cap);
+  if (has(required)) return true;
+  if (required === 'ui:contribute') {
+    return UI_CONTRIBUTE_IMPLIES.some((cap) => has(cap));
+  }
+  if ((UI_CONTRIBUTE_IMPLIES as readonly string[]).includes(required) && has('ui:contribute')) {
+    return true;
+  }
+  if (
+    required === 'commands:register' &&
+    (has('ui:contribute') || has('ui:slots') || has('composer:providers'))
+  ) {
+    return true;
+  }
+  return false;
+}
 
 /** A plugin's JSON-serializable settings schema (a JSON-Schema subset). */
 export interface PluginSettingsSchema {
@@ -137,8 +170,11 @@ const PLUGIN_CAPABILITIES: ReadonlySet<string> = new Set<PluginCapability>([
   'ui:slots',
   'ui:override',
   'ui:pages',
+  'ui:contribute',
   'composer:providers',
   'theme:register',
+  'commands:register',
+  'storage:kv',
   'wire:routes',
   'wire:override',
   'hooks:core',

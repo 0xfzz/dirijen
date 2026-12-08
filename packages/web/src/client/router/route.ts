@@ -1,3 +1,5 @@
+import { overlayPageExtensionPoint } from '@dirijen/web-sdk/client';
+
 /**
  * Path routing for the app shell.
  *
@@ -43,6 +45,19 @@ export function registerPageRoute(spec: PageRouteSpec): void {
   for (const alias of spec.aliases ?? []) {
     pageSegmentLookup.set(normalizeSegment(alias), spec);
   }
+}
+
+function lookupPageBySegment(segment: string): PageRouteSpec | undefined {
+  for (const contribution of overlayPageExtensionPoint.resolved()) {
+    const spec = contribution.spec;
+    if (normalizeSegment(spec.path) === segment) return spec;
+    if (spec.aliases?.some((alias) => normalizeSegment(alias) === segment)) return spec;
+  }
+  return pageSegmentLookup.get(segment);
+}
+
+function lookupPageById(id: string): PageRouteSpec | undefined {
+  return overlayPageExtensionPoint.find(id)?.spec ?? pageRouteRegistry.get(id);
 }
 
 export const BUILTIN_PAGE_ROUTES: readonly PageRouteSpec[] = [
@@ -117,7 +132,7 @@ export function parseRoute(pathname: string, search = ''): Route {
     if (feature === PANE_SEGMENT && id !== '') return { kind: 'pane', paneId: id };
   }
   if (id === undefined && feature !== undefined) {
-    const pageSpec = pageSegmentLookup.get(feature);
+    const pageSpec = lookupPageBySegment(feature);
     if (pageSpec !== undefined) {
       return pageSpec.legacyKind !== undefined
         ? { kind: pageSpec.legacyKind }
@@ -141,7 +156,7 @@ export function routeHref(route: Route): string {
     case 'page': {
       const pageId = pageIdOfRoute(route);
       if (pageId === null) return '/';
-      return pageRouteRegistry.get(pageId)?.path ?? `/${encodeURIComponent(pageId)}`;
+      return lookupPageById(pageId)?.path ?? `/${encodeURIComponent(pageId)}`;
     }
     default:
       return '/';

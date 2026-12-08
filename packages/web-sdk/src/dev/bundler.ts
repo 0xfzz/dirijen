@@ -1,12 +1,15 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, watch } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { wrapPluginLayer } from '../client/plugins/theme-registry.ts';
 
 export interface BundlerResolveArgs {
   readonly path: string;
+  readonly importer?: string;
 }
 
 export interface BundlerResolveResult {
@@ -78,34 +81,62 @@ export interface BuildPluginResult {
   readonly error?: string;
 }
 
-const DEFAULT_EXTERNAL = [
+const REACT_HOST_SPECIFIERS = [
   'react',
   'react-dom',
   'react-dom/client',
   'react/jsx-runtime',
   'react/jsx-dev-runtime',
-  '@dirijen/web-sdk',
-  '@dirijen/web-sdk/ui',
-  '@dirijen/web-sdk/ui/utils',
-  '@dirijen/web-sdk/ui/format',
-  '@dirijen/web-sdk/client',
+] as const;
+
+const SERVER_OR_NON_RUNTIME_SUBPATHS = new Set(['./server', './dev']);
+
+function deriveBrowserSdkSpecifiers(): string[] {
+  try {
+    const pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json');
+    const raw = JSON.parse(readFileSync(pkgPath, 'utf8')) as { exports?: Record<string, unknown> };
+    const out: string[] = [];
+    for (const key of Object.keys(raw.exports ?? {})) {
+      if (SERVER_OR_NON_RUNTIME_SUBPATHS.has(key)) continue;
+      if (key.includes('*') || key.endsWith('.css')) continue;
+      out.push(key === '.' ? '@dirijen/web-sdk' : `@dirijen/web-sdk/${key.slice(2)}`);
+    }
+    return out;
+  } catch {
+    return [
+      '@dirijen/web-sdk',
+      '@dirijen/web-sdk/contracts',
+      '@dirijen/web-sdk/display',
+      '@dirijen/web-sdk/ui',
+      '@dirijen/web-sdk/ui/utils',
+      '@dirijen/web-sdk/ui/format',
+      '@dirijen/web-sdk/client',
+      '@dirijen/web-sdk/client/hooks',
+      '@dirijen/web-sdk/client/runtime/responsive',
+      '@dirijen/web-sdk/client/plugins/react',
+      '@dirijen/web-sdk/plugins',
+    ];
+  }
+}
+
+const DERIVED_BROWSER_SDK_SPECIFIERS = deriveBrowserSdkSpecifiers();
+
+const DEFAULT_EXTERNAL = [
+  ...REACT_HOST_SPECIFIERS,
+  ...DERIVED_BROWSER_SDK_SPECIFIERS,
   '@dirijen/web-sdk/server',
-  '@dirijen/web-sdk/display',
+  '@phosphor-icons/react/lib/context',
 ];
 
 const BROWSER_HOST_SPECIFIERS = new Set([
-  'react',
-  'react-dom',
-  'react-dom/client',
-  'react/jsx-runtime',
-  'react/jsx-dev-runtime',
-  '@dirijen/web-sdk',
-  '@dirijen/web-sdk/ui',
-  '@dirijen/web-sdk/ui/utils',
-  '@dirijen/web-sdk/ui/format',
-  '@dirijen/web-sdk/client',
-  '@dirijen/web-sdk/display',
+  ...REACT_HOST_SPECIFIERS,
+  ...DERIVED_BROWSER_SDK_SPECIFIERS,
+  '@phosphor-icons/react/lib/context',
 ]);
+
+function isBrowserHostSpecifier(specifier: string, shimmedSpecifiers: ReadonlySet<string>): boolean {
+  return shimmedSpecifiers.has(specifier) || specifier.startsWith('@dirijen/web-sdk/client/hooks/');
+}
 
 interface EsbuildLike {
   build: (options: Record<string, unknown>) => Promise<{
@@ -139,6 +170,9 @@ function resolveSdkPackageJson(root: string): { pkgDir: string; exportsMap: Reco
 }
 
 function resolveRuntimeExportsViaRequire(specifier: string, root: string): readonly string[] {
+  if (specifier === '@phosphor-icons/react/lib/context') {
+    return ['IconContext'];
+  }
   let mod: Record<string, unknown> | undefined;
   try {
     const req = createRequire(join(root, 'package.json'));
@@ -157,11 +191,20 @@ async function resolveEsbuildExportNames(
   specifier: string,
   root: string,
 ): Promise<readonly string[]> {
+  if (specifier === '@phosphor-icons/react/lib/context') {
+    return ['IconContext'];
+  }
   if (specifier.startsWith('@dirijen/web-sdk')) {
     const subpath =
       specifier === '@dirijen/web-sdk' ? '.' : `./${specifier.slice('@dirijen/web-sdk/'.length)}`;
     const { pkgDir, exportsMap } = resolveSdkPackageJson(root);
-    const target = exportsMap[subpath];
+    let target = exportsMap[subpath];
+    if (target === undefined && subpath.startsWith('./client/hooks/')) {
+      const hookName = subpath.slice('./client/hooks/'.length);
+      if (/^[a-z0-9-]+$/.test(hookName)) {
+        target = `./src/client/hooks/${hookName}.ts`;
+      }
+    }
     const relTarget =
       typeof target === 'string'
         ? target
@@ -300,9 +343,17 @@ function createHostShimPlugin(
   return {
     name: 'dirijen-host-shim',
     setup(build) {
-      build.onResolve({ filter: /^(react(-dom)?(\/.*)?|@dirijen\/web-sdk(\/.*)?)$/ }, (args) => {
-        if (!shimmedSpecifiers.has(args.path)) return undefined;
-        return { path: args.path, namespace: 'dirijen-host-shim' };
+      build.onResolve(
+        { filter: /^(react(-dom)?(\/.*)?|@dirijen\/web-sdk(\/.*)?|@phosphor-icons\/react\/lib\/context)$/ },
+        (args) => {
+          if (!isBrowserHostSpecifier(args.path, shimmedSpecifiers)) return undefined;
+          return { path: args.path, namespace: 'dirijen-host-shim' };
+        },
+      );
+      build.onResolve({ filter: /^\.\/context(?:\.es)?\.js$/ }, (args) => {
+        const importer = (args.importer ?? '').replace(/\\/g, '/');
+        if (!importer.includes('@phosphor-icons/react')) return undefined;
+        return { path: '@phosphor-icons/react/lib/context', namespace: 'dirijen-host-shim' };
       });
       build.onLoad({ filter: /.*/, namespace: 'dirijen-host-shim' }, async (args) => {
         let namesPromise = exportCache.get(args.path);
@@ -331,6 +382,118 @@ function createHostShimPlugin(
   };
 }
 
+function resolveTailwindCompileDeps(root: string): {
+  readonly bin: string;
+  readonly themeCss: string;
+  readonly utilitiesCss: string;
+  readonly tokensCss: string;
+} | null {
+  const tokensCss = resolve(dirname(fileURLToPath(import.meta.url)), '../ui/styles/plugin-tokens.css');
+  if (!existsSync(tokensCss)) return null;
+  for (const base of [
+    join(root, 'package.json'),
+    resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
+    import.meta.url,
+  ]) {
+    try {
+      const req = createRequire(base);
+      const cliPkgPath = req.resolve('@tailwindcss/cli/package.json');
+      const cliPkg = JSON.parse(readFileSync(cliPkgPath, 'utf8')) as {
+        bin?: string | Record<string, string>;
+      };
+      const relBin = typeof cliPkg.bin === 'string' ? cliPkg.bin : cliPkg.bin?.tailwindcss;
+      if (!relBin) continue;
+      const bin = resolve(dirname(cliPkgPath), relBin);
+      const themeCss = req.resolve('tailwindcss/theme.css');
+      const utilitiesCss = req.resolve('tailwindcss/utilities.css');
+      if (existsSync(bin) && existsSync(themeCss) && existsSync(utilitiesCss)) {
+        return { bin, themeCss, utilitiesCss, tokensCss };
+      }
+    } catch {
+      // Try next resolution base.
+    }
+  }
+  return null;
+}
+
+function splitTopLevelCssImports(css: string): {
+  readonly imports: readonly string[];
+  readonly body: string;
+} {
+  const imports: string[] = [];
+  const rest: string[] = [];
+  let inLeading = true;
+  for (const line of css.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (inLeading && trimmed === '') continue;
+    if (inLeading && /^@import\b/.test(trimmed)) {
+      imports.push(trimmed);
+      continue;
+    }
+    inLeading = false;
+    rest.push(line);
+  }
+  return { imports, body: rest.join('\n').trim() };
+}
+
+function stripTailwindCommentHeader(css: string): string {
+  return css.replace(/\/\*![\s\S]*?\*\/\s*/g, '').trim();
+}
+
+function hasMaterialTailwindUtilities(css: string): boolean {
+  const stripped = css
+    .replace(/@layer properties\{[\s\S]*?\}\s*/g, '')
+    .replace(/@property\s+--[\w-]+\{[^}]*\}\s*/g, '')
+    .trim();
+  return stripped.length > 0;
+}
+
+async function compilePluginStyles(opts: {
+  readonly root: string;
+  readonly clientEntry: string;
+  readonly stylesEntry: string;
+  readonly hasClient: boolean;
+  readonly hasStylesFile: boolean;
+}): Promise<string | null> {
+  const rawStyles = opts.hasStylesFile ? await readFile(opts.stylesEntry, 'utf8') : '';
+  const tailwindDeps = opts.hasClient ? resolveTailwindCompileDeps(opts.root) : null;
+
+  if (tailwindDeps === null) {
+    if (!opts.hasStylesFile) return null;
+    const wrapped = wrapPluginLayer(rawStyles);
+    return wrapped === '' ? rawStyles : `${wrapped}\n`;
+  }
+
+  const scanRoot = dirname(opts.clientEntry).replace(/\\/g, '/');
+  const { imports, body } = splitTopLevelCssImports(rawStyles);
+  const workDir = await mkdtemp(join(tmpdir(), 'dirijen-plugin-css-'));
+  try {
+    const entryCssPath = join(workDir, 'entry.css');
+    const outCssPath = join(workDir, 'out.css');
+    const entryLines = [
+      `@import "${tailwindDeps.themeCss.replace(/\\/g, '/')}" reference;`,
+      `@import "${tailwindDeps.utilitiesCss.replace(/\\/g, '/')}" source(none);`,
+      `@import "${tailwindDeps.tokensCss.replace(/\\/g, '/')}";`,
+      `@source "${scanRoot}/**/*.{ts,tsx}";`,
+      ...(body !== '' ? [body] : []),
+    ];
+    await writeFile(entryCssPath, entryLines.join('\n'), 'utf8');
+    execFileSync(tailwindDeps.bin, ['-i', entryCssPath, '-o', outCssPath, '--minify'], {
+      cwd: opts.root,
+      stdio: 'pipe',
+    });
+    const compiled = stripTailwindCommentHeader(await readFile(outCssPath, 'utf8'));
+    if (!opts.hasStylesFile && imports.length === 0 && !hasMaterialTailwindUtilities(compiled)) {
+      return null;
+    }
+    const combinedRaw = [...imports, compiled].filter(Boolean).join('\n');
+    const wrapped = wrapPluginLayer(combinedRaw);
+    return wrapped === '' ? rawStyles : `${wrapped}\n`;
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
+
 /** Build a plugin's server, browser client, and `@layer`-wrapped CSS artifacts into `dist/`. */
 export async function buildPlugin(options: BuildPluginOptions | string = {}): Promise<BuildPluginResult> {
   const opts = typeof options === 'string' ? { root: options } : options;
@@ -357,6 +520,9 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
   }
 
   try {
+    const hasClient = existsSync(clientEntry);
+    const hasStylesFile = existsSync(stylesEntry);
+
     if (existsSync(serverEntry)) {
       await bundler.build({
         entry: serverEntry,
@@ -367,9 +533,9 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
       });
       files.push('server.js');
     }
-    if (existsSync(clientEntry)) {
+    if (hasClient) {
       const shimmedSpecifiers = new Set(external.filter((spec) => BROWSER_HOST_SPECIFIERS.has(spec)));
-      const clientExternal = external.filter((spec) => !shimmedSpecifiers.has(spec));
+      const clientExternal = external.filter((spec) => !isBrowserHostSpecifier(spec, shimmedSpecifiers));
       await bundler.build({
         entry: clientEntry,
         outfile: join(outDir, 'client.js'),
@@ -380,15 +546,83 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
       });
       files.push('client.js');
     }
-    if (existsSync(stylesEntry)) {
-      const rawCss = await readFile(stylesEntry, 'utf8');
-      // Reuse the runtime wrapper so build-time and runtime layering cannot drift.
-      const wrapped = wrapPluginLayer(rawCss);
-      await writeFile(join(outDir, 'styles.css'), wrapped === '' ? rawCss : `${wrapped}\n`);
-      files.push('styles.css');
+    if (hasStylesFile || hasClient) {
+      const compiledCss = await compilePluginStyles({
+        root,
+        clientEntry,
+        stylesEntry,
+        hasClient,
+        hasStylesFile,
+      });
+      if (compiledCss !== null) {
+        await writeFile(join(outDir, 'styles.css'), compiledCss);
+        files.push('styles.css');
+      }
     }
     return { ok: true, outDir, files };
   } catch (error) {
     return { ok: false, outDir, files, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+export interface WatchPluginOptions extends BuildPluginOptions {
+  readonly serverUrl?: string | undefined;
+  readonly pluginId?: string | undefined;
+  readonly onBuild?: (result: BuildPluginResult) => void;
+}
+
+/**
+ * Rebuild a plugin whenever files under `src/` change and optionally notify a
+ * running Dirijen host via `POST /api/plugins/:id/reload` for live SSE hot-reload.
+ */
+export async function watchPlugin(options: WatchPluginOptions = {}): Promise<{ close: () => void }> {
+  const root = resolve(options.root ?? process.cwd());
+  const srcDir = resolve(root, 'src');
+
+  const resolvePluginId = (): string | undefined => {
+    if (options.pluginId) return options.pluginId;
+    const manifestPath = join(root, 'dirijen.plugin.json');
+    if (existsSync(manifestPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as { id?: string };
+        if (parsed.id) return parsed.id;
+      } catch {
+        // Ignore malformed manifest during edits.
+      }
+    }
+    return undefined;
+  };
+
+  const triggerReload = async (): Promise<void> => {
+    const res = await buildPlugin(options);
+    options.onBuild?.(res);
+    if (res.ok && options.serverUrl) {
+      const id = resolvePluginId();
+      if (id) {
+        const base = options.serverUrl.replace(/\/+$/, '');
+        await fetch(`${base}/api/plugins/${encodeURIComponent(id)}/reload`, { method: 'POST' }).catch(
+          () => {},
+        );
+      }
+    }
+  };
+
+  await triggerReload();
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const watcher = existsSync(srcDir)
+    ? watch(srcDir, { recursive: true }, () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          void triggerReload();
+        }, 120);
+      })
+    : undefined;
+
+  return {
+    close() {
+      if (timer) clearTimeout(timer);
+      watcher?.close();
+    },
+  };
 }

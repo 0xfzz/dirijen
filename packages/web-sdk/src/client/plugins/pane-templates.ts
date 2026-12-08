@@ -1,54 +1,45 @@
 import type { PaneTemplateId, PaneTemplateSpec } from '../../contracts/api.ts';
+import type { PluginLayer } from '../../plugins/manifest.ts';
+import { createExtensionPoint } from '../../shared/extension-registry.ts';
 
 export interface PaneTemplateRegistration extends PaneTemplateSpec {
   readonly pluginId?: string;
   readonly order?: number;
+  readonly priority?: number;
+  readonly layer?: PluginLayer;
 }
 
-const templates: PaneTemplateRegistration[] = [];
-const listeners = new Set<() => void>();
-let snapshotVersion = 0;
-
-function emitChange(): void {
-  snapshotVersion += 1;
-  for (const listener of listeners) {
-    listener();
-  }
-}
+export const paneTemplateExtensionPoint = createExtensionPoint<PaneTemplateRegistration>({
+  id: 'pane.template',
+  capability: ['ui:slots', 'ui:override', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => a.order - b.order || a.id.localeCompare(b.id),
+});
 
 export function subscribePaneTemplates(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return paneTemplateExtensionPoint.subscribe(listener);
 }
 
 export function getPaneTemplatesSnapshot(): number {
-  return snapshotVersion;
+  return paneTemplateExtensionPoint.getSnapshot();
 }
 
 /** Register a custom pane layout template; returns an unsubscribe callback for cleanup. */
 export function registerPaneTemplate(registration: PaneTemplateRegistration): () => void {
-  const idx = templates.findIndex((entry) => entry.id === registration.id);
-  if (idx >= 0) {
-    templates.splice(idx, 1, registration);
-  } else {
-    templates.push(registration);
-  }
-  emitChange();
-  return () => {
-    const current = templates.indexOf(registration);
-    if (current >= 0) {
-      templates.splice(current, 1);
-      emitChange();
-    }
-  };
+  return paneTemplateExtensionPoint.contribute({
+    id: registration.id,
+    pluginId: registration.pluginId ?? registration.id,
+    ...(registration.layer !== undefined ? { layer: registration.layer } : {}),
+    priority: registration.priority ?? 0,
+    order: registration.order ?? 0,
+    spec: registration,
+  });
 }
 
 export function getRegisteredPaneTemplates(): readonly PaneTemplateRegistration[] {
-  return [...templates].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+  return paneTemplateExtensionPoint.resolved().map((entry) => entry.spec);
 }
 
 export function findRegisteredPaneTemplate(id: PaneTemplateId): PaneTemplateRegistration | undefined {
-  return templates.find((entry) => entry.id === id);
+  return paneTemplateExtensionPoint.find(id)?.spec;
 }

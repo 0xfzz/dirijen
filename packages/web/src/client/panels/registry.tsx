@@ -1,11 +1,8 @@
-import {
-  getInspectorPanelsSnapshot,
-  getRegisteredInspectorPanels,
-  subscribeInspectorPanels,
-} from '@dirijen/web-sdk/client';
-import { EmptyState, ScrollArea } from '@dirijen/web-sdk/ui';
+import { inspectorPanelExtensionPoint } from '@dirijen/web-sdk/client';
+import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import { EmptyState, PluginErrorBoundary, ScrollArea } from '@dirijen/web-sdk/ui';
 import { FolderOpen, GitDiff, SlidersHorizontal, Terminal, Wrench } from '@phosphor-icons/react';
-import { lazy, Suspense, useMemo, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { getRightPanelMeta, RIGHT_PANELS, type RightPanelId } from './panel-pins.ts';
 import {
   createInspectorPanelRegistry,
@@ -99,25 +96,56 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
   },
 ];
 
+const builtinPanelsBySpec = new WeakMap<object, InspectorPanelPlugin<RightPanelId>>();
+
+let builtinInspectorPanelsRegistered = false;
+function ensureBuiltinInspectorPanels(): void {
+  if (builtinInspectorPanelsRegistered) return;
+  builtinInspectorPanelsRegistered = true;
+  defaultInspectorPanels.forEach((panel, index) => {
+    const spec = {
+      id: panel.id,
+      title: panel.title,
+      description: panel.description,
+      sessionOnly: panel.sessionOnly,
+      ...(panel.wide !== undefined ? { wide: panel.wide } : {}),
+      ariaLabel: panel.ariaLabel,
+      ...(panel.activeAriaLabel !== undefined ? { activeAriaLabel: panel.activeAriaLabel } : {}),
+      order: index,
+      priority: 0,
+      layer: 'builtin' as const,
+      pluginId: 'host',
+      ...(panel.badgeCount !== undefined ? { badgeCount: panel.badgeCount } : {}),
+      renderIcon: panel.renderIcon,
+      renderBody: (ctx: unknown) => panel.renderBody(ctx as InspectorPanelRenderContext),
+    };
+    builtinPanelsBySpec.set(spec, panel);
+    inspectorPanelExtensionPoint.contribute({
+      id: panel.id,
+      pluginId: 'host',
+      layer: 'builtin',
+      priority: 0,
+      order: index,
+      spec,
+    });
+  });
+}
+
+ensureBuiltinInspectorPanels();
+
 export const defaultInspectorPanelRegistry: InspectorPanelRegistry<RightPanelId> =
   createInspectorPanelRegistry<RightPanelId>(defaultInspectorPanels, 'overview');
 
-/** Reactive right-panel registry combining built-ins and plugin-contributed panels. */
+/** Reactive right-panel registry combining self-hosted built-ins and plugin contributions. */
 export function useInspectorPanelRegistry(): InspectorPanelRegistry<RightPanelId> {
-  const version = useSyncExternalStore(
-    subscribeInspectorPanels,
-    getInspectorPanelsSnapshot,
-    getInspectorPanelsSnapshot,
-  );
-  return useMemo(() => {
-    void version;
-    const contributed = getRegisteredInspectorPanels();
-    if (contributed.length === 0) return defaultInspectorPanelRegistry;
+  const contributions = useExtensionContributions(inspectorPanelExtensionPoint);
 
-    const builtinIds = new Set(defaultInspectorPanels.map((panel) => panel.id));
-    const extras: InspectorPanelPlugin<RightPanelId>[] = contributed
-      .filter((panel) => !builtinIds.has(panel.id))
-      .map((panel) => ({
+  return useMemo(() => {
+    const plugins: InspectorPanelPlugin<RightPanelId>[] = contributions.map((contribution) => {
+      const builtin = builtinPanelsBySpec.get(contribution.spec);
+      if (builtin !== undefined) return builtin;
+      const panel = contribution.spec;
+      return {
         id: panel.id,
         title: panel.title,
         description: panel.description,
@@ -127,20 +155,30 @@ export function useInspectorPanelRegistry(): InspectorPanelRegistry<RightPanelId
         ...(panel.wide !== undefined ? { wide: panel.wide } : {}),
         ...(panel.badgeCount !== undefined ? { badgeCount: panel.badgeCount } : {}),
         renderIcon: panel.renderIcon,
-        renderBody: (ctx) =>
-          panel.renderBody({
-            session: ctx.session,
-            workspace: ctx.workspace,
-            messages: ctx.messages,
-            pending: ctx.pending,
-            waiting: ctx.waiting,
-            open: ctx.open,
-          }),
-      }));
+        renderBody: (ctx) => (
+          <PluginErrorBoundary
+            pluginId={contribution.pluginId}
+            resetKey={`${contribution.pluginId}:${panel.id}`}
+          >
+            {renderWithPluginSdk(
+              contribution.sdk ?? panel.sdk,
+              panel.renderBody({
+                session: ctx.session,
+                workspace: ctx.workspace,
+                messages: ctx.messages,
+                pending: ctx.pending,
+                waiting: ctx.waiting,
+                open: ctx.open,
+              }),
+            )}
+          </PluginErrorBoundary>
+        ),
+      };
+    });
 
-    if (extras.length === 0) return defaultInspectorPanelRegistry;
-    return createInspectorPanelRegistry<RightPanelId>([...defaultInspectorPanels, ...extras], 'overview');
-  }, [version]);
+    if (plugins.length === 0) return defaultInspectorPanelRegistry;
+    return createInspectorPanelRegistry<RightPanelId>(plugins, 'overview');
+  }, [contributions]);
 }
 
 // Sanity guard: keep panel plugin registration aligned with RIGHT_PANELS policy order.

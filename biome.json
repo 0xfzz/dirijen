@@ -11,6 +11,7 @@
       "plugins/*/src/**",
       "plugins/*/build.mjs",
       "!packages/web-sdk/src/ui/components/ui/**",
+      "!packages/web-sdk/src/ui/styles/**",
       "!packages/web/src/client/styles/**",
       "!plugins/*/dist/**"
     ]

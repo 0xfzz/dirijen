@@ -38,6 +38,38 @@ const BANNED_ICON_PACKAGES = new Set([
   '@radix-ui/react-icons',
 ]);
 const FORBIDDEN_COLORS = /(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\brgba?\s*\()/;
+const VISUAL_COLOR_ATTRS = new Set([
+  'classname',
+  'class',
+  'style',
+  'color',
+  'fill',
+  'stroke',
+  'stopcolor',
+  'floodcolor',
+  'lightingcolor',
+  'bg',
+  'backgroundcolor',
+  'bordercolor',
+]);
+
+function hasAttrNamed(
+  ts: typeof import('typescript'),
+  node: import('typescript').JsxOpeningLikeElement,
+  sf: import('typescript').SourceFile,
+  attr: string,
+  expected?: string,
+): boolean {
+  return node.attributes.properties.some((prop) => {
+    if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== attr) return false;
+    if (expected === undefined) return true;
+    return (
+      prop.initializer !== undefined &&
+      ts.isStringLiteral(prop.initializer) &&
+      prop.initializer.text === expected
+    );
+  });
+}
 
 function walkPluginTsFiles(dir: string, root: string, out: string[]): void {
   let entries: import('node:fs').Dirent[];
@@ -132,12 +164,16 @@ function lintSourceWithTypeScript(
           }
         }
         if (tag === 'svg') {
-          violations.push({
-            file: rel,
-            rule: 'shadcn/no-raw-svg-icon',
-            message: 'Raw <svg> is disallowed; use @phosphor-icons/react components.',
-            line: lineOf(node.getStart(sf)),
-          });
+          const isCustomGraphic = hasAttrNamed(ts, node, sf, 'data-slot', 'custom-graphic');
+          if (!isCustomGraphic) {
+            violations.push({
+              file: rel,
+              rule: 'shadcn/no-raw-svg-icon',
+              message:
+                'Raw <svg> is disallowed; use @phosphor-icons/react components (or mark diagrams with data-slot="custom-graphic").',
+              line: lineOf(node.getStart(sf)),
+            });
+          }
         }
       }
     }
@@ -146,6 +182,7 @@ function lintSourceWithTypeScript(
       const attrName = node.name.getText(sf);
       if (attrName === 'data-slot') hasDataSlot = true;
       if (
+        VISUAL_COLOR_ATTRS.has(attrName.toLowerCase()) &&
         node.initializer &&
         ts.isStringLiteral(node.initializer) &&
         FORBIDDEN_COLORS.test(node.initializer.text)
@@ -164,16 +201,23 @@ function lintSourceWithTypeScript(
       !ts.isImportDeclaration(node.parent) &&
       FORBIDDEN_COLORS.test(node.text)
     ) {
-      let inJsx = false;
+      let inVisualContext = false;
       let cur: import('typescript').Node | undefined = node.parent;
       while (cur !== undefined) {
-        if (ts.isJsxElement(cur) || ts.isJsxSelfClosingElement(cur) || ts.isJsxAttribute(cur)) {
-          inJsx = true;
+        if (ts.isJsxAttribute(cur) && VISUAL_COLOR_ATTRS.has(cur.name.getText(sf).toLowerCase())) {
+          inVisualContext = true;
+          break;
+        }
+        if (ts.isCallExpression(cur) && cur.expression.getText(sf) === 'cn') {
+          inVisualContext = true;
+          break;
+        }
+        if (ts.isJsxElement(cur) || ts.isJsxSelfClosingElement(cur)) {
           break;
         }
         cur = cur.parent;
       }
-      if (inJsx) {
+      if (inVisualContext) {
         violations.push({
           file: rel,
           rule: 'shadcn/no-hardcoded-color',

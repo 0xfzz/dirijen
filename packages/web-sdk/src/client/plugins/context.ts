@@ -1,29 +1,71 @@
 import type { PaneTemplateSpec, StreamItem } from '../../contracts/api.ts';
 import type { DisplayAdapter } from '../../display/registry.ts';
 import type { DisplayTranslator } from '../../display/types.ts';
-import type { PluginCapability } from '../../plugins/manifest.ts';
+import { hasGrantedCapability, type PluginCapability } from '../../plugins/manifest.ts';
+import {
+  type ExtensionContributionInput,
+  type ExtensionPoint,
+  getExtensionPoint,
+} from '../../shared/extension-registry.ts';
 import {
   type ComponentOverrideRegistration,
   registerComponentOverride,
   registerSlotItem,
   type SlotItem,
 } from '../../ui/runtime/plugin-runtime-registry.ts';
-import type { WireClient } from '../api/index.ts';
+import type {
+  AdapterApi,
+  AttentionApi,
+  FilesApi,
+  GitApi,
+  PaneApi,
+  SessionApi,
+  SystemApi,
+  WireClient,
+  WorkspaceApi,
+} from '../api/index.ts';
 import type { EventStream, OpenSseStreamOptions } from '../runtime/http-transport.ts';
+import { type ActionContributionSpec, registerActionContribution } from './actions.ts';
+import {
+  type CommandDefinition,
+  type CommandInterceptor,
+  executeCommand,
+  type KeybindingRegistration,
+  listRegisteredCommands,
+  registerCommand,
+  registerCommandInterceptor,
+  registerKeybinding,
+} from './command-bus.ts';
 import {
   type ComposerPromptMode,
   type ComposerSubmitInterceptor,
   dispatchComposerPrompt,
   registerComposerInterceptor,
 } from './composer-intercept.ts';
+import { type OverlayPageSpec, overlayPageExtensionPoint } from './extension-points.ts';
+import { getHostStore, type HostStore } from './host-store.ts';
 import { type InspectorPanelRegistration, registerInspectorPanel } from './inspector-panels.ts';
 import { registerPaneTemplate } from './pane-templates.ts';
+import {
+  type CapabilityToken,
+  getActiveScope,
+  provideScopedCapability,
+  resolveScopedCapability,
+  type ScopeSnapshot,
+  TextBufferCapabilityToken,
+} from './scope-tree.ts';
 import {
   registerSessionFilter,
   registerSessionSort,
   type SessionFilterExtension,
   type SessionSortExtension,
 } from './session-ext.ts';
+import {
+  createPluginSettingsAccess,
+  createPluginStorageAccess,
+  type PluginSettingsAccess,
+  type PluginStorageAccess,
+} from './storage.ts';
 import { type DirijenTheme, injectCssLayer, registerTheme } from './theme-registry.ts';
 import {
   registerThreadEventFolder,
@@ -38,12 +80,6 @@ function allocId(prefix: string): string {
   return `${prefix}:${seq}`;
 }
 
-/**
- * Effective capability grants per plugin, set by the host before a plugin's
- * `activate` runs (see `packages/web/src/client/plugins/bootstrap.ts`). A plugin
- * id with no entry stays unrestricted so host-provided SDKs that predate grants
- * keep working.
- */
 const clientPluginCapabilities = new Map<string, ReadonlySet<PluginCapability>>();
 
 /** Record a plugin's effective grants; the returned disposer clears them. */
@@ -65,8 +101,22 @@ export function getClientPluginCapabilities(
   return pluginId === undefined ? undefined : clientPluginCapabilities.get(pluginId);
 }
 
+export interface PluginWireClientSlices {
+  readonly sessions: SessionApi;
+  readonly workspaces: WorkspaceApi;
+  readonly panes: PaneApi;
+  readonly attention: AttentionApi;
+  readonly files: FilesApi;
+  readonly git: GitApi;
+  readonly adapters: AdapterApi;
+  readonly system: SystemApi;
+}
+
 export interface ClientPluginSdk {
   readonly pluginId?: string;
+  readonly store: HostStore;
+  readonly settings: PluginSettingsAccess;
+  readonly storage: PluginStorageAccess;
   readonly display: {
     readonly adapter: DisplayAdapter;
     registerTranslator: <TPayload = unknown>(translator: DisplayTranslator<TPayload>) => () => void;
@@ -119,6 +169,42 @@ export interface ClientPluginSdk {
     readonly call: <T>(method: string, path: string, body?: unknown, asText?: boolean) => Promise<T>;
     readonly openSseStream: <T>(opts: OpenSseStreamOptions<T>) => EventStream;
   };
+  /** Typed interface-C domain client slices backed by the host `WireClient`. */
+  readonly client?: PluginWireClientSlices;
+  readonly scopes: {
+    readonly active: () => ScopeSnapshot;
+    readonly resolve: <TCapability>(
+      token: CapabilityToken<TCapability>,
+      explicitScope?: ScopeSnapshot,
+    ) => TCapability | undefined;
+    readonly provide: <TCapability>(
+      token: CapabilityToken<TCapability>,
+      scope: ScopeSnapshot,
+      instance: TCapability,
+    ) => () => void;
+  };
+  readonly commands: {
+    readonly register: (
+      definition: CommandDefinition,
+      options?: { readonly priority?: number; readonly order?: number },
+    ) => () => void;
+    readonly intercept: (
+      commandId: string,
+      handler: CommandInterceptor,
+      options?: { readonly id?: string; readonly priority?: number },
+    ) => () => void;
+    readonly execute: (commandId: string, args?: unknown, explicitScope?: ScopeSnapshot) => Promise<unknown>;
+    readonly list: () => readonly CommandDefinition[];
+  };
+  readonly keybindings: {
+    readonly register: (binding: KeybindingRegistration) => () => void;
+  };
+  readonly actions: {
+    readonly contribute: (
+      spec: ActionContributionSpec,
+      options?: { readonly priority?: number },
+    ) => () => void;
+  };
   readonly composer: {
     interceptSubmit: (
       handler: ComposerSubmitInterceptor,
@@ -126,7 +212,11 @@ export interface ClientPluginSdk {
     ) => () => void;
     loadPrompt: (
       text: string,
-      options?: { readonly mode?: ComposerPromptMode; readonly onBusy?: 'queue' | 'steer' },
+      options?: {
+        readonly mode?: ComposerPromptMode;
+        readonly onBusy?: 'queue' | 'steer';
+        readonly scope?: ScopeSnapshot;
+      },
     ) => boolean;
   };
   readonly thread: {
@@ -152,7 +242,42 @@ export interface ClientPluginSdk {
   readonly panes?: {
     registerTemplate: (spec: PaneTemplateSpec, options?: { readonly order?: number }) => () => void;
   };
+  readonly pages: {
+    register: (
+      spec: OverlayPageSpec,
+      options?: { readonly order?: number; readonly priority?: number },
+    ) => () => void;
+  };
+  readonly extensions: {
+    contribute: <TSpec, TContext = unknown>(
+      point: ExtensionPoint<TSpec, TContext> | string,
+      input: Omit<ExtensionContributionInput<TSpec, TContext>, 'pluginId' | 'sdk'>,
+    ) => () => void;
+  };
   disposeAll: () => void;
+}
+
+function buildWireSlices(client: unknown): PluginWireClientSlices | undefined {
+  if (typeof client !== 'object' || client === null) return undefined;
+  const candidate = client as Partial<WireClient>;
+  if (
+    typeof candidate.sessions !== 'function' ||
+    typeof candidate.workspaces !== 'function' ||
+    typeof candidate.panes !== 'function'
+  ) {
+    return undefined;
+  }
+  const full = candidate as WireClient;
+  return Object.freeze<PluginWireClientSlices>({
+    sessions: full,
+    workspaces: full,
+    panes: full,
+    attention: full,
+    files: full,
+    git: full,
+    adapters: full,
+    system: full,
+  });
 }
 
 export function createClientPluginSdk(options: {
@@ -160,7 +285,7 @@ export function createClientPluginSdk(options: {
   pluginId?: string;
   /** Explicit grants; when omitted the host grant store for `pluginId` is used. */
   capabilities?: readonly PluginCapability[];
-  client?: Pick<WireClient, 'call' | 'openSseStream'>;
+  client?: Pick<WireClient, 'call' | 'openSseStream'> | WireClient;
   events?: { readonly subscribe: (listener: (item: StreamItem) => void) => () => void };
 }): ClientPluginSdk {
   const sdkPluginId = options.pluginId ?? 'plugin';
@@ -169,8 +294,10 @@ export function createClientPluginSdk(options: {
       ? new Set(options.capabilities)
       : getClientPluginCapabilities(options.pluginId);
   const allowed = (capability: PluginCapability): boolean =>
-    grantedCapabilities === undefined || grantedCapabilities.has(capability);
-  /** A withheld registration is inert: plugin code can never reach a surface it was not granted. */
+    grantedCapabilities === undefined || hasGrantedCapability(grantedCapabilities, capability);
+  const allowedAny = (capabilities: readonly PluginCapability[]): boolean =>
+    grantedCapabilities === undefined ||
+    capabilities.some((cap) => hasGrantedCapability(grantedCapabilities, cap));
   const withheld: () => void = () => {};
   const disposers = new Set<() => void>();
 
@@ -198,6 +325,7 @@ export function createClientPluginSdk(options: {
         mode: registration.mode,
         priority: registration.priority ?? 0,
         pluginId: owner,
+        sdk,
         ...(registration.component !== undefined ? { component: registration.component } : {}),
         ...(registration.wrapper !== undefined ? { wrapper: registration.wrapper } : {}),
       }),
@@ -220,6 +348,7 @@ export function createClientPluginSdk(options: {
         slotId: item.slotId,
         order: item.order ?? 0,
         pluginId: owner,
+        sdk,
         ...(item.when !== undefined ? { when: item.when } : {}),
         render: item.render,
       }),
@@ -229,9 +358,26 @@ export function createClientPluginSdk(options: {
   const eventsHub = options.events;
   const clientCall = options.client?.call;
   const clientStream = options.client?.openSseStream;
+  const clientSlices = buildWireSlices(options.client);
+  const settingsAccess = createPluginSettingsAccess({
+    pluginId: sdkPluginId,
+    ...(options.client ? { client: options.client } : {}),
+    ...(eventsHub ? { events: eventsHub } : {}),
+    registerDisposer: track,
+  });
+  const storageAccess = createPluginStorageAccess({
+    pluginId: sdkPluginId,
+    allowedRemote: () => allowedAny(['storage:kv', 'wire:routes']),
+    ...(options.client ? { client: options.client } : {}),
+    ...(eventsHub ? { events: eventsHub } : {}),
+    registerDisposer: track,
+  });
 
   const sdk: ClientPluginSdk = {
     ...(options.pluginId !== undefined ? { pluginId: options.pluginId } : {}),
+    store: getHostStore(),
+    settings: settingsAccess,
+    storage: storageAccess,
     display: {
       adapter: options.displayAdapter,
       registerTranslator: <TPayload = unknown>(translator: DisplayTranslator<TPayload>) => {
@@ -270,7 +416,7 @@ export function createClientPluginSdk(options: {
       slot: (slotId, item) => registerSlotInternal({ ...item, slotId }),
       panel: (registration) => {
         if (!allowed('ui:slots')) return withheld;
-        return track(registerInspectorPanel({ ...registration, pluginId: sdkPluginId }));
+        return track(registerInspectorPanel({ ...registration, pluginId: sdkPluginId, sdk }));
       },
     },
     ...(eventsHub
@@ -292,6 +438,56 @@ export function createClientPluginSdk(options: {
           },
         }
       : {}),
+    ...(clientSlices !== undefined ? { client: clientSlices } : {}),
+    scopes: {
+      active: () => getActiveScope(),
+      resolve: (token, explicitScope) => resolveScopedCapability(token, explicitScope),
+      provide: (token, scope, instance) => {
+        if (!allowedAny(['ui:slots', 'ui:contribute', 'commands:register'])) return withheld;
+        return track(provideScopedCapability(token, scope, instance));
+      },
+    },
+    commands: {
+      register: (definition, opts) => {
+        if (!allowed('commands:register')) return withheld;
+        return track(
+          registerCommand(definition, {
+            pluginId: sdkPluginId,
+            ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
+            ...(opts?.order !== undefined ? { order: opts.order } : {}),
+          }),
+        );
+      },
+      intercept: (commandId, handler, opts) => {
+        if (!allowed('commands:register')) return withheld;
+        return track(
+          registerCommandInterceptor(commandId, handler, {
+            pluginId: sdkPluginId,
+            ...(opts?.id !== undefined ? { id: opts.id } : {}),
+            ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
+          }),
+        );
+      },
+      execute: (commandId, args, explicitScope) => executeCommand(commandId, args, explicitScope),
+      list: () => listRegisteredCommands(),
+    },
+    keybindings: {
+      register: (binding) => {
+        if (!allowed('commands:register')) return withheld;
+        return track(registerKeybinding(binding, { pluginId: sdkPluginId }));
+      },
+    },
+    actions: {
+      contribute: (spec, opts) => {
+        if (!allowed('ui:slots')) return withheld;
+        return track(
+          registerActionContribution(spec, {
+            pluginId: sdkPluginId,
+            ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
+          }),
+        );
+      },
+    },
     composer: {
       interceptSubmit: (handler, opts) => {
         if (!allowed('composer:providers')) return withheld;
@@ -306,6 +502,22 @@ export function createClientPluginSdk(options: {
       },
       loadPrompt: (text, opts) => {
         if (!allowed('composer:providers')) return false;
+        if (text.trim() === '') return false;
+        const buffer = resolveScopedCapability(TextBufferCapabilityToken, opts?.scope);
+        if (buffer !== undefined) {
+          const mode = opts?.mode ?? 'replace';
+          if (mode === 'send') {
+            buffer.replace(text);
+            buffer.submit(opts?.onBusy !== undefined ? { onBusy: opts.onBusy } : undefined);
+          } else if (mode === 'append') {
+            buffer.append(text);
+            buffer.focus();
+          } else {
+            buffer.replace(text);
+            buffer.focus();
+          }
+          return true;
+        }
         return dispatchComposerPrompt({
           text,
           mode: opts?.mode ?? 'replace',
@@ -386,6 +598,43 @@ export function createClientPluginSdk(options: {
             pluginId: sdkPluginId,
             ...(opts?.order !== undefined ? { order: opts.order } : {}),
           }),
+        );
+      },
+    },
+    pages: {
+      register: (spec, opts) => {
+        if (!allowedAny(['ui:pages', 'ui:slots'])) return withheld;
+        return track(
+          overlayPageExtensionPoint.contribute({
+            id: spec.id,
+            pluginId: sdkPluginId,
+            sdk,
+            priority: opts?.priority ?? 0,
+            order: opts?.order ?? 100,
+            spec,
+          }),
+        );
+      },
+    },
+    extensions: {
+      contribute: <TSpec, TContext = unknown>(
+        pointOrId: ExtensionPoint<TSpec, TContext> | string,
+        input: Omit<ExtensionContributionInput<TSpec, TContext>, 'pluginId' | 'sdk'>,
+      ) => {
+        const point =
+          typeof pointOrId === 'string' ? getExtensionPoint<TSpec, TContext>(pointOrId) : pointOrId;
+        if (!point) return withheld;
+        const capReq = point.descriptor.capability;
+        if (capReq !== undefined) {
+          const list = Array.isArray(capReq) ? capReq : [capReq];
+          if (!allowedAny(list)) return withheld;
+        }
+        return track(
+          point.contribute({
+            ...(input as ExtensionContributionInput<TSpec, TContext>),
+            pluginId: sdkPluginId,
+            sdk,
+          } satisfies ExtensionContributionInput<TSpec, TContext>),
         );
       },
     },

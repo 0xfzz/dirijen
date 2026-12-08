@@ -17,3 +17,14 @@ export * from './contracts/index.ts';
 export * from './display/types.ts';
 export * from './plugins/manifest.ts';
 export { grantedCapabilities, isTrustedSource } from './plugins/trust.ts';
+export {
+  createExtensionPoint,
+  type ExtensionCapabilityRequirement,
+  type ExtensionContributionInput,
+  type ExtensionPoint,
+  type ExtensionPointDescriptor,
+  type ExtensionPointErrorReporter,
+  getExtensionPoint,
+  listExtensionPoints,
+  type RegisteredContribution,
+} from './shared/extension-registry.ts';

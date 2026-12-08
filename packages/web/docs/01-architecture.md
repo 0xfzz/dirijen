@@ -34,7 +34,7 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 | Path | Responsibility |
 |---|---|
 | `src/server/wire.ts`, `router.ts`, `http.ts` | Hono app composition, error serialization (`HttpError` re-exported from `@dirijen/web-sdk/server`), and route-module mounting (`WireModule`) |
-| `src/server/routes/*.ts` | 15 cohesive REST/SSE route modules (87 routes total) plus schema/hook helpers (`session-schemas.ts`, `hook-seams.ts`) |
+| `src/server/routes/*.ts` | 15 cohesive REST/SSE route modules (91 routes total) plus schema/hook helpers (`session-schemas.ts`, `hook-seams.ts`) |
 | `src/server/files/` | Session-scoped file access (`files.ts`, `files-policy.ts`), `fs-safety.ts` containment guards, and `attachments.ts` |
 | `src/server/git/` | Hardened git CLI runner (`git-runner.ts`), Changes panel service (`git-panel.ts`), and worktree management (`git-worktree.ts`) |
 | `src/server/plugins/` | Four-tier `discovery.ts`, `manager.ts`, `scoped-db.ts`, SQLite lifecycle `store.ts`, and `events.ts` SSE bridge |
@@ -48,15 +48,15 @@ The React application builds with `build.mjs` (`Bun.build` + `@tailwindcss/cli`)
 
 | Path | Responsibility |
 |---|---|
-| `src/client/main.tsx` | Host module shim table (`globalThis.__DIRIJEN_HOST__`), auth/bootstrap sequencing (`bootstrapPlugins`), top-level page routing (`/` chat shell, `/plugins`, `/__ui-gallery`), `<Overridable id="app.login">` and `<Overridable id="app.root">` |
-| `src/client/shell.tsx` | Responsive three-pane layout (`sidebar`, `thread`, `panels`), keyboard navigation, `<Slot id="shell.banner">`, `<Overridable>` layout regions |
-| `src/client/composer/` | Prompt input (`composer.tsx`), attachments, slash/file autocomplete, past prompts, `<Overridable id="composer.root">`, `<Slot>` composer slots, `sdk.composer.loadPrompt` dispatch, and `composer.interceptSubmit` execution |
-| `src/client/sidebar/` | Workspace-grouped session list with OKLab workspace surface accents (`workspace-tone.ts`), `Panes` section (`pane-section.tsx`, `pane-dialog.tsx`), drag-and-drop reassignment (`use-session-drop.ts`), workspace/worktree dialogs, session filter/sort plugin extensions |
-| `src/client/thread/` | `thread-pane.tsx`, `session-pane.tsx`, `workspace-pane-bar.tsx`, `pane-grid.tsx`, `pane-slot-cell.tsx`, `split-candidates.ts`, `use-pane-swipe.ts`, `cwd-context-pill.tsx`, `panes.ts`, `pane-template-registry.ts`, `thread-header.tsx`, `transcript-view.tsx`, inline attention strip, onboarding, event folding (`fold.ts`), `controls/`, `new-session/` |
-| `src/client/panels/` | Inspector shell (`detail-panel.tsx`), pinned rail (`panel-launcher.tsx`), `overview-panel.tsx`, `logs-panel.tsx`, `policy-panel.tsx`, panel registries |
-| `src/client/files/`, `src/client/git/` | File tree & previewers (`code-preview.tsx`, `csv`, `markdown`, `media`, `zoom.tsx`, plus Flyfish `@file-viewer/*` universal previewer behind `universal-viewer-port.ts`) and Git diff/history panels |
+| `src/client/main.tsx` | Host module shim (`globalThis.__DIRIJEN_HOST__`), auth/bootstrap sequencing (`bootstrapPlugins` + live `plugin.lifecycle` hot-reload), top-level page routing (`/` chat shell + self-hosted `/plugins` & `/__ui-gallery` + plugin `overlayPage` contributions), `<Overridable id="app.login">` and `<Overridable id="app.root">` |
+| `src/client/shell.tsx` | Responsive three-pane layout (`sidebar`, `thread`, `panels`), `<ScopeProvider scope={{ kind: 'app' }}>`, global `KeybindingRegistry` shortcuts (`use-shell-shortcuts.ts`), `<Slot id="shell.banner">`, `<Overridable>` layout regions |
+| `src/client/composer/` | Prompt input (`composer.tsx`), `<ScopeProvider scope={{ kind: 'textBuffer' }}>` with `TextBufferCapabilityToken`, self-hosted slash/`@file` completion providers (`ExtensionPoints.completionProvider`), `<ActionBar>` / `<ActionMenuItems>` menus, `<Overridable id="composer.root">`, `<Slot>` composer slots, `sdk.composer.loadPrompt` dispatch, and `composer.interceptSubmit` execution |
+| `src/client/sidebar/` | Workspace-grouped session list with OKLab workspace surface accents (`workspace-tone.ts`), `Panes` (`sidebar.view` extension point), `<ActionMenuItems>` action/footer/session menus, drag-and-drop reassignment, workspace/worktree dialogs, session filter/sort plugin extensions |
+| `src/client/thread/` | `thread-pane.tsx` & `session-pane.tsx` (`<ScopeProvider>` + `HostStore` sync), `workspace-pane-bar.tsx`, `pane-grid.tsx`, `pane-slot-cell.tsx`, `split-candidates.ts`, `use-pane-swipe.ts`, `cwd-context-pill.tsx`, `panes.ts`, `pane-template-registry.ts`, `thread-header.tsx` (`<ActionMenuItems location="thread.header.menu" />`), `transcript-view.tsx`, inline attention strip, onboarding, event folding (`fold.ts`), `controls/`, `new-session/` |
+| `src/client/panels/` | Inspector shell (`detail-panel.tsx`) powered by `ExtensionPoints.inspectorPanel`, pinned rail (`panel-launcher.tsx`), `overview-panel.tsx`, `logs-panel.tsx`, `policy-panel.tsx` |
+| `src/client/files/`, `src/client/git/` | File tree & self-hosted `ExtensionPoints.filePreviewer` registry (`previewers/`: code/JSON, CSV, Markdown, media, plus Flyfish `@file-viewer/*` universal previewer behind `universal-viewer-port.ts`) and Git diff/history panels |
 | `src/client/transcript/`, `src/client/attention/` | Transcript block renderers + tool file-change extractors, interactive attention cards |
 | `src/client/display/` | Built-in `DisplayTranslator` adapters across all `DisplayDomain`s, `DisplaySessionProvider` (`session` propagation into `DisplayTarget` context), and `DisplayRenderEnhancers` wiring (`renderer.tsx`) |
-| `src/client/plugins/` | Runtime client plugin loader (`bootstrap.ts`, lazy `host-globals.ts` `__DIRIJEN_HOST__` bridge, `?safeMode=1`, `?plugins=`) and `/plugins` Manager UI (`manager-page.tsx`) |
+| `src/client/plugins/` | Runtime client plugin loader (`bootstrap.ts` with `?rev=` cache-busting & SSE `plugin.lifecycle` hot-reload/enable/disable/reorder, lazy `host-globals.ts` `__DIRIJEN_HOST__` + `@phosphor-icons/react/lib/context` bridge, `builtin-extensions.tsx`, `?safeMode=1`, `?plugins=`) and self-hosted `/plugins` Manager overlay page (`manager-page.tsx`) |
 | `src/client/hooks/`, `lib/`, `theme/`, `gallery/` | App state sync, `event-hub.ts`, `use-git-context.ts`, shared client utilities & cached/lazy engines (`marked`, `diff`, `papaparse`, `@speed-highlight/core`), themes, `/__ui-gallery` |
 | `bench/` | Local benchmark suites (`bun run bench`) & performance guard tests (`test/perf-regression-guards.test.ts`) |

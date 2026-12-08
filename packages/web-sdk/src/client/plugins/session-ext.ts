@@ -3,6 +3,7 @@
  */
 
 import type { Session } from '../../contracts/api.ts';
+import { createExtensionPoint } from '../../shared/extension-registry.ts';
 
 export type SessionFilterExtension = (session: Session, context?: unknown) => boolean;
 export type SessionSortExtension = (a: Session, b: Session, context?: unknown) => number;
@@ -19,8 +20,20 @@ export interface SessionSortRegistration {
   readonly sort: SessionSortExtension;
 }
 
-const filters = new Map<string, SessionFilterRegistration>();
-const sorts = new Map<string, SessionSortRegistration>();
+export const sessionFilterExtensionPoint = createExtensionPoint<SessionFilterRegistration>({
+  id: 'session.filter',
+  capability: ['ui:slots', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => a.seq - b.seq,
+});
+
+export const sessionSortExtensionPoint = createExtensionPoint<SessionSortRegistration>({
+  id: 'session.sort',
+  capability: ['ui:slots', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => a.seq - b.seq,
+});
+
 const sessionExtListeners = new Set<() => void>();
 let sessionExtVersion = 0;
 
@@ -30,6 +43,9 @@ function emitSessionExtChange(): void {
     listener();
   }
 }
+
+sessionFilterExtensionPoint.subscribe(emitSessionExtChange);
+sessionSortExtensionPoint.subscribe(emitSessionExtChange);
 
 export function subscribeSessionExtensions(listener: () => void): () => void {
   sessionExtListeners.add(listener);
@@ -43,27 +59,27 @@ export function getSessionExtensionsSnapshot(): number {
 }
 
 export function registerSessionFilter(registration: SessionFilterRegistration): () => void {
-  filters.set(registration.id, registration);
-  emitSessionExtChange();
-  return () => {
-    if (filters.delete(registration.id)) emitSessionExtChange();
-  };
+  return sessionFilterExtensionPoint.contribute({
+    id: registration.id,
+    pluginId: registration.pluginId,
+    spec: registration,
+  });
 }
 
 export function registerSessionSort(registration: SessionSortRegistration): () => void {
-  sorts.set(registration.id, registration);
-  emitSessionExtChange();
-  return () => {
-    if (sorts.delete(registration.id)) emitSessionExtChange();
-  };
+  return sessionSortExtensionPoint.contribute({
+    id: registration.id,
+    pluginId: registration.pluginId,
+    spec: registration,
+  });
 }
 
 export function getSessionFilters(): readonly SessionFilterRegistration[] {
-  return [...filters.values()];
+  return sessionFilterExtensionPoint.resolved().map((entry) => entry.spec);
 }
 
 export function getSessionSorts(): readonly SessionSortRegistration[] {
-  return [...sorts.values()];
+  return sessionSortExtensionPoint.resolved().map((entry) => entry.spec);
 }
 
 export function applySessionFilters(sessions: readonly Session[], context?: unknown): Session[] {

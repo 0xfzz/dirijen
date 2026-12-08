@@ -1,6 +1,7 @@
 import type { AdapterSummary, AttentionRequest, PaneTemplateId, Session } from '@dirijen/web-sdk';
+import { PaneGridCapabilityToken } from '@dirijen/web-sdk/client';
 import { useKeyboardCollapseViewport } from '@dirijen/web-sdk/client/hooks/use-keyboard-collapse-viewport';
-import { Overridable, Slot, useToast } from '@dirijen/web-sdk/ui';
+import { Overridable, ScopeProvider, Slot, useProvideScopedCapability, useToast } from '@dirijen/web-sdk/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Composer } from '../composer/composer.tsx';
 import { useApp } from '../hooks/app-context.tsx';
@@ -128,6 +129,26 @@ export function ThreadPane({
     }),
     [actions, activePanel, compact, sessionsOpen, status],
   );
+
+  const paneGridCapability = useMemo(
+    () => ({
+      focusSlot: (slotOrSessionId: number | string) => {
+        if (typeof slotOrSessionId === 'number') {
+          const targetSession = paneSessions[slotOrSessionId];
+          if (targetSession !== undefined) onFocusPane(targetSession.id);
+        } else {
+          onFocusPane(slotOrSessionId);
+        }
+      },
+    }),
+    [onFocusPane, paneSessions],
+  );
+
+  useProvideScopedCapability(PaneGridCapabilityToken, paneGridCapability, {
+    sessionId: activeSession?.id,
+    workspaceId: activeSession?.workspaceId,
+    surface: 'pane-grid',
+  });
 
   const normalizedCells = useMemo<GridSlotEntry[]>(() => {
     if (gridSlots && gridSlots.length > 0) {
@@ -315,13 +336,17 @@ export function ThreadPane({
   const renderGridCell = (cell: GridSlotEntry, isFullscreenCell = false) => {
     if (cell.session === null) {
       return (
-        <EmptyPaneSlot
+        <ScopeProvider
           key={`empty-slot-${cell.slotIndex}`}
-          slotIndex={cell.slotIndex}
-          compact={compact}
-          candidates={splitCandidates}
-          onAssignSession={onAssignSlotSession}
-        />
+          value={{ paneSlotIndex: cell.slotIndex, surface: 'pane-slot' }}
+        >
+          <EmptyPaneSlot
+            slotIndex={cell.slotIndex}
+            compact={compact}
+            candidates={splitCandidates}
+            onAssignSession={onAssignSlotSession}
+          />
+        </ScopeProvider>
       );
     }
 
@@ -344,10 +369,24 @@ export function ThreadPane({
       />
     );
 
-    if (!isGridView || onAssignSlotSession === undefined) return cellPane;
+    const scopedCell = (
+      <ScopeProvider
+        key={paneSession.id}
+        value={{
+          workspaceId: paneSession.workspaceId,
+          paneSlotIndex: cell.slotIndex,
+          sessionId: paneSession.id,
+          surface: 'pane-slot',
+        }}
+      >
+        {cellPane}
+      </ScopeProvider>
+    );
+
+    if (!isGridView || onAssignSlotSession === undefined) return scopedCell;
     return (
       <FilledDropCell key={paneSession.id} slotIndex={cell.slotIndex} onAssignSession={onAssignSlotSession}>
-        {cellPane}
+        {scopedCell}
       </FilledDropCell>
     );
   };
@@ -436,7 +475,14 @@ export function ThreadPane({
           }}
         >
           {activeSession !== undefined ? (
-            <>
+            <ScopeProvider
+              value={{
+                workspaceId: activeSession.workspaceId,
+                sessionId: activeSession.id,
+                surface: 'composer',
+                targetId: `composer:${activeSession.id}`,
+              }}
+            >
               <ComposerTargetStrip
                 panes={paneSummaries}
                 activeId={activeSession.id}
@@ -450,7 +496,7 @@ export function ThreadPane({
                 messages={activeMessages}
                 busy={sessionIsBusy(activeSession.state)}
               />
-            </>
+            </ScopeProvider>
           ) : null}
         </div>
       </main>

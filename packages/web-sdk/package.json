@@ -16,6 +16,7 @@
     "./ui": "./src/ui/index.ts",
     "./ui/utils": "./src/ui/lib/utils.ts",
     "./ui/format": "./src/ui/lib/format.ts",
+    "./styles/plugin-tokens.css": "./src/ui/styles/plugin-tokens.css",
     "./client": "./src/client/index.ts",
     "./client/hooks": "./src/client/hooks/index.ts",
     "./client/hooks/*": "./src/client/hooks/*.ts",

@@ -4,20 +4,17 @@ Workspace plugin that renders customizable quick-prompt chips above the composer
 
 ## Features
 
-- **Above-composer strip (`src/quick-prompt-bar.tsx`):** Single-row chip strip with default prompts (`Continue`, `Run tests`, `Summarize changes`) and a compact `+` manage trigger.
+- **Above-composer strip (`src/quick-prompt-bar.tsx`):** Single-row chip strip with default prompts (`Continue`, `Run tests`, `Summarize changes`) and a compact `+` manage trigger (also accessible via the composer `+` menu / `quick-prompt.manage` command).
+- **Multi-pane safe targeting:** Reads `useScope()` + `useHostStore()` and targets only the active/invoking composer pane (`TextBufferCapability`) via `sdk.composer.loadPrompt(..., { scope })`.
 - **Flexible actions:**
   - **Click:** Inserts the prompt into the composer (or sends immediately when configured with `Send now`).
   - **Shift+Click:** Sends immediately (queues automatically when a turn is running).
   - **Alt+Click:** Appends to the current composer draft.
-- **Persistent configuration (`src/server.ts`):** Saves prompts in `ctx.scopedDb` (`global` scope) across reloads, supports optional workspace-specific filtering, and broadcasts live updates via `prompts.updated` SSE events (`ctx.events.publish`).
+- **Zero-server persistence:** Stores prompts via `usePluginStorage('prompts', { scope: 'global', defaultValue })`, backed by the host's `/api/plugins/quick-prompt/kv` endpoint and `plugin.kv.updated` SSE sync without any custom `server.ts`.
 
-## Routes & Capabilities
+## Capabilities
 
-- **Capabilities:** `ui:slots`, `composer:providers`, `wire:routes`, `events:publish`
-- **Mounted endpoints (`/api/plugins/quick-prompt`):**
-  - `GET /prompts` — Read saved quick prompts (or defaults when uncustomized).
-  - `PUT /prompts` — Validate and persist `{ items }`.
-  - `POST /prompts/reset` — Restore default quick prompts.
+- **Capabilities:** `ui:contribute`, `commands:register`, `storage:kv`
 
 ## Build & Test
 

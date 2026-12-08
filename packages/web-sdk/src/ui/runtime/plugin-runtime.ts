@@ -6,6 +6,21 @@ import {
   useContext,
   useSyncExternalStore,
 } from 'react';
+import {
+  PluginProvider,
+  renderWithPluginSdk,
+  ScopeProvider,
+  useExtensionContributions,
+  useHostStore,
+  useOptionalPluginSdk,
+  usePluginContext,
+  usePluginSdk,
+  usePluginSettings,
+  usePluginStorage,
+  useProvideScopedCapability,
+  useScope,
+  useScopedCapability,
+} from '../../client/plugins/react-context.ts';
 import { PluginErrorBoundary, reportPluginUiError } from './plugin-error-boundary.tsx';
 import {
   type ComponentOverrideRegistration,
@@ -17,6 +32,21 @@ import {
 } from './plugin-runtime-registry.ts';
 
 export * from './plugin-runtime-registry.ts';
+export {
+  PluginProvider,
+  renderWithPluginSdk,
+  ScopeProvider,
+  useExtensionContributions,
+  useHostStore,
+  useOptionalPluginSdk,
+  usePluginContext,
+  usePluginSdk,
+  usePluginSettings,
+  usePluginStorage,
+  useProvideScopedCapability,
+  useScope,
+  useScopedCapability,
+};
 
 const OverridableNextContext = createContext<((props: Record<string, unknown>) => ReactNode) | null>(null);
 
@@ -43,11 +73,13 @@ function OverridableFallbackHost({
 function OverridableLeaf({
   baseComponent,
   basePluginId,
+  baseSdk,
   fallback,
   nodeProps,
 }: {
   readonly baseComponent: (props: Record<string, unknown>) => ReactNode;
   readonly basePluginId?: string | undefined;
+  readonly baseSdk?: unknown;
   readonly fallback: (props: Record<string, unknown>) => ReactNode;
   readonly nodeProps: Record<string, unknown>;
 }): ReactNode {
@@ -57,7 +89,7 @@ function OverridableLeaf({
   return createElement(
     PluginErrorBoundary,
     { pluginId: basePluginId, resetKey: `${basePluginId}:${String(nodeProps.id ?? '')}` },
-    createElement(baseComponent, { ...nodeProps, Original: fallback }),
+    renderWithPluginSdk(baseSdk, createElement(baseComponent, { ...nodeProps, Original: fallback })),
   );
 }
 
@@ -66,6 +98,7 @@ function OverridableChainNode({
   index,
   baseComponent,
   basePluginId,
+  baseSdk,
   fallback,
   nodeProps,
 }: {
@@ -73,12 +106,13 @@ function OverridableChainNode({
   readonly index: number;
   readonly baseComponent: (props: Record<string, unknown>) => ReactNode;
   readonly basePluginId?: string | undefined;
+  readonly baseSdk?: unknown;
   readonly fallback: (props: Record<string, unknown>) => ReactNode;
   readonly nodeProps: Record<string, unknown>;
 }): ReactNode {
   const entry = wrappers[index];
   if (entry?.wrapper === undefined) {
-    return createElement(OverridableLeaf, { baseComponent, basePluginId, fallback, nodeProps });
+    return createElement(OverridableLeaf, { baseComponent, basePluginId, baseSdk, fallback, nodeProps });
   }
 
   const renderNext = (nextProps: Record<string, unknown>): ReactNode =>
@@ -87,6 +121,7 @@ function OverridableChainNode({
       index: index + 1,
       baseComponent,
       basePluginId,
+      baseSdk,
       fallback,
       nodeProps: nextProps,
     });
@@ -94,10 +129,13 @@ function OverridableChainNode({
   return createElement(
     PluginErrorBoundary,
     { pluginId: entry.pluginId, resetKey: `${entry.pluginId}:${entry.id}` },
-    createElement(
-      OverridableNextContext.Provider,
-      { value: renderNext },
-      createElement(entry.wrapper, { ...nodeProps, Original: OriginalProxy }),
+    renderWithPluginSdk(
+      entry.sdk,
+      createElement(
+        OverridableNextContext.Provider,
+        { value: renderNext },
+        createElement(entry.wrapper, { ...nodeProps, Original: OriginalProxy }),
+      ),
     ),
   );
 }
@@ -109,7 +147,7 @@ function SlotItemRunner({
   readonly item: SlotItem;
   readonly context: unknown;
 }): ReactNode {
-  return item.render(context);
+  return renderWithPluginSdk(item.sdk, item.render(context));
 }
 
 export function Overridable({
@@ -135,6 +173,7 @@ export function Overridable({
 
   const baseComponent = replacer?.component ?? Fallback;
   const basePluginId = replacer?.component !== undefined ? replacer.pluginId : undefined;
+  const baseSdk = replacer?.component !== undefined ? replacer.sdk : undefined;
 
   const node =
     wrappers.length > 0
@@ -143,12 +182,14 @@ export function Overridable({
           index: 0,
           baseComponent,
           basePluginId,
+          baseSdk,
           fallback: Fallback,
           nodeProps: baseProps,
         })
       : createElement(OverridableLeaf, {
           baseComponent,
           basePluginId,
+          baseSdk,
           fallback: Fallback,
           nodeProps: baseProps,
         });

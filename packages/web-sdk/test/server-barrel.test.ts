@@ -15,6 +15,7 @@ const ALLOWED_EXPORTS = [
   'createServerHookPipeline',
   'createSseResponse',
   'definePluginServerContext',
+  'executeHookedOperation',
   'grantedCapabilities',
   'isTrustedSource',
   'parseJsonBody',

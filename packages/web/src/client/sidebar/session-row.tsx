@@ -1,5 +1,6 @@
 import { MAX_WORKSPACE_PANE_SESSIONS, type Session, type Workspace } from '@dirijen/web-sdk';
 import {
+  ActionMenuItems,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -334,6 +335,14 @@ export function SessionRowItem({
                         </DropdownMenuItem>
                       </>
                     )}
+                    <ActionMenuItems
+                      location="session.item.menu"
+                      scope={{
+                        workspaceId: session.workspaceId,
+                        sessionId: session.id,
+                        surface: 'sidebar.session',
+                      }}
+                    />
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>

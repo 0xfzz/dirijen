@@ -1,4 +1,5 @@
 import type { Session } from '@dirijen/web-sdk';
+import { dispatchKeybindingEvent, registerCommand, registerKeybinding } from '@dirijen/web-sdk/client';
 import { useEffect, useRef, useState } from 'react';
 import { focusPane, type PaneLayoutState, pruneStalePanes } from '../thread/panes.ts';
 
@@ -67,8 +68,9 @@ export function useShellAnnouncements(
 }
 
 /**
- * Global keyboard shortcuts: Cmd/Ctrl+K searches chats, Cmd/Ctrl+B toggles
- * the sidebar, and Alt+1..4 focuses open split panes.
+ * Register core shell commands/keybindings (`Cmd/Ctrl+K`, `Cmd/Ctrl+B`,
+ * `Alt+1..4`) and dispatch global keyboard shortcuts through the generalized
+ * `CommandBus` + `KeybindingRegistry`.
  */
 export function useShellShortcuts({
   currentPaneState,
@@ -81,32 +83,88 @@ export function useShellShortcuts({
   onOpenSearch: () => void;
   onToggleSidebar: () => void;
 }): void {
+  const latestRef = useRef({ currentPaneState, commitPaneState, onOpenSearch, onToggleSidebar });
+  latestRef.current = { currentPaneState, commitPaneState, onOpenSearch, onToggleSidebar };
+
   useEffect(() => {
+    const disposers: Array<() => void> = [
+      registerCommand(
+        {
+          id: 'sidebar.focusSearch',
+          title: 'Search chats',
+          category: 'Navigation',
+          handler: () => {
+            latestRef.current.onOpenSearch();
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 10 },
+      ),
+      registerCommand(
+        {
+          id: 'sidebar.toggle',
+          title: 'Toggle sidebar',
+          category: 'Navigation',
+          handler: () => {
+            latestRef.current.onToggleSidebar();
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 20 },
+      ),
+      registerCommand(
+        {
+          id: 'pane.focusSlot',
+          title: 'Focus pane slot',
+          category: 'Panes',
+          handler: (ctx) => {
+            const idx = typeof ctx.args === 'number' ? ctx.args : -1;
+            const { currentPaneState: paneState, commitPaneState: commit } = latestRef.current;
+            if (idx >= 0 && idx < paneState.paneIds.length) {
+              const targetId = paneState.paneIds[idx];
+              if (targetId !== undefined) commit(focusPane(paneState, targetId));
+            }
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 30 },
+      ),
+      registerKeybinding(
+        {
+          id: 'builtin:sidebar.focusSearch',
+          commandId: 'sidebar.focusSearch',
+          key: 'mod+k',
+          allowInInput: true,
+        },
+        { pluginId: 'host', layer: 'builtin' },
+      ),
+      registerKeybinding(
+        { id: 'builtin:sidebar.toggle', commandId: 'sidebar.toggle', key: 'mod+b', allowInInput: true },
+        { pluginId: 'host', layer: 'builtin' },
+      ),
+      ...[0, 1, 2, 3].map((slotIdx) =>
+        registerKeybinding(
+          {
+            id: `builtin:pane.focusSlot:${slotIdx + 1}`,
+            commandId: 'pane.focusSlot',
+            key: `alt+${slotIdx + 1}`,
+            args: slotIdx,
+            allowInInput: true,
+            when: () => slotIdx < latestRef.current.currentPaneState.paneIds.length,
+          },
+          { pluginId: 'host', layer: 'builtin' },
+        ),
+      ),
+    ];
+
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-        const idx = Number.parseInt(event.key, 10) - 1;
-        if (idx >= 0 && idx < currentPaneState.paneIds.length) {
-          const targetId = currentPaneState.paneIds[idx];
-          if (targetId !== undefined) {
-            event.preventDefault();
-            commitPaneState(focusPane(currentPaneState, targetId));
-          }
-        }
-        return;
-      }
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === 'k' && !event.shiftKey) {
+      if (dispatchKeybindingEvent(event)) {
         event.preventDefault();
-        onOpenSearch();
-      } else if (key === 'b' && !event.shiftKey) {
-        event.preventDefault();
-        onToggleSidebar();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commitPaneState, currentPaneState, onOpenSearch, onToggleSidebar]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      for (const dispose of disposers.reverse()) dispose();
+    };
+  }, []);
 }
 
 /** Clear stale/deleted session selections once sessions finish loading. */

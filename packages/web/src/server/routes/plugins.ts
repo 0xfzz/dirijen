@@ -13,8 +13,8 @@
 
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { assetMimeTypeFor, type DirijenPluginManifest } from '@dirijen/web-sdk';
-import { resolvePluginOrder } from '@dirijen/web-sdk/server';
+import { assetMimeTypeFor, type DirijenPluginManifest, hasGrantedCapability } from '@dirijen/web-sdk';
+import { type PluginKvScope, resolvePluginOrder } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
 import { isPathInside, readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
 import { HttpError } from '../http.ts';
@@ -53,8 +53,52 @@ const listQuerySchema = v.object({
   status: v.optional(v.string()),
 });
 
+const KV_SCOPE_RE = /^(?:global|(?:workspace|session):[A-Za-z0-9._:-]+)$/;
+const KV_MAX_KEY_LEN = 256;
+
+function parseKvScope(raw: string | undefined): PluginKvScope {
+  const scope = raw === undefined || raw === '' ? 'global' : raw;
+  if (!KV_SCOPE_RE.test(scope)) {
+    throw new HttpError(400, 'INVALID_QUERY', `invalid plugin KV scope '${scope}'`);
+  }
+  return scope as PluginKvScope;
+}
+
+const kvPutSchema = v.object({
+  scope: v.optional(v.string()),
+  key: v.pipe(
+    v.string(),
+    v.transform((s) => s.trim()),
+    v.minLength(1),
+    v.maxLength(KV_MAX_KEY_LEN),
+  ),
+  value: v.unknown(),
+});
+
+const kvQuerySchema = v.object({
+  scope: v.optional(v.string()),
+  key: v.optional(v.string()),
+});
+
 function contentSecurityForPlugin(): Record<string, string> {
   return { ...SECURITY_RESPONSE_HEADERS, 'cache-control': 'no-store' };
+}
+
+async function computePluginAssetRev(plugin: {
+  readonly sourcePath: string;
+  readonly loadOrder: number;
+  readonly clientUrl?: string;
+  readonly stylesUrl?: string;
+}): Promise<string | undefined> {
+  if (plugin.clientUrl === undefined && plugin.stylesUrl === undefined) return undefined;
+  const parts: string[] = [String(plugin.loadOrder)];
+  for (const rel of ['dist/client.js', 'dist/styles.css']) {
+    const info = await stat(join(plugin.sourcePath, rel)).catch(() => null);
+    if (info !== null) {
+      parts.push(`${Math.trunc(info.mtimeMs)}-${info.size}`);
+    }
+  }
+  return parts.join('.');
 }
 
 export interface PluginRoutesOptions {
@@ -77,19 +121,24 @@ export function createPluginRoutesModule(
         return c.json({ plugins: filtered, safeMode: manager.safeMode }, 200);
       });
 
-      app.get('/api/plugins/bootstrap', (c) => {
+      app.get('/api/plugins/bootstrap', async (c) => {
         const querySafe = c.req.query('safeMode') === '1' || c.req.query('safeMode') === 'true';
         const effectiveSafeMode = manager.safeMode || querySafe;
         const active = manager.manager.activeClientPlugins();
-        const plugins = (effectiveSafeMode ? active.filter((p) => p.layer === 'builtin') : active).map(
-          (p) => ({
-            id: p.id,
-            layer: p.layer,
-            priority: p.priority,
-            loadOrder: p.loadOrder,
-            ...(p.clientUrl !== undefined ? { clientUrl: p.clientUrl } : {}),
-            ...(p.stylesUrl !== undefined ? { stylesUrl: p.stylesUrl } : {}),
-            settings: p.settings,
+        const visible = effectiveSafeMode ? active.filter((p) => p.layer === 'builtin') : active;
+        const plugins = await Promise.all(
+          visible.map(async (p) => {
+            const rev = await computePluginAssetRev(p);
+            return {
+              id: p.id,
+              layer: p.layer,
+              priority: p.priority,
+              loadOrder: p.loadOrder,
+              ...(rev !== undefined ? { rev } : {}),
+              ...(p.clientUrl !== undefined ? { clientUrl: p.clientUrl } : {}),
+              ...(p.stylesUrl !== undefined ? { stylesUrl: p.stylesUrl } : {}),
+              settings: p.settings,
+            };
           }),
         );
         return c.json({ plugins, safeMode: effectiveSafeMode }, 200);
@@ -152,6 +201,11 @@ export function createPluginRoutesModule(
           plugin: snapshot ?? { ...manifestPreview, sourcePath: userDir },
           restartRequired: snapshot?.capabilities.includes('harness:provider') ?? false,
         });
+        manager.events.publish(manifest.id, 'plugin.lifecycle', {
+          action: 'installed',
+          pluginId: manifest.id,
+          status: snapshot?.status ?? 'active',
+        });
 
         return c.json(
           {
@@ -172,6 +226,10 @@ export function createPluginRoutesModule(
         );
         const plugins = manager.manager.reorder(before.order);
         const after = await runAfterHook(manager.hooks, 'plugin.afterReorder', { plugins });
+        manager.events.publish('host', 'plugin.lifecycle', {
+          action: 'reordered',
+          order: before.order,
+        });
         return c.json({ plugins: after.plugins }, 200);
       });
 
@@ -187,6 +245,11 @@ export function createPluginRoutesModule(
         const after = await runAfterHook(manager.hooks, 'plugin.afterEnable', {
           plugin: snapshot,
           restartRequired: snapshot.capabilities.includes('harness:provider'),
+        });
+        manager.events.publish(snapshot.id, 'plugin.lifecycle', {
+          action: 'enabled',
+          pluginId: snapshot.id,
+          status: snapshot.status,
         });
         return c.json({ plugin: after.plugin, restartRequired: after.restartRequired }, 200);
       });
@@ -204,7 +267,30 @@ export function createPluginRoutesModule(
           plugin: snapshot,
           restartRequired: false,
         });
+        manager.events.publish(snapshot.id, 'plugin.lifecycle', {
+          action: 'disabled',
+          pluginId: snapshot.id,
+          status: snapshot.status,
+        });
         return c.json({ plugin: after.plugin, restartRequired: after.restartRequired }, 200);
+      });
+
+      app.post('/api/plugins/:id/reload', async (c) => {
+        const id = c.req.param('id');
+        const current = manager.manager.get(id);
+        let snapshot = current;
+        if (current.status === 'active') {
+          await manager.manager.disable(id);
+          snapshot = await manager.manager.enable(id);
+        }
+        const rev = await computePluginAssetRev(snapshot);
+        manager.events.publish(id, 'plugin.lifecycle', {
+          action: 'reloaded',
+          pluginId: id,
+          status: snapshot.status,
+          ...(rev !== undefined ? { rev } : {}),
+        });
+        return c.json({ plugin: snapshot, rev }, 200);
       });
 
       app.patch('/api/plugins/:id/settings', async (c) => {
@@ -240,7 +326,73 @@ export function createPluginRoutesModule(
           pluginId: id,
           sourcePath: plugin.sourcePath,
         });
+        manager.events.publish(id, 'plugin.lifecycle', {
+          action: 'uninstalled',
+          pluginId: id,
+        });
         return c.body(null, 204);
+      });
+
+      const requireKvCap = (id: string): void => {
+        const plugin = manager.manager.get(id);
+        const granted = plugin.grantedCaps;
+        if (!hasGrantedCapability(granted, 'storage:kv') && !hasGrantedCapability(granted, 'wire:routes')) {
+          throw new HttpError(
+            403,
+            'CAPABILITY_DENIED',
+            `plugin '${id}' lacks capability 'storage:kv' required for plugin storage`,
+          );
+        }
+      };
+
+      app.get('/api/plugins/:id/kv', (c) => {
+        const id = c.req.param('id');
+        requireKvCap(id);
+        const q = parseQuery(c, kvQuerySchema);
+        const scope = parseKvScope(q.scope);
+        const db = manager.scopedDb(id);
+        if (q.key !== undefined && q.key.trim() !== '') {
+          const key = q.key.trim();
+          const value = db.get(key, scope);
+          return c.json({ scope, key, value }, 200);
+        }
+        return c.json({ scope, entries: db.all(scope) }, 200);
+      });
+
+      app.put('/api/plugins/:id/kv', async (c) => {
+        const id = c.req.param('id');
+        requireKvCap(id);
+        const body = await parseJsonBody(c, kvPutSchema);
+        const scope = parseKvScope(body.scope);
+        const db = manager.scopedDb(id);
+        db.set(body.key, body.value, scope);
+        manager.events.publish(id, 'plugin.kv.updated', {
+          scope,
+          key: body.key,
+          value: body.value,
+        });
+        return c.json({ scope, key: body.key, value: body.value }, 200);
+      });
+
+      app.delete('/api/plugins/:id/kv', (c) => {
+        const id = c.req.param('id');
+        requireKvCap(id);
+        const q = parseQuery(c, kvQuerySchema);
+        const scope = parseKvScope(q.scope);
+        const key = q.key?.trim() ?? '';
+        if (key === '') {
+          throw new HttpError(400, 'INVALID_QUERY', 'query parameter key is required');
+        }
+        const db = manager.scopedDb(id);
+        const deleted = db.delete(key, scope);
+        if (deleted) {
+          manager.events.publish(id, 'plugin.kv.updated', {
+            scope,
+            key,
+            deleted: true,
+          });
+        }
+        return c.json({ deleted }, 200);
       });
 
       app.get('/api/plugins/:id/assets/:file{.+}', async (c) => {

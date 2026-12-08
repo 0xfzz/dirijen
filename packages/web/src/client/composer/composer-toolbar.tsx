@@ -1,6 +1,8 @@
 import type { AdapterInfo, Command, Message, PromptReference, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
 import {
+  ActionBar,
+  ActionMenuItems,
   Badge,
   Button,
   DropdownMenu,
@@ -315,6 +317,14 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                   </DropdownMenuItem>
                 </>
               ) : null}
+              <ActionMenuItems
+                location="composer.addMenu"
+                scope={
+                  session
+                    ? { workspaceId: session.workspaceId, sessionId: session.id, surface: 'composer' }
+                    : { surface: 'composer' }
+                }
+              />
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -338,6 +348,14 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
             <McpChip client={client} session={session} adapter={adapter} compact={busy} />
           </>
         )}
+        <ActionBar
+          location="composer.toolbar.left"
+          scope={
+            session
+              ? { workspaceId: session.workspaceId, sessionId: session.id, surface: 'composer' }
+              : { surface: 'composer' }
+          }
+        />
         <Slot
           id="composer.actions.left"
           context={{ sessionId: session?.id, session, busy }}
@@ -346,6 +364,14 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
       </div>
 
       <div className="flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1.5">
+        <ActionBar
+          location="composer.toolbar.right"
+          scope={
+            session
+              ? { workspaceId: session.workspaceId, sessionId: session.id, surface: 'composer' }
+              : { surface: 'composer' }
+          }
+        />
         <Slot
           id="composer.actions.right"
           context={{ sessionId: session?.id, session, busy, showStats: Boolean(session) }}

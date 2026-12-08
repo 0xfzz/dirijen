@@ -108,11 +108,11 @@ never cached. Registration is skipped for the `--watch` build.
 
 ## Interface C & UI surfaces
 
-87 HTTP/SSE routes mounted across 15 route modules through `src/server/wire.ts` and `src/server/routes/*`.
+91 HTTP/SSE routes mounted across 15 route modules through `src/server/wire.ts` and `src/server/routes/*`.
 Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
 which explicitly exempts utility/client-owned routes for `/api/health`, `/api/auth/*`,
 `/api/logs*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`,
-drafts/history, and `/api/plugins/*`). Notable additions beyond basic session CRUD include
+drafts/history, and `/api/plugins/*`, adding `POST /api/plugins/:id/reload` and `GET/PUT/DELETE /api/plugins/:id/kv`). Notable additions beyond basic session CRUD include
 `POST /api/auth/{login,refresh,logout}` and `GET /api/auth/status`, `GET/POST/PATCH/DELETE /api/panes*`,
 `POST /api/sessions/resume-native` (`importNative`), `GET /api/sessions/:id/history` (`nativeHistory`),
 `GET /api/sessions/:id/mcp` (`mcpServers`), `GET /api/sessions/:id/files/*`,
@@ -133,7 +133,7 @@ with `Authorization: Bearer` headers, proactive + reactive refresh on `401`, and
 `HttpOnly` cookies (never placing auth tokens in URL query strings).
 
 Key UI workflows in `src/client/`:
-- **Path routing**: `/session/<id>`, `/pane/<id>` (a saved pane, the only form a split takes), `/plugins`, `/gallery`; legacy `?session=`/`?pane=` links are rewritten once on boot. `src/client/router/` owns parse/format plus a `useRoute()` store shared by the shell, sidebar, and plugin surfaces, so focus and drawer state stay out of the URL.
+- **Path routing & self-hosted extensions**: `/session/<id>`, `/pane/<id>` (a saved pane, the only form a split takes), `/plugins`, `/gallery`, plus plugin-contributed overlay pages (`ExtensionPoints.overlayPage`); legacy `?session=`/`?pane=` links are rewritten once on boot. Built-in pages, sidebar views (`ExtensionPoints.sidebarView`), inspector panels (`ExtensionPoints.inspectorPanel`), file previewers (`ExtensionPoints.filePreviewer`), composer completion providers (`ExtensionPoints.completionProvider`), `<ScopeProvider>` subtrees, `HostStore`, `CommandBus`, `<ActionBar>` / `<ActionMenuItems>`, and SSE `plugin.lifecycle` hot-sync (`?rev=`) use the exact same extension substrate exposed to external plugins.
 - **Three-region shell & consolidated chrome**: resizable sessions sidebar (workspace-grouped cards with deterministic OKLab surface accents, `Panes` section, `Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, compact `⋯` new menu & `Tools & settings` footer menu), main thread (`OnboardingState`, `WorkspacePaneBar` multi-pane split tabs & layout templates up to 4 concurrent panes with 1 shared composer, split pickers prioritizing Dirijen-created/named sessions over adopted CLI history, mobile swipe modes via `pane-swipe-intent.ts`, `SessionCwdContextBar` showing full CWD path + live git branch/dirty popover, `TranscriptView` with `Load older` native history paging, slash-command / `@file` / past-prompts & mode menus under composer `+`, attachment uploads/previews, `ModelChip`, `McpChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, **Files** (virtualized code/JSON, Markdown, CSV, plus Flyfish `@file-viewer/*` universal previewer for PDF/Office/diagrams/images/3D/binary with zoom dropdown), **Changes** (staged/unstaged/untracked diffs with expandable context), **MCP**, and live **Logs** (`LogsPanel` streaming `/api/logs/stream` and `/api/events`).
 - **Searchable model picker**: `ModelSearchList` in `OnboardingState` (`AssistantModelPopover`) and composer `ModelChip` supports substring matching across id/name, Enter-to-select, and custom model ID fallback.
 - **Native session import & starters**: accessible from onboarding options (`+`) alongside folder and workspace target selectors.
@@ -195,7 +195,7 @@ parity guard.
 |---|---|
 | [`docs/00-index.md`](./docs/00-index.md) | Documentation index for `@dirijen/web`. |
 | [`docs/01-architecture.md`](./docs/01-architecture.md) | Microkernel composition, boundaries (`R1`–`R4`), server modules, and client feature layout. |
-| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (87 routes across 15 modules), SSE framing, wire parity, and plugin routing. |
+| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (91 routes across 15 modules), SSE framing, wire parity, and plugin routing. |
 | [`docs/03-security-and-ops.md`](./docs/03-security-and-ops.md) | Auth (`scrypt`, HS256 JWT, rotating refresh), CSP/headers, SQLite schema, CLI/env flags, and testing. |
 | [`docs/04-ui-and-design-system.md`](./docs/04-ui-and-design-system.md) | Design system tokens, `@layer dirijen-plugins`, `lint-shadcn.ts`, `/__ui-gallery`, Display IR, and `/plugins`. |
 

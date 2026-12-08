@@ -24,17 +24,18 @@ bun run plugin:create -- <plugin-id>
 
 Scaffolds a starter TSX/TS plugin in `plugins/<plugin-id>/` from `packages/web-sdk/template/` (`package.json`, `tsconfig.json`, `build.mjs`, `src/{server.ts,client.tsx,shared.ts,styles.css}`).
 
-### Bundler (`buildPlugin(options?)`)
+### Bundler (`buildPlugin(options?)`) & Live Watch (`watchPlugin` / `plugin:dev`)
 
 Uses `Bun.build` on Bun (with `esbuild` as an optional Node fallback via `BundlerPort`) to compile plugin server and browser artifacts cleanly:
 
-1. **Server bundle** (`src/server.ts` &rarr; `dist/server.js`): ESM targeting Bun (or Node 22 when running under Node) with host packages externalized.
-2. **Client bundle** (`src/client.tsx` &rarr; `dist/client.js`): Bundles plugin client code as browser ESM while rewriting bare imports (`react`, `react-dom`, `react-dom/client`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `@dirijen/web-sdk`, `@dirijen/web-sdk/ui`, `@dirijen/web-sdk/ui/utils`, `@dirijen/web-sdk/ui/format`, `@dirijen/web-sdk/client`, `@dirijen/web-sdk/display`) to read from `globalThis.__DIRIJEN_HOST__.resolve(...)` via a bundler virtual shim plugin (`createHostShimPlugin`) — keeping the strict CSP (`script-src 'self'`) intact without browser import maps or duplicate React copies.
-3. **CSS layer wrapping** (`src/styles.css` &rarr; `dist/styles.css`): Automatically wraps plugin CSS inside `@layer dirijen-plugins { ... }` unless already wrapped, respecting host `@layer utilities` precedence.
+1. **Server bundle** (`src/server.ts` &rarr; `dist/server.js`): Optional when the plugin has no server entrypoint; ESM targeting Bun (or Node 22 when running under Node) with host packages externalized.
+2. **Client bundle** (`src/client.tsx` &rarr; `dist/client.js`): Bundles plugin client code as browser ESM while rewriting bare React imports, `@phosphor-icons/react/lib/context`, and every browser-safe subpath declared in `@dirijen/web-sdk`'s `package.json` `exports` map (all subpaths except `./server` and `./dev`) to read from `globalThis.__DIRIJEN_HOST__.resolve(...)` via `createHostShimPlugin` — keeping the strict CSP (`script-src 'self'`) intact without browser import maps or duplicate React copies.
+3. **Standalone Tailwind CSS & layer wrapping (`dist/styles.css`)**: Compiles Tailwind v4 utility classes used across plugin `.ts`/`.tsx` files against `@dirijen/web-sdk/styles/plugin-tokens.css` (plus any custom `src/styles.css`), emitting `@layer dirijen-plugins { ... }` into `dist/styles.css` even when the plugin has no `src/styles.css` of its own.
+4. **Live watch (`bun run plugin:dev -- --root plugins/<plugin-id> --watch [--server http://127.0.0.1:8788]`):** Runs `watchPlugin(...)` via `scripts/dev-plugin.mjs` to rebuild on file changes and optionally `POST /api/plugins/:id/reload` on a running `@dirijen/web` dev server, triggering live hot-swap over SSE without reloading `@dirijen/web`.
 
 ### UI Linter (`lintPluginUi(root)`)
 
 Uses the TypeScript compiler AST (`typescript`) to check every `.ts`/`.tsx` file under the plugin root:
 
-- Forbids non-Phosphor icon imports (`lucide-react`, `@heroicons/react`, `react-icons`, `@radix-ui/react-icons`), raw HTML controls (`button`, `input`, `select`, `option`, `textarea`, `label`, `dialog`, `details`, `summary`, `hr`), raw `<div role="alert">`, raw `<svg>` icons, and hardcoded hex/`rgb()` color literals outside primitive definitions (`components/ui/`).
+- Forbids non-Phosphor icon imports (`lucide-react`, `@heroicons/react`, `react-icons`, `@radix-ui/react-icons`), raw HTML controls (`button`, `input`, `select`, `option`, `textarea`, `label`, `dialog`, `details`, `summary`, `hr`), raw `<div role="alert">`, raw `<svg>` UI icons (non-icon custom artwork explicitly tagged with `data-slot="custom-graphic"` is allowed), and hardcoded hex/`rgb()` color literals in styling props / `cn()` arguments (never flagging prose strings, URLs, or documentation literals).
 - Enforces `cn()` usage and `data-slot="..."` on plugin primitives.

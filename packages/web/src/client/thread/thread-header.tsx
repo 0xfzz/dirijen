@@ -1,5 +1,6 @@
 import type { Session } from '@dirijen/web-sdk';
 import {
+  ActionMenuItems,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -477,6 +478,14 @@ export function ThreadHeader({
                     <span className="text-ui-sm">Delete permanently…</span>
                   </DropdownMenuItem>
                 )}
+                <ActionMenuItems
+                  location="thread.header.menu"
+                  scope={{
+                    workspaceId: session.workspaceId,
+                    sessionId: session.id,
+                    surface: 'thread.header',
+                  }}
+                />
               </DropdownMenuContent>
             </DropdownMenu>
           )}

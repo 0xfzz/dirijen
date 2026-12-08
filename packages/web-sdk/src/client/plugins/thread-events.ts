@@ -8,6 +8,7 @@
  */
 
 import type { StreamItem } from '../../contracts/api.ts';
+import { createExtensionPoint } from '../../shared/extension-registry.ts';
 
 export type ThreadEventFolderReducer<TState = unknown> = (state: TState, item: StreamItem) => unknown;
 
@@ -18,17 +19,31 @@ export interface ThreadEventFolderRegistration<TState = unknown> {
   readonly reduce: ThreadEventFolderReducer<TState>;
 }
 
-const folders = new Map<string, ThreadEventFolderRegistration>();
+export const threadEventFolderExtensionPoint = createExtensionPoint<ThreadEventFolderRegistration>({
+  id: 'thread.eventFolder',
+  capability: ['display:translate', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => a.seq - b.seq,
+});
+
+export function subscribeThreadEventFolders(listener: () => void): () => void {
+  return threadEventFolderExtensionPoint.subscribe(listener);
+}
+
+export function getThreadEventFoldersSnapshot(): number {
+  return threadEventFolderExtensionPoint.getSnapshot();
+}
 
 export function registerThreadEventFolder<TState>(
   registration: ThreadEventFolderRegistration<TState>,
 ): () => void {
-  folders.set(registration.id, registration as ThreadEventFolderRegistration);
-  return () => {
-    folders.delete(registration.id);
-  };
+  return threadEventFolderExtensionPoint.contribute({
+    id: registration.id,
+    pluginId: registration.pluginId,
+    spec: registration as ThreadEventFolderRegistration,
+  });
 }
 
 export function getThreadEventFolders(): readonly ThreadEventFolderRegistration[] {
-  return [...folders.values()];
+  return threadEventFolderExtensionPoint.resolved().map((entry) => entry.spec);
 }

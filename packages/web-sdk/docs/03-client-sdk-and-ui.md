@@ -4,31 +4,50 @@ Browser plugins run as bundled ESM modules loaded by `@dirijen/web` against the 
 
 ## `ClientPluginSdk` (`src/client/plugins/context.ts`)
 
-Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` or `export default { activate }` returning an optional cleanup callback) receives a scoped SDK that tracks every registration for automatic cleanup via `sdk.disposeAll()` on disable/unload:
+Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` or `export default { activate }` returning an optional cleanup callback) receives a scoped SDK that tracks every registration for automatic cleanup via `sdk.disposeAll()` on disable/unload. The host automatically wraps every rendered plugin `<Slot />`, `<Overridable />`, inspector panel, and overlay page inside `<PluginProvider sdk={sdk}>`, giving nested components immediate access via React hooks:
 
-| Namespace | Methods |
+| Namespace | Methods / Purpose |
 |---|---|
+| `sdk.store` | Read-only reactive `HostStore` snapshots (`getSnapshot()`, `subscribe(listener)`) exposing `route`, `focusedScope`, `sessions`, `workspaces`, `panes`, `pendingAttention`, `activePane` |
+| `sdk.settings` | Reactive schema-validated plugin settings (`get()`, `patch(partial)`, `subscribe(fn)`) backed by `/api/plugins/:id/settings` |
+| `sdk.storage` | Capability-gated (`storage:kv`) client KV persistence (`get(key, scope?)`, `set(key, val, scope?)`, `delete(key, scope?)`, `subscribe(fn, scope?)`) backed by `/api/plugins/:id/kv` + `plugin.kv.updated` SSE |
 | `sdk.display` | `adapter` (`DisplayAdapter`), `registerTranslator(translator)` (automatically passes `sdk` as the 3rd translator argument) |
-| `sdk.ui` | `slot(slotId, item)` (or `registerSlotItem`), `panel(registration)` (right-sidebar inspector panel, kept live by the host), `wrap(targetId, wrapper, opts?)`, `replace(targetId, component, opts?)`, `disable(targetId, opts?)`, `registerComponentOverride` |
-| `sdk.events` | `subscribe(listener)` over the host interface-C stream (only injected by hosts that own an event bus; dispose with the returned function). Items carry `stream: 'agent' | 'runtime' | 'plugin' | 'pane'`; `pane.created` / `pane.updated` / `pane.deleted` frames are live-only (no replay cursor) and describe saved panes, e.g. `{ paneId, event: { type, pane } }` |
-| `sdk.api` | `call(method, path, body?)` and `openSseStream(opts)` for plugin-owned server routes, reusing the host transport's auth/refresh/reconnect (only injected by hosts that expose the wire client) |
-| `sdk.composer` | `interceptSubmit(handler, opts?)` (modify text/attachments/references or cancel before submit), `loadPrompt(text, opts?)` (`mode?: 'replace' \| 'append' \| 'send'`, `onBusy?: 'queue' \| 'steer'`; requires `'composer:providers'`) |
+| `sdk.ui` | `slot(slotId, item)` (or `registerSlotItem`), `panel(registration)` (routes to `ExtensionPoints.inspectorPanel`), `wrap(targetId, wrapper, opts?)`, `replace(targetId, component, opts?)`, `disable(targetId, opts?)`, `registerComponentOverride` |
+| `sdk.events` | `subscribe(listener)` over the host interface-C stream (only injected by hosts that own an event bus; dispose with the returned function). Items carry `stream: 'agent' \| 'runtime' \| 'plugin' \| 'pane'`; `pane.created` / `pane.updated` / `pane.deleted` frames describe saved panes, and `plugin.lifecycle` / `plugin.kv.updated` synchronize live state without polling |
+| `sdk.api` | `call(method, path, body?)` and `openSseStream(opts)` for plugin-owned server routes, reusing the host transport's auth/refresh/reconnect |
+| `sdk.client` | Typed interface-C domain slices (`sessions`, `workspaces`, `panes`, `attention`, `files`, `git`, `adapters`, `system`) backed by the host `WireClient` |
+| `sdk.scopes` | `active()`, `resolve(token, explicitScope?)`, `provide(token, scope, instance)` over the host hierarchical `ScopeTree` (`app -> workspace -> pane -> session -> textBuffer`) |
+| `sdk.commands` | `register(def, opts?)`, `intercept(commandId, fn, opts?)`, `execute(commandId, args?, explicitScope?)`, `list()` |
+| `sdk.keybindings` | `register({ commandId, keys, when?, order? })` bound to the global `KeybindingRegistry` |
+| `sdk.actions` | `contribute(spec, opts?)` targeting declarative `<ActionBar>` / `<ActionMenuItems>` locations (e.g., `composer.addMenu`, `composer.toolbar.left`, `composer.toolbar.right`, `sidebar.actions.menu`, `sidebar.footer.menu`, `session.item.menu`, `thread.header.menu`) |
+| `sdk.composer` | `interceptSubmit(handler, opts?)`, `loadPrompt(text, opts?)` (`mode?: 'replace' \| 'append' \| 'send'`, `onBusy?: 'queue' \| 'steer'`, `scope?: ScopeSnapshot`; resolves `TextBufferCapabilityToken` via `ScopeTree` before active fallback) |
 | `sdk.thread` | `addEventFolder({ id?, initial?, reduce })` (folds incoming SSE `StreamItem`s) |
 | `sdk.sessions` | `extendFilter(fn, opts?)`, `extendSort(fn, opts?)` (integrated into the host session sidebar) |
 | `sdk.theme` | `registerTheme(theme)`, `injectCssLayer(css, layerId?)` |
-| `sdk.panes` | `registerTemplate(spec, opts?)` (registers multi-pane layout templates rendered by host pane bar & grid) |
+| `sdk.panes` | `registerTemplate(spec, opts?)` (routes through `ExtensionPoints.paneTemplate`) |
+| `sdk.pages` | `register(spec, opts?)` (routes through `ExtensionPoints.overlayPage` for first-class top-level routes) |
+| `sdk.extensions` | `contribute(pointOrId, input)` for any registered host or plugin `ExtensionPoint` |
 | `sdk.disposeAll()` | Disposes every tracked registration in reverse order |
 
-### Right-sidebar inspector panels
+### React Context & Hooks (`@dirijen/web-sdk/client/plugins/react`)
 
-`sdk.ui.panel({ id, title, description, renderIcon, renderBody, sessionOnly?, wide?, order?, badgeCount? })` adds a tab to the host's right sidebar next to the built-in Files/Changes/Details/Tools/Logs panels. Registrations are reactive (`subscribeInspectorPanels`), sorted by `order` among plugin panels, merged into the host registry, and removed when the plugin is disabled. `renderBody` receives `{ session, workspace, messages, pending, waiting, open }`, so a panel can render session-scoped live state — typically fed by `sdk.api.openSseStream` for a plugin route and `sdk.events.subscribe` for host events, which avoids polling.
+- **`<PluginProvider sdk>` / `usePluginSdk()`:** Provides the active `ClientPluginSdk` without manual prop plumbing.
+- **`<ScopeProvider scope={...}>` / `useScope()`:** Establishes a hierarchical `ScopeSnapshot` subtree in React and auto-registers DOM focus tracking for `ScopeTree`.
+- **`useHostStore(selector)` / `useHostStoreSlice(selector)`:** Subscribes a plugin component selectively to `HostStore` state.
+- **`useExtensionContributions(pointOrId, context?)`:** Subscribes to sorted, predicate-filtered contributions on any `ExtensionPoint`.
+- **`usePluginSettings<T>()` & `usePluginStorage<T>(key, { scope?, defaultValue, normalize? })`:** Optimistic, SSE-synchronized React state hooks over `sdk.settings` and `sdk.storage`.
+
+### Right-sidebar inspector & overlay pages
+
+`sdk.ui.panel(...)` registers into `ExtensionPoints.inspectorPanel` (unified with built-in panels like Files/Changes/Overview/MCP/Logs), while `sdk.pages.register(...)` registers full-page surfaces on `ExtensionPoints.overlayPage` rendered cleanly at `/<page.route>` inside the host router. Both clean up automatically when a plugin disables or unloads.
 
 ## Host routing
 
-The host app addresses state by path, not by query string: `/session/<sessionId>` is one conversation, `/pane/<paneId>` is one saved pane (its members, template, slots, and split sizes all come from `GET /api/panes/:id`), and `/plugins` / `/gallery` are overlay pages. There is no ad-hoc split: a multi-pane layout only exists as a saved pane, so a URL is always reconstructable and a `pane.*` stream item keeps every open tab in step. The `nav.pages` slot context exposes `{ selectedId, route, pluginsOpen, galleryOpen, openPlugins, openGallery, onSelect }` for plugin navigation surfaces.
+The host app addresses state by path, not by query string: `/session/<sessionId>` is one conversation, `/pane/<paneId>` is one saved pane (its members, template, slots, and split sizes all come from `GET /api/panes/:id`), `/plugins` and `/gallery` are built-in `overlayPage` routes, and plugins can register additional routes via `sdk.pages.register(...)`.
 
-## UI Extensibility (`src/ui/runtime/`)
+## UI Extensibility (`src/ui/runtime/` & `src/client/plugins/`)
 
+- **`<ActionBar location="..." scope? ... />` & `<ActionMenuItems location="..." scope? />`:** Declarative host toolbars and dropdown menus rendering sorted `sdk.actions.contribute(...)` items and dispatching bound `CommandBus` commands on click.
 - **`<Slot id="..." context={...} fallback={...} alwaysRender? />`:** Renders registered plugin slot items sorted by `order` ascending (tie-broken by `id`), filtered by `when?.(context)`. Returns `null` when empty unless `alwaysRender` is set or `fallback` is supplied. Each plugin item renders inside `<PluginErrorBoundary>`.
 - **`<Overridable id="..." props={...} fallback={(props) => <JSX />} />`:**
   - Composes overrides registered for `id` sorted by `priority` descending (tie-broken by `pluginId`):

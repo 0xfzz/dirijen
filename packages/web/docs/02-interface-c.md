@@ -6,7 +6,7 @@ Interface C maps `@dirijen/core` (`Dirijen`) and client-owned ergonomics onto HT
 
 `test/wire-parity.test.ts` statically inspects `src/server/routes/*.ts` and asserts:
 
-1. **87 routes total** (no duplicates): 78 application routes + 9 platform plugin-control routes (`routes/plugins.ts`).
+1. **91 routes total** (no duplicates): 78 application routes + 13 platform plugin-control routes (`routes/plugins.ts`).
 2. **Mechanical mapping:** Core-backed routes delegate directly to `dirijen.<ns>.<method>`, except explicitly exempted client-owned routes (`/api/health`, `/api/auth/*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`, `/api/logs*`, `/api/sessions/:id/draft`, `/api/prompts/history`) and `/api/plugins/*`.
 3. **Zero deep core imports:** Route and wire modules import only from `@dirijen/core`.
 
@@ -22,7 +22,7 @@ Interface C maps `@dirijen/core` (`Dirijen`) and client-owned ergonomics onto HT
 | `auth.ts` (4) | `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout` |
 | `events.ts` (3) | `GET /api/events`, `GET /api/logs`, `GET /api/logs/stream` |
 | `panes.ts` (5) | `GET /api/panes`, `GET /api/panes/:id`, `POST /api/panes`, `PATCH /api/panes/:id`, `DELETE /api/panes/:id` |
-| `plugins.ts` (9) | `GET /api/plugins`, `GET /api/plugins/bootstrap`, `POST /api/plugins/install`, `POST /api/plugins/reorder`, `POST /api/plugins/:id/enable`, `POST /api/plugins/:id/disable`, `PATCH /api/plugins/:id/settings`, `DELETE /api/plugins/:id`, `GET /api/plugins/:id/assets/:file{.+} ` |
+| `plugins.ts` (13) | `GET /api/plugins`, `GET /api/plugins/bootstrap`, `POST /api/plugins/install`, `POST /api/plugins/reorder`, `POST /api/plugins/:id/enable`, `POST /api/plugins/:id/disable`, `POST /api/plugins/:id/reload`, `PATCH /api/plugins/:id/settings`, `GET /api/plugins/:id/kv`, `PUT /api/plugins/:id/kv`, `DELETE /api/plugins/:id/kv`, `DELETE /api/plugins/:id`, `GET /api/plugins/:id/assets/:file{.+} ` |
 | `policy.ts` (3) | `POST /api/policy/explain`, `POST /api/policy`, `POST /api/policy/load` |
 | `session-controls.ts` (15) | `POST /api/sessions/:id/model`, `POST /api/sessions/:id/mode`, `POST /api/sessions/:id/config`, `GET /api/sessions/:id/commands`, `GET /api/sessions/:id/mcp`, `POST /api/sessions/:id/compact`, `POST /api/sessions/:id/rollback`, `POST /api/sessions/:id/rename`, `POST /api/sessions/:id/archive`, `POST /api/sessions/:id/workspace`, `POST /api/sessions/:id/shell`, `POST /api/sessions/:id/tasks/:taskId/stop`, `POST /api/sessions/:id/seen`, `POST /api/sessions/:id/interrupt`, `POST /api/sessions/:id/steer` |
 | `session-files.ts` (4) | `GET /api/sessions/:id/files`, `GET /api/sessions/:id/files/read`, `GET /api/sessions/:id/files/search`, `GET /api/sessions/:id/files/download` |
@@ -47,5 +47,7 @@ Both `GET /api/events` (core session events + plugin-published events from `plug
 - **Route precedence:**
   - `wire:routes` mounts under `/api/plugins/<id>/*` after core routes.
   - `wire:override` (when granted) runs **before** built-in core routes, while built-in `/api/plugins/*` control-plane and `/api/auth/*` endpoints remain protected from plugin interception.
-- **`GET /api/plugins/bootstrap`:** Supports `?safeMode=1` (returns only `layer === 'builtin'` client plugins + styles) and `?plugins=id1,id2`.
+- **`GET /api/plugins/bootstrap`:** Supports `?safeMode=1` (returns only `layer === 'builtin'` client plugins + styles) and `?plugins=id1,id2`, plus asset cache-busting `?rev=<mtime-size>` hashes alongside `dist/client.js` / `dist/styles.css` URLs.
+- **`POST /api/plugins/:id/reload` & live SSE sync:** Re-bundles/reloads client/server state (when safe) and broadcasts `plugin.lifecycle` events over `/api/events` (triggered on enable, disable, install, reorder, and reload) so open browser sessions hot-swap plugins without page refresh.
+- **`GET/PUT/DELETE /api/plugins/:id/kv`:** Exposes capability-gated (`storage:kv`) scoped KV persistence (`global`, `workspace:<id>`, `session:<id>`) backed by SQLite `plugin_kv`, emitting `plugin.kv.updated` SSE events so zero-server client plugins persist state without custom routes.
 - **`POST /api/plugins/install`:** Supports `{ path, overwrite?, preview?: true }` to inspect a local plugin manifest and capabilities without persisting changes before installing.

@@ -68,8 +68,12 @@ const PLUGIN_CONTROL_ROUTES = new Set<string>([
   'POST /api/plugins/reorder',
   'POST /api/plugins/:id/enable',
   'POST /api/plugins/:id/disable',
+  'POST /api/plugins/:id/reload',
   'PATCH /api/plugins/:id/settings',
   'DELETE /api/plugins/:id',
+  'GET /api/plugins/:id/kv',
+  'PUT /api/plugins/:id/kv',
+  'DELETE /api/plugins/:id/kv',
   'GET /api/plugins/:id/assets/:file{.+}',
 ]);
 
@@ -117,12 +121,12 @@ function readRouteModules(): {
 
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
-  // 78 built-in interface-C routes + 9 platform plugin-control routes
-  // (`routes/plugins.ts`) = 87.
+  // 78 built-in interface-C routes + 13 platform plugin-control routes
+  // (`routes/plugins.ts`) = 91.
   assert.equal(
     routes.length,
-    87,
-    `expected 87 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    91,
+    `expected 91 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

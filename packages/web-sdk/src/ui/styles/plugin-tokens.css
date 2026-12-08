@@ -1,0 +1,160 @@
+/**
+ * Standalone Tailwind v4 theme & custom-variant contract for external Dirijen
+ * plugins. Contains ONLY `@theme` mappings and `@custom-variant` definitions —
+ * never `:root`/`.dark` values or Tailwind preflight — so plugin CSS stays
+ * lightweight inside `@layer dirijen-plugins` and always inherits the active
+ * host theme dynamically.
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --breakpoint-compact: 721px;
+  --breakpoint-wide: 900px;
+}
+
+@custom-variant coarse (@media (pointer: coarse));
+@custom-variant short-landscape (@media (max-height: 500px) and (orientation: landscape));
+@custom-variant touch-or-compact {
+  @media (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+    @slot;
+  }
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--ui-accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-control: var(--control);
+  --color-control-hover: var(--control-hover);
+  --color-control-border: var(--control-border);
+  --color-control-border-hover: var(--control-border-hover);
+  --color-button: var(--button);
+  --color-button-hover: var(--button-hover);
+  --color-button-active: var(--button-active);
+  --color-button-border: var(--button-border);
+  --color-button-border-hover: var(--button-border-hover);
+  --color-button-primary: var(--button-primary);
+  --color-button-primary-foreground: var(--button-primary-foreground);
+  --color-button-primary-hover: var(--button-primary-hover);
+  --color-button-primary-active: var(--button-primary-active);
+  --color-button-destructive: var(--button-destructive);
+  --color-button-destructive-foreground: var(--button-destructive-foreground);
+  --color-button-destructive-hover: var(--button-destructive-hover);
+  --color-button-destructive-active: var(--button-destructive-active);
+  --color-button-secondary: var(--button-secondary);
+  --color-button-secondary-hover: var(--button-secondary-hover);
+  --color-button-secondary-active: var(--button-secondary-active);
+  --color-button-secondary-border: var(--button-secondary-border);
+  --color-button-ghost-hover: var(--button-ghost-hover);
+  --color-button-ghost-active: var(--button-ghost-active);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-info-border: var(--info-border);
+  --color-positive: var(--positive);
+  --color-positive-foreground: var(--positive-foreground);
+  --color-positive-soft: var(--positive-soft);
+  --color-positive-border: var(--positive-border);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-border: var(--warning-border);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-border: var(--destructive-border);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
+  --color-diagram-bg: var(--diagram-bg);
+  --color-diagram-fg: var(--diagram-fg);
+  --color-image-overlay-bg: var(--image-overlay-bg);
+  --color-on-overlay: var(--on-overlay);
+  --color-inline-code-bg: var(--inline-code-bg);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-remove-bg: var(--diff-remove-bg);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-scrim: var(--scrim);
+  --color-code: var(--code);
+  --color-code-comment: var(--code-comment);
+  --color-code-keyword: var(--code-keyword);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
+  --color-code-type: var(--code-type);
+  --color-code-function: var(--code-function);
+  --color-code-variable: var(--code-variable);
+  --color-code-tag: var(--code-tag);
+  --color-code-attribute: var(--code-attribute);
+  --color-code-punctuation: var(--code-punctuation);
+  --text-ui-2xs: var(--ui-text-2xs);
+  --text-ui-xs: var(--ui-text-xs);
+  --text-ui-sm: var(--ui-text-sm);
+  --text-ui-md: var(--ui-text-md);
+  --text-ui-lg: var(--ui-text-lg);
+  --text-ui-xl: var(--ui-text-xl);
+  --text-ui-2xl: var(--ui-text-2xl);
+  --text-ui-display: var(--ui-text-display);
+  --text-ui-hero: var(--ui-text-hero);
+  --leading-ui-tight: var(--ui-leading-tight);
+  --leading-ui-body: var(--ui-leading-body);
+  --radius-ui-sm: var(--ui-radius-sm);
+  --radius-ui-md: var(--ui-radius-md);
+  --radius-ui-lg: var(--ui-radius-lg);
+  --radius-ui-xl: var(--ui-radius-xl);
+  --radius-ui-pill: var(--ui-radius-pill);
+  --shadow-elev-1: var(--elev-1);
+  --shadow-elev-2: var(--elev-2);
+  --shadow-elev-3: var(--elev-3);
+  --shadow-elev-sheet: var(--elev-sheet);
+  --shadow-elev-panel: var(--elev-panel);
+  --duration-instant: var(--duration-instant);
+  --duration-fast: var(--duration-fast);
+  --duration-normal: var(--duration-normal);
+  --duration-slow: var(--duration-slow);
+  --duration-spinner: var(--duration-spinner);
+  --duration-ambient: var(--duration-ambient);
+  --ease-standard: var(--ease-standard);
+  --ease-enter: var(--ease-enter);
+  --ease-exit: var(--ease-exit);
+  --z-base: var(--z-base);
+  --z-sticky: var(--z-sticky);
+  --z-panel: var(--z-panel);
+  --z-overlay: var(--z-overlay);
+  --z-drawer: var(--z-drawer);
+  --z-modal: var(--z-modal);
+  --z-popover: var(--z-popover);
+  --z-toast: var(--z-toast);
+  --z-lightbox: var(--z-lightbox);
+}

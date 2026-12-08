@@ -1,8 +1,14 @@
 import type { Session, Workspace } from '@dirijen/web-sdk';
-import type { ShellLayout } from '@dirijen/web-sdk/client';
+import {
+  InspectorCapabilityToken,
+  provideScopedCapability,
+  registerCommand,
+  type ShellLayout,
+  updateHostStoreState,
+} from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
-import { Overridable, Sheet, Slot, useToast } from '@dirijen/web-sdk/ui';
+import { Overridable, ScopeProvider, Sheet, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
@@ -197,6 +203,128 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
           (req) =>
             req.sessionId === session.id && (req.expiresAt === undefined || req.expiresAt > Date.now()),
         ).length;
+
+  useEffect(() => {
+    const activeSlotIdx = selectedId !== null ? currentPaneState.paneIds.indexOf(selectedId) : -1;
+    updateHostStoreState({
+      sessions: sessionsState.sessions,
+      archivedSessions: sessionsState.archivedSessions,
+      workspaces: sessionsState.workspaces,
+      panes: sessionsState.panes,
+      adapters: sessionsState.adapters,
+      attention: attention.pending,
+      loading: sessionsState.loading,
+      serverCwd: sessionsState.serverCwd,
+      connectionStatus: { connected: status.connected, error: status.error },
+      route:
+        route.kind === 'session'
+          ? { kind: 'session', sessionId: route.sessionId }
+          : route.kind === 'pane'
+            ? { kind: 'pane', paneId: route.paneId }
+            : route.kind === 'page'
+              ? { kind: 'page', pageId: route.pageId }
+              : { kind: route.kind },
+      focus: {
+        workspaceId: session?.workspaceId,
+        paneId: currentPaneState.workspacePaneId ?? undefined,
+        paneSlotIndex: activeSlotIdx >= 0 ? activeSlotIdx : undefined,
+        sessionId: selectedId ?? undefined,
+      },
+    });
+  }, [
+    attention.pending,
+    currentPaneState.paneIds,
+    currentPaneState.workspacePaneId,
+    route,
+    selectedId,
+    session?.workspaceId,
+    sessionsState.adapters,
+    sessionsState.archivedSessions,
+    sessionsState.loading,
+    sessionsState.panes,
+    sessionsState.serverCwd,
+    sessionsState.sessions,
+    sessionsState.workspaces,
+    status.connected,
+    status.error,
+  ]);
+
+  useEffect(() => {
+    const inspectorRef = provideScopedCapability(
+      InspectorCapabilityToken,
+      { surface: 'inspector', sessionId: session?.id, workspaceId: session?.workspaceId },
+      {
+        openPanel: (panelId) => {
+          setDetailTab(panelId as InspectorTab);
+          setDetailOpen(true);
+        },
+        close: () => {
+          setDetailOpen(false);
+          setDetailMaximized(false);
+        },
+        activePanel: () => (detailOpen ? detailTab : null),
+        isOpen: () => detailOpen,
+      },
+    );
+    const disposers = [
+      inspectorRef,
+      registerCommand(
+        {
+          id: 'inspector.openPanel',
+          title: 'Open inspector panel',
+          category: 'Inspector',
+          handler: (ctx) => {
+            if (typeof ctx.args === 'string' && ctx.args !== '') {
+              setDetailTab(ctx.args as InspectorTab);
+            }
+            setDetailOpen(true);
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 40 },
+      ),
+      registerCommand(
+        {
+          id: 'inspector.close',
+          title: 'Close inspector panel',
+          category: 'Inspector',
+          handler: () => {
+            setDetailOpen(false);
+            setDetailMaximized(false);
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 41 },
+      ),
+      ...(onOpenPlugins
+        ? [
+            registerCommand(
+              {
+                id: 'nav.openPlugins',
+                title: 'Open plugins manager',
+                category: 'Navigation',
+                handler: () => onOpenPlugins(),
+              },
+              { pluginId: 'host', layer: 'builtin', order: 50 },
+            ),
+          ]
+        : []),
+      ...(onOpenGallery
+        ? [
+            registerCommand(
+              {
+                id: 'nav.openGallery',
+                title: 'Open UI components gallery',
+                category: 'Navigation',
+                handler: () => onOpenGallery(),
+              },
+              { pluginId: 'host', layer: 'builtin', order: 51 },
+            ),
+          ]
+        : []),
+    ];
+    return () => {
+      for (const dispose of disposers.reverse()) dispose();
+    };
+  }, [detailOpen, detailTab, onOpenGallery, onOpenPlugins, session?.id, session?.workspaceId]);
 
   useShellTitle(session, title, waitingCount);
   const liveAnnouncement = useShellAnnouncements(session, title, waitingCount, status.connected);
@@ -475,35 +603,44 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
   );
 
   const mainPane = (
-    <Overridable
-      id="thread.pane"
-      fallback={() => (
-        <ThreadPane
-          paneState={{
-            paneSessions,
-            gridSlots,
-            activeSession: session,
-            template: currentPaneState.template,
-            sizes: currentPaneState.sizes,
-            maximizedSessionId: currentPaneState.maximizedSessionId,
-            savedPaneName: paneManager.matchingSavedPane?.name,
-          }}
-          shellState={{
-            adapters: sessionsState.adapters,
-            allSessions,
-            attentionPending: attention.pending,
-            status,
-            compact,
-            hasSessions: sessionsState.sessions.length > 0,
-            sessionsOpen,
-            activePanel,
-          }}
-          onboarding={onboarding}
-          actions={paneActions}
-          onActiveSnapshotChange={handleActiveSnapshotChange}
-        />
-      )}
-    />
+    <ScopeProvider
+      value={{
+        workspaceId: session?.workspaceId,
+        paneId: currentPaneState.workspacePaneId ?? undefined,
+        sessionId: selectedId ?? undefined,
+        surface: 'thread',
+      }}
+    >
+      <Overridable
+        id="thread.pane"
+        fallback={() => (
+          <ThreadPane
+            paneState={{
+              paneSessions,
+              gridSlots,
+              activeSession: session,
+              template: currentPaneState.template,
+              sizes: currentPaneState.sizes,
+              maximizedSessionId: currentPaneState.maximizedSessionId,
+              savedPaneName: paneManager.matchingSavedPane?.name,
+            }}
+            shellState={{
+              adapters: sessionsState.adapters,
+              allSessions,
+              attentionPending: attention.pending,
+              status,
+              compact,
+              hasSessions: sessionsState.sessions.length > 0,
+              sessionsOpen,
+              activePanel,
+            }}
+            onboarding={onboarding}
+            actions={paneActions}
+            onActiveSnapshotChange={handleActiveSnapshotChange}
+          />
+        )}
+      />
+    </ScopeProvider>
   );
 
   const sidebar = (

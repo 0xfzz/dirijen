@@ -1,6 +1,5 @@
 import type { ClientPluginSdk } from '@dirijen/web-sdk/client';
-import { configureQuickPromptHost } from './host.ts';
-import { type ComposerSlotContext, QuickPromptBar } from './quick-prompt-bar.tsx';
+import { type ComposerSlotContext, openQuickPromptManager, QuickPromptBar } from './quick-prompt-bar.tsx';
 import { PLUGIN_ID } from './shared.ts';
 
 function readComposerContext(raw: unknown): ComposerSlotContext {
@@ -8,7 +7,6 @@ function readComposerContext(raw: unknown): ComposerSlotContext {
 }
 
 export function activate(sdk: ClientPluginSdk): () => void {
-  const disposeHost = configureQuickPromptHost(sdk);
   const disposeSlot = sdk.ui.registerSlotItem({
     slotId: 'composer.above',
     id: `${PLUGIN_ID}:bar`,
@@ -21,9 +19,28 @@ export function activate(sdk: ClientPluginSdk): () => void {
     render: (raw) => <QuickPromptBar context={readComposerContext(raw)} />,
   });
 
+  const disposeCommand = sdk.commands.register({
+    id: `${PLUGIN_ID}.manage`,
+    title: 'Manage quick prompts…',
+    category: 'Composer',
+    when: (scope) => Boolean(scope.sessionId),
+    handler: (ctx) => {
+      openQuickPromptManager(ctx.scope.sessionId);
+    },
+  });
+
+  const disposeAction = sdk.actions.contribute({
+    id: `${PLUGIN_ID}:add-menu-manage`,
+    location: 'composer.addMenu',
+    commandId: `${PLUGIN_ID}.manage`,
+    group: 'plugin',
+    order: 90,
+  });
+
   return () => {
+    disposeAction();
+    disposeCommand();
     disposeSlot();
-    disposeHost();
   };
 }
 

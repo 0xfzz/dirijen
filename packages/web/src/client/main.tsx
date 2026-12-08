@@ -6,9 +6,10 @@
  * the workspace shell once signed in.
  */
 
-import { createClient, createClientPluginSdk } from '@dirijen/web-sdk/client';
+import { createClient, createClientPluginSdk, overlayPageExtensionPoint } from '@dirijen/web-sdk/client';
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
-import { Overridable, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
+import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import { Overridable, PluginErrorBoundary, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
 import { IconContext } from '@phosphor-icons/react';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -16,7 +17,7 @@ import { LoginScreen } from './auth/login-screen.tsx';
 import { defaultDisplayAdapter } from './display/adapter.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub, type EventHub } from './hooks/event-hub.ts';
-import { bootstrapPlugins } from './plugins/bootstrap.ts';
+import { bootstrapPlugins, startPluginLifecycleSync } from './plugins/bootstrap.ts';
 import { registerServiceWorker } from './pwa/register.ts';
 import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
 import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
@@ -34,39 +35,69 @@ const ICON_CONTEXT_VALUE = { weight: 'duotone' } as const;
 
 type AuthPhase = 'checking' | 'login' | 'ready';
 
-interface OverlayPageEntry {
-  readonly overridableId: string;
-  readonly render: (onBack: () => void) => ReactNode;
+let builtinPagesRegistered = false;
+function ensureBuiltinOverlayPages(): void {
+  if (builtinPagesRegistered) return;
+  builtinPagesRegistered = true;
+  overlayPageExtensionPoint.contribute({
+    id: 'gallery',
+    pluginId: 'host',
+    layer: 'builtin',
+    priority: 0,
+    order: 10,
+    spec: {
+      id: 'gallery',
+      path: '/gallery',
+      aliases: ['/__ui-gallery'],
+      legacyKind: 'gallery',
+      render: ({ onBack }) => (
+        <Suspense fallback={null}>
+          <LazyGalleryPage onBack={onBack} />
+        </Suspense>
+      ),
+    },
+  });
+  overlayPageExtensionPoint.contribute({
+    id: 'plugins',
+    pluginId: 'host',
+    layer: 'builtin',
+    priority: 0,
+    order: 20,
+    spec: {
+      id: 'plugins',
+      path: '/plugins',
+      legacyKind: 'plugins',
+      render: ({ onBack }) => (
+        <Suspense fallback={null}>
+          <LazyPluginsManagerPage onBack={onBack} />
+        </Suspense>
+      ),
+    },
+  });
 }
 
-/** Declarative overlay page registry mapping page ids to `<Overridable>` slots. */
-const OVERLAY_PAGE_REGISTRY: Readonly<Record<string, OverlayPageEntry>> = {
-  gallery: {
-    overridableId: 'page.gallery',
-    render: (onBack) => (
-      <Suspense fallback={null}>
-        <LazyGalleryPage onBack={onBack} />
-      </Suspense>
-    ),
-  },
-  plugins: {
-    overridableId: 'page.plugins',
-    render: (onBack) => (
-      <Suspense fallback={null}>
-        <LazyPluginsManagerPage onBack={onBack} />
-      </Suspense>
-    ),
-  },
-};
+ensureBuiltinOverlayPages();
 
 function renderOverlayPage(pageId: string, onBack: () => void): ReactNode {
-  const entry = OVERLAY_PAGE_REGISTRY[pageId];
-  const overridableId = entry?.overridableId ?? `page.${pageId}`;
+  const contribution = overlayPageExtensionPoint.find(pageId);
+  const overridableId = `page.${pageId}`;
   return (
     <Overridable
       id={overridableId}
       props={{ pageId, onBack }}
-      fallback={() => entry?.render(onBack) ?? null}
+      fallback={() => {
+        if (contribution === undefined) return null;
+        const rendered = contribution.spec.render({ pageId, onBack });
+        if (contribution.layer === 'builtin') return rendered;
+        return (
+          <PluginErrorBoundary
+            pluginId={contribution.pluginId}
+            resetKey={`${contribution.pluginId}:${pageId}`}
+          >
+            {renderWithPluginSdk(contribution.sdk, rendered)}
+          </PluginErrorBoundary>
+        );
+      }}
     />
   );
 }
@@ -90,6 +121,8 @@ function App() {
   const [events, setEvents] = useState<EventHub | null>(null);
   const [pluginsReady, setPluginsReady] = useState(false);
 
+  const overlayPageContributions = useExtensionContributions(overlayPageExtensionPoint);
+  void overlayPageContributions;
   const { route } = useRoute();
   // Gallery and plugin pages are overlays: remember the pane or conversation that
   // was open so their Back affordance returns there instead of to home.
@@ -165,15 +198,17 @@ function App() {
       return;
     }
     let active = true;
+    const sdkFactory = (pluginId: string) =>
+      createClientPluginSdk({
+        displayAdapter: defaultDisplayAdapter,
+        pluginId,
+        client,
+        events,
+      });
+    const stopSync = startPluginLifecycleSync({ client, events, sdkFactory });
     void bootstrapPlugins({
       client,
-      sdkFactory: (pluginId) =>
-        createClientPluginSdk({
-          displayAdapter: defaultDisplayAdapter,
-          pluginId,
-          client,
-          events,
-        }),
+      sdkFactory,
     })
       .catch(() => {})
       .finally(() => {
@@ -181,6 +216,7 @@ function App() {
       });
     return () => {
       active = false;
+      stopSync();
     };
   }, [authPhase, client, events]);
 

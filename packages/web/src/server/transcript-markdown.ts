@@ -3,18 +3,49 @@
  */
 
 import type { Message } from '@dirijen/core';
+import { createExtensionPoint, type PluginLayer } from '@dirijen/web-sdk';
 
 type Block = Message['blocks'][number];
 
 export type BlockMarkdownFormatter<T extends Block = Block> = (lines: string[], block: T) => void;
 
-const BLOCK_FORMATTERS = new Map<string, BlockMarkdownFormatter>();
+export const transcriptMarkdownExtensionPoint = createExtensionPoint<{
+  readonly type: string;
+  readonly format: BlockMarkdownFormatter;
+}>({
+  id: 'transcript.markdownFormatter',
+  capability: ['display:translate', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => b.priority - a.priority || a.id.localeCompare(b.id),
+});
 
-function registerBlockFormatter<K extends Block['type']>(
+export function registerBlockFormatter<K extends Block['type']>(
   type: K,
   formatter: BlockMarkdownFormatter<Extract<Block, { type: K }>>,
-): void {
-  BLOCK_FORMATTERS.set(type, formatter as BlockMarkdownFormatter);
+  options?: { readonly layer?: PluginLayer; readonly priority?: number; readonly pluginId?: string },
+): () => void;
+export function registerBlockFormatter(
+  type: string,
+  formatter: (lines: string[], block: Record<string, unknown>) => void,
+  options?: { readonly layer?: PluginLayer; readonly priority?: number; readonly pluginId?: string },
+): () => void;
+export function registerBlockFormatter(
+  type: string,
+  formatter:
+    | ((lines: string[], block: never) => void)
+    | ((lines: string[], block: Record<string, unknown>) => void),
+  options?: { readonly layer?: PluginLayer; readonly priority?: number; readonly pluginId?: string },
+): () => void {
+  return transcriptMarkdownExtensionPoint.contribute({
+    id: type,
+    pluginId: options?.pluginId ?? 'host',
+    layer: options?.layer ?? 'builtin',
+    priority: options?.priority ?? 0,
+    spec: {
+      type,
+      format: formatter as BlockMarkdownFormatter,
+    },
+  });
 }
 
 registerBlockFormatter('text', (lines, block) => {
@@ -81,9 +112,9 @@ registerBlockFormatter('error', (lines, block) => {
 });
 
 function appendBlockMarkdown(lines: string[], block: Block): void {
-  const formatter = BLOCK_FORMATTERS.get(block.type);
-  if (formatter) {
-    formatter(lines, block);
+  const contribution = transcriptMarkdownExtensionPoint.find(block.type);
+  if (contribution !== undefined) {
+    contribution.spec.format(lines, block);
     return;
   }
   lines.push('', `_${String((block as { type: string }).type)}: ${JSON.stringify(block)}_`);

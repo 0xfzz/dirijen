@@ -44,6 +44,7 @@ export type {
   PluginLogBuffer,
   PluginRouteMount,
   PluginScopedDb,
+  PluginScopedLogger,
   PluginServerContext,
   PluginTranscriptMarkdown,
   PluginWireServices,
@@ -57,10 +58,13 @@ export { definePluginServerContext } from './context.ts';
 export type {
   HookHandler,
   HookName,
+  HookPayloadFor,
+  HookPayloadMap,
   HookRegistrationOptions,
+  OperationPipelineOptions,
   ServerHookPipeline,
 } from './hooks.ts';
-export { createServerHookPipeline } from './hooks.ts';
+export { createServerHookPipeline, executeHookedOperation } from './hooks.ts';
 export {
   DEFAULT_MAX_JSON_BYTES,
   HttpError,

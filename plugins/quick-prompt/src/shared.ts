@@ -85,11 +85,22 @@ export function normalizeQuickPrompts(raw: unknown): QuickPromptItem[] {
   return out;
 }
 
+/**
+ * Decode stored quick-prompt lists from either the flat array shape
+ * (`QuickPromptItem[]`) or the legacy server-backed wrapper (`{ items: QuickPromptItem[] }`).
+ */
+export function resolveStoredQuickPrompts(raw: unknown): QuickPromptItem[] | undefined {
+  if (Array.isArray(raw)) return normalizeQuickPrompts(raw);
+  if (isRecord(raw) && Array.isArray(raw.items)) return normalizeQuickPrompts(raw.items);
+  return undefined;
+}
+
 /** Return global quick prompts plus entries scoped to `workspaceId`. */
 export function filterQuickPromptsForWorkspace(
   items: readonly QuickPromptItem[],
   workspaceId: string | undefined,
 ): QuickPromptItem[] {
+  if (!Array.isArray(items)) return [];
   return items.filter(
     (item) =>
       item.workspaceId === undefined || (workspaceId !== undefined && item.workspaceId === workspaceId),

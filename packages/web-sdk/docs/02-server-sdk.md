@@ -1,14 +1,14 @@
 # 02 — Server SDK (`@dirijen/web-sdk/server`)
 
-Plugins running on Node import only `@dirijen/web-sdk/server` (and `@dirijen/web-sdk`).
+Plugins running on Node/Bun import only `@dirijen/web-sdk/server` (and `@dirijen/web-sdk`).
 
 ## Module Hooks (`PluginServerModule`)
 
 A plugin server entry exports optional lifecycle hooks:
 
 - `onLoad(ctx)` — database migrations (`ctx.scopedDb.migrate(version, fn)`), initial state setup.
-- `onStart(ctx)` — route/middleware registration (`ctx.routes`), `ctx.hooks.use(...)`, `ctx.harness.registerProvider(...)`, event setup.
-- `onStop(ctx)` — plugin-owned cleanup when disabled or shutting down (registered routes, middlewares, hooks, and providers are also automatically unmounted by the kernel).
+- `onStart(ctx)` — route/middleware registration (`ctx.routes`), `ctx.hooks.use(...)`, `ctx.services.transcriptMarkdown.registerFormatter(...)`, `ctx.harness.registerProvider(...)`, event setup.
+- `onStop(ctx)` — plugin-owned cleanup when disabled or shutting down (registered routes, middlewares, hooks, markdown formatters, and providers are also automatically unmounted by the kernel).
 - `onSettingsChange(settings, ctx)` — invoked when schema-validated settings are updated via `PATCH /api/plugins/:id/settings`.
 
 ## `PluginServerContext` (`src/server/context.ts`)
@@ -16,20 +16,24 @@ A plugin server entry exports optional lifecycle hooks:
 | Field | Type / Capabilities |
 |---|---|
 | `dirijen`, `clientState`, `auth`, `logBuffer` | Host protocol API, client UI state, auth state, and diagnostic ring buffer |
+| `log` (`PluginScopedLogger`) | Optional pre-scoped logger (`debug`, `info`, `warn`, `error`) automatically tagging `source: 'plugin:<id>'` |
 | `db` | Shared SQLite handle (`{ db, dbPath, owned }`, requires `db:own-tables` capability) |
 | `scopedDb` (`PluginScopedDb`) | Per-plugin isolated KV (`get`, `set`, `delete`, `keys`, `all` scoped by `'global' \| 'workspace:<id>' \| 'session:<id>'`), `settings()`, `saveSettings()`, `migrate()`, `appliedMigrations()`, `transaction()` |
 | `routes` (`PluginRouteMount`) | `mount(path, honoApp)` and `use(path, middleware)` (requires `wire:routes` or `wire:override`) |
 | `hooks` (`ServerHookPipeline`) | Chainable async hook pipeline (`ctx.hooks.use(name, handler, { id?, priority? })`, requires `hooks:core`) |
-| `services` | Host services: `files`, `git`, `transcriptMarkdown.toMarkdown(messages)` |
+| `services` | Host services: `files`, `git`, `transcriptMarkdown` (`toMarkdown(messages)` + extensible `registerFormatter(type, fn, { priority? })` gated by `display:translate` / `ui:contribute`) |
 | `harness` | Registered `HarnessProvider`s + `registerProvider(provider)` (requires `harness:provider`) |
 | `events` | `publish(type, data, { sessionId? })` forwarding into `/api/events` SSE (requires `events:publish`) |
 | `wire` | Structural wire metadata (`version`, `startedAt`, `cwd`, `defaultTurnTimeoutMs`, `dirijen`, `clientState`, `logBuffer`, `auth`) |
 
 `v` (`valibot`) and Hono HTTP helpers (`HttpError`, `parseJsonBody`, `parseQuery`, `parseOptionalIntQuery`, `readBoundedRequestBytes`, `statusForErrorCode`, `DEFAULT_MAX_JSON_BYTES`) are re-exported directly from `@dirijen/web-sdk/server`.
 
-## Server Hooks (`src/server/hooks.ts`)
+## Server Hooks & Typed `OperationPipeline` (`src/server/hooks.ts`)
 
 Handlers have signature `(payload, next) => Promise<payload>`. Calling `next(modified?)` continues the chain; returning a modified payload transforms downstream values; returning an object with cancellation semantics short-circuits where supported by the host route (or throws `HttpError`). Higher `priority` executes outermost.
+
+- **`HookPayloadMap` / `HookPayloadFor<K>`:** Provides typed payload contracts for mapped core hooks (`session.beforeCreate`, `session.afterCreate`, `session.beforePrompt`, `session.afterPrompt`, `attention.*`, `plugin.*`, `messages.beforeRespond`, `events.onPublish`, etc.) while keeping `plugin.<id>.<event>` hooks open.
+- **`executeHookedOperation(options)`:** Reusable async wrapper that runs `beforeHook` (applying transforms and `{ cancel, reason }` vetoes), executes the operation, and passes the result through `afterHook`.
 
 | Hook Name | Fired Around |
 |---|---|

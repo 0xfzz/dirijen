@@ -16,7 +16,8 @@
     "lint": "biome lint packages",
     "format": "biome format --write packages",
     "check": "biome check packages",
-    "plugin:create": "bun packages/web-sdk/scripts/create-plugin.mjs"
+    "plugin:create": "bun packages/web-sdk/scripts/create-plugin.mjs",
+    "plugin:dev": "bun packages/web-sdk/scripts/dev-plugin.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

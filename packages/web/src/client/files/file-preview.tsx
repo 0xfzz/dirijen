@@ -29,7 +29,7 @@ import { useEffect, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useFilesApi } from '../hooks/app-context.tsx';
-import { defaultFilePreviewRegistry } from './previewers/registry.tsx';
+import { useFilePreviewRegistry } from './previewers/registry.tsx';
 import {
   type FilePreviewRegistry,
   type FileRef,
@@ -55,9 +55,10 @@ export function FilePreview({
   root,
   file,
   showBack = true,
-  registry = defaultFilePreviewRegistry,
+  registry: overrideRegistry,
   onBack,
 }: FilePreviewProps) {
+  const registry = useFilePreviewRegistry(overrideRegistry);
   const client = useFilesApi();
   const toast = useToast();
   const mentionLabel = referencePath(root, file.path);

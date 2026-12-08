@@ -1,16 +1,22 @@
 import type { Session } from '@dirijen/web-sdk';
+import type { HostStoreSnapshot } from '@dirijen/web-sdk/client';
+import {
+  useHostStore,
+  usePluginSdk,
+  usePluginStorage,
+  useScope,
+} from '@dirijen/web-sdk/client/plugins/react';
 import { Button, Tooltip, TooltipContent, TooltipTrigger, useToast } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { PaperPlaneTilt, Plus } from '@phosphor-icons/react';
 import { type MouseEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { fetchQuickPrompts, getQuickPromptHost, resetQuickPrompts, saveQuickPrompts } from './host.ts';
 import { QuickPromptDialog } from './quick-prompt-dialog.tsx';
 import {
   DEFAULT_QUICK_PROMPTS,
   filterQuickPromptsForWorkspace,
-  PLUGIN_ID,
+  normalizeQuickPrompts,
   type QuickPromptItem,
-  type QuickPromptListResponse,
+  resolveStoredQuickPrompts,
 } from './shared.ts';
 
 export interface ComposerSlotContext {
@@ -19,42 +25,54 @@ export interface ComposerSlotContext {
   readonly busy?: boolean;
 }
 
+const manageDialogListeners = new Set<(sessionId: string | undefined) => void>();
+
+export function openQuickPromptManager(sessionId?: string): void {
+  for (const listener of manageDialogListeners) {
+    listener(sessionId);
+  }
+}
+
 export function QuickPromptBar({ context }: { readonly context: ComposerSlotContext }) {
+  const sdk = usePluginSdk();
+  const scope = useScope();
   const toast = useToast();
-  const [items, setItems] = useState<readonly QuickPromptItem[]>(DEFAULT_QUICK_PROMPTS);
+  const sessionId = context.sessionId ?? context.session?.id ?? scope.sessionId;
+  const storeSession = useHostStore(
+    useCallback(
+      (state: HostStoreSnapshot) => state.sessions.find((candidate) => candidate.id === sessionId),
+      [sessionId],
+    ),
+  );
+  const workspaceId = context.session?.workspaceId ?? storeSession?.workspaceId ?? scope.workspaceId;
+  const busy = context.busy === true;
+
+  const [storedItems, setItems, { remove: resetStorage }] = usePluginStorage<readonly QuickPromptItem[]>(
+    'prompts',
+    {
+      scope: 'global',
+      defaultValue: DEFAULT_QUICK_PROMPTS,
+      normalize: resolveStoredQuickPrompts,
+    },
+  );
+  const items = useMemo(
+    () => resolveStoredQuickPrompts(storedItems) ?? DEFAULT_QUICK_PROMPTS,
+    [storedItems],
+  );
   const [manageOpen, setManageOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const sessionId = context.sessionId ?? context.session?.id;
-  const workspaceId = context.session?.workspaceId;
-  const busy = context.busy === true;
-
   useEffect(() => {
-    let active = true;
-    void fetchQuickPrompts()
-      .then((res) => {
-        if (active) setItems(res.items);
-      })
-      .catch(() => {
-        // Keep defaults on transient fetch errors.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const sdk = getQuickPromptHost();
-    if (!sdk?.events) return;
-    return sdk.events.subscribe((streamItem) => {
-      if (streamItem.stream !== 'plugin') return;
-      if (streamItem.pluginId !== PLUGIN_ID || streamItem.event.type !== 'prompts.updated') return;
-      const data = streamItem.event.data as QuickPromptListResponse | undefined;
-      if (data && Array.isArray(data.items)) {
-        setItems(data.items);
+    const onOpen = (targetSessionId: string | undefined): void => {
+      if (targetSessionId === undefined || targetSessionId === sessionId) {
+        setManageOpen(true);
       }
-    });
-  }, []);
+    };
+    manageDialogListeners.add(onOpen);
+    return () => {
+      manageDialogListeners.delete(onOpen);
+    };
+  }, [sessionId]);
 
   const visibleItems = useMemo(
     () => filterQuickPromptsForWorkspace(items, workspaceId),
@@ -63,9 +81,6 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
 
   const applyPrompt = useCallback(
     (item: QuickPromptItem, event: MouseEvent<HTMLButtonElement>): void => {
-      const sdk = getQuickPromptHost();
-      if (!sdk) return;
-
       const mode = event.shiftKey
         ? 'send'
         : event.altKey
@@ -74,14 +89,16 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
             ? 'send'
             : 'replace';
 
+      const targetScope = sessionId !== undefined ? { ...scope, sessionId } : scope;
       const handled = sdk.composer.loadPrompt(item.prompt, {
         mode,
-        onBusy: busy ? 'queue' : undefined,
+        scope: targetScope,
+        ...(busy ? { onBusy: 'queue' as const } : {}),
       });
 
-      if (!handled && mode === 'send' && sessionId !== undefined && sdk.api) {
-        void sdk.api
-          .call('POST', `/api/sessions/${encodeURIComponent(sessionId)}/prompt`, {
+      if (!handled && mode === 'send' && sessionId !== undefined && sdk.client?.sessions) {
+        void sdk.client.sessions
+          .prompt(sessionId, {
             text: item.prompt,
             ...(busy ? { onBusy: 'queue' } : {}),
           })
@@ -91,36 +108,34 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
           });
       }
     },
-    [busy, sessionId, toast],
+    [busy, scope, sdk, sessionId, toast],
   );
 
   const handleSaveAll = useCallback(
     async (nextItems: readonly QuickPromptItem[]): Promise<void> => {
       setSaving(true);
       try {
-        const res = await saveQuickPrompts(nextItems);
-        setItems(res.items);
+        await setItems(normalizeQuickPrompts(nextItems));
       } catch (error: unknown) {
         toast.push(error instanceof Error ? error.message : 'Failed to save quick prompts', 'destructive');
       } finally {
         setSaving(false);
       }
     },
-    [toast],
+    [setItems, toast],
   );
 
   const handleReset = useCallback(async (): Promise<void> => {
     setSaving(true);
     try {
-      const res = await resetQuickPrompts();
-      setItems(res.items);
+      await resetStorage();
       toast.push('Restored default quick prompts.', 'info');
     } catch (error: unknown) {
       toast.push(error instanceof Error ? error.message : 'Failed to reset quick prompts', 'destructive');
     } finally {
       setSaving(false);
     }
-  }, [toast]);
+  }, [resetStorage, toast]);
 
   return (
     <div

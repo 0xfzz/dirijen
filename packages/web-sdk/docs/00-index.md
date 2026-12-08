@@ -1,26 +1,29 @@
 # `@dirijen/web-sdk` — documentation
 
-Reference manual for the shared contract surface, plugin lifecycle, server/client SDKs, Unified Display IR, UI kit, and build tooling in `@dirijen/web-sdk`. For package overview and exports, see [README.md](../README.md); for the host runtime, see [`@dirijen/web`](../../web/docs/00-index.md).
+Reference manual for the shared contract surface, plugin lifecycle, generalized extension primitives, server/client SDKs, Unified Display IR, UI kit, and build tooling in `@dirijen/web-sdk`. For package overview and exports, see [README.md](../README.md); for the host runtime, see [`@dirijen/web`](../../web/docs/00-index.md).
 
 | Doc | What is in it |
 |---|---|
-| [01 — Plugin architecture](./01-plugin-architecture.md) | Dependency inversion, `DirijenPluginManifest`, layers (`LAYER_RANK`), load-order resolver (`resolvePluginOrder`), 11-state FSM (`PluginLifecycleManager`), capabilities, and scoped SQLite DB (`PluginScopedDb`). |
-| [02 — Server SDK](./02-server-sdk.md) | `@dirijen/web-sdk/server`: `PluginServerContext`, `onLoad`/`onStart`/`onStop`/`onSettingsChange`, route mounting & overrides, valibot `v`, 55 built-in hooks (`ServerHookPipeline`), events, harness providers, and HTTP errors. |
-| [03 — Client SDK & UI kit](./03-client-sdk-and-ui.md) | `@dirijen/web-sdk/client` & `@dirijen/web-sdk/ui`: `ClientPluginSdk`, `<Slot />`, `<Overridable />` + `Original` chain, `PluginErrorBoundary`, FFA hooks, segmented interface-C API ports, and UI primitives/composites. |
-| [04 — Display IR & tooling](./04-display-ir-and-tooling.md) | `@dirijen/web-sdk/display` (`DisplayUnit`, `DisplayNode`, `DisplayTranslator`, `DisplayAdapter`, `DisplayRenderer`) & `@dirijen/web-sdk/dev` (`create-plugin.mjs`, `buildPlugin`, `lintPluginUi`). |
+| [01 — Plugin architecture](./01-plugin-architecture.md) | Dependency inversion, `DirijenPluginManifest`, layers (`LAYER_RANK`), load-order resolver (`resolvePluginOrder`), 11-state FSM (`PluginLifecycleManager`), domain capability aliases (`ui:contribute`, `commands:register`, `storage:kv`), scoped SQLite DB (`PluginScopedDb`), and self-hosted `ExtensionPoint` architecture. |
+| [02 — Server SDK](./02-server-sdk.md) | `@dirijen/web-sdk/server`: `PluginServerContext`, `ctx.log`, `onLoad`/`onStart`/`onStop`/`onSettingsChange`, route mounting & overrides, valibot `v`, `HookPayloadMap` + `executeHookedOperation`, extensible `transcriptMarkdown.registerFormatter`, events, harness providers, and HTTP errors. |
+| [03 — Client SDK & UI kit](./03-client-sdk-and-ui.md) | `@dirijen/web-sdk/client`, `client/plugins/react`, & `@dirijen/web-sdk/ui`: `ClientPluginSdk`, `ExtensionPoints`, `ScopeTree` (`ScopeProvider`, `ScopedCapabilities`), `HostStore` (`useHostStore`), `CommandBus` & `KeybindingRegistry`, `<ActionBar>` / `<ActionMenuItems>`, reactive `sdk.settings` & `sdk.storage` (`usePluginStorage`), `<Slot />`, `<Overridable />`, API ports, and UI kit. |
+| [04 — Display IR & tooling](./04-display-ir-and-tooling.md) | `@dirijen/web-sdk/display` (`DisplayUnit`, `DisplayNode`, `DisplayTranslator`, `DisplayAdapter`, `DisplayRenderer`) & `@dirijen/web-sdk/dev` (`create-plugin.mjs`, `dev-plugin.mjs`, `buildPlugin` standalone Tailwind CSS compilation, `watchPlugin`, precision `lintPluginUi`). |
 
 ## Package Export Map
 
 | Entrypoint | Target | React-free? |
 |---|---|---|
-| `@dirijen/web-sdk` | `src/index.ts` | Yes (isomorphic contracts, Display IR types, manifest helpers) |
+| `@dirijen/web-sdk` | `src/index.ts` | Yes (isomorphic contracts, Display IR types, manifest helpers, `createExtensionPoint`) |
+| `@dirijen/web-sdk/contracts` | `src/contracts/index.ts` | Yes (shared interface-C and plugin control DTOs) |
 | `@dirijen/web-sdk/display` | `src/display/index.ts` | Yes (`DisplayAdapter`, `orderTranslators`, IR types) |
-| `@dirijen/web-sdk/ui` | `src/ui/index.ts` | No (shadcn primitives, shared composites, `<Slot />`, `<Overridable />`, `DisplayRenderer`) |
+| `@dirijen/web-sdk/ui` | `src/ui/index.ts` | No (shadcn primitives, shared composites, `<Slot />`, `<Overridable />`, `<ActionBar />`, `<ActionMenuItems />`, `<ScopeProvider />`, `DisplayRenderer`) |
 | `@dirijen/web-sdk/ui/utils` | `src/ui/lib/utils.ts` | DOM helper (`cn`, `resolvePortalContainer`) |
 | `@dirijen/web-sdk/ui/format` | `src/ui/lib/format.ts` | Yes (path, relative-time, title, clipboard helpers) |
-| `@dirijen/web-sdk/plugins` | `src/plugins/index.ts` | Yes (manifest schema, lifecycle FSM, resolver) |
-| `@dirijen/web-sdk/client` | `src/client/index.ts` | Yes (interface-C API ports, storage, layout, plugin SDK/registries) |
+| `@dirijen/web-sdk/styles/plugin-tokens.css` | `src/ui/styles/plugin-tokens.css` | CSS only (shared Tailwind v4 `@theme` + custom variants) |
+| `@dirijen/web-sdk/plugins` | `src/plugins/index.ts` | Yes (manifest schema, trust grants, lifecycle FSM, resolver) |
+| `@dirijen/web-sdk/client` | `src/client/index.ts` | Yes (interface-C API ports, storage, layout, plugin SDK, `ExtensionPoints`, `ScopeTree`, `CommandBus`, `HostStore`) |
 | `@dirijen/web-sdk/client/hooks` / `/*` | `src/client/hooks/*.ts` | No (React layout & viewport hooks) |
-| `@dirijen/web-sdk/client/plugins/react` | `src/client/plugins/react-context.ts` | No (React context bridge for `ClientPluginSdk`) |
-| `@dirijen/web-sdk/server` | `src/server/index.ts` | Yes (Node/Hono server context, lifecycle FSM, resolver, hooks, valibot `v`) |
-| `@dirijen/web-sdk/dev` | `src/dev/index.ts` | Yes (`Bun.build` / `esbuild` plugin bundler & AST UI linter) |
+| `@dirijen/web-sdk/client/runtime/responsive` | `src/client/runtime/responsive.ts` | Yes (viewport breakpoint constants & media queries) |
+| `@dirijen/web-sdk/client/plugins/react` | `src/client/plugins/react-context.ts` | No (`PluginProvider`, `usePluginSdk`, `ScopeProvider`, `useScope`, `useHostStore`, `useExtensionContributions`, `usePluginSettings`, `usePluginStorage`) |
+| `@dirijen/web-sdk/server` | `src/server/index.ts` | Yes (Node/Hono server context, lifecycle FSM, resolver, typed hooks / `executeHookedOperation`, valibot `v`) |
+| `@dirijen/web-sdk/dev` | `src/dev/index.ts` | Yes (`Bun.build` / `esbuild` bundler, Tailwind compilation, `watchPlugin`, AST UI linter) |

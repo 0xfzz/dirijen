@@ -1,5 +1,8 @@
 import { isVisualSourceFilename } from '@dirijen/web-sdk';
-import type { ReactNode } from 'react';
+import { type FilePreviewContributionSpec, filePreviewerExtensionPoint } from '@dirijen/web-sdk/client';
+import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import { PluginErrorBoundary } from '@dirijen/web-sdk/ui';
+import { type ReactNode, useMemo } from 'react';
 import { CodePreview } from '../code-preview.tsx';
 import { CsvPreview } from './csv-preview.tsx';
 import { FlyfishPreview } from './flyfish-preview.tsx';
@@ -158,3 +161,47 @@ export const defaultFilePreviewRegistry: FilePreviewRegistry = createFilePreview
   defaultFilePreviewAdapters,
   universalFilePreviewAdapter,
 );
+
+let builtinFilePreviewersRegistered = false;
+function ensureBuiltinFilePreviewers(): void {
+  if (builtinFilePreviewersRegistered) return;
+  builtinFilePreviewersRegistered = true;
+  defaultFilePreviewAdapters.forEach((adapter, index) => {
+    filePreviewerExtensionPoint.contribute({
+      id: adapter.id,
+      pluginId: 'host',
+      layer: 'builtin',
+      priority: 0,
+      order: index * 10,
+      spec: adapter as FilePreviewContributionSpec,
+    });
+  });
+}
+
+ensureBuiltinFilePreviewers();
+
+/** Reactive file preview registry combining self-hosted built-ins and plugin previewers. */
+export function useFilePreviewRegistry(overrideRegistry?: FilePreviewRegistry): FilePreviewRegistry {
+  const contributions = useExtensionContributions(filePreviewerExtensionPoint);
+  return useMemo(() => {
+    if (overrideRegistry !== undefined) return overrideRegistry;
+    const adapters: FilePreviewAdapter[] = contributions.map((contribution) => {
+      if (contribution.layer === 'builtin') return contribution.spec as FilePreviewAdapter;
+      const spec = contribution.spec;
+      return {
+        id: spec.id,
+        wantsText: spec.wantsText,
+        supports: (file) => spec.supports(file),
+        render: (ctx) => (
+          <PluginErrorBoundary
+            pluginId={contribution.pluginId}
+            resetKey={`${contribution.pluginId}:${spec.id}:${ctx.file.path}`}
+          >
+            {renderWithPluginSdk(contribution.sdk, spec.render(ctx))}
+          </PluginErrorBoundary>
+        ),
+      };
+    });
+    return createFilePreviewRegistry(adapters, universalFilePreviewAdapter);
+  }, [contributions, overrideRegistry]);
+}

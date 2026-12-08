@@ -3,9 +3,12 @@ import {
   applySessionFilters,
   applySessionSorts,
   getSessionExtensionsSnapshot,
+  sidebarViewExtensionPoint,
   subscribeSessionExtensions,
 } from '@dirijen/web-sdk/client';
+import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import {
+  ActionMenuItems,
   Alert,
   AlertDescription,
   Button,
@@ -17,6 +20,7 @@ import {
   EmptyState,
   IconButton,
   Overridable,
+  PluginErrorBoundary,
   ScrollArea,
   SearchInput,
   SegmentedControl,
@@ -53,12 +57,12 @@ import { assignWorkspaceTones, workspaceToneByIndex } from './workspace-tone.ts'
 export type { SidebarActions };
 
 export interface SidebarTabSpec {
-  readonly id: 'workspaces' | 'panes';
+  readonly id: string;
   readonly dataUi: string;
   readonly label: (counts: { readonly workspaces: number; readonly panes: number }) => string;
 }
 
-/** Declarative sidebar navigation tabs registry. */
+/** Declarative sidebar navigation tabs registry (also self-hosted on `sidebarViewExtensionPoint`). */
 export const SIDEBAR_TABS: readonly SidebarTabSpec[] = [
   {
     id: 'workspaces',
@@ -71,6 +75,40 @@ export const SIDEBAR_TABS: readonly SidebarTabSpec[] = [
     label: ({ panes }) => `Panes (${panes})`,
   },
 ];
+
+let builtinSidebarViewsRegistered = false;
+function ensureBuiltinSidebarViews(): void {
+  if (builtinSidebarViewsRegistered) return;
+  builtinSidebarViewsRegistered = true;
+  sidebarViewExtensionPoint.contribute({
+    id: 'workspaces',
+    pluginId: 'host',
+    layer: 'builtin',
+    priority: 0,
+    order: 10,
+    spec: {
+      id: 'workspaces',
+      dataUi: 'sidebar-view-workspaces',
+      label: ({ workspaces }) => `Workspaces (${workspaces})`,
+      render: () => null,
+    },
+  });
+  sidebarViewExtensionPoint.contribute({
+    id: 'panes',
+    pluginId: 'host',
+    layer: 'builtin',
+    priority: 0,
+    order: 20,
+    spec: {
+      id: 'panes',
+      dataUi: 'sidebar-view-panes',
+      label: ({ panes }) => `Panes (${panes})`,
+      render: () => null,
+    },
+  });
+}
+
+ensureBuiltinSidebarViews();
 
 interface SessionsSidebarProps {
   readonly sessions: readonly Session[];
@@ -124,9 +162,15 @@ export function SessionsSidebar({
 
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<'active' | 'archived'>('active');
-  const [navView, setNavView] = useState<SidebarTabSpec['id']>('workspaces');
+  const sidebarViews = useExtensionContributions(sidebarViewExtensionPoint);
+  const [navView, setNavView] = useState<string>('workspaces');
   const [draggingSession, setDraggingSession] = useState<DraggedSessionPayload | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+
+  const activeNavView = useMemo(() => {
+    if (sidebarViews.some((entry) => entry.id === navView)) return navView;
+    return sidebarViews[0]?.id ?? 'workspaces';
+  }, [navView, sidebarViews]);
 
   useEffect(() => {
     if (draggingSession === null) return;
@@ -272,6 +316,7 @@ export function SessionsSidebar({
                 <ArrowsClockwise size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span>Refresh list</span>
               </DropdownMenuItem>
+              <ActionMenuItems location="sidebar.actions.menu" scope={{ surface: 'sidebar' }} />
             </DropdownMenuContent>
           </DropdownMenu>
           {onNavigated === undefined ? null : (
@@ -287,9 +332,9 @@ export function SessionsSidebar({
         </div>
 
         <Tabs
-          value={navView}
+          value={activeNavView}
           onValueChange={(next) => {
-            const matched = SIDEBAR_TABS.find((tab) => tab.id === next);
+            const matched = sidebarViews.find((tab) => tab.id === next);
             setNavView(matched ? matched.id : 'workspaces');
           }}
           className="min-h-0 flex-1 flex-col gap-0 touch-or-compact:gap-0"
@@ -297,9 +342,18 @@ export function SessionsSidebar({
           <div className="shrink-0 space-y-2 px-2.5 py-2">
             <Slot id="sidebar.header" className="flex flex-wrap items-center gap-1" />
             <TabsList aria-label="Sidebar sections" data-ui="sidebar-view-tabs" className="w-full">
-              {SIDEBAR_TABS.map((tab) => (
-                <TabsTrigger key={tab.id} value={tab.id} data-ui={tab.dataUi} className="flex-1">
-                  {tab.label({ workspaces: workspaces.length, panes: panes.length })}
+              {sidebarViews.map((tab) => (
+                <TabsTrigger
+                  key={tab.id}
+                  value={tab.id}
+                  data-ui={tab.spec.dataUi ?? `sidebar-view-${tab.id}`}
+                  className="flex-1"
+                >
+                  {tab.spec.label({
+                    workspaces: workspaces.length,
+                    panes: panes.length,
+                    sessions: sessions.length,
+                  })}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -318,7 +372,7 @@ export function SessionsSidebar({
               className="bg-background/60 compact:text-ui-md"
             />
 
-            {navView === 'workspaces' && (archivedSessions.length > 0 || view === 'archived') ? (
+            {activeNavView === 'workspaces' && (archivedSessions.length > 0 || view === 'archived') ? (
               <SegmentedControl
                 aria-label="Conversation status filter"
                 fullWidth
@@ -341,118 +395,134 @@ export function SessionsSidebar({
           )}
 
           <ScrollArea className="min-h-0 flex-1">
-            <TabsContent value="workspaces">
-              <nav aria-label="Conversation history" className="px-2 pb-3">
-                {loading && activeList.length === 0 ? (
-                  <div className="space-y-2 px-2 py-3">
-                    <Skeleton className="h-4 w-24" />
-                    <Skeleton className="h-11 w-full rounded-lg" />
-                    <Skeleton className="h-11 w-full rounded-lg" />
-                    <span className="sr-only">Loading…</span>
-                  </div>
-                ) : groups.length === 0 ? (
-                  <div className="py-2">
-                    <Overridable
-                      id="sidebar.empty.workspaces"
-                      props={{ filter, view }}
-                      fallback={() => (
-                        <EmptyState
-                          size="compact"
-                          surface="card"
-                          icon={<ChatCircleDots size={16} aria-hidden="true" />}
-                          title={
-                            filter.trim() !== ''
-                              ? 'No matching chats'
-                              : view === 'archived'
-                                ? 'No archived chats'
-                                : 'No conversations yet'
-                          }
-                          hint={
-                            filter.trim() !== ''
-                              ? 'Try a different keyword or clear the search filter.'
-                              : view === 'archived'
-                                ? 'Archived conversations will appear here.'
-                                : 'Start a new conversation to see it grouped by workspace.'
-                          }
-                        />
-                      )}
-                    />
-                  </div>
-                ) : (
-                  groups.map((group, groupIndex) => (
-                    <WorkspaceGroupSection
-                      key={group.workspace.id}
-                      group={group}
-                      tone={workspaceTones.get(group.workspace.id) ?? workspaceToneByIndex(groupIndex)}
-                      view={view}
-                      selectedId={selectedId}
-                      openPaneIds={openPaneIds}
-                      attentionBySession={attentionBySession}
-                    />
-                  ))
-                )}
-              </nav>
-            </TabsContent>
+            {sidebarViews.some((entry) => entry.id === 'workspaces' && entry.layer === 'builtin') ? (
+              <TabsContent value="workspaces">
+                <nav aria-label="Conversation history" className="px-2 pb-3">
+                  {loading && activeList.length === 0 ? (
+                    <div className="space-y-2 px-2 py-3">
+                      <Skeleton className="h-4 w-24" />
+                      <Skeleton className="h-11 w-full rounded-lg" />
+                      <Skeleton className="h-11 w-full rounded-lg" />
+                      <span className="sr-only">Loading…</span>
+                    </div>
+                  ) : groups.length === 0 ? (
+                    <div className="py-2">
+                      <Overridable
+                        id="sidebar.empty.workspaces"
+                        props={{ filter, view }}
+                        fallback={() => (
+                          <EmptyState
+                            size="compact"
+                            surface="card"
+                            icon={<ChatCircleDots size={16} aria-hidden="true" />}
+                            title={
+                              filter.trim() !== ''
+                                ? 'No matching chats'
+                                : view === 'archived'
+                                  ? 'No archived chats'
+                                  : 'No conversations yet'
+                            }
+                            hint={
+                              filter.trim() !== ''
+                                ? 'Try a different keyword or clear the search filter.'
+                                : view === 'archived'
+                                  ? 'Archived conversations will appear here.'
+                                  : 'Start a new conversation to see it grouped by workspace.'
+                            }
+                          />
+                        )}
+                      />
+                    </div>
+                  ) : (
+                    groups.map((group, groupIndex) => (
+                      <WorkspaceGroupSection
+                        key={group.workspace.id}
+                        group={group}
+                        tone={workspaceTones.get(group.workspace.id) ?? workspaceToneByIndex(groupIndex)}
+                        view={view}
+                        selectedId={selectedId}
+                        openPaneIds={openPaneIds}
+                        attentionBySession={attentionBySession}
+                      />
+                    ))
+                  )}
+                </nav>
+              </TabsContent>
+            ) : null}
 
-            <TabsContent value="panes">
-              <div className="px-2 pb-3">
-                {loading && panes.length === 0 ? (
-                  <div className="space-y-2 px-2 py-3">
-                    <Skeleton className="h-4 w-24" />
-                    <Skeleton className="h-11 w-full rounded-lg" />
-                    <span className="sr-only">Loading…</span>
-                  </div>
-                ) : paneEntries.length === 0 ? (
-                  <div className="py-2">
-                    <Overridable
-                      id="sidebar.empty.panes"
-                      props={{ filter, onCreatePane }}
-                      fallback={() => (
-                        <EmptyState
-                          size="compact"
-                          surface="card"
-                          icon={<Columns size={16} aria-hidden="true" />}
-                          title={filter.trim() !== '' ? 'No matching panes' : 'No panes yet'}
-                          hint={
-                            filter.trim() !== ''
-                              ? 'Try a different keyword or clear the search filter.'
-                              : 'Group sessions from any workspace into one saved layout.'
-                          }
-                          action={
-                            filter.trim() === '' && onCreatePane !== undefined ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={() => onCreatePane()}
-                              >
-                                New pane
-                              </Button>
-                            ) : undefined
-                          }
-                        />
-                      )}
+            {sidebarViews.some((entry) => entry.id === 'panes' && entry.layer === 'builtin') ? (
+              <TabsContent value="panes">
+                <div className="px-2 pb-3">
+                  {loading && panes.length === 0 ? (
+                    <div className="space-y-2 px-2 py-3">
+                      <Skeleton className="h-4 w-24" />
+                      <Skeleton className="h-11 w-full rounded-lg" />
+                      <span className="sr-only">Loading…</span>
+                    </div>
+                  ) : paneEntries.length === 0 ? (
+                    <div className="py-2">
+                      <Overridable
+                        id="sidebar.empty.panes"
+                        props={{ filter, onCreatePane }}
+                        fallback={() => (
+                          <EmptyState
+                            size="compact"
+                            surface="card"
+                            icon={<Columns size={16} aria-hidden="true" />}
+                            title={filter.trim() !== '' ? 'No matching panes' : 'No panes yet'}
+                            hint={
+                              filter.trim() !== ''
+                                ? 'Try a different keyword or clear the search filter.'
+                                : 'Group sessions from any workspace into one saved layout.'
+                            }
+                            action={
+                              filter.trim() === '' && onCreatePane !== undefined ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="xs"
+                                  onClick={() => onCreatePane()}
+                                >
+                                  New pane
+                                </Button>
+                              ) : undefined
+                            }
+                          />
+                        )}
+                      />
+                    </div>
+                  ) : onOpenPane !== undefined &&
+                    onCreatePane !== undefined &&
+                    onEditPane !== undefined &&
+                    onDeletePane !== undefined &&
+                    onAssignSessionToPane !== undefined &&
+                    onRemoveSessionFromPane !== undefined ? (
+                    <PaneSection
+                      entries={paneEntries}
+                      activePaneId={activePaneId}
+                      onOpenPane={onOpenPane}
+                      onEditPane={onEditPane}
+                      onDeletePane={onDeletePane}
+                      onAssignSessionToPane={onAssignSessionToPane}
+                      onRemoveSessionFromPane={onRemoveSessionFromPane}
+                      onNavigated={onNavigated}
                     />
-                  </div>
-                ) : onOpenPane !== undefined &&
-                  onCreatePane !== undefined &&
-                  onEditPane !== undefined &&
-                  onDeletePane !== undefined &&
-                  onAssignSessionToPane !== undefined &&
-                  onRemoveSessionFromPane !== undefined ? (
-                  <PaneSection
-                    entries={paneEntries}
-                    activePaneId={activePaneId}
-                    onOpenPane={onOpenPane}
-                    onEditPane={onEditPane}
-                    onDeletePane={onDeletePane}
-                    onAssignSessionToPane={onAssignSessionToPane}
-                    onRemoveSessionFromPane={onRemoveSessionFromPane}
-                    onNavigated={onNavigated}
-                  />
-                ) : null}
-              </div>
-            </TabsContent>
+                  ) : null}
+                </div>
+              </TabsContent>
+            ) : null}
+
+            {sidebarViews
+              .filter(
+                (entry) => entry.layer !== 'builtin' || (entry.id !== 'workspaces' && entry.id !== 'panes'),
+              )
+              .map((entry) => (
+                <TabsContent key={entry.id} value={entry.id}>
+                  <PluginErrorBoundary pluginId={entry.pluginId} resetKey={`${entry.pluginId}:${entry.id}`}>
+                    {renderWithPluginSdk(entry.sdk, entry.spec.render({ filter, loading, error }))}
+                  </PluginErrorBoundary>
+                </TabsContent>
+              ))}
           </ScrollArea>
         </Tabs>
 
@@ -511,6 +581,7 @@ export function SessionsSidebar({
                       <span>Sign out</span>
                     </DropdownMenuItem>
                   )}
+                  <ActionMenuItems location="sidebar.footer.menu" scope={{ surface: 'sidebar' }} />
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>

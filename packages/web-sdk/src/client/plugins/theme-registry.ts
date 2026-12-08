@@ -2,6 +2,8 @@
  * Theme registration (PRD §4.2).
  */
 
+import { createExtensionPoint } from '../../shared/extension-registry.ts';
+
 export interface DirijenTheme {
   readonly id: string;
   readonly name: string;
@@ -9,49 +11,45 @@ export interface DirijenTheme {
   readonly css?: string;
 }
 
-const themes = new Map<string, DirijenTheme>();
-/** Owner token per theme id so teardown only removes the registration that still owns it. */
-const themeOwners = new Map<string, symbol>();
-const cssLayers = new Map<string, string>();
-const themeListeners = new Set<() => void>();
-let themeVersion = 0;
+export const themeExtensionPoint = createExtensionPoint<DirijenTheme>({
+  id: 'ui.theme',
+  capability: 'theme:register',
+  dedupeById: true,
+  sort: (a, b) => a.seq - b.seq,
+});
 
-function emitThemeChange(): void {
-  themeVersion += 1;
-  for (const listener of themeListeners) {
-    listener();
-  }
-}
+const cssLayers = new Map<string, string>();
+/** Owner token per theme id so CSS teardown only clears layers still owned by that theme. */
+const themeCssOwners = new Map<string, symbol>();
 
 export function subscribeThemeRegistry(listener: () => void): () => void {
-  themeListeners.add(listener);
-  return () => {
-    themeListeners.delete(listener);
-  };
+  return themeExtensionPoint.subscribe(listener);
 }
 
 export function getThemeRegistrySnapshot(): number {
-  return themeVersion;
+  return themeExtensionPoint.getSnapshot();
 }
 
-export function registerTheme(theme: DirijenTheme): () => void {
+export function registerTheme(theme: DirijenTheme, options?: { readonly pluginId?: string }): () => void {
   const owner = Symbol(theme.id);
-  themes.set(theme.id, theme);
-  themeOwners.set(theme.id, owner);
+  themeCssOwners.set(theme.id, owner);
   const disposeCss = theme.css !== undefined ? injectCssLayer(theme.css, `theme:${theme.id}`) : undefined;
-  emitThemeChange();
+  const disposeEntry = themeExtensionPoint.contribute({
+    id: theme.id,
+    pluginId: options?.pluginId ?? theme.id,
+    spec: theme,
+  });
   return () => {
-    disposeCss?.();
-    // A later plugin may have shadowed this id; its teardown must not remove the
-    // survivor. Only the current owner's dispose deletes the theme entry.
-    if (themeOwners.get(theme.id) !== owner) return;
-    themeOwners.delete(theme.id);
-    if (themes.delete(theme.id)) emitThemeChange();
+    disposeEntry();
+    if (themeCssOwners.get(theme.id) === owner) {
+      themeCssOwners.delete(theme.id);
+      disposeCss?.();
+    }
   };
 }
 
 export function getRegisteredThemes(): readonly DirijenTheme[] {
-  return [...themes.values()];
+  return themeExtensionPoint.resolved().map((entry) => entry.spec);
 }
 
 export const PLUGIN_CSS_LAYER = 'dirijen-plugins';

@@ -50,9 +50,9 @@ Each adapter package owns **one** external coding-agent CLI—its flags, wire di
 
 | Package | Role |
 |---|---|
-| [`@dirijen/web-sdk`](packages/web-sdk) | **Web plugin & UI SDK** (dependency-inversion layer): shared wire contracts & API ports, plugin manifest/lifecycle/resolver, `ServerHookPipeline`, `ClientPluginSdk`, Unified Display IR (`DisplayRenderer`), reusable UI primitives/composites, and plugin bundler/linter (`buildPlugin`, `lintPluginUi`). |
+| [`@dirijen/web-sdk`](packages/web-sdk) | **Web plugin & UI SDK** (dependency-inversion layer): shared wire contracts & API ports, plugin manifest/lifecycle/resolver, `ExtensionPoint`s, `ScopeTree` & `CommandBus`, `HostStore`, reactive `sdk.storage`/`sdk.settings`, `ServerHookPipeline` / `executeHookedOperation`, `ClientPluginSdk`, Unified Display IR (`DisplayRenderer`), reusable UI primitives/composites, and plugin bundler/linter (`buildPlugin`, `watchPlugin`, `lintPluginUi`). |
 | [`@dirijen/cli`](packages/cli) | Terminal client (`dirijen`), `runOnce` helper, and cross-adapter contract conformance runner (`C1`–`C18`). |
-| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` (with `node:http` fallback) + `Hono` server hosting one `createDirijen()` instance over interface C (87 routes across 15 modules: sessions, workspaces, multi-pane layouts, git, files, attachments, logs, plugins), plus React + Tailwind v4 + shadcn + universal file viewer browser UI. |
+| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` (with `node:http` fallback) + `Hono` server hosting one `createDirijen()` instance over interface C (91 routes across 15 modules: sessions, workspaces, multi-pane layouts, git, files, attachments, logs, plugins), plus React + Tailwind v4 + shadcn + universal file viewer browser UI. |
 
 ## Quick start
 
@@ -90,7 +90,7 @@ await dirijen.close();
 - [`packages/core/docs/customization/00-index.md`](packages/core/docs/customization/00-index.md): how to write and share your own wrapper.
 - [`packages/web/README.md`](packages/web/README.md): the `@dirijen/web` server, UI and interface C wire.
 - [`packages/web-sdk/README.md`](packages/web-sdk/README.md): `@dirijen/web-sdk` plugin contracts, server/client SDKs, Display IR, and UI kit.
-- Workspace plugins live in [`plugins/`](plugins) (`example-stats`, `quick-prompt`) or run `bun run plugin:create -- <id>`.
+- Workspace plugins live in [`plugins/`](plugins) (`example-stats`, `quick-prompt`); scaffold new ones with `bun run plugin:create -- <id>` and run live dev rebuilds with `bun run plugin:dev -- --root plugins/<id> --watch`.
 
 ## Status
 

@@ -31,7 +31,7 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 | `plugins` | Discovered/installed plugin registry (`source_type`, `source_path`, `version`, `enabled`, `load_order`, `priority_override`, `granted_caps_json`, `status`, `last_error`) |
 | `plugin_settings` | Schema-validated per-plugin settings JSON |
 | `plugin_migrations` | Versioned plugin migration ledger (`plugin_id`, `version`, `applied_at`) |
-| `plugin_kv` | Scoped per-plugin KV (`global`, `workspace:<id>`, `session:<id>`) |
+| `plugin_kv` | Scoped per-plugin KV (`global`, `workspace:<id>`, `session:<id>`), exposed to server plugins via `ctx.db` and `storage:kv`-granted client plugins via `/api/plugins/:id/kv` |
 
 ## Configuration & CLI Flags
 

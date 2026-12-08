@@ -10,7 +10,7 @@
  * plugin that throws is quarantined (`error`) without aborting the rest.
  */
 
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Dirijen } from '@dirijen/core';
@@ -20,9 +20,12 @@ import type {
   PluginFilesService,
   PluginGitService,
   PluginHarnessProvider,
+  PluginScopedDb,
+  PluginScopedLogger,
   PluginServerContext,
   PluginServerModule,
   PluginSnapshot,
+  PluginTranscriptMarkdown,
   PluginWireServices,
   ResolvedPlugin,
   ServerHookPipeline,
@@ -44,7 +47,7 @@ import { isPathInside } from '../files/fs-safety.ts';
 import * as gitService from '../git/git-panel.ts';
 import type { HarnessProvider } from '../harness-registry.ts';
 import type { LogBuffer } from '../log-buffer.ts';
-import { toMarkdown } from '../transcript-markdown.ts';
+import { registerBlockFormatter, toMarkdown } from '../transcript-markdown.ts';
 import { discoverPlugins, type PluginSource } from './discovery.ts';
 import { createPluginEventBus, type PluginEventBus } from './events.ts';
 import { createPluginAuthService, createPluginClientState } from './readonly-ports.ts';
@@ -91,6 +94,7 @@ export interface PluginManager {
   readonly sources: readonly PluginSource[];
   readonly safeMode: boolean;
   readonly events: PluginEventBus;
+  scopedDb(pluginId: string): PluginScopedDb;
   list(): PluginSnapshot[];
   bootstrap(): PluginSnapshot[];
   /** Mount active `wire:override` plugin sub-apps ahead of host routes. */
@@ -131,7 +135,13 @@ async function loadServerModule(plugin: ResolvedPlugin): Promise<PluginServerMod
   if (!entry) return null;
   const entryPath = resolveContainedEntry(plugin.root, entry);
   if (!entryPath) return null;
-  const imported = (await import(pathToFileURL(entryPath).href)) as Record<string, unknown>;
+  let cacheTag = '';
+  try {
+    cacheTag = `?rev=${Math.trunc(statSync(entryPath).mtimeMs)}`;
+  } catch {
+    cacheTag = '';
+  }
+  const imported = (await import(`${pathToFileURL(entryPath).href}${cacheTag}`)) as Record<string, unknown>;
   const candidate = imported.default ?? imported;
   if (typeof candidate !== 'object' || candidate === null) return null;
   return candidate as PluginServerModule;
@@ -296,6 +306,17 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
         return rawScopedDb.migrate(version, up);
       },
     };
+    const logSource = `plugin:${pluginId}` as const;
+    const scopedLog: PluginScopedLogger = Object.freeze<PluginScopedLogger>({
+      debug: (message, data) =>
+        options.logBuffer.push({ level: 'debug', source: logSource, message, ...(data ? { data } : {}) }),
+      info: (message, data) =>
+        options.logBuffer.push({ level: 'info', source: logSource, message, ...(data ? { data } : {}) }),
+      warn: (message, data) =>
+        options.logBuffer.push({ level: 'warn', source: logSource, message, ...(data ? { data } : {}) }),
+      error: (message, data) =>
+        options.logBuffer.push({ level: 'error', source: logSource, message, ...(data ? { data } : {}) }),
+    });
 
     const pluginHooks: ServerHookPipeline = {
       use(name, handler, hookOpts) {
@@ -320,6 +341,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
       clientState: pluginClientState,
       auth: pluginAuth,
       logBuffer: options.logBuffer,
+      log: scopedLog,
       // The raw kernel `SqlDatabase` is a privileged handle: gate it behind
       // `db:own-tables` so an untrusted plugin cannot read or write host rows.
       // The scoped DB (KV/settings/migrations) remains available regardless.
@@ -393,7 +415,19 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
           readGitHistory: (root) => gitService.readGitHistory(root),
           readGitStatus: (root, scope) => gitService.readGitStatus(root, scope),
         }),
-        transcriptMarkdown: Object.freeze({ toMarkdown }),
+        transcriptMarkdown: Object.freeze<PluginTranscriptMarkdown>({
+          toMarkdown,
+          registerFormatter: (type, formatter, fmtOpts) => {
+            assertCap('display:translate', `register transcript markdown formatter '${type}'`);
+            const dispose = registerBlockFormatter(type, formatter, {
+              layer: manager.get(pluginId).layer as 'user' | 'builtin',
+              priority: fmtOpts?.priority ?? 10,
+              pluginId,
+            });
+            manager.onDispose(pluginId, dispose);
+            return dispose;
+          },
+        }),
       },
       routes: {
         mount(path, subApp) {
@@ -479,6 +513,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     sources: options.sources,
     safeMode: options.safeMode === true,
     events: pluginEvents,
+    scopedDb: (pluginId: string) => createPluginScopedDb(options.db, pluginId),
     list: () => manager.list(),
     bootstrap: () => manager.activeClientPlugins(),
     mountOverrideRoutes(app) {

@@ -1,8 +1,19 @@
 import type { AdapterSummary, Message, Session } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Button, Overridable, Slot } from '@dirijen/web-sdk/ui';
+import {
+  type TranscriptViewportCapability,
+  TranscriptViewportCapabilityToken,
+} from '@dirijen/web-sdk/client';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Overridable,
+  Slot,
+  useProvideScopedCapability,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { WarningCircle } from '@phosphor-icons/react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { DisplaySessionProvider } from '../display/adapter.tsx';
 import { useApp, useSessionSync } from '../hooks/app-context.tsx';
 import { useThread } from '../hooks/use-thread.ts';
@@ -90,6 +101,32 @@ export function SessionPane({
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   };
+
+  const transcriptViewport = useMemo<TranscriptViewportCapability>(
+    () => ({
+      scrollToBottom: () => {
+        const scroller = paneRef.current?.querySelector(
+          '[data-slot="scroll-area-viewport"], [data-transcript-scroll]',
+        );
+        if (scroller instanceof HTMLElement) {
+          scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+        }
+      },
+      scrollToMessage: (messageId) => {
+        const target = paneRef.current?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+        if (target instanceof HTMLElement) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      },
+    }),
+    [],
+  );
+
+  useProvideScopedCapability(TranscriptViewportCapabilityToken, transcriptViewport, {
+    workspaceId: session.workspaceId,
+    sessionId: session.id,
+    surface: 'transcript',
+  });
 
   const handleCloseThisPane = multiPane
     ? () => {
