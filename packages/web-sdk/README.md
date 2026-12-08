@@ -53,6 +53,6 @@ packages/web-sdk/
 |---|---|
 | [`docs/00-index.md`](./docs/00-index.md) | Package index and subpath export map. |
 | [`docs/01-plugin-architecture.md`](./docs/01-plugin-architecture.md) | Manifests, layers, load-order resolver, lifecycle FSM, capabilities, scoped SQLite access. |
-| [`docs/02-server-sdk.md`](./docs/02-server-sdk.md) | `@dirijen/web-sdk/server`: `PluginServerContext`, lifecycle hooks, route mounting, `ServerHookPipeline`. |
-| [`docs/03-client-sdk-and-ui.md`](./docs/03-client-sdk-and-ui.md) | `@dirijen/web-sdk/client` & `@dirijen/web-sdk/ui`: `ClientPluginSdk`, `<Slot />`, `<Overridable />`, API ports, UI kit. |
+| [`docs/02-server-sdk.md`](./docs/02-server-sdk.md) | `@dirijen/web-sdk/server`: `PluginServerContext`, lifecycle hooks, `ctx.scopedDb`, route mounting, `ServerHookPipeline`. |
+| [`docs/03-client-sdk-and-ui.md`](./docs/03-client-sdk-and-ui.md) | `@dirijen/web-sdk/client` & `@dirijen/web-sdk/ui`: `ClientPluginSdk` (including `composer.loadPrompt`), `<Slot />`, `<Overridable />`, API ports, UI kit. |
 | [`docs/04-display-ir-and-tooling.md`](./docs/04-display-ir-and-tooling.md) | Unified Display IR & `buildPlugin()` / `lintPluginUi()` / `create-plugin.mjs`. |

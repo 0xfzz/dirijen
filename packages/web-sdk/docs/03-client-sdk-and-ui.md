@@ -4,7 +4,7 @@ Browser plugins run as bundled ESM modules loaded by `@dirijen/web` against the 
 
 ## `ClientPluginSdk` (`src/client/plugins/context.ts`)
 
-Each client plugin entrypoint (`export function setup(sdk: ClientPluginSdk)` or default export returning an optional cleanup callback) receives a scoped SDK that tracks every registration for automatic cleanup via `sdk.disposeAll()` on disable/unload:
+Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` or `export default { activate }` returning an optional cleanup callback) receives a scoped SDK that tracks every registration for automatic cleanup via `sdk.disposeAll()` on disable/unload:
 
 | Namespace | Methods |
 |---|---|
@@ -12,7 +12,7 @@ Each client plugin entrypoint (`export function setup(sdk: ClientPluginSdk)` or 
 | `sdk.ui` | `slot(slotId, item)` (or `registerSlotItem`), `panel(registration)` (right-sidebar inspector panel, kept live by the host), `wrap(targetId, wrapper, opts?)`, `replace(targetId, component, opts?)`, `disable(targetId, opts?)`, `registerComponentOverride` |
 | `sdk.events` | `subscribe(listener)` over the host interface-C stream (only injected by hosts that own an event bus; dispose with the returned function). Items carry `stream: 'agent' | 'runtime' | 'plugin' | 'pane'`; `pane.created` / `pane.updated` / `pane.deleted` frames are live-only (no replay cursor) and describe saved panes, e.g. `{ paneId, event: { type, pane } }` |
 | `sdk.api` | `call(method, path, body?)` and `openSseStream(opts)` for plugin-owned server routes, reusing the host transport's auth/refresh/reconnect (only injected by hosts that expose the wire client) |
-| `sdk.composer` | `interceptSubmit(handler, opts?)` (modify text/attachments/references or `{ cancel: true, reason? }` before submit) |
+| `sdk.composer` | `interceptSubmit(handler, opts?)` (modify text/attachments/references or cancel before submit), `loadPrompt(text, opts?)` (`mode?: 'replace' \| 'append' \| 'send'`, `onBusy?: 'queue' \| 'steer'`; requires `'composer:providers'`) |
 | `sdk.thread` | `addEventFolder({ id?, initial?, reduce })` (folds incoming SSE `StreamItem`s) |
 | `sdk.sessions` | `extendFilter(fn, opts?)`, `extendSort(fn, opts?)` (integrated into the host session sidebar) |
 | `sdk.theme` | `registerTheme(theme)`, `injectCssLayer(css, layerId?)` |
@@ -29,7 +29,7 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 
 ## UI Extensibility (`src/ui/runtime/`)
 
-- **`<Slot id="..." context={...} fallback={...} alwaysRender? />`:** Renders registered plugin slot items sorted by `order` descending, filtered by `when?.(context)`. Returns `null` when empty unless `alwaysRender` is set or `fallback` is supplied. Each plugin item renders inside `<PluginErrorBoundary>`.
+- **`<Slot id="..." context={...} fallback={...} alwaysRender? />`:** Renders registered plugin slot items sorted by `order` ascending (tie-broken by `id`), filtered by `when?.(context)`. Returns `null` when empty unless `alwaysRender` is set or `fallback` is supplied. Each plugin item renders inside `<PluginErrorBoundary>`.
 - **`<Overridable id="..." props={...} fallback={(props) => <JSX />} />`:**
   - Composes overrides registered for `id` sorted by `priority` descending (tie-broken by `pluginId`):
   - `mode: 'disable'` suppresses rendering (returns `null`).

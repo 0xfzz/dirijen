@@ -18,7 +18,7 @@ Because shared UI primitives and composites live in `packages/web-sdk/src/ui/com
 
 ## Extensibility Surfaces in the Shell
 
-Host components expose named [`<Slot />` and `<Overridable />`](../../web-sdk/docs/03-client-sdk-and-ui.md) mount points and wire all `DisplayDomain` surfaces through `src/client/display/adapter.tsx` (`DisplayTarget`) and `src/client/display/renderer.tsx` (`setDisplayRenderEnhancers` for Markdown, `@speed-highlight/core`, and `diff`):
+Host components expose named [`<Slot />` and `<Overridable />`](../../web-sdk/docs/03-client-sdk-and-ui.md) mount points and wire all `DisplayDomain` surfaces through `src/client/display/adapter.tsx` (`DisplayTarget` + `DisplaySessionProvider`, which propagates `input.context.session` cleanly inside `SessionPane`) and `src/client/display/renderer.tsx` (`setDisplayRenderEnhancers` for Markdown, `@speed-highlight/core`, and `diff`):
 
 - **`<Overridable />` IDs:** `app.login`, `app.root`, `app.onboarding`, `shell.sidebar`, `shell.layout`, `shell.inspector`, `sidebar.panes`, `pane.dialog`, `pane.bar`, `pane.emptySlot`, `thread.pane`, `thread.header`, `composer.root`, `inspector.panel`, `file.preview.header`.
 - **`<Slot />` IDs:** `nav.pages`, `shell.banner`, `sidebar.header`, `sidebar.footer`, `pane.card.actions`, `pane.bar.left`, `pane.bar.actions`, `pane.emptySlot.options`, `thread.empty`, `thread.header.right`, `transcript.above`, `transcript.below`, `composer.above`, `composer.below`, `composer.actions.left`, `composer.actions.right`, `inspector.header`, `file.preview.actions`.
