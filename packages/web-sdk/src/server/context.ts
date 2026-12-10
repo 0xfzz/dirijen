@@ -9,6 +9,7 @@
  */
 
 import type {
+  AgentAdapter,
   Session as CoreSession,
   Dirijen,
   Message,
@@ -19,6 +20,7 @@ import type {
   SqlStatement,
 } from '@dirijen/core';
 import type { Hono, MiddlewareHandler } from 'hono';
+import type { ManagedAdapterSnapshot } from '../contracts/adapters.ts';
 import type {
   GitPanelHistoryOutcome,
   GitPanelScope,
@@ -193,13 +195,38 @@ export interface PluginWireServices {
 }
 
 /** A harness provider a plugin may contribute (mirrors the kernel registry). */
+/**
+ * A harness a plugin contributes.
+ *
+ * A `harness:provider` plugin can bring an actual wrapper, not just a name: the
+ * host registers the returned `AgentAdapter`(s) into core's dynamic registry
+ * (source `'plugin'`) the moment the plugin starts, and unregisters them when it
+ * stops — so enabling/disabling/reloading a plugin needs no server restart.
+ *
+ * `createAdapterSpecs` carries the zero-build case (`ExecAdapterSpec` values),
+ * which the host compiles with `@dirijen/exec` exactly as `--adapter` does.
+ * Declaring only `id` is still legal: the provider then just appears in the
+ * catalogue, which is what an informational contribution looks like.
+ */
 export interface PluginHarnessProvider {
   readonly id: string;
+  readonly displayName?: string;
+  readonly description?: string;
+  createAdapters?(): Promise<readonly AgentAdapter[]> | readonly AgentAdapter[];
+  createAdapterSpecs?(): Promise<readonly unknown[]> | readonly unknown[];
 }
 
 export interface PluginHarnessAccess {
   readonly providers: readonly PluginHarnessProvider[];
-  registerProvider?: (provider: PluginHarnessProvider) => () => void;
+  /** Read-only snapshots of every harness known to the host control plane. */
+  readonly listManaged?: () => Promise<readonly ManagedAdapterSnapshot[]>;
+  /** Read-only snapshot for a single managed harness (`null` if unknown). */
+  readonly getManaged?: (id: string) => Promise<ManagedAdapterSnapshot | null>;
+  /**
+   * Contribute a harness. Returns a disposer; the host also disposes it when the
+   * plugin is disabled, reloaded or uninstalled, so a plugin never has to.
+   */
+  registerProvider: (provider: PluginHarnessProvider) => () => void;
 }
 
 export interface PluginEventsAccess {

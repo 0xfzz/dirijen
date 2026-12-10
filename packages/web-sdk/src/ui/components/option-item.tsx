@@ -42,7 +42,7 @@ export function OptionListItem({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="truncate text-ui-md">{label}</div>
+        <div className="truncate text-ui-sm touch-or-compact:text-ui-md">{label}</div>
         {description === undefined ? null : (
           <div
             className={cn(
@@ -55,9 +55,7 @@ export function OptionListItem({
         )}
       </div>
       {trailing ??
-        (selected ? (
-          <Check size={14} weight="duotone" className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
-        ) : null)}
+        (selected ? <Check size={14} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" /> : null)}
     </Button>
   );
 }

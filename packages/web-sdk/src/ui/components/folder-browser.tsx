@@ -92,6 +92,7 @@ export function FolderBrowser({
         setFilter('');
         setNewName('');
         setCreating(false);
+        onSelect(next.path);
       })
       .catch((caught: unknown) => {
         setError(caught instanceof Error ? caught.message : String(caught));
@@ -112,7 +113,7 @@ export function FolderBrowser({
             if (data?.parent) visit(data.parent);
           }}
         >
-          <ArrowUp size={14} weight="duotone" aria-hidden="true" />
+          <ArrowUp size={14} aria-hidden="true" />
         </IconButton>
         <IconButton
           label="Home folder"
@@ -122,7 +123,7 @@ export function FolderBrowser({
             if (data) visit(data.home);
           }}
         >
-          <House size={14} weight="duotone" aria-hidden="true" />
+          <House size={14} aria-hidden="true" />
         </IconButton>
         <div
           className="min-w-[8rem] flex-1 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 font-mono text-ui-xs text-muted-foreground"
@@ -138,11 +139,7 @@ export function FolderBrowser({
             onClick={() => onSelect(data.path)}
             className="shrink-0 gap-1"
           >
-            {currentSelected ? (
-              <Check size={12} weight="duotone" aria-hidden="true" />
-            ) : (
-              <Plus size={12} weight="duotone" aria-hidden="true" />
-            )}
+            {currentSelected ? <Check size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}
             <span>{currentSelected ? 'Added' : selectCurrentLabel}</span>
           </Button>
         )}
@@ -172,11 +169,7 @@ export function FolderBrowser({
             }}
             className="shrink-0 gap-1.5 coarse:h-11"
           >
-            {creating ? (
-              <X size={13} weight="duotone" aria-hidden="true" />
-            ) : (
-              <FolderPlus size={13} weight="duotone" aria-hidden="true" />
-            )}
+            {creating ? <X size={13} aria-hidden="true" /> : <FolderPlus size={13} aria-hidden="true" />}
             <span>{creating ? 'Cancel' : 'New folder'}</span>
           </Button>
         )}
@@ -187,6 +180,8 @@ export function FolderBrowser({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
+            // Radix portals keep React event bubbling through the composer form.
+            event.stopPropagation();
             submitCreate();
           }}
           className="flex items-center gap-1.5"
@@ -246,19 +241,9 @@ export function FolderBrowser({
                   className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
                 >
                   {entry.isWorktree ? (
-                    <GitBranch
-                      size={14}
-                      weight="duotone"
-                      className="shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
+                    <GitBranch size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                   ) : (
-                    <FolderSimple
-                      size={14}
-                      weight="duotone"
-                      className="shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
+                    <FolderSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                   )}
                   <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
                     {entry.name}
@@ -282,11 +267,7 @@ export function FolderBrowser({
                     isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  {isPicked ? (
-                    <Check size={13} weight="duotone" aria-hidden="true" />
-                  ) : (
-                    <Plus size={13} weight="duotone" aria-hidden="true" />
-                  )}
+                  {isPicked ? <Check size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
                 </IconButton>
               </li>
             );

@@ -8,7 +8,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 
 const buttonVariants = cva(
-  "relative inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg text-ui-md font-medium select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive",
+  "relative inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg text-ui-sm touch-or-compact:text-ui-md font-medium select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive",
   {
     variants: {
       variant: {
@@ -25,12 +25,12 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-3.5 py-2 has-[>svg]:px-3 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
-        sm: "h-8 gap-1.5 px-3 text-ui-sm has-[>svg]:px-2.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
-        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2",
+        default: "h-9 px-3.5 py-2 has-[>svg]:px-3 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
+        sm: "h-8 gap-1.5 px-3 text-ui-sm has-[>svg]:px-2.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
+        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
         lg: "h-10 px-5 has-[>svg]:px-4",
-        icon: "size-9 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-1",
-        "icon-sm": "size-7 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2",
+        icon: "size-9 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
+        "icon-sm": "size-7 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
       },
       shape: {
         default: "",

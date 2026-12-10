@@ -17,6 +17,7 @@ import {
   type RegisteredContribution,
 } from '../../shared/extension-registry.ts';
 import { actionContributionExtensionPoint } from './actions.ts';
+import { changeExtractorExtensionPoint } from './change-extractors.ts';
 import {
   commandExtensionPoint,
   commandInterceptorExtensionPoint,
@@ -164,6 +165,42 @@ export const completionProviderExtensionPoint = createExtensionPoint<InputComple
   sort: (a, b) => b.priority - a.priority || a.order - b.order || a.id.localeCompare(b.id),
 });
 
+export interface SettingsSectionContext {
+  readonly sessionId?: string | undefined;
+}
+
+/** Declarative specification for a category panel inside the unified `⌘,` Settings modal. */
+export interface SettingsSectionSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly description?: string | undefined;
+  /** Nav glyph. Built-ins supply their own; plugin sections fall back to a puzzle piece. */
+  readonly icon?: ReactNode | undefined;
+  readonly render: (ctx: SettingsSectionContext) => ReactNode;
+}
+
+/**
+ * Built-in categories first, then plugin layers, each in declared order.
+ * `dedupeById` still lets a higher layer replace a built-in by reusing its id.
+ */
+const SETTINGS_LAYER_ORDER: Readonly<Record<string, number>> = {
+  kernel: 0,
+  builtin: 1,
+  harness: 2,
+  user: 3,
+  override: 4,
+};
+
+export const settingsSectionExtensionPoint = createExtensionPoint<SettingsSectionSpec>({
+  id: 'settings.section',
+  capability: ['ui:pages', 'ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) =>
+    (SETTINGS_LAYER_ORDER[a.layer] ?? 3) - (SETTINGS_LAYER_ORDER[b.layer] ?? 3) ||
+    a.order - b.order ||
+    a.id.localeCompare(b.id),
+});
+
 export const ExtensionPoints = {
   inspectorPanel: inspectorPanelExtensionPoint,
   paneTemplate: paneTemplateExtensionPoint,
@@ -173,6 +210,7 @@ export const ExtensionPoints = {
   threadEventFolder: threadEventFolderExtensionPoint,
   theme: themeExtensionPoint,
   overlayPage: overlayPageExtensionPoint,
+  settingsSection: settingsSectionExtensionPoint,
   sidebarView: sidebarViewExtensionPoint,
   filePreviewer: filePreviewerExtensionPoint,
   completionProvider: completionProviderExtensionPoint,
@@ -180,4 +218,5 @@ export const ExtensionPoints = {
   commandInterceptor: commandInterceptorExtensionPoint,
   keybinding: keybindingExtensionPoint,
   action: actionContributionExtensionPoint,
+  changeExtractor: changeExtractorExtensionPoint,
 } as const;

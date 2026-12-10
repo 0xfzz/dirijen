@@ -45,12 +45,10 @@ function ToastViewport({ className, ...props }: React.ComponentProps<"output">) 
 }
 
 const TOAST_ICONS = {
-  info: <Info size={16} weight="duotone" className="shrink-0 text-info" aria-hidden="true" />,
-  success: <CheckCircle size={16} weight="duotone" className="shrink-0 text-positive" aria-hidden="true" />,
-  warning: <Warning size={16} weight="duotone" className="shrink-0 text-warning" aria-hidden="true" />,
-  destructive: (
-    <WarningCircle size={16} weight="duotone" className="shrink-0 text-destructive" aria-hidden="true" />
-  ),
+  info: <Info size={16} className="shrink-0 text-info" aria-hidden="true" />,
+  success: <CheckCircle size={16} className="shrink-0 text-positive" aria-hidden="true" />,
+  warning: <Warning size={16} className="shrink-0 text-warning" aria-hidden="true" />,
+  destructive: <WarningCircle size={16} className="shrink-0 text-destructive" aria-hidden="true" />,
 } as const;
 
 export interface ToastAction {
@@ -98,7 +96,7 @@ function Toast({ variant, className, action, onDismiss, children, ...props }: To
           className="shrink-0 text-muted-foreground hover:text-foreground"
           onClick={onDismiss}
         >
-          <X size={14} weight="duotone" aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </Button>
       ) : null}
     </div>

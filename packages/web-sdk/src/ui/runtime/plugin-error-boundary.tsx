@@ -48,7 +48,7 @@ export function PluginRecoveryCard({
     <Card className={cn('bg-warning-soft', className)} data-display-recovery="true">
       <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <WarningCircle size={15} weight="duotone" className="shrink-0 text-warning" aria-hidden="true" />
+          <WarningCircle size={15} className="shrink-0 text-warning" aria-hidden="true" />
           <CardTitle className="truncate text-ui-sm">
             {pluginId !== undefined
               ? `Plugin "${pluginId}" failed to render`

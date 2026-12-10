@@ -62,12 +62,30 @@ export type HookName =
   | 'plugin.afterEnable'
   | 'plugin.beforeDisable'
   | 'plugin.afterDisable'
+  | 'plugin.beforeReload'
+  | 'plugin.afterReload'
   | 'plugin.beforeReorder'
   | 'plugin.afterReorder'
   | 'plugin.beforeUpdateSettings'
   | 'plugin.afterUpdateSettings'
   | 'plugin.beforeUninstall'
   | 'plugin.afterUninstall'
+  | 'adapter.beforeInstall'
+  | 'adapter.afterInstall'
+  | 'adapter.beforeEnable'
+  | 'adapter.afterEnable'
+  | 'adapter.beforeDisable'
+  | 'adapter.afterDisable'
+  | 'adapter.beforeReload'
+  | 'adapter.afterReload'
+  | 'adapter.beforeProbe'
+  | 'adapter.afterProbe'
+  | 'adapter.beforeLogin'
+  | 'adapter.afterLogin'
+  | 'adapter.beforeUpdateSettings'
+  | 'adapter.afterUpdateSettings'
+  | 'adapter.beforeUninstall'
+  | 'adapter.afterUninstall'
   | 'messages.beforeRespond'
   | 'events.onPublish'
   // Plugin-owned hooks are namespaced as `plugin.<id>.<event>`.
@@ -118,6 +136,8 @@ export interface HookPayloadMap {
   'plugin.afterEnable': { plugin: unknown; restartRequired: boolean };
   'plugin.beforeDisable': { pluginId: string; cancel?: boolean; reason?: string };
   'plugin.afterDisable': { plugin: unknown; restartRequired: boolean };
+  'plugin.beforeReload': { pluginId: string; cancel?: boolean; reason?: string };
+  'plugin.afterReload': { plugin: unknown; rev?: string };
   'plugin.beforeUpdateSettings': {
     pluginId: string;
     settings: Record<string, unknown>;
@@ -125,6 +145,38 @@ export interface HookPayloadMap {
     reason?: string;
   };
   'plugin.afterUpdateSettings': { plugin: unknown };
+  'adapter.beforeInstall': {
+    adapterId: string;
+    source: string;
+    overwrite: boolean;
+    preview: boolean;
+    settings?: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  /** Harnesses never need a restart to apply, so `restartRequired` is always false. */
+  'adapter.afterInstall': { adapter: unknown; restartRequired: false };
+  'adapter.beforeEnable': { adapterId: string; cancel?: boolean; reason?: string };
+  'adapter.afterEnable': { adapter: unknown; restartRequired: false };
+  'adapter.beforeDisable': { adapterId: string; force: boolean; cancel?: boolean; reason?: string };
+  'adapter.afterDisable': { adapter: unknown; restartRequired: false };
+  'adapter.beforeReload': { adapterId: string; cancel?: boolean; reason?: string };
+  'adapter.afterReload': { adapter: unknown; restartRequired: false };
+  'adapter.beforeProbe': { adapterId: string; cancel?: boolean; reason?: string };
+  'adapter.afterProbe': { adapter: unknown; restartRequired: false };
+  'adapter.beforeLogin': { adapterId: string; cancel?: boolean; reason?: string };
+  'adapter.afterLogin': { adapterId: string; result: unknown };
+  'adapter.beforeUpdateSettings': {
+    adapterId: string;
+    settings: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'adapter.afterUpdateSettings': { adapter: unknown; restartRequired: false };
+  'adapter.beforeUninstall': { adapterId: string; cancel?: boolean; reason?: string };
+  'adapter.afterUninstall': { adapterId: string; removed: boolean };
+  'session.beforeAction': { sessionId: string; action: string; [key: string]: unknown };
+  'session.afterAction': { sessionId: string; action: string; outcome?: unknown; [key: string]: unknown };
 }
 
 export type HookPayloadFor<K extends HookName> = K extends keyof HookPayloadMap ? HookPayloadMap[K] : unknown;

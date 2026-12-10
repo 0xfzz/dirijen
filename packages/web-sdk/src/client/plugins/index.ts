@@ -1,4 +1,5 @@
 export * from './actions.ts';
+export * from './change-extractors.ts';
 export * from './command-bus.ts';
 export * from './composer-intercept.ts';
 export * from './context.ts';

@@ -67,7 +67,7 @@ export function ChoiceChipGroup({
             )}
           >
             {showCheckWhenSelected && active ? (
-              <Check size={12} weight="duotone" className="shrink-0" aria-hidden="true" />
+              <Check size={12} className="shrink-0" aria-hidden="true" />
             ) : item.icon !== undefined ? (
               <span className="shrink-0 opacity-75">{item.icon}</span>
             ) : null}

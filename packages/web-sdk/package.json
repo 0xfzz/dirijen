@@ -11,6 +11,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./adapters": "./src/adapters/manifest.ts",
     "./contracts": "./src/contracts/index.ts",
     "./display": "./src/display/index.ts",
     "./ui": "./src/ui/index.ts",

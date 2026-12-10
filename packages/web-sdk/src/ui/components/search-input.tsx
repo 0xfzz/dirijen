@@ -31,7 +31,6 @@ export function SearchInput({
     <div data-slot="search-input" className={cn('relative flex items-center', wrapperClassName)}>
       <MagnifyingGlass
         size={14}
-        weight="duotone"
         className="pointer-events-none absolute left-2.5 text-muted-foreground"
         aria-hidden="true"
       />
@@ -57,7 +56,7 @@ export function SearchInput({
           onClick={() => onValueChange('')}
           className="absolute right-1 size-6 min-h-0 min-w-0 rounded-full text-muted-foreground coarse:before:-inset-2.5 hover:text-foreground"
         >
-          <X size={12} weight="duotone" aria-hidden="true" />
+          <X size={12} aria-hidden="true" />
         </Button>
       ) : null}
     </div>

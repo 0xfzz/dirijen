@@ -1,7 +1,7 @@
 import type { PaneTemplateSpec, StreamItem } from '../../contracts/api.ts';
 import type { DisplayAdapter } from '../../display/registry.ts';
 import type { DisplayTranslator } from '../../display/types.ts';
-import { hasGrantedCapability, type PluginCapability } from '../../plugins/manifest.ts';
+import { hasGrantedCapability, type PluginCapability, type PluginLayer } from '../../plugins/manifest.ts';
 import {
   type ExtensionContributionInput,
   type ExtensionPoint,
@@ -26,6 +26,7 @@ import type {
 } from '../api/index.ts';
 import type { EventStream, OpenSseStreamOptions } from '../runtime/http-transport.ts';
 import { type ActionContributionSpec, registerActionContribution } from './actions.ts';
+import { type PluginChangeExtractor, registerChangeExtractor } from './change-extractors.ts';
 import {
   type CommandDefinition,
   type CommandInterceptor,
@@ -78,6 +79,18 @@ function allocId(prefix: string): string {
   const seq = nextAutoId;
   nextAutoId += 1;
   return `${prefix}:${seq}`;
+}
+
+function normalizePluginLayer(layer?: string): PluginLayer {
+  switch (layer) {
+    case 'kernel':
+    case 'builtin':
+    case 'harness':
+    case 'override':
+      return layer;
+    default:
+      return 'user';
+  }
 }
 
 const clientPluginCapabilities = new Map<string, ReadonlySet<PluginCapability>>();
@@ -235,6 +248,18 @@ export interface ClientPluginSdk {
     extendFilter: (filter: SessionFilterExtension, options?: { readonly id?: string }) => () => void;
     extendSort: (sort: SessionSortExtension, options?: { readonly id?: string }) => () => void;
   };
+  /**
+   * Transcript contributions.
+   *
+   * `registerChangeExtractor` lets a plugin teach the transcript how ITS harness
+   * spells a file change, instead of the host hardcoding a vendor branch.
+   */
+  readonly transcript: {
+    registerChangeExtractor: (
+      extractor: PluginChangeExtractor,
+      options?: { readonly id?: string; readonly priority?: number },
+    ) => () => void;
+  };
   readonly theme: {
     registerTheme: (theme: DirijenTheme) => () => void;
     injectCssLayer: (css: string, layerId?: string) => () => void;
@@ -283,12 +308,14 @@ function buildWireSlices(client: unknown): PluginWireClientSlices | undefined {
 export function createClientPluginSdk(options: {
   displayAdapter: DisplayAdapter;
   pluginId?: string;
+  layer?: PluginLayer | string;
   /** Explicit grants; when omitted the host grant store for `pluginId` is used. */
   capabilities?: readonly PluginCapability[];
   client?: Pick<WireClient, 'call' | 'openSseStream'> | WireClient;
   events?: { readonly subscribe: (listener: (item: StreamItem) => void) => () => void };
 }): ClientPluginSdk {
   const sdkPluginId = options.pluginId ?? 'plugin';
+  const sdkPluginLayer: PluginLayer = normalizePluginLayer(options.layer);
   const grantedCapabilities: ReadonlySet<PluginCapability> | undefined =
     options.capabilities !== undefined
       ? new Set(options.capabilities)
@@ -576,6 +603,21 @@ export function createClientPluginSdk(options: {
             pluginId: sdkPluginId,
             sort,
           }),
+        );
+      },
+    },
+    transcript: {
+      registerChangeExtractor: (extractor, opts) => {
+        if (!allowed('display:translate')) return withheld;
+        return track(
+          registerChangeExtractor(
+            {
+              ...extractor,
+              id: opts?.id ?? extractor.id ?? allocId(`${sdkPluginId}:extractor`),
+              ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
+            },
+            { pluginId: sdkPluginId, layer: sdkPluginLayer },
+          ),
         );
       },
     },

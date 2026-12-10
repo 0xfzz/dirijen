@@ -7,6 +7,13 @@ export interface FactItem {
   value: string;
   mono?: boolean;
   copyable?: boolean;
+  /** Full value for the tooltip when `value` is a shortened reading. */
+  hint?: string;
+  /**
+   * Value written to the clipboard when it differs from the shortened `value`
+   * (for example a full path whose display is only the folder name).
+   */
+  copyValue?: string;
 }
 
 /**
@@ -20,7 +27,7 @@ export function FactList({ items, className }: { items: readonly FactItem[]; cla
         <div key={item.label} className="flex items-center justify-between gap-3 px-3 py-2">
           <dt className="shrink-0 text-ui-xs text-muted-foreground">{item.label}</dt>
           <dd
-            title={item.value}
+            title={item.hint ?? item.value}
             className={cn(
               'flex min-w-0 items-center justify-end gap-1.5 text-right text-ui-sm text-foreground',
               item.mono !== false ? 'font-mono' : '',
@@ -28,7 +35,11 @@ export function FactList({ items, className }: { items: readonly FactItem[]; cla
           >
             <span className="truncate">{item.value}</span>
             {item.copyable ? (
-              <CopyButton text={item.value} label={`Copy ${item.label}`} className="shrink-0" />
+              <CopyButton
+                text={item.copyValue ?? item.value}
+                label={`Copy ${item.label}`}
+                className="shrink-0"
+              />
             ) : null}
           </dd>
         </div>

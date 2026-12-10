@@ -1,6 +1,7 @@
 import type {
   ArchiveBody,
   CommandsResponse,
+  CompactionOutcome,
   ForkBody,
   McpStatusResponse,
   MessagesResponse,
@@ -41,7 +42,8 @@ export interface SessionApi {
   commands(id: string): Promise<CommandsResponse>;
   mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpStatusResponse>;
   fork(id: string, body?: ForkBody): Promise<SessionResponse>;
-  compact(id: string): Promise<void>;
+  /** Resolves with what the harness reported, so the caller can say what happened. */
+  compact(id: string): Promise<CompactionOutcome>;
   rollback(id: string, body: RollbackBody): Promise<void>;
   rename(id: string, body: RenameBody): Promise<SessionResponse>;
   archive(id: string, body?: ArchiveBody): Promise<SessionResponse>;
@@ -110,7 +112,7 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
         `/api/sessions/${enc(id)}/mcp${query({ refresh: opts.refresh ? 1 : undefined })}`,
       ),
     fork: (id, body = {}) => transport.call('POST', `/api/sessions/${enc(id)}/fork`, body),
-    compact: (id) => transport.call('POST', `/api/sessions/${enc(id)}/compact`),
+    compact: (id) => transport.call<CompactionOutcome>('POST', `/api/sessions/${enc(id)}/compact`),
     rollback: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/rollback`, body),
     rename: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/rename`, body),
     archive: (id, body = {}) => transport.call('POST', `/api/sessions/${enc(id)}/archive`, body),

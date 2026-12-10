@@ -76,12 +76,12 @@ export function CopyButton({
     >
       {copied ? (
         <>
-          <Check size={iconSize} weight="duotone" className="text-positive" aria-hidden="true" />
+          <Check size={iconSize} className="text-positive" aria-hidden="true" />
           <span>{copiedText}</span>
         </>
       ) : (
         <>
-          <Copy size={iconSize} weight="duotone" aria-hidden="true" />
+          <Copy size={iconSize} aria-hidden="true" />
           <span>{idleText}</span>
         </>
       )}

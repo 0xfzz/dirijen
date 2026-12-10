@@ -427,7 +427,7 @@ function Select({
           }
         }}
         className={cn(
-          `flex min-h-9 w-full cursor-pointer select-none items-center justify-between gap-2 py-1.5 pl-3 pr-2.5 text-left text-ui-md outline-none coarse:min-h-11 data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none ${FIELD_CONTROL_SURFACE}`,
+          `flex min-h-8 w-full cursor-pointer select-none items-center justify-between gap-2 py-1 pl-3 pr-2.5 text-left text-ui-sm touch-or-compact:min-h-9 touch-or-compact:text-ui-md outline-none coarse:min-h-11 data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none ${FIELD_CONTROL_SURFACE}`,
           className,
         )}
       >
@@ -436,7 +436,6 @@ function Select({
         </span>
         <CaretDown
           size={13}
-          weight="duotone"
           aria-hidden="true"
           className={cn(
             "shrink-0 text-muted-foreground transition-transform duration-(--duration-fast)",
@@ -485,14 +484,14 @@ function Select({
                       if (!item.disabled) commitValue(item.value);
                     }}
                     className={cn(
-                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui-md transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2",
+                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-ui-sm transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
                       isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
                       isSelected && "font-medium",
                     )}
                   >
                     <span className="min-w-0 flex-1 truncate">{item.content}</span>
                     {isSelected ? (
-                      <Check size={14} weight="duotone" className="shrink-0 text-foreground" aria-hidden="true" />
+                      <Check size={14} className="shrink-0 text-foreground" aria-hidden="true" />
                     ) : null}
                   </button>
                 );

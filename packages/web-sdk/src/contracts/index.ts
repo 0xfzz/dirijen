@@ -6,6 +6,7 @@
  * git panel types, and prompt-reference helpers. These modules are imported by
  * both halves of the app, so they carry no server-only weight.
  */
+export * from './adapters.ts';
 export * from './api.ts';
 export * from './file-kind.ts';
 export * from './git-types.ts';

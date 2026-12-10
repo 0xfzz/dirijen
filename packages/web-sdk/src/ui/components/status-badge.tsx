@@ -58,20 +58,13 @@ function StatusGlyph({ tone, pulse }: { tone: StatusTone; pulse: boolean }) {
   const className = cn('shrink-0', TONE_FG[tone]);
   switch (tone) {
     case 'success':
-      return <CheckCircle size={13} weight="duotone" className={className} aria-hidden="true" />;
+      return <CheckCircle size={13} className={className} aria-hidden="true" />;
     case 'warning':
-      return <WarningCircle size={13} weight="duotone" className={className} aria-hidden="true" />;
+      return <WarningCircle size={13} className={className} aria-hidden="true" />;
     case 'danger':
-      return <WarningOctagon size={13} weight="duotone" className={className} aria-hidden="true" />;
+      return <WarningOctagon size={13} className={className} aria-hidden="true" />;
     case 'info':
-      return (
-        <CircleNotch
-          size={13}
-          weight="duotone"
-          className={cn(className, pulse && 'animate-spin')}
-          aria-hidden="true"
-        />
-      );
+      return <CircleNotch size={13} className={cn(className, pulse && 'animate-spin')} aria-hidden="true" />;
     default:
       return null;
   }

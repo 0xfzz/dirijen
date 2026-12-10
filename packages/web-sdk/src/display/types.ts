@@ -29,6 +29,8 @@ export type DisplayDomain =
   | 'sidebar.session'
   | 'sidebar.workspace'
   | 'inspector.section'
+  | 'settings.harness'
+  | 'settings.plugin'
   | 'log.entry'
   | `plugin.${string}`;
 

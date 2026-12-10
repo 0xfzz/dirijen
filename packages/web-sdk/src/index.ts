@@ -13,6 +13,7 @@
  *   `@dirijen/web-sdk/client`   — browser runtime hooks and wire ports
  *   `@dirijen/web-sdk/server`   — Node/Hono plugin server context
  */
+export * from './adapters/manifest.ts';
 export * from './contracts/index.ts';
 export * from './display/types.ts';
 export * from './plugins/manifest.ts';

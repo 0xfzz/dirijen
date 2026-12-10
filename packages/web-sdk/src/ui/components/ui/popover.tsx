@@ -90,6 +90,7 @@ const popoverContentVariants = cva(
     variants: {
       variant: {
         default: "p-3",
+        compact: "p-2",
         menu: "flex max-h-64 flex-col gap-0.5 overflow-y-auto p-1.5",
       },
     },

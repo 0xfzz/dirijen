@@ -106,6 +106,12 @@ export interface PluginSettingProperty {
   readonly default?: unknown;
   readonly enum?: readonly (string | number)[];
   readonly items?: { readonly type: string };
+  readonly minLength?: number;
+  readonly maxLength?: number;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly pattern?: string;
+  readonly format?: string;
 }
 
 /**
@@ -155,7 +161,7 @@ export function defineDirijenPlugin(manifest: DirijenPluginManifest): DirijenPlu
   return manifest;
 }
 
-const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+import { SLUG_ID_RE, settingsSchemaProblems } from '../shared/manifest-validation.ts';
 
 const PLUGIN_LAYERS: ReadonlySet<string> = new Set<PluginLayer>([
   'kernel',
@@ -188,7 +194,7 @@ export function validatePluginManifest(manifest: unknown): string[] {
   const problems: string[] = [];
   if (typeof manifest !== 'object' || manifest === null) return ['manifest is not an object'];
   const m = manifest as Partial<DirijenPluginManifest>;
-  if (typeof m.id !== 'string' || !PLUGIN_ID_RE.test(m.id)) {
+  if (typeof m.id !== 'string' || !SLUG_ID_RE.test(m.id)) {
     problems.push('id must match ^[a-z0-9][a-z0-9-]*$');
   }
   if (typeof m.displayName !== 'string' || m.displayName.trim() === '') {
@@ -217,6 +223,9 @@ export function validatePluginManifest(manifest: unknown): string[] {
   for (const key of ['requires', 'after', 'before'] as const) {
     const value = m[key];
     if (value !== undefined && !Array.isArray(value)) problems.push(`${key} must be an array`);
+  }
+  if (m.settingsSchema !== undefined) {
+    problems.push(...settingsSchemaProblems(m.settingsSchema));
   }
   return problems;
 }

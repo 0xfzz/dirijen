@@ -23,6 +23,7 @@ import type {
   AttentionOutcome,
   AttentionRequest,
   Command,
+  CompactionOutcome,
   Message as CoreMessage,
   Session as CoreSession,
   StreamItem as CoreStreamItem,
@@ -280,14 +281,25 @@ export interface ServerInfo {
   adapters: AdapterSummary[];
 }
 
-/** The subset of `AdapterInfo` the UI needs to build a picker without probing. */
+import type { DecoratedAdapterInfo } from './adapters.ts';
+
+/** The subset of `DecoratedAdapterInfo` the UI needs to build a picker without probing. */
 export type AdapterSummary = Pick<
-  AdapterInfo,
-  'id' | 'name' | 'tier' | 'source' | 'attention' | 'capabilities' | 'auth' | 'session'
+  DecoratedAdapterInfo,
+  | 'id'
+  | 'name'
+  | 'description'
+  | 'tier'
+  | 'source'
+  | 'attention'
+  | 'capabilities'
+  | 'auth'
+  | 'session'
+  | 'iconUrls'
 >;
 
-export type AdaptersListResponse = Result<B['adapters']['list']>;
-export type AdapterGetResponse = Result<B['adapters']['get']>;
+export type AdaptersListResponse = DecoratedAdapterInfo[];
+export type AdapterGetResponse = DecoratedAdapterInfo;
 export type AdapterModelsResponse = Result<B['adapters']['models']>;
 export type AdapterNativeResponse = Result<B['adapters']['listNative']>;
 export type LoginResponse = LoginResult;
@@ -546,6 +558,7 @@ export type {
   AttentionOutcome,
   AttentionRequest,
   Command,
+  CompactionOutcome,
   CreateSession,
   ForkOptions,
   LoginResult,

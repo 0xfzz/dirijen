@@ -10,10 +10,30 @@
  */
 
 import type { PluginSettingProperty, PluginSettingsSchema } from '../plugins/manifest.ts';
+import { type SchemaFieldConstraints, validateSchemaValue } from './schema-validation.ts';
 
 export type SettingsValidation =
   | { readonly ok: true; readonly value: Record<string, unknown> }
   | { readonly ok: false; readonly problems: readonly string[] };
+
+/** Map a `PluginSettingProperty` onto the unified schema field constraints. */
+export function schemaConstraintsForProperty(
+  property: PluginSettingProperty,
+  required: boolean,
+): SchemaFieldConstraints {
+  const isEnum = Array.isArray(property.enum) && property.enum.length > 0;
+  return {
+    kind: isEnum ? 'enum' : property.type,
+    required,
+    itemType: property.items?.type,
+    minLength: property.minLength,
+    maxLength: property.maxLength,
+    minimum: property.minimum,
+    maximum: property.maximum,
+    pattern: property.pattern,
+    format: property.format,
+  };
+}
 
 function matchesType(property: PluginSettingProperty, value: unknown): boolean {
   switch (property.type) {
@@ -49,6 +69,7 @@ export function validatePluginSettings(
 
   const input = raw as Record<string, unknown>;
   const properties = schema.properties ?? {};
+  const requiredSet = new Set(schema.required ?? []);
   const problems: string[] = [];
   const value: Record<string, unknown> = {};
 
@@ -59,7 +80,7 @@ export function validatePluginSettings(
         value[key] = property.default;
         continue;
       }
-      if (schema.required?.includes(key)) problems.push(`'${key}' is required`);
+      if (requiredSet.has(key)) problems.push(`'${key}' is required`);
       continue;
     }
     if (!matchesType(property, candidate)) {
@@ -68,6 +89,14 @@ export function validatePluginSettings(
     }
     if (property.enum && !property.enum.includes(candidate as string | number)) {
       problems.push(`'${key}' must be one of: ${property.enum.join(', ')}`);
+      continue;
+    }
+    const constraintErr = validateSchemaValue(
+      schemaConstraintsForProperty(property, requiredSet.has(key)),
+      candidate,
+    );
+    if (constraintErr !== null) {
+      problems.push(`'${key}': ${constraintErr}`);
       continue;
     }
     value[key] = candidate;

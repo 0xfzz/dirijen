@@ -188,7 +188,7 @@ function DialogClose({
       onClick={onClick}
       {...props}
     >
-      <X size={15} weight="duotone" aria-hidden="true" />
+      <X size={15} aria-hidden="true" />
     </Button>
   );
 }

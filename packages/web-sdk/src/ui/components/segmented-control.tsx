@@ -80,8 +80,8 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={cn(
         fullWidth
-          ? 'grid gap-1 rounded-lg bg-muted p-1'
-          : 'inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1',
+          ? 'grid gap-1 rounded-lg bg-muted p-1 dark:bg-background/70 dark:ring-1 dark:ring-border/50'
+          : 'inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1 dark:bg-background/70 dark:ring-1 dark:ring-border/50',
         className,
       )}
       style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
@@ -101,17 +101,18 @@ export function SegmentedControl<T extends string>({
             title={option.title}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              'min-h-0 rounded-md font-medium transition-[color,background-color,box-shadow]',
+              'min-h-0 min-w-0 rounded-md font-medium transition-[color,background-color,box-shadow]',
               size === 'xs'
                 ? 'h-7 coarse:h-9 px-2.5 py-0.5 text-ui-xs'
                 : 'h-8 coarse:h-10 px-3 py-1 text-ui-sm',
               fullWidth ? 'w-full' : '',
               active
-                ? 'bg-control text-foreground shadow-elev-1 hover:bg-control dark:bg-card'
+                ? 'bg-control text-foreground shadow-elev-1 hover:bg-control dark:bg-secondary dark:hover:bg-secondary dark:ring-1 dark:ring-border/60'
                 : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
             )}
           >
-            {option.label}
+            {/* Long labels (file names, branch names) must ellipsize, never spill past the pill. */}
+            <span className="min-w-0 truncate">{option.label}</span>
           </Button>
         );
       })}

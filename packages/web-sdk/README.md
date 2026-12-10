@@ -16,7 +16,7 @@ packages/web-sdk/
 ├─ test/                unit tests (`bun run typecheck && bun test test/*.test.ts`)
 └─ src/
    ├─ index.ts          isomorphic contracts, Display IR types, manifest vocabulary, `createExtensionPoint`
-   ├─ contracts/        shared wire & domain types (`api.ts`, `plugins.ts`, `file-kind.ts`, `git-types.ts`, `prompt-reference.ts`)
+   ├─ contracts/        shared wire & domain types (`api.ts`, `plugins.ts`, `adapters.ts`, `file-kind.ts`, `git-types.ts`, `prompt-reference.ts`)
    ├─ shared/           `ExtensionPoint` registry (`extension-registry.ts`), `HttpError`, settings validation
    ├─ display/          Display IR types & translator adapter registry
    ├─ plugins/          manifest schema, trust policy, lifecycle FSM, topological load-order resolver
@@ -39,7 +39,7 @@ packages/web-sdk/
 | Subpath | Contents |
 |---|---|
 | `@dirijen/web-sdk` | Isomorphic wire contracts, Display IR types, plugin manifest helpers, `createExtensionPoint` |
-| `@dirijen/web-sdk/contracts` | Shared interface-C API, plugin DTOs, file-kind, git, and prompt-reference types |
+| `@dirijen/web-sdk/contracts` | Shared interface-C API, plugin DTOs, **adapter control-plane DTOs** (`adapters.ts`), file-kind, git, and prompt-reference types |
 | `@dirijen/web-sdk/display` | Display IR + adapter registry |
 | `@dirijen/web-sdk/ui` | shadcn primitives, shared UI composites, `<Slot />`, `<Overridable />`, `<ActionBar />`, `<ActionMenuItems />`, `<ScopeProvider />`, `DisplayRenderer` |
 | `@dirijen/web-sdk/ui/utils` | `cn()` and portal helpers |
@@ -51,6 +51,30 @@ packages/web-sdk/
 | `@dirijen/web-sdk/client/plugins/react` | React hooks & context bridges (`PluginProvider`, `usePluginSdk`, `ScopeProvider`, `useScope`, `useHostStore`, `useExtensionContributions`, `usePluginSettings`, `usePluginStorage`) |
 | `@dirijen/web-sdk/server` | Plugin server context, Hono/valibot helpers, typed hook/operation pipeline, lifecycle/capability helpers |
 | `@dirijen/web-sdk/dev` | Standalone plugin bundler (`buildPlugin`, `watchPlugin`) & UI AST linter (`lintPluginUi`) |
+
+## Harness control plane (interface C, additive)
+
+A harness is a *package*, so "which harnesses can this host run?" is a resource, not a
+compile-time list. `contracts/adapters.ts` types that resource without touching the
+protocol's view of an adapter:
+
+| Type | Meaning |
+|---|---|
+| `DecoratedAdapterInfo` | `AdapterInfo` plus the host-resolved `iconUrls` (`light`/`dark`) a UI renders directly. |
+| `ManagedAdapterSnapshot` | One managed harness: `status` (`active`/`disabled`/`error`), `enabled`, `source`, `sourcePath`, `settings`, `settingsSchema`, `probe`, and `adapterInfo` when it actually loaded. A broken harness is representable instead of vanishing. |
+| `AdapterInstallRequest` / `AdapterInstallPreview` / `AdapterInstallResponse` | Install a directory, a single module, or a package specifier — `preview: true` validates and probes *before* anything is written. `restartRequired` is always `false`. |
+| `AdapterToggleResponse` | The snapshot after enable/disable/reload/probe/settings. |
+
+`client/api/adapters.ts` exposes those as one `AdapterApi` port (`adapters`, `managedAdapters`,
+`previewAdapter`, `installAdapter`, `enableAdapter`, `disableAdapter`, `reloadAdapter`,
+`probeAdapter`, `updateAdapterSettings`, `uninstallAdapter`) alongside the read methods
+(`adapter`, `adapterModels`, `adapterNative`, `adapterLogin`). A host that does not
+implement the control plane simply omits the routes; the client port stays the same.
+
+Two UI pieces are shared by plugins and harnesses rather than duplicated:
+`<SchemaSettingsForm />` (`ui/components/schema-settings-form.tsx`) renders any
+object-shaped settings schema, and `<Slot />` / `<Overridable />` wrap the whole
+Settings → Harnesses page so a plugin can extend or replace it.
 
 ## Documentation
 
