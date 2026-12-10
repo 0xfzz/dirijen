@@ -25,14 +25,11 @@ import type { AgentAdapter } from '@dirijen/core/adapter';
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
 import { type AuthOptions, createAuthService } from './src/server/auth.ts';
 import { createClientState } from './src/server/client-state.ts';
-import {
-  createDefaultHarnessProviders,
-  type HarnessProvider,
-  resolveHarnessProviders,
-} from './src/server/harness-registry.ts';
+import { type HarnessProvider, resolveHarnessProviders } from './src/server/harness-registry.ts';
 import { createDefaultHttpServerAdapter, type HttpServerAdapter } from './src/server/http-server.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { openWebDatabase } from './src/server/state/sqlite-db.ts';
+import { createServerHookPipeline } from '@dirijen/web-sdk/server';
 import { createFetchWire, type WireModule } from './src/server/wire.ts';
 import {
   createPluginManager,
@@ -40,6 +37,11 @@ import {
   type PluginManager,
 } from './src/server/plugins/manager.ts';
 import { defaultPluginSources, type PluginSource } from './src/server/plugins/discovery.ts';
+import {
+  type AdapterHarnessManager,
+  createAdapterHarnessManager,
+} from './src/server/harnesses/manager.ts';
+import { defaultHarnessSources, type HarnessSource } from './src/server/harnesses/discovery.ts';
 import { createPluginRoutesModule } from './src/server/routes/plugins.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -69,6 +71,18 @@ export interface StartOptions {
   wrappers?: { adapters: AgentAdapter[]; adapterSpecs: AdapterSpec[] };
   /** Pluggable harness provider registry (used when `wrappers` is not supplied). */
   providers?: readonly HarnessProvider[];
+  /**
+   * `--adapter` specifiers: npm package names, directories, or single
+   * `.ts`/`.mjs` module files. Same semantics as `@dirijen/cli`, so a harness
+   * named here works in both clients.
+   */
+  adapters?: string[];
+  /** `--adapter-dir` directories to scan for harness packages. */
+  adapterDirs?: string[];
+  /** `--no-default-adapters`: boot without the wrapper packages that ship with the host. */
+  noDefaultAdapters?: boolean;
+  /** Override harness discovery roots entirely (embedding / tests). */
+  harnessSources?: readonly HarnessSource[];
   /** Additional Hono wire route modules mounted onto the API server. */
   extraModules?: readonly WireModule[];
   /** Override HTTP server adapter (`Bun.serve` on Bun, `node:http` fallback on Node). */
@@ -95,6 +109,13 @@ export interface Running {
   dirijen: Dirijen;
   /** The plugin manager, for tests and embedding (also reachable over HTTP). */
   plugins: PluginManager;
+  /**
+   * The harness control plane: discovery, install, hot enable/disable.
+   *
+   * `null` when the host supplied explicit `wrappers` — discovery would register
+   * harnesses the host never asked for, so it does not run at all.
+   */
+  harnesses: AdapterHarnessManager | null;
   close(): Promise<void>;
 }
 
@@ -142,6 +163,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   let clientState: Awaited<ReturnType<typeof createClientState>> | null = null;
   let auth: Awaited<ReturnType<typeof createAuthService>> | null = null;
   let pluginManager: PluginManager | null = null;
+  let harnessManager: AdapterHarnessManager | null = null;
 
   try {
     webDb = await openWebDatabase(stateDir);
@@ -156,28 +178,22 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
 
     const pluginSources =
       opts.pluginSources ?? defaultPluginSources(process.cwd(), homedir(), opts.pluginDirs ?? []);
-    const pluginProviders = opts.wrappers
-      ? []
-      : await discoverPluginHarnessProviders({
-          db: webDb.db,
-          sources: pluginSources,
-          safeMode: opts.safeMode ?? false,
-          logBuffer,
-        });
-    // Built-in wrappers are loaded only when no explicit provider list was supplied.
+
+    // Explicitly supplied wrappers/providers still win: an embedding host passes
+    // CONSTRUCTED adapters, not a discovery root. Everything else — including the
+    // wrapper packages that ship with the host — arrives through discovery, which
+    // is why no `@dirijen/adapter-*` is imported statically here.
     const configuredProviders = opts.providers;
-    const defaultProviders = configuredProviders === undefined ? await createDefaultHarnessProviders() : [];
-    const combinedProviders = [...defaultProviders, ...(configuredProviders ?? []), ...pluginProviders];
     const wrappers = opts.wrappers
       ? { adapters: opts.wrappers.adapters ?? [], adapterSpecs: opts.wrappers.adapterSpecs ?? [] }
-      : await resolveHarnessProviders(combinedProviders);
+      : await resolveHarnessProviders(configuredProviders ?? []);
     const specs = [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])].map((spec) =>
       defineExecAdapter(spec),
     );
     dirijen = await createDirijen({
       stateDir,
       // A human is watching a browser: unanswered attention should wait, not
-      // silently resolve. Per-adapter capability still wins (only `agy` can ask).
+      // silently resolve; per-adapter structured attention capability still governs.
       interactive: true,
       onNoAnswer: 'deny',
       strict: true,
@@ -186,19 +202,60 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
 
     clientState = await createClientState(stateDir, undefined, webDb);
 
+    // ONE hook pipeline, shared by the harness and plugin control planes, so a
+    // plugin can veto an adapter install exactly like it vetoes a plugin one.
+    const hooks = createServerHookPipeline();
+
+    const harnessSources =
+      opts.harnessSources ??
+      defaultHarnessSources({
+        cwd: process.cwd(),
+        home: homedir(),
+        cliSpecs: opts.adapters ?? [],
+        cliDirs: opts.adapterDirs ?? [],
+      });
+    // An embedding host that supplies `wrappers` has already decided its adapter
+    // set. Discovery on top of that registers harnesses it never asked for, and
+    // the UI then offers one of them as the default — which is how a test that
+    // boots a fixture harness ended up driving a real, quota-limited CLI.
+    harnessManager =
+      opts.wrappers === undefined
+        ? await createAdapterHarnessManager({
+            dirijen,
+            db: webDb.db,
+            sources: harnessSources,
+            cwd: process.cwd(),
+            ...(opts.noDefaultAdapters !== undefined
+              ? { noDefaultAdapters: opts.noDefaultAdapters }
+              : {}),
+            logBuffer,
+            hooks,
+          })
+        : null;
+    await harnessManager?.start();
+
+    const serverVersion = '0.1.0';
+    const registeredAdapters = await dirijen.adapters.list();
+
     pluginManager = await createPluginManager({
       db: webDb.db,
       dirijen,
       clientState,
       auth,
       logBuffer,
-      version: '0.1.0',
+      version: serverVersion,
       startedAt: Date.now(),
       cwd: process.cwd(),
       defaultTurnTimeoutMs: turnTimeoutMs,
       sources: pluginSources,
       safeMode: opts.safeMode ?? false,
-      harnessProviders: combinedProviders.map((p) => ({ id: p.id })),
+      harnessProviders: registeredAdapters.map((a) => ({
+        id: a.id,
+        displayName: a.name,
+        ...(a.description ? { description: a.description } : {}),
+      })),
+      hooks,
+      ...(harnessManager === null ? {} : { harnesses: harnessManager }),
     });
 
     const wire = createFetchWire({
@@ -207,11 +264,12 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       logBuffer,
       auth,
       webRoot: join(HERE, 'public'),
-      version: '0.1.0',
+      version: serverVersion,
       startedAt: Date.now(),
       turnTimeoutMs,
       hooks: pluginManager.hooks,
       pluginManager,
+      ...(harnessManager === null ? {} : { harnesses: harnessManager }),
       extraModules: [createPluginRoutesModule(pluginManager), ...(opts.extraModules ?? [])],
     });
 
@@ -263,6 +321,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
         detachLogTap();
         wire.dispose();
         await pluginManager?.manager.shutdown();
+        await harnessManager?.dispose();
         await serverHandle.close();
         await dirijen?.close();
         await clientState?.close();
@@ -272,7 +331,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       return closing;
     };
 
-    return { url, port: actualPort, host, dirijen, plugins: pluginManager, close };
+    return { url, port: actualPort, host, dirijen, plugins: pluginManager, harnesses: harnessManager, close };
   } catch (error) {
     detachLogTap();
     await pluginManager?.manager.shutdown().catch(() => {});
@@ -395,6 +454,18 @@ export function resolveCliStartOptions(
     ...(envNonEmpty(env.DIRIJEN_WEB_PLUGIN_DIRS)?.split(',').map((value) => value.trim()).filter(Boolean) ??
       []),
   ];
+  // Harness selection mirrors `@dirijen/cli` exactly: `--adapter` repeatable +
+  // `DIRIJEN_ADAPTERS`, so one harness list works in both clients.
+  const adapters = [
+    ...argValues(argv, '--adapter'),
+    ...(envNonEmpty(env.DIRIJEN_ADAPTERS)?.split(',').map((value) => value.trim()).filter(Boolean) ?? []),
+  ];
+  const adapterDirs = [
+    ...argValues(argv, '--adapter-dir'),
+    ...(envNonEmpty(env.DIRIJEN_WEB_ADAPTER_DIRS)?.split(',').map((value) => value.trim()).filter(Boolean) ?? []),
+  ];
+  const noDefaultAdapters =
+    argv.includes('--no-default-adapters') || envTruthy(env.DIRIJEN_WEB_NO_DEFAULT_ADAPTERS);
 
   const port = optionalInt(portRaw, 'DIRIJEN_WEB_PORT');
   const turnTimeoutMs = optionalInt(turnRaw, 'DIRIJEN_WEB_TURN_TIMEOUT_MS');
@@ -434,6 +505,9 @@ export function resolveCliStartOptions(
     ...(trustProxy ? { trustProxy: true } : {}),
     ...(safeMode ? { safeMode: true } : {}),
     ...(pluginDirs.length > 0 ? { pluginDirs: pluginDirs.map((dir) => resolve(dir)) } : {}),
+    ...(adapters.length > 0 ? { adapters } : {}),
+    ...(adapterDirs.length > 0 ? { adapterDirs: adapterDirs.map((dir) => resolve(dir)) } : {}),
+    ...(noDefaultAdapters ? { noDefaultAdapters: true } : {}),
     ...(turnTimeoutMs !== undefined ? { turnTimeoutMs } : {}),
     ...(Object.keys(authOverrides).length > 0 ? { auth: authOverrides } : {}),
   };

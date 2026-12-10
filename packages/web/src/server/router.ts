@@ -45,6 +45,8 @@ export interface WireServices {
   readonly hooks?: import('@dirijen/web-sdk/server').ServerHookPipeline;
   readonly paneEvents?: PaneEventBus;
   readonly pluginEvents?: PluginEventBus;
+  /** The harness control plane, when the host runs one. */
+  readonly harnesses?: import('./harnesses/manager.ts').AdapterHarnessManager;
 }
 
 export interface WireModule {

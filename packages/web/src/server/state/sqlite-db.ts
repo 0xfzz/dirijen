@@ -150,6 +150,20 @@ const WEB_SCHEMA = `
     PRIMARY KEY (plugin_id, scope_key, key)
   );
   CREATE INDEX IF NOT EXISTS idx_plugin_kv_scope ON plugin_kv(plugin_id, scope_key);
+
+  -- Harness (adapter) management. A BYO harness is discovered from disk and
+  -- configured by the host; this table is the host's own decision record, so the
+  -- adapter package never needs database access.
+  CREATE TABLE IF NOT EXISTS adapter_harnesses (
+    id TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    priority INTEGER NOT NULL DEFAULT 0,
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    package_spec TEXT,
+    last_error TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_adapter_harnesses_priority ON adapter_harnesses(priority DESC, id);
 `;
 
 export async function openWebDatabase(

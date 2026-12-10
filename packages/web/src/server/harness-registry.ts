@@ -21,29 +21,15 @@ export interface HarnessProvider {
   createAdapterSpecs?(): Promise<readonly AdapterSpec[]> | readonly AdapterSpec[];
 }
 
-export async function createDefaultHarnessProviders(): Promise<readonly HarnessProvider[]> {
-  const [
-    { createAgyAdapter },
-    { claudeSpec },
-    { createCodexAppServer },
-    { createOpencodeAdapter },
-    { createPiAdapter },
-  ] = await Promise.all([
-    import('@dirijen/adapter-agy'),
-    import('@dirijen/adapter-claude'),
-    import('@dirijen/adapter-codex'),
-    import('@dirijen/adapter-opencode'),
-    import('@dirijen/adapter-pi'),
-  ]);
-
-  return [
-    { id: 'agy', createAdapters: () => [createAgyAdapter()] },
-    { id: 'codex', createAdapters: () => [createCodexAppServer()] },
-    { id: 'opencode', createAdapters: () => [createOpencodeAdapter()] },
-    { id: 'pi', createAdapters: () => [createPiAdapter()] },
-    { id: 'claude', createAdapterSpecs: () => [claudeSpec] },
-  ];
-}
+/**
+ * NOTE: there is deliberately no `createDefaultHarnessProviders()` here any more.
+ *
+ * It statically imported the five wrapper packages and constructed them with no
+ * options, which made "bring your own harness" impossible to boot without them
+ * and forced a restart to change one. The shipped wrappers are now DISCOVERED by
+ * `harnesses/discovery.ts` like any other package, so this module keeps only the
+ * provider types an embedding host passes explicitly (`StartOptions.providers`).
+ */
 
 export async function resolveHarnessProviders(providers: readonly HarnessProvider[]): Promise<HarnessBundle> {
   const adapters: AgentAdapter[] = [];

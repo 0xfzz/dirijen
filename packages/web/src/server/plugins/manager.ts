@@ -10,9 +10,6 @@
  * plugin that throws is quarantined (`error`) without aborting the rest.
  */
 
-import { realpathSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { Dirijen } from '@dirijen/core';
 import { CONTRACT_VERSION } from '@dirijen/core';
 import type { PluginCapability } from '@dirijen/web-sdk';
@@ -43,10 +40,11 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import type { AuthService } from '../auth.ts';
 import type { ClientState } from '../client-state.ts';
 import * as filesService from '../files/files.ts';
-import { isPathInside } from '../files/fs-safety.ts';
 import * as gitService from '../git/git-panel.ts';
 import type { HarnessProvider } from '../harness-registry.ts';
+import type { AdapterHarnessManager } from '../harnesses/manager.ts';
 import type { LogBuffer } from '../log-buffer.ts';
+import { importContainedModule, resolveContainedEntry } from '../shared/module-loader.ts';
 import { registerBlockFormatter, toMarkdown } from '../transcript-markdown.ts';
 import { discoverPlugins, type PluginSource } from './discovery.ts';
 import { createPluginEventBus, type PluginEventBus } from './events.ts';
@@ -69,6 +67,14 @@ export interface PluginManagerOptions {
   readonly safeMode?: boolean;
   /** Provider ids the harness registry contributes (informational for plugins). */
   readonly harnessProviders?: readonly { id: string }[];
+  /**
+   * The harness control plane. When present, a `harness:provider` plugin's
+   * adapters register with core IMMEDIATELY and unregister when the plugin is
+   * disabled, reloaded or uninstalled — no server restart.
+   */
+  readonly harnesses?: AdapterHarnessManager;
+  /** Share one hook pipeline with the harness manager (defaults to a fresh one). */
+  readonly hooks?: ServerHookPipeline;
   /** CLI/config priority overrides for conflict resolution. */
   readonly priorityOverrides?: ReadonlyMap<string, number>;
   /** Optional instance-scoped plugin event bus (defaults to a fresh bus). */
@@ -105,43 +111,13 @@ export interface PluginManager {
   mountMiddleware(app: Hono): void;
 }
 
-/**
- * Resolve a manifest-declared entry to an absolute path, or `null` when it is
- * missing or escapes the plugin root. `realpath` also rejects a symlink that
- * points outside the root, so a plugin directory stays a self-contained trust
- * boundary (mirrors the asset route's containment check).
- */
-function resolveContainedEntry(root: string, entry: string): string | null {
-  let rootReal: string;
-  try {
-    rootReal = realpathSync(resolve(root));
-  } catch {
-    return null;
-  }
-  const candidate = resolve(rootReal, entry);
-  if (!isPathInside(rootReal, candidate)) return null;
-  let candidateReal: string;
-  try {
-    candidateReal = realpathSync(candidate);
-  } catch {
-    return null;
-  }
-  return isPathInside(rootReal, candidateReal) ? candidateReal : null;
-}
-
 /** Dynamically import a plugin's built server entry, if present. */
 async function loadServerModule(plugin: ResolvedPlugin): Promise<PluginServerModule | null> {
   const entry = plugin.manifest.server;
   if (!entry) return null;
   const entryPath = resolveContainedEntry(plugin.root, entry);
   if (!entryPath) return null;
-  let cacheTag = '';
-  try {
-    cacheTag = `?rev=${Math.trunc(statSync(entryPath).mtimeMs)}`;
-  } catch {
-    cacheTag = '';
-  }
-  const imported = (await import(`${pathToFileURL(entryPath).href}${cacheTag}`)) as Record<string, unknown>;
+  const imported = await importContainedModule<Record<string, unknown>>(entryPath);
   const candidate = imported.default ?? imported;
   if (typeof candidate !== 'object' || candidate === null) return null;
   return candidate as PluginServerModule;
@@ -171,11 +147,11 @@ export async function discoverPluginHarnessProviders(options: {
       if (!entry) continue;
       const entryPath = resolveContainedEntry(plugin.root, entry);
       if (!entryPath) continue;
-      const mod = (await import(pathToFileURL(entryPath).href)) as {
+      const mod = await importContainedModule<{
         harnessProvider?: HarnessProvider;
         harnessProviders?: readonly HarnessProvider[];
         default?: { harnessProvider?: HarnessProvider; harnessProviders?: readonly HarnessProvider[] };
-      };
+      }>(entryPath);
       const single = mod.harnessProvider ?? mod.default?.harnessProvider;
       const multi = mod.harnessProviders ?? mod.default?.harnessProviders;
       if (single) out.push(single);
@@ -200,13 +176,15 @@ function normalizePrefix(path: string): string {
 }
 
 function isProtectedControlPlanePath(path: string, pluginId: string): boolean {
-  const ownPrefix = `/api/plugins/${pluginId}`;
-  if (path === ownPrefix || path.startsWith(`${ownPrefix}/`)) return false;
+  const ownPrefix = pluginId === '' ? null : `/api/plugins/${pluginId}`;
+  if (ownPrefix !== null && (path === ownPrefix || path.startsWith(`${ownPrefix}/`))) return false;
   return (
     path === '/api/auth' ||
     path.startsWith('/api/auth/') ||
     path === '/api/plugins' ||
-    path.startsWith('/api/plugins/')
+    path.startsWith('/api/plugins/') ||
+    path === '/api/adapters' ||
+    path.startsWith('/api/adapters/')
   );
 }
 
@@ -254,7 +232,7 @@ async function dispatchHonoStages(
 export async function createPluginManager(options: PluginManagerOptions): Promise<PluginManager> {
   const discovered = await discoverPlugins(options.sources);
   const store = createSqlitePluginLifecycleStore(options.db);
-  const hooks = createServerHookPipeline();
+  const hooks = options.hooks ?? createServerHookPipeline();
   const pluginEvents = options.pluginEvents ?? createPluginEventBus();
 
   const priorityOverrides = options.priorityOverrides ?? new Map<string, number>();
@@ -360,12 +338,19 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
         get providers() {
           return [...providers];
         },
+        listManaged: () => options.harnesses?.list() ?? Promise.resolve([]),
+        getManaged: (id) =>
+          options.harnesses ? options.harnesses.get(id).catch(() => null) : Promise.resolve(null),
         registerProvider(provider) {
           assertCap('harness:provider', 'register a harness provider');
           providers.push(provider);
+          // The contribution is registered with CORE now (source `'plugin'`), and
+          // the same disposer unregisters it on disable/reload/uninstall.
+          const disposeHarness = options.harnesses?.registerPluginProvider(pluginId, provider);
           const dispose = (): void => {
             const idx = providers.indexOf(provider);
             if (idx >= 0) providers.splice(idx, 1);
+            disposeHarness?.();
           };
           manager.onDispose(pluginId, dispose);
           return dispose;
@@ -518,12 +503,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     bootstrap: () => manager.activeClientPlugins(),
     mountOverrideRoutes(app) {
       app.use('/api/*', async (c, next) => {
-        if (
-          stagedRoutes.length === 0 ||
-          c.req.path.startsWith('/api/plugins/') ||
-          c.req.path === '/api/plugins' ||
-          c.req.path.startsWith('/api/auth/')
-        ) {
+        if (stagedRoutes.length === 0 || isProtectedControlPlanePath(c.req.path, '')) {
           await next();
           return;
         }

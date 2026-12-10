@@ -95,9 +95,16 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'compact' as const },
         { status: 409, code: 'INVALID_STATE', reason: 'session compact blocked by plugin hook' },
       );
-      await dirijen.sessions.compact(id);
-      await runAfterHook(hooks, 'session.afterAction', { sessionId: id, action: 'compact' as const });
-      return c.body(null, 202);
+      // The route awaits the operation, so it can answer with what the harness
+      // reported instead of "202 accepted" — a client that asked gets the
+      // outcome, and a compaction that failed is still a completed request.
+      const outcome = await dirijen.sessions.compact(id);
+      const after = await runAfterHook(hooks, 'session.afterAction', {
+        sessionId: id,
+        action: 'compact' as const,
+        outcome,
+      });
+      return c.json(after.outcome ?? outcome);
     });
 
     app.post('/api/sessions/:id/rollback', async (c) => {

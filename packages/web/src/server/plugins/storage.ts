@@ -5,9 +5,7 @@
  * (not `node:fs`) and the host decides where the user plugin directory lives.
  */
 
-import { cp, rm, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { isPathInside } from '../files/fs-safety.ts';
+import { createManagedDirStorage } from '../shared/managed-dir-storage.ts';
 import type { PluginSource } from './discovery.ts';
 
 export interface PluginStoragePort {
@@ -22,23 +20,12 @@ export interface PluginStoragePort {
 
 /** Filesystem-backed storage rooted at `userPluginsDir` (or disabled when `null`). */
 export function createFsPluginStorage(userPluginsDir: string | null): PluginStoragePort {
-  const root = userPluginsDir === null ? null : resolve(userPluginsDir);
+  const base = createManagedDirStorage(userPluginsDir, 'plugin');
   return {
-    targetFor: (id) => (root === null ? null : join(root, id)),
-    async exists(dir) {
-      return (await stat(dir).catch(() => null)) !== null;
-    },
-    async install(source, target) {
-      await rm(target, { recursive: true, force: true });
-      await cp(source, target, { recursive: true });
-    },
-    async uninstall(dir) {
-      const target = resolve(dir);
-      // Never delete the managed root itself.
-      if (root === null || target === root || !isPathInside(root, target)) return false;
-      await rm(dir, { recursive: true, force: true });
-      return true;
-    },
+    targetFor: base.targetFor,
+    exists: base.exists,
+    install: base.installDirectory,
+    uninstall: base.uninstall,
   };
 }
 

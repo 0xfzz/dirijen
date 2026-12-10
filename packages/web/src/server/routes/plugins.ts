@@ -199,7 +199,9 @@ export function createPluginRoutesModule(
         const snapshot = resolvedPlugin ? await manager.manager.registerPlugin(resolvedPlugin) : undefined;
         const after = await runAfterHook(manager.hooks, 'plugin.afterInstall', {
           plugin: snapshot ?? { ...manifestPreview, sourcePath: userDir },
-          restartRequired: snapshot?.capabilities.includes('harness:provider') ?? false,
+          // `harness:provider` contributions register live through the harness
+          // manager, so no plugin install needs a restart any more.
+          restartRequired: false,
         });
         manager.events.publish(manifest.id, 'plugin.lifecycle', {
           action: 'installed',
@@ -244,7 +246,7 @@ export function createPluginRoutesModule(
         const snapshot = await manager.manager.enable(plugin.id);
         const after = await runAfterHook(manager.hooks, 'plugin.afterEnable', {
           plugin: snapshot,
-          restartRequired: snapshot.capabilities.includes('harness:provider'),
+          restartRequired: false,
         });
         manager.events.publish(snapshot.id, 'plugin.lifecycle', {
           action: 'enabled',
@@ -278,19 +280,29 @@ export function createPluginRoutesModule(
       app.post('/api/plugins/:id/reload', async (c) => {
         const id = c.req.param('id');
         const current = manager.manager.get(id);
+        await runBeforeHook(
+          manager.hooks,
+          'plugin.beforeReload',
+          { pluginId: current.id },
+          { status: 409, code: 'INVALID_STATE', reason: 'plugin reload blocked by plugin hook' },
+        );
         let snapshot = current;
         if (current.status === 'active') {
           await manager.manager.disable(id);
           snapshot = await manager.manager.enable(id);
         }
         const rev = await computePluginAssetRev(snapshot);
+        const after = await runAfterHook(manager.hooks, 'plugin.afterReload', {
+          plugin: snapshot,
+          ...(rev !== undefined ? { rev } : {}),
+        });
         manager.events.publish(id, 'plugin.lifecycle', {
           action: 'reloaded',
           pluginId: id,
           status: snapshot.status,
-          ...(rev !== undefined ? { rev } : {}),
+          ...(after.rev !== undefined ? { rev: after.rev } : {}),
         });
-        return c.json({ plugin: snapshot, rev }, 200);
+        return c.json({ plugin: after.plugin, ...(after.rev !== undefined ? { rev: after.rev } : {}) }, 200);
       });
 
       app.patch('/api/plugins/:id/settings', async (c) => {

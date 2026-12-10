@@ -4,8 +4,9 @@
  * Interface B is a contract; Interface C (`wire.ts` + `src/server/routes/*.ts`)
  * is meant to stay a thin HTTP/SSE projection over it. These tests statically
  * extract every Hono route registration and assert:
- *   1. All 81 Interface C routes are registered without duplicates.
- *   2. Non-client-owned routes delegate to `dirijen.<ns>.<method>`.
+ *   1. Every interface-C route is registered without duplicates.
+ *   2. Non-client-owned routes delegate to `dirijen.<ns>.<method>` (or, for the
+ *      harness control plane, to the host's `harnesses.<method>` manager).
  *   3. `GET /api/events` uses both `dirijen.events.history(` and `dirijen.events.subscribe(`.
  *   4. No wire/route module reaches past `@dirijen/core` into deep core subpaths.
  */
@@ -77,6 +78,25 @@ const PLUGIN_CONTROL_ROUTES = new Set<string>([
   'GET /api/plugins/:id/assets/:file{.+}',
 ]);
 
+/**
+ * Harness control plane (`routes/adapters.ts`). A harness is discovered, loaded,
+ * and hot-registered by the host's `AdapterHarnessManager` — core has no install
+ * or discovery surface by design — so these routes delegate to
+ * `harnesses.<method>()` rather than `dirijen.<ns>`. The mechanical-map rule still
+ * applies, one level up: each of these must call the manager.
+ */
+const HARNESS_CONTROL_ROUTES = new Set<string>([
+  'GET /api/adapters/catalog',
+  'POST /api/adapters/install',
+  'POST /api/adapters/:id/enable',
+  'POST /api/adapters/:id/disable',
+  'POST /api/adapters/:id/reload',
+  'POST /api/adapters/:id/probe',
+  'PATCH /api/adapters/:id/settings',
+  'DELETE /api/adapters/:id',
+  'GET /api/adapters/:id/assets/:file{.+}',
+]);
+
 interface ParsedRoute {
   key: string;
   file: string;
@@ -122,11 +142,12 @@ function readRouteModules(): {
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
   // 78 built-in interface-C routes + 13 platform plugin-control routes
-  // (`routes/plugins.ts`) = 91.
+  // (`routes/plugins.ts`) + 9 harness control-plane routes (`routes/adapters.ts`)
+  // = 100.
   assert.equal(
     routes.length,
-    91,
-    `expected 91 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    100,
+    `expected 100 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );
@@ -137,6 +158,14 @@ test('every route has a core call behind it (the mechanical-map rule)', () => {
   const missing: string[] = [];
 
   for (const route of routes) {
+    if (HARNESS_CONTROL_ROUTES.has(route.key)) {
+      // The control plane's implementation is the host manager — `manager`,
+      // `harnesses`, or the `requireManager(services)` accessor — not core.
+      if (!/\b(harnesses|manager)\.[a-zA-Z]+\(|\brequireManager\(/.test(route.body)) {
+        missing.push(`${route.key} (${route.file})`);
+      }
+      continue;
+    }
     if (
       NO_DIRECT_CALL.has(route.key) ||
       CLIENT_OWNED_ROUTES.has(route.key) ||
@@ -148,7 +177,11 @@ test('every route has a core call behind it (the mechanical-map rule)', () => {
     }
   }
 
-  assert.deepEqual(missing, [], `routes without a dirijen.<ns>.<method> call: ${missing.join(', ')}`);
+  assert.deepEqual(
+    missing,
+    [],
+    `routes without a dirijen.<ns>.<method> (or harnesses.<method>) call: ${missing.join(', ')}`,
+  );
 });
 
 test('the SSE route backfills and follows through events.history + events.subscribe', () => {

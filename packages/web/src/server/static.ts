@@ -25,7 +25,7 @@ const CACHE_MAX_ASSET_BYTES = 2 * 1024 * 1024;
 const CACHE_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 const CACHE_MAX_ENTRIES = 64;
 
-const IMMUTABLE_PREFIXES = ['/chunks/', '/file-viewer/', '/icons/'] as const;
+const IMMUTABLE_PREFIXES = ['/chunks/', '/file-viewer/'] as const;
 
 function isCompressibleMime(mime: string): boolean {
   return (

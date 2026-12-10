@@ -1,11 +1,23 @@
 /**
- * Adapter discovery, capability probing, model listing, native import listing,
- * and interactive login routes.
+ * `/api/adapters/*` — capability reads, probing, login, and the HARNESS CONTROL
+ * PLANE (install, enable/disable, reload, settings, uninstall, assets).
+ *
+ * Two halves on one resource because they address the same thing: what harnesses
+ * this host has and what each can do. Every mutation goes through
+ * `AdapterHarnessManager`, which registers/unregisters with core's dynamic
+ * registry — so installing a BYO harness needs no server restart — and through
+ * `ServerHookPipeline`, so a plugin can veto or observe it.
+ *
+ * The asset route is security-critical: it serves ONLY from the harness's own
+ * package root after a containment check, and only image types.
  */
 
+import type { AdapterInstallRequest } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import { decorateAdapterInfo } from '../client-state.ts';
-import { parseQuery, type WireModule } from '../router.ts';
+import { HttpError } from '../http.ts';
+import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
+import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const modelsQuerySchema = v.object({
   refresh: v.optional(v.string()),
@@ -15,17 +27,68 @@ const nativeQuerySchema = v.object({
   cwd: v.optional(v.string()),
 });
 
+const installSchema = v.object({
+  source: v.pipe(
+    v.string(),
+    v.transform((value) => value.trim()),
+    v.minLength(1),
+  ),
+  kind: v.optional(v.picklist(['path', 'package'])),
+  preview: v.optional(v.boolean()),
+  overwrite: v.optional(v.boolean()),
+  settings: v.optional(v.record(v.string(), v.unknown())),
+});
+
+const settingsSchema = v.object({
+  settings: v.record(v.string(), v.unknown()),
+});
+
+const disableQuerySchema = v.object({
+  force: v.optional(v.string()),
+});
+
+function requireManager(
+  services: Parameters<WireModule['register']>[1],
+): NonNullable<Parameters<WireModule['register']>[1]['harnesses']> {
+  const manager = services.harnesses;
+  if (manager === undefined) {
+    throw new HttpError(501, 'NOT_IMPLEMENTED', 'this host has no harness control plane');
+  }
+  return manager;
+}
+
 export const adapterRoutes: WireModule = {
   name: 'adapters',
-  register(app, { dirijen }) {
+  register(app, services) {
+    const { dirijen } = services;
+
+    /** Attach icon URLs so one call gives a UI everything it needs to render. */
+    const decorate = (info: Parameters<typeof decorateAdapterInfo>[0]) => {
+      const decorated = decorateAdapterInfo(info);
+      return services.harnesses === undefined ? decorated : services.harnesses.decorate(decorated);
+    };
+
     app.get('/api/adapters', async (c) => {
-      const list = (await dirijen.adapters.list()).map((info) => decorateAdapterInfo(info));
+      const list = (await dirijen.adapters.list()).map(decorate);
       return c.json(list);
+    });
+
+    // Control plane — declared BEFORE `/api/adapters/:id` so the literal wins.
+    app.get('/api/adapters/catalog', async (c) => {
+      const adapters = await requireManager(services).list();
+      return c.json({ adapters });
+    });
+
+    app.post('/api/adapters/install', async (c) => {
+      const manager = requireManager(services);
+      const body = (await parseJsonBody(c, installSchema)) as AdapterInstallRequest;
+      if (body.preview === true) return c.json(await manager.preview(body));
+      return c.json(await manager.install(body));
     });
 
     app.get('/api/adapters/:id', async (c) => {
       const info = await dirijen.adapters.get(c.req.param('id'));
-      return c.json(decorateAdapterInfo(info));
+      return c.json(decorate(info));
     });
 
     app.get('/api/adapters/:id/models', async (c) => {
@@ -39,6 +102,77 @@ export const adapterRoutes: WireModule = {
       return c.json(await dirijen.adapters.listNative(c.req.param('id'), q.cwd ? { cwd: q.cwd } : {}));
     });
 
-    app.post('/api/adapters/:id/login', async (c) => c.json(await dirijen.adapters.login(c.req.param('id'))));
+    app.post('/api/adapters/:id/login', async (c) => {
+      const id = c.req.param('id');
+      const hooked = await runBeforeHook(
+        services.hooks,
+        'adapter.beforeLogin',
+        { adapterId: id },
+        { status: 400, code: 'INVALID_BODY', reason: 'adapter login blocked by plugin hook' },
+      );
+      const result = await dirijen.adapters.login(hooked.adapterId);
+      const after = await runAfterHook(services.hooks, 'adapter.afterLogin', {
+        adapterId: hooked.adapterId,
+        result,
+      });
+      return c.json(after.result);
+    });
+
+    app.post('/api/adapters/:id/enable', async (c) => {
+      const manager = requireManager(services);
+      return c.json(await manager.enable(c.req.param('id')));
+    });
+
+    app.post('/api/adapters/:id/disable', async (c) => {
+      const manager = requireManager(services);
+      const q = parseQuery(c, disableQuerySchema);
+      const force = q.force === '1' || q.force === 'true';
+      return c.json(await manager.disable(c.req.param('id'), { force }));
+    });
+
+    app.post('/api/adapters/:id/reload', async (c) => {
+      const manager = requireManager(services);
+      return c.json(await manager.reload(c.req.param('id')));
+    });
+
+    app.post('/api/adapters/:id/probe', async (c) => {
+      const manager = requireManager(services);
+      return c.json(await manager.probe(c.req.param('id')));
+    });
+
+    app.patch('/api/adapters/:id/settings', async (c) => {
+      const manager = requireManager(services);
+      const body = await parseJsonBody(c, settingsSchema);
+      return c.json(await manager.updateSettings(c.req.param('id'), body.settings));
+    });
+
+    app.delete('/api/adapters/:id', async (c) => {
+      const manager = requireManager(services);
+      return c.json(await manager.uninstall(c.req.param('id')));
+    });
+
+    /**
+     * One brand mark from a harness's own package.
+     *
+     * `readIcon` delegates to `readContainedIcon` (`splitSafeSubpath` + `realpath` +
+     * `O_NOFOLLOW` bounded read), so traversal, symlinks and oversized files are
+     * refused before allocating full memory.
+     */
+    app.get('/api/adapters/:id/assets/:file{.+}', async (c) => {
+      const manager = requireManager(services);
+      const icon = await manager.readIcon(c.req.param('id'), c.req.param('file'));
+      if (icon === null) throw new HttpError(404, 'NOT_FOUND', 'asset not found');
+      const ifNoneMatch = c.req.header('if-none-match');
+      if (ifNoneMatch !== undefined && ifNoneMatch === icon.etag) {
+        return c.body(null, 304, { etag: icon.etag, 'cache-control': 'no-cache' });
+      }
+      return c.body(new Uint8Array(icon.body), 200, {
+        'content-type': icon.mime,
+        'content-length': String(icon.body.byteLength),
+        'cache-control': 'no-cache',
+        etag: icon.etag,
+        'x-content-type-options': 'nosniff',
+      });
+    });
   },
 };

@@ -32,7 +32,7 @@ const fsFilesQuerySchema = v.object({
 
 export const systemRoutes: WireModule = {
   name: 'system',
-  register(app, { dirijen, logBuffer, version, startedAt, cwd, hooks }) {
+  register(app, { dirijen, logBuffer, version, startedAt, cwd, hooks, harnesses }) {
     app.get('/api/health', (c) =>
       c.json({
         ok: true,
@@ -42,7 +42,12 @@ export const systemRoutes: WireModule = {
     );
 
     app.get('/api/info', async (c) => {
-      const adapters = (await dirijen.adapters.list()).map((info) => decorateAdapterInfo(info));
+      // One call gives a client everything it needs to render a harness: label,
+      // capabilities, and the brand marks the adapter package itself ships.
+      const adapters = (await dirijen.adapters.list()).map((info) => {
+        const decorated = decorateAdapterInfo(info);
+        return harnesses === undefined ? decorated : harnesses.decorate(decorated);
+      });
       return c.json({
         name: '@dirijen/web',
         version,

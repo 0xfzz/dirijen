@@ -58,6 +58,8 @@ export interface WireDeps {
   readonly paneEvents?: PaneEventBus;
   /** Optional instance-scoped plugin event bus (defaults to `pluginManager.events`). */
   readonly pluginEvents?: PluginEventBus;
+  /** The harness control plane, when the host runs one. */
+  readonly harnesses?: WireServices['harnesses'];
 }
 
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
@@ -168,6 +170,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
     ...(deps.hooks !== undefined ? { hooks: deps.hooks } : {}),
     ...(paneEvents !== undefined ? { paneEvents } : {}),
     ...(pluginEvents !== undefined ? { pluginEvents } : {}),
+    ...(deps.harnesses !== undefined ? { harnesses: deps.harnesses } : {}),
   };
 
   const app = new Hono();
@@ -177,7 +180,10 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
     for (const [name, value] of SECURITY_HEADER_ENTRIES) {
       c.header(name, value);
     }
-    if (c.req.path.startsWith('/api/')) {
+    // API responses are not cacheable, EXCEPT where a route sets its own policy
+    // deliberately (harness icons use `no-cache` + an ETag so an edited mark
+    // revalidates instead of being frozen in the browser).
+    if (c.req.path.startsWith('/api/') && c.res.headers.get('cache-control') === null) {
       c.header('cache-control', 'no-store');
     }
   });
