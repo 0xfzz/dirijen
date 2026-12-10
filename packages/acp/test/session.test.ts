@@ -38,6 +38,7 @@ const spec: AcpAdapterSpec = {
       params: ({ session, model }) => ({ sessionId: session, modelId: model }),
     },
   },
+  compact: { prompt: '/compact' },
   auth: { allowed: ['api-key'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
 };
 
@@ -228,4 +229,30 @@ test('a one-shot run reports a failed prompt as an error too', async () => {
     events.push(event);
   }
   assert.equal(endOf(events), 'error', 'a JSON-RPC error is not read as end_turn');
+});
+
+test('a compaction prompt reports one lifecycle and the new usage reading', async () => {
+  const s = await openSession();
+  try {
+    assert.ok(s.compact, 'the spec advertised compaction');
+    const events: AgentEvent[] = [];
+    for await (const event of s.compact()) events.push(event);
+    assert.deepEqual(
+      events.filter((event) => event.type === 'compaction').map((event) => event.status),
+      ['started', 'completed'],
+    );
+    assert.ok(
+      events.some(
+        (event) => event.type === 'usage' && event.contextTokens === 1_200 && event.contextWindow === 10_000,
+      ),
+      'the reading that follows the summary is forwarded',
+    );
+    assert.equal(
+      events.some((event) => event.type === 'text.delta'),
+      false,
+      'no chat reply is injected',
+    );
+  } finally {
+    await s.close();
+  }
 });

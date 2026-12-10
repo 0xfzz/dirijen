@@ -181,6 +181,19 @@ This is the whole vocabulary a harness speaks (`AGENT_EVENT_TYPES` in `src/contr
 `AGENT_EVENT_TYPES` is exported so a consumer (and the conformance suite) can
 check membership.
 
+Two of those events are **partial by design**, and both are folded rather than
+appended:
+
+- `usage` is a reading, not a total. Send only the fields this report knows; core
+  merges them over the last reading and ignores absent ones, so a report never
+  erases a figure an earlier one established. Send them as they arrive — a reading
+  that only lands when the turn ends is a meter that never moves. A cancelled
+  turn has no authoritative final reading: don't emit default/zero usage with its
+  `turn.completed`, and core ignores that report even if an adapter does.
+- `compaction` is ONE story: a `started` frame, then a `completed` or `failed` one
+  that lands on the same transcript block. A harness that never sends the closing
+  frame leaves the block open, which is honest — the thread is still compacting.
+
 **Anything unmappable becomes `raw` — never dropped, never a crash.** That is C5,
 and it is why an unknown event is a normal occurrence rather than a bug.
 

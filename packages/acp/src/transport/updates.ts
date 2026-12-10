@@ -13,6 +13,32 @@ import { commandsFromAcp, planFromAcp } from './protocol.ts';
 
 const VALID_TOOL_KINDS = new Set<string>(TOOL_KINDS);
 
+/** ACP's compaction lifecycle has more words than core's three-state block. */
+function compactionStatus(raw: unknown): 'started' | 'completed' | 'failed' | undefined {
+  switch (raw) {
+    case 'in_progress':
+    case 'started':
+      return 'started';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+    case 'cancelled':
+    case 'canceled':
+      return 'failed';
+    default:
+      return undefined;
+  }
+}
+
+export function compactionEvents(record: Record<string, unknown>): AgentEvent[] {
+  const status = compactionStatus(record.status);
+  if (status === undefined) return [];
+  const error = typeof record.error === 'string' && record.error ? record.error : undefined;
+  const events: AgentEvent[] = [{ type: 'compaction', status }];
+  if (status === 'failed' && error !== undefined) events.push({ type: 'error', message: error });
+  return events;
+}
+
 function toolKindFrom(raw: unknown): ToolKind | undefined {
   return typeof raw === 'string' && VALID_TOOL_KINDS.has(raw) ? (raw as ToolKind) : undefined;
 }
@@ -171,6 +197,12 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
     ];
   },
 
+  // ACP's ID-addressed compaction entity. A single terminal update is enough;
+  // core folds progress and outcome onto one transcript block.
+  compaction_update: compactionEvents,
+  // Summary chunks carry display text, not a new lifecycle event.
+  compaction_summary_chunk: () => [],
+
   available_commands_update: (record) => [
     { type: 'commands', commands: commandsFromAcp(record.availableCommands) },
   ],
@@ -186,11 +218,20 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
   },
 };
 
+/**
+ * A vendor's compaction marker is declared by its spec, never hard-coded in the
+ * transport. `null` means "not mine"; an empty array means "recognised, ignore".
+ */
+export type CompactionMarker = (update: Record<string, unknown>) => AgentEvent[] | null;
+
 /** Map one `session/update` onto normalized events. */
-export function eventsFromUpdate(update: unknown): AgentEvent[] {
+export function eventsFromUpdate(update: unknown, marker?: CompactionMarker): AgentEvent[] {
   const record = obj(update);
   if (!record) return [];
   const kind = String(record.sessionUpdate ?? '');
   const handler = UPDATE_HANDLERS[kind];
-  return handler ? handler(record) : [{ type: 'raw', transport: 'acp', payload: record }];
+  const generic = handler ? handler(record) : undefined;
+  const vendor = marker?.(record) ?? undefined;
+  if (vendor !== undefined) return [...(generic ?? []), ...vendor];
+  return generic ?? [{ type: 'raw', transport: 'acp', payload: record }];
 }

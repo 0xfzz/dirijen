@@ -34,6 +34,8 @@ export function replayMapLine(
     cwd: opts.cwd,
     resume: opts.resume,
     commands: spec.commands,
+    mcp: spec.mcp,
+    usage: spec.usage,
     control: spec.control,
   });
   return (line) => mapper(line, opts.onReply);

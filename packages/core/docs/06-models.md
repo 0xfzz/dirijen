@@ -198,7 +198,14 @@ transcript: user, assistant@gemini-3.8-flash-low, user, assistant@gemini-4-hydro
 ```
 
 `activeModel` is set from what `session.started` reports, so the field means
-"reported", never "requested".
+"reported", never "requested". It describes the turn that produced it: changing
+`session.model` clears it, because a previous turn's report is no longer a claim
+about the next turn. The next `session.started` fills it again.
+
+The same applies to `session.usage.contextWindow`: the window belongs to the
+model, so a model switch drops it while keeping the occupancy figure. A harness
+that knows the new model reports its window on the next turn; a client that shows
+the meter must not keep displaying the old model's denominator.
 
 ---
 

@@ -20,6 +20,14 @@ export interface ModelCatalog {
   assertKnown(adapterId: string, model: string): Promise<void>;
   /** A handshake offered these; remember them for an adapter with no list command. */
   learn(adapterId: string, models: Model[]): void;
+  /**
+   * Forget everything cached for an adapter (hot-replace / unregister).
+   *
+   * A reloaded wrapper may speak to a different binary, account or version, so a
+   * cached catalogue is stale by definition — keeping it would offer models the
+   * new configuration cannot run.
+   */
+  invalidate(adapterId: string): void;
 }
 
 export interface ModelCatalogDeps {
@@ -67,6 +75,11 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
       learned.set(adapterId, models);
       // Only replaces a list that came from a handshake, never a listed one.
       if (!registry.get(adapterId).models) cache.set(adapterId, models);
+    },
+
+    invalidate(adapterId) {
+      cache.delete(adapterId);
+      learned.delete(adapterId);
     },
   };
 }

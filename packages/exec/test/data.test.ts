@@ -163,6 +163,68 @@ test('mapper — text format emits the raw line as a delta', async () => {
   assert.deepEqual(await map('  \n'), []);
 });
 
+test('mapper — a usage side-band rides on a line that already emitted an event', async () => {
+  // Some harnesses report the window on a line that already means "text" or
+  // "tool call". One line yields ONE primary event, so the reading is emitted
+  // beside it instead of stealing the slot.
+  const map = compileRules(
+    [{ event: 'text.delta', when: (l) => l.type === 'chunk', set: { text: (l) => str(l.text) } }],
+    {
+      format: 'ndjson',
+      structured: false,
+      attention: NO_ASK,
+      usage: (line) =>
+        typeof line.context === 'number'
+          ? {
+              contextTokens: line.context,
+              ...(typeof line.window === 'number' ? { contextWindow: line.window } : {}),
+            }
+          : undefined,
+    },
+  );
+
+  assert.deepEqual(await map('{"type":"chunk","text":"hi","context":29396,"window":1000000}'), [
+    { type: 'text.delta', text: 'hi' },
+    { type: 'usage', contextTokens: 29396, contextWindow: 1000000 },
+  ]);
+});
+
+test('mapper — a usage side-band also rides on a line no rule consumed', async () => {
+  // The frames we have NOT mapped are exactly where a naive side-band would
+  // drop telemetry: the fallback is `raw`, and the reading must still arrive.
+  const map = compileRules([], {
+    format: 'ndjson',
+    structured: false,
+    attention: NO_ASK,
+    usage: (line) => (typeof line.context === 'number' ? { contextTokens: line.context } : undefined),
+  });
+
+  assert.deepEqual(await map('{"type":"telemetry","context":7}'), [
+    { type: 'raw', transport: 'exec', payload: { type: 'telemetry', context: 7 } },
+    { type: 'usage', contextTokens: 7 },
+  ]);
+});
+
+test('mapper — a line with no reading reports nothing, and text format never reads JSON', async () => {
+  const map = compileRules([], {
+    format: 'ndjson',
+    structured: false,
+    attention: NO_ASK,
+    usage: (line) => (typeof line.context === 'number' ? { contextTokens: line.context } : undefined),
+  });
+  assert.deepEqual(await map('{"type":"chunk","text":"hi"}'), [
+    { type: 'raw', transport: 'exec', payload: { type: 'chunk', text: 'hi' } },
+  ]);
+
+  const text = compileRules([], {
+    format: 'text',
+    structured: false,
+    attention: NO_ASK,
+    usage: () => ({ contextTokens: 1 }),
+  });
+  assert.deepEqual(await text('plain\n'), [{ type: 'text.delta', text: 'plain\n' }]);
+});
+
 // --- the one static rule check ---------------------------------------------
 
 test('checkRules — an unconditional rule swallows everything after it', () => {

@@ -41,8 +41,42 @@ export function createFacade(parts: FacadeParts): Dirijen {
         const adapter = registry.get(id);
         return toAdapterInfo(adapter, registry.sourceOf(adapter.id), await adapter.probe(opts.env));
       },
-      async register(adapter) {
-        registry.register(adapter, 'user');
+      async register(adapter, registerOpts = {}) {
+        const known = registry.has(adapter.id);
+        const source = registerOpts.source ?? (known ? registry.sourceOf(adapter.id) : 'user');
+        const active = sessions.list({
+          adapterId: adapter.id,
+          state: ['starting', 'working', 'blocked'],
+        });
+        if (active.length > 0 && registerOpts.replaceActive === false) {
+          throw new DirijenError(
+            'INVALID_STATE',
+            `adapter '${adapter.id}' has ${active.length} active session(s)`,
+            'Interrupt them first, or register with replaceActive: true to keep the running turns on the previous configuration.',
+          );
+        }
+        // An open handle still drives the OLD binary/argv/env; close the idle ones
+        // so the next turn opens with the configuration just registered.
+        await sessions.detachAdapter(adapter.id, { force: false });
+        registry.register(adapter, source);
+        sessions.invalidateModels(adapter.id);
+        bus.publishRuntime({ type: 'adapter.registered', adapterId: adapter.id, source }, null);
+      },
+      async unregister(id, unregisterOpts = {}) {
+        if (!registry.has(id)) return false;
+        const active = sessions.list({ adapterId: id, state: ['starting', 'working', 'blocked'] });
+        if (active.length > 0 && !unregisterOpts.force) {
+          throw new DirijenError(
+            'INVALID_STATE',
+            `adapter '${id}' has active sessions`,
+            'Interrupt or close active sessions before disabling or removing this harness.',
+          );
+        }
+        await sessions.detachAdapter(id, { force: true });
+        sessions.invalidateModels(id);
+        registry.unregister(id);
+        bus.publishRuntime({ type: 'adapter.unregistered', adapterId: id }, null);
+        return true;
       },
       async models(id, modelOpts) {
         return sessions.models(id, modelOpts);

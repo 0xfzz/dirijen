@@ -7,6 +7,7 @@
  */
 import type { AttentionRequestDraft } from '@dirijen/core/adapter';
 import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/exec';
+import type { CompactionMarker } from './transport/protocol.ts';
 
 /** How the handshake (`session/new`) reports models. */
 export interface ModelSessionSpec {
@@ -68,6 +69,17 @@ export interface AcpAttentionSpec extends AttentionSpec {
   };
 }
 
+/**
+ * A compaction request sent as a normal prompt — ACP has no `session/compact`.
+ * The harness reports its own lifecycle via `compaction_update`.
+ */
+export interface CompactSpec {
+  /** Prompt text, e.g. `/compact`. */
+  prompt: string;
+  /** Recognise a harness-specific compaction marker when ACP's update is absent. */
+  marker?: CompactionMarker;
+}
+
 /** A harness that speaks ACP (JSON-RPC 2.0 over stdio). */
 export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
   /** e.g. `['mytool', 'acp']`. */
@@ -78,6 +90,8 @@ export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
   modes?: ModesSpec;
   /** An extension method that branches a session. Omit for none. */
   fork?: ForkSpec;
+  /** How to ask this harness to compact a long-lived session. Omit for none. */
+  compact?: CompactSpec;
   /**
    * Does this harness honour `session/cancel`?
    *

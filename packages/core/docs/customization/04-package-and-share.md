@@ -15,8 +15,12 @@ needed a private hook for one wrapper, an external wrapper could not exist.
 my-dirijen-muse/
 ├─ package.json
 ├─ tsconfig.json
+├─ dirijen.adapter.json   # optional: lets a host DISCOVER it (see §8)
+├─ assets/
+│  ├─ icon-light.svg
+│  └─ icon-dark.svg
 └─ src/
-   └─ index.ts          # imports ONLY @dirijen/core/adapter
+   └─ index.ts            # imports ONLY @dirijen/core/adapter
 ```
 
 ```jsonc
@@ -184,3 +188,86 @@ sides agree.
 - [ ] `conformance` passes, and a recorded fixture replays
       ([06](./06-test-and-ship.md))
 - [ ] `README` states the harness version it was verified against
+- [ ] if it ships `dirijen.adapter.json`, `id` matches the adapter id and the
+      icons exist inside the package ([§8](#8-ship-a-byo-harness-manifest-discovery-install))
+
+---
+
+## 8. Ship a BYO harness: manifest, discovery, install
+
+A host (the CLI, the web server, any embedder using the harness control plane) finds
+harnesses **by directory**, not by an import in host code. All it needs is a
+manifest beside the module:
+
+```jsonc
+// dirijen.adapter.json
+{
+  "id": "muse",
+  "displayName": "Muse Code",
+  "description": "Drives Muse over NDJSON.",
+  "contractVersion": 1,
+  "entry": "./src/index.ts",          // or ./dist/index.js
+  "homepage": "https://example.com/muse",
+  "icons": { "light": "./assets/icon-light.svg", "dark": "./assets/icon-dark.svg" },
+  "settingsSchema": {                  // rendered by the host as a settings form
+    "type": "object",
+    "properties": {
+      "binary": { "type": "string", "title": "Executable path" },
+      "extraArgs": { "type": "array", "items": { "type": "string" }, "title": "Extra argv" }
+    },
+    "additionalProperties": false
+  }
+}
+```
+
+The module must export `createAdapter(options)` — the host calls it with the
+settings the user saved (`binary`, `extraArgs`, and any of your own keys). A default
+export is accepted as a fallback.
+
+### Discovery roots and precedence
+
+```
+cli  →  workspace  →  npm  →  user  →  builtin
+```
+
+`cli` is an explicit `--adapter <path|package>`; `workspace` is
+`<cwd>/adapters` and `<cwd>/.dirijen/adapters`; `npm` is an installed
+`node_modules/@dirijen/adapter-*`; `user` is `~/.dirijen/adapters` (where installs
+land); `builtin` is the wrappers that ship with the host. A lower id wins the
+earlier tier, so a local BYO harness overrides a shipped wrapper of the same id.
+
+### Install at runtime (no restart)
+
+Putting the manifest on disk is enough for the next boot. To install into a
+*running* host, use the control plane — the HTTP API and the UI call the same
+routes (the CLI lists adapters, it does not install them):
+
+```bash
+bun run adapter:dev ./my-dirijen-muse              # validate the manifest + probe the binary
+# then: Settings → Harnesses → Install, and paste ./my-dirijen-muse
+```
+
+```http
+POST /api/adapters/install {"source":"./my-dirijen-muse","preview":true}   # nothing written
+POST /api/adapters/install {"source":"./my-dirijen-muse"}                  # installed + registered live
+GET  /api/adapters/catalog                                                 # every managed harness
+PATCH /api/adapters/muse/settings {"settings":{"binary":"/opt/muse/bin/muse"}}
+POST /api/adapters/muse/reload      # re-import after editing code/icons
+POST /api/adapters/muse/disable     # unregister from core, keep the files
+DELETE /api/adapters/muse           # uninstall
+```
+
+Each mutation runs through the host's `ServerHookPipeline`, so a plugin can veto or
+rewrite an install exactly like it can a plugin install.
+
+### Scaffold and iterate
+
+```bash
+bun run adapter:create "Muse Code"        # ./adapters/muse-code
+bun run adapter:dev ./adapters/muse-code --watch
+```
+
+`adapter:dev` reads the same manifest the host reads, imports the same entry, calls
+`createAdapter()` the same way, and runs `probe()` — reporting manifest/id
+mismatches, a missing `onNoAnswer`, or an uninstalled binary in about a second,
+instead of at install time inside a running host.

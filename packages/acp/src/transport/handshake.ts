@@ -182,7 +182,12 @@ export function sessionStartedEvent(established: EstablishedSession, cwd: string
 export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): Promise<EstablishedSession> {
   const init = await rpc.request('initialize', {
     protocolVersion: ACP_PROTOCOL_VERSION,
-    clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
+    clientCapabilities: {
+      fs: { readTextFile: true, writeTextFile: true },
+      // ACP compaction updates are ID-addressed and replayable; opting in gives
+      // us real start/outcome frames instead of a vendor-specific info marker.
+      session: { compaction: {} },
+    },
   });
   const negotiated = negotiatedCapabilities(init.result);
   assertMcpTransports(opts.mcpServers, negotiated);

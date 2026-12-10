@@ -14,6 +14,7 @@
 
 import type { AgentAdapter, Model, NativeHistoryPage, NativeSessionInfo } from '../contract/adapter.ts';
 import type {
+  CompactionOutcome,
   CreateSession,
   ForkOptions,
   MessageOpts,
@@ -95,7 +96,7 @@ export interface Sessions {
   close(id: string): Promise<void>;
   messages(id: string, opts?: MessageOpts): Message[];
   /** Summarise the session's context. Gated by `capabilities.compact`. */
-  compact(id: string): Promise<void>;
+  compact(id: string): Promise<CompactionOutcome>;
   setConfig(id: string, optionId: string, value: string | boolean): Promise<Session>;
   shell(id: string, command: string): Promise<void>;
   stopTask(id: string, taskId: string): Promise<void>;
@@ -120,6 +121,18 @@ export interface Sessions {
   recover(): Promise<void>;
   /** Settle a `blocked` session back to `idle` once its `turn-ending` attention settles. */
   settleTurnEnding(sessionId: string): void;
+  /**
+   * Release every live harness handle belonging to one adapter.
+   *
+   * Used when an adapter is hot-replaced, disabled or removed: an open handle is
+   * still driving the PREVIOUS configuration (binary, argv, env), so keeping it
+   * would make the next turn run the old wrapper while the registry advertises
+   * the new one. `force` also unwinds running turns; without it an in-flight turn
+   * is left alone until it settles.
+   */
+  detachAdapter(adapterId: string, opts?: { force?: boolean }): Promise<void>;
+  /** Forget the cached model catalogue for one adapter (hot-replace / unregister). */
+  invalidateModels(adapterId: string): void;
   dispose(): Promise<void>;
 }
 
@@ -225,6 +238,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
     rawValue: string | null;
     gate?: CapabilityGate;
     field: 'model' | 'permissionMode';
+    /** What the harness reported on an EARLIER turn about this same setting. */
+    reportedField: 'activeModel' | 'modeCurrent';
+    /** Telemetry derived from the old setting, also invalidated by the change. */
+    clearUsageFields?: readonly (keyof NonNullable<Session['usage']>)[];
     liveField: LiveHandleField;
     validate: (adapter: AgentAdapter, session: Session, value: string) => Promise<void> | void;
     publish: (sessionId: string, next: string | null) => void;
@@ -232,10 +249,20 @@ export function createSessions(opts: SessionsOptions): Sessions {
     const { session, adapter } = resolve(input.id, input.gate);
     const next = normalise(input.rawValue);
     if (next !== null) await input.validate(adapter, session, next);
-    if ((session[input.field] ?? null) === next) return session;
-    if (next !== null) await turns.applyLive(session.id, input.liveField, next);
-    if (next === null) delete session[input.field];
-    else session[input.field] = next;
+    if ((session[input.field] ?? null) !== next) {
+      if (next !== null) await turns.applyLive(session.id, input.liveField, next);
+      if (next === null) delete session[input.field];
+      else session[input.field] = next;
+    }
+    // The report describes the turn that produced it. Once the selection changes
+    // it is a claim about the OLD setting, so it must not be shown as active
+    // until the harness reports again — even if the new value equals the old
+    // selection, and even when resetting to the harness default.
+    delete session[input.reportedField];
+    if (input.clearUsageFields && session.usage !== undefined) {
+      for (const field of input.clearUsageFields) delete session.usage[field];
+      if (Object.keys(session.usage).length === 0) delete session.usage;
+    }
     input.publish(session.id, next);
     lifecycle.touch(session);
     return session;
@@ -328,6 +355,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
         id,
         rawValue: model,
         field: 'model',
+        reportedField: 'activeModel',
+        // The window belongs to the model, not the conversation. Keeping the old
+        // one after a switch makes the meter report the previous model's capacity.
+        clearUsageFields: ['contextWindow'],
         liveField: 'model',
         validate: async (adapter, _session, next) => {
           assertSelectable(adapter, next);
@@ -345,6 +376,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
         rawValue: permissionMode,
         gate: { kind: 'capability', flag: 'modes', feature: 'switch autonomy mode' },
         field: 'permissionMode',
+        reportedField: 'modeCurrent',
         liveField: 'mode',
         validate: (adapter, session, next) => assertKnownMode(adapter, next, session),
         publish: (sessionId, next) =>
@@ -468,7 +500,30 @@ export function createSessions(opts: SessionsOptions): Sessions {
         flag: 'compact',
         feature: 'compact its context',
       });
-      await turns.operation(session, adapter, 'compact its context', (handle) => handle.compact?.());
+      // Collect the outcome as the events are folded. Reading the transcript
+      // afterwards could not tell this compaction from the one that ran an hour
+      // ago, and a client that asked must be told about ITS request.
+      const outcome: CompactionOutcome = { status: 'unknown' };
+      await turns.operation(
+        session,
+        adapter,
+        'compact its context',
+        (handle) => handle.compact?.(),
+        (event) => {
+          if (event.type === 'compaction') {
+            if (event.status !== 'started') outcome.status = event.status;
+            if (event.tokensBefore !== undefined) outcome.tokensBefore = event.tokensBefore;
+            if (event.tokensAfter !== undefined) outcome.tokensAfter = event.tokensAfter;
+            return;
+          }
+          // A harness reports WHY it failed as a separate error frame; the reason
+          // is the point of the outcome, so it rides along with it.
+          if (event.type === 'error' && outcome.message === undefined) outcome.message = event.message;
+        },
+      );
+      // A success has no reason: only a failure carries the harness's message.
+      if (outcome.status !== 'failed') delete outcome.message;
+      return outcome;
     },
 
     async rollback(id, turnId) {
@@ -633,6 +688,25 @@ export function createSessions(opts: SessionsOptions): Sessions {
       if (session.pendingAttention.length === 0 && session.state === 'blocked') {
         lifecycle.settleState(session, 'idle');
       }
+    },
+
+    async detachAdapter(adapterId, detachOpts = {}) {
+      for (const session of store.allSessions()) {
+        if (session.adapterId !== adapterId) continue;
+        if (turns.isRunning(session.id)) {
+          // A turn in flight owns its process; only a forced detach takes it away.
+          if (!detachOpts.force) continue;
+          turns.abort(session.id, `adapter '${adapterId}' is being removed`);
+          await turns.settled(session.id);
+          expirePending(session, `adapter '${adapterId}' is being removed`);
+          lifecycle.settleState(session, 'unknown');
+        }
+        await turns.closeHandle(session.id);
+      }
+    },
+
+    invalidateModels(adapterId) {
+      models.invalidate(adapterId);
     },
 
     async dispose() {

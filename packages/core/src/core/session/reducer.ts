@@ -22,10 +22,24 @@ export interface ReducerDeps {
 
 export type EventReducer = (session: Session, event: AgentEvent) => void;
 
-/** A `usage` event is a partial report; merge what it says over the last reading. */
+/**
+ * A `usage` event is a PARTIAL report: merge what it says over the last reading.
+ *
+ * A field the harness did not report is dropped rather than merged as
+ * `undefined`, because `{...old, ...new}` would otherwise let one partial report
+ * erase a figure an earlier one established — a wrapper that always lists the
+ * keys it knows, with `undefined` for the ones it does not, would wipe
+ * `contextWindow` on the very next frame and the context meter would lose its
+ * denominator mid-turn.
+ */
 function recordUsage(session: Session, usage: Usage | undefined): void {
   if (usage === undefined) return;
-  session.usage = { ...session.usage, ...usage };
+  const reported: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(usage)) {
+    if (value !== undefined) reported[field] = value;
+  }
+  if (Object.keys(reported).length === 0) return;
+  session.usage = { ...session.usage, ...(reported as Usage) };
 }
 
 const usageFields = (event: { type: string } & Usage): Usage => {
@@ -118,7 +132,11 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     },
 
     'turn.completed'(session, event) {
-      recordUsage(session, event.usage);
+      // An aborted turn has no authoritative final reading: harnesses commonly
+      // emit their zero/default usage on `agent_settled(aborted)`. Live `usage`
+      // frames from before the abort remain valid; this late report must not
+      // replace the meter's last real measurement with zero.
+      if (event.stopReason !== 'cancelled') recordUsage(session, event.usage);
       lifecycle.touch(session);
     },
 

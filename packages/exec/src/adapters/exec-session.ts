@@ -134,6 +134,7 @@ export async function openExecSession(
         resume: turn.resume ?? nativeId ?? undefined,
         commands: spec.commands,
         mcp: spec.mcp,
+        usage: spec.usage,
         control: spec.control,
       });
       process.write(JSON.stringify(frames.turnFrame(turn.prompt)));

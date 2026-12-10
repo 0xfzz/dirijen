@@ -10,6 +10,7 @@ import { createInboundHandler } from './inbound.ts';
 import {
   type AcpPermissionFields,
   type AcpQuestion,
+  type CompactionMarker,
   commandsFromAcp,
   promptContentFrom,
   type RpcMessage,
@@ -110,6 +111,7 @@ export interface AcpProcessOptions {
   attention: () => RunOptions['attention'] | undefined;
   question?: AcpQuestion | null;
   permissionFields?: AcpPermissionFields;
+  compactionMarker?: CompactionMarker;
 }
 
 export interface AcpProcess {
@@ -147,6 +149,7 @@ export function openAcpProcess(ctx: CoreCtx, opts: AcpProcessOptions): AcpProces
       attention: opts.attention,
       question: opts.question,
       permissionFields: opts.permissionFields,
+      compactionMarker: opts.compactionMarker,
       log: ctx.log,
     },
     (event) => queue.push(event),

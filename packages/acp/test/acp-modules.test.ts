@@ -300,3 +300,45 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
     ],
   );
 });
+
+test('eventsFromUpdate — ACP compaction updates and declared vendor markers become one lifecycle', () => {
+  assert.deepEqual(
+    eventsFromUpdate({ sessionUpdate: 'compaction_update', compactionId: 'c1', status: 'in_progress' }),
+    [{ type: 'compaction', status: 'started' }],
+  );
+  assert.deepEqual(
+    eventsFromUpdate({ sessionUpdate: 'compaction_update', compactionId: 'c1', status: 'completed' }),
+    [{ type: 'compaction', status: 'completed' }],
+  );
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'compaction_summary_chunk',
+      compactionId: 'c1',
+      content: { type: 'text', text: 'x' },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'compaction_update',
+      compactionId: 'c2',
+      status: 'failed',
+      error: 'nothing to compact',
+    }),
+    [
+      { type: 'compaction', status: 'failed' },
+      { type: 'error', message: 'nothing to compact' },
+    ],
+  );
+  assert.deepEqual(
+    eventsFromUpdate(
+      { sessionUpdate: 'session_info_update', _meta: { vendor: { status: 'completed' } } },
+      (update) => {
+        const meta = update._meta;
+        if (typeof meta !== 'object' || meta === null || !('vendor' in meta)) return null;
+        return [{ type: 'compaction', status: 'completed' }] as AgentEvent[];
+      },
+    ),
+    [{ type: 'compaction', status: 'completed' }],
+  );
+});

@@ -22,6 +22,7 @@ import type {
   NativeHistoryPage,
   NativeHistoryRequest,
   NativeSessionInfo,
+  Usage,
 } from '@dirijen/core/adapter';
 
 /** A line/payload as parsed from the harness. Deliberately `unknown`-ish: it is untrusted JSON. */
@@ -198,6 +199,7 @@ export interface AuthSpec {
 export interface BaseSpec {
   id: string;
   name: string;
+  description?: string;
   homepage?: string;
   tier?: 'T0' | 'T1' | 'T2';
   capabilities?: Partial<Capabilities>;
@@ -302,6 +304,20 @@ export interface ExecAdapterSpec extends BaseSpec {
   commands?: (line: Line) => Command[] | undefined;
   /** Side-band MCP status snapshot embedded in a status/init line. */
   mcp?: (line: Line) => McpServerStatus[] | undefined;
+  /**
+   * Live token telemetry embedded in a line that already means something else.
+   *
+   * The context meter is a LIVENESS feature: a reading that only lands when the
+   * turn ends tells the user nothing while a long multi-step turn is filling the
+   * window. Declare here which line carries this request's prompt size (and, if
+   * the harness reports it separately, the model's window size), and the reading
+   * streams as its own `usage` event without stealing the line's primary event.
+   *
+   * Return `undefined` for lines that carry no reading, and omit unreported
+   * fields rather than sending zeros: a zero is a measurement, `undefined` is
+   * "not reported", and core merges the latter as a no-op.
+   */
+  usage?: (line: Line) => Usage | undefined;
 }
 
 export type { AttentionKind, AttentionRequestDraft };

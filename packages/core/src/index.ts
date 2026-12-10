@@ -13,6 +13,7 @@
 
 export type {
   AdapterInfo,
+  AdapterSource,
   AgentAdapter,
   Attachment,
   AuthProfile,
@@ -29,6 +30,7 @@ export type {
 // a deep import (rule R1, ch. 7 §7.4).
 export type {
   AttentionFilter,
+  CompactionOutcome,
   CreateSession,
   Decision,
   Dirijen,

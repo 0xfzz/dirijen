@@ -182,7 +182,7 @@ prompt still rejects *this call*, before anything starts.
 | `interrupt(id)` | Cancels the running turn. **Not a failure** — the turn ends `cancelled`. On a long-lived session the harness is asked to stop its own turn and the session survives. |
 | `steer(id, text)` | Send text INTO the running turn. Refused when no turn is running, or the harness cannot steer. Recorded as a `steer.sent` event and a user block in the transcript. |
 | `prompt(..., { onBusy })` | While a turn runs: `'reject'` (default, refuses), `'queue'` (runs after it, in order; a `prompt.queued` event reports the position), or `'steer'` (sends the text into the running turn). |
-| `compact(id)` | Summarise the context between turns. Gated by `capabilities.compact`. Progress arrives as `compaction` events. |
+| `compact(id)` | Summarise the context between turns. Gated by `capabilities.compact`. Progress arrives as `compaction` events, and it resolves with a `CompactionOutcome` (`status`, `tokensBefore?`, `tokensAfter?`, `message?`) so a caller can report "64k -> 18k" or the harness's reason for failing instead of guessing from the absence of an error. |
 | `rollback(id, turnId)` | Drop `turnId` and every later turn from the **transcript**. The log is append-only, so the events remain. Gated by `capabilities.rollback`; needs a live session. |
 | `shell(id, command)` | Run a turn-less user shell command in the session (output arrives as tool events). Gated by `capabilities.shell`. |
 | `stopTask(id, taskId)` | Stop a background task. Gated by `capabilities.tasks`. |

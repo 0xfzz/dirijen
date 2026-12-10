@@ -150,7 +150,8 @@ same.
 **`session.activeModel` is not what I selected**
 → By design: `activeModel` is what the harness **reported**, `model` is what you
 selected. If they differ, the harness is aliasing or overriding — which is exactly
-why both are recorded.
+why both are recorded. A changed selection clears the report until the next turn
+reports again, so an "Active: older-model" notice never outlives the switch.
 
 ---
 

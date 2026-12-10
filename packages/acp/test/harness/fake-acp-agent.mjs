@@ -47,6 +47,14 @@ async function handlePrompt(id, params) {
   if (text.includes('die')) process.exit(3);
   if (text.includes('fail')) return send({ id, error: { code: -32000, message: 'boom' } });
 
+  if (text.trim() === '/compact') {
+    const update = (body) => send({ method: 'session/update', params: { sessionId, update: body } });
+    update({ sessionUpdate: 'compaction_update', compactionId: 'cmp-1', status: 'in_progress' });
+    update({ sessionUpdate: 'compaction_update', compactionId: 'cmp-1', status: 'completed' });
+    update({ sessionUpdate: 'usage_update', used: 1_200, size: 10_000 });
+    return send({ id, result: { stopReason: 'end_turn' } });
+  }
+
   if (text.includes('ask')) {
     const requestId = nextRequestId++;
     const answered = new Promise((resolve) => awaitingAnswer.set(requestId, resolve));

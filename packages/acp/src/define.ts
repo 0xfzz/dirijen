@@ -51,6 +51,7 @@ export function acpCapabilities(spec: AcpAdapterSpec): AgentAdapter['capabilitie
     images: true,
     commands: true,
     fork: spec.fork !== undefined,
+    compact: spec.compact !== undefined,
     // A mode map is deliverable in-band once the spec names the switch method.
     modes: base.modes || spec.modes !== undefined,
     cancel: spec.cancel !== false,
@@ -69,6 +70,7 @@ function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: CoreCtx): AcpHar
     cancel,
     ...(spec.modes ? { modes: spec.modes } : {}),
     ...(spec.fork ? { forkMethod: spec.fork } : {}),
+    ...(spec.compact ? { compact: spec.compact } : {}),
     ...(spec.permissions ? { modeMap: spec.permissions.modes } : {}),
     models: {
       fromHandshake: (result) => modelsFromHandshakeSpec(spec.models?.session, result),
@@ -97,6 +99,7 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } =
     contract: CONTRACT_VERSION,
     id: spec.id,
     name: spec.name,
+    ...(spec.description ? { description: spec.description } : {}),
     homepage: spec.homepage,
     tier: spec.tier ?? 'T0',
     capabilities: acpCapabilities(spec),

@@ -121,6 +121,30 @@ function mergeUsage(message: Message, usage: Usage): void {
   message.blocks.push({ type: 'usage', ...usage });
 }
 
+type CompactionBlock = Extract<Block, { type: 'compaction' }>;
+
+/**
+ * The compaction still waiting for its outcome — the newest compaction block, and
+ * only while it is `started`.
+ *
+ * A compaction is ONE story with a beginning and an end: rendering `started` and
+ * `completed` as two dividers ("Compacting context" then "Context compacted")
+ * reads as two separate events, and leaves a stale "compacting" line behind
+ * whenever a harness omits the closing frame. Folding keeps the last block the
+ * latest news.
+ */
+function openCompaction(b: Builder): CompactionBlock | undefined {
+  for (let index = b.messages.length - 1; index >= 0; index -= 1) {
+    const blocks = b.messages[index]?.blocks ?? [];
+    for (let at = blocks.length - 1; at >= 0; at -= 1) {
+      const block = blocks[at];
+      if (block?.type !== 'compaction') continue;
+      return block.status === 'started' ? block : undefined;
+    }
+  }
+  return undefined;
+}
+
 /** A handler per event type (Strategy). A type with no entry is not in the thread. */
 type Handlers<E extends { type: string }> = {
   [T in E['type']]?: (builder: Builder, event: Extract<E, { type: T }>, where: Where) => void;
@@ -364,6 +388,14 @@ const AGENT: Handlers<AgentEvent> = {
   },
 
   compaction(builder, event, where) {
+    // The outcome lands on the block the start opened.
+    const started = event.status === 'started' ? undefined : openCompaction(builder);
+    if (started !== undefined) {
+      started.status = event.status;
+      if (event.tokensBefore !== undefined) started.tokensBefore = event.tokensBefore;
+      if (event.tokensAfter !== undefined) started.tokensAfter = event.tokensAfter;
+      return;
+    }
     assistantFor(builder, where).blocks.push({
       type: 'compaction',
       status: event.status,

@@ -57,7 +57,11 @@ export interface Session {
   commands: Command[];
   /** The selected model; absent = the harness's own default. Persists across turns. */
   model?: string;
-  /** The model the harness last REPORTED using, which may differ (aliases, defaults). */
+  /**
+   * The model the harness last REPORTED using, which may differ (aliases, defaults).
+   * A turn's report stays until the selection changes; `setModel` clears it
+   * because the report then describes the previous setting.
+   */
   activeModel?: string;
   permissionMode?: string;
   /**
@@ -72,6 +76,9 @@ export interface Session {
   /**
    * The newest usage the harness reported, merged from every `usage`,
    * `turn.completed.usage` and completed compaction.
+   *
+   * `contextWindow` is model-derived: changing `session.model` clears it until
+   * the harness reports the new model's window.
    *
    * This is LIVE session state, not a transcript artifact: it is updated as the
    * stream arrives and survives compaction and a pruned event log. Clients that
@@ -99,6 +106,23 @@ export interface Session {
   configOptions?: ConfigOption[];
   /** Follow-up prompts the harness proposed, most recent list (a replacement list). */
   suggestions?: string[];
+}
+
+/**
+ * What a compaction did.
+ *
+ * `unknown` is not a failure: it means the harness finished without reporting
+ * either end (a wrapper whose `compact()` yields no terminal frame). Saying
+ * "unknown" is honest; claiming success would not be.
+ */
+export interface CompactionOutcome {
+  status: 'completed' | 'failed' | 'unknown';
+  /** Tokens in the window before the summary replaced them, when reported. */
+  tokensBefore?: number;
+  /** Tokens left in the window afterwards, when reported. */
+  tokensAfter?: number;
+  /** Why it failed: the error the harness reported in the same operation. */
+  message?: string;
 }
 
 export interface CreateSession {
@@ -263,7 +287,27 @@ export interface Dirijen {
   adapters: {
     list(): Promise<AdapterInfo[]>;
     get(id: string): Promise<AdapterInfo>;
-    register(adapter: import('./adapter.ts').AgentAdapter): Promise<void>;
+    /**
+     * Add an adapter, or hot-replace one with the same `id`.
+     *
+     * Idle long-lived handles for the id are closed first, so the next turn opens
+     * with the new configuration (`binary`, `argv`, `env`). A turn already running
+     * keeps the handle it started with unless `replaceActive: false` is passed, in
+     * which case the call refuses instead. The model catalogue is invalidated and
+     * `adapter.registered` is published on the runtime stream.
+     */
+    register(
+      adapter: import('./adapter.ts').AgentAdapter,
+      opts?: { source?: import('./adapter.ts').AdapterSource; replaceActive?: boolean },
+    ): Promise<void>;
+    /**
+     * Remove an adapter. Refuses while it has `starting`/`working`/`blocked`
+     * sessions unless `force`, which interrupts and closes them.
+     *
+     * Historical sessions stay readable — the transcript is projected from the
+     * event log, not from the harness — but a new turn returns `ADAPTER_NOT_FOUND`.
+     */
+    unregister(id: string, opts?: { force?: boolean }): Promise<boolean>;
     /**
      * Models this adapter offers: from its declared list command, else from what
      * its handshake reported during an earlier turn. Cached; `refresh` re-lists.
@@ -325,8 +369,13 @@ export interface Dirijen {
      * Summarise the session's context to free window space. Gated by
      * `capabilities.compact`. Not a turn: it runs between turns, and its progress
      * arrives as `compaction` events.
+     *
+     * Resolves with what the harness REPORTED, so a caller can say "compacted
+     * 64k -> 18k" or "failed: nothing to compact" instead of guessing from the
+     * absence of an error. A compaction that ran and failed is data, not a
+     * rejection: the operation happened, and the reason belongs on screen.
      */
-    compact(id: string): Promise<void>;
+    compact(id: string): Promise<CompactionOutcome>;
     /**
      * Drop the conversation back to just BEFORE `turnId`: that turn and every later
      * one leave the transcript (the log keeps them). Gated by `capabilities.rollback`.

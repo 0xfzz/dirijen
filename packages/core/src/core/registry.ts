@@ -11,6 +11,8 @@ import { AdapterNotFoundError, ContractMismatchError } from './errors.ts';
 
 export interface Registry {
   register(adapter: AgentAdapter, source?: AdapterInfo['source']): void;
+  /** Remove an adapter so a later turn fails with `ADAPTER_NOT_FOUND`. */
+  unregister(id: string): boolean;
   get(id: string): AgentAdapter;
   has(id: string): boolean;
   list(): AgentAdapter[];
@@ -33,6 +35,10 @@ export function createRegistry(): Registry {
       if (!adapter.id) throw new ContractMismatchError(adapter.contract, CONTRACT_VERSION);
       adapters.set(adapter.id, adapter);
       sources.set(adapter.id, source);
+    },
+    unregister(id) {
+      sources.delete(id);
+      return adapters.delete(id);
     },
     get(id) {
       const adapter = adapters.get(id);
@@ -68,6 +74,7 @@ export function toAdapterInfo(
   return {
     id: adapter.id,
     name: adapter.name,
+    ...(adapter.description !== undefined ? { description: adapter.description } : {}),
     tier: adapter.tier,
     homepage: adapter.homepage,
     capabilities: adapter.capabilities,

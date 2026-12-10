@@ -19,7 +19,7 @@ import {
 } from '@dirijen/core/adapter';
 import { obj } from '@dirijen/exec';
 
-export { eventsFromUpdate } from './updates.ts';
+export { type CompactionMarker, compactionEvents, eventsFromUpdate } from './updates.ts';
 export { obj as asRecord };
 
 export interface AcpModels {

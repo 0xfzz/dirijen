@@ -12,6 +12,7 @@
  */
 import type { AgentEvent, AgentSession, CoreCtx, RunOptions, SessionLaunch } from '@dirijen/core/adapter';
 import { DirijenError } from '@dirijen/core/adapter';
+import type { CompactSpec } from './spec.ts';
 import {
   applyMode,
   applyModel,
@@ -20,6 +21,7 @@ import {
   type HandshakeOptions,
 } from './transport/handshake.ts';
 import {
+  type AcpProcess,
   buildPromptContent,
   initialSessionEvents,
   openAcpProcess,
@@ -64,6 +66,40 @@ function answeredWithin<T>(label: string, ms: number, exited: Promise<number>, w
 }
 
 /**
+ * Compaction is a prompt in ACP, not a dedicated method. The harness owns the
+ * lifecycle; we open the block, forward its outcome and the usage reading that
+ * follows, and never turn its chat reply into an assistant turn.
+ */
+async function* promptCompaction(
+  proc: AcpProcess,
+  sessionId: string,
+  compact: CompactSpec,
+  label: string,
+): AsyncIterable<AgentEvent> {
+  yield { type: 'compaction', status: 'started' };
+  let reported = false;
+  for await (const event of streamPromptTurn({
+    proc,
+    sessionId,
+    content: [{ type: 'text', text: compact.prompt }],
+    label,
+  })) {
+    if (event.type === 'compaction') {
+      if (event.status === 'started') continue; // already open
+      reported = true;
+      yield event;
+      continue;
+    }
+    // Usage arrives after the summary and is what actually frees the meter.
+    if (event.type === 'usage' || event.type === 'error') yield event;
+  }
+  if (!reported) {
+    yield { type: 'compaction', status: 'failed' };
+    yield { type: 'error', message: `${label} finished without reporting a compaction result` };
+  }
+}
+
+/**
  * Start the harness process and set the session up. The returned handle keeps the
  * process until `close()`.
  *
@@ -85,6 +121,7 @@ export async function openAcpSession(
     attention: () => attention,
     question: harness.question,
     permissionFields: harness.permissionFields,
+    compactionMarker: harness.compact?.marker,
   });
 
   const handshake: HandshakeOptions = {
@@ -113,6 +150,7 @@ export async function openAcpSession(
     throw error;
   }
   const { sessionId } = established;
+  const compact = harness.compact;
   let announced = false;
 
   const session: AgentSession = {
@@ -167,6 +205,8 @@ export async function openAcpSession(
         applyMode(proc.rpc, { ...handshake, permissionMode: mode }, sessionId, established.offeredModes),
       );
     },
+
+    ...(compact ? { compact: () => promptCompaction(proc, sessionId, compact, label) } : {}),
 
     async close() {
       proc.child.end();

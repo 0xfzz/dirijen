@@ -56,6 +56,7 @@ export function defineExecAdapter(
     contract: CONTRACT_VERSION,
     id: spec.id,
     name: spec.name,
+    ...(spec.description ? { description: spec.description } : {}),
     homepage: spec.homepage,
     tier: spec.tier ?? 'T1',
     capabilities: capabilitiesFor(spec, { selectModel }),
@@ -98,6 +99,7 @@ export function defineExecAdapter(
           resume: opts.resume,
           commands: spec.commands,
           mcp: spec.mcp,
+          usage: spec.usage,
           control: spec.control,
         });
 

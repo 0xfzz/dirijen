@@ -316,6 +316,8 @@ export interface AgentAdapter {
   attention: AttentionCapabilities;
   /** Which tier this adapter is, for diagnostics. */
   tier: 'T0' | 'T1' | 'T2';
+  /** Optional neutral one-line summary of the wrapper/harness, for a manage UI. */
+  description?: string;
   /** Where a decision landed, if the harness persists one. */
   onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
 
@@ -387,10 +389,22 @@ export interface AgentAdapter {
   listMcpServers?(opts: { cwd?: string; env?: Record<string, string> }): Promise<McpServerStatus[]>;
 }
 
+/**
+ * Where an adapter came from.
+ *
+ * `builtin` is a wrapper that shipped with the host, `cli`/`workspace`/`user` are
+ * local BYO harnesses, `npm` is an installed package, and `plugin` is a
+ * `harness:provider` contribution. The value is informational: core never
+ * branches on it, a host's discovery ranking does.
+ */
+export type AdapterSource = 'builtin' | 'cli' | 'workspace' | 'user' | 'npm' | 'plugin';
+
 /** The public view of an adapter — `adapters.list()` (ch. 7 §7.2). */
 export interface AdapterInfo {
   id: string;
   name: string;
+  /** Optional neutral one-line summary of the wrapper/harness. */
+  description?: string;
   tier: 'T0' | 'T1' | 'T2';
   homepage?: string;
   capabilities: Capabilities;
@@ -400,7 +414,7 @@ export interface AdapterInfo {
   onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
   probe: ProbeResult | null;
   /** Every adapter is installed by the caller; core ships none. */
-  source: 'user';
+  source: AdapterSource;
   /** What model control this adapter offers. */
   models: { selectable: boolean; listable: boolean };
   /**

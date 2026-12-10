@@ -71,6 +71,8 @@ interface LiveOptions {
   config?: boolean;
   /** Can run a user shell command as an operation. */
   shell?: boolean;
+  /** Compaction refuses with this reason, as a harness that found nothing to summarise does. */
+  compactFails?: string;
   /** Starts a background task each turn, which runs until stopped. */
   tasks?: boolean;
   /** Proposes follow-up prompts each turn. */
@@ -166,9 +168,15 @@ function liveAdapter(o: LiveOptions = {}) {
     if (o.setModel) handle.setModel = async (model) => void stats.models.push(model);
     if (o.setMode) handle.setMode = async (mode) => void stats.modes.push(mode);
     if (o.compact) {
+      const failure = o.compactFails;
       handle.compact = async function* () {
         stats.compacts += 1;
         yield { type: 'compaction', status: 'started' };
+        if (failure !== undefined) {
+          yield { type: 'compaction', status: 'failed' };
+          yield { type: 'error', message: failure, failureClass: 'provider_error' };
+          return;
+        }
         yield { type: 'compaction', status: 'completed', tokensBefore: 100, tokensAfter: 10 };
       };
     }
@@ -629,18 +637,53 @@ test('G6 — context window and compaction are visible; a compact operation runs
     assert.equal((await d.sessions.get(session.id)).usage?.contextWindow, 200000);
     assert.equal((await d.sessions.get(session.id)).usage?.contextTokens, 40);
 
-    await d.sessions.compact(session.id);
+    const outcome = await d.sessions.compact(session.id);
+    assert.deepEqual(outcome, { status: 'completed', tokensBefore: 100, tokensAfter: 10 });
+    const compactions = (await d.sessions.messages(session.id))
+      .flatMap((m) => m.blocks)
+      .filter((b) => b.type === 'compaction');
+    // ONE block, not a `started` divider left behind beside its outcome: the
+    // transcript says "context compacted", it does not narrate the bookkeeping.
+    assert.deepEqual(
+      compactions.map((b) => b.type === 'compaction' && b.status),
+      ['completed'],
+    );
+    assert.deepEqual(compactions[0], {
+      type: 'compaction',
+      status: 'completed',
+      tokensBefore: 100,
+      tokensAfter: 10,
+    });
+    const after = await d.sessions.get(session.id);
+    assert.equal(after.state, 'idle');
+    assert.equal(after.usage?.contextTokens, 10, 'a completed compaction is a fresh window reading');
+    assert.equal(after.usage?.contextWindow, 200000, 'the window itself is unchanged');
+  } finally {
+    await done();
+  }
+});
+
+test('G6 — a failed compaction is reported as data, with the harness’s reason', async () => {
+  const { d, cwd, done } = await world({
+    compact: true,
+    caps: { compact: true },
+    compactFails: 'Nothing to compact (session too small)',
+  });
+  try {
+    const session = await d.sessions.create({ adapterId: 'live', cwd, onNoAnswer: 'deny' });
+    const outcome = await d.sessions.compact(session.id);
+    // Not a rejection: the operation RAN and the harness said no. The caller needs
+    // the reason on screen, not an exception it has to unwrap.
+    assert.deepEqual(outcome, { status: 'failed', message: 'Nothing to compact (session too small)' });
+    // The transcript still tells the story once, and the session is promptable.
     const compactions = (await d.sessions.messages(session.id))
       .flatMap((m) => m.blocks)
       .filter((b) => b.type === 'compaction');
     assert.deepEqual(
       compactions.map((b) => b.type === 'compaction' && b.status),
-      ['started', 'completed'],
+      ['failed'],
     );
-    const after = await d.sessions.get(session.id);
-    assert.equal(after.state, 'idle');
-    assert.equal(after.usage?.contextTokens, 10, 'a completed compaction is a fresh window reading');
-    assert.equal(after.usage?.contextWindow, 200000, 'the window itself is unchanged');
+    assert.equal((await d.sessions.get(session.id)).state, 'idle');
   } finally {
     await done();
   }

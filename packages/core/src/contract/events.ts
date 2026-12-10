@@ -13,7 +13,7 @@
  * rate limits) all meet it. Anything that cannot meet it is not an event.
  */
 
-import type { PermissionMode } from './adapter.ts';
+import type { AdapterSource, PermissionMode } from './adapter.ts';
 import type { AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { McpServerStatus } from './mcp.ts';
@@ -368,7 +368,14 @@ export type RuntimeEvent =
     }
   | { type: 'attention.expired'; sessionId: string; requestId: string }
   /** A slow subscriber missed events; backfill with `history({ since })`. */
-  | { type: 'stream.lagged'; fromSeq: number; toSeq: number; missed: number };
+  | { type: 'stream.lagged'; fromSeq: number; toSeq: number; missed: number }
+  /**
+   * The adapter catalogue changed at runtime (hot install, hot reload, settings
+   * update, or a `harness:provider` plugin). Carries no session: it is a
+   * whole-runtime fact, which is why it is published with `sessionId: null`.
+   */
+  | { type: 'adapter.registered'; adapterId: string; source: AdapterSource }
+  | { type: 'adapter.unregistered'; adapterId: string };
 
 export type RuntimeEventType = RuntimeEvent['type'];
 

@@ -12,6 +12,7 @@ import { obj } from '@dirijen/exec';
 import {
   type AcpPermissionFields,
   type AcpQuestion,
+  type CompactionMarker,
   draftFromPermissionRequest,
   eventsFromUpdate,
   optionForOutcome,
@@ -27,6 +28,7 @@ export interface InboundOptions {
   attention: () => RunOptions['attention'] | undefined;
   question?: AcpQuestion | null;
   permissionFields?: AcpPermissionFields;
+  compactionMarker?: CompactionMarker;
   log?: CoreCtx['log'];
 }
 
@@ -81,7 +83,7 @@ export function createInboundHandler(
       }
       return;
     }
-    for (const event of eventsFromUpdate(update)) emit(event);
+    for (const event of eventsFromUpdate(update, opts.compactionMarker)) emit(event);
   };
 
   return async (message) => {

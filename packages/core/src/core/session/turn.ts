@@ -90,12 +90,17 @@ export interface TurnRunner {
    * Run a between-turn operation on the session's handle, whose events are folded
    * into the session like a turn's (compaction, a shell command). `pick` returns the
    * stream, or `undefined` when the handle has no such operation.
+   *
+   * `tap` sees each event as it is folded, for a caller that must REPORT the
+   * outcome ("compacted 64k -> 18k", "failed: nothing to compact") instead of
+   * replaying the stream it just published. It observes; it cannot consume.
    */
   operation(
     session: Session,
     adapter: AgentAdapter,
     feature: string,
     pick: (handle: AgentSession) => AsyncIterable<AgentEvent> | undefined,
+    tap?: (event: AgentEvent) => void,
   ): Promise<void>;
   /** Change one configuration option on an idle session's handle. */
   setConfig(
@@ -431,7 +436,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       live.delete(sessionId);
     },
 
-    async operation(session, adapter, feature, pick) {
+    async operation(session, adapter, feature, pick, tap) {
       requireIdle(session.id, feature);
       const handle = await handlePool.ensure(session, adapter);
       const stream = pick(handle);
@@ -446,6 +451,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             event,
           });
           deps.reduce(session, event);
+          tap?.(event);
         }
       } finally {
         lifecycle.settleState(session, 'idle');

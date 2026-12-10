@@ -10,6 +10,7 @@ import {
   type Question,
   type RunOptions,
   toAttentionOptionKind,
+  type Usage,
   validCommands,
 } from '@dirijen/core/adapter';
 import { isRecord } from '../../data/get.ts';
@@ -103,6 +104,16 @@ export function compileRules(
     /** Side-band MCP statuses riding on an init/status line. */
     mcp?: (line: Line) => McpServerStatus[] | undefined;
     /**
+     * Live token telemetry riding on a line that already means something else.
+     *
+     * A line yields exactly one primary event, so a harness that reports its
+     * context window on every assistant frame has nowhere to put it in `rules`
+     * without losing the text or the tool call beside it. This is the same
+     * side-band channel `commands` and `mcp` use: the reading is emitted as its
+     * own `usage` event, whatever rule consumed the line.
+     */
+    usage?: (line: Line) => Usage | undefined;
+    /**
      * A harness-native ask channel (a control frame on stdout). The vendor
      * vocabulary lives in the spec; this layer only knows a frame may be an ask.
      */
@@ -112,9 +123,15 @@ export function compileRules(
   const state = { sessionId: opts.resume, cwd: opts.cwd, announced: false };
 
   /**
-   * Side-band catalogues ride on the SAME line as other facts (an init line
-   * carries the session id, `slash_commands`, and `mcp_servers`), so they emit
-   * alongside the rule's primary event rather than competing in `rules`.
+   * Side-band facts ride on the SAME line as other facts (an init line carries
+   * the session id, `slash_commands`, and `mcp_servers`; an assistant line
+   * carries text AND this request's token count), so they emit alongside the
+   * rule's primary event instead of competing with it in `rules`.
+   *
+   * They are line-shaped, not rule-shaped: a fact is reported whether or not a
+   * rule consumed the line, which is why they are appended to the `raw` fallback
+   * too. Otherwise a harness's telemetry would vanish on exactly the frames we
+   * have not mapped yet.
    */
   const sidebandEvents = (payload: Line): AgentEvent[] => {
     const out: AgentEvent[] = [];
@@ -125,6 +142,10 @@ export function compileRules(
     if (opts.mcp) {
       const servers = opts.mcp(payload);
       if (servers) out.push({ type: 'mcp.servers', servers });
+    }
+    if (opts.usage) {
+      const reading = opts.usage(payload);
+      if (reading !== undefined) out.push({ type: 'usage', ...reading });
     }
     return out;
   };
@@ -217,7 +238,7 @@ export function compileRules(
     }
 
     // Never drop, never crash.
-    return [{ type: 'raw', transport: 'exec', payload }];
+    return [{ type: 'raw', transport: 'exec', payload }, ...sidebandEvents(payload)];
   };
 }
 

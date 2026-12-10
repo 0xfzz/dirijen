@@ -20,6 +20,7 @@ export * from './contract/version.ts';
 import type { AgentAdapter, Capabilities } from './contract/adapter.ts';
 import type { AttentionCapabilities } from './contract/attention.ts';
 import { CONTRACT_VERSION } from './contract/version.ts';
+import type { CoreCtx } from './core/ctx.ts';
 
 /** Defaults an adapter may omit. Everything required is required. */
 export interface AdapterDefinition
@@ -111,3 +112,95 @@ export {
   openSqlDatabase,
 } from './core/sqlite-driver.ts';
 export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './data/permissions.ts';
+
+/**
+ * The options a host passes to an adapter package's `createAdapter()`.
+ *
+ * Deliberately tiny and harness-neutral: where the executable lives, extra argv,
+ * and environment overrides. Anything a specific harness needs beyond this is
+ * declared in that package's own `settingsSchema` and accepted by its factory as
+ * extra keys — core never learns a harness's vocabulary.
+ */
+export interface AdapterLaunchOptions {
+  /** A path or bare command name, when the binary is not on `PATH` under its own name. */
+  binary?: string;
+  /** Extra argv appended after the wrapper's own launch command. */
+  extraArgs?: string[];
+  /**
+   * Fixed environment variables added to every harness process this adapter spawns.
+   *
+   * Settings forms collect a list of `KEY=VALUE` entries (`array` of strings), while
+   * code passes a map. Both are accepted; {@link normalizeLaunchEnv} is the one place
+   * that turns the first into the second.
+   */
+  env?: Record<string, string> | readonly string[];
+  /** Share a `CoreCtx` (logging, process spawning, tests). */
+  ctx?: CoreCtx;
+}
+
+/**
+ * Accept either a settings-form list (`['A=1', 'B=2']`) or a map, and produce the
+ * map every transport expects. Malformed entries are skipped, not thrown: an env
+ * typo must not make a harness uninstallable.
+ */
+export function normalizeLaunchEnv(
+  env: Record<string, string> | readonly string[] | undefined,
+): Record<string, string> {
+  if (env === undefined) return {};
+  // `Array.isArray` does not narrow `readonly string[]`, so the list branch is explicit.
+  if (Array.isArray(env)) {
+    const parsed: Record<string, string> = {};
+    for (const entry of env as readonly string[]) {
+      if (typeof entry !== 'string') continue;
+      const index = entry.indexOf('=');
+      if (index <= 0) continue;
+      const key = entry.slice(0, index).trim();
+      if (key === '') continue;
+      parsed[key] = entry.slice(index + 1);
+    }
+    return parsed;
+  }
+  return { ...(env as Record<string, string>) };
+}
+
+/**
+ * Fold fixed launch env into an adapter, once, so every wrapper supports
+ * `createAdapter({ env })` without re-implementing the merge.
+ *
+ * A per-call `env` is the caller's (the host's runtime default); the adapter's own
+ * launch settings win when keys collide, which is the documented precedence:
+ * "set it in the harness settings to override the host".
+ */
+export function withLaunchEnv(
+  adapter: AgentAdapter,
+  env: Record<string, string> | readonly string[] | undefined,
+): AgentAdapter {
+  const fixed = normalizeLaunchEnv(env);
+  if (Object.keys(fixed).length === 0) return adapter;
+  const mergeEnv = (callerEnv: Record<string, string> | undefined): Record<string, string> => ({
+    ...callerEnv,
+    ...fixed,
+  });
+
+  const { openSession, models, login, listNativeSessions, readNativeHistory, listMcpServers } = adapter;
+
+  return {
+    ...adapter,
+    probe: (callerEnv) => adapter.probe(mergeEnv(callerEnv)),
+    run: (opts) => adapter.run({ ...opts, env: mergeEnv(opts.env) }),
+    ...(openSession
+      ? { openSession: (launch) => openSession({ ...launch, env: mergeEnv(launch.env) }) }
+      : {}),
+    ...(models ? { models: (callerEnv) => models(mergeEnv(callerEnv)) } : {}),
+    ...(login ? { login: (opts) => login({ ...opts, env: mergeEnv(opts?.env) }) } : {}),
+    ...(listNativeSessions
+      ? { listNativeSessions: (opts) => listNativeSessions({ ...opts, env: mergeEnv(opts.env) }) }
+      : {}),
+    ...(readNativeHistory
+      ? { readNativeHistory: (opts) => readNativeHistory({ ...opts, env: mergeEnv(opts.env) }) }
+      : {}),
+    ...(listMcpServers
+      ? { listMcpServers: (opts) => listMcpServers({ ...opts, env: mergeEnv(opts.env) }) }
+      : {}),
+  };
+}

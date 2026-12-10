@@ -20,6 +20,7 @@
  */
 
 import type { AgentEvent, CoreCtx, RunOptions } from '@dirijen/core/adapter';
+import type { CompactSpec } from './spec.ts';
 import { establishSession, type HandshakeOptions } from './transport/handshake.ts';
 import type { AcpPermissionFields, AcpQuestion, RpcMessage } from './transport/protocol.ts';
 import {
@@ -44,6 +45,8 @@ export interface AcpRunOptions
   question?: AcpQuestion | null;
   /** Where permission fields live; absent means ACP-standard fields. */
   permissionFields?: AcpPermissionFields;
+  /** Prompt/marker compaction spec supplied by `harnessFor()`. */
+  compact?: Pick<CompactSpec, 'marker'>;
   /**
    * Send `session/cancel` on abort and let the harness unwind, instead of only
    * killing the process tree. Declared by the spec (`capabilities.cancel`).
@@ -65,7 +68,10 @@ export type AcpHarnessOptions = Pick<
   | 'modes'
   | 'forkMethod'
   | 'modeMap'
->;
+> & {
+  /** Prompt that asks the harness to compact; absent means no compaction. */
+  compact?: CompactSpec;
+};
 
 /**
  * Wait for a request to settle, but never longer than `ms`.
@@ -111,6 +117,7 @@ export async function* runAcp(
     attention: () => opts.attention,
     question: opts.question,
     permissionFields: opts.permissionFields,
+    compactionMarker: opts.compact?.marker,
   });
 
   // Visible to the `finally`, the only place that can be sure an abort has

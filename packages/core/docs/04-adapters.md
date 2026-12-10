@@ -289,6 +289,7 @@ everything else follows from what you declare here.
 | Reasoning effort | `launch.effort: { flag: '--effort' }` | `capabilities.effort` |
 | A mode you can change later | `launch.permissionMode` (or `permissions.flag`) | `capabilities.modes` |
 | A command catalogue | `commands: (line) => Command[] \| undefined` | `capabilities.commands` |
+| Live context telemetry | `usage: (line) => Usage \| undefined` | the composer's context meter |
 | Login | `login: { argv: ['mytool', 'login'] }` | `capabilities.login` |
 | Static model catalogue | `models.known: [...]` (alongside or instead of `models.list`) | `adapters.models()` |
 | Native sessions & history | `nativeSessions` / `nativeHistory` | `session.importable` / `session.history` |
@@ -322,6 +323,45 @@ remains the only way to start work. A name containing whitespace is dropped, bec
 
 Do not invent a description. If the harness gives names only, descriptions stay
 empty rather than guessed.
+
+### Live token telemetry
+
+`usage` is the third side-band hook, beside `commands` and `mcp`, and it exists for
+the same shape of problem: the line that carries a reading already means something
+else. A line yields exactly **one** primary event, so a harness that reports this
+request's prompt size on every assistant frame has nowhere to put it in `rules`
+without dropping the text or the tool call beside it.
+
+```ts
+usage: (line) => {
+  // What THIS request was handed: the window's occupancy right now.
+  if (line.type === 'assistant') {
+    const tokens = promptTokensOf(line.message.usage);
+    return tokens === undefined ? undefined : { contextTokens: tokens };
+  }
+  // The window SIZE belongs to the model, and often arrives only at the turn's end.
+  if (line.type === 'result') {
+    const window = contextWindowOf(line);
+    return window === undefined ? undefined : { contextWindow: window };
+  }
+  return undefined;
+},
+```
+
+Three rules make it useful rather than noisy:
+
+1. **Report it live.** A reading mapped only onto the turn's final line lands after
+   the turn is over, so a long multi-step turn shows a frozen meter while the window
+   fills. Emit on every frame that carries one.
+2. **Send partial readings.** The two figures are often reported at different times;
+   core merges what arrives, so `{ contextTokens }` now and `{ contextWindow }` at
+   the end compose into one reading.
+3. **Omit what the harness did not report.** A zero is a measurement, `undefined` is
+   "not reported". Sending `{ contextWindow: undefined }` reads as a deliberate erasure
+   to a naive merge — core drops absent fields for you, but do not send them.
+
+An unmapped frame still reports telemetry: the side-band hooks run for every parsed
+line, including the ones that fall through to `raw`.
 
 ### Modes, cancel and fork over another protocol
 
