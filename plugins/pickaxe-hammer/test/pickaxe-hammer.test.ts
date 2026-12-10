@@ -6,6 +6,7 @@ import { validatePluginManifest } from '@dirijen/web-sdk';
 import { lintPluginUi } from '@dirijen/web-sdk/dev';
 import {
   DEFAULT_PICKAXE_SETTINGS,
+  isRunningSessionState,
   isSessionRunningContext,
   MAX_CRACK_STAGE,
   nextCrackStage,
@@ -23,10 +24,11 @@ describe('pickaxe-hammer plugin', () => {
     expect(lint).toEqual({ ok: true, violations: [] });
   });
 
-  test('bundles client, styles, and the enchanted pickaxe GIF asset into dist/', () => {
+  test('bundles client and styles into dist/ without binary assets', () => {
     expect(existsSync(join(PLUGIN_ROOT, 'dist', 'client.js'))).toBe(true);
     expect(existsSync(join(PLUGIN_ROOT, 'dist', 'styles.css'))).toBe(true);
-    expect(existsSync(join(PLUGIN_ROOT, 'dist', 'enchanted-diamond-pickaxe.gif'))).toBe(true);
+    // The pickaxe is inline SVG, so the plugin ships no image binaries at all.
+    expect(existsSync(join(PLUGIN_ROOT, 'assets'))).toBe(false);
   });
 
   test('detects running sessions accurately from slot context until finished', () => {
@@ -43,6 +45,10 @@ describe('pickaxe-hammer plugin', () => {
     expect(isSessionRunningContext({ session: { id: 's1', state: 'cancelled' } })).toBe(false);
     expect(isSessionRunningContext({ session: { id: 's1', state: 'errored' } })).toBe(false);
     expect(isSessionRunningContext({ session: { id: 's1', state: 'exited' } })).toBe(false);
+    expect(isRunningSessionState('starting')).toBe(true);
+    expect(isRunningSessionState('working')).toBe(true);
+    expect(isRunningSessionState('done')).toBe(false);
+    expect(isRunningSessionState(undefined)).toBe(false);
   });
 
   test('progresses cracks up to MAX_CRACK_STAGE without ever breaking completely', () => {
@@ -58,13 +64,19 @@ describe('pickaxe-hammer plugin', () => {
     expect(
       resolvePickaxeSettings({
         enabled: false,
+        hammerTarget: 'sidebar',
         swingIntervalMs: 100,
         pickaxeSizePx: 999,
+        sidebarPickaxeSizePx: 500,
       }),
     ).toEqual({
       enabled: false,
+      hammerTarget: 'sidebar',
       swingIntervalMs: 350,
       pickaxeSizePx: 320,
+      sidebarPickaxeSizePx: 96,
     });
+    expect(resolvePickaxeSettings({ hammerTarget: 'nonsense' }).hammerTarget).toBe('session');
+    expect(resolvePickaxeSettings({ sidebarPickaxeSizePx: 10 }).sidebarPickaxeSizePx).toBe(24);
   });
 });

@@ -22,7 +22,7 @@ import {
   Plus,
   Trash,
 } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   MAX_LABEL_LENGTH,
   MAX_PROMPT_LENGTH,
@@ -72,6 +72,11 @@ export function QuickPromptDialog({
 }: QuickPromptDialogProps) {
   const [form, setForm] = useState<DraftFormState>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
+  // `useId`, not static ids: a composer bar mounts in every open pane, so literal
+  // ids would collide and point every <label> at the first pane's fields.
+  const labelFieldId = `${useId()}-quick-prompt-label`;
+  const bodyFieldId = `${useId()}-quick-prompt-body`;
+  const scopeFieldId = `${useId()}-quick-prompt-workspace-scope`;
 
   useEffect(() => {
     if (!open) {
@@ -180,11 +185,11 @@ export function QuickPromptDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="quick-prompt-label" className="text-ui-xs text-muted-foreground">
+            <Label htmlFor={labelFieldId} className="text-ui-xs text-muted-foreground">
               Chip label
             </Label>
             <Input
-              id="quick-prompt-label"
+              id={labelFieldId}
               value={form.label}
               onChange={(event) => setForm((prev) => ({ ...prev, label: event.target.value }))}
               placeholder="e.g. Run tests"
@@ -194,11 +199,11 @@ export function QuickPromptDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="quick-prompt-body" className="text-ui-xs text-muted-foreground">
+            <Label htmlFor={bodyFieldId} className="text-ui-xs text-muted-foreground">
               Prompt text
             </Label>
             <Textarea
-              id="quick-prompt-body"
+              id={bodyFieldId}
               value={form.prompt}
               onChange={(event) => setForm((prev) => ({ ...prev, prompt: event.target.value }))}
               placeholder="Prompt filled or sent when clicked…"
@@ -225,11 +230,11 @@ export function QuickPromptDialog({
             {workspaceId !== undefined ? (
               <div className="flex items-center gap-2">
                 <Switch
-                  id="quick-prompt-workspace-scope"
+                  id={scopeFieldId}
                   checked={form.workspaceOnly}
                   onCheckedChange={(checked) => setForm((prev) => ({ ...prev, workspaceOnly: checked }))}
                 />
-                <Label htmlFor="quick-prompt-workspace-scope" className="cursor-pointer text-ui-xs">
+                <Label htmlFor={scopeFieldId} className="cursor-pointer text-ui-xs">
                   This workspace only
                 </Label>
               </div>
@@ -246,7 +251,7 @@ export function QuickPromptDialog({
               disabled={busySaving}
               className="gap-1.5"
             >
-              <Plus size={13} weight="bold" aria-hidden="true" />
+              <Plus size={13} aria-hidden="true" />
               <span>{form.editingId !== null ? 'Save prompt' : 'Add prompt'}</span>
             </Button>
           </div>

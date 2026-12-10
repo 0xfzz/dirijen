@@ -1,16 +1,8 @@
 import { usePluginSettings } from '@dirijen/web-sdk/client/plugins/react';
-import { Hammer } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
 import { CrackOverlay } from './crack-overlay.tsx';
-import {
-  isSessionRunningContext,
-  nextCrackStage,
-  PICKAXE_ASSET_URL,
-  readTranscriptSlotContext,
-  resolvePickaxeSettings,
-} from './shared.ts';
-
-type SwingPhase = 'windup' | 'strike' | 'rebound' | 'exit';
+import { PickaxeSprite } from './pickaxe-sprite.tsx';
+import { isSessionRunningContext, readTranscriptSlotContext, resolvePickaxeSettings } from './shared.ts';
+import { usePickaxeSwing } from './use-pickaxe-swing.ts';
 
 export function PickaxeHammerOverlay({ context }: { readonly context: unknown }) {
   const [rawSettings] = usePluginSettings();
@@ -18,77 +10,14 @@ export function PickaxeHammerOverlay({ context }: { readonly context: unknown })
 
   const slotCtx = readTranscriptSlotContext(context);
   const sessionId = slotCtx.session?.id ?? '';
-  const running = settings.enabled && isSessionRunningContext(slotCtx);
+  const running = settings.enabled && settings.hammerTarget === 'session' && isSessionRunningContext(slotCtx);
 
-  const [crackStage, setCrackStage] = useState(0);
-  const [strikeId, setStrikeId] = useState(0);
-  const [phase, setPhase] = useState<SwingPhase>('windup');
-  const [assetError, setAssetError] = useState(false);
+  const { crackStage, strikeId, phase, mending } = usePickaxeSwing({
+    sessionId,
+    running,
+    swingIntervalMs: settings.swingIntervalMs,
+  });
 
-  const prevSessionIdRef = useRef(sessionId);
-
-  // Reset immediately when switching between open sessions.
-  useEffect(() => {
-    if (prevSessionIdRef.current !== sessionId) {
-      prevSessionIdRef.current = sessionId;
-      setCrackStage(0);
-      setStrikeId(0);
-      setPhase('windup');
-    }
-  }, [sessionId]);
-
-  // Smoothly fade cracks out when a running session finishes.
-  useEffect(() => {
-    if (running || crackStage === 0) return;
-    const mendTimer = setTimeout(() => {
-      setCrackStage(0);
-      setStrikeId(0);
-    }, 520);
-    return () => clearTimeout(mendTimer);
-  }, [running, crackStage]);
-
-  // Drive pickaxe swing -> impact -> rebound loop for as long as the session stays running.
-  useEffect(() => {
-    if (!running) {
-      setPhase('exit');
-      return;
-    }
-
-    const windupMs = Math.max(120, Math.round(settings.swingIntervalMs * 0.34));
-    const impactMs = Math.max(85, Math.round(settings.swingIntervalMs * 0.16));
-    let cancelled = false;
-    const pendingTimers: ReturnType<typeof setTimeout>[] = [];
-
-    const runOneSwing = () => {
-      if (cancelled) return;
-      setPhase('windup');
-
-      const strikeTimer = setTimeout(() => {
-        if (cancelled) return;
-        setPhase('strike');
-
-        const impactTimer = setTimeout(() => {
-          if (cancelled) return;
-          setCrackStage((prev) => nextCrackStage(prev));
-          setStrikeId((prev) => prev + 1);
-          setPhase('rebound');
-        }, impactMs);
-        pendingTimers.push(impactTimer);
-      }, windupMs);
-      pendingTimers.push(strikeTimer);
-    };
-
-    runOneSwing();
-    const loop = setInterval(runOneSwing, settings.swingIntervalMs);
-
-    return () => {
-      cancelled = true;
-      clearInterval(loop);
-      for (const timer of pendingTimers) clearTimeout(timer);
-    };
-  }, [running, settings.swingIntervalMs]);
-
-  const mending = !running && crackStage > 0;
   if (!running && crackStage === 0) return null;
 
   const pickaxeSize = settings.pickaxeSizePx;
@@ -113,25 +42,7 @@ export function PickaxeHammerOverlay({ context }: { readonly context: unknown })
           marginTop: -Math.round(pickaxeSize * 0.72),
         }}
       >
-        <div
-          data-slot="pickaxe-arm"
-          data-phase={phase}
-          className={`pickaxe-arm h-full w-full ${running ? 'opacity-100' : 'opacity-0'}`}
-        >
-          {assetError ? (
-            <div className="flex h-full w-full items-center justify-center text-brand">
-              <Hammer size={Math.round(pickaxeSize * 0.6)} weight="duotone" />
-            </div>
-          ) : (
-            <img
-              src={PICKAXE_ASSET_URL}
-              alt=""
-              draggable={false}
-              onError={() => setAssetError(true)}
-              className="pickaxe-sprite h-full w-full object-contain"
-            />
-          )}
-        </div>
+        <PickaxeSprite size={pickaxeSize} phase={phase} running={running} />
       </div>
     </div>
   );

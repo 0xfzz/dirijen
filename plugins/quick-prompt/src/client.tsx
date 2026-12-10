@@ -8,13 +8,13 @@ function readComposerContext(raw: unknown): ComposerSlotContext {
 
 export function activate(sdk: ClientPluginSdk): () => void {
   const disposeSlot = sdk.ui.registerSlotItem({
-    slotId: 'composer.above',
+    slotId: 'composer.tray',
     id: `${PLUGIN_ID}:bar`,
     pluginId: PLUGIN_ID,
     order: 10,
     when: (raw) => {
       const ctx = readComposerContext(raw);
-      return Boolean(ctx.sessionId ?? ctx.session?.id);
+      return Boolean(ctx.sessionId ?? ctx.session?.id ?? ctx.surface === 'onboarding');
     },
     render: (raw) => <QuickPromptBar context={readComposerContext(raw)} />,
   });
@@ -23,7 +23,8 @@ export function activate(sdk: ClientPluginSdk): () => void {
     id: `${PLUGIN_ID}.manage`,
     title: 'Manage quick prompts…',
     category: 'Composer',
-    when: (scope) => Boolean(scope.sessionId),
+    // Not gated on a session id: an onboarding composer has one bar and no session,
+    // and the bar only opens the dialog when the target matches its own scope.
     handler: (ctx) => {
       openQuickPromptManager(ctx.scope.sessionId);
     },

@@ -10,11 +10,6 @@ export interface QuickPromptItem {
   readonly workspaceId?: string | undefined;
 }
 
-export interface QuickPromptListResponse {
-  readonly items: readonly QuickPromptItem[];
-  readonly customized: boolean;
-}
-
 export const MAX_QUICK_PROMPTS = 30;
 export const MAX_LABEL_LENGTH = 48;
 export const MAX_PROMPT_LENGTH = 8000;

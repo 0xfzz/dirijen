@@ -1,22 +1,76 @@
 @layer dirijen-plugins {
+  /* Theme tokens only: hardcoded rgba() would break every custom theme. */
   .pickaxe-crack-core {
     fill: none;
-    stroke: rgba(9, 13, 22, 0.88);
+    stroke: var(--background);
+    opacity: 0.88;
     stroke-linecap: square;
     stroke-linejoin: bevel;
   }
 
   .pickaxe-crack-edge {
     fill: none;
-    stroke: rgba(226, 232, 240, 0.65);
+    stroke: var(--foreground);
+    opacity: 0.65;
     stroke-linecap: square;
     stroke-linejoin: bevel;
   }
 
+  /* Pixel-art diamond pickaxe, drawn as inline SVG rects. */
   .pickaxe-sprite {
-    image-rendering: pixelated;
     transform: scaleX(-1);
     will-change: transform;
+  }
+
+  .pickaxe-wood {
+    fill: #7a5230;
+  }
+
+  .pickaxe-wood-dark {
+    fill: #4e3218;
+  }
+
+  .pickaxe-wood-light {
+    fill: #a97a4b;
+  }
+
+  .pickaxe-diamond {
+    fill: #2fd7e8;
+  }
+
+  .pickaxe-diamond-edge {
+    fill: #1aa8bd;
+  }
+
+  .pickaxe-diamond-dark {
+    fill: #0f7d8f;
+  }
+
+  .pickaxe-diamond-light {
+    fill: #b9f8ff;
+  }
+
+  .pickaxe-glint {
+    fill: #ffffff;
+    opacity: 0;
+    animation: pickaxe-glint 1.4s ease-in-out infinite;
+  }
+
+  @keyframes pickaxe-glint {
+    0%,
+    55% {
+      transform: translateX(0);
+      opacity: 0;
+    }
+    70% {
+      transform: translateX(20px);
+      opacity: 0.55;
+    }
+    85%,
+    100% {
+      transform: translateX(28px);
+      opacity: 0;
+    }
   }
 
   .pickaxe-arm {
@@ -52,6 +106,33 @@
       opacity 280ms ease-out;
   }
 
+  /* Sidebar rows are ~44px tall, so the same phases need tighter travel. */
+  .pickaxe-arm[data-compact="true"] {
+    transform-origin: 78% 82%;
+  }
+
+  .pickaxe-arm[data-compact="true"][data-phase="windup"] {
+    transform: translate3d(7px, -7px, 0) rotate(24deg) scale(1.04);
+    transition: transform 180ms cubic-bezier(0.25, 0.9, 0.4, 1);
+  }
+
+  .pickaxe-arm[data-compact="true"][data-phase="strike"] {
+    transform: translate3d(-5px, 5px, 0) rotate(-42deg) scale(1.1);
+    transition: transform 90ms cubic-bezier(0.32, 0, 0.95, 0.55);
+  }
+
+  .pickaxe-arm[data-compact="true"][data-phase="rebound"] {
+    transform: translate3d(-1px, 1px, 0) rotate(-18deg) scale(1.02);
+    transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .pickaxe-arm[data-compact="true"][data-phase="exit"] {
+    transform: translate3d(10px, -10px, 0) rotate(30deg) scale(0.78);
+    transition:
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms ease-out;
+  }
+
   .pickaxe-shake-active {
     animation: pickaxe-screen-jolt 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -74,9 +155,40 @@
     }
   }
 
+  .pickaxe-row-shake-active {
+    animation: pickaxe-row-jolt 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes pickaxe-row-jolt {
+    0% {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    30% {
+      transform: translate3d(-1.5px, 1px, 0) rotate(-0.5deg);
+    }
+    60% {
+      transform: translate3d(1.5px, -1px, 0) rotate(0.4deg);
+    }
+    100% {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+  }
+
+  /* Reduced motion: no jolt, no glint sweep, and no repeated swing. */
   @media (prefers-reduced-motion: reduce) {
-    .pickaxe-shake-active {
+    .pickaxe-shake-active,
+    .pickaxe-row-shake-active {
       animation-duration: 1ms;
+    }
+
+    .pickaxe-glint {
+      animation: none;
+      opacity: 0;
+    }
+
+    .pickaxe-arm,
+    .pickaxe-arm[data-compact="true"] {
+      transition-duration: 1ms;
     }
   }
 }

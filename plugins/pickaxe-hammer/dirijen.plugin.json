@@ -1,7 +1,7 @@
 {
   "id": "pickaxe-hammer",
   "displayName": "Pickaxe Hammer",
-  "description": "Swings a giant enchanted diamond pickaxe at any open running session, cracking the screen without breaking it until the turn completes.",
+  "description": "Swings a giant enchanted diamond pickaxe at running sessions — either the open session screen or the session rows in the left sidebar — cracking them without breaking until the turn completes.",
   "apiVersion": "^1.0.0",
   "layer": "user",
   "priority": 90,
@@ -14,8 +14,15 @@
       "enabled": {
         "type": "boolean",
         "title": "Enable pickaxe hammer",
-        "description": "Hammer open running session panes until they finish.",
+        "description": "Hammer running sessions until their turn finishes.",
         "default": true
+      },
+      "hammerTarget": {
+        "type": "string",
+        "title": "Hammer target",
+        "description": "Crack the open session screen, or swarm the running session rows in the left sidebar.",
+        "enum": ["session", "sidebar"],
+        "default": "session"
       },
       "swingIntervalMs": {
         "type": "number",
@@ -28,10 +35,18 @@
       "pickaxeSizePx": {
         "type": "number",
         "title": "Pickaxe size (px)",
-        "description": "Rendered pixel width and height of the swinging pickaxe.",
+        "description": "Rendered pixel width and height of the swinging pickaxe on the session screen.",
         "minimum": 96,
         "maximum": 320,
         "default": 192
+      },
+      "sidebarPickaxeSizePx": {
+        "type": "number",
+        "title": "Sidebar pickaxe size (px)",
+        "description": "Rendered pixel width and height of the pickaxe used on sidebar session rows.",
+        "minimum": 24,
+        "maximum": 96,
+        "default": 48
       }
     }
   }

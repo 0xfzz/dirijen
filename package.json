@@ -5,7 +5,8 @@
   "type": "module",
   "description": "The Dirijen Protocol (@dirijen/core), the wrappers that translate each harness into it, and a sample client.",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "plugins/*"
   ],
   "engines": {
     "bun": ">=1.3.0"
@@ -13,11 +14,13 @@
   "scripts": {
     "test": "bun run check && bun run --filter '*' --if-present test",
     "typecheck": "bun run --filter '*' --if-present typecheck",
-    "lint": "biome lint packages",
-    "format": "biome format --write packages",
-    "check": "biome check packages",
+    "lint": "biome lint packages plugins",
+    "format": "biome format --write packages plugins",
+    "check": "biome check packages plugins",
     "plugin:create": "bun packages/web-sdk/scripts/create-plugin.mjs",
-    "plugin:dev": "bun packages/web-sdk/scripts/dev-plugin.mjs"
+    "plugin:dev": "bun packages/web-sdk/scripts/dev-plugin.mjs",
+    "adapter:create": "bun packages/web-sdk/scripts/create-adapter.mjs",
+    "adapter:dev": "bun packages/web-sdk/scripts/dev-adapter.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

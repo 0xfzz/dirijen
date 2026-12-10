@@ -23,6 +23,8 @@ export interface ComposerSlotContext {
   readonly sessionId?: string;
   readonly session?: Session;
   readonly busy?: boolean;
+  readonly workspaceId?: string;
+  readonly surface?: string;
 }
 
 const manageDialogListeners = new Set<(sessionId: string | undefined) => void>();
@@ -44,7 +46,8 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
       [sessionId],
     ),
   );
-  const workspaceId = context.session?.workspaceId ?? storeSession?.workspaceId ?? scope.workspaceId;
+  const workspaceId =
+    context.workspaceId ?? context.session?.workspaceId ?? storeSession?.workspaceId ?? scope.workspaceId;
   const busy = context.busy === true;
 
   const [storedItems, setItems, { remove: resetStorage }] = usePluginStorage<readonly QuickPromptItem[]>(
@@ -55,18 +58,15 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
       normalize: resolveStoredQuickPrompts,
     },
   );
-  const items = useMemo(
-    () => resolveStoredQuickPrompts(storedItems) ?? DEFAULT_QUICK_PROMPTS,
-    [storedItems],
-  );
+  const items = useMemo(() => resolveStoredQuickPrompts(storedItems) ?? DEFAULT_QUICK_PROMPTS, [storedItems]);
   const [manageOpen, setManageOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Exact match, not "undefined means everyone": a command run from one pane must
+    // not pop a dialog in every other mounted pane.
     const onOpen = (targetSessionId: string | undefined): void => {
-      if (targetSessionId === undefined || targetSessionId === sessionId) {
-        setManageOpen(true);
-      }
+      if (targetSessionId === sessionId) setManageOpen(true);
     };
     manageDialogListeners.add(onOpen);
     return () => {
@@ -140,19 +140,19 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
   return (
     <div
       data-slot="quick-prompt-bar"
-      className="quick-prompt-strip mb-1.5 flex items-center gap-1.5 overflow-x-auto px-0.5"
+      className="quick-prompt-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
     >
       {visibleItems.map((item) => (
         <Tooltip key={item.id}>
           <TooltipTrigger asChild>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="xs"
               onClick={(event) => applyPrompt(item, event)}
               className={cn(
-                'h-7 shrink-0 gap-1.5 rounded-lg border-control-border bg-card/85 px-2.5 text-ui-xs font-normal text-muted-foreground shadow-none',
-                'hover:border-control-border-hover hover:bg-card hover:text-foreground',
+                'h-6 shrink-0 gap-1 rounded-md px-2 text-ui-xs font-normal text-muted-foreground shadow-none',
+                'hover:bg-background/80 hover:text-foreground',
               )}
             >
               {item.action === 'send' ? (
@@ -181,11 +181,11 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
             aria-label="Configure quick prompts"
             onClick={() => setManageOpen(true)}
             className={cn(
-              'h-7 shrink-0 rounded-lg text-muted-foreground/70 hover:bg-card/80 hover:text-foreground',
-              visibleItems.length === 0 ? 'gap-1 border border-dashed border-border/80 px-2' : 'w-7 px-0',
+              'h-6 shrink-0 rounded-md text-muted-foreground/70 hover:bg-background/80 hover:text-foreground',
+              visibleItems.length === 0 ? 'gap-1 px-2' : 'w-6 px-0',
             )}
           >
-            <Plus size={12} weight="bold" aria-hidden="true" />
+            <Plus size={12} aria-hidden="true" />
             {visibleItems.length === 0 ? <span className="text-ui-xs">Quick prompt</span> : null}
           </Button>
         </TooltipTrigger>

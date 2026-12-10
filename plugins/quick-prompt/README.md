@@ -1,6 +1,6 @@
 # `@dirijen-plugins/quick-prompt`
 
-Workspace plugin that renders customizable quick-prompt chips above the composer (`composer.above`).
+Workspace plugin that renders customizable quick-prompt chips in the composer tray (`composer.tray`).
 
 ## Features
 

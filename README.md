@@ -52,7 +52,7 @@ Each adapter package owns **one** external coding-agent CLI—its flags, wire di
 |---|---|
 | [`@dirijen/web-sdk`](packages/web-sdk) | **Web plugin & UI SDK** (dependency-inversion layer): shared wire contracts & API ports, plugin manifest/lifecycle/resolver, `ExtensionPoint`s, `ScopeTree` & `CommandBus`, `HostStore`, reactive `sdk.storage`/`sdk.settings`, `ServerHookPipeline` / `executeHookedOperation`, `ClientPluginSdk`, Unified Display IR (`DisplayRenderer`), reusable UI primitives/composites, and plugin bundler/linter (`buildPlugin`, `watchPlugin`, `lintPluginUi`). |
 | [`@dirijen/cli`](packages/cli) | Terminal client (`dirijen`), `runOnce` helper, and cross-adapter contract conformance runner (`C1`–`C18`). |
-| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` (with `node:http` fallback) + `Hono` server hosting one `createDirijen()` instance over interface C (91 routes across 15 modules: sessions, workspaces, multi-pane layouts, git, files, attachments, logs, plugins), plus React + Tailwind v4 + shadcn + universal file viewer browser UI. |
+| [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` (with `node:http` fallback) + `Hono` server hosting one `createDirijen()` instance over interface C (100 routes across 16 modules: sessions, workspaces, multi-pane layouts, git, files, attachments, logs, plugins, harnesses), plus a React + Tailwind v4 + shadcn + universal file viewer browser UI whose Settings → Harnesses screen installs, configures, reloads, and removes harnesses live. |
 
 ## Quick start
 
@@ -68,6 +68,31 @@ bun run --cwd packages/web build && bun run --cwd packages/web start   # http://
 
 The wrappers drive the real CLIs, so each harness you want to use must be installed and
 signed in separately. Core ships none of them.
+
+## Bring your own harness
+
+A harness is a *package*, not a core change: a directory with a
+`dirijen.adapter.json` manifest and a module exporting `createAdapter()`. The host
+discovers it at boot and can also install one at runtime — no server restart, no
+static import, no entry in any host table.
+
+```bash
+bun run adapter:create "My Harness"   # scaffold ./adapters/my-harness
+bun run adapter:dev  ./adapters/my-harness --watch   # validate manifest + probe binary
+# then install it from the host UI: Settings → Harnesses → Install
+```
+
+The same control plane is on interface C, so a UI, a script, or a plugin all use
+one path: `GET /api/adapters/catalog` lists every managed harness,
+`POST /api/adapters/install` previews (`preview: true`) or installs,
+`PATCH /api/adapters/:id/settings` re-configures, and enable/disable/reload/probe/
+delete hot (de)register the adapter with core. The web client reads exactly this —
+it renders each harness's own label, icons, and settings schema, so a harness the
+host has never seen looks like a first-class citizen.
+
+Precedence is by tier (`cli` → `workspace` → `npm` → `user` → `builtin`), so a
+local BYO harness of the same id beats a shipped wrapper. `--no-default-adapters`
+boots a host with zero built-ins.
 
 ## Using core
 
@@ -90,7 +115,8 @@ await dirijen.close();
 - [`packages/core/docs/customization/00-index.md`](packages/core/docs/customization/00-index.md): how to write and share your own wrapper.
 - [`packages/web/README.md`](packages/web/README.md): the `@dirijen/web` server, UI and interface C wire.
 - [`packages/web-sdk/README.md`](packages/web-sdk/README.md): `@dirijen/web-sdk` plugin contracts, server/client SDKs, Display IR, and UI kit.
-- Workspace plugins live in [`plugins/`](plugins) (`example-stats`, `quick-prompt`); scaffold new ones with `bun run plugin:create -- <id>` and run live dev rebuilds with `bun run plugin:dev -- --root plugins/<id> --watch`.
+- Workspace plugins live in [`plugins/`](plugins) (`example-stats`, `pickaxe-hammer`, `quick-prompt`); scaffold new ones with `bun run plugin:create -- <id>` and run live dev rebuilds with `bun run plugin:dev -- --root plugins/<id> --watch`.
+- Bring-your-own harnesses live wherever you point the host (`./adapters/<id>` is the convention); scaffold one with `bun run adapter:create -- "My Harness"` and iterate with `bun run adapter:dev -- ./adapters/my-harness --watch`.
 
 ## Status
 

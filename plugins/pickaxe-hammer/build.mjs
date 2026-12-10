@@ -1,5 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPlugin } from '@dirijen/web-sdk/dev';
 
@@ -10,12 +9,5 @@ if (!result.ok) {
   process.exit(1);
 }
 
-const assetSrc = join(root, 'assets', 'enchanted-diamond-pickaxe.gif');
-const distDir = join(root, 'dist');
-if (existsSync(assetSrc)) {
-  mkdirSync(distDir, { recursive: true });
-  copyFileSync(assetSrc, join(distDir, 'enchanted-diamond-pickaxe.gif'));
-  result.files.push('enchanted-diamond-pickaxe.gif');
-}
-
+// The sprite is inline SVG in the client bundle, so there is no binary asset to copy.
 console.log('built pickaxe-hammer:', result.files.join(', '));
