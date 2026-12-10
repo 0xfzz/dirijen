@@ -15,7 +15,7 @@ import {
   type SessionLaunch,
   validCommands,
 } from '@dirijen/core/adapter';
-import { createEventQueue, isRecord, num, str } from '@dirijen/exec';
+import { classifyFailureMessage, createEventQueue, isRecord, num, str } from '@dirijen/exec';
 import { createPiEventState, eventsFromPiRecord, resetTurnState, thinkingConfigOption } from './pi-events.ts';
 import { formatModelRef, type PiModelRef, resolveModelTarget } from './pi-models.ts';
 import { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
@@ -213,16 +213,28 @@ export async function openPiSession(
     }
     const updated = await rpc.request('set_model', target);
     const parsed = formatModelRef(updated);
-    if (parsed) {
-      currentModel = parsed;
-      eventState.contextWindow = parsed.contextWindow;
-    } else {
-      currentModel = {
-        id: `${target.provider}/${target.modelId}`,
-        rawId: target.modelId,
-        provider: target.provider,
-      };
-    }
+    // `set_model` answers are allowed to carry just the id: the window is a
+    // property of the model, and the catalog we read at session setup already
+    // knows it. Without this fallback every switch to a model whose answer omits
+    // `contextWindow` would leave the meter with no denominator — or, if the
+    // answer is unparseable, with the PREVIOUS model's denominator.
+    const catalogued =
+      modelCatalog.find((model) => model.id === `${target.provider}/${target.modelId}`) ??
+      modelCatalog.find((model) => model.provider === target.provider && model.rawId === target.modelId);
+    const id = parsed?.id ?? catalogued?.id ?? `${target.provider}/${target.modelId}`;
+    const rawId = parsed?.rawId ?? catalogued?.rawId ?? target.modelId;
+    const provider = parsed?.provider ?? catalogued?.provider ?? target.provider;
+    const name = parsed?.name ?? catalogued?.name;
+    const contextWindow = parsed?.contextWindow ?? catalogued?.contextWindow;
+    currentModel = {
+      id,
+      rawId,
+      provider,
+      ...(name === undefined ? {} : { name }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+    };
+    // Always reassign: an unknown window is an honest absence, never the old one.
+    eventState.contextWindow = contextWindow;
   };
 
   async function* runCompact(customInstructions?: string): AsyncIterable<AgentEvent> {
@@ -241,11 +253,14 @@ export async function openPiSession(
         ...(tokensAfter !== undefined ? { tokensAfter } : {}),
       };
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       yield { type: 'compaction', status: 'failed' };
       yield {
         type: 'error',
-        message: error instanceof Error ? error.message : String(error),
-        failureClass: 'provider_error',
+        message,
+        // "Nothing to compact" is not a provider fault, and labelling it as one
+        // sent the user looking at the wrong thing.
+        failureClass: classifyFailureMessage(message),
       };
     } finally {
       manualCompactActive = false;

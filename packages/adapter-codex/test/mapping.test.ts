@@ -97,13 +97,16 @@ test('errors — a retry is a retry; a failure is reported once, with its messag
   ]);
 });
 
-test('usage — the context window and the last turn’s tokens', () => {
+test('usage — context occupancy is THIS request, not the session accumulator', () => {
+  // `total` is the session accumulator (every request, every turn). `last` is the
+  // request that just ran, which is what the window held. Reading `total` made a
+  // one-word turn late in a long session report a nearly full window.
   assert.deepEqual(
     eventsFromNotification('thread/tokenUsage/updated', {
       tokenUsage: {
-        total: { totalTokens: 900 },
-        last: { inputTokens: 120, outputTokens: 30, cachedInputTokens: 10 },
-        modelContextWindow: 200000,
+        total: { totalTokens: 900_000 },
+        last: { inputTokens: 120, outputTokens: 30, cachedInputTokens: 10, totalTokens: 150 },
+        modelContextWindow: 200_000,
       },
     }),
     [
@@ -112,11 +115,30 @@ test('usage — the context window and the last turn’s tokens', () => {
         inputTokens: 120,
         outputTokens: 30,
         cachedInputTokens: 10,
-        contextTokens: 900,
-        contextWindow: 200000,
+        contextTokens: 150,
+        contextWindow: 200_000,
       },
     ],
   );
+});
+
+test('usage — a request without its own total is not read as zero, and missing fields are omitted', () => {
+  assert.deepEqual(
+    eventsFromNotification('thread/tokenUsage/updated', {
+      tokenUsage: {
+        total: { totalTokens: 900_000 },
+        last: { inputTokens: 120, outputTokens: 30 },
+        modelContextWindow: 200_000,
+      },
+    }),
+    [{ type: 'usage', inputTokens: 120, outputTokens: 30, contextTokens: 150, contextWindow: 200_000 }],
+  );
+
+  // Nothing readable: no key at all, so a partial report cannot erase the
+  // reading an earlier notification established.
+  assert.deepEqual(eventsFromNotification('thread/tokenUsage/updated', { tokenUsage: { last: {} } }), [
+    { type: 'usage' },
+  ]);
 });
 
 test('notices and compaction — warnings are notices; compaction completes', () => {

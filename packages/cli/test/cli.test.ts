@@ -1,9 +1,13 @@
 /** The CLI's pure parts: argument parsing and the command table, with no runtime. */
 
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseArgs } from '../src/cli/args.ts';
 import { type CliContext, COMMANDS, HELP } from '../src/cli/commands.ts';
+import { loadWrappers } from '../src/cli/wrappers.ts';
 
 test('parseArgs — the command defaults to help', () => {
   assert.equal(parseArgs([]).command, 'help');
@@ -67,4 +71,39 @@ test('commands — a missing positional is a usage error, before any runtime is 
   };
   assert.throws(() => COMMANDS.models?.(ctx), /usage: dirijen models <adapter>/);
   assert.equal(opened, false);
+});
+
+test('loadWrappers — resolves directory specifiers via dirijen.adapter.json and rejects invalid factory returns', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-cli-wrappers-'));
+  try {
+    await writeFile(join(dir, 'dirijen.adapter.json'), JSON.stringify({ entry: './entry.mjs' }), 'utf8');
+    await writeFile(
+      join(dir, 'entry.mjs'),
+      `export function createAdapter() {
+        return {
+          contract: '1',
+          id: 'dir-test',
+          name: 'Dir Test',
+          tier: 'T2',
+          capabilities: { streaming: false, resume: false, mcp: false, images: false },
+          auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+          attention: { structured: false, kinds: [], outcomes: [], persistence: 'none', policyBinding: false, policyIntercept: false },
+          probe: async () => ({ installed: true, binary: 'dir-test', version: '1', auth: { state: 'unknown' } }),
+          async *run() { yield { type: 'turn.completed', stopReason: 'end_turn' }; },
+        };
+      }\n`,
+      'utf8',
+    );
+    const loaded = await loadWrappers([dir]);
+    assert.deepEqual(
+      loaded.adapters.map((a) => a.id),
+      ['dir-test'],
+    );
+
+    const badFile = join(dir, 'bad.mjs');
+    await writeFile(badFile, 'export function createAdapter() { return { notAnAdapter: true }; }\n', 'utf8');
+    await assert.rejects(() => loadWrappers([badFile]), /export createAdapter\(\)/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

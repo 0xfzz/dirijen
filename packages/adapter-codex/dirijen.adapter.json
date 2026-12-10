@@ -1,0 +1,39 @@
+{
+  "id": "codex",
+  "displayName": "Codex",
+  "description": "Drives Codex through its long-lived app server.",
+  "contractVersion": 1,
+  "entry": "./src/index.ts",
+  "homepage": "https://github.com/openai/codex",
+  "icons": {
+    "light": "./assets/icon-light.svg",
+    "dark": "./assets/icon-dark.svg"
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "binary": {
+        "type": "string",
+        "title": "Executable path",
+        "description": "Custom binary path when the harness is not on PATH under its own name."
+      },
+      "extraArgs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "Additional CLI arguments",
+        "description": "Extra argv appended after the wrapper\u2019s own launch command."
+      },
+      "env": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "Environment variables",
+        "description": "KEY=VALUE entries added to every harness process this adapter spawns."
+      }
+    },
+    "additionalProperties": false
+  }
+}

@@ -60,11 +60,13 @@ export function sessionsFromAcpList(sessions: unknown, cwd?: string): NativeSess
 export async function listOpencodeSessions(opts: {
   cwd?: string;
   env?: Record<string, string>;
+  binary?: string;
   /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
   ctx?: CoreCtx;
   /** Cancels the listing and stops the whole process tree. */
   signal?: AbortSignal;
 }): Promise<NativeSessionInfo[]> {
+  const binary = opts.binary ?? 'opencode';
   const ctx = opts.ctx ?? createCtx({ quiet: true });
   let transport: JsonRpcStdioTransport | undefined;
   // Replies are matched by JSON-RPC id; the transport also drains stderr and fails
@@ -75,9 +77,9 @@ export async function listOpencodeSessions(opts: {
   };
   const started = startJsonRpcStdioTransport({
     ctx,
-    argv: ['opencode', 'acp'],
+    argv: [binary, 'acp'],
     env: opts.env,
-    label: 'opencode acp',
+    label: `${binary} acp`,
     onMessage,
   });
   transport = started;

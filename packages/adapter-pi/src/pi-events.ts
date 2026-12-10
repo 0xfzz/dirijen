@@ -171,10 +171,15 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
     const errMsg = str(message.errorMessage);
     if (errMsg) state.lastErrorMessage = errMsg;
 
-    const usage = usageFromPi(message.usage, state.contextWindow);
-    if (usage) {
-      state.lastUsage = usage;
-      return [{ type: 'usage', ...usage }];
+    // An aborted assistant message carries pi's default/zero usage, not a
+    // measurement of the conversation. Emitting it would reset the meter to 0%
+    // mid-abort; the live frames before the abort already reported real use.
+    if (stopReason !== 'aborted') {
+      const usage = usageFromPi(message.usage, state.contextWindow);
+      if (usage) {
+        state.lastUsage = usage;
+        return [{ type: 'usage', ...usage }];
+      }
     }
     return [];
   },

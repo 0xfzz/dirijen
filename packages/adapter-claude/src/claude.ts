@@ -38,8 +38,7 @@ const blockType = (line: Line): unknown => get(block(line), 'type');
  * the current window. That is what made a two-word prompt read as 14% of a 1M
  * window: the running total had reached 136k while the turn itself re-read 18k.
  */
-const promptTokensOf = (line: Line): number | undefined => {
-  const usage = obj(get(line, 'usage'));
+const promptTokensFrom = (usage: Record<string, unknown> | undefined): number | undefined => {
   if (usage === undefined) return undefined;
   const parts = [
     num(usage.input_tokens),
@@ -50,6 +49,9 @@ const promptTokensOf = (line: Line): number | undefined => {
   if (parts.every((part) => part === undefined)) return undefined;
   return parts.reduce<number>((total, part) => total + (part ?? 0), 0);
 };
+
+/** The prompt this turn was handed, from a `result` line's own `usage` object. */
+const promptTokensOf = (line: Line): number | undefined => promptTokensFrom(obj(get(line, 'usage')));
 
 /**
  * The window SIZE, which is a property of the model rather than of the turn — so
@@ -293,6 +295,33 @@ export const claudeSpec: ExecAdapterSpec = {
   },
   mcp: extractClaudeMcpServers,
   mcpServers: listClaudeMcpServers,
+
+  /**
+   * Live context telemetry, without stealing the line's primary event.
+   *
+   * The `result` line already ends the turn, so mapping `usage` there (see the
+   * `turn.completed` rule) only ever updates the meter once per turn — during a
+   * long multi-step turn the user watches a frozen percentage while the window
+   * fills. EVERY `assistant` frame carries `message.usage` for the request that
+   * produced it, which is exactly what the window held at that moment, so the
+   * reading streams as it happens.
+   *
+   * The window SIZE is a property of the model, not of the request, and only the
+   * final `result` line reports it (`modelUsage`). Reporting the two separately
+   * is the point: core merges partial readings, so the size learned at the end of
+   * one turn pairs with every live reading of the next.
+   */
+  usage: (line) => {
+    if (line.type === 'assistant') {
+      const tokens = promptTokensFrom(obj(get(line, 'message', 'usage')));
+      return tokens === undefined ? undefined : { contextTokens: tokens };
+    }
+    if (line.type === 'result') {
+      const window = contextWindowOf(line);
+      return window === undefined || window <= 0 ? undefined : { contextWindow: window };
+    }
+    return undefined;
+  },
 
   permissions: {
     flag: '--permission-mode',

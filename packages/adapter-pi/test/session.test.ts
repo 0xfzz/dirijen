@@ -205,3 +205,66 @@ test('pi adapter — native session listing and history paging from disk', async
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('pi adapter — a model switch keeps the new model window when set_model omits it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-window-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    adapters: [adapter],
+    env: { ...process.env, PI_FAKE_SPARSE_MODEL: '1' },
+  });
+
+  try {
+    const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
+    await d.sessions.prompt(session.id, 'first');
+    assert.equal((await d.sessions.get(session.id)).usage?.contextWindow, 500_000);
+
+    await d.sessions.setModel(session.id, 'anthropic/claude-sonnet-4-5');
+    assert.equal(
+      (await d.sessions.get(session.id)).usage?.contextWindow,
+      undefined,
+      'old window invalidated',
+    );
+
+    await d.sessions.prompt(session.id, 'second');
+    assert.equal(
+      (await d.sessions.get(session.id)).usage?.contextWindow,
+      200_000,
+      'the catalog supplies the new window',
+    );
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('pi adapter — abort usage does not reset the context meter', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-abort-usage-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    adapters: [adapter],
+    env: { ...process.env, PI_FAKE_ZERO_USAGE_ON_ABORT: '1' },
+  });
+
+  try {
+    const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
+    await d.sessions.prompt(session.id, 'first');
+    const before = (await d.sessions.get(session.id)).usage;
+    assert.equal(before?.contextTokens, 12);
+
+    const slow = d.sessions.prompt(session.id, '[slow]');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await d.sessions.interrupt(session.id);
+    const cut = await slow;
+    assert.equal(cut.stopReason, 'cancelled');
+
+    const after = (await d.sessions.get(session.id)).usage;
+    assert.equal(after?.contextTokens, 12, 'the abort zero report is not a measurement');
+    assert.equal(after?.contextWindow, 500_000);
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

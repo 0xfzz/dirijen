@@ -75,6 +75,55 @@ test('C9 — the claude fixture ends its turn (the bug that shadowed turn.comple
   assert.ok((done.usage?.costUsd ?? 0) > 0, 'cost is carried through');
 });
 
+test('C9 — context telemetry streams DURING the turn, not only at its end', async () => {
+  const { events } = await replay('claude-run');
+
+  // Every `assistant` frame reports `message.usage` for the request that produced
+  // it. Mapping usage only on the final `result` line left the composer's context
+  // meter frozen for the whole turn — the reading was real, it just arrived once.
+  const usageEvents = events.filter((e) => e.type === 'usage');
+  const live = usageEvents.filter((e) => e.type === 'usage' && e.contextTokens !== undefined);
+  assert.equal(live.length, 2, 'one live reading per assistant frame');
+  assert.deepEqual(
+    live.map((e) => e.type === 'usage' && e.contextTokens),
+    [22_447, 22_531],
+    'input + cache creation + cache read of THAT request (2+13001+9444, 2+84+22445)',
+  );
+
+  // They land before the turn ends, which is what "live" means.
+  const endIndex = events.findIndex((e) => e.type === 'turn.completed');
+  for (const event of live) {
+    assert.ok(events.indexOf(event) < endIndex, 'a live reading precedes turn.completed');
+  }
+
+  // The window size rides on the final line and is reported on its own, so core
+  // can pair it with every later live reading.
+  assert.deepEqual(
+    usageEvents.filter((e) => e.type === 'usage' && e.contextTokens === undefined),
+    [{ type: 'usage', contextWindow: 1_000_000 }],
+    'the result line contributes the denominator only',
+  );
+});
+
+test('C9 — the window size arrives on the result line as its own reading', async () => {
+  const mapLine = replayMapLine(claudeSpec, { cwd: '/tmp/dj-claude' });
+  const events = await mapLine(
+    JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 2, output_tokens: 5 },
+      modelUsage: { 'claude-opus-5-5': { inputTokens: 2, contextWindow: 200_000 } },
+    }),
+  );
+
+  assert.deepEqual(
+    events.filter((e) => e.type === 'usage'),
+    [{ type: 'usage', contextWindow: 200_000 }],
+    'the size alone: the token count belongs to the request, not the model',
+  );
+});
+
 test('C9 — context tokens come from this turn, not the session running total', async () => {
   const mapLine = replayMapLine(claudeSpec, { cwd: '/tmp/dj-claude' });
   // A LATER turn. `usage` is this request's prompt; `modelUsage` is the session
@@ -145,7 +194,22 @@ test('C9 — known noise drops, so `raw` stays meaningful', async () => {
     events.map((e) => e.type),
     // `commands` rides on the SAME init line as `session.started` (claude
     // advertises `slash_commands` there), so it is emitted right after it.
-    ['session.started', 'commands', 'tool.call', 'tool.result', 'text.delta', 'turn.completed'],
+    [
+      'session.started',
+      'commands',
+      // The same init line carries the MCP status snapshot (`spec.mcp`), which
+      // replay now forwards exactly as the live adapter does.
+      'mcp.servers',
+      'tool.call',
+      // A live context reading rides on each assistant frame, and the window
+      // size on the closing result line.
+      'usage',
+      'tool.result',
+      'text.delta',
+      'usage',
+      'turn.completed',
+      'usage',
+    ],
     'the normalized shape of a one-tool turn is exact',
   );
 });

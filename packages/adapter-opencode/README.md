@@ -2,12 +2,11 @@
 
 > Wraps OpenCode. Two wrappers, for two ways to drive it.
 
-- **`createOpencodeAdapter()`**: `opencode acp` over ACP (`@dirijen/acp`). Runs and long-lived
-  sessions: one process per conversation, memory across turns, live model and mode changes,
-  interrupt, and permission asks. Use this.
-- **`opencodeSpec`**: `opencode run --format json`, one process per turn, as an exec spec. Kept
-  for one-shot runs. It is the default export, so `--adapter @dirijen/adapter-opencode` still
-  loads it.
+- **`createAdapter()`**: the package's default export, and the BYOH factory. `opencode acp` over ACP
+  (`@dirijen/acp`) with the host's launch settings folded in.
+- **`opencodeSpec`**: `opencode run --format json`, one process per turn, as a named exec-spec export.
+  Kept for explicit one-shot callers; it is no longer the default export, so `--adapter
+  @dirijen/adapter-opencode` loads the long-lived ACP wrapper.
 
 This is a **wrapper**: it translates one harness into the
 [Dirijen Protocol](../core/AGENTS.md). Core knows nothing about this harness;
@@ -34,6 +33,8 @@ From the CLI, the one-shot exec spec: `dirijen adapters --adapter @dirijen/adapt
 - handshake `configOptions` parsing for `availableModels` + current model;
 - an unknown mode and an unknown model are both refused by the harness, as errors;
 - an interrupt ends a held turn as `cancelled`, and the session goes on;
+- `/compact` is sent as an ACP prompt, and the harness's `compaction_update` plus its
+  following `usage_update` become one transcript divider and a fresh meter reading;
 - a permission ask raises a real `session/request_permission` with `allow_once`, `allow_always`, and `reject_once` options;
 - native session listing via `opencode acp` `session/list` (`opencode db` was removed in v2) and history export via `opencode session export`;
 - MCP config discovery (`src/opencode-mcp.ts`, merging user + project JSON/JSONC configs with secret stripping).
@@ -41,7 +42,8 @@ From the CLI, the one-shot exec spec: `dirijen adapters --adapter @dirijen/adapt
 The exec spec (`opencode run --format json`) handles v2's `part.id`, `part.state.title`, and `error.message` alongside v1 fixtures.
 
 The ACP path is replayed offline from `test/fixtures/acp-opencode-session.ndjson` (two turns and
-the permission ask) by `test/fixture-acp-session.test.ts`.
+the permission ask) by `test/fixture-acp-session.test.ts`; compaction is replayed from
+`test/fixtures/acp-opencode-compact.ndjson` by `test/fixture-compact.test.ts`.
 
 ## Tests
 

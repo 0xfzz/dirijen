@@ -7,7 +7,12 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "files": [
+    "dirijen.adapter.json",
+    "src"
+  ],
   "dependencies": {
     "@dirijen/core": "*"
-  }
+  },
+  "dirijenExample": true
 }

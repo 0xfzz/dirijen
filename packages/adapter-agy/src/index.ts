@@ -5,10 +5,20 @@
  * `@dirijen/acp` toolkit; core does not know ACP exists. Pass the adapter to
  * `createDirijen({ adapters: [createAgyAdapter()] })`, or load it from the CLI
  * with `--adapter @dirijen/adapter-agy`.
+ *
+ * `createAdapter(options)` is the BYOH entry point every adapter package
+ * implements: it accepts the neutral launch settings a host exposes (executable
+ * path, extra argv, env) and returns a ready `AgentAdapter`.
  */
-import { defineAcpAdapter } from '@dirijen/acp';
-import type { AgentAdapter, CoreCtx } from '@dirijen/core/adapter';
+import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
+import {
+  type AdapterLaunchOptions,
+  type AgentAdapter,
+  type CoreCtx,
+  withLaunchEnv,
+} from '@dirijen/core/adapter';
 import { agySpec } from './agy.ts';
+import { listAgyConversations } from './agy-sessions.ts';
 
 export { agySpec, questionFromUpdate } from './agy.ts';
 
@@ -16,4 +26,23 @@ export { agySpec, questionFromUpdate } from './agy.ts';
 export const createAgyAdapter = (deps: { ctx?: CoreCtx } = {}): AgentAdapter =>
   defineAcpAdapter(agySpec, deps);
 
-export default createAgyAdapter();
+/** The spec with the caller's launch settings folded in. */
+function agySpecFor(options: AdapterLaunchOptions): AcpAdapterSpec {
+  const binary = options.binary ?? agySpec.argv[0] ?? 'agy';
+  const extra = options.extraArgs ?? [];
+  if (binary === agySpec.argv[0] && extra.length === 0) return agySpec;
+  return {
+    ...agySpec,
+    argv: [binary, ...agySpec.argv.slice(1), ...extra],
+    probe: { ...agySpec.probe, binary },
+    ...(options.binary ? { nativeSessions: (opts) => listAgyConversations({ ...opts, binary }) } : {}),
+  };
+}
+
+/** BYOH factory: one adapter, configured by the host's launch settings. */
+export function createAdapter(options: AdapterLaunchOptions = {}): AgentAdapter {
+  const adapter = defineAcpAdapter(agySpecFor(options), options.ctx ? { ctx: options.ctx } : {});
+  return withLaunchEnv(adapter, options.env);
+}
+
+export default createAdapter();

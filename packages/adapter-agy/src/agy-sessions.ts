@@ -252,13 +252,14 @@ export function scopeByDirectory(
  */
 async function readConversationTable(
   ctx: CoreCtx,
+  binary: string,
   env?: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
   const run = createCoreCliRunner(ctx);
   try {
     const { exitCode, stdout } = await run(
-      'agy',
+      binary,
       ['conversations', 'list', '--limit', '0', '--sort', 'age'],
       {
         env,
@@ -282,6 +283,7 @@ async function readConversationTable(
 export async function listAgyConversations(opts: {
   cwd?: string;
   env?: Record<string, string>;
+  binary?: string;
   /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
   ctx?: CoreCtx;
   /** Cancels the listing and stops the whole process tree. */
@@ -290,7 +292,7 @@ export async function listAgyConversations(opts: {
   sqlDriver?: SqlDriver;
 }): Promise<NativeSessionInfo[]> {
   const ctx = opts.ctx ?? createCtx({ quiet: true });
-  const stdout = await readConversationTable(ctx, opts.env, opts.signal);
+  const stdout = await readConversationTable(ctx, opts.binary ?? 'agy', opts.env, opts.signal);
   if (stdout === undefined) return [];
 
   const home = resolveHomeDir(opts.env);

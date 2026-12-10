@@ -242,14 +242,33 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
   'thread/tokenUsage/updated': (p) => {
     const usage = obj(p.tokenUsage) ?? {};
     const last = obj(usage.last) ?? {};
+    const input = num(last.inputTokens);
+    const output = num(last.outputTokens);
+    const cached = num(last.cachedInputTokens);
+    /**
+     * What the window HELD, which is this request's own total.
+     *
+     * `tokenUsage.total` is the session accumulator: it only grows, across every
+     * request and every turn. Reading it as context occupancy made a one-word
+     * turn in a long session look like a nearly full window, and the meter then
+     * sat at its clamp while the real context was half empty. `last` is the most
+     * recent request — the same figure codex's own auto-compaction measures.
+     */
+    const contextTokens =
+      num(last.totalTokens) ??
+      (input === undefined && output === undefined ? undefined : (input ?? 0) + (output ?? 0));
     return [
       {
         type: 'usage',
-        inputTokens: num(last.inputTokens),
-        outputTokens: num(last.outputTokens),
-        cachedInputTokens: num(last.cachedInputTokens),
-        contextTokens: num(obj(usage.total)?.totalTokens),
-        contextWindow: num(usage.modelContextWindow),
+        // Only what the notification actually carried: an absent field must not
+        // overwrite the reading an earlier one established.
+        ...(input === undefined ? {} : { inputTokens: input }),
+        ...(output === undefined ? {} : { outputTokens: output }),
+        ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+        ...(contextTokens === undefined ? {} : { contextTokens }),
+        ...(num(usage.modelContextWindow) === undefined
+          ? {}
+          : { contextWindow: num(usage.modelContextWindow) }),
       },
     ];
   },

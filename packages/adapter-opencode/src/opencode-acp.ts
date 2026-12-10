@@ -22,13 +22,24 @@
  * is the same harness over a protocol that can. The exec spec (`opencodeSpec`) stays for
  * one-shot runs.
  */
-import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
-import type { AgentAdapter, CoreCtx } from '@dirijen/core/adapter';
-import { get, str } from '@dirijen/exec';
+import { type AcpAdapterSpec, compactionEvents, defineAcpAdapter } from '@dirijen/acp';
+import type { AgentAdapter, AgentEvent, CoreCtx } from '@dirijen/core/adapter';
+import { get, obj, str } from '@dirijen/exec';
 import { opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
+
+/**
+ * Agents that don't report ACP's `compaction_update` (and opencode for child
+ * sessions) put the lifecycle in vendor metadata on a session info frame.
+ */
+function compactionFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
+  const meta = obj(update._meta);
+  const marker = meta ? obj(meta['opencode/compaction']) : undefined;
+  if (!marker) return null;
+  return compactionEvents(marker);
+}
 
 function modelConfigOption(result: unknown): unknown {
   const options = get(result, 'configOptions');
@@ -50,6 +61,11 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   capabilities: { streaming: true, resume: true },
 
   argv: ['opencode', 'acp'],
+
+  // ACP has no session/compact method: a `/compact` prompt is how opencode asks
+  // its own server to summarise the session. It reports the result back as a
+  // compaction_update, which the ACP transport folds into a transcript divider.
+  compact: { prompt: '/compact', marker: compactionFromMarker },
 
   attention: {
     structured: true,

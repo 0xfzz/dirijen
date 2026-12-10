@@ -13,6 +13,8 @@
     ".": "./src/index.ts"
   },
   "files": [
+    "assets",
+    "dirijen.adapter.json",
     "src"
   ],
   "scripts": {

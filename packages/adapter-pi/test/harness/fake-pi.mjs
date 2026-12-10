@@ -100,7 +100,11 @@ function handleCommand(cmd) {
         break;
       }
       currentModel = found;
-      respond(id, type, true, found);
+      const answer =
+        process.env.PI_FAKE_SPARSE_MODEL === '1'
+          ? { id: found.id, name: found.name, provider: found.provider }
+          : found;
+      respond(id, type, true, answer);
       break;
     }
 
@@ -143,6 +147,16 @@ function handleCommand(cmd) {
         clearTimeout(activeTimer);
         activeTimer = null;
         respond(id, type, true);
+        if (process.env.PI_FAKE_ZERO_USAGE_ON_ABORT === '1') {
+          write({
+            type: 'message_end',
+            message: {
+              role: 'assistant',
+              stopReason: 'aborted',
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
+            },
+          });
+        }
         write({ type: 'agent_settled', aborted: true });
       } else {
         respond(id, type, true);

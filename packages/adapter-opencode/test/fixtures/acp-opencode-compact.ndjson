@@ -1,0 +1,10 @@
+{"dir":"c2a","frame":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":true,"writeTextFile":true},"session":{"compaction":{}}}}}}
+{"dir":"a2c","frame":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true,"sse":false},"promptCapabilities":{"embeddedContext":true,"image":false},"sessionCapabilities":{"close":{},"fork":{},"list":{},"resume":{}}},"agentInfo":{"name":"OpenCode","version":"2.4.3"}}}}
+{"dir":"c2a","frame":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspace","mcpServers":[]}}}
+{"dir":"a2c","frame":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_compact_1","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"hy4-flash","options":[{"value":"hy4-flash","name":"hy4-flash"}]}]}}}
+{"dir":"a2c","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_compact_1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact the session"}]}}}}
+{"dir":"c2a","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_compact_1","prompt":[{"type":"text","text":"/compact"}]}}}
+{"dir":"a2c","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_compact_1","update":{"sessionUpdate":"compaction_update","compactionId":"cmp_1","status":"in_progress"}}}}
+{"dir":"a2c","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_compact_1","update":{"sessionUpdate":"compaction_update","compactionId":"cmp_1","status":"completed"}}}}
+{"dir":"a2c","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_compact_1","update":{"sessionUpdate":"usage_update","used":18000,"size":200000}}}}
+{"dir":"a2c","frame":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}

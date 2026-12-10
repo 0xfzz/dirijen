@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A Dirijen wrapper for OpenCode (`opencode run --format json`).",
+  "description": "A Dirijen wrapper for OpenCode (`opencode acp`, with an `opencode run --format json` exec fallback).",
   "license": "MIT",
   "engines": {
     "bun": ">=1.3.0",
@@ -13,6 +13,8 @@
     ".": "./src/index.ts"
   },
   "files": [
+    "assets",
+    "dirijen.adapter.json",
     "src"
   ],
   "scripts": {

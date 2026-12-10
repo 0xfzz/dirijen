@@ -27,6 +27,8 @@ const EXPORT_TIMEOUT_MS = 60_000;
 
 /** A history request plus the runtime it runs on. */
 export interface ReadOpencodeHistoryOptions extends NativeHistoryRequest {
+  /** Override the `opencode` binary path when customized via launch settings. */
+  binary?: string;
   /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
   ctx?: CoreCtx;
   /** Cancels the export and stops the whole process tree. */
@@ -213,7 +215,7 @@ export async function readOpencodeHistory(opts: ReadOpencodeHistoryOptions): Pro
   try {
     const status = await runToFile(
       ctx,
-      'opencode',
+      opts.binary ?? 'opencode',
       ['session', 'export', opts.nativeId],
       file,
       opts.env,

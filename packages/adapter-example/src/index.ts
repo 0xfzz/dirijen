@@ -10,7 +10,14 @@
  * NDJSON over stdio, so the adapter implements `run()` directly rather than
  * describing itself in TOML.
  */
-import { type AgentEvent, CONTRACT_VERSION, defineAdapter, type RunOptions } from '@dirijen/core/adapter';
+import {
+  type AdapterLaunchOptions,
+  type AgentEvent,
+  CONTRACT_VERSION,
+  defineAdapter,
+  type RunOptions,
+  withLaunchEnv,
+} from '@dirijen/core/adapter';
 
 export interface ExampleOptions {
   /** Defaults to `example-agent`. */
@@ -58,6 +65,21 @@ export function createExampleAdapter(options: ExampleOptions = {}) {
 
 /** What a host would register. */
 export const exampleAdapter = createExampleAdapter();
+
+/**
+ * The BYOH entry point every adapter package implements.
+ *
+ * `binary`/`extraArgs` are the neutral launch settings a host exposes; a real
+ * wrapper declares anything harness-specific in its `dirijen.adapter.json`
+ * `settingsSchema` and accepts those keys in the same options object.
+ */
+export function createAdapter(options: AdapterLaunchOptions = {}): ReturnType<typeof defineAdapter> {
+  const adapter = createExampleAdapter({
+    ...(options.binary === undefined ? {} : { binary: options.binary }),
+    ...(options.extraArgs === undefined ? {} : { argv: options.extraArgs }),
+  });
+  return withLaunchEnv(adapter, options.env);
+}
 
 /** Exposed so a test can assert the contract version this adapter was built for. */
 export { CONTRACT_VERSION };

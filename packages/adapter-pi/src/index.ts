@@ -1,7 +1,8 @@
 /**
  * `@dirijen/adapter-pi` — wraps Pi (`pi --mode rpc`) for the Dirijen Protocol.
  */
-import { createPiAdapter } from './pi.ts';
+import { type AdapterLaunchOptions, type AgentAdapter, withLaunchEnv } from '@dirijen/core/adapter';
+import { createPiAdapter, PI_RPC_ARGV } from './pi.ts';
 
 export { createPiAdapter, PI_RPC_ARGV, type PiAdapterOptions } from './pi.ts';
 export {
@@ -22,4 +23,15 @@ export {
 } from './pi-sessions.ts';
 export { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
 
-export default createPiAdapter();
+/** BYOH factory: one adapter, configured by the host's launch settings. */
+export function createAdapter(options: AdapterLaunchOptions = {}): AgentAdapter {
+  const argv = [
+    options.binary ?? PI_RPC_ARGV[0] ?? 'pi',
+    ...PI_RPC_ARGV.slice(1),
+    ...(options.extraArgs ?? []),
+  ];
+  const adapter = createPiAdapter({ argv, ...(options.ctx ? { ctx: options.ctx } : {}) });
+  return withLaunchEnv(adapter, options.env);
+}
+
+export default createAdapter();

@@ -39,8 +39,13 @@ export interface AppServerOptions {
 }
 
 /** Sessions the app server already has, for `cwd`. A short-lived server is enough to list them. */
-async function listThreads(ctx: CoreCtx, argv: string[], cwd?: string): Promise<NativeSessionInfo[]> {
-  const rpc = await connect(ctx, argv, cwd);
+async function listThreads(
+  ctx: CoreCtx,
+  argv: string[],
+  cwd?: string,
+  env?: Record<string, string>,
+): Promise<NativeSessionInfo[]> {
+  const rpc = await connect(ctx, argv, cwd, env);
   try {
     const page = await rpc.request<{ data?: unknown[] }>('thread/list', { limit: 100 });
     const rows = Array.isArray(page.data) ? page.data : [];
@@ -63,8 +68,8 @@ async function listThreads(ctx: CoreCtx, argv: string[], cwd?: string): Promise<
   }
 }
 
-async function listModels(ctx: CoreCtx, argv: string[]): Promise<Model[]> {
-  const rpc = await connect(ctx, argv);
+async function listModels(ctx: CoreCtx, argv: string[], env?: Record<string, string>): Promise<Model[]> {
+  const rpc = await connect(ctx, argv, undefined, env);
   try {
     const page = await rpc.request<{ data?: unknown[] }>('model/list', {});
     return (Array.isArray(page.data) ? page.data : [])
@@ -109,7 +114,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     probe: probeWith(
       ctx,
       {
-        binary: 'codex',
+        binary: argv[0] ?? 'codex',
         version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
         auth: { kind: 'file', path: '~/.codex/auth.json' },
       },
@@ -125,8 +130,8 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       }
     },
     openSession: (launch: SessionLaunch) => openThread(ctx, argv, launch),
-    listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd),
+    listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd, listOpts.env),
     listMcpServers: (listOpts) => listCodexMcpServers({ cwd: listOpts.cwd, env: listOpts.env }),
-    models: () => listModels(ctx, argv),
+    models: (env) => listModels(ctx, argv, env),
   });
 }
