@@ -208,3 +208,42 @@ test('createFolder clears messages on session.deleted and session.created', () =
   });
   assert.equal(folder.messages().length, 0);
 });
+
+test('a live compaction is ONE block that turns into its outcome', () => {
+  // Without the fold the live thread stacked two dividers ("Compacting context",
+  // then "Context compacted") where core's projector shows one.
+  const folder = createFolder([]);
+  const item = (seq: number, event: Record<string, unknown>) =>
+    ({
+      stream: 'agent',
+      seq,
+      at: 100 + seq,
+      sessionId: 'ses_1',
+      adapterId: 'demo',
+      parentSessionId: null,
+      event,
+    }) as unknown as StreamItem;
+
+  folder.apply(item(1, { type: 'compaction', status: 'started' }));
+  const whileRunning = folder.messages().flatMap((m) => m.blocks);
+  assert.deepEqual(whileRunning, [{ type: 'compaction', status: 'started' }]);
+
+  folder.apply(
+    item(2, { type: 'compaction', status: 'completed', tokensBefore: 64_000, tokensAfter: 18_500 }),
+  );
+  assert.deepEqual(
+    folder.messages().flatMap((m) => m.blocks),
+    [{ type: 'compaction', status: 'completed', tokensBefore: 64_000, tokensAfter: 18_500 }],
+  );
+
+  // A second compaction is its own block, not a rewrite of the first.
+  folder.apply(item(3, { type: 'compaction', status: 'started' }));
+  folder.apply(item(4, { type: 'compaction', status: 'failed' }));
+  assert.deepEqual(
+    folder
+      .messages()
+      .flatMap((m) => m.blocks)
+      .map((b) => b.type === 'compaction' && b.status),
+    ['completed', 'failed'],
+  );
+});

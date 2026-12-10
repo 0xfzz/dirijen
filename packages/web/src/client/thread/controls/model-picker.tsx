@@ -1,9 +1,9 @@
 import type { Model } from '@dirijen/web-sdk';
 import { Button, OptionListItem, SearchInput } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { filterModels } from './model-filter.ts';
+import { filterModels, matchesModelQuery } from './model-filter.ts';
 
-export { filterModels, modelDisplayName } from './model-filter.ts';
+export { filterModels, matchesModelQuery, modelDisplayName } from './model-filter.ts';
 
 export interface ModelSearchListProps {
   models: readonly Model[];
@@ -35,7 +35,7 @@ export function ModelSearchList({
   const filtered = filterModels(models, query);
   const trimmed = query.trim();
   const needle = trimmed.toLowerCase();
-  const showDefault = needle === '' || 'harness default'.includes(needle);
+  const showDefault = needle === '' || matchesModelQuery('harness default', query);
   const exactInFiltered = filtered.some((m) => m.id.toLowerCase() === needle);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {

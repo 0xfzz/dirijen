@@ -1,6 +1,14 @@
 import type { Session } from '@dirijen/web-sdk';
 import { sessionListTitle } from '../sidebar/session-title.ts';
-import type { SplitCandidate } from './thread-header.tsx';
+
+export interface SplitCandidate {
+  readonly id: string;
+  readonly title: string;
+  readonly state: Session['state'];
+  readonly adapterId: string;
+  /** `dirijen` = created in Dirijen (prioritized); `native` = adopted from a harness's own history. */
+  readonly origin?: 'dirijen' | 'native' | undefined;
+}
 
 /**
  * Orders sessions for the "open conversation" pickers (empty pane slots, add-pane menus).

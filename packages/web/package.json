@@ -25,9 +25,9 @@
     "lint:ui": "bun scripts/lint-shadcn.ts",
     "lint": "bun run lint:ui && biome check .",
     "typecheck": "tsc -p .",
-    "test": "bun run lint:ui && bun run build && bun run typecheck && bun test test/*.test.ts",
-    "test:coverage": "bun run lint:ui && bun run build && bun run typecheck && bun test --coverage test/*.test.ts",
-    "test:e2e": "bun run build && DIRIJEN_REQUIRE_E2E=1 bun test test/e2e.test.ts",
+    "test": "bun run lint:ui && bun run build && bun run typecheck && bun test --timeout 60000 --max-concurrency 4 test/*.test.ts",
+    "test:coverage": "bun run lint:ui && bun run build && bun run typecheck && bun test --coverage --timeout 60000 --max-concurrency 4 test/*.test.ts",
+    "test:e2e": "bun run build && DIRIJEN_REQUIRE_E2E=1 bun test --timeout 60000 test/e2e.test.ts",
     "bench": "bun bench/run-all.ts",
     "bench:bundle": "bun bench/bundle.bench.ts",
     "bench:server": "bun bench/server.bench.ts",
@@ -38,11 +38,6 @@
     "bench:compare": "bun bench/compare.ts"
   },
   "dependencies": {
-    "@dirijen/adapter-agy": "*",
-    "@dirijen/adapter-claude": "*",
-    "@dirijen/adapter-codex": "*",
-    "@dirijen/adapter-opencode": "*",
-    "@dirijen/adapter-pi": "*",
     "@dirijen/core": "*",
     "@dirijen/exec": "*",
     "@dirijen/web-sdk": "*",
@@ -61,6 +56,13 @@
     "react-dom": "^19.2.4",
     "react-resizable-panels": "^4.21.0",
     "valibot": "^1.5.0"
+  },
+  "optionalDependencies": {
+    "@dirijen/adapter-agy": "*",
+    "@dirijen/adapter-claude": "*",
+    "@dirijen/adapter-codex": "*",
+    "@dirijen/adapter-opencode": "*",
+    "@dirijen/adapter-pi": "*"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",

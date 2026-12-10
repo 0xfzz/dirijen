@@ -28,14 +28,17 @@ import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
 import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
 import { useInspectorPanelRegistry } from './panels/registry.tsx';
 import type { Route } from './router/route.ts';
+import type { SettingsSectionId } from './settings/settings-dialog.tsx';
 import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
 
 const LazyShellDialogs = lazy(() =>
   import('./shell-dialogs.tsx').then((mod) => ({ default: mod.ShellDialogs })),
 );
 
+import { focusSearchSignal } from './lib/shell-signals.ts';
 import { SessionsSidebar, type SidebarActions } from './sidebar/sessions-sidebar.tsx';
 import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
+import { toggleSessionArchive } from './thread/controls/archive.ts';
 import { refusalOf } from './thread/controls/refusal.tsx';
 import type { NewSessionDraft } from './thread/onboarding-state.tsx';
 import { resolveGridSlots } from './thread/panes.ts';
@@ -45,7 +48,7 @@ import { type PaneActions, ThreadPane } from './thread/thread-pane.tsx';
 /** Panel ids double as the persisted-split keys, so a saved layout survives. */
 const PANEL_IDS = { sessions: 'sessions', main: 'main', detail: 'detail' } as const;
 
-const DEFAULT_SIZES = { sessions: 20, detail: 26, wideDetail: 52 } as const;
+const DEFAULT_SIZES = { sessions: 20, detail: 38 } as const;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -55,11 +58,9 @@ function resolveGroupLayout(
   saved: ShellLayout | null,
   showSessions: boolean,
   showDetail: boolean,
-  wideDetail = false,
 ): ShellLayout {
   const s = showSessions ? clamp(saved?.[PANEL_IDS.sessions] ?? DEFAULT_SIZES.sessions, 14, 34) : 0;
-  const fallbackDetail = wideDetail ? DEFAULT_SIZES.wideDetail : DEFAULT_SIZES.detail;
-  const d = showDetail ? clamp(saved?.[PANEL_IDS.detail] ?? fallbackDetail, 20, 72) : 0;
+  const d = showDetail ? clamp(saved?.[PANEL_IDS.detail] ?? DEFAULT_SIZES.detail, 20, 72) : 0;
   const m = Math.max(20, 100 - s - d);
   const out: Record<string, number> = { [PANEL_IDS.main]: m };
   if (showSessions) out[PANEL_IDS.sessions] = s;
@@ -74,6 +75,9 @@ interface ShellProps {
   onOpenPlugins?: (() => void) | undefined;
   onOpenGallery?: (() => void) | undefined;
   onLogout?: (() => void) | undefined;
+  /** Opens Settings on the requested section, used by `/plugins` deep links. */
+  initialSettingsTab?: SettingsSectionId | undefined;
+  onCloseSettings?: (() => void) | undefined;
 }
 
 /**
@@ -86,7 +90,15 @@ interface ShellProps {
  * from the header and resizable with persisted widths. On compact viewports,
  * both side regions become overlay sheets.
  */
-export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout }: ShellProps) {
+export function Shell({
+  route,
+  onSelect,
+  onOpenPlugins,
+  onOpenGallery,
+  onLogout,
+  initialSettingsTab,
+  onCloseSettings,
+}: ShellProps) {
   const { client, events } = useApp();
   const toast = useToast();
   const compact = useCompactViewport();
@@ -168,17 +180,58 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
     workspace: Workspace | null;
   }>({ open: false, workspace: null });
   const [worktreeTarget, setWorktreeTarget] = useState<Workspace | null>(null);
-  const [policyOpen, setPolicyOpen] = useState(false);
+  const [settingsDialog, setSettingsDialog] = useState<{ open: boolean; tab: SettingsSectionId }>({
+    open: initialSettingsTab !== undefined,
+    tab: initialSettingsTab ?? 'general',
+  });
+
+  useEffect(() => {
+    setSettingsDialog((prev) => {
+      if (initialSettingsTab === undefined) {
+        return prev.open ? { ...prev, open: false } : prev;
+      }
+      return prev.open && prev.tab === initialSettingsTab ? prev : { open: true, tab: initialSettingsTab };
+    });
+  }, [initialSettingsTab]);
   const [renameTarget, setRenameTarget] = useState<Session | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
 
+  // Commands read live state through refs so clicking an inspector tab does not
+  // unregister and re-register global commands and scoped capabilities.
+  const inspectorStateRef = useRef({ open: detailOpen, tab: detailTab });
+  inspectorStateRef.current = { open: detailOpen, tab: detailTab };
+  const onOpenPluginsRef = useRef(onOpenPlugins);
+  onOpenPluginsRef.current = onOpenPlugins;
+  const onOpenGalleryRef = useRef(onOpenGallery);
+  onOpenGalleryRef.current = onOpenGallery;
+  const hasOpenPlugins = onOpenPlugins !== undefined;
+  const hasOpenGallery = onOpenGallery !== undefined;
+
+  // Open the inspector sheet/panel, dismissing the sessions drawer first on
+  // compact so two native modal `<dialog>` layers never stack.
+  const openDetailDrawer = useCallback(
+    (tab: InspectorTab): void => {
+      if (compact) {
+        setSessionsOpen(false);
+        setDetailMaximized(false);
+      }
+      setDetailTab(tab);
+      setDetailOpen(true);
+    },
+    [compact],
+  );
+
   // Crossing wide -> compact closes both drawers so nothing stays trapped open.
+  // Keyed on the transition rather than `compact` itself, so opening a drawer
+  // while already compact is never immediately undone.
+  const prevCompactRef = useRef(compact);
   useEffect(() => {
-    if (compact) {
+    if (compact && !prevCompactRef.current) {
       setSessionsOpen(false);
       setDetailOpen(false);
       setDetailMaximized(false);
     }
+    prevCompactRef.current = compact;
   }, [compact]);
 
   usePruneStalePanes({
@@ -255,15 +308,16 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
       { surface: 'inspector', sessionId: session?.id, workspaceId: session?.workspaceId },
       {
         openPanel: (panelId) => {
-          setDetailTab(panelId as InspectorTab);
-          setDetailOpen(true);
+          inspectorStateRef.current = { open: true, tab: panelId as InspectorTab };
+          openDetailDrawer(panelId as InspectorTab);
         },
         close: () => {
+          inspectorStateRef.current = { ...inspectorStateRef.current, open: false };
           setDetailOpen(false);
           setDetailMaximized(false);
         },
-        activePanel: () => (detailOpen ? detailTab : null),
-        isOpen: () => detailOpen,
+        activePanel: () => (inspectorStateRef.current.open ? inspectorStateRef.current.tab : null),
+        isOpen: () => inspectorStateRef.current.open,
       },
     );
     const disposers = [
@@ -274,10 +328,12 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
           title: 'Open inspector panel',
           category: 'Inspector',
           handler: (ctx) => {
-            if (typeof ctx.args === 'string' && ctx.args !== '') {
-              setDetailTab(ctx.args as InspectorTab);
-            }
-            setDetailOpen(true);
+            const tab =
+              typeof ctx.args === 'string' && ctx.args !== ''
+                ? (ctx.args as InspectorTab)
+                : inspectorStateRef.current.tab;
+            inspectorStateRef.current = { open: true, tab };
+            openDetailDrawer(tab);
           },
         },
         { pluginId: 'host', layer: 'builtin', order: 40 },
@@ -288,33 +344,34 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
           title: 'Close inspector panel',
           category: 'Inspector',
           handler: () => {
+            inspectorStateRef.current = { ...inspectorStateRef.current, open: false };
             setDetailOpen(false);
             setDetailMaximized(false);
           },
         },
         { pluginId: 'host', layer: 'builtin', order: 41 },
       ),
-      ...(onOpenPlugins
+      ...(hasOpenPlugins
         ? [
             registerCommand(
               {
                 id: 'nav.openPlugins',
                 title: 'Open plugins manager',
                 category: 'Navigation',
-                handler: () => onOpenPlugins(),
+                handler: () => setSettingsDialog({ open: true, tab: 'plugins' }),
               },
               { pluginId: 'host', layer: 'builtin', order: 50 },
             ),
           ]
         : []),
-      ...(onOpenGallery
+      ...(hasOpenGallery
         ? [
             registerCommand(
               {
                 id: 'nav.openGallery',
                 title: 'Open UI components gallery',
                 category: 'Navigation',
-                handler: () => onOpenGallery(),
+                handler: () => onOpenGalleryRef.current?.(),
               },
               { pluginId: 'host', layer: 'builtin', order: 51 },
             ),
@@ -324,20 +381,36 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
     return () => {
       for (const dispose of disposers.reverse()) dispose();
     };
-  }, [detailOpen, detailTab, onOpenGallery, onOpenPlugins, session?.id, session?.workspaceId]);
+  }, [hasOpenGallery, hasOpenPlugins, openDetailDrawer, session?.id, session?.workspaceId]);
 
   useShellTitle(session, title, waitingCount);
   const liveAnnouncement = useShellAnnouncements(session, title, waitingCount, status.connected);
 
-  const openSearchFromShortcut = useCallback(() => {
+  const openSessionsDrawer = useCallback((): void => {
+    if (compact) {
+      setDetailOpen(false);
+      setDetailMaximized(false);
+    }
     setSessionsOpen(true);
+  }, [compact]);
+
+  const openSearchFromShortcut = useCallback(() => {
+    openSessionsDrawer();
     requestAnimationFrame(() => {
-      window.dispatchEvent(new CustomEvent('dirijen:focus-search'));
+      focusSearchSignal.emit();
     });
-  }, []);
+  }, [openSessionsDrawer]);
 
   const toggleSidebarShortcut = useCallback(() => {
-    setSessionsOpen((open) => !open);
+    if (sessionsOpen) {
+      setSessionsOpen(false);
+      return;
+    }
+    openSessionsDrawer();
+  }, [openSessionsDrawer, sessionsOpen]);
+
+  const openSettingsShortcut = useCallback(() => {
+    setSettingsDialog({ open: true, tab: 'general' });
   }, []);
 
   useShellShortcuts({
@@ -345,6 +418,7 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
     commitPaneState,
     onOpenSearch: openSearchFromShortcut,
     onToggleSidebar: toggleSidebarShortcut,
+    onOpenSettings: openSettingsShortcut,
   });
 
   const recentFolders = useMemo(() => {
@@ -381,12 +455,10 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
 
   const archiveSession = useCallback(
     (target: Session) => {
-      const nextArchived = target.archived !== true;
-      void client
-        .archive(target.id, { archived: nextArchived })
-        .then((updated) => {
-          sessionsState.upsertSession(updated);
-          toast.push(nextArchived ? 'Archived — history kept.' : 'Restored to the active list.', 'success');
+      void toggleSessionArchive(client, target)
+        .then((toggled) => {
+          sessionsState.upsertSession(toggled.session);
+          toast.push(toggled.note, 'success');
         })
         .catch((error: unknown) => {
           toast.push(refusalOf(error).message, 'destructive');
@@ -444,6 +516,10 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
       sessionsState.upsertWorkspace(created);
     },
     onCreateWorktree: (target: Workspace) => setWorktreeTarget(target),
+    onManageHarnesses: () => {
+      if (compact) setSessionsOpen(false);
+      setSettingsDialog({ open: true, tab: 'harnesses' });
+    },
     onSessionCreated: (created: Session) => {
       forgetSessionTitle(created.id);
       sessionsState.upsertSession(created);
@@ -471,30 +547,25 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
       }
       // On medium screens (<1040px), close sidebar before opening wide split panels
       // so the main thread and inspector stay legible side-by-side.
-      if (panelRegistry.isWide(targetTab) && !canShowSidebarAndWideInspector()) {
+      if (!compact && panelRegistry.isWide(targetTab) && !canShowSidebarAndWideInspector()) {
         setSessionsOpen(false);
       }
-      setDetailTab(targetTab);
-      setDetailOpen(true);
+      openDetailDrawer(targetTab);
     },
-    [detailOpen, effectiveDetailTab, panelRegistry],
+    [compact, detailOpen, effectiveDetailTab, openDetailDrawer, panelRegistry],
   );
 
   const toggleSessions = useCallback((): void => {
-    setSessionsOpen((open) => {
-      const next = !open;
-      if (
-        next &&
-        detailOpen &&
-        panelRegistry.isWide(effectiveDetailTab) &&
-        !canShowSidebarAndWideInspector()
-      ) {
-        setDetailOpen(false);
-        setDetailMaximized(false);
-      }
-      return next;
-    });
-  }, [detailOpen, effectiveDetailTab, panelRegistry]);
+    if (sessionsOpen) {
+      setSessionsOpen(false);
+      return;
+    }
+    if (detailOpen && panelRegistry.isWide(effectiveDetailTab) && !canShowSidebarAndWideInspector()) {
+      setDetailOpen(false);
+      setDetailMaximized(false);
+    }
+    openSessionsDrawer();
+  }, [detailOpen, effectiveDetailTab, openSessionsDrawer, panelRegistry, sessionsOpen]);
 
   const paneManager = usePaneManager({
     client,
@@ -555,6 +626,14 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
     ],
   );
 
+  const openGallery = useCallback((): void => {
+    if (compact) {
+      setSessionsOpen(false);
+      setDetailOpen(false);
+    }
+    onOpenGallery?.();
+  }, [compact, onOpenGallery]);
+
   const sidebarActions = useMemo<SidebarActions>(
     () => ({
       onSelect: (id) => onSelect(id),
@@ -572,9 +651,19 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
       onCreateWorkspace: () => setWorkspaceDialog({ open: true, workspace: null }),
       onEditWorkspace: (target) => setWorkspaceDialog({ open: true, workspace: target }),
       onCreateWorktree: (target) => setWorktreeTarget(target),
-      onOpenPolicy: () => setPolicyOpen(true),
-      onOpenPlugins,
-      onOpenGallery,
+      onOpenSettings: (section) => {
+        if (compact) setSessionsOpen(false);
+        setSettingsDialog({ open: true, tab: (section ?? 'general') as SettingsSectionId });
+      },
+      onOpenPolicy: () => {
+        if (compact) setSessionsOpen(false);
+        setSettingsDialog({ open: true, tab: 'policy' });
+      },
+      onOpenPlugins: () => {
+        if (compact) setSessionsOpen(false);
+        setSettingsDialog({ open: true, tab: 'plugins' });
+      },
+      onOpenGallery: onOpenGallery === undefined ? undefined : openGallery,
       onLogout,
       onRenameSession: (target) => setRenameTarget(target),
       onArchiveSession: archiveSession,
@@ -586,10 +675,10 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
       archiveSession,
       compact,
       moveSessionToWorkspace,
-      onLogout,
       onOpenGallery,
-      onOpenPlugins,
+      onLogout,
       onSelect,
+      openGallery,
       openNewSession,
       paneManager.handleAssignSessionToPane,
       paneManager.handleDeletePane,
@@ -677,12 +766,18 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
           tab={effectiveDetailTab}
           registry={panelRegistry}
           maximized={compact ? undefined : detailMaximized}
+          onSelectTab={(nextTab) => {
+            if (!compact && panelRegistry.isWide(nextTab) && !canShowSidebarAndWideInspector()) {
+              setSessionsOpen(false);
+            }
+            openDetailDrawer(nextTab);
+          }}
           onToggleMaximize={compact ? undefined : () => setDetailMaximized((prev) => !prev)}
           onClose={() => {
             setDetailOpen(false);
             setDetailMaximized(false);
           }}
-          onOpenPolicy={() => setPolicyOpen(true)}
+          onOpenPolicy={() => setSettingsDialog({ open: true, tab: 'policy' })}
         />
       )}
     />
@@ -695,12 +790,20 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
     worktreeTarget !== null ||
     renameTarget !== null ||
     deleteTarget !== null ||
-    policyOpen;
+    settingsDialog.open;
   if (anyDialogOpen) dialogsEverOpenedRef.current = true;
 
+  // Compact: drawers are modal sheets, so opening any dialog must dismiss both
+  // first — otherwise two top-layer overlays trap each other's pointer events.
+  useEffect(() => {
+    if (!compact || !anyDialogOpen) return;
+    setSessionsOpen(false);
+    setDetailOpen(false);
+    setDetailMaximized(false);
+  }, [anyDialogOpen, compact]);
+
   const groupRef = useGroupRef();
-  const wideDetail = panelRegistry.isWide(effectiveDetailTab);
-  const groupSig = `${sessionsOpen ? 's' : ''}-${detailOpen ? (wideDetail ? 'dw' : 'd') : ''}`;
+  const groupSig = `${sessionsOpen ? 's' : ''}-${detailOpen ? 'd' : ''}`;
   const prevGroupSigRef = useRef<string | null>(null);
 
   // Keep `<Group id="dirijen-shell">` stably mounted across panel/width toggles so
@@ -715,11 +818,11 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
     if (prevGroupSigRef.current === groupSig) return;
     prevGroupSigRef.current = groupSig;
     try {
-      groupRef.current?.setLayout(resolveGroupLayout(layout, sessionsOpen, detailOpen, wideDetail));
+      groupRef.current?.setLayout(resolveGroupLayout(layout, sessionsOpen, detailOpen));
     } catch {
       // Panels settle on next commit if layout update races mount.
     }
-  }, [compact, detailMaximized, detailOpen, groupRef, groupSig, layout, sessionsOpen, wideDetail]);
+  }, [compact, detailMaximized, detailOpen, groupRef, groupSig, layout, sessionsOpen]);
 
   return (
     <SessionSyncProvider sync={sessionSync}>
@@ -747,13 +850,24 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
                   <div className="min-h-0 flex-1">{mainPane}</div>
                   <Sheet
                     open={sessionsOpen}
-                    onOpenChange={setSessionsOpen}
+                    onOpenChange={(open) => {
+                      if (open) setDetailOpen(false);
+                      setSessionsOpen(open);
+                    }}
                     side="left"
                     aria-label="Conversations"
                   >
                     <div className="h-full min-h-0">{sidebar}</div>
                   </Sheet>
-                  <Sheet open={detailOpen} onOpenChange={setDetailOpen} side="right" aria-label="Inspector">
+                  <Sheet
+                    open={detailOpen}
+                    onOpenChange={(open) => {
+                      if (open) setSessionsOpen(false);
+                      setDetailOpen(open);
+                    }}
+                    side="right"
+                    aria-label="Inspector"
+                  >
                     <div className="h-full min-h-0">{detail}</div>
                   </Sheet>
                 </>
@@ -768,7 +882,7 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
                   id="dirijen-shell"
                   orientation="horizontal"
                   className="min-h-0 flex-1"
-                  defaultLayout={resolveGroupLayout(layout, sessionsOpen, detailOpen, wideDetail)}
+                  defaultLayout={resolveGroupLayout(layout, sessionsOpen, detailOpen)}
                   onLayoutChanged={(next, meta) => {
                     if (meta.isUserInteraction) rememberLayout(meta.requestedLayout ?? next);
                   }}
@@ -778,7 +892,7 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
                       <Panel
                         id={PANEL_IDS.sessions}
                         defaultSize={`${DEFAULT_SIZES.sessions}`}
-                        minSize="14"
+                        minSize={220}
                         maxSize="34"
                         className="min-w-0"
                       >
@@ -797,7 +911,7 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
                       <Separator className="w-px bg-border transition-colors hover:bg-ring/60 active:bg-ring" />
                       <Panel
                         id={PANEL_IDS.detail}
-                        defaultSize={`${wideDetail ? DEFAULT_SIZES.wideDetail : DEFAULT_SIZES.detail}`}
+                        defaultSize={`${DEFAULT_SIZES.detail}`}
                         minSize="20"
                         maxSize="72"
                         className="min-w-0"
@@ -831,8 +945,14 @@ export function Shell({ route, onSelect, onOpenPlugins, onOpenGallery, onLogout 
               onClearRenameTarget={() => setRenameTarget(null)}
               deleteTarget={deleteTarget}
               onClearDeleteTarget={() => setDeleteTarget(null)}
-              policyOpen={policyOpen}
-              onPolicyOpenChange={setPolicyOpen}
+              settingsDialog={settingsDialog}
+              onSettingsOpenChange={(open) => {
+                setSettingsDialog((prev) => ({ ...prev, open }));
+                if (!open && initialSettingsTab !== undefined) onCloseSettings?.();
+              }}
+              onSettingsSectionChange={(tab) => setSettingsDialog((prev) => ({ ...prev, tab }))}
+              onLogout={onLogout}
+              onOpenGallery={onOpenGallery === undefined ? undefined : openGallery}
               onSelect={onSelect}
               onOpenPane={paneManager.handleOpenPane}
               onOpenNewSession={openNewSession}

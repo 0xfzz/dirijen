@@ -1,5 +1,6 @@
 import type { SessionDirEntry, SessionFilesListData } from '@dirijen/web-sdk';
 import { buildPromptReference, classifyFile, referencePath } from '@dirijen/web-sdk';
+import type { FilesApi } from '@dirijen/web-sdk/client';
 import {
   Alert,
   AlertDescription,
@@ -25,8 +26,8 @@ import {
   Copy,
   Eye,
   File,
-  Folder,
-  SlidersHorizontal,
+  FolderSimple,
+  FunnelSimple,
   SpinnerGap,
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
@@ -45,6 +46,8 @@ interface FileBrowserProps {
   query: string;
   onQueryChange: (query: string) => void;
   onOpenFile: (file: FileRef) => void;
+  /** Optional injected port; gallery and plugins can render against deterministic fixtures. */
+  filesApi?: FilesApi | undefined;
 }
 
 function breadcrumbParts(path: string): Array<{ label: string; path: string }> {
@@ -66,8 +69,10 @@ export function FileBrowser({
   query,
   onQueryChange,
   onOpenFile,
+  filesApi,
 }: FileBrowserProps) {
-  const client = useFilesApi();
+  const liveFilesApi = useFilesApi();
+  const client = filesApi ?? liveFilesApi;
   const toast = useToast();
   const [listing, setListing] = useState<SessionFilesListData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -183,7 +188,7 @@ export function FileBrowser({
             onClick={() => onPathChange('')}
             className="shrink-0 gap-1"
           >
-            <Folder size={13} aria-hidden="true" />
+            <FolderSimple size={13} aria-hidden="true" />
             <span>Root</span>
           </Button>
           {crumbs.map((crumb) => (
@@ -212,7 +217,7 @@ export function FileBrowser({
               data-ui="file-browser-options"
               className="shrink-0 gap-1 text-muted-foreground hover:text-foreground"
             >
-              <SlidersHorizontal size={13} aria-hidden="true" />
+              <FunnelSimple size={13} aria-hidden="true" />
               <span className="hidden compact:inline">Options</span>
               <CaretDown size={10} aria-hidden="true" />
             </Button>
@@ -370,12 +375,7 @@ export function FileBrowser({
                       title={entry.path}
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <Folder
-                          size={15}
-                          weight="duotone"
-                          className="shrink-0 text-info"
-                          aria-hidden="true"
-                        />
+                        <FolderSimple size={15} className="shrink-0 text-info" aria-hidden="true" />
                         <span className="truncate text-ui-xs font-medium text-foreground">{entry.name}</span>
                       </span>
                       <CaretRight size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />

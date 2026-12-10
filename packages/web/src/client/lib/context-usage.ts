@@ -119,6 +119,27 @@ export function liveContext(
   };
 }
 
+/**
+ * Is a compaction running right now?
+ *
+ * A compaction is a between-turn operation, so the session is `working` with no
+ * turn behind it — indistinguishable from a slow turn at the composer. The
+ * transcript knows: a compaction block stays `started` until the harness reports
+ * how it ended. Reading the indicator from there (rather than from a request the
+ * current tab happens to remember) also covers a compaction started elsewhere.
+ */
+export function compactionInFlight(messages: readonly Message[]): boolean {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const blocks = messages[index]?.blocks ?? [];
+    for (let at = blocks.length - 1; at >= 0; at -= 1) {
+      const block = blocks[at];
+      if (block === undefined || block.type !== 'compaction') continue;
+      return block.status === 'started';
+    }
+  }
+  return false;
+}
+
 export function clampPercent(percent: number): number {
   if (!Number.isFinite(percent)) return 0;
   return Math.min(100, Math.max(0, percent));

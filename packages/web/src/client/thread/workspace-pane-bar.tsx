@@ -29,17 +29,16 @@ import {
   CaretRight,
   Check,
   Columns,
-  HandSwipeRight,
   Plus,
   SidebarSimple,
   SlidersHorizontal,
   X,
 } from '@phosphor-icons/react';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { PanelLauncher } from '../panels/panel-launcher.tsx';
-import { ThemeControl } from '../theme/theme-control.tsx';
+import { ConversationActionsMenu } from './conversation-actions-menu.tsx';
 import { usePaneActions } from './pane-actions-context.tsx';
-import { PANE_SWIPE_MODE_OPTIONS, type PaneSwipeMode } from './pane-swipe-intent.ts';
+import type { PaneSwipeMode } from './pane-swipe-intent.ts';
 import { PaneTemplatePreview } from './pane-template-preview.tsx';
 import {
   findPaneTemplate,
@@ -96,11 +95,11 @@ export function WorkspacePaneBar({
   activeWaitingCount,
   addableSessions,
   savedPaneName,
-  swipeMode = 'bar',
+  swipeMode: _swipeMode = 'bar',
   barSwipeHandlers,
   onResetSizes,
   onMobilePageChange,
-  onChangeSwipeMode,
+  onChangeSwipeMode: _onChangeSwipeMode,
 }: WorkspacePaneBarProps) {
   const {
     compact,
@@ -111,7 +110,6 @@ export function WorkspacePaneBar({
     onToggleMaximizePane,
     onToggleSessions,
     onFocusPane,
-    onClosePane,
     onOpenInPane: onAddPane,
     onCollapsePanes,
     onTogglePanel,
@@ -126,6 +124,11 @@ export function WorkspacePaneBar({
   const showTemplateMenu = !compact && maximizedSessionId === null;
 
   const activePane = panes.find((pane) => pane.session.id === activeId) ?? panes[0];
+  const activeIndex = Math.max(
+    0,
+    panes.findIndex((pane) => pane.session.id === activeId),
+  );
+  const [renameOpen, setRenameOpen] = useState(false);
 
   const pageStart = mobilePage * MOBILE_MAX_VISIBLE_PANES + 1;
   const pageEnd = Math.min(effectiveSlotCount, pageStart + MOBILE_MAX_VISIBLE_PANES - 1);
@@ -150,7 +153,7 @@ export function WorkspacePaneBar({
         <div
           data-ui="workspace-pane-bar"
           {...(compact ? barSwipeHandlers : undefined)}
-          className="flex h-10 shrink-0 touch-pan-y items-center gap-1 overflow-x-clip overscroll-x-contain border-b border-border bg-sidebar/75 px-2 select-none touch-or-compact:h-11 @[520px]/workspace:px-2.5"
+          className="flex h-9 shrink-0 touch-pan-y items-center gap-1 overflow-x-clip overscroll-x-contain border-b border-border/60 bg-background px-2 select-none touch-or-compact:h-11 @[420px]/workspace:gap-1.5 @[520px]/workspace:px-2.5"
         >
           <Tooltip>
             <TooltipTrigger asChild>
@@ -162,7 +165,7 @@ export function WorkspacePaneBar({
                 aria-pressed={sessionsOpen}
                 onClick={() => onToggleSessions?.()}
                 className={cn(
-                  'size-7 shrink-0 rounded-md',
+                  'size-7 shrink-0 rounded-md touch-or-compact:size-9',
                   sessionsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -189,16 +192,33 @@ export function WorkspacePaneBar({
                     size="xs"
                     aria-label="Switch or manage split panes"
                     data-ui="mobile-pane-switcher"
-                    className="h-7 max-w-full min-w-0 gap-1.5 rounded-md px-2 text-ui-xs font-medium text-foreground hover:bg-muted/60"
+                    className="h-8 w-full min-w-0 max-w-full flex-1 gap-1 rounded-md px-2 text-ui-xs font-medium text-foreground touch-or-compact:h-9 hover:bg-muted/60 @[420px]/workspace:gap-1.5"
                   >
-                    <Columns size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 truncate">
-                      {savedPaneName ?? activePane?.title ?? 'Split view'}
+                    <Columns
+                      size={13}
+                      className="hidden shrink-0 text-muted-foreground @[420px]/workspace:inline"
+                      aria-hidden="true"
+                    />
+                    {activePane !== undefined ? (
+                      <span
+                        data-ui="pane-number-badge"
+                        title={`Pane ${activeIndex + 1}`}
+                        className="shrink-0 font-mono text-ui-2xs font-semibold text-brand tabular-nums"
+                      >
+                        {activeIndex + 1}
+                      </span>
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate">
+                      {activePane?.title ?? savedPaneName ?? 'Split view'}
                     </span>
-                    <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+                    <span className="hidden shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums @[420px]/workspace:inline">
                       {panes.length}/{effectiveSlotCount}
                     </span>
-                    <CaretDown size={11} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <CaretDown
+                      size={11}
+                      className="hidden shrink-0 text-muted-foreground @[360px]/workspace:inline"
+                      aria-hidden="true"
+                    />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -220,7 +240,7 @@ export function WorkspacePaneBar({
                         <span className="w-3 shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
                           {idx + 1}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-ui-sm">{pane.title}</span>
+                        <span className="min-w-0 flex-1 truncate">{pane.title}</span>
                         {pane.waitingCount > 0 ? (
                           <Badge variant="outline" size="sm" className="shrink-0 font-mono tabular-nums">
                             {pane.waitingCount}
@@ -286,41 +306,6 @@ export function WorkspacePaneBar({
                       <span>Setup pane…</span>
                     </DropdownMenuItem>
                   ) : null}
-                  {onChangeSwipeMode !== undefined ? (
-                    <DropdownMenuSub>
-                      <DropdownMenuSubTrigger data-ui="pane-swipe-mode-trigger">
-                        <HandSwipeRight
-                          size={13}
-                          className="shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span>Swipe pages</span>
-                      </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent className="w-60">
-                        <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
-                          Touch page swipe behavior
-                        </DropdownMenuLabel>
-                        {PANE_SWIPE_MODE_OPTIONS.map((opt) => (
-                          <DropdownMenuItem
-                            key={opt.value}
-                            data-ui="pane-swipe-mode-option"
-                            data-swipe-mode={opt.value}
-                            onSelect={() => onChangeSwipeMode(opt.value)}
-                          >
-                            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <span className="text-ui-sm font-medium text-foreground">{opt.label}</span>
-                              <span className="text-ui-2xs font-normal whitespace-normal text-muted-foreground">
-                                {opt.description}
-                              </span>
-                            </div>
-                            {swipeMode === opt.value ? (
-                              <Check size={13} className="shrink-0 text-primary" aria-hidden="true" />
-                            ) : null}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  ) : null}
                   <DropdownMenuItem data-ui="collapse-panes" onSelect={onCollapsePanes}>
                     <X size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span>Single pane view</span>
@@ -329,82 +314,17 @@ export function WorkspacePaneBar({
               </DropdownMenu>
             </div>
           ) : (
-            <div
-              role="tablist"
-              aria-label="Open session panes"
-              className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-0.5 [scrollbar-width:none]"
-            >
-              {savedPaneName ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+              <div className="flex min-w-0 items-center gap-1.5 text-ui-xs text-muted-foreground">
+                <Columns size={13} className="shrink-0 opacity-75" aria-hidden="true" />
+                <span className="truncate font-medium text-foreground">{savedPaneName ?? 'Split view'}</span>
                 <span
-                  data-ui="active-pane-group-badge"
-                  className="mr-1 hidden shrink-0 items-center gap-1.5 pl-1 text-ui-xs font-medium text-muted-foreground @[720px]/workspace:inline-flex"
+                  data-ui={panes.length >= MAX_OPEN_PANES ? 'pane-limit-badge' : 'pane-count-badge'}
+                  className="shrink-0 font-mono text-ui-2xs text-muted-foreground/80 tabular-nums"
                 >
-                  <span className="max-w-32 truncate">{savedPaneName}</span>
-                  <span aria-hidden="true" className="h-3.5 w-px bg-border" />
+                  {`${panes.length}/${MAX_OPEN_PANES}`}
                 </span>
-              ) : null}
-              {panes.map((pane, idx) => {
-                const isFocused = pane.session.id === activeId;
-                return (
-                  <div
-                    key={pane.session.id}
-                    data-ui="workspace-pane-tab"
-                    data-pane-tab-id={pane.session.id}
-                    data-active={isFocused ? 'true' : 'false'}
-                    className={cn(
-                      'group/tab inline-flex h-7 max-w-44 shrink-0 items-center gap-0.5 rounded-md pr-1 pl-2 text-ui-xs transition-colors',
-                      isFocused
-                        ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/80'
-                        : 'text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground',
-                    )}
-                  >
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          role="tab"
-                          aria-selected={isFocused}
-                          onClick={() => onFocusPane(pane.session.id)}
-                          className="h-auto min-h-0 min-w-0 flex-1 justify-start gap-1.5 px-0 py-0 font-normal text-inherit hover:bg-transparent"
-                        >
-                          <span
-                            className={cn(
-                              'shrink-0 font-mono text-ui-2xs tabular-nums',
-                              isFocused ? 'font-medium text-brand' : 'text-muted-foreground/70',
-                            )}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span className={cn('truncate', isFocused ? 'font-medium text-foreground' : '')}>
-                            {pane.title}
-                          </span>
-                          {pane.waitingCount > 0 ? (
-                            <Badge variant="outline" size="sm" className="shrink-0 font-mono tabular-nums">
-                              {pane.waitingCount}
-                            </Badge>
-                          ) : null}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>{`${pane.title} (Alt+${idx + 1})`}</TooltipContent>
-                    </Tooltip>
-                    <IconButton
-                      label={`Close pane ${pane.title}`}
-                      size="icon-sm"
-                      onClick={() => onClosePane(pane.session.id)}
-                      className={cn(
-                        'size-4.5 min-h-0 min-w-0 shrink-0 rounded-sm text-muted-foreground transition-opacity hover:text-foreground touch-or-compact:opacity-100',
-                        isFocused
-                          ? 'opacity-70 hover:opacity-100'
-                          : 'opacity-0 group-hover/tab:opacity-80 focus-visible:opacity-100 hover:opacity-100',
-                      )}
-                    >
-                      <X size={11} aria-hidden="true" />
-                    </IconButton>
-                  </div>
-                );
-              })}
+              </div>
 
               {panes.length < MAX_OPEN_PANES ? (
                 <DropdownMenu>
@@ -414,13 +334,14 @@ export function WorkspacePaneBar({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon-sm"
+                          size="xs"
                           disabled={!canAddMore}
                           aria-label="Add session pane"
                           data-ui="add-pane-button"
-                          className="size-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground"
+                          className="h-6 gap-1 rounded-md px-1.5 text-ui-xs text-muted-foreground hover:text-foreground"
                         >
-                          <Plus size={13} aria-hidden="true" />
+                          <Plus size={12} aria-hidden="true" />
+                          <span className="hidden @[640px]/workspace:inline">Add pane</span>
                         </Button>
                       </DropdownMenuTrigger>
                     </TooltipTrigger>
@@ -437,14 +358,7 @@ export function WorkspacePaneBar({
                     <SplitCandidateMenuItems candidates={addableSessions} onSelect={onAddPane} />
                   </DropdownMenuContent>
                 </DropdownMenu>
-              ) : (
-                <span
-                  data-ui="pane-limit-badge"
-                  className="shrink-0 px-1.5 font-mono text-ui-2xs text-muted-foreground/75 tabular-nums"
-                >
-                  {`${panes.length}/${MAX_OPEN_PANES}`}
-                </span>
-              )}
+              ) : null}
             </div>
           )}
 
@@ -456,7 +370,7 @@ export function WorkspacePaneBar({
             onMobilePageChange !== undefined ? (
               <div
                 data-ui="mobile-pane-pager"
-                className="flex h-7 items-center gap-0.5 rounded-md bg-muted/45 px-1"
+                className="flex h-8 items-center gap-0 rounded-md px-0 @[420px]/workspace:gap-0.5 @[420px]/workspace:px-0.5"
               >
                 <IconButton
                   label="Previous panes"
@@ -466,9 +380,12 @@ export function WorkspacePaneBar({
                   onClick={() => onMobilePageChange(Math.max(0, mobilePage - 1))}
                   className="size-7 min-h-0 min-w-0 rounded-md coarse:before:hidden"
                 >
-                  <CaretLeft size={12} weight="bold" aria-hidden="true" />
+                  <CaretLeft size={12} aria-hidden="true" />
                 </IconButton>
-                <nav className="flex items-center gap-0.5 px-0.5" aria-label="Mobile pane pages">
+                <nav
+                  className="flex items-center gap-0 px-0 @[420px]/workspace:gap-0.5 @[420px]/workspace:px-0.5"
+                  aria-label="Mobile pane pages"
+                >
                   {Array.from({ length: mobilePages }, (_, idx) => `page-${idx + 1}`).map(
                     (pageKey, pageIdx) => {
                       const isCurrent = pageIdx === mobilePage;
@@ -483,7 +400,7 @@ export function WorkspacePaneBar({
                           aria-label={`Page ${pageIdx + 1} of ${mobilePages}`}
                           aria-current={isCurrent ? 'page' : undefined}
                           onClick={() => onMobilePageChange(pageIdx)}
-                          className="h-7 w-4 min-h-0 min-w-0 shrink-0 rounded-md p-0 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-2 coarse:before:content-[''] hover:bg-transparent"
+                          className="h-7 w-3 min-h-0 min-w-0 shrink-0 rounded-md p-0 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-2 coarse:before:content-[''] hover:bg-transparent @[420px]/workspace:w-4"
                         >
                           <span
                             aria-hidden="true"
@@ -499,7 +416,7 @@ export function WorkspacePaneBar({
                 </nav>
                 <span
                   data-ui="mobile-pane-page-label"
-                  className="px-0.5 font-mono text-ui-2xs text-muted-foreground tabular-nums"
+                  className="hidden px-0.5 font-mono text-ui-2xs text-muted-foreground tabular-nums @[420px]/workspace:inline"
                 >
                   {pageLabel}
                 </span>
@@ -511,7 +428,7 @@ export function WorkspacePaneBar({
                   onClick={() => onMobilePageChange(Math.min(mobilePages - 1, mobilePage + 1))}
                   className="size-7 min-h-0 min-w-0 rounded-md coarse:before:hidden"
                 >
-                  <CaretRight size={12} weight="bold" aria-hidden="true" />
+                  <CaretRight size={12} aria-hidden="true" />
                 </IconButton>
                 <output className="sr-only" aria-live="polite">
                   {`Page ${mobilePage + 1} of ${mobilePages}`}
@@ -639,6 +556,17 @@ export function WorkspacePaneBar({
               className="flex shrink-0 items-center gap-1"
             />
 
+            {compact && activePane !== undefined ? (
+              <ConversationActionsMenu
+                session={activePane.session}
+                showShellControls={false}
+                includePaneActions={false}
+                renameOpen={renameOpen}
+                onRenameOpenChange={setRenameOpen}
+                className="size-7 touch-or-compact:size-9"
+              />
+            ) : null}
+
             <PanelLauncher
               hasSession={activeId !== null}
               activePanel={activePanel}
@@ -646,8 +574,6 @@ export function WorkspacePaneBar({
               compact={compact}
               onToggle={(panel) => onTogglePanel?.(panel)}
             />
-
-            <ThemeControl labelClassName="hidden" triggerClassName="size-7 rounded-md" />
           </div>
         </div>
       )}
@@ -655,62 +581,4 @@ export function WorkspacePaneBar({
   );
 }
 
-/**
- * Displays which open pane will receive messages from the single bottom composer,
- * and allows 1-click target switching without leaving the keyboard area.
- */
-export function ComposerTargetStrip({
-  panes,
-  activeId,
-  onSelectTarget,
-}: {
-  readonly panes: readonly WorkspacePaneSummary[];
-  readonly activeId: string | null;
-  readonly onSelectTarget: (sessionId: string) => void;
-}) {
-  if (panes.length <= 1) return null;
-
-  return (
-    <div
-      data-ui="composer-target-strip"
-      className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] items-center gap-1.5 overflow-x-auto px-4 pt-2 select-none max-compact:px-3 max-compact:pt-1.5 max-compact:pb-0.5 [scrollbar-width:none]"
-    >
-      <span className="shrink-0 text-ui-2xs text-muted-foreground/80">To</span>
-      <div className="inline-flex min-w-0 items-center gap-0.5 rounded-lg bg-muted/45 p-0.5">
-        {panes.map((pane, idx) => {
-          const isTarget = pane.session.id === activeId;
-          return (
-            <Button
-              key={pane.session.id}
-              type="button"
-              size="xs"
-              variant="ghost"
-              aria-pressed={isTarget}
-              title={`Send messages to ${pane.title} (Alt+${idx + 1})`}
-              data-ui="composer-target-pill"
-              data-target-session-id={pane.session.id}
-              onPointerDown={(event) => {
-                // Keep focus on the composer textarea when switching target panes on mobile touch.
-                event.preventDefault();
-              }}
-              onClick={() => onSelectTarget(pane.session.id)}
-              className={cn(
-                'h-6 max-w-40 shrink-0 gap-1.5 rounded-md px-2 text-ui-2xs font-normal max-compact:max-w-36 max-compact:px-1.5',
-                isTarget
-                  ? 'bg-background font-medium text-foreground shadow-2xs ring-1 ring-border/70 hover:bg-background'
-                  : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
-              )}
-            >
-              <span
-                className={cn('font-mono tabular-nums', isTarget ? 'text-brand' : 'text-muted-foreground/75')}
-              >
-                {idx + 1}
-              </span>
-              <span className="truncate">{pane.title}</span>
-            </Button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+export { ComposerTargetStrip } from '../composer/composer-target-strip.tsx';

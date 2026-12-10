@@ -4,23 +4,20 @@ import { CaretRight, Sparkle } from '@phosphor-icons/react';
 
 type ThinkingBlock = Extract<Block, { type: 'thinking' }>;
 
-/** Reasoning, collapsed by default; the full text is still rendered, just folded. */
+/** Reasoning, collapsed by default into a quiet borderless disclosure row. */
 export function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
   return (
-    <Collapsible
-      data-block="thinking"
-      className="overflow-hidden rounded-lg border border-border/70 bg-muted/25"
-    >
-      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left text-ui-sm text-muted-foreground hover:bg-accent/40 hover:text-foreground">
-        <Sparkle size={14} className="shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 font-medium">Thinking</span>
+    <Collapsible data-block="thinking" className="min-w-0">
+      <CollapsibleTrigger className="group/trig flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-ui-sm text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground">
+        <Sparkle size={13} className="shrink-0 opacity-75" aria-hidden="true" />
+        <span className="min-w-0 flex-1 font-normal">Thinking</span>
         <CaretRight
-          size={13}
-          className="shrink-0 transition-transform group-data-[state=open]/trig:rotate-90"
+          size={12}
+          className="shrink-0 opacity-0 transition-[transform,opacity] touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-data-[state=open]/trig:opacity-100 group-data-[state=open]/trig:rotate-90"
           aria-hidden="true"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="border-t border-border/50 px-3 py-2.5">
+      <CollapsibleContent className="mt-1 ml-2 border-l border-border/70 py-0.5 pl-3">
         <div className="text-ui-sm leading-relaxed whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
           {block.text}
         </div>

@@ -7,7 +7,6 @@ import {
   type SystemApi,
   shouldSubmitPromptOnEnter,
   subscribeComposerPromptDispatch,
-  type TextBufferCapability,
   TextBufferCapabilityToken,
 } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
@@ -21,9 +20,8 @@ import {
   Textarea,
   useProvideScopedCapability,
 } from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
 import { UploadSimple } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { availability, steerAvailability } from '../thread/controls/capability.ts';
 import { RefusalNotice } from '../thread/controls/refusal.tsx';
@@ -34,12 +32,14 @@ import {
   createWorkspaceFileProvider,
   findMentionMatch,
 } from './completion-providers.tsx';
+import { ComposerShell } from './composer-shell.tsx';
 import { ComposerReferencesBar, ComposerToolbar } from './composer-toolbar.tsx';
 import { useAttachmentDrafts } from './use-attachment-drafts.ts';
 import { useProviderAutocomplete } from './use-autocomplete.ts';
 import { useComposerMentions } from './use-composer-mentions.ts';
 import { useComposerSubmit } from './use-composer-submit.ts';
 import { usePromptDraftSync } from './use-prompt-draft-sync.ts';
+import { useTextBufferCapability } from './use-text-buffer-capability.ts';
 
 export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
   AttachmentsApi &
@@ -68,6 +68,8 @@ interface ComposerProps {
   busy: boolean;
   /** Optional: an embedder that already holds the adapter declaration can pass it. */
   adapter?: AdapterInfo | undefined;
+  /** Optional host content (such as active split-pane selector) rendered inside the top tray lip. */
+  topTray?: ReactNode | undefined;
 }
 
 /**
@@ -81,6 +83,7 @@ export function Composer({
   session,
   busy,
   adapter: injectedAdapter,
+  topTray,
 }: ComposerProps) {
   const touchOrCompact = useTouchOrCompact();
   const initialTouchOrCompactRef = useRef(touchOrCompact);
@@ -259,40 +262,15 @@ export function Composer({
     textareaRef.current?.focus();
   }, []);
 
-  const composerCapability = useMemo<TextBufferCapability>(
-    () => ({
-      getSnapshot: () => ({
-        text: draftSync.text,
-        selectionStart: textareaRef.current?.selectionStart ?? draftSync.text.length,
-        selectionEnd: textareaRef.current?.selectionEnd ?? draftSync.text.length,
-      }),
-      replace: (text) => {
-        draftSync.focusWithCaret(text, text.length);
-      },
-      insertAtCursor: (chunk) => {
-        const el = textareaRef.current;
-        const start = el?.selectionStart ?? draftSync.text.length;
-        const end = el?.selectionEnd ?? start;
-        const nextText = `${draftSync.text.slice(0, start)}${chunk}${draftSync.text.slice(end)}`;
-        draftSync.focusWithCaret(nextText, start + chunk.length);
-      },
-      append: (chunk) => {
-        const existing = draftSync.text;
-        const needsBreak = existing.trim() !== '' && !/[\s\n]$/.test(existing);
-        const separator = needsBreak ? (chunk.includes('\n') ? '\n' : ' ') : '';
-        const nextText = `${existing}${separator}${chunk}`;
-        draftSync.focusWithCaret(nextText, nextText.length);
-      },
-      submit: (opts) => {
-        const effectiveBusy = busy ? (opts?.onBusy ?? 'queue') : undefined;
-        sendDirect(draftSync.text, effectiveBusy);
-      },
-      focus: () => {
-        textareaRef.current?.focus();
-      },
-    }),
-    [busy, draftSync, sendDirect],
-  );
+  const composerCapability = useTextBufferCapability({
+    text: draftSync.text,
+    element: textareaRef.current,
+    setText: (next, caret) => draftSync.focusWithCaret(next, caret),
+    submit: (opts) => {
+      const effectiveBusy = busy ? (opts?.onBusy ?? 'queue') : undefined;
+      sendDirect(draftSync.text, effectiveBusy);
+    },
+  });
 
   useProvideScopedCapability(TextBufferCapabilityToken, composerCapability, {
     workspaceId: session?.workspaceId,
@@ -394,16 +372,14 @@ export function Composer({
           id="composer.root"
           props={{ sessionId, session, busy }}
           fallback={() => (
-            <section
-              aria-label="Message composer"
+            <ComposerShell
+              dragOver={dragOver}
               onDragEnter={handleDragEnter}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              className={cn(
-                'relative rounded-2xl border bg-card shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15',
-                dragOver ? 'border-ring bg-accent/25' : 'border-control-border',
-              )}
+              tray={topTray}
+              trayContext={{ sessionId, session, busy }}
             >
               <Input
                 ref={fileInputRef}
@@ -528,7 +504,7 @@ export function Composer({
                   onSelectPastPrompt: (chosenText) => draftSync.focusWithCaret(chosenText, chosenText.length),
                 }}
               />
-            </section>
+            </ComposerShell>
           )}
         />
 

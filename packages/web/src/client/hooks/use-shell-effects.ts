@@ -77,14 +77,22 @@ export function useShellShortcuts({
   commitPaneState,
   onOpenSearch,
   onToggleSidebar,
+  onOpenSettings,
 }: {
   currentPaneState: PaneLayoutState;
   commitPaneState: (next: PaneLayoutState) => void;
   onOpenSearch: () => void;
   onToggleSidebar: () => void;
+  onOpenSettings?: () => void;
 }): void {
-  const latestRef = useRef({ currentPaneState, commitPaneState, onOpenSearch, onToggleSidebar });
-  latestRef.current = { currentPaneState, commitPaneState, onOpenSearch, onToggleSidebar };
+  const latestRef = useRef({
+    currentPaneState,
+    commitPaneState,
+    onOpenSearch,
+    onToggleSidebar,
+    onOpenSettings,
+  });
+  latestRef.current = { currentPaneState, commitPaneState, onOpenSearch, onToggleSidebar, onOpenSettings };
 
   useEffect(() => {
     const disposers: Array<() => void> = [
@@ -137,6 +145,21 @@ export function useShellShortcuts({
       ),
       registerKeybinding(
         { id: 'builtin:sidebar.toggle', commandId: 'sidebar.toggle', key: 'mod+b', allowInInput: true },
+        { pluginId: 'host', layer: 'builtin' },
+      ),
+      registerCommand(
+        {
+          id: 'settings.open',
+          title: 'Open settings',
+          category: 'Preferences',
+          handler: () => {
+            latestRef.current.onOpenSettings?.();
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 25 },
+      ),
+      registerKeybinding(
+        { id: 'builtin:settings.open', commandId: 'settings.open', key: 'mod+,', allowInInput: true },
         { pluginId: 'host', layer: 'builtin' },
       ),
       ...[0, 1, 2, 3].map((slotIdx) =>

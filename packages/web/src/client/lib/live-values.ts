@@ -18,6 +18,12 @@ type ModeSource = Pick<Session, 'permissionMode' | 'modeCurrent' | 'availableMod
 /** The canonical id the protocol uses for "ask before edits" — harnesses map their own default onto it. */
 const DEFAULT_MODE_ID = 'ask';
 
+/** Strip redundant provider namespace prefixes (`opencode-go/hy4-flash` -> `hy4-flash`). */
+export function displayModelName(raw: string): string {
+  const slash = raw.lastIndexOf('/');
+  return slash >= 0 && slash < raw.length - 1 ? raw.slice(slash + 1) : raw;
+}
+
 export function liveModelLabel(session: ModelSource | null | undefined, fallback?: string): string {
   return session?.model || session?.activeModel || fallback || HARNESS_DEFAULT_LABEL;
 }

@@ -5,6 +5,7 @@ import {
   CaretRight,
   Check,
   CircleNotch,
+  Clock,
   FilePlus,
   FileText,
   Globe,
@@ -35,6 +36,7 @@ import {
   type ToolCallBlock,
   type ToolKind,
 } from './tool-call-summary.ts';
+import { useChangeExtractors } from './use-change-extractors.ts';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
@@ -118,9 +120,10 @@ export function ToolCallBlockView({
   linkedDiffs?: readonly DiffBlock[] | undefined;
 }) {
   const status = toolStatus(block.status);
+  const extractors = useChangeExtractors();
   const fileChanges = useMemo(
-    () => extractFileChangesFromToolCall(block, undefined, linkedDiffs),
-    [block, linkedDiffs],
+    () => extractFileChangesFromToolCall(block, extractors, linkedDiffs),
+    [block, extractors, linkedDiffs],
   );
   const isFileChange = fileChanges.length > 0 || isEditOrWriteTool(block);
   const primaryChange = fileChanges[0];
@@ -154,7 +157,14 @@ export function ToolCallBlockView({
     (fileChanges.length === 0 && displayInput !== undefined) ||
     displayResult !== undefined ||
     displayOutput !== undefined;
-  const active = block.status === 'in_progress' || block.status === 'pending';
+  // One state, one signal: only a genuinely executing call spins, `pending` waits.
+  const isPending = block.status === 'pending';
+  const isRunning = block.status === 'in_progress';
+  const isDeclined = block.status === 'declined';
+  const isFailed = block.status === 'failed';
+  // A finished call already carries its quiet inline check; a `done` pill twice is noise.
+  const showStatusBadge = block.status !== 'ok';
+  const showAsCard = hasRenderableChanges || isFailed;
   const { action, target } = resolveToolSummary(block, primaryChange?.path, fileChanges.length);
 
   return (
@@ -172,27 +182,40 @@ export function ToolCallBlockView({
           data-block="tool_call"
           data-status={block.status}
           data-file-tool={isFileChange ? (primaryChange?.mode ?? 'edit') : undefined}
-          defaultOpen={block.status === 'failed'}
+          defaultOpen={isFailed}
           className={cn(
-            'overflow-hidden rounded-lg border bg-card',
-            block.status === 'failed' ? 'border-destructive/35' : 'border-border/80',
+            'group/root overflow-hidden transition-colors',
+            showAsCard
+              ? cn('rounded-xl border bg-card', isFailed ? 'border-destructive/35' : 'border-border/80')
+              : 'rounded-lg data-[state=open]:border data-[state=open]:border-border/80 data-[state=open]:bg-card',
           )}
         >
           <CollapsibleTrigger
             disabled={!hasBody}
             className={cn(
-              'group/trig flex w-full items-center gap-2 px-3 py-2 text-left transition-colors',
-              hasBody ? 'hover:bg-accent/40' : 'cursor-default',
+              'group/trig flex w-full items-center gap-2 text-left transition-colors',
+              showAsCard
+                ? 'px-3 py-2'
+                : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
+              hasBody ? (showAsCard ? 'hover:bg-accent/40' : 'hover:bg-muted/35') : 'cursor-default',
             )}
           >
             <KindIcon kind={block.kind} name={block.name} writeMode={primaryChange?.mode} />
             <span
               className={cn(
-                'text-ui-sm font-medium text-foreground',
+                'text-ui-sm font-medium',
+                showAsCard ? 'text-foreground' : 'text-foreground/85 group-hover/trig:text-foreground',
                 target !== undefined ? 'shrink-0' : 'min-w-0 flex-1 truncate',
               )}
             >
               {action}
+              {!showStatusBadge ? (
+                <Check
+                  size={12}
+                  className="ml-1 inline-block align-[-1px] text-positive"
+                  aria-label={status.label}
+                />
+              ) : null}
             </span>
             {target !== undefined ? (
               <span
@@ -205,30 +228,29 @@ export function ToolCallBlockView({
             {fileChanges.length > 0 ? (
               <DiffStats added={totalStats.added} removed={totalStats.removed} />
             ) : null}
-            {block.status === 'ok' ? (
-              <Check size={14} className="shrink-0 text-positive" aria-label={status.label} />
-            ) : block.status === 'failed' ? (
-              <Badge variant="destructive-subtle" size="sm" className="shrink-0 gap-1">
-                <WarningCircle size={12} aria-hidden="true" />
-                <span>{status.label}</span>
-              </Badge>
-            ) : (
+            {showStatusBadge ? (
               <Badge variant={status.variant} size="sm" className="shrink-0 gap-1">
-                {active ? (
-                  <CircleNotch
-                    size={12}
-                    weight="duotone"
-                    className="shrink-0 animate-spin text-info"
-                    aria-hidden="true"
-                  />
+                {isRunning ? (
+                  <CircleNotch size={12} className="shrink-0 animate-spin text-info" aria-hidden="true" />
+                ) : isPending ? (
+                  <Clock size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                ) : isFailed ? (
+                  <WarningCircle size={12} className="shrink-0 text-destructive" aria-hidden="true" />
+                ) : isDeclined ? (
+                  <WarningCircle size={12} className="shrink-0 text-warning" aria-hidden="true" />
                 ) : null}
                 <span>{status.label}</span>
               </Badge>
-            )}
+            ) : null}
             {hasBody ? (
               <CaretRight
-                size={13}
-                className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trig:rotate-90"
+                size={12}
+                className={cn(
+                  'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
+                  showAsCard
+                    ? 'touch-or-compact:opacity-60'
+                    : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
+                )}
                 aria-hidden="true"
               />
             ) : null}

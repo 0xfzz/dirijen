@@ -6,6 +6,7 @@ import { ArrowCounterClockwise, GitDiff } from '@phosphor-icons/react';
 import { useEffect } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { INSPECTOR_SPLIT_MIN_WIDTH } from '../lib/viewport.ts';
 import { GitDiffView } from './git-diff-view.tsx';
 import { GitCommitChooser, GitFileList } from './git-file-list.tsx';
 import { gitFileName } from './git-panel-view.ts';
@@ -18,7 +19,7 @@ interface GitPanelProps {
 
 export function GitPanel({ session, active }: GitPanelProps) {
   const toast = useToast();
-  const { ref: containerRef, wide: splitWide } = useContainerSplit(560);
+  const { ref: containerRef, wide: splitWide } = useContainerSplit(INSPECTOR_SPLIT_MIN_WIDTH);
   const {
     mode,
     setMode,

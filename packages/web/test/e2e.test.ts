@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
@@ -28,12 +28,13 @@ function e2eSpec(opts: { noPermission?: boolean; contextWindow?: number } = {}):
         { id: 'claude-opus-4-6', name: 'Opus 4.6' },
         { id: 'gpt-5-codex', name: 'GPT-5 Codex' },
         { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
+        { id: 'opencode-go/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
       ],
     },
   };
 }
 
-const headerTitleExpr = `(document.querySelector('button[title="Click to rename conversation"]')?.innerText?.trim() ?? '')`;
+const headerTitleExpr = `(document.querySelector('[data-ui="thread-header"] h1 button')?.innerText?.trim() ?? '')`;
 
 test('browser e2e: new session does not inherit previous session title & realtime turn completes cleanly', async (t) => {
   const binary = findChromiumBinary();
@@ -166,6 +167,19 @@ test('browser e2e: model picker can search catalogue and select custom model id 
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('#new-session-assistant-model');
 
+    await browser.fillSelector(
+      '[data-slot="popover-content"] input[aria-label="Search models"]',
+      'deep open',
+    );
+    const multiWordMatches = await browser.evaluate<string>(
+      `document.querySelector('[data-slot="popover-content"]')?.innerText ?? ''`,
+    );
+    assert.ok(
+      multiWordMatches.includes('DeepSeek V4.1 Flash'),
+      'multi-word provider/family search should find the model',
+    );
+    assert.ok(!multiWordMatches.includes('Gemini 2.5 Pro'), 'unrelated models should stay filtered out');
+
     await browser.fillSelector('[data-slot="popover-content"] input[aria-label="Search models"]', 'gemini');
     const filteredInPopover0 = await browser.evaluate<string>(
       `document.querySelector('[data-slot="popover-content"]')?.innerText ?? ''`,
@@ -241,16 +255,16 @@ test('browser e2e: inspector right panel Logs tab streams live core runtime logs
   try {
     await browser.goto(booted.server.url);
 
-    // Open the right-side Inspector directly to its Logs view via the top-bar ⋯ launcher menu.
-    await browser.clickSelector('button[aria-label="More panels"]');
+    // Open the right-side Inspector and switch to its Logs tab inside DetailPanel.
+    await browser.clickSelector('button[aria-label="Show inspector"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="panel-launcher-open"][data-panel-id="logs"]') !== null`,
+          `document.querySelector('[data-ui="inspector-tab"][data-panel-id="logs"]') !== null`,
         ),
-      { label: 'Logs item rendered in ⋯ panels menu' },
+      { label: 'Logs tab rendered inside Inspector header' },
     );
-    await browser.clickSelector('[data-ui="panel-launcher-open"][data-panel-id="logs"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="logs"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
@@ -841,15 +855,12 @@ test('browser e2e: MCP chip popover & Details inspector show live status, errors
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    // 1. Composer McpChip displays initial discovered count and opens Popover.
+    // 1. Composer status popover hosts MCP state out of the visible toolbar.
     await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="mcp-chip"]')?.innerText?.includes('1') ?? false`,
-        ),
-      { label: 'McpChip shows initial config count (1)' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-context-meter]') !== null`),
+      { label: 'Composer status trigger is ready' },
     );
-    await browser.clickSelector('[data-ui="mcp-chip"]');
+    await browser.clickSelector('[data-context-meter]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
@@ -858,7 +869,7 @@ test('browser e2e: MCP chip popover & Details inspector show live status, errors
              return text.includes('tracker') && text.includes('Configured') && text.includes('run.sh');
            })()`,
         ),
-      { label: 'McpChip popover lists tracker with Configured badge and target' },
+      { label: 'Composer status popover lists tracker with Configured badge and target' },
     );
     await browser.pressKey('Escape');
 
@@ -866,13 +877,18 @@ test('browser e2e: MCP chip popover & Details inspector show live status, errors
     await browser.fillSelector('textarea[aria-label="Prompt"]', 'check live mcp');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
+    await browser.clickSelector('[data-context-meter]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="mcp-chip"]')?.innerText?.includes('2!') ?? false`,
+          `(() => {
+             const text = document.querySelector('[data-slot="popover-content"]')?.innerText ?? '';
+             return text.includes('Needs auth') && text.includes('Failed') && text.includes('connect ECONNREFUSED');
+           })()`,
         ),
-      { label: 'McpChip shows issue badge (2!) for failed + needs_auth servers' },
+      { label: 'Composer status popover shows failed + needs_auth servers' },
     );
+    await browser.pressKey('Escape');
 
     await browser.clickSelector('button[aria-label="Show inspector"]');
     await browser.waitFor(
@@ -1006,25 +1022,25 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    // 2. Composer McpChip Popover stays clamped even after expanding long tools list.
+    // 2. Composer status popover stays clamped even after expanding long MCP tools list.
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-context-meter]') !== null`),
+      { label: 'Composer status ready in compact viewport' },
+    );
+    await browser.clickSelector('[data-context-meter]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="mcp-chip"]')?.innerText?.includes('1') ?? false`,
+          `document.querySelector('[data-ui="composer-status-panel"] [data-ui="mcp-servers-list"]') !== null`,
         ),
-      { label: 'McpChip ready in compact viewport' },
-    );
-    await browser.clickSelector('[data-ui="mcp-chip"]');
-    await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
-      { label: 'McpChip popover opened' },
+      { label: 'Composer status popover opened' },
     );
     await browser.clickSelector('button[aria-label*="Toggle details for"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="collapsible-content"]') !== null`),
       { label: 'MCP tool badges expanded inside bottom popover' },
     );
-    await assertInsideViewport('[data-slot="popover-content"]', 'Expanded McpChip PopoverContent');
+    await assertInsideViewport('[data-slot="popover-content"]', 'Expanded composer status PopoverContent');
     await browser.pressKey('Escape');
 
     // 3. Composer ModelChip Popover stays clamped when 16 models load dynamically.
@@ -1037,13 +1053,16 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await browser.pressKey('Escape');
 
     // 4. DropdownMenuContent stays clamped with collisionPadding inside 360x480.
-    await browser.clickSelector('button[aria-label="More panels"]');
+    await browser.clickSelector('[data-ui="conversation-actions-trigger"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(`document.querySelector('[data-slot="dropdown-menu-content"]') !== null`),
-      { label: 'More panels dropdown opened' },
+      { label: 'Conversation actions dropdown opened' },
     );
-    await assertInsideViewport('[data-slot="dropdown-menu-content"]', 'More panels DropdownMenuContent');
+    await assertInsideViewport(
+      '[data-slot="dropdown-menu-content"]',
+      'Conversation actions DropdownMenuContent',
+    );
 
     assert.deepEqual(browser.errors, []);
   } finally {
@@ -1604,14 +1623,20 @@ export function activate(sdk: ClientPluginSdk) {
 
     // 1. Verify stacked wrappers (A outside B), TSX Badge slot, and error boundary isolation around throwing slot.
     await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-context-meter]') !== null`),
+      { label: 'Composer status trigger ready' },
+    );
+    await browser.clickSelector('[data-context-meter]');
+    await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
           `document.querySelector('[data-testid="ext-a-wrap"] [data-testid="ext-b-wrap"]') !== null &&
            (document.querySelector('[data-testid="ext-a-slot"]')?.textContent ?? '').includes('Ext A Slot') &&
            (document.querySelector('[data-slot-target="composer.below"] [data-display-recovery="true"]')?.textContent ?? '').includes('e2e-ext-b')`,
         ),
-      { label: 'Chained plugin wrappers, slot badge, and isolated error recovery card render' },
+      { label: 'Chained plugin wrappers, status slot badge, and isolated error recovery card render' },
     );
+    await browser.pressKey('Escape');
 
     // Verify public/globals.css preserves @layer dirijen-plugins.
     const cssResp = await fetch(`${booted.server.url}/globals.css`);
@@ -1632,60 +1657,45 @@ export function activate(sdk: ClientPluginSdk) {
       { timeoutMs: 8_000, label: 'Composer interceptor and DisplayTarget translator output appear' },
     );
 
-    // 3. Navigate to Plugins Manager via sidebar footer menu and verify popstate/settings/disable.
+    // 3. Open unified Settings modal -> Plugins tab cleanly inside shell and verify settings/disable.
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(`(() => {
-          const btn = document.querySelector('[data-ui="sidebar-footer-menu"]');
+          const btn = document.querySelector('[data-ui="sidebar-settings-button"]');
           if (!(btn instanceof HTMLElement)) return false;
           const r = btn.getBoundingClientRect();
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           return hit !== null && (btn === hit || btn.contains(hit));
         })()`),
-      { timeoutMs: 8_000, label: 'Sidebar tools menu becomes unobstructed by transient toasts' },
+      { timeoutMs: 8_000, label: 'Sidebar settings button becomes unobstructed by transient toasts' },
     );
-    await browser.clickSelector('[data-ui="sidebar-footer-menu"]');
+    await browser.clickSelector('[data-ui="sidebar-settings-button"]');
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-menu-plugins"]') !== null`),
-      { label: 'Plugins menu item opens in sidebar tools menu' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="settings-nav-plugins"]') !== null`),
+      { label: 'Unified Settings modal opens' },
     );
-    await browser.clickSelector('[data-ui="sidebar-menu-plugins"]');
+    await browser.clickSelector('[data-ui="settings-nav-plugins"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `window.location.pathname === '/plugins' &&
+          `document.querySelector('[data-slot="settings-dialog"]') !== null &&
            document.querySelector('[data-slot="plugins-manager"]') !== null &&
            document.querySelector('[data-plugin-id="e2e-ext-a"]') !== null`,
         ),
-      { label: 'Plugins Manager opens at /plugins' },
+      { label: 'Plugins section opens inside unified Settings modal' },
     );
 
     // Update settings input for e2e-ext-a & Save.
+    await browser.clickSelector('[data-plugin-id="e2e-ext-a"] [data-ui="extension-toggle-settings"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('#e2e-ext-a-setting-greeting') !== null`),
+      { label: 'Plugin A settings form expands' },
+    );
     await browser.fillSelector('#e2e-ext-a-setting-greeting', 'hello-e2e');
     await browser.clickButtonByText('Save settings', { exact: true });
     await new Promise((r) => setTimeout(r, 150));
 
-    // Verify browser Back & Forward sync /plugins via popstate.
-    await browser.evaluate(`window.history.back()`);
-    await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(
-          `window.location.pathname.startsWith('/session/') &&
-           document.querySelector('[data-slot="plugins-manager"]') === null &&
-           document.querySelector('[data-slot="app-shell"]') !== null`,
-        ),
-      { label: 'Browser Back returns from /plugins to the conversation' },
-    );
-    await browser.evaluate(`window.history.forward()`);
-    await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(
-          `window.location.pathname === '/plugins' && document.querySelector('[data-slot="plugins-manager"]') !== null`,
-        ),
-      { label: 'Browser Forward returns to /plugins' },
-    );
-
-    // Disable e2e-ext-b from Plugins Manager, wait for state update, click Back button, and confirm crasher wrapper & recovery card are gone.
+    // Disable e2e-ext-b from Plugins section, wait for state update, close Settings modal, and confirm crasher wrapper & recovery card are gone.
     await browser.clickSelector('button[aria-label="Toggle E2E Crasher B"]');
     await browser.waitFor(
       () =>
@@ -1694,16 +1704,17 @@ export function activate(sdk: ClientPluginSdk) {
         ),
       { label: 'Plugin B switch flips to disabled' },
     );
-    await browser.clickButtonByText('Back', { exact: true });
+    await browser.clickSelector('button[aria-label="Close settings"]');
 
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-testid="ext-a-wrap"]') !== null &&
+          `document.querySelector('[data-slot="settings-dialog"]') === null &&
+           document.querySelector('[data-testid="ext-a-wrap"]') !== null &&
            document.querySelector('[data-testid="ext-b-wrap"]') === null &&
            document.querySelector('[data-display-recovery="true"]') === null`,
         ),
-      { label: 'Disabling plugin B removes its wrapper and slot immediately' },
+      { label: 'Closing Settings reveals updated shell with plugin B wrapper and slot removed' },
     );
 
     // 4. Reload current session with ?safeMode=1: third-party plugins must be bypassed.
@@ -1751,8 +1762,7 @@ test('browser e2e: the context meter follows the harness-reported window in real
     await browser.fillSelector('textarea[aria-label="Prompt"]', 'check the context meter');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
-    // The meter comes from the session's live usage telemetry, not from a usage
-    // block that had to survive in the (bounded) transcript.
+    // The quiet meter pill reports occupancy %, and its click popover reveals the full 200k window.
     const meter = await browser.waitFor(
       () =>
         browser
@@ -1760,7 +1770,299 @@ test('browser e2e: the context meter follows the harness-reported window in real
           .then((text) => (text.includes('22%') ? text : false)),
       { timeoutMs: 8_000, label: 'context meter shows the reported occupancy' },
     );
-    assert.match(meter, /200k/);
+    assert.match(meter, /22%/);
+    await browser.clickSelector('[data-context-meter]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-slot="popover-content"]')?.innerText ?? '').includes('200k')`,
+        ),
+      { label: 'Context meter popover reveals full 200k window capacity' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: browse New folder selects it without creating a chat; onboarding New workspace opens its input', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-e2e-targets-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const parent = await mkdtemp(join(root, 'browse-'));
+  const folderName = 'nested-folder';
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true }),
+  });
+  await booted.call('/api/workspaces', post({ name: 'Existing' }));
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('#new-session-folder-trigger') !== null`),
+      { label: 'New session composer with a folder selector' },
+    );
+
+    // Browse → New folder must create the directory and select it as the working folder.
+    await browser.clickSelector('#new-session-folder-trigger');
+    await browser.fillSelector('#new-session-cwd', parent);
+    await browser.clickButtonByText('Browse…', {
+      rootSelector: '[data-slot="popover-content"]',
+      exact: true,
+    });
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="folder-browser"]') !== null`),
+      { label: 'FolderBrowser opened from the inline folder popover' },
+    );
+    await browser.clickButtonByText('New folder', {
+      rootSelector: '[data-slot="folder-browser"]',
+      exact: true,
+    });
+    await browser.fillSelector('input[aria-label="New folder name"]', folderName);
+    await browser.clickButtonByText('Create', {
+      rootSelector: '[data-slot="folder-browser"]',
+      exact: true,
+    });
+
+    await browser.waitFor(
+      () =>
+        browser
+          .evaluate<string>(
+            `document.querySelector('#new-session-folder-trigger')?.getAttribute('aria-label') ?? ''`,
+          )
+          .then((label) => (label.includes(folderName) ? label : false)),
+      { label: 'Created folder becomes the working folder' },
+    );
+    const afterFolderCreate = await browser.evaluate<string>(`location.pathname`);
+    assert.equal(afterFolderCreate, '/');
+    assert.ok((await stat(join(parent, folderName))).isDirectory());
+    const sessionsAfterFolder = await booted.call<unknown[]>('/api/sessions');
+    assert.equal(sessionsAfterFolder.body.length, 0);
+
+    // Onboarding → New workspace must reveal its inline name input.
+    await browser.clickSelector('#new-session-workspace-trigger');
+    await browser.clickButtonByText('New workspace…', {
+      rootSelector: '[data-slot="popover-content"]',
+      exact: true,
+    });
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('#new-session-workspace-name') !== null`),
+      { label: 'New workspace name input revealed' },
+    );
+    await browser.fillSelector('#new-session-workspace-name', 'Second');
+    await browser.clickButtonByText('Done', {
+      rootSelector: '[data-slot="popover-content"]',
+      exact: true,
+    });
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('button[aria-label="New chat in Second"]') !== null`,
+        ),
+      { label: 'Inline-created workspace appears in the sidebar' },
+    );
+
+    const spaces = await booted.call<Array<{ id: string; name: string }>>('/api/workspaces');
+    const second = spaces.body.find((space) => space.name === 'Second');
+    assert.ok(second);
+    const sessions = await booted.call<Array<{ workspaceId: string; cwd: string }>>('/api/sessions');
+    assert.equal(sessions.body.length, 1);
+    assert.equal(sessions.body[0]?.workspaceId, second.id);
+    assert.match(sessions.body[0]?.cwd ?? '', /nested-folder$/);
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: switching model clears the harness report from the previous turn', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-assistant-model');
+    await browser.fillSelector('[data-slot="popover-content"] input[aria-label="Search models"]', 'gemini');
+    await browser.clickButtonByText('Gemini 2.5 Pro', { rootSelector: '[data-slot="popover-content"]' });
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+
+    // One turn makes the harness report the model it actually ran on.
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'first turn');
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('Looking at "first turn"')`),
+      { timeoutMs: 8_000, label: 'first turn streamed' },
+    );
+
+    const [before] = (
+      await booted.call<Array<{ id: string; model?: string; activeModel?: string }>>('/api/sessions')
+    ).body;
+    assert.equal(before?.activeModel, 'gemini-2.5-pro', 'the harness reported the first model');
+
+    await browser.clickButtonByText('gemini-2.5-pro');
+    await browser.fillSelector('[data-slot="popover-content"] input[aria-label="Search models"]', 'opus');
+    await browser.pressKey('Enter');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('claude-opus-4-6')`),
+      { label: 'composer switched to the new model' },
+    );
+
+    await browser.clickButtonByText('claude-opus-4-6');
+    const popover = await browser.evaluate<string>(
+      `document.querySelector('[data-slot="popover-content"]')?.innerText ?? ''`,
+    );
+    assert.ok(!popover.includes('Active:'), `no stale harness report after a switch: ${popover}`);
+
+    const [after] = (
+      await booted.call<Array<{ id: string; model?: string; activeModel?: string }>>('/api/sessions')
+    ).body;
+    assert.equal(after?.model, 'claude-opus-4-6');
+    assert.equal(after?.activeModel, undefined, 'the old report is gone until the harness reports again');
+
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'second turn');
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('Looking at "second turn"')`),
+      { timeoutMs: 8_000, label: 'second turn streamed' },
+    );
+    const [refreshed] = (
+      await booted.call<Array<{ id: string; model?: string; activeModel?: string }>>('/api/sessions')
+    ).body;
+    assert.equal(refreshed?.activeModel, 'claude-opus-4-6', 'the next turn reports the new model');
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('browser e2e: context meter updates every turn even when a report omits the window size', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-context-turns-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const agent = join(dir, 'usage-agent.mjs');
+  await writeFile(
+    agent,
+    [
+      `const argv = process.argv.slice(2);`,
+      `const val = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };`,
+      `const prompt = val('--prompt') ?? '';`,
+      `const tokens = prompt === 'first' ? 44_000 : 122_000;`,
+      `const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');`,
+      `out({ type: 'system', subtype: 'init', session_id: 'native-1', cwd: process.cwd() });`,
+      `out({ type: 'delta', text: 'reply to ' + prompt });`,
+      `out({ type: 'result', subtype: 'success', stop_reason: 'end_turn', usage: {`,
+      `  input_tokens: tokens, context_tokens: tokens,`,
+      `  ...(prompt === 'first' ? { context_window: 200_000 } : {}),`,
+      `} });`,
+    ].join('\n'),
+  );
+
+  const num = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const reported = (line: Record<string, unknown>): Record<string, unknown> =>
+    (line.usage ?? {}) as Record<string, unknown>;
+
+  const spec: ExecAdapterSpec = {
+    id: 'usage-harness',
+    name: 'Usage Harness',
+    tier: 'T1',
+    auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+    capabilities: { streaming: true },
+    attention: { structured: true, kinds: ['permission'], policyIntercept: true },
+    probe: { binary: 'node', version: { args: ['--version'], regex: /v(\d+\.\d+\.\d+)/ } },
+    launch: { argv: ['node', agent], prompt: { flag: '--prompt' }, resume: { flag: '--resume' } },
+    usage: (line) => {
+      const usage = reported(line);
+      const tokens = num(usage.context_tokens);
+      const window = num(usage.context_window);
+      return tokens === undefined
+        ? undefined
+        : { contextTokens: tokens, ...(window === undefined ? {} : { contextWindow: window }) };
+    },
+    rules: [
+      {
+        event: 'session.started',
+        when: (line) => line.type === 'system' && line.subtype === 'init',
+        set: { sessionId: (line) => String(line.session_id), cwd: (line) => String(line.cwd) },
+      },
+      {
+        event: 'text.delta',
+        when: (line) => line.type === 'delta',
+        set: { text: (line) => String(line.text) },
+      },
+      {
+        event: 'turn.completed',
+        when: (line) => line.type === 'result',
+        set: { stopReason: (line) => String(line.stop_reason) },
+      },
+    ],
+  };
+
+  const booted = await boot({ wrappers: { adapters: [], adapterSpecs: [] }, spec });
+  const browser = await BrowserPage.launch(binary);
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'first');
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+    await browser.waitFor(
+      () =>
+        browser
+          .evaluate<string>(`document.querySelector('[data-context-meter]')?.innerText ?? ''`)
+          .then((text) => (text.includes('22%') ? text : false)),
+      { timeoutMs: 8_000, label: 'context meter shows the first turn' },
+    );
+
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'second');
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+    await browser.waitFor(
+      () =>
+        browser
+          .evaluate<string>(`document.querySelector('[data-context-meter]')?.innerText ?? ''`)
+          .then((text) => (text.includes('61%') ? text : false)),
+      { timeoutMs: 8_000, label: 'context meter shows the second turn' },
+    );
 
     assert.deepEqual(browser.errors, []);
   } finally {

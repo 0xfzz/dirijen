@@ -12,6 +12,7 @@ import {
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsDownUp, CaretDown, Plus } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { HarnessLabel } from '../lib/harness-meta.tsx';
 import { useSessionDropTarget } from '../sidebar/use-session-drop.ts';
 import { SplitCandidateMenuItems } from './split-candidate-items.tsx';
 import type { SplitCandidate } from './thread-header.tsx';
@@ -92,8 +93,11 @@ export function EmptyPaneSlot({
                       <span className="min-w-0 flex-1 truncate text-ui-xs text-foreground/90">
                         {candidate.title}
                       </span>
-                      <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground/70">
-                        {candidate.adapterId}
+                      <span
+                        title={`Harness id: ${candidate.adapterId}`}
+                        className="inline-flex shrink-0 items-center gap-1 text-ui-2xs text-muted-foreground/70"
+                      >
+                        <HarnessLabel adapterId={candidate.adapterId} size={12} />
                       </span>
                     </Button>
                   </li>

@@ -177,7 +177,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
                 id={`${baseId}-agent`}
                 aria-label="Agent"
                 value={agent}
-                placeholder="e.g. claude-code"
+                placeholder="e.g. my-harness"
                 onChange={(event) => setAgent(event.target.value)}
                 spellCheck={false}
               />

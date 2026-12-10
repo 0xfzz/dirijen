@@ -14,10 +14,22 @@ export interface InspectorPanelRenderContext {
   readonly onOpenPolicy?: (() => void) | undefined;
 }
 
+/** A direct shortcut in the header launcher, declared by the panel that wants it. */
+export interface InspectorPanelPin {
+  /** Lower first. Ties fall back to the panel's own order. */
+  readonly order: number;
+  /** Visibility class when the thread is full-width. */
+  readonly className: string;
+  /** Visibility class inside a split pane, where space is tighter. */
+  readonly compactClassName: string;
+}
+
 /** Pluggable contract for inspector side panels in the launcher and detail pane. */
 export interface InspectorPanelPlugin<TId extends string = RightPanelId> extends RightPanelMeta<TId> {
   /** Wide panels (Files, Changes) trigger wider default splits and sidebar auto-collapse on medium screens. */
   readonly wide?: boolean;
+  /** Opt in to a one-click header shortcut; absence means "reachable only from the inspector". */
+  readonly pin?: InspectorPanelPin;
   readonly badgeCount?: (ctx: { readonly waitingCount: number }) => number;
   readonly renderIcon: (size: number) => ReactNode;
   readonly renderBody: (ctx: InspectorPanelRenderContext) => ReactNode;

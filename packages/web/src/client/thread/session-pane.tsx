@@ -20,7 +20,7 @@ import { useThread } from '../hooks/use-thread.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
 import { usePaneActions } from './pane-actions-context.tsx';
 import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
-import { TranscriptView } from './transcript-view.tsx';
+import { TranscriptView, type TranscriptViewportHandle } from './transcript-view.tsx';
 
 export interface PaneThreadSnapshot {
   readonly sessionId: string;
@@ -102,22 +102,14 @@ export function SessionPane({
     }
   };
 
+  // The transcript hands back its own handle, so the capability cannot drift from
+  // the DOM the transcript actually renders.
+  const transcriptViewportRef = useRef<TranscriptViewportHandle | null>(null);
+
   const transcriptViewport = useMemo<TranscriptViewportCapability>(
     () => ({
-      scrollToBottom: () => {
-        const scroller = paneRef.current?.querySelector(
-          '[data-slot="scroll-area-viewport"], [data-transcript-scroll]',
-        );
-        if (scroller instanceof HTMLElement) {
-          scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
-        }
-      },
-      scrollToMessage: (messageId) => {
-        const target = paneRef.current?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
-        if (target instanceof HTMLElement) {
-          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      },
+      scrollToBottom: () => transcriptViewportRef.current?.scrollToBottom(),
+      scrollToMessage: (messageId) => transcriptViewportRef.current?.scrollToMessage(messageId),
     }),
     [],
   );
@@ -167,13 +159,14 @@ export function SessionPane({
       ) : null}
       <Overridable
         id="thread.header"
-        props={{ session, title, compact }}
+        props={{ session, title, compact, hidden: compact && multiPane }}
         fallback={() => (
           <ThreadHeader
             session={session}
             title={title}
             waitingCount={waitingCount}
             showShellControls={!multiPane}
+            hidden={compact && multiPane}
             isFocusedPane={multiPane && isFocused}
             isMaximizedPane={isMaximized}
             paneNumber={paneNumber}
@@ -196,6 +189,7 @@ export function SessionPane({
         <Slot id="transcript.above" context={{ session, busy, messages: thread.messages }} />
         <TranscriptView
           key={`transcript:${session.id}`}
+          viewportRef={transcriptViewportRef}
           messages={thread.messages}
           loading={thread.loading}
           busy={busy}
@@ -214,12 +208,7 @@ export function SessionPane({
             variant="warning"
             className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center justify-between gap-2 px-3 py-1.5 text-ui-xs"
           >
-            <WarningCircle
-              size={15}
-              weight="duotone"
-              className="mt-0 shrink-0 text-warning"
-              aria-hidden="true"
-            />
+            <WarningCircle size={15} className="mt-0 shrink-0 text-warning" aria-hidden="true" />
             <AlertDescription className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-ui-xs">
               <span className="min-w-0 flex-1 font-medium text-foreground">
                 {waitingCount === 1

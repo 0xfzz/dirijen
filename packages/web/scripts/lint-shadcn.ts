@@ -74,6 +74,42 @@ const GALLERY_GLOBAL_PROVIDERS = new Set(['ToastProvider']);
 /** Pure utility hooks or helper functions exported from component files (not JSX components). */
 const NON_COMPONENT_EXPORTS = new Set(['sessionTone', 'useToast']);
 
+/**
+ * Production workspace surfaces that must be rendered by the live gallery.
+ * SDK coverage above only sees `@dirijen/web-sdk/ui`; this set closes the
+ * drift gap for `@dirijen/web`'s reusable host components.
+ */
+export const REQUIRED_WORKSPACE_GALLERY_COMPONENTS = new Set([
+  'HarnessGlyph',
+  'Composer',
+  'ComposerReferencesBar',
+  'ContextMeter',
+  'OnboardingState',
+  'WorkspaceGroupSection',
+  'SessionRowItem',
+  'PaneSection',
+  'PaneTemplatePreview',
+  'ThreadHeaderView',
+  'SessionCwdContextBarView',
+  'WorkspacePaneBar',
+  'DetailPanel',
+  'OverviewPanel',
+  'FileBrowser',
+  'GitDiffView',
+  'PluginCard',
+  'HarnessCard',
+  'PermissionCard',
+  'QuestionCard',
+  'PlanCard',
+  'FormCard',
+  'AuthCard',
+  'TrustCard',
+  'LimitCard',
+  'GenericCard',
+  'BlockView',
+  'DisplayRenderer',
+] as const);
+
 export interface LintViolation {
   file: string;
   line: number;
@@ -91,6 +127,8 @@ export interface LintSummary {
   exportedReusable: number;
   coveredReusable: number;
   reusableCoverage: number;
+  coveredWorkspace: number;
+  workspaceCoverage: number;
 }
 
 export interface LintResult {
@@ -439,6 +477,21 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
     }
   }
 
+  let coveredWorkspace = 0;
+  if (sdkRoot !== undefined && galleryFiles.length > 0) {
+    for (const sym of REQUIRED_WORKSPACE_GALLERY_COMPONENTS) {
+      if (galleryRenderedTags.has(sym)) coveredWorkspace++;
+      else {
+        violations.push({
+          file: 'src/client/gallery/',
+          line: 1,
+          rule: 'shadcn/gallery-coverage',
+          message: `Workspace component <${sym}> is missing from the UI Components Gallery.`,
+        });
+      }
+    }
+  }
+
   const primitiveCoverage =
     exportedPrimitives.size === 0 ? 100 : Math.round((coveredPrimitives / exportedPrimitives.size) * 100);
   const reusableCoverage =
@@ -456,6 +509,11 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
       exportedReusable: exportedReusable.size,
       coveredReusable,
       reusableCoverage,
+      coveredWorkspace,
+      workspaceCoverage:
+        REQUIRED_WORKSPACE_GALLERY_COMPONENTS.size === 0
+          ? 100
+          : Math.round((coveredWorkspace / REQUIRED_WORKSPACE_GALLERY_COMPONENTS.size) * 100),
     },
   };
 }
@@ -635,7 +693,7 @@ function runCli(): void {
     process.exit(1);
   }
   process.stdout.write(
-    `shadcn lint passed (${summary.primitiveFiles} primitives · ${summary.reusableFiles} shared components · ${summary.consumerFiles} files · ${summary.primitiveCoverage}% primitive gallery coverage · ${summary.reusableCoverage}% shared component gallery coverage)\n`,
+    `shadcn lint passed (${summary.primitiveFiles} primitives · ${summary.reusableFiles} shared components · ${summary.consumerFiles} files · ${summary.primitiveCoverage}% primitive gallery coverage · ${summary.reusableCoverage}% shared component gallery coverage · ${summary.workspaceCoverage}% workspace gallery coverage)\n`,
   );
 }
 

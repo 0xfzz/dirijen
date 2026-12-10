@@ -23,6 +23,7 @@ test('shadcn lint passes across the entire @dirijen/web client with 100% gallery
   assert.equal(result.summary.primitiveFiles, 22);
   assert.equal(result.summary.primitiveCoverage, 100);
   assert.equal(result.summary.reusableCoverage, 100);
+  assert.equal(result.summary.workspaceCoverage, 100);
   assert.ok(result.summary.exportedPrimitives >= 45, 'expected full set of exported UI primitives');
   assert.ok(result.summary.exportedReusable >= 10, 'expected full set of exported shared components');
 
@@ -31,6 +32,7 @@ test('shadcn lint passes across the entire @dirijen/web client with 100% gallery
   });
   assert.match(stdout, /100% primitive gallery coverage/);
   assert.match(stdout, /100% shared component gallery coverage/);
+  assert.match(stdout, /100% workspace gallery coverage/);
 });
 
 test('shadcn lint catches raw HTML controls, raw alerts, hardcoded colors, banned icons, missing gallery items, and invalid primitives', async (t) => {

@@ -4,6 +4,7 @@ import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-s
 import { EmptyState, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { FolderOpen } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
+import { INSPECTOR_SPLIT_MIN_WIDTH } from '../lib/viewport.ts';
 import { FileBrowser } from './file-browser.tsx';
 import { FilePreview, type FileRef } from './file-preview.tsx';
 
@@ -18,7 +19,7 @@ interface FilesPanelProps {
  */
 export function FilesPanel({ session }: FilesPanelProps) {
   const compact = useCompactViewport();
-  const { ref: containerRef, wide: splitWide } = useContainerSplit(560);
+  const { ref: containerRef, wide: splitWide } = useContainerSplit(INSPECTOR_SPLIT_MIN_WIDTH);
 
   const [selected, setSelected] = useState<FileRef | null>(null);
   const [mobilePane, setMobilePane] = useState<'preview' | 'browser'>('preview');
@@ -104,7 +105,7 @@ export function FilesPanel({ session }: FilesPanelProps) {
             value={mobilePane}
             onValueChange={setMobilePane}
             options={[
-              { value: 'preview', label: selected.name },
+              { value: 'preview', label: selected.name, title: selected.name },
               { value: 'browser', label: 'Directory' },
             ]}
           />

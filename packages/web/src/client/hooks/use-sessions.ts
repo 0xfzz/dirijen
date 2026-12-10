@@ -1,14 +1,16 @@
 import type { AdapterSummary, Pane, Session, StreamItem, Usage, Workspace } from '@dirijen/web-sdk';
-import type { PaneApi, SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
+import type { AdapterApi, PaneApi, SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { adapterMetaRegistry } from '../lib/harness-meta.tsx';
 import { forgetSessionTitle } from '../sidebar/session-title.ts';
 import type { EventHub } from './event-hub.ts';
 
 export type SessionsClient = Pick<SystemApi, 'info'> &
   Pick<SessionApi, 'sessions' | 'session'> &
   Pick<WorkspaceApi, 'workspaces'> &
-  Pick<PaneApi, 'panes'>;
+  Pick<PaneApi, 'panes'> &
+  Pick<AdapterApi, 'adapters'>;
 
 export interface SessionsState {
   /** Active (non-archived) conversations, newest updated first. */
@@ -35,13 +37,26 @@ function byNewest(a: Session, b: Session): number {
   return (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0);
 }
 
-/** A `usage` event is partial; merge it over the last live reading. */
+/**
+ * A `usage` event is partial; merge it over the last live reading.
+ *
+ * Absent fields are NOT readings of zero — a spec rule can list a field it could
+ * not read, and the resulting `undefined` must not erase a figure an earlier
+ * report established. This is the same rule core applies on the server; the two
+ * halves of the meter have to agree or the pill contradicts `/api/sessions`.
+ */
 function patchUsage(session: Session, usage: Usage | null | undefined): Session | null {
   if (usage === null || usage === undefined) return null;
-  return { ...session, usage: { ...session.usage, ...usage } };
+  const reported: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(usage)) {
+    if (value !== undefined) reported[field] = value;
+  }
+  if (Object.keys(reported).length === 0) return null;
+  return { ...session, usage: { ...session.usage, ...(reported as Usage) } };
 }
 
-function patchSessionFromEvent(session: Session, item: StreamItem): Session | null {
+/** Pure fold of one stream item into the cached session (null = no change). */
+export function patchSessionFromEvent(session: Session, item: StreamItem): Session | null {
   if (item.stream === 'runtime') {
     const event = item.event;
     switch (event.type) {
@@ -51,12 +66,22 @@ function patchSessionFromEvent(session: Session, item: StreamItem): Session | nu
         const next: Session = { ...session, updatedAt: item.at };
         if (event.model === null) delete next.model;
         else next.model = event.model;
+        // A report from the previous turn describes the OLD model. Keep the
+        // selection, drop the stale claim until the harness reports again.
+        delete next.activeModel;
+        // The window size belongs to the model, not the conversation. This
+        // frame may reach us before the setModel response, so clear it here too.
+        if (next.usage?.contextWindow !== undefined) {
+          const { contextWindow: _old, ...rest } = next.usage;
+          next.usage = Object.keys(rest).length === 0 ? undefined : rest;
+        }
         return next;
       }
       case 'session.mode': {
         const next: Session = { ...session, updatedAt: item.at };
         if (event.permissionMode === null) delete next.permissionMode;
         else next.permissionMode = event.permissionMode;
+        delete next.modeCurrent;
         return next;
       }
       case 'session.commands':
@@ -108,6 +133,9 @@ function patchSessionFromEvent(session: Session, item: StreamItem): Session | nu
       return { ...session, configOptions: event.options, updatedAt: item.at };
     case 'turn.completed': {
       const touched = { ...session, updatedAt: item.at };
+      // Keep the client and core in step: a cancelled turn's final usage is not
+      // a new measurement, even if the harness sends zeros with its abort.
+      if (event.stopReason === 'cancelled') return touched;
       return event.usage === undefined ? touched : patchUsage(touched, event.usage);
     }
     case 'usage': {
@@ -147,6 +175,29 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
   const workspacesRef = useRef<Workspace[]>([]);
   sessionsRef.current = allSessions;
   workspacesRef.current = workspaces;
+
+  /**
+   * Harness identity is decoration: one cheap list call refreshes the picker rows
+   * AND the glyph/label registry, and a failure is swallowed so a host without the
+   * adapter control plane still boots.
+   */
+  const refreshAdapters = useCallback(async (): Promise<void> => {
+    try {
+      const rows = await client.adapters();
+      setAdapters(rows);
+      adapterMetaRegistry.hydrate(
+        rows.map((row) => ({
+          id: row.id,
+          label: row.name,
+          // The wire decorates each adapter with icon URLs; the protocol type does
+          // not carry them, so read the additive field defensively.
+          iconUrls: (row as { iconUrls?: { light: string; dark: string } | null }).iconUrls ?? null,
+        })),
+      );
+    } catch {
+      // Keep the labels we already have.
+    }
+  }, [client]);
 
   const upsertSession = useCallback((session: Session): void => {
     setAllSessions((prev) => {
@@ -307,6 +358,9 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       loadingRef.current = false;
 
       setAdapters(info.adapters);
+      // Paint labels immediately from the info frame, then refine with icons.
+      adapterMetaRegistry.hydrate(info.adapters.map((adapter) => ({ id: adapter.id, label: adapter.name })));
+      void refreshAdapters();
       setServerCwd(info.cwd);
       setAllSessions(merged);
       setWorkspaces(spaces);
@@ -323,7 +377,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
         setLoading(false);
       }
     }
-  }, [applyEvent, client]);
+  }, [applyEvent, client, refreshAdapters]);
 
   useEffect(() => {
     void load();
@@ -341,6 +395,18 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       }
       if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
         void load();
+        return;
+      }
+      // A harness installed, reloaded, or removed anywhere: its glyph, label, and
+      // picker row follow immediately, with no reload and no restart.
+      if (
+        item.stream === 'runtime' &&
+        (item.event.type === 'adapter.registered' || item.event.type === 'adapter.unregistered')
+      ) {
+        if (item.event.type === 'adapter.unregistered') {
+          adapterMetaRegistry.remove(item.event.adapterId);
+        }
+        void refreshAdapters();
         return;
       }
       if (loadingRef.current) {
@@ -363,7 +429,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
         return applied.changed ? applied.next : prev;
       });
     });
-  }, [applyEvent, events, fetchCreated, load, removePane, upsertPane]);
+  }, [applyEvent, events, fetchCreated, load, refreshAdapters, removePane, upsertPane]);
 
   const { sessions, archivedSessions } = useMemo(() => {
     const live: Session[] = [];

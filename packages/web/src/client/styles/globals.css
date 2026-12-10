@@ -91,68 +91,68 @@
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   --radius: 0.5rem;
-  --background: #f1f0ec;
-  --foreground: #242421;
-  --card: #f6f5f1;
-  --card-foreground: #242421;
-  --popover: #f6f5f1;
-  --popover-foreground: #242421;
-  --primary: #383833;
-  --primary-foreground: #f6f5f1;
-  --secondary: #e5e4dd;
-  --secondary-foreground: #242421;
-  --muted: #e5e4dd;
-  --muted-foreground: #575751;
-  --ui-accent: #e3e2db;
-  --ui-accent-foreground: #242421;
+  --background: #ffffff;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f2ef;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f1;
+  --muted-foreground: #5f5f5a;
+  --ui-accent: #ecece8;
+  --ui-accent-foreground: #18181b;
   --destructive: #c44731;
-  --destructive-foreground: #f8f7f4;
-  --border: #dad9d0;
-  --input: #dad9d0;
-  --control: #fcfbf8;
-  --control-hover: #ffffff;
-  --control-border: #d0cfc5;
-  --control-border-hover: #b4b3a8;
+  --destructive-foreground: #ffffff;
+  --border: rgba(0, 0, 0, 0.08);
+  --input: rgba(0, 0, 0, 0.11);
+  --control: #ffffff;
+  --control-hover: #fafaf9;
+  --control-border: rgba(0, 0, 0, 0.12);
+  --control-border-hover: rgba(0, 0, 0, 0.22);
   --button: #ffffff;
-  --button-hover: #faf9f6;
-  --button-active: #efeee8;
-  --button-border: #d0cfc5;
-  --button-border-hover: #b2b1a6;
+  --button-hover: #f7f7f5;
+  --button-active: #efefec;
+  --button-border: rgba(0, 0, 0, 0.11);
+  --button-border-hover: rgba(0, 0, 0, 0.20);
   --button-primary: var(--primary);
   --button-primary-foreground: var(--primary-foreground);
-  --button-primary-hover: #292925;
-  --button-primary-active: #1f1f1c;
+  --button-primary-hover: #27272a;
+  --button-primary-active: #09090b;
   --button-destructive: var(--destructive);
   --button-destructive-foreground: var(--destructive-foreground);
   --button-destructive-hover: #b33d29;
   --button-destructive-active: #9f3422;
-  --button-secondary: rgba(36, 36, 33, 0.065);
-  --button-secondary-hover: rgba(36, 36, 33, 0.11);
-  --button-secondary-active: rgba(36, 36, 33, 0.16);
-  --button-secondary-border: rgba(36, 36, 33, 0.08);
-  --button-ghost-hover: rgba(36, 36, 33, 0.06);
-  --button-ghost-active: rgba(36, 36, 33, 0.115);
-  --ring: #686862;
-  --chart-1: #686862;
-  --chart-2: #575751;
-  --chart-3: #383833;
-  --chart-4: #dad9d0;
-  --chart-5: #242421;
-  --sidebar: #eae9e3;
-  --sidebar-foreground: #242421;
-  --sidebar-primary: #383833;
-  --sidebar-primary-foreground: #f6f5f1;
-  --sidebar-accent: #deddd5;
-  --sidebar-accent-foreground: #242421;
-  --sidebar-border: #d5d4cb;
-  --sidebar-ring: #686862;
+  --button-secondary: rgba(24, 24, 27, 0.055);
+  --button-secondary-hover: rgba(24, 24, 27, 0.095);
+  --button-secondary-active: rgba(24, 24, 27, 0.14);
+  --button-secondary-border: rgba(24, 24, 27, 0.08);
+  --button-ghost-hover: rgba(24, 24, 27, 0.055);
+  --button-ghost-active: rgba(24, 24, 27, 0.10);
+  --ring: #71717a;
+  --chart-1: #71717a;
+  --chart-2: #52525b;
+  --chart-3: #27272a;
+  --chart-4: #e4e4e7;
+  --chart-5: #18181b;
+  --sidebar: #f6f6f4;
+  --sidebar-foreground: #18181b;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eaeae7;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: rgba(0, 0, 0, 0.07);
+  --sidebar-ring: #71717a;
   --warning: #a16207;
-  --warning-foreground: #f8f7f4;
+  --warning-foreground: #ffffff;
   --info: #1d4ed8;
-  --info-foreground: #f8f7f4;
-  --subtle-foreground: #686862;
-  --scrim: rgba(24, 28, 33, 0.38);
-  --code: #e8e7e0;
+  --info-foreground: #ffffff;
+  --subtle-foreground: #71717a;
+  --scrim: rgba(24, 28, 33, 0.36);
+  --code: #f6f6f4;
   --code-comment: #636b75;
   --code-keyword: #7948d6;
   --code-string: #0a7239;
@@ -171,21 +171,21 @@
   --thinking-rainbow-4: var(--code-type);
   --thinking-rainbow-5: var(--code-function);
   --thinking-rainbow-6: var(--code-keyword);
-  --mask-solid: #f1f0ec;
+  --mask-solid: #ffffff;
   /* Elevation ladder — three magnitudes plus two directional variants for
    * edge-anchored surfaces. Solid offsets only: no insets and no white
    * highlights. Depth is mostly carried by background steps; shadows are
    * reserved for surfaces that genuinely float. */
-  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.1);
-  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.16);
-  --elev-sheet: 0 -12px 32px rgba(0, 0, 0, 0.16);
-  --elev-panel: -12px 0 32px rgba(0, 0, 0, 0.16);
-  --diff-add-bg: rgba(42, 145, 62, 0.22);
-  --diff-remove-bg: rgba(196, 71, 49, 0.19);
-  --inline-code-bg: rgba(104, 104, 98, 0.16);
-  --diagram-bg: #f6f5f1;
-  --diagram-fg: #242421;
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.08);
+  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.14);
+  --elev-sheet: 0 -12px 32px rgba(0, 0, 0, 0.14);
+  --elev-panel: -12px 0 32px rgba(0, 0, 0, 0.14);
+  --diff-add-bg: rgba(42, 145, 62, 0.18);
+  --diff-remove-bg: rgba(196, 71, 49, 0.16);
+  --inline-code-bg: rgba(104, 104, 98, 0.12);
+  --diagram-bg: #ffffff;
+  --diagram-fg: #18181b;
   --image-overlay-bg: rgba(0, 0, 0, 0.65);
   --on-overlay: #ffffff;
   /* One name per intent. Tints derive from the solid so `-soft` and `-border`
@@ -235,71 +235,71 @@
 }
 
 .dark {
-  --background: #191919;
-  --foreground: #e7e7e5;
-  --card: #202020;
-  --card-foreground: #e7e7e5;
-  --popover: #202020;
-  --popover-foreground: #e7e7e5;
-  --primary: #d4d4cf;
-  --primary-foreground: #191919;
-  --secondary: #292929;
-  --secondary-foreground: #e7e7e5;
-  --muted: #292929;
-  --muted-foreground: #adadaa;
-  --ui-accent: #292929;
-  --ui-accent-foreground: #e7e7e5;
+  --background: #17171a;
+  --foreground: #ececef;
+  --card: #1e1e22;
+  --card-foreground: #ececef;
+  --popover: #242429;
+  --popover-foreground: #ececef;
+  --primary: #e4e4e7;
+  --primary-foreground: #141416;
+  --secondary: #25252a;
+  --secondary-foreground: #ececef;
+  --muted: #212126;
+  --muted-foreground: #a1a1aa;
+  --ui-accent: #28282e;
+  --ui-accent-foreground: #ececef;
   --destructive: #f0705a;
-  --destructive-foreground: #191919;
-  --border: #303030;
-  --input: #303030;
-  --control: #151514;
-  --control-hover: #1b1b19;
-  --control-border: #383835;
-  --control-border-hover: #4e4e4a;
-  --button: #2a2a28;
-  --button-hover: #333330;
-  --button-active: #232321;
-  --button-border: #3d3d39;
-  --button-border-hover: #52524c;
-  --button-primary: #eaeae5;
+  --destructive-foreground: #141416;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.11);
+  --control: #1a1a1e;
+  --control-hover: #212126;
+  --control-border: rgba(255, 255, 255, 0.11);
+  --control-border-hover: rgba(255, 255, 255, 0.20);
+  --button: #242429;
+  --button-hover: #2d2d33;
+  --button-active: #1f1f24;
+  --button-border: rgba(255, 255, 255, 0.10);
+  --button-border-hover: rgba(255, 255, 255, 0.18);
+  --button-primary: #ececef;
   --button-primary-foreground: var(--primary-foreground);
-  --button-primary-hover: #f7f7f4;
-  --button-primary-active: #d4d4cf;
+  --button-primary-hover: #ffffff;
+  --button-primary-active: #d4d4d8;
   --button-destructive: var(--destructive);
   --button-destructive-foreground: var(--destructive-foreground);
   --button-destructive-hover: #f5826e;
   --button-destructive-active: #df614b;
-  --button-secondary: rgba(255, 255, 255, 0.085);
-  --button-secondary-hover: rgba(255, 255, 255, 0.135);
-  --button-secondary-active: rgba(255, 255, 255, 0.055);
+  --button-secondary: rgba(255, 255, 255, 0.075);
+  --button-secondary-hover: rgba(255, 255, 255, 0.125);
+  --button-secondary-active: rgba(255, 255, 255, 0.05);
   --button-secondary-border: rgba(255, 255, 255, 0.08);
-  --button-ghost-hover: rgba(255, 255, 255, 0.08);
-  --button-ghost-active: rgba(255, 255, 255, 0.14);
-  --ring: #8e8e89;
-  --chart-1: #8e8e89;
-  --chart-2: #adadaa;
-  --chart-3: #d4d4cf;
-  --chart-4: #303030;
-  --chart-5: #e7e7e5;
-  --sidebar: #1e1e1e;
-  --sidebar-foreground: #e7e7e5;
-  --sidebar-primary: #d4d4cf;
-  --sidebar-primary-foreground: #191919;
-  --sidebar-accent: #333333;
-  --sidebar-accent-foreground: #e7e7e5;
-  --sidebar-border: #303030;
-  --sidebar-ring: #8e8e89;
+  --button-ghost-hover: rgba(255, 255, 255, 0.07);
+  --button-ghost-active: rgba(255, 255, 255, 0.13);
+  --ring: #8e8e96;
+  --chart-1: #8e8e96;
+  --chart-2: #a1a1aa;
+  --chart-3: #d4d4d8;
+  --chart-4: #2e2e34;
+  --chart-5: #ececef;
+  --sidebar: #121214;
+  --sidebar-foreground: #e4e4e7;
+  --sidebar-primary: #e4e4e7;
+  --sidebar-primary-foreground: #121214;
+  --sidebar-accent: #222227;
+  --sidebar-accent-foreground: #ececef;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --sidebar-ring: #8e8e96;
   color-scheme: dark;
   --warning: #d9a03d;
-  --warning-foreground: #191919;
+  --warning-foreground: #141416;
   --info: #60a5fa;
-  --info-foreground: #191919;
+  --info-foreground: #141416;
   --info-soft: color-mix(in oklab, var(--info) 14%, var(--card));
   --info-border: color-mix(in oklab, var(--info) 35%, transparent);
-  --subtle-foreground: #8e8e89;
+  --subtle-foreground: #8a8a93;
   --scrim: rgba(0, 0, 0, 0.55);
-  --code: #151515;
+  --code: #141417;
   --code-comment: #6b7a8f;
   --code-keyword: #c792ea;
   --code-string: #a6e3a1;
@@ -310,7 +310,7 @@
   --code-tag: #f38ba8;
   --code-attribute: #e0af68;
   --code-punctuation: #adadaa;
-  --mask-solid: #ffffff;
+  --mask-solid: #17171a;
   /* Dark keeps the same geometry; only the alpha rises. */
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.35);
   --elev-2: 0 4px 12px rgba(0, 0, 0, 0.45);
@@ -320,8 +320,8 @@
   --diff-add-bg: rgba(42, 145, 62, 0.22);
   --diff-remove-bg: rgba(196, 71, 49, 0.19);
   --inline-code-bg: rgba(255, 255, 255, 0.08);
-  --diagram-bg: #202020;
-  --diagram-fg: #e7e7e5;
+  --diagram-bg: #1e1e22;
+  --diagram-fg: #ececef;
   --image-overlay-bg: rgba(0, 0, 0, 0.8);
   --on-overlay: #ffffff;
   --positive: #34d399;
@@ -614,10 +614,10 @@
    * and let that strip drag the window. Interactive controls inside the shell
    * opt out of drag hit-testing so clicks and focus are never hijacked. */
   @media (display-mode: window-controls-overlay) {
-    [data-slot="app-shell"] {
+    :is([data-slot="app-shell"], [data-slot="ui-gallery"], [data-slot="login-screen"]) {
       padding-top: max(env(safe-area-inset-top), env(titlebar-area-height, 0px));
     }
-    [data-slot="app-shell"]::after {
+    :is([data-slot="app-shell"], [data-slot="ui-gallery"], [data-slot="login-screen"])::after {
       content: "";
       position: absolute;
       top: 0;
@@ -627,7 +627,7 @@
       -webkit-app-region: drag;
       app-region: drag;
     }
-    [data-slot="app-shell"] :is(
+    :is([data-slot="app-shell"], [data-slot="ui-gallery"], [data-slot="login-screen"]) :is(
       button,
       a,
       input,
@@ -671,9 +671,29 @@
   [role="menuitem"],
   [role="menuitemcheckbox"],
   [role="menuitemradio"],
-  summary {
+  summary,
+  [data-slot="app-shell"] {
     -webkit-user-select: none;
     user-select: none;
+  }
+  [data-slot="app-shell"] :is(
+    [data-slot="transcript"],
+    [data-slot="transcript"] *,
+    [data-ui="files-preview"],
+    [data-ui="files-preview"] *,
+    [data-ui="git-panel"],
+    [data-ui="git-panel"] *,
+    [data-ui="logs-panel"],
+    [data-ui="logs-panel"] *,
+    pre,
+    code,
+    input,
+    textarea,
+    [contenteditable="true"],
+    [data-selectable="true"]
+  ) {
+    -webkit-user-select: text;
+    user-select: text;
   }
   input,
   textarea {

@@ -269,7 +269,7 @@ export function SelectionMentionAction() {
       }}
       data-ui="selection-mention"
     >
-      <At size={13} weight="bold" aria-hidden="true" />
+      <At size={13} aria-hidden="true" />
       <span className="max-w-48 truncate">Mention {shortMentionLabel(target.label)}</span>
     </Button>,
     resolvePortalContainer(target.owner),

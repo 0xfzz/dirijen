@@ -56,7 +56,7 @@ export function parseUnifiedDiff(unified: string): DiffLine[] {
   return diffEngine.parseUnifiedDiff(unified);
 }
 
-export function parseCodexApplyPatch(patchText: string): FileChangeEntry[] {
+export function parseApplyPatch(patchText: string): FileChangeEntry[] {
   const lines = splitLines(patchText);
   const entries: FileChangeEntry[] = [];
   let currentPath: string | null = null;
@@ -176,7 +176,7 @@ export function splitMultiFileUnifiedDiff(diffText: string, fallbackPath?: strin
     .filter((entry): entry is FileChangeEntry => entry !== null);
 }
 
-export function looksLikeCodexApplyPatch(text: string): boolean {
+export function looksLikeApplyPatch(text: string): boolean {
   return (
     text.includes('*** Begin Patch') &&
     (text.includes('*** Update File: ') ||
@@ -195,24 +195,24 @@ export function looksLikeUnifiedDiff(text: string): boolean {
 
 export function findDiffStringInPayload(value: unknown): string | undefined {
   if (typeof value === 'string') {
-    if (looksLikeCodexApplyPatch(value) || looksLikeUnifiedDiff(value)) return value;
+    if (looksLikeApplyPatch(value) || looksLikeUnifiedDiff(value)) return value;
     return undefined;
   }
   const rec = asRecord(value);
   if (!rec) return undefined;
   const direct = pickString(rec, DIFF_TEXT_KEYS);
-  if (direct && (looksLikeCodexApplyPatch(direct) || looksLikeUnifiedDiff(direct))) return direct;
+  if (direct && (looksLikeApplyPatch(direct) || looksLikeUnifiedDiff(direct))) return direct;
   const details = asRecord(rec.details);
   const fromDetails = pickString(details, DIFF_TEXT_KEYS);
-  if (fromDetails && (looksLikeCodexApplyPatch(fromDetails) || looksLikeUnifiedDiff(fromDetails))) {
+  if (fromDetails && (looksLikeApplyPatch(fromDetails) || looksLikeUnifiedDiff(fromDetails))) {
     return fromDetails;
   }
   const metadata = asRecord(rec.metadata);
   const fromMetadata = pickString(metadata, DIFF_TEXT_KEYS);
-  if (fromMetadata && (looksLikeCodexApplyPatch(fromMetadata) || looksLikeUnifiedDiff(fromMetadata))) {
+  if (fromMetadata && (looksLikeApplyPatch(fromMetadata) || looksLikeUnifiedDiff(fromMetadata))) {
     return fromMetadata;
   }
   const inputStr = typeof rec.input === 'string' ? rec.input : undefined;
-  if (inputStr && (looksLikeCodexApplyPatch(inputStr) || looksLikeUnifiedDiff(inputStr))) return inputStr;
+  if (inputStr && (looksLikeApplyPatch(inputStr) || looksLikeUnifiedDiff(inputStr))) return inputStr;
   return undefined;
 }

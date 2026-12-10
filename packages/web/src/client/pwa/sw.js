@@ -27,7 +27,10 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      await cache.addAll(PRECACHE_URLS);
+      // Revalidate every precache URL instead of trusting stale `immutable`
+      // entries already sitting in the browser HTTP cache.
+      const precache = PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }));
+      await cache.addAll(precache);
       // Take over from the previous build immediately instead of waiting for
       // every tab to close.
       await self.skipWaiting();

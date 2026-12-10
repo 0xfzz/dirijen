@@ -12,7 +12,7 @@ import {
   IconButton,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretRight, DotsThree, GitBranch, PencilSimple, Plus } from '@phosphor-icons/react';
+import { CaretRight, DotsThree, FolderSimple, GitBranch, PencilSimple, Plus } from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { hasDraggedSessionType } from './session-drag.ts';
 import { SessionRowItem } from './session-row.tsx';
@@ -74,25 +74,24 @@ export function WorkspaceGroupSection({
       data-workspace-id={ws.id}
       data-drop-target={isDropTarget ? 'true' : undefined}
       {...dropProps}
-      style={{ backgroundColor: tone.bg, borderColor: tone.border }}
       className={cn(
-        'group/ws mb-2 rounded-lg border p-1 transition-all last:mb-0',
-        isDropTarget ? 'ring-2 ring-primary/70 ring-offset-1 ring-offset-sidebar' : '',
-        isDropAvailable && !isDropTarget ? 'border-dashed' : '',
+        'group/ws mb-3 transition-colors last:mb-0',
+        isDropTarget ? 'rounded-lg bg-sidebar-accent/45 ring-2 ring-primary/60' : '',
+        isDropAvailable && !isDropTarget ? 'rounded-lg ring-1 ring-dashed ring-border' : '',
       )}
     >
-      <div className="flex items-center justify-between gap-1 px-1 py-0.5 select-none">
-        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-ui-xs font-semibold tracking-tight text-foreground/95 transition-colors hover:text-foreground [&[data-state=open]>svg:first-child]:rotate-90">
+      <div className="flex items-center justify-between gap-1 px-1.5 py-1 select-none">
+        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 text-left text-ui-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&[data-state=open]>svg:first-child]:rotate-90">
           <CaretRight
-            size={10}
-            weight="bold"
-            className="shrink-0 text-muted-foreground/80 transition-transform"
+            size={11}
+            className="shrink-0 text-muted-foreground/70 transition-transform"
             aria-hidden="true"
           />
-          <span
+          <FolderSimple
+            size={13}
+            style={{ color: tone.accent }}
+            className="shrink-0 opacity-85"
             aria-hidden="true"
-            style={{ backgroundColor: tone.accent }}
-            className="size-1.5 shrink-0 rounded-full"
           />
           <DisplayTarget
             input={{
@@ -114,7 +113,7 @@ export function WorkspaceGroupSection({
               Drop here
             </span>
           ) : (
-            <span className="rounded bg-foreground/[0.055] px-1.5 py-0.2 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+            <span className="px-1 text-ui-2xs text-muted-foreground/75 tabular-nums group-hover/ws:hidden">
               {group.totalCount}
             </span>
           )}
@@ -124,9 +123,9 @@ export function WorkspaceGroupSection({
               label={`New chat in ${ws.name}`}
               size="icon-sm"
               onClick={() => onCreateInWorkspace(latestSessionCwd, ws.id)}
-              className="size-5 text-muted-foreground touch-or-compact:size-6 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/5"
+              className="size-6 text-muted-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/ws:opacity-100 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-foreground"
             >
-              <Plus size={11} weight="bold" aria-hidden="true" />
+              <Plus size={12} aria-hidden="true" />
             </IconButton>
           )}
 
@@ -138,9 +137,9 @@ export function WorkspaceGroupSection({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Workspace menu for ${ws.name}`}
-                  className="size-5 text-muted-foreground touch-or-compact:size-6 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/5"
+                  className="size-6 text-muted-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/ws:opacity-100 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-foreground"
                 >
-                  <DotsThree size={13} weight="bold" aria-hidden="true" />
+                  <DotsThree size={14} aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
@@ -171,7 +170,7 @@ export function WorkspaceGroupSection({
         </div>
       </div>
 
-      <CollapsibleContent style={{ borderColor: tone.border }} className="mt-1 space-y-1 border-t pt-1">
+      <CollapsibleContent className="mt-0.5 space-y-0.5 pl-1">
         {visibleSessions.length > 0 ? (
           <ul className="space-y-0.5">
             {visibleSessions.map((session) => (
@@ -183,7 +182,6 @@ export function WorkspaceGroupSection({
                 selected={session.id === selectedId}
                 inOpenPane={openPaneIds?.has(session.id)}
                 showSubBadge={group.hasMultipleFolders}
-                tone={tone}
               />
             ))}
           </ul>

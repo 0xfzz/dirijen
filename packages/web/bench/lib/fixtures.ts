@@ -286,6 +286,7 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       register: async (adapter) => {
         void adapter;
       },
+      unregister: async () => false,
       models: async () => [{ id: 'synthetic-fast', name: 'Synthetic Fast' }],
       login: async () => ({ ok: true, detail: 'ok' }),
       listNative: async () => [],
@@ -369,7 +370,7 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       },
       close: async () => {},
       messages: async (id) => messagesBySession.get(id) ?? [],
-      compact: async () => {},
+      compact: async () => ({ status: 'completed' as const, tokensBefore: 40_000, tokensAfter: 12_000 }),
       rollback: async () => {},
       importNative: async () => seedSession(),
       nativeHistory: async () => ({ messages: [], hasMore: false }),

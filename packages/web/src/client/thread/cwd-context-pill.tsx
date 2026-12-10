@@ -1,6 +1,6 @@
-import type { Session } from '@dirijen/web-sdk';
+import type { Session, SessionGitContext } from '@dirijen/web-sdk';
 import { Button, IconButton, Popover, PopoverContent, PopoverTrigger, useToast } from '@dirijen/web-sdk/ui';
-import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
+import { copyToClipboard, folderName } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsClockwise, Copy, FolderSimple, GitBranch } from '@phosphor-icons/react';
 import {
@@ -14,12 +14,30 @@ interface SessionCwdContextBarProps {
   readonly compact?: boolean | undefined;
 }
 
-export function SessionCwdContextBar({ session, compact = false }: SessionCwdContextBarProps) {
-  const toast = useToast();
-  const { gitContext, refresh } = useSessionGitContext(session);
+export interface SessionCwdContextBarViewProps {
+  readonly cwd: string;
+  readonly gitContext: SessionGitContext | null | undefined;
+  readonly compact?: boolean | undefined;
+  readonly onRefresh?: (() => void) | undefined;
+}
 
-  const branchLabel = formatGitBranchLabel(gitContext);
-  const statusTokens = formatGitStatusTokens(gitContext);
+/**
+ * Pure presentation layer for the directory/git context bar. The hook-connected
+ * `SessionCwdContextBar` below delegates here so gallery, plugins and tests can
+ * render the exact production UI with deterministic fixtures.
+ */
+export function SessionCwdContextBarView({
+  cwd,
+  gitContext,
+  compact = false,
+  onRefresh,
+}: SessionCwdContextBarViewProps) {
+  const toast = useToast();
+
+  const branchLabel = formatGitBranchLabel(gitContext ?? undefined);
+  const statusTokens = formatGitStatusTokens(gitContext ?? undefined);
+  const shaToken = statusTokens.find((token) => token.startsWith('@'));
+  const priorityTokens = statusTokens.filter((token) => !token.startsWith('@'));
 
   const copyText = (value: string, label: string): void => {
     void copyToClipboard(value).then((ok) => {
@@ -41,12 +59,12 @@ export function SessionCwdContextBar({ session, compact = false }: SessionCwdCon
         variant="ghost"
         size="xs"
         data-ui="session-cwd-path"
-        onClick={() => copyText(session.cwd, 'folder path')}
-        title={`Copy folder path: ${session.cwd}`}
+        onClick={() => copyText(cwd, 'folder path')}
+        title={`Copy folder path: ${cwd}`}
         className="h-4 min-h-0 min-w-8 shrink justify-start gap-1 overflow-hidden rounded px-0.5 py-0 font-mono text-ui-2xs font-normal text-muted-foreground/85 coarse:before:hidden hover:bg-muted/50 hover:text-foreground"
       >
         <FolderSimple size={11} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
-        <span className="min-w-0 truncate">{session.cwd}</span>
+        <span className="min-w-0 truncate">{folderName(cwd)}</span>
       </Button>
 
       {branchLabel !== null ? (
@@ -74,21 +92,36 @@ export function SessionCwdContextBar({ session, compact = false }: SessionCwdCon
                 className="h-4 min-h-0 min-w-0 max-w-[55%] shrink justify-start gap-1 overflow-hidden rounded bg-muted/45 px-1.5 py-0 font-mono text-ui-2xs font-normal text-foreground/90 coarse:before:hidden hover:bg-muted/80 hover:text-foreground"
               >
                 <GitBranch size={11} className="shrink-0 text-brand" aria-hidden="true" />
-                <span className="min-w-0 truncate font-medium">{branchLabel}</span>
-                {!compact && statusTokens.length > 0 ? (
-                  <span
-                    data-ui="session-git-tokens"
-                    className="hidden shrink-0 items-center gap-1 text-muted-foreground/80 @[440px]/thread:inline-flex"
-                  >
-                    {statusTokens.map((token) => (
-                      <span key={token} className={cn(token.endsWith('*') ? 'font-medium text-warning' : '')}>
-                        {token}
+                <span className="min-w-8 max-w-full shrink truncate font-medium">{branchLabel}</span>
+                {compact ? null : (
+                  <>
+                    {priorityTokens.length > 0 ? (
+                      <span
+                        data-ui="session-git-tokens"
+                        className="hidden shrink-0 items-center gap-1 text-muted-foreground/80 @[460px]/thread:inline-flex"
+                      >
+                        {priorityTokens.map((token) => (
+                          <span
+                            key={token}
+                            className={cn(token.endsWith('*') ? 'font-medium text-warning' : '')}
+                          >
+                            {token}
+                          </span>
+                        ))}
                       </span>
-                    ))}
-                  </span>
-                ) : dirtyCount > 0 ? (
-                  <span className="shrink-0 font-medium text-warning">{`${dirtyCount}*`}</span>
-                ) : null}
+                    ) : dirtyCount > 0 ? (
+                      <span className="shrink-0 font-medium text-warning">{`${dirtyCount}*`}</span>
+                    ) : null}
+                    {shaToken !== undefined ? (
+                      <span
+                        data-ui="session-git-sha"
+                        className="hidden shrink-0 font-mono text-muted-foreground/70 @[640px]/thread:inline"
+                      >
+                        {shaToken}
+                      </span>
+                    ) : null}
+                  </>
+                )}
               </Button>
             </PopoverTrigger>
             <PopoverContent
@@ -105,7 +138,7 @@ export function SessionCwdContextBar({ session, compact = false }: SessionCwdCon
                 <IconButton
                   label="Refresh git status"
                   size="icon-sm"
-                  onClick={refresh}
+                  onClick={onRefresh ?? (() => {})}
                   className="size-6 rounded-md text-muted-foreground hover:text-foreground"
                 >
                   <ArrowsClockwise size={12} aria-hidden="true" />
@@ -120,7 +153,7 @@ export function SessionCwdContextBar({ session, compact = false }: SessionCwdCon
                       type="button"
                       variant="ghost"
                       size="xs"
-                      onClick={() => copyText(session.cwd, 'folder path')}
+                      onClick={() => copyText(cwd, 'folder path')}
                       className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
                     >
                       <Copy size={11} aria-hidden="true" />
@@ -128,7 +161,7 @@ export function SessionCwdContextBar({ session, compact = false }: SessionCwdCon
                     </Button>
                   </div>
                   <dd className="m-0 rounded bg-muted/45 px-2 py-1 font-mono text-ui-2xs break-all text-foreground">
-                    {session.cwd}
+                    {cwd}
                   </dd>
                 </div>
 
@@ -220,5 +253,18 @@ export function SessionCwdContextBar({ session, compact = false }: SessionCwdCon
         </>
       ) : null}
     </div>
+  );
+}
+
+/** Hook-connected adapter used by production thread headers. */
+export function SessionCwdContextBar({ session, compact = false }: SessionCwdContextBarProps) {
+  const { gitContext, refresh } = useSessionGitContext(session);
+  return (
+    <SessionCwdContextBarView
+      cwd={session.cwd}
+      gitContext={gitContext ?? null}
+      compact={compact}
+      onRefresh={refresh}
+    />
   );
 }

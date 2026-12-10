@@ -33,28 +33,29 @@ import {
 } from '@dirijen/web-sdk/ui';
 import {
   ArrowsClockwise,
-  CaretDown,
   ChatCircleDots,
   Columns,
   DotsThree,
   FolderPlus,
+  GearSix,
   Plus,
   PuzzlePiece,
   ShieldCheck,
   SignOut,
-  SlidersHorizontal,
-  Sparkle,
+  Swatches,
   X,
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { focusSearchSignal } from '../lib/shell-signals.ts';
 import { PaneSection } from './pane-section.tsx';
 import type { DraggedSessionPayload } from './session-drag.ts';
-import { type SidebarActions, SidebarActionsProvider } from './sidebar-context.tsx';
+import { SidebarActionsProvider, type SidebarActions as SidebarActionsShape } from './sidebar-context.tsx';
 import { WorkspaceGroupSection } from './workspace-group.tsx';
 import { groupSessionsByWorkspace, groupTopLevelPanes } from './workspace-grouping.ts';
 import { assignWorkspaceTones, workspaceToneByIndex } from './workspace-tone.ts';
 
-export type { SidebarActions };
+/** Shared sidebar action port, re-exported for Shell's wire-up. */
+export type { SidebarActions } from './sidebar-context.tsx';
 
 export interface SidebarTabSpec {
   readonly id: string;
@@ -121,7 +122,7 @@ interface SessionsSidebarProps {
   readonly activePaneId?: string | null | undefined;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly actions: SidebarActions;
+  readonly actions: SidebarActionsShape;
 }
 
 /**
@@ -152,6 +153,7 @@ export function SessionsSidebar({
     onRefresh,
     onCreate,
     onCreateWorkspace,
+    onOpenSettings,
     onOpenPolicy,
     onOpenPlugins,
     onOpenGallery,
@@ -223,8 +225,7 @@ export function SessionsSidebar({
       filterRef.current?.focus();
       filterRef.current?.select();
     };
-    window.addEventListener('dirijen:focus-search', focusFilter);
-    return () => window.removeEventListener('dirijen:focus-search', focusFilter);
+    return focusSearchSignal.subscribe(focusFilter);
   }, []);
 
   const attentionBySession = useMemo(() => {
@@ -281,7 +282,7 @@ export function SessionsSidebar({
               onClick={onCreate}
               className="h-7 gap-1 rounded-md px-1.5 font-medium text-muted-foreground hover:text-foreground @[210px]/sidebar:px-2"
             >
-              <Plus size={13} weight="bold" aria-hidden="true" />
+              <Plus size={14} aria-hidden="true" />
               <span className="hidden @[210px]/sidebar:inline">New chat</span>
             </Button>
           )}
@@ -293,7 +294,7 @@ export function SessionsSidebar({
                 data-ui="sidebar-new-menu"
                 className="text-muted-foreground hover:text-foreground"
               >
-                <DotsThree size={15} weight="bold" aria-hidden="true" />
+                <DotsThree size={15} aria-hidden="true" />
               </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
@@ -500,6 +501,7 @@ export function SessionsSidebar({
                     <PaneSection
                       entries={paneEntries}
                       activePaneId={activePaneId}
+                      selectedId={selectedId}
                       onOpenPane={onOpenPane}
                       onEditPane={onEditPane}
                       onDeletePane={onDeletePane}
@@ -526,51 +528,99 @@ export function SessionsSidebar({
           </ScrollArea>
         </Tabs>
 
-        {onOpenPolicy !== undefined ||
+        {onOpenSettings !== undefined ||
+        onOpenPolicy !== undefined ||
         onOpenPlugins !== undefined ||
         onOpenGallery !== undefined ||
         onLogout !== undefined ? (
           <div className="flex shrink-0 flex-col border-t border-sidebar-border">
             <Slot id="sidebar.footer" className="flex flex-wrap items-center gap-1 px-2 pt-2" />
             <div className="flex shrink-0 items-center gap-1 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Settings"
+                data-ui="sidebar-settings-button"
+                onClick={() => {
+                  onNavigated?.();
+                  onOpenSettings?.('general');
+                }}
+                className="min-w-0 flex-1 justify-between gap-2 text-muted-foreground touch-or-compact:h-9 hover:text-foreground"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <GearSix size={15} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">Settings</span>
+                </span>
+                <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground wide:inline">
+                  ⌘,
+                </kbd>
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
+                    size="icon-sm"
                     aria-label="Workspace tools and account"
                     data-ui="sidebar-footer-menu"
-                    className="min-w-0 flex-1 justify-between gap-2 text-muted-foreground hover:text-foreground"
+                    className="size-8 shrink-0 text-muted-foreground touch-or-compact:size-9 hover:text-foreground"
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <SlidersHorizontal size={15} className="shrink-0" aria-hidden="true" />
-                      <span className="truncate">Tools &amp; settings</span>
-                    </span>
-                    <CaretDown size={12} className="shrink-0 opacity-75" aria-hidden="true" />
+                    <DotsThree size={15} aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="w-56">
+                <DropdownMenuContent side="top" align="end" className="w-52">
+                  {onOpenSettings !== undefined ? (
+                    <DropdownMenuItem
+                      data-ui="sidebar-menu-settings"
+                      onSelect={() => {
+                        onNavigated?.();
+                        onOpenSettings('general');
+                      }}
+                    >
+                      <GearSix size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span>Settings…</span>
+                    </DropdownMenuItem>
+                  ) : null}
                   {onOpenPolicy === undefined ? null : (
-                    <DropdownMenuItem data-ui="sidebar-menu-policy" onSelect={onOpenPolicy}>
+                    <DropdownMenuItem
+                      data-ui="sidebar-menu-policy"
+                      onSelect={() => {
+                        onNavigated?.();
+                        onOpenPolicy();
+                      }}
+                    >
                       <ShieldCheck size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span>Policy rules…</span>
                     </DropdownMenuItem>
                   )}
                   {onOpenPlugins === undefined ? null : (
-                    <DropdownMenuItem data-ui="sidebar-menu-plugins" onSelect={onOpenPlugins}>
+                    <DropdownMenuItem
+                      data-ui="sidebar-menu-plugins"
+                      onSelect={() => {
+                        onNavigated?.();
+                        onOpenPlugins();
+                      }}
+                    >
                       <PuzzlePiece size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span>Plugins…</span>
                     </DropdownMenuItem>
                   )}
                   {onOpenGallery === undefined ? null : (
-                    <DropdownMenuItem data-ui="sidebar-menu-gallery" onSelect={onOpenGallery}>
-                      <Sparkle size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span>UI components gallery</span>
+                    <DropdownMenuItem
+                      data-ui="sidebar-menu-gallery"
+                      onSelect={() => {
+                        onNavigated?.();
+                        onOpenGallery();
+                      }}
+                    >
+                      <Swatches size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span>UI Component Gallery</span>
                     </DropdownMenuItem>
                   )}
                   {onLogout !== undefined &&
-                  (onOpenPolicy !== undefined ||
+                  (onOpenSettings !== undefined ||
+                    onOpenPolicy !== undefined ||
                     onOpenPlugins !== undefined ||
                     onOpenGallery !== undefined) ? (
                     <DropdownMenuSeparator />

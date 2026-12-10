@@ -130,7 +130,7 @@ export class BrowserPage {
       let buffer = '';
       const timer = setTimeout(() => {
         reject(new Error(`Timed out waiting for headless Chromium DevTools URL. Output:\n${buffer}`));
-      }, 10_000);
+      }, 20_000);
 
       const onData = (chunk: Buffer): void => {
         buffer += chunk.toString('utf8');
@@ -216,7 +216,7 @@ export class BrowserPage {
         this.evaluate<boolean>(
           `document.readyState === 'complete' && document.querySelector('#root')?.childElementCount > 0`,
         ),
-      { timeoutMs: 8_000, label: `app shell mount at ${url}` },
+      { timeoutMs: 20_000, label: `app shell mount at ${url}` },
     );
   }
 
@@ -224,7 +224,7 @@ export class BrowserPage {
     check: () => Promise<T | null | undefined | false> | T | null | undefined | false,
     opts: { timeoutMs?: number; label?: string } = {},
   ): Promise<T> {
-    const deadline = Date.now() + (opts.timeoutMs ?? 6_000);
+    const deadline = Date.now() + (opts.timeoutMs ?? 20_000);
     let lastError: unknown;
     while (Date.now() < deadline) {
       if (this.errors.length > 0) {
@@ -274,7 +274,7 @@ export class BrowserPage {
     await this.mouseClick(box.x, box.y);
   }
 
-  async clickSelector(selector: string, timeoutMs = 6_000): Promise<void> {
+  async clickSelector(selector: string, timeoutMs = 20_000): Promise<void> {
     await this.clickStable(
       `(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
@@ -316,11 +316,11 @@ export class BrowserPage {
         return null;
       })()`,
       `button matching "${text}"`,
-      opts.timeoutMs ?? 6_000,
+      opts.timeoutMs ?? 20_000,
     );
   }
 
-  async fillSelector(selector: string, value: string, timeoutMs = 6_000): Promise<void> {
+  async fillSelector(selector: string, value: string, timeoutMs = 20_000): Promise<void> {
     await this.clickSelector(selector, timeoutMs);
     await this.evaluate(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});

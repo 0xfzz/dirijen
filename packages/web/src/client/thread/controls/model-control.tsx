@@ -5,7 +5,8 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import { liveModelLabel } from '../../lib/live-values.ts';
+import { HarnessGlyph } from '../../lib/harness-meta.tsx';
+import { displayModelName, liveModelLabel } from '../../lib/live-values.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -14,8 +15,7 @@ import { ModelSearchList } from './model-picker.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
 function compactModelLabel(label: string): string {
-  const slash = label.lastIndexOf('/');
-  return slash >= 0 && slash < label.length - 1 ? label.slice(slash + 1) : label;
+  return displayModelName(label);
 }
 
 function useModelsList(
@@ -72,7 +72,7 @@ export function ModelChip({
   client,
   session,
   adapter,
-  compact = false,
+  compact: _compact = false,
 }: ControlProps<Pick<SessionApi, 'setModel'> & Pick<AdapterApi, 'adapterModels'>> & {
   compact?: boolean | undefined;
 }) {
@@ -141,23 +141,16 @@ export function ModelChip({
       <PopoverTrigger
         variant="ghost"
         size="xs"
+        shape="pill"
         aria-label={`Model: ${displayLabel}`}
         title={blocked && gate.reason !== null ? gate.reason : `Model: ${displayLabel}`}
         className={cn(
-          'min-w-0 max-w-44 shrink px-1.5 @[480px]/thread:max-w-52 @[480px]/thread:px-2 @[560px]/thread:max-w-60 text-muted-foreground hover:text-foreground',
+          'h-7 min-w-0 max-w-44 shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[480px]/thread:max-w-52',
           blocked ? 'opacity-70' : '',
         )}
       >
-        <span className="truncate font-medium text-foreground">
-          {compact ? (
-            compactModelLabel(displayLabel)
-          ) : (
-            <>
-              <span className="@[560px]/thread:hidden">{compactModelLabel(displayLabel)}</span>
-              <span className="hidden @[560px]/thread:inline">{displayLabel}</span>
-            </>
-          )}
-        </span>
+        <HarnessGlyph adapterId={session.adapterId} size={13} className="shrink-0 text-muted-foreground/80" />
+        <span className="truncate text-foreground">{compactModelLabel(displayLabel)}</span>
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 

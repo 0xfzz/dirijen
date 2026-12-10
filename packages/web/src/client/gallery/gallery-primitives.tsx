@@ -39,6 +39,8 @@ import {
   PopoverTrigger,
   RadioGroup,
   RadioGroupItem,
+  type SchemaSettingEntry,
+  SchemaSettingsForm,
   ScrollArea,
   ScrollBar,
   Select,
@@ -127,6 +129,15 @@ const INTENT_SWATCHES = [
     solid: 'bg-destructive',
   },
 ] as const;
+
+/** A small schema fixture so the shared settings form has something real to render. */
+const SCHEMA_FORM_ENTRIES: SchemaSettingEntry[] = [
+  ['binary', { type: 'string', title: 'Executable path', description: 'When the harness is not on PATH.' }],
+  ['extraArgs', { type: 'array', items: { type: 'string' }, title: 'Additional arguments' }],
+  ['timeoutMs', { type: 'integer', title: 'Turn timeout (ms)', default: 60000 }],
+  ['stream', { type: 'boolean', title: 'Stream partial output', default: true }],
+  ['mode', { type: 'string', title: 'Default mode', enum: ['ask', 'auto', 'plan'] }],
+];
 
 /** The whole shadow vocabulary: three magnitudes, plus two edge-anchored variants. */
 const ELEVATION = [
@@ -252,7 +263,7 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
   const [radioValue, setRadioValue] = useState('ask');
   const [radioOrient, setRadioOrient] = useState('auto');
   const [switchOn, setSwitchOn] = useState(true);
-  const [selectVal, setSelectVal] = useState('claude-sonnet-4-6');
+  const [selectVal, setSelectVal] = useState('alpha-model-1');
   const [tabVal, setTabVal] = useState('first');
   const [dialogSize, setDialogSize] = useState<'default' | 'wide' | null>(null);
   const [sheetSide, setSheetSide] = useState<'left' | 'right' | 'bottom' | 'responsive' | null>(null);
@@ -318,6 +329,9 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
               <Badge variant="success-subtle" size="sm">
                 compact pill
               </Badge>
+              <Badge variant="info-subtle" size="status">
+                size=status
+              </Badge>
             </div>
           </div>
 
@@ -380,9 +394,9 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
             <div className="space-y-2">
               <Label htmlFor="gallery-select">Custom Dropdown Select</Label>
               <Select id="gallery-select" value={selectVal} onValueChange={setSelectVal}>
-                <SelectItem value="claude-sonnet-4-6">Sonnet 4.6</SelectItem>
-                <SelectItem value="gpt-5-codex">GPT-5 Codex</SelectItem>
-                <SelectItem value="gemini-2.5-pro">Gemini 2.5 Pro</SelectItem>
+                <SelectItem value="alpha-model-1">Alpha Model 1</SelectItem>
+                <SelectItem value="beta-model-1">Beta Model 1</SelectItem>
+                <SelectItem value="zeta-model-1">Zeta 2.5 Pro</SelectItem>
               </Select>
               <Label htmlFor="gallery-textarea">Textarea (default &amp; mono &amp; bare)</Label>
               <Textarea id="gallery-textarea" rows={2} placeholder="Multi-line prompt or answer…" />
@@ -402,6 +416,28 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
               </div>
             </div>
           </div>
+        </GallerySection>
+      ) : null}
+
+      {matches('schema settings form generated json-schema') ? (
+        <GallerySection
+          id="schema-settings-form"
+          title="SchemaSettingsForm"
+          description="schema-settings-form.tsx — the one JSON-schema settings form shared by plugin and harness rows (string, number, integer, boolean, and enum fields)."
+        >
+          <SchemaSettingsForm
+            entityId="gallery-schema-form"
+            entries={SCHEMA_FORM_ENTRIES}
+            requiredKeys={['binary']}
+            currentSettings={{ binary: '/opt/my-agent', extraArgs: ['--fast'] }}
+            touchedSettings={{}}
+            attempted={false}
+            saving={false}
+            saved={false}
+            onSave={async () => undefined}
+            onSettingChange={() => undefined}
+            onSettingTouch={() => undefined}
+          />
         </GallerySection>
       ) : null}
 
@@ -476,7 +512,7 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
           description="tabs.tsx, collapsible.tsx (default & subtle), separator.tsx (horizontal & vertical), scroll-area.tsx, and skeleton.tsx."
         >
           <Tabs value={tabVal} onValueChange={setTabVal}>
-            <TabsList>
+            <TabsList variant="line">
               <TabsTrigger value="first">Overview</TabsTrigger>
               <TabsTrigger value="second">ScrollArea</TabsTrigger>
               <TabsTrigger value="third">Skeletons</TabsTrigger>
@@ -556,11 +592,17 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
             <Button type="button" variant="outline" size="sm" onClick={() => setDialogSize('wide')}>
               Open Wide Dialog
             </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setSheetSide('left')}>
+              Open Left Sheet
+            </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => setSheetSide('right')}>
               Open Right Sheet
             </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => setSheetSide('bottom')}>
               Open Bottom Sheet
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setSheetSide('responsive')}>
+              Open Responsive Sheet
             </Button>
 
             <Popover>
@@ -568,7 +610,7 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
                 <span>Open Popover</span>
                 <CaretDown size={12} aria-hidden="true" />
               </PopoverTrigger>
-              <PopoverContent variant="default" className="w-64 space-y-2">
+              <PopoverContent variant="compact" className="w-64 space-y-2">
                 <div className="text-ui-sm font-medium">Viewport-clamped Popover</div>
                 <p className="text-ui-xs text-muted-foreground">
                   Escapes cleanly or closes via PopoverClose.

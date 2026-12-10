@@ -157,13 +157,13 @@ test('pane layout helpers derive splits from saved panes and never invent one', 
   assert.deepEqual(clearedSlot2.slots, [null, null, null]);
   assert.deepEqual(clearedSlot2.paneIds, []);
 
-  // Mobile responsive paging shows max 2 panes per page (e.g. 4 panes -> pages [0,1] and [2,3]).
-  assert.equal(MOBILE_MAX_VISIBLE_PANES, 2);
-  assert.equal(mobilePageCount(4), 2);
-  assert.equal(clampMobilePage(5, 4), 1);
-  assert.equal(mobilePageForIndex(2), 1);
-  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 0), ['p1', 'p2']);
-  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 1), ['p3', 'p4']);
+  // Mobile responsive paging shows 1 focused pane per page (e.g. 4 panes -> pages 0..3).
+  assert.equal(MOBILE_MAX_VISIBLE_PANES, 1);
+  assert.equal(mobilePageCount(4), 4);
+  assert.equal(clampMobilePage(5, 4), 3);
+  assert.equal(mobilePageForIndex(2), 2);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 0), ['p1']);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 1), ['p2']);
 });
 
 test('open-conversation candidates prioritize Dirijen-created, Dirijen-named sessions over adopted history', () => {
@@ -457,7 +457,8 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
     { label: 'Opening Pane A renders 2 panes and exactly 1 composer' },
   );
 
-  // Click target pill for Session B to aim the single composer at Session B and send a prompt.
+  // Desktop condenses the target strip to a dropdown; select Session B there.
+  await browser.clickSelector('[data-ui="composer-target-trigger"]');
   await browser.clickSelector(`[data-ui="composer-target-pill"][data-target-session-id="${s2.id}"]`);
   await browser.waitFor(
     () =>
@@ -534,7 +535,7 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
   assert.deepEqual(afterCapAttempt, { panes: 4, composers: 1, hasS5: false });
 
   // Switch to 320px mobile viewport: displays clean mobile switcher (no clipped tabs),
-  // compact single-row headers with slot badges, and max 2 panes at a time with working pager.
+  // single full-height focused pane at a time with working pager.
   await browser.send('Emulation.setDeviceMetricsOverride', {
     width: 320,
     height: 568,
@@ -548,14 +549,16 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
           const switcher = document.querySelector('[data-ui="mobile-pane-switcher"]');
           const visible = document.querySelectorAll('[data-ui="session-pane"]').length;
           const badges = document.querySelectorAll('[data-ui="pane-number-badge"]').length;
-          const label = document.querySelector('[data-ui="mobile-pane-page-label"]')?.textContent ?? '';
-          return switcher !== null && switcher.textContent?.includes('4/4') && visible === 2 && badges === 2 && label === '1–2/4' && document.documentElement.scrollWidth <= window.innerWidth + 2;
+          const dots = document.querySelectorAll('[data-ui="mobile-pane-dot"]').length;
+          const title = switcher === null ? null : [...switcher.querySelectorAll('span')].find((el) => el.className.includes('truncate'));
+          const titleWidth = title === null || title === undefined ? 0 : title.getBoundingClientRect().width;
+          return switcher !== null && dots === 4 && visible === 1 && badges === 1 && titleWidth >= 40 && document.documentElement.scrollWidth <= window.innerWidth + 2;
         })()`,
       ),
-    { label: '320px mobile displays clean switcher, compact numbered headers, and 2 panes at a time' },
+    { label: '320px mobile displays clean switcher, compact numbered header, and 1 focused pane at a time' },
   );
 
-  // Page to the next 2 panes on mobile.
+  // Page to the next pane on mobile.
   await browser.clickSelector('[data-ui="mobile-pane-next"]');
   await browser.waitFor(
     () =>
@@ -563,14 +566,14 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
         `(() => {
           const visible = [...document.querySelectorAll('[data-ui="session-pane"]')].map((el) => el.getAttribute('data-pane-session-id'));
           const label = document.querySelector('[data-ui="mobile-pane-page-label"]')?.textContent ?? '';
-          return visible.length === 2 && visible[0] === ${JSON.stringify(s3.id)} && visible[1] === ${JSON.stringify(s4.id)} && label === '3–4/4';
+          return visible.length === 1 && visible[0] === ${JSON.stringify(s2.id)} && label === '2/4';
         })()`,
       ),
-    { label: 'Clicking next panes on mobile switches to panes 3–4' },
+    { label: 'Clicking next pane on mobile switches to pane 2' },
   );
 
-  // Mobile keyboard focus at short height collapses temporarily to focused pane for readability,
-  // and target pills let you switch panes without closing keyboard focus.
+  // Mobile keyboard focus at short height keeps focused pane readable,
+  // and integrated target pills let you switch panes without closing keyboard focus.
   await browser.send('Emulation.setDeviceMetricsOverride', {
     width: 390,
     height: 360,
@@ -583,7 +586,7 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
       browser.evaluate<boolean>(
         `document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'mobile-keyboard'`,
       ),
-    { label: 'Open mobile keyboard focuses active pane for readability instead of 2 tiny slivers' },
+    { label: 'Open mobile keyboard focuses active pane cleanly' },
   );
 
   await browser.clickSelector(`[data-ui="composer-target-pill"][data-target-session-id="${s1.id}"]`);
@@ -604,12 +607,12 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'mobile-2'`,
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'mobile-1'`,
       ),
-    { label: 'Dismissing keyboard height restores 2-pane mobile split view' },
+    { label: 'Dismissing keyboard height keeps single-focus mobile pane mode' },
   );
 
-  // Clicking between split panes whose composer heights differ keeps pinned transcripts at bottom (no false Jump to latest).
+  // Switching between mobile panes whose composer drafts differ keeps pinned transcripts at bottom (no false Jump to latest).
   const overflowText = Array.from(
     { length: 24 },
     (_, idx) => `Paragraph ${idx + 1}: mobile split check`,
@@ -623,18 +626,34 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
       browser.evaluate<boolean>(
         `[...document.querySelectorAll('[data-ui="session-pane"] [data-slot="transcript"]')].every((el) => el.scrollHeight > el.clientHeight + 80)`,
       ),
-    { label: 'Both split panes render overflowing transcripts' },
+    { label: 'Focused pane renders overflowing transcript' },
   );
-  await browser.clickSelector(`[data-ui="session-pane"][data-pane-session-id="${s2.id}"]`);
+  // Normal compact mode has one focused pane and no target strip; use the pager.
+  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="1"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s2.id)}`,
+      ),
+    { label: 'Mobile pager switches to Session B' },
+  );
   await browser.fillSelector('textarea[aria-label="Prompt"]', 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5');
-  await browser.send('Emulation.setDeviceMetricsOverride', {
-    width: 390,
-    height: 780,
-    deviceScaleFactor: 2,
-    mobile: true,
-  });
-  await browser.clickSelector(`[data-ui="session-pane"][data-pane-session-id="${s1.id}"]`);
-  await browser.clickSelector(`[data-ui="session-pane"][data-pane-session-id="${s2.id}"]`);
+  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="0"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s1.id)}`,
+      ),
+    { label: 'Mobile pager switches back to Session A' },
+  );
+  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="1"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s2.id)}`,
+      ),
+    { label: 'Mobile pager focuses Session B again' },
+  );
   await new Promise((r) => setTimeout(r, 80));
   const jumpButtonCount = await browser.evaluate<number>(
     `Array.from(document.querySelectorAll('button')).filter((btn) => (btn.textContent ?? '').includes('Jump to latest')).length`,
@@ -1084,9 +1103,9 @@ test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swip
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-swipe-mode') === 'bar'`,
+        `document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 4 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-swipe-mode') === 'bar'`,
       ),
-    { label: 'Mobile pane renders 2 page dots and defaults to bar swipe mode', timeoutMs: 15_000 },
+    { label: 'Mobile pane renders 4 page dots and defaults to bar swipe mode', timeoutMs: 15_000 },
   );
 
   // 1. Default `'bar'` mode ignores body horizontal swipes on the pane grid.
@@ -1131,21 +1150,28 @@ test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swip
     { label: 'Clicking first page dot switches back to page 1' },
   );
 
-  // 4. Switch swipe mode setting to 'anywhere' via mobile switcher menu.
-  await browser.clickSelector('[data-ui="mobile-pane-switcher"]');
+  // 4. Switch swipe mode setting to 'anywhere' via unified Settings modal (General tab).
+  await browser.clickSelector('[data-ui="workspace-pane-bar"] button[aria-label="Show conversations"]');
   await browser.waitFor(
-    () => browser.evaluate<boolean>(`document.querySelector('[data-ui="pane-swipe-mode-trigger"]') !== null`),
-    { label: 'Swipe pages submenu trigger renders in mobile switcher menu' },
+    () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-settings-button"]') !== null`),
+    { label: 'Sidebar Settings button visible on mobile drawer' },
   );
-  await browser.clickSelector('[data-ui="pane-swipe-mode-trigger"]');
+  await browser.clickSelector('[data-ui="sidebar-settings-button"]');
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(`document.querySelector('button[aria-label="Touch page swipe"]') !== null`),
+    { label: 'Touch page swipe control renders in unified Settings' },
+  );
+  await browser.clickSelector('button[aria-label="Touch page swipe"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="anywhere"]') !== null`,
+        `document.querySelector('[data-slot="select-item"][data-value="anywhere"]') !== null`,
       ),
-    { label: 'Swipe mode options render' },
+    { label: 'Swipe mode select items render' },
   );
-  await browser.clickSelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="anywhere"]');
+  await browser.clickSelector('[data-slot="select-item"][data-value="anywhere"]');
+  await browser.clickSelector('button[aria-label="Close settings"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
@@ -1182,17 +1208,23 @@ test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swip
     { label: 'Guarded body swipe advances to page 2 in anywhere mode' },
   );
 
-  // 5. Switch swipe mode to `'off'` -> bar swipe must not move page back.
-  await browser.clickSelector('[data-ui="mobile-pane-switcher"]');
-  await browser.clickSelector('[data-ui="pane-swipe-mode-trigger"]');
-  await browser.waitFor(
-    () =>
-      browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="off"]') !== null`,
-      ),
-    { label: 'Off option visible' },
+  // 5. Switch swipe mode to `'off'` via unified Settings modal -> bar swipe must not move page back.
+  await browser.clickSelector('[data-ui="workspace-pane-bar"] button[aria-label="Show conversations"]');
+  await browser.waitFor(() =>
+    browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-settings-button"]') !== null`),
   );
-  await browser.clickSelector('[data-ui="pane-swipe-mode-option"][data-swipe-mode="off"]');
+  await browser.clickSelector('[data-ui="sidebar-settings-button"]');
+  await browser.waitFor(() =>
+    browser.evaluate<boolean>(`document.querySelector('button[aria-label="Touch page swipe"]') !== null`),
+  );
+  await browser.clickSelector('button[aria-label="Touch page swipe"]');
+  await browser.waitFor(() =>
+    browser.evaluate<boolean>(
+      `document.querySelector('[data-slot="select-item"][data-value="off"]') !== null`,
+    ),
+  );
+  await browser.clickSelector('[data-slot="select-item"][data-value="off"]');
+  await browser.clickSelector('button[aria-label="Close settings"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(

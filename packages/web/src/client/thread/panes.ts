@@ -20,7 +20,7 @@ import {
 } from './pane-template-registry.ts';
 
 export const MAX_OPEN_PANES = 4;
-export const MOBILE_MAX_VISIBLE_PANES = 2;
+export const MOBILE_MAX_VISIBLE_PANES = 1;
 
 export type PaneTemplateMeta = PaneTemplateSpec;
 export {
@@ -541,7 +541,7 @@ export function extractWorkspacePaneSettings(state: PaneLayoutState): WorkspaceP
   };
 }
 
-// --- Mobile responsive paging (max 2 visible panes per page) ---
+// --- Mobile responsive paging (max 1 visible focused pane per page) ---
 
 export function mobilePageCount(totalPanes: number): number {
   if (totalPanes <= 0) return 1;

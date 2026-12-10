@@ -1,15 +1,6 @@
-import type { Session } from '@dirijen/web-sdk';
+import type { Session, SessionGitContext } from '@dirijen/web-sdk';
 import {
-  ActionMenuItems,
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
   IconButton,
   Slot,
   StatusBadge,
@@ -17,52 +8,30 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  useToast,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import {
-  ArrowsInSimple,
-  ArrowsOutSimple,
-  Columns,
-  DotsThree,
-  GitBranch,
-  PencilSimple,
-  SidebarSimple,
-  Sparkle,
-  Trash,
-  X,
-} from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useState } from 'react';
-import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
+import { ArrowsInSimple, ArrowsOutSimple, SidebarSimple, X } from '@phosphor-icons/react';
+import { useState } from 'react';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import { PanelLauncher } from '../panels/panel-launcher.tsx';
+import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionStateLabel } from '../sidebar/session-title.ts';
-import { ThemeControl } from '../theme/theme-control.tsx';
-import { useAction } from './controls/action.ts';
-import { useAdapterInfo } from './controls/adapter-info.ts';
-import { availability, firstReason, idleAvailability } from './controls/capability.ts';
-import { ExportDialog, useSessionExport } from './controls/export-control.tsx';
-import { RefusalNotice } from './controls/refusal.tsx';
-import { RenameDialog } from './controls/rename-dialog.tsx';
-import { SessionCwdContextBar } from './cwd-context-pill.tsx';
+import { type Refusal, RefusalNotice } from './controls/refusal.tsx';
+import { ConversationActionsMenu } from './conversation-actions-menu.tsx';
+import { SessionCwdContextBar, SessionCwdContextBarView } from './cwd-context-pill.tsx';
 import { usePaneActions } from './pane-actions-context.tsx';
-import { SplitCandidateMenuItems } from './split-candidate-items.tsx';
+import type { SplitCandidate } from './split-candidates.ts';
 
-export interface SplitCandidate {
-  readonly id: string;
-  readonly title: string;
-  readonly state: Session['state'];
-  readonly adapterId: string;
-  /** `dirijen` = created in Dirijen (prioritized); `native` = adopted from a harness's own history. */
-  readonly origin?: 'dirijen' | 'native' | undefined;
-}
+export type { SplitCandidate } from './split-candidates.ts';
 
-interface ThreadHeaderProps {
+export interface ThreadHeaderProps {
   readonly session: Session | undefined;
   readonly title: string;
   readonly waitingCount?: number;
   /** False inside individual split-pane cells when workspace chrome owns top controls. */
   readonly showShellControls?: boolean;
+  /** Compact split-pane cells use the shared workspace bar as their only top chrome. */
+  readonly hidden?: boolean;
   /** Highlight when this pane is the active target for the single composer. */
   readonly isFocusedPane?: boolean;
   /** True when this pane is expanded fullscreen over sibling panes. */
@@ -72,6 +41,27 @@ interface ThreadHeaderProps {
   readonly onClosePane?: (() => void) | undefined;
   readonly onToggleMaximizePane?: (() => void) | undefined;
   readonly splitCandidates?: readonly SplitCandidate[] | undefined;
+}
+
+/**
+ * Explicit data/callbacks for the presentational thread header. Production's
+ * `ThreadHeader` resolves these from ambient hooks; `/gallery`, plugins and
+ * tests inject deterministic values instead.
+ */
+export interface ThreadHeaderViewProps extends ThreadHeaderProps {
+  readonly status?: EventHubStatus | undefined;
+  readonly compact?: boolean | undefined;
+  readonly sessionsOpen?: boolean | undefined;
+  readonly activePanel?: RightPanelId | null | undefined;
+  readonly onToggleSessions?: (() => void) | undefined;
+  readonly onTogglePanel?: ((panel: RightPanelId) => void) | undefined;
+  readonly renameOpen?: boolean | undefined;
+  readonly onRenameOpenChange?: ((open: boolean) => void) | undefined;
+  readonly refusal?: Refusal | null | undefined;
+  /** Lifts the conversation menu's refusal up to the header's notice bar. */
+  readonly onConversationRefusal?: ((refusal: Refusal | null) => void) | undefined;
+  readonly gitContext?: SessionGitContext | null | undefined;
+  readonly onRefreshGit?: (() => void) | undefined;
 }
 
 /** Connection state: silent when live, clear badge only when reconnecting. */
@@ -85,132 +75,43 @@ function ConnectionIndicator({ status }: { status: EventHubStatus }) {
 }
 
 /**
- * A menu entry that can be disabled with its reason shown inside the menu.
+ * Presentational main column header: navigation toggle, conversation title +
+ * harness context, quiet live/state indicators, conversation menu, and inspector toggle.
  */
-function MenuItem({
-  icon,
-  label,
-  hint,
-  reason,
-  onSelect,
-}: {
-  icon?: ReactNode;
-  label: string;
-  hint?: string;
-  reason: string | null;
-  onSelect: () => void;
-}) {
-  return (
-    <DropdownMenuItem
-      disabled={reason !== null}
-      onSelect={() => {
-        if (reason === null) onSelect();
-      }}
-    >
-      <div className="flex w-full min-w-0 items-start gap-2.5">
-        {icon === undefined ? null : (
-          <span className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true">
-            {icon}
-          </span>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-ui-sm">{label}</span>
-          {reason !== null ? (
-            <span className="text-ui-2xs font-normal text-muted-foreground">{reason}</span>
-          ) : hint === undefined ? null : (
-            <span className="text-ui-2xs font-normal text-muted-foreground">{hint}</span>
-          )}
-        </div>
-      </div>
-    </DropdownMenuItem>
-  );
-}
-
-/**
- * Main column header: navigation toggle, conversation title + harness context,
- * quiet live/state indicators, conversation menu, inspector toggle, and theme.
- */
-export function ThreadHeader({
+export function ThreadHeaderView({
   session,
   title,
   waitingCount = 0,
   showShellControls = true,
+  hidden = false,
   isFocusedPane = false,
   isMaximizedPane = false,
   paneNumber,
   onClosePane,
   onToggleMaximizePane,
   splitCandidates,
-}: ThreadHeaderProps) {
-  const {
-    status,
-    compact: isCompact,
-    sessionsOpen,
-    activePanel,
-    onToggleSessions,
-    onTogglePanel,
-    onDeleteSession,
-    onCreateNamedPane,
-    onOpenInPane,
-  } = usePaneActions();
-
-  const client = useSessionApi();
-  const adapterApi = useAdapterApi();
-  const { upsertSession } = useSessionSync();
-  const toast = useToast();
-  const { adapter } = useAdapterInfo(adapterApi, session?.adapterId);
-  const action = useAction();
-  const exp = useSessionExport(client, session?.id);
-  const [renameOpen, setRenameOpen] = useState(false);
-
-  // Surface transient action confirmations as toasts instead of layout-shifting strips.
-  useEffect(() => {
-    if (action.note !== null) toast.push(action.note, 'success');
-  }, [action.note, toast]);
-
-  const idle = idleAvailability(session?.state ?? 'idle');
-  const forkReason =
-    availability(adapter, 'fork').reason ??
-    (session?.nativeId === null
-      ? 'No native id yet — run one turn first: a fork branches a conversation that exists.'
-      : null);
-  const compactReason = firstReason(availability(adapter, 'compact'), idle);
-  const archived = session?.archived === true;
-
-  const fork = (): void => {
-    if (session === undefined) return;
-    action.run(async () => {
-      const created = await client.fork(session.id, {});
-      upsertSession(created);
-      return `Forked into ${created.id}.`;
-    });
-  };
-
-  const compact = (): void => {
-    if (session === undefined) return;
-    action.run(async () => {
-      await client.compact(session.id);
-      return 'Compaction requested.';
-    });
-  };
-
-  const archive = (): void => {
-    if (session === undefined) return;
-    action.run(async () => {
-      const updated = await client.archive(session.id, { archived: !archived });
-      upsertSession(updated);
-      return archived ? 'Restored to the live list.' : 'Archived — history kept.';
-    });
-  };
-
+  status = { connected: true, error: null, lastSeq: 0 },
+  compact = false,
+  sessionsOpen = false,
+  activePanel = null,
+  onToggleSessions,
+  onTogglePanel,
+  renameOpen = false,
+  onRenameOpenChange = () => {},
+  refusal = null,
+  onConversationRefusal,
+  gitContext,
+  onRefreshGit,
+}: ThreadHeaderViewProps) {
+  const isCompact = compact;
   const activeTurn = session?.state === 'working' || session?.state === 'starting';
   const showStateBadge = session !== undefined && session.state !== 'idle';
   const isSplitCell = !showShellControls;
   const compactSplitCell = isCompact && isSplitCell && !isMaximizedPane;
-  const effectiveCreateNamedPane = showShellControls ? onCreateNamedPane : undefined;
-  const effectiveSplitWithSession = showShellControls ? onOpenInPane : undefined;
   const effectiveToggleMaximize = showShellControls ? undefined : onToggleMaximizePane;
   const effectiveClosePane = showShellControls ? undefined : onClosePane;
+
+  if (hidden) return null;
 
   return (
     <>
@@ -218,10 +119,10 @@ export function ThreadHeader({
         data-ui="thread-header"
         data-pane-focused={isSplitCell ? (isFocusedPane ? 'true' : 'false') : undefined}
         className={cn(
-          'flex shrink-0 items-center gap-1.5 overflow-hidden border-b px-2 select-none transition-colors duration-(--duration-fast) @[440px]/thread:px-2.5',
+          'flex shrink-0 items-center gap-1.5 overflow-hidden border-b bg-background px-2 select-none transition-colors duration-(--duration-fast) @[440px]/thread:px-3',
           isSplitCell
-            ? cn('h-8 border-border/70', isFocusedPane ? 'bg-background' : 'bg-muted/20')
-            : 'h-10 border-border bg-sidebar/75 touch-or-compact:h-11',
+            ? cn('h-9 border-border/70', isFocusedPane ? 'bg-background' : 'bg-muted/20')
+            : 'h-10 border-border/60 touch-or-compact:h-11',
         )}
       >
         {showShellControls && onToggleSessions !== undefined ? (
@@ -235,7 +136,7 @@ export function ThreadHeader({
                 aria-pressed={sessionsOpen}
                 onClick={onToggleSessions}
                 className={cn(
-                  'size-7 shrink-0 rounded-md',
+                  'size-7 shrink-0 rounded-md touch-or-compact:size-9',
                   sessionsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -250,7 +151,7 @@ export function ThreadHeader({
 
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pl-0.5">
           {session === undefined ? (
-            <h1 className="m-0 min-w-0 flex-1 truncate text-ui-md font-semibold leading-tight text-foreground">
+            <h1 className="m-0 min-w-0 flex-1 truncate text-ui-sm font-semibold leading-tight text-foreground">
               {title}
             </h1>
           ) : (
@@ -269,18 +170,18 @@ export function ThreadHeader({
               ) : null}
               <h1
                 className={cn(
-                  'group/title m-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[460px]/thread:max-w-[40%]',
-                  isSplitCell ? 'text-ui-xs' : 'text-ui-md',
+                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[460px]/thread:max-w-[44%]',
+                  isSplitCell ? 'text-ui-xs' : 'text-ui-sm',
                 )}
               >
                 <Button
                   type="button"
                   variant="ghost"
                   size="xs"
-                  onClick={() => setRenameOpen(true)}
-                  title="Click to rename conversation"
+                  onClick={() => onRenameOpenChange(true)}
+                  title="Rename conversation"
                   className={cn(
-                    'h-auto min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start p-0 text-left leading-tight hover:bg-transparent group-hover/title:underline',
+                    'h-6 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left leading-tight hover:bg-muted/60',
                     isSplitCell
                       ? cn(
                           'text-ui-xs',
@@ -288,7 +189,7 @@ export function ThreadHeader({
                             ? 'font-semibold text-foreground'
                             : 'font-medium text-muted-foreground',
                         )
-                      : 'text-ui-md font-semibold text-foreground',
+                      : 'text-ui-sm font-semibold text-foreground',
                   )}
                 >
                   <span className="truncate">{title}</span>
@@ -301,14 +202,22 @@ export function ThreadHeader({
                     isSplitCell ? '@[460px]/thread:block' : '@[520px]/thread:block',
                   )}
                 >
-                  <SessionCwdContextBar session={session} />
+                  {gitContext === undefined ? (
+                    <SessionCwdContextBar session={session} />
+                  ) : (
+                    <SessionCwdContextBarView
+                      cwd={session.cwd}
+                      gitContext={gitContext}
+                      onRefresh={onRefreshGit}
+                    />
+                  )}
                 </div>
               )}
             </>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <Slot
             id="thread.header.right"
             context={{ session, title, busy: activeTurn, waitingCount }}
@@ -334,7 +243,7 @@ export function ThreadHeader({
               size="icon-sm"
               data-ui="pane-header-maximize"
               onClick={effectiveToggleMaximize}
-              className="hidden size-6 rounded-md text-muted-foreground/75 hover:text-foreground @[320px]/thread:inline-flex"
+              className="hidden size-7 rounded-md text-muted-foreground/75 hover:text-foreground @[320px]/thread:inline-flex touch-or-compact:size-9"
             >
               {isMaximizedPane ? (
                 <ArrowsInSimple size={12} aria-hidden="true" />
@@ -345,166 +254,27 @@ export function ThreadHeader({
           ) : null}
 
           {session === undefined ? null : (
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Conversation actions"
-                      data-ui="conversation-actions-trigger"
-                      className={cn(
-                        'rounded-md px-0 text-muted-foreground/80 hover:text-foreground',
-                        isSplitCell ? 'size-6' : 'size-7',
-                      )}
-                    >
-                      <DotsThree size={15} weight="bold" aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent>Conversation &amp; pane actions</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="w-[min(18rem,calc(100vw-16px))]">
-                <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
-                  <div className="flex items-start gap-2.5">
-                    <PencilSimple
-                      size={14}
-                      className="mt-0.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-ui-sm">Rename conversation…</span>
-                      <span className="text-ui-2xs font-normal text-muted-foreground">
-                        Give this chat a custom name
-                      </span>
-                    </div>
-                  </div>
-                </DropdownMenuItem>
-                {effectiveToggleMaximize !== undefined ||
-                (showShellControls &&
-                  (effectiveCreateNamedPane !== undefined ||
-                    (effectiveSplitWithSession !== undefined &&
-                      splitCandidates !== undefined &&
-                      splitCandidates.length > 0))) ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    {effectiveToggleMaximize !== undefined ? (
-                      <DropdownMenuItem data-ui="pane-fullscreen-toggle" onSelect={effectiveToggleMaximize}>
-                        {isMaximizedPane ? (
-                          <ArrowsInSimple
-                            size={14}
-                            className="shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <ArrowsOutSimple
-                            size={14}
-                            className="shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="text-ui-sm">
-                          {isMaximizedPane ? 'Restore split panes' : 'Expand pane fullscreen'}
-                        </span>
-                      </DropdownMenuItem>
-                    ) : null}
-                    {showShellControls && effectiveCreateNamedPane !== undefined ? (
-                      <DropdownMenuItem data-ui="new-pane-trigger" onSelect={effectiveCreateNamedPane}>
-                        <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                        <span className="text-ui-sm">New pane…</span>
-                      </DropdownMenuItem>
-                    ) : showShellControls &&
-                      effectiveSplitWithSession !== undefined &&
-                      splitCandidates !== undefined &&
-                      splitCandidates.length > 0 ? (
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger data-ui="split-pane-trigger">
-                          <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span className="text-ui-sm">Add to pane…</span>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
-                          <SplitCandidateMenuItems
-                            candidates={splitCandidates}
-                            onSelect={effectiveSplitWithSession}
-                          />
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
-                    ) : null}
-                  </>
-                ) : null}
-                <DropdownMenuSeparator />
-                <MenuItem
-                  icon={<GitBranch size={14} />}
-                  label="Duplicate from here (Fork)"
-                  hint="Start a new chat branch keeping this history"
-                  reason={forkReason}
-                  onSelect={fork}
-                />
-                <MenuItem
-                  icon={<Sparkle size={14} />}
-                  label="Summarize older messages (Compact)"
-                  hint="Free up memory without losing context"
-                  reason={compactReason}
-                  onSelect={compact}
-                />
-                <DropdownMenuSeparator />
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <span className="text-ui-sm">Export conversation…</span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-40">
-                    <DropdownMenuItem onSelect={() => exp.load('json')}>
-                      <span className="text-ui-sm">JSON…</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => exp.load('markdown')}>
-                      <span className="text-ui-sm">Markdown…</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuSeparator />
-                <MenuItem
-                  label={archived ? 'Restore to active list' : 'Archive'}
-                  hint={
-                    archived ? 'Move back into your active chats' : 'Hide from active list without deleting'
-                  }
-                  reason={null}
-                  onSelect={archive}
-                />
-                {onDeleteSession === undefined ? null : (
-                  <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
-                    <Trash size={14} className="shrink-0" aria-hidden="true" />
-                    <span className="text-ui-sm">Delete permanently…</span>
-                  </DropdownMenuItem>
-                )}
-                <ActionMenuItems
-                  location="thread.header.menu"
-                  scope={{
-                    workspaceId: session.workspaceId,
-                    sessionId: session.id,
-                    surface: 'thread.header',
-                  }}
-                />
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <ConversationActionsMenu
+              session={session}
+              showShellControls={showShellControls}
+              renameOpen={renameOpen}
+              onRenameOpenChange={onRenameOpenChange}
+              isMaximizedPane={isMaximizedPane}
+              onToggleMaximizePane={effectiveToggleMaximize}
+              splitCandidates={splitCandidates}
+              onRefusal={onConversationRefusal}
+              className={isSplitCell ? 'size-7 touch-or-compact:size-9' : 'size-7 touch-or-compact:size-9'}
+            />
           )}
 
           {showShellControls && onTogglePanel !== undefined ? (
-            <>
-              <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border/80" />
-              <PanelLauncher
-                hasSession={session !== undefined}
-                activePanel={activePanel}
-                waitingCount={waitingCount}
-                compact={isCompact}
-                onToggle={onTogglePanel}
-              />
-            </>
-          ) : null}
-
-          {showShellControls ? (
-            <ThemeControl labelClassName="hidden" triggerClassName="size-7 rounded-md" />
+            <PanelLauncher
+              hasSession={session !== undefined}
+              activePanel={activePanel}
+              waitingCount={waitingCount}
+              compact={isCompact}
+              onToggle={onTogglePanel}
+            />
           ) : null}
 
           {effectiveClosePane === undefined ? null : (
@@ -513,7 +283,7 @@ export function ThreadHeader({
               size="icon-sm"
               data-ui="close-pane"
               onClick={effectiveClosePane}
-              className="size-6 rounded-md text-muted-foreground/75 hover:text-foreground"
+              className="size-7 rounded-md text-muted-foreground/75 hover:text-foreground touch-or-compact:size-9"
             >
               <X size={12} aria-hidden="true" />
             </IconButton>
@@ -521,31 +291,36 @@ export function ThreadHeader({
         </div>
       </header>
 
-      {session === undefined ? null : (
-        <>
-          {action.refusal !== null || exp.refusal !== null ? (
-            <div className="shrink-0 border-b border-border bg-background px-3 py-2">
-              <RefusalNotice refusal={action.refusal ?? exp.refusal} />
-            </div>
-          ) : null}
-          <RenameDialog
-            key={session.id}
-            client={client}
-            session={session}
-            open={renameOpen}
-            onOpenChange={setRenameOpen}
-            onRenamed={(updated) => toast.push(`Renamed to “${updated.title ?? ''}”.`, 'success')}
-          />
-          <ExportDialog
-            session={session}
-            format={exp.format}
-            text={exp.text}
-            open={exp.open}
-            onOpenChange={exp.setOpen}
-            onCopy={exp.copy}
-          />
-        </>
+      {refusal === null ? null : (
+        <div className="shrink-0 border-b border-border bg-background px-3 py-2">
+          <RefusalNotice refusal={refusal} />
+        </div>
       )}
     </>
+  );
+}
+
+/** Hook-connected production adapter for `ThreadHeaderView`. */
+export function ThreadHeader(props: ThreadHeaderProps) {
+  const { status, compact, sessionsOpen, activePanel, onToggleSessions, onTogglePanel } = usePaneActions();
+  const [renameOpen, setRenameOpen] = useState(false);
+  // The menu owns its own action/export instances; the header only displays their
+  // refusals. Creating duplicate hooks here is what made `refusal` permanently null.
+  const [menuRefusal, setMenuRefusal] = useState<Refusal | null>(null);
+
+  return (
+    <ThreadHeaderView
+      {...props}
+      status={status}
+      compact={compact}
+      sessionsOpen={sessionsOpen}
+      activePanel={activePanel}
+      onToggleSessions={onToggleSessions}
+      onTogglePanel={onTogglePanel}
+      renameOpen={renameOpen}
+      onRenameOpenChange={setRenameOpen}
+      onConversationRefusal={setMenuRefusal}
+      refusal={menuRefusal}
+    />
   );
 }

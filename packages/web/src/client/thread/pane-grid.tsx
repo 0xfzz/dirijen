@@ -86,18 +86,8 @@ function resolveSplitLayoutNode(
   compact: boolean,
 ): PaneLayoutNode {
   if (compact) {
-    // Mobile stacks up to 2 visible panes vertically with a touch-friendly divider.
-    return (
-      findPaneTemplate('rows-2')?.layout ?? {
-        type: 'split',
-        id: 'pane-group:v2',
-        orientation: 'vertical',
-        children: [
-          { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
-          { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
-        ],
-      }
-    );
+    // Mobile renders a single full-height focused pane per page instead of vertical split slivers.
+    return { type: 'slot', id: 'slot-0', slotIndex: 0 };
   }
   const resolved = findPaneTemplate(template);
   if (resolved !== undefined && resolved.slotCount >= cells.length) {

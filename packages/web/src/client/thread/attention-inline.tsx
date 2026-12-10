@@ -137,12 +137,7 @@ export function AttentionInline({ block }: { block: AttentionBlock }) {
     <div className="space-y-2" data-live="true">
       {busy ? (
         <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-          <CircleNotch
-            size={12}
-            weight="duotone"
-            className="shrink-0 animate-spin text-info"
-            aria-hidden="true"
-          />
+          <CircleNotch size={12} className="shrink-0 animate-spin text-info" aria-hidden="true" />
           Sending your answer…
         </div>
       ) : null}

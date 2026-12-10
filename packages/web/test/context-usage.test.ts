@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import type { Block, Message } from '@dirijen/web-sdk';
 import {
   clampPercent,
+  compactionInFlight,
   contextDisplay,
   contextLevel,
   estimateTokens,
@@ -163,4 +164,33 @@ test('a mid-turn usage report is not counted twice', () => {
   // With only the previous turn's reading, the streaming reply is still added.
   const streaming = [msg('assistant', [{ type: 'text', text: 'y'.repeat(400) }])];
   assert.equal(liveContext(streaming, true, { contextTokens: 100 })?.tokens, 200);
+});
+
+test('a compaction in flight is visible to the composer, and gone once it lands', () => {
+  // The session is `working` with no turn streaming during a compaction, so the
+  // transcript is the only honest source for "this is compacting right now".
+  assert.equal(compactionInFlight([]), false);
+  assert.equal(
+    compactionInFlight([msg('assistant', [{ type: 'text', text: 'hi' }])]),
+    false,
+    'no compaction at all',
+  );
+  assert.equal(
+    compactionInFlight([
+      msg('assistant', [{ type: 'text', text: 'hi' }]),
+      msg('assistant', [{ type: 'compaction', status: 'started' }], 2),
+    ]),
+    true,
+  );
+  assert.equal(
+    compactionInFlight([
+      msg('assistant', [
+        { type: 'compaction', status: 'started' },
+        { type: 'text', text: 'meanwhile' },
+        { type: 'compaction', status: 'completed', tokensAfter: 100 },
+      ]),
+    ]),
+    false,
+    'the newest compaction decides: a later completed one ends the state',
+  );
 });

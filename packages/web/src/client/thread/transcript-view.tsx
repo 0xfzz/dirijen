@@ -1,25 +1,25 @@
-import type { Block, Message } from '@dirijen/web-sdk';
-import {
-  AttachmentStrip,
-  Badge,
-  Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  CopyButton,
-  EmptyState,
-  Skeleton,
-} from '@dirijen/web-sdk/ui';
-import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
-import { ArrowBendUpLeft, ArrowDown, CaretRight, ChatCircleDots, CircleNotch } from '@phosphor-icons/react';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DisplayTarget } from '../display/adapter.tsx';
-import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
-import { BlockView } from '../transcript/block-view.tsx';
-import { usageNumber } from '../transcript/status.ts';
+import type { Message } from '@dirijen/web-sdk';
+import { Button, EmptyState, Overridable, Skeleton, Slot } from '@dirijen/web-sdk/ui';
+import { ArrowDown, ChatCircleDots, CircleNotch } from '@phosphor-icons/react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { MessageRow } from './transcript-message-row.tsx';
+
+/**
+ * What a caller outside the transcript may ask of it.
+ *
+ * The pane used to reach back in with `paneRef.current.querySelector(...)` against
+ * selectors the transcript never rendered, so both methods were silent no-ops.
+ * A ref to this handle is the contract instead.
+ */
+export interface TranscriptViewportHandle {
+  scrollToBottom(): void;
+  scrollToMessage(messageId: string): void;
+}
 
 interface TranscriptViewProps {
   messages: readonly Message[];
+  /** Receives the imperative viewport handle, so nothing has to guess a selector. */
+  viewportRef?: RefObject<TranscriptViewportHandle | null> | undefined;
   loading: boolean;
   busy?: boolean;
   hasOlder?: boolean | undefined;
@@ -29,364 +29,16 @@ interface TranscriptViewProps {
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
 }
 
-/** Distance from the bottom, in px, that still counts as "pinned" (exceeds pb-16 = 64px padding). */
+/** Distance from the bottom, in px, within which auto-follow stays locked to the bottom edge. */
+const AUTO_FOLLOW_THRESHOLD = 8;
+/** Distance from the bottom, in px, before showing the Jump to latest pill (exceeds pb-16 = 64px). */
 const PIN_THRESHOLD = 72;
 const INITIAL_VISIBLE_MESSAGES = 60;
 const VISIBLE_WINDOW_STEP = 60;
-const MESSAGE_ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: 'auto 96px' } as const;
 
 function distanceFromBottom(node: HTMLElement): number {
   return node.scrollHeight - node.scrollTop - node.clientHeight;
 }
-
-const ACTIVITY_TYPES = new Set<Block['type']>(['tool_call', 'thinking', 'task', 'subagent']);
-
-function isActivityBlock(block: Block): boolean {
-  return typeof block === 'object' && block !== null && ACTIVITY_TYPES.has(block.type);
-}
-
-function isActiveOrFailed(block: Block): boolean {
-  if (block.type === 'tool_call') {
-    return block.status === 'pending' || block.status === 'in_progress' || block.status === 'failed';
-  }
-  if (block.type === 'task' || block.type === 'subagent') {
-    return block.status === 'running' || block.status === 'failed';
-  }
-  return false;
-}
-
-type Segment =
-  | { kind: 'single'; block: Block; startIndex: number }
-  | { kind: 'activity_group'; blocks: Block[]; startIndex: number };
-
-/**
- * Group runs of 3+ consecutive activity blocks (tool calls, thinking, tasks)
- * so huge agent turns don't bury the conversation in 50+ identical rows.
- * Runs of 1-2 blocks stay directly visible.
- */
-function segmentBlocks(blocks: readonly Block[]): Segment[] {
-  const segments: Segment[] = [];
-  let i = 0;
-  while (i < blocks.length) {
-    const current = blocks[i] as Block;
-    if (!isActivityBlock(current)) {
-      segments.push({ kind: 'single', block: current, startIndex: i });
-      i += 1;
-      continue;
-    }
-
-    const start = i;
-    const run: Block[] = [];
-    while (i < blocks.length && isActivityBlock(blocks[i] as Block)) {
-      run.push(blocks[i] as Block);
-      i += 1;
-    }
-
-    if (run.length >= 3) {
-      segments.push({ kind: 'activity_group', blocks: run, startIndex: start });
-    } else {
-      run.forEach((block, offset) => {
-        segments.push({ kind: 'single', block, startIndex: start + offset });
-      });
-    }
-  }
-  return segments;
-}
-
-type DiffBlock = Extract<Block, { type: 'diff' }>;
-
-/**
- * Attach sibling `diff` blocks carrying a `toolId` to their owning `tool_call`
- * inside the same message so harnesses like Codex render diffs inside one card
- * while orphan/unlinked diffs remain standalone `DiffBlockView` cards.
- */
-function foldLinkedDiffs(blocks: readonly Block[]): {
-  blocks: readonly Block[];
-  diffsByToolId: Map<string, DiffBlock[]>;
-} {
-  const toolIds = new Set<string>();
-  for (const block of blocks) {
-    if (typeof block === 'object' && block !== null && block.type === 'tool_call') {
-      toolIds.add(block.id);
-    }
-  }
-  if (toolIds.size === 0) return { blocks, diffsByToolId: new Map() };
-
-  const diffsByToolId = new Map<string, DiffBlock[]>();
-  const filtered: Block[] = [];
-  for (const block of blocks) {
-    if (
-      typeof block === 'object' &&
-      block !== null &&
-      block.type === 'diff' &&
-      block.toolId !== undefined &&
-      toolIds.has(block.toolId)
-    ) {
-      const existing = diffsByToolId.get(block.toolId);
-      if (existing) existing.push(block);
-      else diffsByToolId.set(block.toolId, [block]);
-      continue;
-    }
-    filtered.push(block);
-  }
-  return diffsByToolId.size > 0 ? { blocks: filtered, diffsByToolId } : { blocks, diffsByToolId };
-}
-
-function ActivityGroup({
-  blocks,
-  diffsByToolId,
-}: {
-  blocks: readonly Block[];
-  diffsByToolId: ReadonlyMap<string, readonly DiffBlock[]>;
-}) {
-  const hasAttention = blocks.some(isActiveOrFailed);
-  const [open, setOpen] = useState(hasAttention);
-
-  useEffect(() => {
-    if (hasAttention) setOpen(true);
-  }, [hasAttention]);
-
-  const tools = blocks.filter((b) => b.type === 'tool_call');
-  const thinking = blocks.filter((b) => b.type === 'thinking').length;
-  const failed = blocks.filter((b) => 'status' in b && b.status === 'failed').length;
-  const running = blocks.some(
-    (b) =>
-      (b.type === 'tool_call' && (b.status === 'in_progress' || b.status === 'pending')) ||
-      ((b.type === 'task' || b.type === 'subagent') && b.status === 'running'),
-  );
-
-  const summaryParts: string[] = [];
-  if (tools.length > 0) summaryParts.push(`${tools.length} tool${tools.length === 1 ? '' : 's'}`);
-  if (thinking > 0) summaryParts.push(`${thinking} thinking`);
-  const other = blocks.length - tools.length - thinking;
-  if (other > 0) summaryParts.push(`${other} step${other === 1 ? '' : 's'}`);
-
-  return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      data-block="activity_group"
-      className="overflow-hidden rounded-lg border border-border/70 bg-muted/20"
-    >
-      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/40">
-        {running ? (
-          <CircleNotch
-            size={13}
-            weight="duotone"
-            className="shrink-0 animate-spin text-info"
-            aria-hidden="true"
-          />
-        ) : (
-          <CaretRight
-            size={13}
-            className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trig:rotate-90"
-            aria-hidden="true"
-          />
-        )}
-        <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
-          {running ? 'Running steps' : 'Steps'} · {summaryParts.join(', ')}
-        </span>
-        {failed > 0 ? (
-          <Badge variant="destructive-subtle" size="sm">
-            {failed} failed
-          </Badge>
-        ) : !running ? (
-          <Badge variant="secondary" size="sm">
-            {blocks.length} done
-          </Badge>
-        ) : null}
-      </CollapsibleTrigger>
-      <CollapsibleContent className="space-y-1.5 border-t border-border/50 p-2">
-        {blocks.map((block, offset) => (
-          <BlockView
-            // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
-            key={offset}
-            block={block}
-            linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
-          />
-        ))}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function messagePlainText(message: Message): string {
-  return message.blocks
-    .filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text')
-    .map((b) => b.text)
-    .join('\n\n')
-    .trim();
-}
-
-function formatUsageSummary(block: Extract<Block, { type: 'usage' }>): string | null {
-  const parts: string[] = [];
-  if (block.inputTokens !== undefined) parts.push(`in ${usageNumber(block.inputTokens)}`);
-  if (block.outputTokens !== undefined) parts.push(`out ${usageNumber(block.outputTokens)}`);
-  if (block.cachedInputTokens !== undefined) parts.push(`cached ${usageNumber(block.cachedInputTokens)}`);
-  if (block.contextTokens !== undefined) {
-    parts.push(
-      block.contextWindow === undefined
-        ? `ctx ${usageNumber(block.contextTokens)}`
-        : `ctx ${usageNumber(block.contextTokens)}/${usageNumber(block.contextWindow)}`,
-    );
-  }
-  if (block.costUsd !== undefined) parts.push(`$${block.costUsd.toFixed(4)}`);
-  return parts.length === 0 ? null : parts.join(' · ');
-}
-
-const MessageRow = memo(function MessageRow({
-  message,
-  resolveAttachmentUrl,
-}: {
-  message: Message;
-  resolveAttachmentUrl?: ((url: string) => string) | undefined;
-}) {
-  const isUser = message.role === 'user';
-  const isSubagent = message.agentId !== undefined;
-
-  const attachments = message.attachments ?? [];
-  const hasAttachments = attachments.length > 0;
-  const hideSyntheticBody = isUser && hasAttachments && message.syntheticText === true;
-
-  const plainText = messagePlainText(message);
-  const trailingBlock = message.blocks.at(-1);
-  const trailingUsage =
-    !isUser && trailingBlock !== undefined && trailingBlock.type === 'usage' ? trailingBlock : null;
-  const rawDisplayBlocks = trailingUsage === null ? message.blocks : message.blocks.slice(0, -1);
-  const { blocks: displayBlocks, diffsByToolId } = isUser
-    ? { blocks: rawDisplayBlocks, diffsByToolId: new Map<string, DiffBlock[]>() }
-    : foldLinkedDiffs(rawDisplayBlocks);
-  const segments = isUser ? null : segmentBlocks(displayBlocks);
-  const usageText = trailingUsage === null ? null : formatUsageSummary(trailingUsage);
-  const timeText = message.at > 0 ? formatRelativeTime(message.at) : '';
-
-  return (
-    <div
-      data-role={message.role}
-      data-agent-id={message.agentId ?? undefined}
-      style={MESSAGE_ROW_STYLE}
-      className={isUser ? 'group flex min-w-0 justify-end' : 'group flex min-w-0 justify-start'}
-    >
-      <DisplayTarget
-        input={{
-          id: `msg:${message.id}`,
-          domain: 'transcript.message',
-          kind: message.role,
-          surface: 'transcript',
-          payload: message,
-          context: { message, compact: false },
-        }}
-        fallback={
-          <div
-            className={[
-              'min-w-0',
-              isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
-              isSubagent ? 'border-l-2 border-border pl-3' : '',
-            ].join(' ')}
-          >
-            {isSubagent ? (
-              <div className="mb-1 flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-                <Badge variant="outline">Agent</Badge>
-                <span className="truncate font-mono">{message.agentId}</span>
-              </div>
-            ) : null}
-
-            {hasAttachments ? (
-              <AttachmentStrip
-                variant="transcript"
-                align={isUser ? 'end' : 'start'}
-                resolveUrl={resolveAttachmentUrl}
-                className="max-w-full"
-                items={attachments.map((att, index) => ({
-                  key: att.id ?? `${message.id}-att-${index}`,
-                  name: att.name,
-                  mediaType: att.mediaType,
-                  size: att.size,
-                  previewUrl:
-                    att.previewUrl ??
-                    (att.uri?.startsWith('data:') || att.uri?.startsWith('http') ? att.uri : undefined),
-                }))}
-              />
-            ) : null}
-
-            {hideSyntheticBody ? null : (
-              <div
-                className={
-                  isUser
-                    ? 'min-w-0 max-w-full space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-elev-1'
-                    : 'min-w-0 max-w-full space-y-2.5'
-                }
-              >
-                {message.blocks.length === 0 ? (
-                  <div className="text-ui-sm text-muted-foreground">(empty message)</div>
-                ) : isUser || segments === null ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
-                  message.blocks.map((block, index) => <BlockView key={index} block={block} plain />)
-                ) : (
-                  segments.map((seg) =>
-                    seg.kind === 'activity_group' ? (
-                      <ActivityGroup
-                        key={`grp-${seg.startIndex}`}
-                        blocks={seg.blocks}
-                        diffsByToolId={diffsByToolId}
-                      />
-                    ) : (
-                      <BlockView
-                        key={`blk-${seg.startIndex}`}
-                        block={seg.block}
-                        linkedDiffs={
-                          seg.block.type === 'tool_call' ? diffsByToolId.get(seg.block.id) : undefined
-                        }
-                      />
-                    ),
-                  )
-                )}
-              </div>
-            )}
-
-            {!isUser &&
-            (usageText !== null || message.model !== undefined || plainText !== '' || timeText !== '') ? (
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-ui-2xs text-subtle-foreground">
-                {message.model !== undefined ? <span className="font-mono">{message.model}</span> : null}
-                {usageText !== null ? (
-                  <span data-block="usage" className="font-mono">
-                    {usageText}
-                  </span>
-                ) : null}
-                {timeText !== '' ? <span>{timeText}</span> : null}
-                {plainText !== '' ? (
-                  <CopyButton
-                    text={plainText}
-                    label="Copy message"
-                    iconSize={12}
-                    className="text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
-                  />
-                ) : null}
-              </div>
-            ) : isUser && (timeText !== '' || plainText !== '') ? (
-              <div className="mt-1 flex items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
-                {plainText !== '' ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Reuse prompt in composer"
-                    title="Reuse in composer"
-                    onClick={() => loadPromptInComposer(plainText)}
-                    className="size-6 text-subtle-foreground hover:text-foreground"
-                  >
-                    <ArrowBendUpLeft size={12} aria-hidden="true" />
-                  </Button>
-                ) : null}
-                {timeText !== '' ? <span>{timeText}</span> : null}
-              </div>
-            ) : null}
-          </div>
-        }
-      />
-    </div>
-  );
-});
 
 /**
  * The scrolling thread.
@@ -404,9 +56,12 @@ export function TranscriptView({
   initialVisibleCount = INITIAL_VISIBLE_MESSAGES,
   onLoadOlder,
   resolveAttachmentUrl,
+  viewportRef,
 }: TranscriptViewProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
+  const autoFollowRef = useRef(true);
+  const touchStartYRef = useRef<number | null>(null);
   const pinnedRef = useRef(true);
   const [pinned, setPinned] = useState(true);
   const metricsRef = useRef({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 });
@@ -427,6 +82,23 @@ export function TranscriptView({
       setVisibleLimit(initialVisibleCount);
     }
   }
+
+  useEffect(() => {
+    if (viewportRef === undefined) return;
+    viewportRef.current = {
+      scrollToBottom: () => {
+        const node = scrollerRef.current;
+        if (node !== null) node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
+      },
+      scrollToMessage: (messageId: string) => {
+        const node = scrollerRef.current?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+        if (node instanceof HTMLElement) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      },
+    };
+    return () => {
+      viewportRef.current = null;
+    };
+  }, [viewportRef]);
 
   const hiddenCount = Math.max(0, messages.length - visibleLimit);
   const visibleMessages = useMemo(
@@ -478,6 +150,37 @@ export function TranscriptView({
     cancelLayoutSettle();
   }, [cancelJump, cancelLayoutSettle]);
 
+  const handleWheel = useCallback(
+    (event: WheelEvent): void => {
+      cancelUserScroll();
+      if (event.deltaY < -1) {
+        autoFollowRef.current = false;
+      }
+    },
+    [cancelUserScroll],
+  );
+
+  const handleTouchStart = useCallback(
+    (event: TouchEvent): void => {
+      const touch = event.touches[0];
+      touchStartYRef.current = touch === undefined ? null : touch.clientY;
+      cancelUserScroll();
+    },
+    [cancelUserScroll],
+  );
+
+  const handleTouchMove = useCallback(
+    (event: TouchEvent): void => {
+      cancelUserScroll();
+      const touch = event.touches[0];
+      const startY = touchStartYRef.current;
+      if (touch !== undefined && startY !== null && touch.clientY - startY > 4) {
+        autoFollowRef.current = false;
+      }
+    },
+    [cancelUserScroll],
+  );
+
   const scheduleLayoutSnap = useCallback((): void => {
     layoutSettlingRef.current = true;
     snapToBottom();
@@ -488,7 +191,7 @@ export function TranscriptView({
     if (typeof requestAnimationFrame === 'function') {
       layoutRafRef.current = requestAnimationFrame(() => {
         layoutRafRef.current = null;
-        if (pinnedRef.current) snapToBottom();
+        if (autoFollowRef.current) snapToBottom();
         layoutSettlingRef.current = false;
       });
     } else {
@@ -498,6 +201,7 @@ export function TranscriptView({
 
   const jumpToLatest = useCallback((): void => {
     cancelJump();
+    autoFollowRef.current = true;
     pinnedRef.current = true;
     setPinned(true);
     const node = scrollerRef.current;
@@ -553,22 +257,30 @@ export function TranscriptView({
       return;
     }
 
-    if (layoutSettlingRef.current && pinnedRef.current && scrollTop >= prev.scrollTop - 2) {
+    if (layoutSettlingRef.current && autoFollowRef.current && scrollTop >= prev.scrollTop - 0.5) {
       if (distance > 2) snapToBottom();
       return;
     }
 
-    // Shrinking viewport (switching pane/composer height, mobile keyboard) or streaming growth can emit
-    // a transient scroll event after ResizeObserver already touched metricsRef; keep pinned.
+    // Only keep auto-follow locked across layout/viewport resizes when already following the bottom edge.
+    // Never snap back down if the user scrolled slightly up or stopped in the bottom padding below Copy.
     const boxShrankOrGrew = clientHeight < prevBox.clientHeight || scrollHeight > prevBox.scrollHeight;
     if (
-      pinnedRef.current &&
-      distance > PIN_THRESHOLD &&
-      scrollTop >= prev.scrollTop - 2 &&
+      autoFollowRef.current &&
+      distance > AUTO_FOLLOW_THRESHOLD &&
+      scrollTop >= prev.scrollTop - 0.5 &&
       (clientHeight < prev.clientHeight || scrollHeight > prev.scrollHeight || boxShrankOrGrew)
     ) {
       snapToBottom();
       return;
+    }
+
+    if (scrollTop < prev.scrollTop - 0.5 && distance > AUTO_FOLLOW_THRESHOLD) {
+      autoFollowRef.current = false;
+    } else if (distance <= AUTO_FOLLOW_THRESHOLD) {
+      autoFollowRef.current = true;
+    } else if (!autoFollowRef.current && distance > AUTO_FOLLOW_THRESHOLD) {
+      autoFollowRef.current = false;
     }
 
     const next = distance <= PIN_THRESHOLD;
@@ -598,7 +310,7 @@ export function TranscriptView({
       return;
     }
     void visibleMessages;
-    if (pinnedRef.current) snapToBottom();
+    if (autoFollowRef.current) snapToBottom();
   }, [snapToBottom, visibleMessages]);
 
   // Keep pinned when async blocks, pane switches, or viewport/keyboard resizes change transcript height.
@@ -609,13 +321,15 @@ export function TranscriptView({
     const observer = new ResizeObserver(() => {
       const node = scrollerRef.current;
       if (node === null) return;
-      if (pinnedRef.current) {
+      if (autoFollowRef.current) {
         scheduleLayoutSnap();
         return;
       }
-      if (distanceFromBottom(node) <= PIN_THRESHOLD) {
-        pinnedRef.current = true;
-        setPinned(true);
+      const dist = distanceFromBottom(node);
+      const nextPinned = dist <= PIN_THRESHOLD;
+      if (pinnedRef.current !== nextPinned) {
+        pinnedRef.current = nextPinned;
+        setPinned(nextPinned);
       }
       metricsRef.current = {
         scrollTop: node.scrollTop,
@@ -630,7 +344,7 @@ export function TranscriptView({
 
   // The first paint of a loaded thread should start at the bottom.
   useEffect(() => {
-    if (!loading && pinnedRef.current) {
+    if (!loading && autoFollowRef.current) {
       snapToBottom();
       const node = scrollerRef.current;
       if (node !== null) {
@@ -642,16 +356,18 @@ export function TranscriptView({
   useEffect(() => {
     const node = scrollerRef.current;
     if (node === null) return cancelUserScroll;
-    node.addEventListener('touchmove', cancelUserScroll, { passive: true });
-    node.addEventListener('wheel', cancelUserScroll, { passive: true });
+    node.addEventListener('touchstart', handleTouchStart, { passive: true });
+    node.addEventListener('touchmove', handleTouchMove, { passive: true });
+    node.addEventListener('wheel', handleWheel, { passive: true });
     node.addEventListener('mousedown', cancelJump);
     return () => {
       cancelUserScroll();
-      node.removeEventListener('touchmove', cancelUserScroll);
-      node.removeEventListener('wheel', cancelUserScroll);
+      node.removeEventListener('touchstart', handleTouchStart);
+      node.removeEventListener('touchmove', handleTouchMove);
+      node.removeEventListener('wheel', handleWheel);
       node.removeEventListener('mousedown', cancelJump);
     };
-  }, [cancelJump, cancelUserScroll]);
+  }, [cancelJump, cancelUserScroll, handleTouchMove, handleTouchStart, handleWheel]);
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -679,41 +395,50 @@ export function TranscriptView({
               </Button>
             </div>
           ) : null}
+          <Slot id="transcript.above" context={{ messages, busy }} />
           {loading && messages.length === 0 ? (
-            <div className="space-y-4 py-8">
-              <div className="flex justify-end">
-                <Skeleton className="h-10 w-56 rounded-2xl" />
-              </div>
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-4 w-1/2" />
-              </div>
-              <div className="text-center text-ui-xs text-muted-foreground">Loading conversation…</div>
-            </div>
+            <Overridable
+              id="transcript.loading"
+              props={{ loading }}
+              fallback={() => (
+                <div className="space-y-4 py-8">
+                  <div className="flex justify-end">
+                    <Skeleton className="h-10 w-56 rounded-2xl" />
+                  </div>
+                  <div className="space-y-2">
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-4 w-1/2" />
+                  </div>
+                  <div className="text-center text-ui-xs text-muted-foreground">Loading conversation…</div>
+                </div>
+              )}
+            />
           ) : messages.length === 0 ? (
-            <div className="py-8">
-              <EmptyState
-                size="compact"
-                surface="card"
-                icon={<ChatCircleDots size={18} aria-hidden="true" />}
-                title="No messages yet"
-                hint="Send a prompt below to get started."
-              />
-            </div>
+            <Overridable
+              id="transcript.empty"
+              props={{ busy }}
+              fallback={() => (
+                <div className="py-8">
+                  <EmptyState
+                    size="compact"
+                    surface="card"
+                    icon={<ChatCircleDots size={18} aria-hidden="true" />}
+                    title="No messages yet"
+                    hint="Send a prompt below to get started."
+                  />
+                </div>
+              )}
+            />
           ) : (
             visibleMessages.map((message) => (
               <MessageRow key={message.id} message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
             ))
           )}
+          <Slot id="transcript.below" context={{ messages, busy }} />
           {busy ? (
             <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-              <CircleNotch
-                size={13}
-                weight="duotone"
-                className="shrink-0 animate-spin text-info"
-                aria-hidden="true"
-              />
+              <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
               <span>Working…</span>
             </div>
           ) : null}
@@ -733,7 +458,7 @@ export function TranscriptView({
             onClick={jumpToLatest}
             className="pointer-events-auto h-8 gap-1.5 bg-background/95 px-3 text-ui-xs shadow-elev-2 backdrop-blur-xs touch-manipulation"
           >
-            <ArrowDown size={13} weight="bold" aria-hidden="true" />
+            <ArrowDown size={13} aria-hidden="true" />
             <span>Jump to latest</span>
           </Button>
         </div>

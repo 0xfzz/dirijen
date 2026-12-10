@@ -14,7 +14,7 @@ import {
   Slot,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretRight, Columns, DotsThreeVertical, PencilSimple, Trash, X } from '@phosphor-icons/react';
+import { CaretRight, Columns, DotsThree, PencilSimple, Trash, X } from '@phosphor-icons/react';
 import { PaneTemplatePreview } from '../thread/pane-template-preview.tsx';
 import { defaultTemplateForCount, getPaneTemplateSlotCount } from '../thread/panes.ts';
 import { sessionListTitle } from './session-title.ts';
@@ -24,6 +24,7 @@ import type { TopLevelPaneEntry } from './workspace-grouping.ts';
 interface PaneSectionProps {
   readonly entries: readonly TopLevelPaneEntry[];
   readonly activePaneId?: string | null | undefined;
+  readonly selectedId?: string | null | undefined;
   readonly onOpenPane: (pane: Pane, focusSessionId?: string) => void;
   readonly onEditPane: (pane: Pane) => void;
   readonly onDeletePane: (pane: Pane) => void;
@@ -35,6 +36,7 @@ interface PaneSectionProps {
 function PaneCard({
   entry: { pane, sessions },
   isActive,
+  selectedId,
   onOpenPane,
   onEditPane,
   onDeletePane,
@@ -44,6 +46,7 @@ function PaneCard({
 }: {
   readonly entry: TopLevelPaneEntry;
   readonly isActive: boolean;
+  readonly selectedId?: string | null | undefined;
   readonly onOpenPane: (pane: Pane, focusSessionId?: string) => void;
   readonly onEditPane: (pane: Pane) => void;
   readonly onDeletePane: (pane: Pane) => void;
@@ -66,17 +69,23 @@ function PaneCard({
       data-drop-target={dropActive ? 'true' : undefined}
       {...dropProps}
       className={cn(
-        'rounded-lg p-1 transition-colors',
-        isActive ? 'bg-sidebar-accent/70' : '',
-        dropActive ? 'ring-2 ring-primary/70' : '',
+        'mb-3 transition-colors last:mb-0',
+        dropActive ? 'rounded-lg bg-sidebar-accent/45 ring-2 ring-primary/60' : '',
       )}
     >
-      <div className="group/pane flex items-center gap-1">
+      <div
+        className={cn(
+          'group/pane flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors',
+          isActive
+            ? 'bg-sidebar-accent text-foreground'
+            : 'text-foreground/90 hover:bg-sidebar-accent/55 hover:text-foreground',
+        )}
+      >
         <CollapsibleTrigger
           aria-label={`Toggle ${pane.name}`}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground [&[data-state=open]>svg]:rotate-90"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-foreground [&[data-state=open]>svg]:rotate-90"
         >
-          <CaretRight size={10} weight="bold" className="transition-transform" aria-hidden="true" />
+          <CaretRight size={12} className="transition-transform" aria-hidden="true" />
         </CollapsibleTrigger>
 
         <Button
@@ -89,62 +98,79 @@ function PaneCard({
             onOpenPane(pane);
             onNavigated?.();
           }}
-          className={cn(
-            'h-7 min-w-0 flex-1 justify-start gap-1.5 px-1.5 text-ui-xs font-semibold',
-            isActive ? 'text-foreground' : 'text-foreground/90 hover:text-foreground',
-          )}
+          className="h-7 min-w-0 flex-1 justify-start gap-1.5 px-1 text-ui-xs font-semibold hover:bg-transparent"
         >
           <PaneTemplatePreview template={template} size="sm" className="shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate text-left">{pane.name}</span>
-          <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
-            {`${sessions.length}/${slotCount}`}
-          </span>
         </Button>
 
-        <Slot id="pane.card.actions" context={{ pane, sessions, isActive }} className="flex items-center" />
+        <Slot
+          id="pane.card.actions"
+          context={{ pane, sessions, isActive }}
+          className="flex shrink-0 items-center"
+        />
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Pane menu for ${pane.name}`}
-              className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/pane:opacity-100 focus-within:opacity-100 hover:text-foreground"
-            >
-              <DotsThreeVertical size={12} weight="bold" aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem
-              onSelect={() => {
-                onOpenPane(pane);
-                onNavigated?.();
-              }}
-            >
-              <Columns size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span>Open pane</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onEditPane(pane)}>
-              <PencilSimple size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span>Edit pane…</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => onDeletePane(pane)}>
-              <Trash size={13} className="shrink-0" aria-hidden="true" />
-              <span>Delete pane</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="relative flex h-6 min-w-7 shrink-0 items-center justify-end">
+          <span className="font-mono text-ui-2xs text-muted-foreground/80 tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0">
+            {`${sessions.length}/${slotCount}`}
+          </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Pane menu for ${pane.name}`}
+                className="absolute inset-0 size-6 text-muted-foreground opacity-0 transition-opacity group-hover/pane:opacity-100 group-focus-within/pane:opacity-100 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-foreground"
+              >
+                <DotsThree size={14} aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                onSelect={() => {
+                  onOpenPane(pane);
+                  onNavigated?.();
+                }}
+              >
+                <Columns size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>Open pane</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onEditPane(pane)}>
+                <PencilSimple size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>Edit pane…</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => onDeletePane(pane)}>
+                <Trash size={13} className="shrink-0" aria-hidden="true" />
+                <span>Delete pane</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
-      <CollapsibleContent className="mt-1">
+      <CollapsibleContent className="mt-0.5">
         {sessions.length > 0 ? (
-          <ul className="ml-2 space-y-0.5 border-l border-border/70 pl-1.5">
+          <ul className="ml-2 space-y-0.5 border-l border-sidebar-border/70 pl-1.5">
             {sessions.map(({ session, workspaceName }) => {
               const label = sessionListTitle(session);
+              const isSelected = session.id === selectedId;
               return (
-                <li key={session.id} className="group/panerow flex items-center gap-1">
+                <li
+                  key={session.id}
+                  className={cn(
+                    'group/panerow relative flex h-7 items-center gap-1 rounded-md px-1.5 transition-colors',
+                    isSelected
+                      ? 'bg-sidebar-accent/70 text-foreground'
+                      : 'text-foreground/90 hover:bg-sidebar-accent/55 hover:text-foreground',
+                  )}
+                >
+                  <Slot
+                    id="sidebar.session.overlay"
+                    context={{ session }}
+                    className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-md"
+                  />
                   <Button
                     type="button"
                     variant="ghost"
@@ -153,27 +179,29 @@ function PaneCard({
                       onOpenPane(pane, session.id);
                       onNavigated?.();
                     }}
-                    className="h-7 min-w-0 flex-1 justify-start gap-1.5 px-1.5 font-normal text-foreground/90 hover:text-foreground"
+                    className="h-7 min-w-0 flex-1 justify-start px-0.5 font-normal text-inherit hover:bg-transparent hover:text-inherit"
                   >
                     <span className="min-w-0 flex-1 truncate text-left text-ui-xs">{label}</span>
-                    <span className="max-w-20 shrink-0 truncate font-mono text-ui-2xs text-muted-foreground">
+                  </Button>
+                  <div className="relative flex h-6 min-w-16 shrink-0 items-center justify-end">
+                    <span className="max-w-16 truncate text-ui-2xs text-muted-foreground/75 transition-opacity group-hover/panerow:opacity-0 group-focus-within/panerow:opacity-0">
                       {workspaceName}
                     </span>
-                  </Button>
-                  <IconButton
-                    label={`Remove ${label} from ${pane.name}`}
-                    size="icon-sm"
-                    onClick={() => onRemoveSessionFromPane(session.id, pane.id)}
-                    className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/panerow:opacity-100 hover:text-foreground"
-                  >
-                    <X size={11} aria-hidden="true" />
-                  </IconButton>
+                    <IconButton
+                      label={`Remove ${label} from ${pane.name}`}
+                      size="icon-sm"
+                      onClick={() => onRemoveSessionFromPane(session.id, pane.id)}
+                      className="absolute inset-0 ml-auto size-6 text-muted-foreground opacity-0 transition-opacity group-hover/panerow:opacity-100 group-focus-within/panerow:opacity-100 focus-visible:opacity-100 hover:text-destructive"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </IconButton>
+                  </div>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p className="ml-2 border-l border-border/70 px-2 py-1 text-ui-2xs text-muted-foreground">
+          <p className="ml-2 border-l border-sidebar-border/70 px-2 py-1 text-ui-2xs text-muted-foreground">
             Empty grid — drag sessions from workspaces or click a slot
           </p>
         )}
@@ -191,6 +219,7 @@ function PaneCard({
 export function PaneSection({
   entries,
   activePaneId,
+  selectedId,
   onOpenPane,
   onEditPane,
   onDeletePane,
@@ -206,6 +235,7 @@ export function PaneSection({
       props={{
         entries,
         activePaneId,
+        selectedId,
         onOpenPane,
         onEditPane,
         onDeletePane,
@@ -220,6 +250,7 @@ export function PaneSection({
               key={entry.pane.id}
               entry={entry}
               isActive={activePaneId === entry.pane.id}
+              selectedId={selectedId}
               onOpenPane={onOpenPane}
               onEditPane={onEditPane}
               onDeletePane={onDeletePane}

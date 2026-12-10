@@ -21,7 +21,11 @@ import {
   sessionTitle,
 } from '../src/client/sidebar/session-title.ts';
 import { groupSessionsByWorkspace } from '../src/client/sidebar/workspace-grouping.ts';
-import { filterModels, modelDisplayName } from '../src/client/thread/controls/model-filter.ts';
+import {
+  filterModels,
+  matchesModelQuery,
+  modelDisplayName,
+} from '../src/client/thread/controls/model-filter.ts';
 
 function makeSession(overrides: Partial<Session> = {}): Session {
   return {
@@ -131,6 +135,46 @@ test('filterModels searches both id and display name case-insensitively', () => 
   );
   assert.equal(modelDisplayName(catalogue, 'claude-sonnet-4-6'), 'Sonnet 4.6');
   assert.equal(modelDisplayName(catalogue, 'custom-id'), 'custom-id');
+});
+
+test('filterModels indexes multi-word queries across id segments', () => {
+  const catalogue = [
+    { id: 'opencode-go/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'opencode-go/qwen3.8-flash', name: 'Qwen 3.8 Flash' },
+    { id: 'openai-codex/gpt-5.6-luna', name: 'GPT-5.6 Luna' },
+    { id: 'claude-sonnet-4-6', name: 'Sonnet 4.6' },
+  ];
+
+  assert.deepEqual(
+    filterModels(catalogue, 'deep open').map((m) => m.id),
+    ['opencode-go/deepseek-v4.1-flash'],
+    'provider and family tokens match even when separated in the id',
+  );
+  assert.deepEqual(
+    filterModels(catalogue, 'OPEN DEEP').map((m) => m.id),
+    ['opencode-go/deepseek-v4.1-flash'],
+    'query order and case do not matter',
+  );
+  assert.deepEqual(
+    filterModels(catalogue, 'codex luna').map((m) => m.id),
+    ['openai-codex/gpt-5.6-luna'],
+  );
+  assert.deepEqual(
+    filterModels(catalogue, '4.6 sonnet').map((m) => m.id),
+    ['claude-sonnet-4-6'],
+  );
+  assert.deepEqual(
+    filterModels(catalogue, 'deep qwen').map((m) => m.id),
+    [],
+    'every query term must match the same model',
+  );
+  assert.deepEqual(
+    filterModels(catalogue, 'gpt5').map((m) => m.id),
+    ['openai-codex/gpt-5.6-luna'],
+    'joined id tokens stay searchable',
+  );
+  assert.equal(matchesModelQuery('harness default', 'default harness'), true);
+  assert.equal(matchesModelQuery('harness default', 'custom model'), false);
 });
 
 test('groupSessionsByWorkspace groups sessions strictly under folderless workspaces', () => {

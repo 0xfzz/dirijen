@@ -16,7 +16,14 @@ In the PRD's order (`prds/07-prd/09-architecture.md` §9.2), and nothing else:
 3. **render a chat UI** — against those routes, never against core directly.
 
 If a chat capability cannot be expressed through interface B, the fix belongs in
-**B**, not here. That is rule **R2**, and it is what makes this package evidence that
+**B**, not here.
+
+A harness is **discovered, not imported**: `src/server/harnesses/discovery.ts` scans the
+tier roots (`cli` → `workspace` → `npm` → `user` → `builtin`), `storage.ts` owns the
+managed install directory, and `manager.ts` loads a manifest, imports its entry, calls
+`createAdapter(settings)`, and registers the result with core — hot, and undoable.
+`--no-default-adapters` boots with zero built-ins; `--adapter` / `--adapter-dir` add
+roots, exactly as the CLI does. That is rule **R2**, and it is what makes this package evidence that
 core's API is complete rather than merely plausible.
 
 ```
@@ -108,11 +115,13 @@ never cached. Registration is skipped for the `--watch` build.
 
 ## Interface C & UI surfaces
 
-91 HTTP/SSE routes mounted across 15 route modules through `src/server/wire.ts` and `src/server/routes/*`.
+100 HTTP/SSE routes mounted across 16 route modules through `src/server/wire.ts` and `src/server/routes/*`.
 Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
 which explicitly exempts utility/client-owned routes for `/api/health`, `/api/auth/*`,
 `/api/logs*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`,
-drafts/history, and `/api/plugins/*`, adding `POST /api/plugins/:id/reload` and `GET/PUT/DELETE /api/plugins/:id/kv`). Notable additions beyond basic session CRUD include
+drafts/history, and `/api/plugins/*`, adding `POST /api/plugins/:id/reload` and `GET/PUT/DELETE /api/plugins/:id/kv`;
+the nine harness control-plane routes in `/api/adapters/*` are held to the same rule one level up —
+each must call the host's `AdapterHarnessManager`). Notable additions beyond basic session CRUD include
 `POST /api/auth/{login,refresh,logout}` and `GET /api/auth/status`, `GET/POST/PATCH/DELETE /api/panes*`,
 `POST /api/sessions/resume-native` (`importNative`), `GET /api/sessions/:id/history` (`nativeHistory`),
 `GET /api/sessions/:id/mcp` (`mcpServers`), `GET /api/sessions/:id/files/*`,
@@ -135,8 +144,10 @@ with `Authorization: Bearer` headers, proactive + reactive refresh on `401`, and
 Key UI workflows in `src/client/`:
 - **Path routing & self-hosted extensions**: `/session/<id>`, `/pane/<id>` (a saved pane, the only form a split takes), `/plugins`, `/gallery`, plus plugin-contributed overlay pages (`ExtensionPoints.overlayPage`); legacy `?session=`/`?pane=` links are rewritten once on boot. Built-in pages, sidebar views (`ExtensionPoints.sidebarView`), inspector panels (`ExtensionPoints.inspectorPanel`), file previewers (`ExtensionPoints.filePreviewer`), composer completion providers (`ExtensionPoints.completionProvider`), `<ScopeProvider>` subtrees, `HostStore`, `CommandBus`, `<ActionBar>` / `<ActionMenuItems>`, and SSE `plugin.lifecycle` hot-sync (`?rev=`) use the exact same extension substrate exposed to external plugins.
 - **Three-region shell & consolidated chrome**: resizable sessions sidebar (workspace-grouped cards with deterministic OKLab surface accents, `Panes` section, `Active`/`Archived` tabs, `Cmd/Ctrl+K` filter, compact `⋯` new menu & `Tools & settings` footer menu), main thread (`OnboardingState`, `WorkspacePaneBar` multi-pane split tabs & layout templates up to 4 concurrent panes with 1 shared composer, split pickers prioritizing Dirijen-created/named sessions over adopted CLI history, mobile swipe modes via `pane-swipe-intent.ts`, `SessionCwdContextBar` showing full CWD path + live git branch/dirty popover, `TranscriptView` with `Load older` native history paging, slash-command / `@file` / past-prompts & mode menus under composer `+`, attachment uploads/previews, `ModelChip`, `McpChip`, `ContextMeter`, `ExportDialog`, `RenameDialog`, `DeleteSessionDialog`), and right-side **Inspector** (`DetailPanel`) with **Overview**, **Tools**, **Files** (virtualized code/JSON, Markdown, CSV, plus Flyfish `@file-viewer/*` universal previewer for PDF/Office/diagrams/images/3D/binary with zoom dropdown), **Changes** (staged/unstaged/untracked diffs with expandable context), **MCP**, and live **Logs** (`LogsPanel` streaming `/api/logs/stream` and `/api/events`).
-- **Searchable model picker**: `ModelSearchList` in `OnboardingState` (`AssistantModelPopover`) and composer `ModelChip` supports substring matching across id/name, Enter-to-select, and custom model ID fallback.
+- **Searchable model picker**: `ModelSearchList` in `OnboardingState` (`AssistantModelPopover`) and composer `ModelChip` indexes provider, family, and version tokens from each model id/name, so multi-word queries like `deep open` find ids such as `opencode-go/deepseek-v4.1-flash`. It ranks contiguous matches first, supports Enter-to-select, and keeps the custom model ID fallback.
 - **Native session import & starters**: accessible from onboarding options (`+`) alongside folder and workspace target selectors.
+- **Settings → Harnesses**: the harness control plane in the browser. `src/client/harnesses/` lists every managed harness from `GET /api/adapters/catalog`, renders each harness's **own** label, light/dark icons (`iconUrls`) and `settingsSchema` through the shared `<SchemaSettingsForm />`, and installs (preview → install), enables/disables, re-probes, hot-reloads, re-configures, and uninstalls — all without a server restart. The page is wrapped in `<Overridable id="settings.harnesses">` with `harnesses.actions` / `harnesses.above` / `harnesses.below` slots, so a plugin can wrap or replace it.
+- **Zero harness knowledge in the client**: `src/client/lib/harness-meta.tsx` holds a single `AdapterMetaRegistry` hydrated from the host (`info.adapters`, then decorated `client.adapters()` with icons) and kept live by the `adapter.registered` / `adapter.unregistered` runtime events. An unknown id renders the neutral `agent-*.svg` mark with a title-cased label, so a harness installed one second ago already looks native. `test/agnostic-web.test.ts` fails the build if any harness id, vendor label, `@dirijen/adapter-*` import, vendor icon path, or vendor-named helper reappears anywhere under `src/` or in `build.mjs`.
 
 ## Design system
 

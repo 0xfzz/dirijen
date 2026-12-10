@@ -11,6 +11,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  Slot,
   StatusBadge,
 } from '@dirijen/web-sdk/ui';
 import { folderName, formatRelativeTime } from '@dirijen/web-sdk/ui/format';
@@ -25,10 +26,10 @@ import {
   Trash,
 } from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { HarnessGlyph, useHarnessMeta } from '../lib/harness-meta.tsx';
 import { writeDraggedSession } from './session-drag.ts';
 import { sessionListTitle, sessionStateLabel } from './session-title.ts';
 import { useSidebarActions } from './sidebar-context.tsx';
-import type { WorkspaceTone } from './workspace-tone.ts';
 
 interface SessionRowItemProps {
   readonly session: Session;
@@ -37,7 +38,6 @@ interface SessionRowItemProps {
   readonly selected: boolean;
   readonly inOpenPane?: boolean | undefined;
   readonly showSubBadge: boolean;
-  readonly tone: WorkspaceTone;
 }
 
 export function SessionRowItem({
@@ -47,7 +47,6 @@ export function SessionRowItem({
   selected,
   inOpenPane = false,
   showSubBadge,
-  tone,
 }: SessionRowItemProps) {
   const {
     workspaces,
@@ -66,6 +65,7 @@ export function SessionRowItem({
     onSessionDragEnd,
   } = useSidebarActions();
 
+  const harness = useHarnessMeta(session.adapterId);
   const isDragging = draggingSession?.sessionId === session.id;
   const showStateWord = session.state !== 'idle';
   const title = sessionListTitle(session);
@@ -90,6 +90,13 @@ export function SessionRowItem({
       data-session-id={session.id}
       className={cn('group/row relative transition-opacity', isDragging ? 'opacity-45' : '')}
     >
+      {/* Plugins draw on the row through this slot instead of scraping the DOM:
+          the row owns its layout, the plugin owns only its overlay. */}
+      <Slot
+        id="sidebar.session.overlay"
+        context={{ session, workspace }}
+        className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-lg"
+      />
       <DisplayTarget
         input={{
           id: `session:${session.id}`,
@@ -101,7 +108,12 @@ export function SessionRowItem({
         }}
         compact
         fallback={
-          <>
+          <div
+            className={cn(
+              'flex items-start gap-0.5 rounded-lg transition-colors',
+              selected ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/55',
+            )}
+          >
             <Button
               type="button"
               variant="ghost"
@@ -133,25 +145,21 @@ export function SessionRowItem({
                 onSelect(session.id);
                 onNavigated?.();
               }}
-              style={
-                selected
-                  ? {
-                      backgroundColor: tone.active,
-                      boxShadow: `inset 0 0 0 1px ${tone.border}`,
-                    }
-                  : undefined
-              }
               className={cn(
-                'h-auto min-h-9 w-full flex-col items-stretch justify-start gap-0.5 rounded-md px-2 py-1.5 text-left font-normal whitespace-normal',
+                'h-auto min-h-8 min-w-0 flex-1 flex-col items-stretch justify-start gap-0.5 rounded-lg bg-transparent px-2 py-1.5 text-left font-normal whitespace-normal hover:bg-transparent',
                 canDrag ? 'active:cursor-grabbing' : '',
-                hasMenu ? 'pr-8 touch-or-compact:pr-9' : '',
-                selected
-                  ? 'text-foreground hover:brightness-98 dark:hover:brightness-105'
-                  : 'text-foreground/90 hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.045]',
+                selected ? 'text-foreground' : 'text-foreground/85 hover:text-foreground',
               )}
             >
               <span className="flex w-full items-center gap-1.5">
-                <span className="min-w-0 flex-1 truncate text-ui-sm font-medium">{title}</span>
+                <HarnessGlyph
+                  adapterId={session.adapterId}
+                  size={13}
+                  className={cn('shrink-0', selected ? 'text-foreground' : 'text-muted-foreground/80')}
+                />
+                <span className={cn('min-w-0 flex-1 truncate text-ui-sm', selected ? 'font-medium' : '')}>
+                  {title}
+                </span>
                 {inOpenPane && !selected ? (
                   <span
                     title="Open in split pane"
@@ -171,37 +179,37 @@ export function SessionRowItem({
                   </StatusBadge>
                 ) : null}
               </span>
-              <span className="flex w-full items-center gap-1.5 text-ui-2xs text-muted-foreground">
+              <span className="flex w-full items-center gap-1.5 pl-4.5 text-ui-xs text-muted-foreground/80">
                 {showStateWord ? (
                   <>
                     <span>{sessionStateLabel(session.state)}</span>
                     <span aria-hidden="true">·</span>
                   </>
                 ) : null}
-                <span className="truncate">{session.adapterId}</span>
+                <span className="truncate">{harness.label}</span>
                 {showSubBadge && subLabel !== '' ? (
                   <>
                     <span aria-hidden="true">·</span>
                     <span
-                      className="inline-flex min-w-0 flex-1 items-center gap-1 truncate font-mono text-ui-2xs"
+                      className="inline-flex min-w-0 flex-1 items-center gap-1 truncate"
                       title={session.cwd}
                     >
-                      <FolderSimple size={10} className="shrink-0" aria-hidden="true" />
+                      <FolderSimple size={11} className="shrink-0 opacity-75" aria-hidden="true" />
                       <span className="truncate">{subLabel}</span>
                     </span>
                   </>
                 ) : (
                   <span className="min-w-0 flex-1" />
                 )}
-                {time !== '' ? <span className="shrink-0 font-mono">{time}</span> : null}
+                {time !== '' ? <span className="shrink-0 tabular-nums">{time}</span> : null}
               </span>
             </Button>
 
             {hasMenu ? (
               <div
                 className={cn(
-                  'absolute top-1.5 right-1 opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-within:opacity-100',
-                  selected ? 'opacity-100' : '',
+                  'mt-1 mr-1 shrink-0 transition-opacity touch-or-compact:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100',
+                  selected ? 'opacity-100' : 'opacity-0',
                 )}
               >
                 <DropdownMenu>
@@ -213,7 +221,7 @@ export function SessionRowItem({
                       aria-label={`Actions for ${title}`}
                       className="size-6 text-muted-foreground touch-or-compact:size-7 hover:text-foreground"
                     >
-                      <DotsThreeVertical size={15} weight="bold" aria-hidden="true" />
+                      <DotsThreeVertical size={14} aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-48">
@@ -347,7 +355,7 @@ export function SessionRowItem({
                 </DropdownMenu>
               </div>
             ) : null}
-          </>
+          </div>
         }
       />
     </li>

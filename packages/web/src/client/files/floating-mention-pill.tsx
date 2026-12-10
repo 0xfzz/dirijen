@@ -63,7 +63,7 @@ export function FloatingMentionPill({
         }}
         data-ui={buttonDataUi}
       >
-        <At size={12} weight="bold" aria-hidden="true" />
+        <At size={12} aria-hidden="true" />
         <span>Mention</span>
       </Button>
       <Button

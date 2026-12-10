@@ -12,6 +12,9 @@ export { WIDE_VIEWPORT_WIDTH };
 /** Minimum viewport width to keep both the sidebar and a wide inspector open side-by-side. */
 export const SIDEBAR_WIDE_INSPECTOR_MIN_WIDTH = SPLIT_PANEL_VIEWPORT_WIDTH;
 
+/** Minimum inspector container width for Files/Git to show the rail beside its preview. */
+export const INSPECTOR_SPLIT_MIN_WIDTH = 420;
+
 /** `true` when the viewport is at or above `--breakpoint-wide`. */
 export function isWideViewport(): boolean {
   return isSdkWideViewport();

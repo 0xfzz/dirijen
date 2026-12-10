@@ -15,22 +15,31 @@ import type {
   WorkspaceApi,
 } from '@dirijen/web-sdk/client';
 import { createContext, type ReactNode, useContext } from 'react';
+import type { AdapterMetaRegistry } from '../lib/harness-meta.tsx';
+import { AdapterMetaProvider, adapterMetaRegistry } from '../lib/harness-meta.tsx';
 import type { EventHub } from './event-hub.ts';
 
 /**
- * The two things every screen needs: the typed wire client, and the one live
- * event stream. Passed through context so the transcript, the composer and the
- * sidebar do not thread them through ten levels of props.
+ * The services every screen needs: the typed wire client, the live event
+ * stream, and the harness identity registry. Passed through context so the
+ * transcript, the composer, and the sidebar do not depend on module globals.
  */
 export interface AppServices {
   client: WireClient;
   events: EventHub;
+  adapterMeta?: AdapterMetaRegistry;
 }
 
 const AppContext = createContext<AppServices | null>(null);
 
 export function AppProvider({ services, children }: { services: AppServices; children: ReactNode }) {
-  return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={services}>
+      <AdapterMetaProvider registry={services.adapterMeta ?? adapterMetaRegistry}>
+        {children}
+      </AdapterMetaProvider>
+    </AppContext.Provider>
+  );
 }
 
 export function useApp(): AppServices {

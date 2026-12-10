@@ -1,0 +1,57 @@
+import type { TextBufferCapability } from '@dirijen/web-sdk/client';
+import { useMemo } from 'react';
+
+/**
+ * What a text buffer surface must provide for the shared capability.
+ *
+ * The composer and the onboarding composer each hand-rolled the same five methods
+ * (read selection, replace, insert at cursor, append, focus). They had already
+ * drifted — only one knew that appending a multi-line chunk needs a newline — so
+ * the behaviour lives here once and both surfaces bind to it.
+ */
+export interface TextBufferBinding {
+  /** Current text, as the surface holds it. */
+  readonly text: string;
+  /** The live element, for caret reads (may be null before mount). */
+  readonly element: HTMLTextAreaElement | HTMLInputElement | null;
+  /** Replace the text and put the caret at `caret`. */
+  readonly setText: (text: string, caret: number) => void;
+  /** Submit the current text; `onBusy` is the caller's queue/steer preference. */
+  readonly submit: (opts?: { readonly onBusy?: 'queue' | 'steer' }) => void;
+}
+
+function selectionOf(binding: TextBufferBinding): { start: number; end: number } {
+  const element = binding.element;
+  const start = element?.selectionStart ?? binding.text.length;
+  return { start, end: element?.selectionEnd ?? start };
+}
+
+/** One `TextBufferCapability` implementation for every composer-shaped surface. */
+export function useTextBufferCapability(binding: TextBufferBinding): TextBufferCapability {
+  const { text, element, setText, submit } = binding;
+
+  return useMemo<TextBufferCapability>(
+    () => ({
+      getSnapshot: () => {
+        const { start, end } = selectionOf({ text, element, setText, submit });
+        return { text, selectionStart: start, selectionEnd: end };
+      },
+      replace: (next) => setText(next, next.length),
+      insertAtCursor: (chunk) => {
+        const { start, end } = selectionOf({ text, element, setText, submit });
+        setText(`${text.slice(0, start)}${chunk}${text.slice(end)}`, start + chunk.length);
+      },
+      append: (chunk) => {
+        // A multi-line chunk needs a newline, not a space: pasting a block prompt
+        // after existing text would otherwise merge the first line into it.
+        const needsBreak = text.trim() !== '' && !/[\s\n]$/.test(text);
+        const separator = needsBreak ? (chunk.includes('\n') ? '\n' : ' ') : '';
+        const next = `${text}${separator}${chunk}`;
+        setText(next, next.length);
+      },
+      submit,
+      focus: () => element?.focus(),
+    }),
+    [text, element, setText, submit],
+  );
+}

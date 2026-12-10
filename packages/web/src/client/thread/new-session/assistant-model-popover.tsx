@@ -11,6 +11,8 @@ import {
   SelectItem,
 } from '@dirijen/web-sdk/ui';
 import { CaretDown } from '@phosphor-icons/react';
+import { HarnessGlyph, useHarnessMeta } from '../../lib/harness-meta.tsx';
+import { displayModelName } from '../../lib/live-values.ts';
 import { ModelSearchList, modelDisplayName } from '../controls/model-picker.tsx';
 
 export interface AssistantModelPopoverProps {
@@ -51,10 +53,13 @@ export function AssistantModelPopover({
   onModelQueryChange,
 }: AssistantModelPopoverProps) {
   const activeAdapter = adapters.find((a) => a.id === adapterId);
-  const adapterLabel = activeAdapter?.name ?? (adapterId || 'Assistant');
+  const harness = useHarnessMeta(adapterId);
+  const adapterLabel = activeAdapter?.name ?? harness.label;
   const chosenModel = usesFreeModel ? freeModel.trim() : model;
   const modelLabel =
-    chosenModel === '' ? null : usesFreeModel ? chosenModel : modelDisplayName(modelChoices, chosenModel);
+    chosenModel === ''
+      ? null
+      : displayModelName(usesFreeModel ? chosenModel : modelDisplayName(modelChoices, chosenModel));
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -68,8 +73,9 @@ export function AssistantModelPopover({
             ? `Assistant and model: ${adapterLabel}, ${modelLabel}`
             : `Assistant and model: ${adapterLabel}`
         }
-        className="h-7 max-w-56 gap-1.5 px-2.5 text-ui-xs font-medium text-muted-foreground hover:text-foreground @[480px]/thread:max-w-72"
+        className="h-7 max-w-52 gap-1.5 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[480px]/thread:max-w-64"
       >
+        <HarnessGlyph adapterId={adapterId} size={13} className="shrink-0 text-muted-foreground/80" />
         <span className="min-w-0 truncate text-foreground">{adapterLabel}</span>
         {modelLabel !== null ? (
           <>
@@ -82,7 +88,7 @@ export function AssistantModelPopover({
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="end" className="w-[min(22rem,calc(100vw-24px))] space-y-3 p-3">
+      <PopoverContent side="top" align="start" className="w-[min(22rem,calc(100vw-24px))] space-y-3 p-3">
         <div className="space-y-1.5">
           <div className="text-ui-xs font-medium text-foreground">Assistant</div>
           {adapters.length <= 6 ? (

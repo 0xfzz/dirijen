@@ -1,41 +1,39 @@
 import type { Block } from '@dirijen/web-sdk';
+import { Check, Circle, CircleNotch } from '@phosphor-icons/react';
 
 type PlanBlock = Extract<Block, { type: 'plan' }>;
 type PlanStep = PlanBlock['steps'][number];
 
+/** One 13px glyph per step, so the marker column never shifts between states. */
 function StepMarker({ status }: { status: PlanStep['status'] }) {
   switch (status) {
     case 'completed':
-      return (
-        <span aria-hidden="true" className="font-mono text-xs font-semibold text-positive">
-          ✓
-        </span>
-      );
+      return <Check size={13} weight="bold" className="text-positive" aria-hidden="true" />;
     case 'in_progress':
-      return (
-        <span aria-hidden="true" className="font-mono text-xs font-semibold text-info">
-          •
-        </span>
-      );
+      return <CircleNotch size={13} className="animate-spin text-info" aria-hidden="true" />;
     default:
-      return (
-        <span aria-hidden="true" className="font-mono text-xs text-muted-foreground">
-          ○
-        </span>
-      );
+      return <Circle size={13} className="text-muted-foreground/70" aria-hidden="true" />;
   }
 }
 
 /** A plan the agent published. Steps are text; status is decoration only. */
 export function PlanBlockView({ block }: { block: PlanBlock }) {
+  const total = block.steps.length;
+  const completed = block.steps.filter((step) => step.status === 'completed').length;
+
   return (
-    <div data-block="plan" className="rounded-lg border border-border bg-card p-3">
-      <div className="mb-2 text-ui-sm font-medium">{block.title ?? 'Plan'}</div>
+    <div data-block="plan" className="rounded-xl border border-border/70 bg-card/65 px-3.5 py-2.5">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <div className="min-w-0 truncate text-ui-sm font-medium">{block.title ?? 'Plan'}</div>
+        <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+          {`${completed}/${total}`}
+        </span>
+      </div>
       <ol className="space-y-1">
         {block.steps.map((step, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: plan steps are positional (core's PlanStep carries no id) and only ever append
           <li key={index} className="flex items-start gap-2 text-ui-sm">
-            <span className="mt-0.5 shrink-0">
+            <span className="mt-0.5 flex shrink-0 items-center justify-center">
               <StepMarker status={step.status} />
             </span>
             <span

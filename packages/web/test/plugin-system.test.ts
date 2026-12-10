@@ -218,7 +218,7 @@ function testContext(db: SqlDatabase, pluginId: string): PluginServerContext {
     scopedDb: createPluginScopedDb(db, pluginId),
     wire: {} as never,
     hooks: createServerHookPipeline(),
-    harness: { providers: [] },
+    harness: { providers: [], registerProvider: () => () => {} },
     services: {
       files: {
         listDirectory: async () => ({

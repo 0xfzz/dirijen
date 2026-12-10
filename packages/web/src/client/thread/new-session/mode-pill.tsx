@@ -8,7 +8,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@dirijen/web-sdk/ui';
-import { CaretDown } from '@phosphor-icons/react';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { CaretDown, ShieldCheck } from '@phosphor-icons/react';
 import { declaredDefaultMode } from '../../lib/live-values.ts';
 
 type PermissionMode = AdapterInfo['permissions']['modes'][number];
@@ -49,17 +50,21 @@ export function ModePill({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         id="new-session-mode-pill"
-        variant={activeMode !== '' ? 'secondary' : 'outline'}
+        variant="ghost"
         size="xs"
         shape="pill"
         aria-label={`Permission mode: ${label}`}
         title={
           modes.length > 0 ? `Permission mode: ${label} (Shift+Tab to cycle)` : `Permission mode: ${label}`
         }
-        className="h-7 gap-1.5 px-3 text-ui-xs font-medium text-muted-foreground hover:text-foreground"
+        className={cn(
+          'h-7 max-w-36 gap-1 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground',
+          activeMode !== '' ? 'text-foreground' : '',
+        )}
       >
-        <span className="max-w-36 truncate text-foreground">{label}</span>
-        <CaretDown size={10} className="shrink-0 opacity-65" aria-hidden="true" />
+        <ShieldCheck size={13} className="shrink-0" aria-hidden="true" />
+        <span className="max-w-28 truncate text-foreground">{label}</span>
+        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
       <PopoverContent side="top" align="start" className="w-[min(19rem,calc(100vw-24px))] space-y-2 p-3">

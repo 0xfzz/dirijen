@@ -9,6 +9,7 @@
 import { createClient, createClientPluginSdk, overlayPageExtensionPoint } from '@dirijen/web-sdk/client';
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import type { PluginBootstrapEntry } from '@dirijen/web-sdk/contracts';
 import { Overridable, PluginErrorBoundary, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
 import { IconContext } from '@phosphor-icons/react';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,7 +32,7 @@ const LazyPluginsManagerPage = lazy(() =>
   import('./plugins/manager-page.tsx').then((mod) => ({ default: mod.PluginsManagerPage })),
 );
 
-const ICON_CONTEXT_VALUE = { weight: 'duotone' } as const;
+const ICON_CONTEXT_VALUE = { weight: 'regular' } as const;
 
 type AuthPhase = 'checking' | 'login' | 'ready';
 
@@ -198,10 +199,11 @@ function App() {
       return;
     }
     let active = true;
-    const sdkFactory = (pluginId: string) =>
+    const sdkFactory = (pluginId: string, entry?: PluginBootstrapEntry) =>
       createClientPluginSdk({
         displayAdapter: defaultDisplayAdapter,
         pluginId,
+        ...(entry?.layer !== undefined ? { layer: entry.layer } : {}),
         client,
         events,
       });
@@ -295,7 +297,17 @@ function App() {
                         onSelect,
                       }}
                     />
-                    {activePageId !== null ? (
+                    {route.kind === 'plugins' ? (
+                      <Shell
+                        route={route}
+                        onSelect={onSelect}
+                        onOpenPlugins={openPlugins}
+                        onOpenGallery={openGallery}
+                        onLogout={authEnabled ? handleLogout : undefined}
+                        initialSettingsTab="plugins"
+                        onCloseSettings={closeOverlay}
+                      />
+                    ) : activePageId !== null ? (
                       renderOverlayPage(activePageId, closeOverlay)
                     ) : (
                       <Shell

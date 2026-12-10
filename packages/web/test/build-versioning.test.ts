@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +19,7 @@ interface ShellAsset {
 
 interface BuildHelpers {
   readonly SHELL_ASSETS: readonly ShellAsset[];
+  readonly ICON_ASSETS: readonly string[];
   assetVersion(name: string, publicDir?: string): Promise<string>;
   shellVersion(publicDir?: string): Promise<string>;
   shellPrecache(versions: Record<string, string>): string[];
@@ -27,8 +28,15 @@ interface BuildHelpers {
 }
 
 const require = createRequire(import.meta.url);
-const { SHELL_ASSETS, assertShellVersioning, assetVersion, shellPrecache, shellVersion, versionShellUrls } =
-  require('../build.mjs') as BuildHelpers;
+const {
+  ICON_ASSETS,
+  SHELL_ASSETS,
+  assertShellVersioning,
+  assetVersion,
+  shellPrecache,
+  shellVersion,
+  versionShellUrls,
+} = require('../build.mjs') as BuildHelpers;
 
 const VERSIONED = SHELL_ASSETS.filter((asset) => asset.versioned).map((asset) => asset.name);
 const HASH = '0123456789ab';
@@ -54,6 +62,11 @@ test('changing a shell asset changes its cache key and the build version', async
   for (const asset of SHELL_ASSETS) {
     await writeFile(join(dir, asset.name), asset.name === 'index.html' ? '<html></html>' : 'first');
   }
+  for (const icon of ICON_ASSETS) {
+    const target = join(dir, icon);
+    await mkdir(join(target, '..'), { recursive: true });
+    await writeFile(target, 'first');
+  }
 
   const beforeAsset = await assetVersion('app.js', dir);
   const beforeShell = await shellVersion(dir);
@@ -65,6 +78,11 @@ test('changing a shell asset changes its cache key and the build version', async
   assert.match(beforeShell, /^[0-9a-f]{16}$/);
   assert.notEqual(afterAsset, beforeAsset);
   assert.notEqual(afterShell, beforeShell);
+
+  const icon = ICON_ASSETS[0];
+  assert.ok(icon !== undefined, 'build must expose icon assets');
+  await writeFile(join(dir, icon), 'changed icon bytes');
+  assert.notEqual(await shellVersion(dir), afterShell, 'icon-only edits must rotate the shell version');
 });
 
 test('every emitted asset URL is versioned and matches the service-worker precache', async () => {

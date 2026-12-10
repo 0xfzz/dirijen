@@ -1,26 +1,8 @@
 import type { Block } from '@dirijen/web-sdk';
-import { usageNumber } from './status.ts';
 
 type UsageBlock = Extract<Block, { type: 'usage' }>;
 
-/** Token/cost accounting. Every field is optional, so only what exists is shown. */
-export function UsageBlockView({ block }: { block: UsageBlock }) {
-  const parts: string[] = [];
-  if (block.inputTokens !== undefined) parts.push(`in ${usageNumber(block.inputTokens)}`);
-  if (block.outputTokens !== undefined) parts.push(`out ${usageNumber(block.outputTokens)}`);
-  if (block.cachedInputTokens !== undefined) parts.push(`cached ${usageNumber(block.cachedInputTokens)}`);
-  if (block.contextTokens !== undefined) {
-    parts.push(
-      block.contextWindow === undefined
-        ? `ctx ${usageNumber(block.contextTokens)}`
-        : `ctx ${usageNumber(block.contextTokens)}/${usageNumber(block.contextWindow)}`,
-    );
-  }
-  if (block.costUsd !== undefined) parts.push(`$${block.costUsd.toFixed(4)}`);
-  if (parts.length === 0) return null;
-  return (
-    <div data-block="usage" className="font-mono text-ui-2xs text-subtle-foreground">
-      {parts.join(' · ')}
-    </div>
-  );
+/** Token/cost telemetry lives in the context meter popover and Details inspector, not inline prose. */
+export function UsageBlockView({ block: _block }: { block: UsageBlock }) {
+  return null;
 }

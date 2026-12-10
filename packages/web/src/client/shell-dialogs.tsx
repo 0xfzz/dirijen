@@ -1,7 +1,7 @@
 import type { Pane, Session, Subworkspace, Workspace } from '@dirijen/web-sdk';
 import type { WireClient } from '@dirijen/web-sdk/client';
 import { useToast } from '@dirijen/web-sdk/ui';
-import { PolicyDialog } from './panels/policy-dialog.tsx';
+import { SettingsDialog, type SettingsSectionId } from './settings/settings-dialog.tsx';
 import { PaneDialog } from './sidebar/pane-dialog.tsx';
 import { forgetSessionTitle } from './sidebar/session-title.ts';
 import { WorkspaceDialog } from './sidebar/workspace-dialog.tsx';
@@ -31,8 +31,11 @@ interface ShellDialogsProps {
   readonly onClearRenameTarget: () => void;
   readonly deleteTarget: Session | null;
   readonly onClearDeleteTarget: () => void;
-  readonly policyOpen: boolean;
-  readonly onPolicyOpenChange: (open: boolean) => void;
+  readonly settingsDialog: { open: boolean; tab: SettingsSectionId };
+  readonly onSettingsOpenChange: (open: boolean) => void;
+  readonly onSettingsSectionChange: (tab: SettingsSectionId) => void;
+  readonly onLogout?: (() => void) | undefined;
+  readonly onOpenGallery?: (() => void) | undefined;
   readonly onSelect: (sessionId: string | null) => void;
   readonly onOpenPane: (pane: Pane, focusSessionId?: string) => void;
   readonly onOpenNewSession: (tab?: 'new' | 'resume', cwd?: string, workspaceId?: string) => void;
@@ -65,8 +68,11 @@ export function ShellDialogs({
   onClearRenameTarget,
   deleteTarget,
   onClearDeleteTarget,
-  policyOpen,
-  onPolicyOpenChange,
+  settingsDialog,
+  onSettingsOpenChange,
+  onSettingsSectionChange,
+  onLogout,
+  onOpenGallery,
   onSelect,
   onOpenPane,
   onOpenNewSession,
@@ -162,7 +168,15 @@ export function ShellDialogs({
         />
       )}
 
-      <PolicyDialog open={policyOpen} onOpenChange={onPolicyOpenChange} sessionId={activeSessionId} />
+      <SettingsDialog
+        open={settingsDialog.open}
+        onOpenChange={onSettingsOpenChange}
+        activeSection={settingsDialog.tab}
+        onSectionChange={onSettingsSectionChange}
+        sessionId={activeSessionId}
+        onLogout={onLogout}
+        onOpenGallery={onOpenGallery}
+      />
     </>
   );
 }

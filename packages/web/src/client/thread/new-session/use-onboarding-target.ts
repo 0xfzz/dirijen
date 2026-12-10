@@ -35,6 +35,7 @@ export function useOnboardingTarget({
   const workspaceNameInputRef = useRef<HTMLInputElement>(null);
   const cwdInputRef = useRef<HTMLInputElement>(null);
   const lastDraftNonceRef = useRef(draft?.nonce ?? 0);
+  const explicitWorkspaceCreationRef = useRef(false);
 
   const [adapterId, setAdapterId] = useState(() => adapters[0]?.id ?? '');
   const [adapter, setAdapter] = useState<AdapterInfo | undefined>(undefined);
@@ -92,6 +93,7 @@ export function useOnboardingTarget({
     }
 
     if (
+      !explicitWorkspaceCreationRef.current &&
       creatingWorkspace &&
       !workspaceTouched &&
       (newWorkspaceName === '' || newWorkspaceName === 'Default')
@@ -131,6 +133,7 @@ export function useOnboardingTarget({
     setModePopoverOpen(false);
 
     if (draft.workspaceId && workspaces.some((w) => w.id === draft.workspaceId)) {
+      explicitWorkspaceCreationRef.current = false;
       setWorkspaceId(draft.workspaceId);
       setCreatingWorkspace(false);
     }
@@ -251,6 +254,9 @@ export function useOnboardingTarget({
   const resolveTargetWorkspaceId = useCallback(async (): Promise<string> => {
     if (isCreatingWorkspace) {
       const createdWs = await workspaceApi.createWorkspace({ name: newWorkspaceName.trim() });
+      explicitWorkspaceCreationRef.current = false;
+      setCreatingWorkspace(false);
+      setWorkspaceId(createdWs.id);
       onWorkspaceCreated?.(createdWs);
       return createdWs.id;
     }
@@ -308,12 +314,13 @@ export function useOnboardingTarget({
       nameInputRef: workspaceNameInputRef,
       onPopoverOpenChange: setWorkspacePopoverOpen,
       onChoose: (nextId: string) => {
+        explicitWorkspaceCreationRef.current = false;
         setWorkspaceId(nextId);
         setCreatingWorkspace(false);
       },
       onToggleCreate: (creating: boolean) => {
+        explicitWorkspaceCreationRef.current = creating;
         setCreatingWorkspace(creating);
-        if (creating && newWorkspaceName === '') setNewWorkspaceName('');
       },
       onNewNameChange: setNewWorkspaceName,
       onBlur: () => setWorkspaceTouched(true),

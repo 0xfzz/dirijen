@@ -512,12 +512,27 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
     `Boolean(document.querySelector('dialog[data-slot="sheet"][open]'))`,
   );
   if (!sheetAlreadyOpen) {
-    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="overview"]');
   }
   await browser.waitFor(
     () => browser.evaluate<boolean>(`Boolean(document.querySelector('dialog[data-slot="sheet"][open]'))`),
     { label: 'Mobile inspector sheet opens at 320px' },
   );
+  const onFilesTab = await browser.evaluate<boolean>(
+    `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'files'`,
+  );
+  if (!onFilesTab) {
+    await browser.evaluate(
+      `document.querySelector('dialog[data-slot="sheet"][open] [data-ui="inspector-tab"][data-panel-id="files"]')?.click()`,
+    );
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'files'`,
+        ),
+      { label: 'Mobile inspector switches to Files tab' },
+    );
+  }
   const hasBackBtn = await browser.evaluate<boolean>(
     `Boolean(document.querySelector('dialog[data-slot="sheet"][open] button[aria-label="Back to files"]'))`,
   );

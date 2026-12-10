@@ -2,15 +2,9 @@ import { describeError, type PluginsApi } from '@dirijen/web-sdk/client';
 import type { PluginInstallPreview, PluginSnapshot } from '@dirijen/web-sdk/contracts';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { shouldShowFieldError, validateRequiredText, validateSchemaValue } from '../lib/form-validation.ts';
+import { useLocalInstallController } from '../lib/use-local-install-controller.ts';
+import { useSchemaSettingsDrafts } from '../lib/use-schema-settings-drafts.ts';
 import { disposePluginClient, isBrowserSafeMode } from './bootstrap.ts';
-import { schemaConstraintsFor, schemaEntriesOf } from './plugin-settings-schema.ts';
-
-function normalizeSettings(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? { ...(value as Record<string, unknown>) }
-    : {};
-}
 
 /**
  * Coordinates plugin list loading, enable/disable, priority reordering,
@@ -23,18 +17,13 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
   const [serverSafeMode, setServerSafeMode] = useState(false);
   const [restartRequired, setRestartRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [draftSettings, setDraftSettings] = useState<Record<string, Record<string, unknown>>>({});
-  const [touchedSettings, setTouchedSettings] = useState<Record<string, Record<string, boolean>>>({});
-  const [attemptedSettings, setAttemptedSettings] = useState<Record<string, boolean>>({});
+  // Shared with the harness manager: one draft store, one validation, one gate.
+  const settings = useSchemaSettingsDrafts();
+  // Stable mutator: the hook object changes identity when drafts change, so an
+  // effect depending on `settings` would loop (load -> reset -> new object -> load).
+  const resetSettingsDrafts = settings.reset;
   const [savingSettingsId, setSavingSettingsId] = useState<string | null>(null);
   const [savedSettingsId, setSavedSettingsId] = useState<string | null>(null);
-
-  const [installPath, setInstallPath] = useState('');
-  const [installTouched, setInstallTouched] = useState(false);
-  const [installAttempted, setInstallAttempted] = useState(false);
-  const [overwriteInstall, setOverwriteInstall] = useState(false);
-  const [preview, setPreview] = useState<PluginInstallPreview | null>(null);
-  const [installing, setInstalling] = useState(false);
 
   const browserSafeMode = isBrowserSafeMode();
 
@@ -45,18 +34,46 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
       const rows = body.plugins ?? [];
       setPlugins(rows);
       setServerSafeMode(body.safeMode === true);
-      setDraftSettings(Object.fromEntries(rows.map((row) => [row.id, normalizeSettings(row.settings)])));
+      resetSettingsDrafts(rows);
       setError(null);
     } catch (err) {
       setError(describeError(err));
     } finally {
       setLoading(false);
     }
-  }, [pluginsApi]);
+  }, [pluginsApi, resetSettingsDrafts]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const clearError = useCallback((): void => setError(null), []);
+  const handleSuccessToast = useCallback((message: string): void => toast.push(message, 'success'), [toast]);
+  const handlePreview = useCallback(
+    async (source: string, overwrite: boolean): Promise<PluginInstallPreview> => {
+      const body = await pluginsApi.previewInstall({ path: source, overwrite });
+      return body.plugin;
+    },
+    [pluginsApi],
+  );
+  const handleInstall = useCallback(
+    async (source: string, overwrite: boolean): Promise<string> => {
+      const body = await pluginsApi.install({ path: source, overwrite });
+      if (body.restartRequired) setRestartRequired(true);
+      await refresh();
+      return `Installed plugin from ${source}.`;
+    },
+    [pluginsApi, refresh],
+  );
+
+  const installer = useLocalInstallController<PluginInstallPreview>({
+    pathLabel: 'Plugin directory path',
+    onClearError: clearError,
+    onError: setError,
+    onPreview: handlePreview,
+    onInstall: handleInstall,
+    onSuccessToast: handleSuccessToast,
+  });
 
   const toggle = useCallback(
     async (plugin: PluginSnapshot, enabled: boolean): Promise<void> => {
@@ -108,18 +125,13 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
 
   const saveSettings = useCallback(
     async (plugin: PluginSnapshot, onInvalidField?: (fieldId: string) => void): Promise<void> => {
-      setAttemptedSettings((prev) => ({ ...prev, [plugin.id]: true }));
-      const requiredKeys = new Set(plugin.settingsSchema?.required ?? []);
-      const current = draftSettings[plugin.id] ?? {};
-
-      for (const [key, prop] of schemaEntriesOf(plugin)) {
-        const value = current[key] ?? prop.default;
-        const fieldError = validateSchemaValue(schemaConstraintsFor(prop, requiredKeys.has(key)), value);
-        if (fieldError !== null) {
-          onInvalidField?.(`${plugin.id}-setting-${key}`);
-          return;
-        }
+      settings.markAttempted(plugin.id, true);
+      const invalidKey = settings.firstInvalidKey(plugin.id, plugin.settingsSchema);
+      if (invalidKey !== null) {
+        onInvalidField?.(`${plugin.id}-setting-${invalidKey}`);
+        return;
       }
+      const current = settings.drafts[plugin.id] ?? {};
 
       setSavingSettingsId(plugin.id);
       setSavedSettingsId(null);
@@ -128,7 +140,7 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
         await pluginsApi.saveSettings(plugin.id, current);
         await refresh();
         setSavedSettingsId(plugin.id);
-        setAttemptedSettings((prev) => ({ ...prev, [plugin.id]: false }));
+        settings.markAttempted(plugin.id, false);
         toast.push(`Saved ${plugin.displayName} settings.`, 'success');
       } catch (err) {
         setError(describeError(err));
@@ -136,64 +148,18 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
         setSavingSettingsId(null);
       }
     },
-    [draftSettings, pluginsApi, refresh, toast],
+    [pluginsApi, refresh, settings, toast],
   );
 
-  const rawInstallError = validateRequiredText(installPath, 'Plugin directory path');
-  const installError = shouldShowFieldError(installTouched, installAttempted, rawInstallError);
-
-  const runInstall = useCallback(
-    async (previewOnly: boolean, onMissingPath?: () => void): Promise<void> => {
-      setInstallAttempted(true);
-      const trimmed = installPath.trim();
-      if (trimmed === '') {
-        onMissingPath?.();
-        return;
-      }
-      setInstalling(true);
-      setError(null);
-      try {
-        if (previewOnly) {
-          const body = await pluginsApi.previewInstall({ path: trimmed, overwrite: overwriteInstall });
-          setPreview(body.plugin);
-        } else {
-          const body = await pluginsApi.install({ path: trimmed, overwrite: overwriteInstall });
-          setPreview(null);
-          setInstallPath('');
-          setInstallTouched(false);
-          setInstallAttempted(false);
-          if (body.restartRequired) setRestartRequired(true);
-          await refresh();
-          toast.push(`Installed plugin from ${trimmed}.`, 'success');
-        }
-      } catch (err) {
-        setError(describeError(err));
-      } finally {
-        setInstalling(false);
-      }
+  const setSettingValue = useCallback(
+    (pluginId: string, key: string, value: unknown): void => {
+      setSavedSettingsId((prev) => (prev === pluginId ? null : prev));
+      settings.setValue(pluginId, key, value);
     },
-    [installPath, overwriteInstall, pluginsApi, refresh, toast],
+    [settings],
   );
 
-  const setSettingValue = useCallback((pluginId: string, key: string, value: unknown): void => {
-    setSavedSettingsId((prev) => (prev === pluginId ? null : prev));
-    setDraftSettings((prev) => ({
-      ...prev,
-      [pluginId]: { ...(prev[pluginId] ?? {}), [key]: value },
-    }));
-  }, []);
-
-  const markSettingTouched = useCallback((pluginId: string, key: string): void => {
-    setTouchedSettings((prev) => ({
-      ...prev,
-      [pluginId]: { ...(prev[pluginId] ?? {}), [key]: true },
-    }));
-  }, []);
-
-  const updateInstallPath = useCallback((value: string): void => {
-    setInstallPath(value);
-    setPreview(null);
-  }, []);
+  const markSettingTouched = settings.touch;
 
   const toggleBrowserSafeMode = useCallback((): void => {
     const url = new URL(window.location.href);
@@ -209,26 +175,26 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
     browserSafeMode,
     restartRequired,
     error,
-    draftSettings,
-    touchedSettings,
-    attemptedSettings,
+    draftSettings: settings.drafts,
+    touchedSettings: settings.touched,
+    attemptedSettings: settings.attempted,
     savingSettingsId,
     savedSettingsId,
-    installPath,
-    installError,
-    overwriteInstall,
-    preview,
-    installing,
+    installPath: installer.installPath,
+    installError: installer.installError,
+    overwriteInstall: installer.overwriteInstall,
+    preview: installer.preview,
+    installing: installer.installing,
     toggle,
     movePlugin,
     uninstall,
     saveSettings,
-    runInstall,
+    runInstall: installer.runInstall,
     setSettingValue,
     markSettingTouched,
-    updateInstallPath,
-    setInstallTouched,
-    setOverwriteInstall,
+    updateInstallPath: installer.updateInstallPath,
+    setInstallTouched: installer.setInstallTouched,
+    setOverwriteInstall: installer.setOverwriteInstall,
     toggleBrowserSafeMode,
   };
 }

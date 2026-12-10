@@ -83,15 +83,18 @@ function loadSessionMcp(client: McpClient, sessionId: string, refresh: boolean):
  * Deduplicated per-`(client, session.id)` MCP status hook. Reads live SSE-patched
  * `session.mcpStatus` whenever available and coalesces initial / refresh fetches.
  */
-export function useSessionMcp(client: McpClient, session: Session) {
-  const sessionId = session.id;
-  const cached = entryFor(client, sessionId).value;
+export function useSessionMcp(client: McpClient, session: Session | undefined) {
+  const sessionId = session?.id;
+  const cached = sessionId === undefined ? undefined : entryFor(client, sessionId).value;
   const [fetched, setFetched] = useState<McpServerStatus[] | undefined>(cached);
-  const [loading, setLoading] = useState(session.mcpStatus === undefined && cached === undefined);
+  const [loading, setLoading] = useState(
+    sessionId !== undefined && session?.mcpStatus === undefined && cached === undefined,
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
 
   useEffect(() => {
+    if (sessionId === undefined) return;
     const entry = entryFor(client, sessionId);
     const onUpdate = (next: McpServerStatus[]) => {
       setFetched(next);
@@ -100,7 +103,7 @@ export function useSessionMcp(client: McpClient, session: Session) {
     entry.listeners.add(onUpdate);
     setFetched(entry.value);
 
-    if (session.mcpStatus !== undefined || entry.value !== undefined) {
+    if (session?.mcpStatus !== undefined || entry.value !== undefined) {
       setLoading(false);
       return () => {
         entry.listeners.delete(onUpdate);
@@ -126,9 +129,10 @@ export function useSessionMcp(client: McpClient, session: Session) {
       live = false;
       entry.listeners.delete(onUpdate);
     };
-  }, [client, sessionId, session.mcpStatus]);
+  }, [client, sessionId, session?.mcpStatus]);
 
   const refresh = useCallback(() => {
+    if (sessionId === undefined) return;
     setRefreshing(true);
     void loadSessionMcp(client, sessionId, true)
       .then((next) => {
@@ -143,8 +147,17 @@ export function useSessionMcp(client: McpClient, session: Session) {
       });
   }, [client, sessionId]);
 
-  const servers = session.mcpStatus ?? fetched ?? [];
+  const servers = session?.mcpStatus ?? fetched ?? [];
   return { servers, loading, refreshing, refusal, refresh };
+}
+
+/**
+ * Attention count for the composer status dot. Reads the same deduplicated cache
+ * as the MCP panel, so surfacing it costs no extra request.
+ */
+export function useMcpIssueCount(client: McpClient, session: Session | undefined): number {
+  const { servers } = useSessionMcp(client, session);
+  return countMcpIssues(servers);
 }
 
 function serverDetailsAvailable(server: McpServerStatus): boolean {
@@ -172,9 +185,9 @@ function McpServerRow({ server }: { server: McpServerStatus }) {
                 className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
               >
                 {open ? (
-                  <CaretDown size={11} weight="bold" aria-hidden="true" />
+                  <CaretDown size={11} aria-hidden="true" />
                 ) : (
-                  <CaretRight size={11} weight="bold" aria-hidden="true" />
+                  <CaretRight size={11} aria-hidden="true" />
                 )}
               </CollapsibleTrigger>
             ) : null}
@@ -260,22 +273,24 @@ export function McpServersList({
             {servers.length}
           </Badge>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={refresh}
-          disabled={refreshing || loading}
-          aria-label="Refresh MCP servers"
-          title="Refresh MCP servers"
-          className="size-6 text-muted-foreground hover:text-foreground"
-        >
-          <ArrowsClockwise
-            size={13}
-            aria-hidden="true"
-            className={cn((refreshing || loading) && 'animate-spin')}
-          />
-        </Button>
+        {showsUnsupportedHint ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={refresh}
+            disabled={refreshing || loading}
+            aria-label="Refresh MCP servers"
+            title="Refresh MCP servers"
+            className="size-6 text-muted-foreground hover:text-foreground"
+          >
+            <ArrowsClockwise
+              size={13}
+              aria-hidden="true"
+              className={cn((refreshing || loading) && 'animate-spin')}
+            />
+          </Button>
+        )}
       </div>
 
       {refusal ? <RefusalNotice refusal={refusal} /> : null}
@@ -287,7 +302,7 @@ export function McpServersList({
           placeholder="Filter MCP servers…"
           aria-label="Filter MCP servers"
           clearLabel="Clear MCP filter"
-          className="h-7 compact:text-ui-xs touch-or-compact:h-8"
+          className="h-7 compact:text-ui-xs touch-or-compact:h-9"
         />
       ) : null}
 

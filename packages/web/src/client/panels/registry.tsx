@@ -1,7 +1,7 @@
 import { inspectorPanelExtensionPoint } from '@dirijen/web-sdk/client';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import { EmptyState, PluginErrorBoundary, ScrollArea } from '@dirijen/web-sdk/ui';
-import { FolderOpen, GitDiff, SlidersHorizontal, Terminal, Wrench } from '@phosphor-icons/react';
+import { FolderOpen, GitDiff, Info, SlidersHorizontal, Terminal } from '@phosphor-icons/react';
 import { lazy, Suspense, useMemo } from 'react';
 import { getRightPanelMeta, RIGHT_PANELS, type RightPanelId } from './panel-pins.ts';
 import {
@@ -28,6 +28,11 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
   {
     ...getRightPanelMeta('files'),
     wide: true,
+    pin: {
+      order: 10,
+      className: 'hidden @[200px]/thread:inline-flex',
+      compactClassName: 'hidden @[420px]/thread:inline-flex',
+    },
     renderIcon: (size) => <FolderOpen size={size} aria-hidden="true" />,
     renderBody: ({ session }) => (
       <Suspense fallback={null}>
@@ -38,6 +43,11 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
   {
     ...getRightPanelMeta('git'),
     wide: true,
+    pin: {
+      order: 20,
+      className: 'hidden @[240px]/thread:inline-flex',
+      compactClassName: 'hidden @[480px]/thread:inline-flex',
+    },
     renderIcon: (size) => <GitDiff size={size} aria-hidden="true" />,
     renderBody: ({ session, open }) => (
       <Suspense fallback={null}>
@@ -48,7 +58,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
   {
     ...getRightPanelMeta('overview'),
     badgeCount: ({ waitingCount }) => waitingCount,
-    renderIcon: (size) => <SlidersHorizontal size={size} aria-hidden="true" />,
+    renderIcon: (size) => <Info size={size} aria-hidden="true" />,
     renderBody: ({ session, workspace, waiting, onOpenPolicy }) => (
       <Suspense fallback={null}>
         <LazyOverviewPanel
@@ -62,14 +72,14 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
   },
   {
     ...getRightPanelMeta('tools'),
-    renderIcon: (size) => <Wrench size={size} aria-hidden="true" />,
+    renderIcon: (size) => <SlidersHorizontal size={size} aria-hidden="true" />,
     renderBody: ({ client, session, messages }) =>
       session === undefined ? (
         <div className="flex h-full items-center justify-center overflow-y-auto p-4">
           <EmptyState
             size="compact"
             surface="card"
-            icon={<Wrench size={18} aria-hidden="true" />}
+            icon={<SlidersHorizontal size={18} aria-hidden="true" />}
             title="No chat selected"
             hint="Select or start a conversation to configure its model, permissions, shell, and tasks."
           />
@@ -109,6 +119,7 @@ function ensureBuiltinInspectorPanels(): void {
       description: panel.description,
       sessionOnly: panel.sessionOnly,
       ...(panel.wide !== undefined ? { wide: panel.wide } : {}),
+      ...(panel.pin !== undefined ? { pin: panel.pin } : {}),
       ariaLabel: panel.ariaLabel,
       ...(panel.activeAriaLabel !== undefined ? { activeAriaLabel: panel.activeAriaLabel } : {}),
       order: index,

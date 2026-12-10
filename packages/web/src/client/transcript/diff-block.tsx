@@ -74,7 +74,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         {hasBody ? (
           <CaretRight
             size={13}
-            className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trig:rotate-90"
+            className="shrink-0 text-muted-foreground opacity-60 transition-transform group-data-[state=open]/trig:rotate-90 touch-or-compact:opacity-60"
             aria-hidden="true"
           />
         ) : null}

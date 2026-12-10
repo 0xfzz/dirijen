@@ -31,7 +31,7 @@ test('bundle regression guard: public/app.js stays within raw and gzip size budg
   );
 });
 
-test('static server serves ETag/304, br/gzip compression, no-cache for app.js, and immutable for icons/chunks', async () => {
+test('static server serves ETag/304, br/gzip compression, and no-cache for app.js/icons while chunks stay immutable', async () => {
   const serve = createStaticFetch(PUBLIC_DIR);
 
   const appRes = await serve(
@@ -56,7 +56,7 @@ test('static server serves ETag/304, br/gzip compression, no-cache for app.js, a
   const iconRes = await serve(new Request('http://example.com/icons/icon-192.png'), '/icons/icon-192.png');
   assert.ok(iconRes !== null);
   assert.equal(iconRes.status, 200);
-  assert.match(iconRes.headers.get('cache-control') ?? '', /immutable/);
+  assert.match(iconRes.headers.get('cache-control') ?? '', /no-cache/);
 });
 
 test('fold preserves structural identity for untouched seeded messages and batches frame clones', () => {

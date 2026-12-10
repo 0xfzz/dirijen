@@ -4,6 +4,7 @@ import {
   readJsonStorage,
   writeJsonStorage,
 } from '@dirijen/web-sdk/client';
+import { paneSwipeModeSignal } from '../lib/shell-signals.ts';
 
 export type PaneSwipeMode = 'off' | 'bar' | 'anywhere';
 
@@ -53,6 +54,9 @@ export function savePaneSwipeMode(
   storage: KeyValueStorage = createBrowserStorage(),
 ): void {
   writeJsonStorage(storage, PANE_SWIPE_STORAGE_KEY, { version: 1, mode });
+  // Typed signal instead of an untyped window CustomEvent: a listener cannot
+  // subscribe to a name nobody emits and fail silently.
+  paneSwipeModeSignal.emit();
 }
 
 export interface SwipeSample {

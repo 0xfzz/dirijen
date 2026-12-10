@@ -1,15 +1,17 @@
 /**
  * Shared client-side form validation helpers so dialogs, settings panels, and
  * dynamic schema forms apply consistent, specific real-time rules.
+ *
+ * The schema-driven validators (and the "show the error yet?" rule) are NOT
+ * duplicated here: they live in `@dirijen/web-sdk/ui` alongside the form that
+ * uses them, so a plugin rendering its own settings form validates exactly like
+ * a host dialog.
  */
-
-export function shouldShowFieldError(
-  touched: boolean,
-  attempted: boolean,
-  error: string | null,
-): string | null {
-  return touched || attempted ? error : null;
-}
+export {
+  type SchemaFieldConstraints,
+  shouldShowFieldError,
+  validateSchemaValue,
+} from '@dirijen/web-sdk/ui';
 
 export function validateRequiredText(value: string, label: string): string | null {
   return value.trim() === '' ? `${label} is required.` : null;
@@ -58,96 +60,5 @@ export function validateJsonInput(
   if (expected === 'object' && (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))) {
     return `${fieldLabel} must be a JSON object.`;
   }
-  return null;
-}
-
-export interface SchemaFieldConstraints {
-  kind: 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'multi-enum' | 'array';
-  required?: boolean | undefined;
-  requireTrueBoolean?: boolean | undefined;
-  minLength?: number | undefined;
-  maxLength?: number | undefined;
-  minimum?: number | undefined;
-  maximum?: number | undefined;
-  pattern?: string | undefined;
-  format?: string | undefined;
-}
-
-const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export function validateSchemaValue(constraints: SchemaFieldConstraints, value: unknown): string | null {
-  const required = constraints.required === true;
-
-  if (constraints.kind === 'boolean') {
-    if (required && constraints.requireTrueBoolean === true && value !== true) {
-      return 'This field is required.';
-    }
-    return null;
-  }
-
-  if (constraints.kind === 'multi-enum') {
-    const selected = Array.isArray(value) ? value : [];
-    if (required && selected.length === 0) {
-      return 'Select at least one option.';
-    }
-    return null;
-  }
-
-  const text =
-    typeof value === 'string'
-      ? value
-      : typeof value === 'number' && Number.isFinite(value)
-        ? String(value)
-        : '';
-
-  if (text.trim() === '') {
-    return required ? 'This field is required.' : null;
-  }
-
-  if (constraints.kind === 'number' || constraints.kind === 'integer') {
-    const num = typeof value === 'number' ? value : Number(text);
-    if (!Number.isFinite(num)) {
-      return 'Enter a valid number.';
-    }
-    if (constraints.kind === 'integer' && !Number.isInteger(num)) {
-      return 'Enter a whole number.';
-    }
-    if (constraints.minimum !== undefined && num < constraints.minimum) {
-      return `Must be at least ${constraints.minimum}.`;
-    }
-    if (constraints.maximum !== undefined && num > constraints.maximum) {
-      return `Must be at most ${constraints.maximum}.`;
-    }
-    return null;
-  }
-
-  if (constraints.kind === 'string') {
-    if (constraints.minLength !== undefined && text.length < constraints.minLength) {
-      return `Must be at least ${constraints.minLength} character${constraints.minLength === 1 ? '' : 's'}.`;
-    }
-    if (constraints.maxLength !== undefined && text.length > constraints.maxLength) {
-      return `Must be at most ${constraints.maxLength} character${constraints.maxLength === 1 ? '' : 's'}.`;
-    }
-    if (constraints.format === 'email' && !SIMPLE_EMAIL_RE.test(text.trim())) {
-      return 'Enter a valid email address (e.g. user@example.com).';
-    }
-    if (constraints.format === 'uri' || constraints.format === 'url') {
-      try {
-        new URL(text.trim());
-      } catch {
-        return 'Enter a valid URL (e.g. https://example.com).';
-      }
-    }
-    if (constraints.pattern !== undefined) {
-      try {
-        if (!new RegExp(constraints.pattern).test(text)) {
-          return 'Value does not match the expected format.';
-        }
-      } catch {
-        // Ignore invalid untrusted schema regexes safely.
-      }
-    }
-  }
-
   return null;
 }

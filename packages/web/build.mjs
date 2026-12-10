@@ -52,6 +52,26 @@ const STALE = ['ui', 'styles.css'];
 /** PWA shell assets emitted next to the bundle. `sw.js` is generated, not copied. */
 const PWA_STATIC = ['manifest.webmanifest'];
 const PWA_ICONS = ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+/**
+ * Harness glyphs shipped by the SHELL.
+ *
+ * Only the neutral fallback lives here: every real brand mark belongs to the
+ * adapter package that owns that harness (`packages/adapter-{id}/assets/icon-*.svg`)
+ * and is served by the harness manager at `/api/adapters/:id/assets/*`. Shipping
+ * vendor marks from the shell is what made `@dirijen/web` hardcoded to five
+ * harnesses.
+ */
+const HARNESS_ICONS = ['agent-dark.svg', 'agent-light.svg'];
+
+/**
+ * Icon assets live at unhashed URLs (`/icons/*`), so they cannot carry a `?v=`
+ * cache key. Hashing their bytes into the shell version is what makes an
+ * icon-only edit rotate `CACHE_NAME` and evict the previous worker cache.
+ */
+export const ICON_ASSETS = [
+  ...PWA_ICONS.map((name) => `icons/${name}`),
+  ...HARNESS_ICONS.map((name) => `icons/harness/${name}`),
+];
 
 /**
  * The emitted web root — the single source of truth. Cleaning, cache-key
@@ -179,14 +199,12 @@ async function stageFileViewerAssets() {
 }
 
 /**
- * Emit the installable shell: manifest, icons, and a service worker whose cache
- * name is a content hash of the built bundle.
+ * Copy the installable shell's manifest and icons into `public/`.
  *
- * Hashing the emitted shell is what makes "next build invalidates the PWA
- * cache" true: changed bytes => changed `CACHE_NAME` => the worker's activation
- * deletes every previous `dirijen-shell-*` cache instead of serving it forever.
+ * Icons land here before `shellVersion()` hashes them, so staging is a separate
+ * step from writing the service worker.
  */
-async function emitPwa(version, precache) {
+async function stagePwaIcons() {
   await mkdir(join(PUBLIC, 'icons'), { recursive: true });
 
   for (const name of PWA_STATIC) {
@@ -195,7 +213,21 @@ async function emitPwa(version, precache) {
   for (const name of PWA_ICONS) {
     await copyFile(join(PWA, 'icons', name), join(PUBLIC, 'icons', name));
   }
+  await mkdir(join(PUBLIC, 'icons', 'harness'), { recursive: true });
+  for (const name of HARNESS_ICONS) {
+    await copyFile(join(SRC, 'assets', 'harness', name), join(PUBLIC, 'icons', 'harness', name));
+  }
+}
 
+/**
+ * Write the service worker whose cache name is the content hash of the built
+ * shell (icons included).
+ *
+ * Hashing the emitted shell is what makes "next build invalidates the PWA
+ * cache" true: changed bytes => changed `CACHE_NAME` => the worker's activation
+ * deletes every previous `dirijen-shell-*` cache instead of serving it forever.
+ */
+async function emitPwa(version, precache) {
   const template = await readFile(join(PWA, 'sw.js'), 'utf8');
   if (!template.includes('__DIRIJEN_BUILD_VERSION__')) {
     throw new Error('pwa/sw.js is missing the __DIRIJEN_BUILD_VERSION__ placeholder');
@@ -229,9 +261,10 @@ export async function shellVersions(publicDir = PUBLIC) {
   return versions;
 }
 
-/** One build cache key over the hashed shell files. */
+/** One build cache key over the hashed shell files and the emitted PWA/harness icons. */
 export async function shellVersion(publicDir = PUBLIC) {
-  const chunks = await Promise.all(HASHED_ASSETS.map((asset) => readFile(join(publicDir, asset.name))));
+  const names = [...HASHED_ASSETS.map((asset) => asset.name), ...ICON_ASSETS];
+  const chunks = await Promise.all(names.map((name) => readFile(join(publicDir, name))));
   const totalBytes = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
   const combined = new Uint8Array(totalBytes);
   let offset = 0;
@@ -291,6 +324,7 @@ function precacheUrls(versionOf) {
     ...VERSIONED_ASSETS.map((asset) => versionOf(asset.name)),
     ...PWA_STATIC.map((name) => `/${name}`),
     ...PWA_ICONS.map((name) => `/icons/${name}`),
+    ...HARNESS_ICONS.map((name) => `/icons/harness/${name}`),
   ];
 }
 
@@ -331,6 +365,7 @@ async function main() {
       await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
       // Registration is disabled in development, but keeping `public/` complete
       // means a production build and `--watch` serve the same shape of shell.
+      await stagePwaIcons();
       await emitPwa('dev', devPrecache());
     };
 
@@ -389,6 +424,10 @@ async function main() {
 
   // The HTML entry and pre-paint theme helper are served statically (strict CSP: no inline scripts).
   await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
+
+  // Stage manifest + icons before hashing: `shellVersion()` folds the icon bytes
+  // in so an icon-only edit still rotates the service-worker cache name.
+  await stagePwaIcons();
 
   // Version every bundle URL. A new build therefore points the browser (and the
   // service worker precache) at new URLs instead of a cached older bundle.

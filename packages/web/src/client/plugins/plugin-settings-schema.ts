@@ -1,48 +1,38 @@
-import type { PluginSettingProperty } from '@dirijen/web-sdk';
+/**
+ * The plugin-settings view of a JSON schema.
+ *
+ * Everything schema-shaped lives in `@dirijen/web-sdk/ui` now (the form, the
+ * constraints, the validators), so this module only adapts a `PluginSnapshot`
+ * into the entries that form renders. Keeping it means a harness row and a
+ * plugin row cannot diverge: both feed the same `<SchemaSettingsForm />`.
+ */
 import type { PluginSnapshot } from '@dirijen/web-sdk/contracts';
-import type { SchemaFieldConstraints } from '../lib/form-validation.ts';
+import type { SchemaSettingEntry, SchemaSettingProperty } from '@dirijen/web-sdk/ui';
 
-/** JSON-schema property view including optional validation constraints from plugin manifests. */
-export interface PluginSettingPropertyView extends PluginSettingProperty {
-  readonly minLength?: number;
-  readonly maxLength?: number;
-  readonly minimum?: number;
-  readonly maximum?: number;
-  readonly pattern?: string;
-  readonly format?: string;
+export { schemaConstraintsFor } from '@dirijen/web-sdk/ui';
+export type { SchemaSettingEntry, SchemaSettingProperty };
+
+/** Back-compat aliases for the names the plugin manager already imports. */
+export type PluginSettingPropertyView = SchemaSettingProperty;
+export type PluginSettingEntry = SchemaSettingEntry;
+
+/**
+ * Entries for any object-shaped settings schema.
+ *
+ * Harnesses declare the same schema shape plugins do, so a harness row and a
+ * plugin row render through one form instead of two drifting copies.
+ */
+/** Any object-shaped settings schema (plugins and harnesses declare the same shape). */
+export interface SchemaLike {
+  readonly properties?: Readonly<Record<string, unknown>> | undefined;
+  readonly required?: readonly string[] | undefined;
 }
 
-export type PluginSettingEntry = readonly [string, PluginSettingPropertyView];
-
-export function schemaEntriesOf(plugin: PluginSnapshot): PluginSettingEntry[] {
-  const properties = plugin.settingsSchema?.properties as
-    | Readonly<Record<string, PluginSettingPropertyView>>
-    | undefined;
+export function schemaEntriesFrom(schema: SchemaLike | null | undefined): SchemaSettingEntry[] {
+  const properties = schema?.properties as Readonly<Record<string, SchemaSettingProperty>> | undefined;
   return Object.entries(properties ?? {});
 }
 
-export function schemaConstraintsFor(
-  prop: PluginSettingPropertyView,
-  required: boolean,
-): SchemaFieldConstraints {
-  const isEnum = Array.isArray(prop.enum) && prop.enum.length > 0;
-  const kind: SchemaFieldConstraints['kind'] = isEnum
-    ? 'enum'
-    : prop.type === 'boolean'
-      ? 'boolean'
-      : prop.type === 'integer'
-        ? 'integer'
-        : prop.type === 'number'
-          ? 'number'
-          : 'string';
-  return {
-    kind,
-    required,
-    minLength: prop.minLength,
-    maxLength: prop.maxLength,
-    minimum: prop.minimum,
-    maximum: prop.maximum,
-    pattern: prop.pattern,
-    format: prop.format,
-  };
+export function schemaEntriesOf(plugin: PluginSnapshot): SchemaSettingEntry[] {
+  return schemaEntriesFrom(plugin.settingsSchema);
 }

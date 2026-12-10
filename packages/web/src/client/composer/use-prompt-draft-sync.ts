@@ -41,6 +41,8 @@ export function usePromptDraftSync({
   const [pastPrompts, setPastPrompts] = useState<string[]>([]);
 
   const localDirtyRef = useRef(false);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const draftStateRef = useRef({
     text: initialDraft.text,
     references: initialDraft.references,
@@ -112,9 +114,10 @@ export function usePromptDraftSync({
     [commitDraftText, resizeTextarea, textareaRef],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: text is the resize trigger.
   useLayoutEffect(() => {
     resizeTextarea(textareaRef.current);
-  });
+  }, [resizeTextarea, text, textareaRef]);
 
   // Hydrate server-persisted draft + past prompt list on mount, and flush pending edits on unmount.
   useEffect(() => {
@@ -200,7 +203,7 @@ export function usePromptDraftSync({
       const items =
         pastPrompts.length > 0
           ? pastPrompts
-          : messages
+          : messagesRef.current
               .filter((m) => m.role === 'user')
               .flatMap((m) =>
                 m.blocks
@@ -254,19 +257,31 @@ export function usePromptDraftSync({
 
       return false;
     },
-    [messages, pastPrompts, resizeTextarea, sessionId, text, textareaRef],
+    [pastPrompts, resizeTextarea, sessionId, text, textareaRef],
   );
 
-  return {
-    initialReferences: initialDraft.references,
-    text,
-    cursorPos,
-    setCursorPos,
-    replaceReferencesRef,
-    commitDraftText,
-    commitDraftReferences,
-    focusWithCaret,
-    clearAfterSubmit,
-    handleHistoryKeyDown,
-  };
+  return useMemo(
+    () => ({
+      initialReferences: initialDraft.references,
+      text,
+      cursorPos,
+      setCursorPos,
+      replaceReferencesRef,
+      commitDraftText,
+      commitDraftReferences,
+      focusWithCaret,
+      clearAfterSubmit,
+      handleHistoryKeyDown,
+    }),
+    [
+      initialDraft.references,
+      text,
+      cursorPos,
+      commitDraftText,
+      commitDraftReferences,
+      focusWithCaret,
+      clearAfterSubmit,
+      handleHistoryKeyDown,
+    ],
+  );
 }

@@ -98,7 +98,7 @@ function NativeDisclosure({ native }: { native: unknown }) {
       >
         <CaretRight
           size={11}
-          className="shrink-0 transition-transform group-data-[state=open]/trig:rotate-90"
+          className="shrink-0 opacity-60 transition-transform group-data-[state=open]/trig:rotate-90 touch-or-compact:opacity-60"
           aria-hidden="true"
         />
         <span>Raw harness payload (untrusted)</span>
@@ -149,7 +149,6 @@ export function AttentionFrame({ request, tone = 'default', children }: Attentio
       <div className="flex items-center gap-2">
         <WarningCircle
           size={15}
-          weight="duotone"
           className={dangerous ? 'shrink-0 text-destructive' : 'shrink-0 text-warning'}
           aria-hidden="true"
         />
@@ -331,6 +330,7 @@ export function DecisionControls({
           variant={decisionVariant(spec.tone)}
           disabled={busy}
           onClick={() => answer(spec.intent)}
+          className="touch-or-compact:h-9"
         >
           {spec.label}
         </Button>

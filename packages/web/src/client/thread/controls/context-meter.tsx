@@ -1,79 +1,141 @@
 import type { Message, Usage } from '@dirijen/web-sdk';
+import { Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { contextDisplay, liveContext } from '../../lib/context-usage.ts';
+import type { ReactNode } from 'react';
+import { compactionInFlight, contextDisplay, liveContext } from '../../lib/context-usage.ts';
 
 /**
- * How full the harness's context window is, shown in the composer.
- *
- * Renders nothing until a harness has reported a reading: an empty meter would
- * imply a window we know nothing about. The reading comes from the session's live
- * usage telemetry (fed by every SSE usage event, including mid-turn ones), with
- * the transcript only as a fallback. While a turn streams, an estimate of the
- * reply is added only when the harness has not reported this turn already, so the
- * bar moves during a long answer without jumping at the end.
+ * Quiet percentage / token indicator in the composer toolbar with full usage
+ * breakdown inside a click popover so metrics stay 1 click away without crowding
+ * the toolbar.
  */
 export function ContextMeter({
   usage,
   messages,
   busy,
   compact = false,
+  hasIssue = false,
+  status,
 }: {
   usage?: Usage | null;
   messages: readonly Message[];
   busy: boolean;
   compact?: boolean | undefined;
+  /** An MCP server needs attention; surface it without opening the popover. */
+  hasIssue?: boolean | undefined;
+  /** Quiet secondary status hosted inside the same popover, never on the toolbar. */
+  status?: ReactNode | undefined;
 }) {
   const reading = liveContext(messages, busy, usage);
-  if (reading === null) return null;
-
   const view = contextDisplay(reading);
-  if (!view.hasPercent && view.tokensLabel === '—') return null;
+  const hasReading = view.hasPercent || view.tokensLabel !== '—';
+  // A compaction is invisible in the composer otherwise: the session is busy but
+  // nothing is streaming, and the divider is wherever the transcript ends.
+  const compacting = compactionInFlight(messages);
+  if (!hasReading && !compacting && status === undefined && !hasIssue) return null;
 
   const tone =
     view.level === 'critical'
       ? 'text-destructive'
       : view.level === 'warning'
         ? 'text-warning'
-        : 'text-subtle-foreground';
+        : 'text-subtle-foreground hover:text-foreground';
   const fill =
     view.level === 'critical'
       ? 'bg-destructive'
       : view.level === 'warning'
         ? 'bg-warning'
-        : 'bg-muted-foreground/50';
+        : 'bg-foreground/60';
 
-  const estimate = busy ? ' (includes an estimate of the streaming reply)' : '';
-  const title = view.hasPercent
-    ? `Context ${view.percentLabel} full: ${view.tokensLabel} of ${view.maxLabel}${estimate}`
-    : `Context: ${view.tokensLabel} used, window not reported by this harness${estimate}`;
+  const estimate = busy ? ' (includes streaming estimate)' : '';
+  const readingTitle = hasReading
+    ? view.hasPercent
+      ? `Context ${view.percentLabel} full: ${view.tokensLabel} of ${view.maxLabel}${estimate}`
+      : `Context: ${view.tokensLabel} used${estimate}`
+    : 'Composer status';
+  const summaryTitle = compacting ? `Compacting context · ${readingTitle}` : readingTitle;
+  const accessibleTitle = hasIssue ? `${summaryTitle} · MCP servers need attention` : summaryTitle;
 
   return (
-    <span className="flex items-center gap-1.5" title={title} data-context-meter="">
-      {view.hasPercent && !compact ? (
-        <span
-          className="hidden h-1 w-10 overflow-hidden rounded-full bg-border @[440px]/thread:block"
-          aria-hidden="true"
-        >
-          <span
-            className={cn('block h-full rounded-full transition-[width] duration-300', fill)}
-            style={{ width: `${view.fillPercent}%` }}
-          />
-        </span>
-      ) : null}
-      <span className={cn('whitespace-nowrap font-mono text-ui-2xs', tone)}>
-        {view.hasPercent ? (
-          compact ? (
-            view.percentLabel
-          ) : (
-            <>
-              <span className="@[440px]/thread:hidden">{view.percentLabel}</span>
-              <span className="hidden @[440px]/thread:inline">{view.compactLabel}</span>
-            </>
-          )
-        ) : (
-          view.compactLabel
+    <Popover>
+      <PopoverTrigger
+        variant="ghost"
+        size="xs"
+        shape="pill"
+        title={accessibleTitle}
+        aria-label={accessibleTitle}
+        data-context-meter=""
+        data-ui="composer-status-trigger"
+        className={cn(
+          'h-7 min-h-0 px-1.5 font-mono text-ui-xs font-normal tabular-nums touch-or-compact:h-9',
+          hasReading ? tone : 'text-subtle-foreground hover:text-foreground',
         )}
-      </span>
-    </span>
+      >
+        <span>
+          {compacting
+            ? 'Compacting…'
+            : hasReading
+              ? view.hasPercent
+                ? view.percentLabel
+                : compact
+                  ? view.tokensLabel
+                  : view.compactLabel
+              : 'Status'}
+        </span>
+        {hasIssue ? (
+          <span
+            data-ui="composer-status-issue"
+            className="ml-0.5 inline-block size-1.5 shrink-0 rounded-full bg-warning"
+            aria-hidden="true"
+          />
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        data-ui="composer-status-panel"
+        className="w-[min(20rem,calc(100vw-16px))] max-h-[min(70dvh,32rem)] space-y-2.5 overflow-y-auto p-3"
+      >
+        {compacting ? (
+          <p data-ui="composer-compacting" className="text-ui-xs text-foreground">
+            Compacting context — the harness is summarising this conversation.
+          </p>
+        ) : null}
+        {hasReading ? (
+          <>
+            <div className="flex items-center justify-between gap-2 text-ui-xs font-medium text-foreground">
+              <span>Context window</span>
+              <span className="font-mono tabular-nums">
+                {view.hasPercent ? view.percentLabel : view.tokensLabel}
+              </span>
+            </div>
+            {view.hasPercent ? (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                <div
+                  className={cn('h-full rounded-full transition-[width] duration-300', fill)}
+                  style={{ width: `${view.fillPercent}%` }}
+                />
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between text-ui-xs text-muted-foreground">
+              <span>Used</span>
+              <span className="font-mono tabular-nums text-foreground">
+                {view.hasPercent ? `${view.tokensLabel} / ${view.maxLabel}` : view.tokensLabel}
+              </span>
+            </div>
+            {busy ? (
+              <p className="text-ui-2xs text-muted-foreground">Includes an estimate for the live reply.</p>
+            ) : null}
+          </>
+        ) : (
+          <p className="text-ui-xs text-muted-foreground">No context usage reported yet.</p>
+        )}
+        {status === undefined ? null : (
+          <div data-ui="composer-status-secondary" className="space-y-2.5 border-t border-border/60 pt-2.5">
+            {status}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

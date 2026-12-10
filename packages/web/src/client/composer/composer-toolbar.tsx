@@ -35,8 +35,8 @@ import { type RefObject, useState } from 'react';
 import { declaredDefaultMode, liveModeLabel } from '../lib/live-values.ts';
 import type { Availability } from '../thread/controls/capability.ts';
 import { ContextMeter } from '../thread/controls/context-meter.tsx';
-import { McpChip } from '../thread/controls/mcp-servers-list.tsx';
-import { ModeDialog } from '../thread/controls/mode-control.tsx';
+import { McpServersList, useMcpIssueCount } from '../thread/controls/mcp-servers-list.tsx';
+import { ModeChip, ModeDialog } from '../thread/controls/mode-control.tsx';
 import { ModelChip } from '../thread/controls/model-control.tsx';
 import { PastPromptsDialog } from './past-prompts-popover.tsx';
 
@@ -108,9 +108,9 @@ export function ComposerReferencesBar({
             size="icon-sm"
             aria-label={`Remove ${ref.name}`}
             onClick={() => onRemove(ref.id)}
-            className="size-4 shrink-0 rounded-full p-0 text-muted-foreground touch-or-compact:size-5 hover:text-foreground"
+            className="size-4 shrink-0 rounded-full p-0 text-muted-foreground touch-or-compact:size-5 coarse:min-h-6 coarse:min-w-6 coarse:size-6 coarse:before:hidden hover:text-foreground"
           >
-            <X size={10} weight="bold" aria-hidden="true" />
+            <X size={10} aria-hidden="true" />
           </Button>
         </div>
       ))}
@@ -186,15 +186,61 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
 
   const [pastPromptsOpen, setPastPromptsOpen] = useState(false);
   const [modeDialogOpen, setModeDialogOpen] = useState(false);
+  const mcpIssueCount = useMcpIssueCount(client, session);
   const modeLabel = liveModeLabel(session, declaredDefaultMode(session?.availableModes));
   const showFollowUpActions = hasContent || sending === 'queue' || sending === 'steer';
+  const statusScope = session
+    ? { workspaceId: session.workspaceId, sessionId: session.id, surface: 'composer' }
+    : { surface: 'composer' };
+  const statusContext = { ...statusScope, sessionId: session?.id, session, busy };
+  const secondaryStatus =
+    session === undefined ? undefined : (
+      <div className="space-y-2.5" data-ui="composer-secondary-status">
+        {showFollowUpActions ? (
+          <div className="flex flex-wrap items-center gap-1.5" data-ui="composer-follow-up-actions">
+            <Button
+              type="button"
+              variant={canSubmit ? 'default' : 'secondary'}
+              size="xs"
+              shape="pill"
+              onClick={() => onSend('queue')}
+              disabled={!canSubmit}
+              title="Queue this prompt to run right after the current reply (Enter)"
+            >
+              {sending === 'queue' ? 'Queueing…' : 'Queue'}
+            </Button>
+            {steer.available ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                shape="pill"
+                onClick={() => onSend('steer')}
+                disabled={!canSubmit}
+                title="Send this guidance into the current reply"
+              >
+                {sending === 'steer' ? 'Steering…' : 'Steer'}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        <McpServersList client={client} session={session} adapter={adapter} variant="popover" />
+        <ActionBar location="composer.toolbar.right" scope={statusScope} />
+        <Slot
+          id="composer.actions.right"
+          context={{ ...statusContext, showStats: true }}
+          className="flex flex-wrap items-center gap-1.5"
+        />
+        <Slot id="composer.status" context={statusContext} className="flex flex-wrap items-center gap-1.5" />
+      </div>
+    );
 
   return (
     <div
       data-ui="composer-toolbar"
-      className="flex flex-nowrap items-center justify-between gap-1.5 px-2 pt-1 pb-2 @[520px]/thread:gap-2 @[520px]/thread:px-2.5"
+      className="flex flex-nowrap items-center justify-between gap-1.5 px-2 pt-1 pb-2 touch-or-compact:gap-1.5 @[520px]/thread:gap-2 @[520px]/thread:px-2.5"
     >
-      <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden @[440px]/thread:gap-1">
+      <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1">
         {session !== undefined || commands.length > 0 ? (
           <DropdownMenu>
             <Tooltip>
@@ -210,7 +256,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     data-ui="composer-add-menu"
                     className={cn(
                       'text-muted-foreground hover:text-foreground',
-                      draftCount > 0 ? 'gap-1 px-2' : '',
+                      draftCount > 0 ? 'gap-1 px-2' : 'size-7 touch-or-compact:size-9',
                     )}
                   >
                     <Plus size={14} aria-hidden="true" />
@@ -220,7 +266,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                   </Button>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent>Attach, mention, history, or approval mode</TooltipContent>
+              <TooltipContent>Attach, mention, history, or commands</TooltipContent>
             </Tooltip>
             <DropdownMenuContent
               side="top"
@@ -345,7 +391,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
               adapter={adapter}
             />
             <ModelChip client={client} session={session} adapter={adapter} compact={busy} />
-            <McpChip client={client} session={session} adapter={adapter} compact={busy} />
+            <ModeChip client={client} session={session} adapter={adapter} />
           </>
         )}
         <ActionBar
@@ -364,70 +410,28 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
       </div>
 
       <div className="flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1.5">
-        <ActionBar
-          location="composer.toolbar.right"
-          scope={
-            session
-              ? { workspaceId: session.workspaceId, sessionId: session.id, surface: 'composer' }
-              : { surface: 'composer' }
-          }
-        />
-        <Slot
-          id="composer.actions.right"
-          context={{ sessionId: session?.id, session, busy, showStats: Boolean(session) }}
-          className="flex items-center gap-1.5"
-        />
         <ContextMeter
           usage={session?.usage}
           messages={messages}
           busy={busy}
           compact={busy && showFollowUpActions}
+          hasIssue={mcpIssueCount > 0}
+          status={secondaryStatus}
         />
         {busy ? (
-          <>
-            {showFollowUpActions ? (
-              <>
-                <Button
-                  type="button"
-                  variant={canSubmit ? 'default' : 'secondary'}
-                  size="xs"
-                  shape="pill"
-                  onClick={() => onSend('queue')}
-                  disabled={!canSubmit}
-                  title="Queue this prompt to run right after the current reply (Enter)"
-                >
-                  {sending === 'queue' ? 'Queueing…' : 'Queue'}
-                </Button>
-                {steer.available ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    shape="pill"
-                    onClick={() => onSend('steer')}
-                    disabled={!canSubmit}
-                    title="Send this guidance into the current reply"
-                  >
-                    {sending === 'steer' ? 'Steering…' : 'Steer'}
-                  </Button>
-                ) : null}
-              </>
-            ) : null}
-            <Button
-              type="button"
-              variant="destructive"
-              size={showFollowUpActions ? 'icon-sm' : 'xs'}
-              shape="pill"
-              onClick={onStop}
-              disabled={stopping}
-              aria-label="Stop the running turn"
-              title={stopping ? 'Stopping…' : 'Stop the running turn'}
-              className={showFollowUpActions ? undefined : 'gap-1.5 px-2.5'}
-            >
-              <Stop size={12} aria-hidden="true" />
-              {showFollowUpActions ? null : <span>{stopping ? 'Stopping…' : 'Stop'}</span>}
-            </Button>
-          </>
+          <Button
+            type="button"
+            variant="destructive"
+            size="icon-sm"
+            shape="pill"
+            onClick={onStop}
+            disabled={stopping}
+            aria-label="Stop the running turn"
+            title={stopping ? 'Stopping…' : 'Stop the running turn'}
+            className="size-8 shrink-0 touch-or-compact:size-9"
+          >
+            <Stop size={13} weight="fill" aria-hidden="true" />
+          </Button>
         ) : (
           <Button
             type="button"
@@ -437,6 +441,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
             onClick={() => onSend()}
             disabled={!canSubmit}
             aria-label="Send prompt"
+            className="size-8 shrink-0 touch-or-compact:size-9"
             title={
               uploadingAny
                 ? 'Waiting for uploads to finish…'

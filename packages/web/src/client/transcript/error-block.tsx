@@ -8,7 +8,7 @@ type ErrorBlock = Extract<Block, { type: 'error' }>;
 export function ErrorBlockView({ block }: { block: ErrorBlock }) {
   return (
     <Alert data-block="error" variant="destructive">
-      <WarningCircle size={15} weight="duotone" className="shrink-0 text-destructive" aria-hidden="true" />
+      <WarningCircle size={15} className="shrink-0 text-destructive" aria-hidden="true" />
       <AlertDescription>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-ui-sm font-medium text-foreground whitespace-pre-wrap break-words">

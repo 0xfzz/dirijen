@@ -17,6 +17,7 @@ export interface SidebarActions {
   readonly onCreateWorkspace?: (() => void) | undefined;
   readonly onEditWorkspace?: ((workspace: Workspace) => void) | undefined;
   readonly onCreateWorktree?: ((workspace: Workspace) => void) | undefined;
+  readonly onOpenSettings?: ((section?: string) => void) | undefined;
   readonly onOpenPolicy?: (() => void) | undefined;
   readonly onOpenPlugins?: (() => void) | undefined;
   readonly onOpenGallery?: (() => void) | undefined;

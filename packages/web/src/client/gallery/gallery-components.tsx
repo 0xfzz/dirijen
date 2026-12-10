@@ -32,88 +32,226 @@ import { DisplayRenderer } from '../display/renderer.tsx';
 import { BlockView } from '../transcript/block-view.tsx';
 import { GallerySection } from './gallery-primitives.tsx';
 
-const SAMPLE_BLOCKS: readonly Block[] = [
-  { type: 'text', text: 'Inspecting **UI primitives** with `file:///src/client/components/ui/button.tsx`.' },
-  { type: 'thinking', text: 'Checking reusable components and dark-mode contrast parity.' },
+const SAMPLE_BLOCKS: ReadonlyArray<{ id: string; block: Block }> = [
   {
-    type: 'tool_call',
-    id: 'tc_1',
-    name: 'Read',
-    kind: 'read',
-    status: 'ok',
-    title: 'Read packages/web/components.json',
-    input: { path: 'packages/web/components.json' },
-    result: { style: 'new-york', iconLibrary: 'phosphor' },
+    id: 'turn-user',
+    block: { type: 'text', text: 'Inspecting **UI primitives** across light and dark surfaces.' },
   },
   {
-    type: 'tool_call',
-    id: 'tc_edit',
-    name: 'Edit',
-    kind: 'edit',
-    status: 'ok',
-    title: 'Edit src/client/transcript/diff-block.tsx',
-    input: {
-      file_path: 'src/client/transcript/diff-block.tsx',
-      old_string: 'const label = "plain";\nreturn <pre>{diff}</pre>;',
-      new_string: 'const label = "highlighted";\nreturn <DiffLinesView lines={parsed} language="tsx" />;',
+    id: 'thinking-complete',
+    block: { type: 'thinking', text: 'Checking reusable components and dark-mode contrast parity.' },
+  },
+  { id: 'thinking-streaming', block: { type: 'thinking', text: 'Mapping the remaining transcript states…' } },
+  {
+    id: 'tool-pending',
+    block: {
+      type: 'tool_call',
+      id: 'tc_pending',
+      name: 'Bash',
+      kind: 'execute',
+      status: 'pending',
+      title: 'Execute: bun run test',
+      input: { command: 'bun run test' },
     },
   },
   {
-    type: 'tool_call',
-    id: 'tc_write',
-    name: 'Write',
-    kind: 'edit',
-    status: 'ok',
-    title: 'Write src/client/transcript/highlight.ts',
-    input: {
-      file_path: 'src/client/transcript/highlight.ts',
-      content:
-        'export function highlight(code: string): string {\n  // Pure client highlighter\n  return code;\n}\n',
+    id: 'tool-running',
+    block: {
+      type: 'tool_call',
+      id: 'tc_running',
+      name: 'Grep',
+      kind: 'search',
+      status: 'in_progress',
+      title: 'Search: **/*.tsx',
+      input: { pattern: 'workspace', glob: '**/*.tsx' },
     },
   },
   {
-    type: 'diff',
-    path: 'src/client/components/copy-button.tsx',
-    change: 'edit',
-    unified:
-      '@@ -1,3 +1,4 @@\n import { Check } from "@phosphor-icons/react";\n-export function CopyButton() { return null; }\n+export function CopyButton({ text }: { text: string }) {\n+  return text;\n+}',
+    id: 'tool-read',
+    block: {
+      type: 'tool_call',
+      id: 'tc_read',
+      name: 'Read',
+      kind: 'read',
+      status: 'ok',
+      title: 'Read packages/web/components.json',
+      input: { path: 'packages/web/components.json' },
+      result: { style: 'new-york', iconLibrary: 'phosphor' },
+    },
   },
   {
-    type: 'plan',
-    steps: [
-      { title: 'Consolidate SearchInput and CopyButton', status: 'completed' },
-      { title: 'Verify 100% gallery coverage', status: 'in_progress' },
-    ],
+    id: 'tool-edit',
+    block: {
+      type: 'tool_call',
+      id: 'tc_edit',
+      name: 'Edit',
+      kind: 'edit',
+      status: 'ok',
+      title: 'Edit transcript/diff-block.tsx (+4 -2)',
+      input: {
+        file_path: 'src/client/transcript/diff-block.tsx',
+        old_string: 'const label = "plain";',
+        new_string: 'const label = "highlighted";',
+      },
+    },
   },
-  { type: 'task', taskId: 'tsk_1', title: 'Run shadcn lint check', status: 'ok' },
-  { type: 'subagent', agentId: 'sub_1', title: 'Primitive audit', status: 'ok' },
-  { type: 'compaction', status: 'completed', tokensBefore: 64000, tokensAfter: 18500 },
-  { type: 'notice', level: 'warning', message: 'Context at 82% of window.' },
-  { type: 'retry', attempt: 1, willRetry: true, reason: 'Temporary rate limit' },
-  { type: 'error', message: 'Sample error block rendering', code: 'E_SAMPLE', failureClass: 'rate_limit' },
-  { type: 'usage', inputTokens: 1200, outputTokens: 450, costUsd: 0.0042 },
+  {
+    id: 'tool-write',
+    block: {
+      type: 'tool_call',
+      id: 'tc_write',
+      name: 'Write',
+      kind: 'edit',
+      status: 'ok',
+      title: 'Write transcript/highlight.ts (+8)',
+      input: {
+        file_path: 'src/client/transcript/highlight.ts',
+        content: 'export const highlight = () => {};',
+      },
+    },
+  },
+  {
+    id: 'tool-delete',
+    block: {
+      type: 'tool_call',
+      id: 'tc_delete',
+      name: 'Delete',
+      kind: 'delete',
+      status: 'ok',
+      title: 'Delete legacy/gallery-mock.tsx',
+      input: { path: 'src/client/gallery/legacy/gallery-mock.tsx' },
+    },
+  },
+  {
+    id: 'tool-declined',
+    block: {
+      type: 'tool_call',
+      id: 'tc_declined',
+      name: 'Bash',
+      kind: 'execute',
+      status: 'declined',
+      title: 'Execute: rm -rf /tmp/gallery-cache',
+      input: { command: 'rm -rf /tmp/gallery-cache' },
+    },
+  },
+  {
+    id: 'tool-failed',
+    block: {
+      type: 'tool_call',
+      id: 'tc_failed',
+      name: 'Bash',
+      kind: 'execute',
+      status: 'failed',
+      title: 'Execute: bun run lint:ui',
+      input: { command: 'bun run lint:ui' },
+      result: { error: { code: 'E_SAMPLE', message: 'Coverage violation: WorkspacePaneBar' } },
+    },
+  },
+  {
+    id: 'diff',
+    block: {
+      type: 'diff',
+      path: 'src/client/components/copy-button.tsx',
+      change: 'edit',
+      unified:
+        '@@ -1,3 +1,4 @@\n import { Check } from "@phosphor-icons/react";\n-export function CopyButton() { return null; }\n+export function CopyButton({ text }: { text: string }) {\n+  return text;\n+}',
+    },
+  },
+  {
+    id: 'plan',
+    block: {
+      type: 'plan',
+      steps: [
+        { title: 'Consolidate SearchInput and CopyButton', status: 'completed' },
+        { title: 'Verify 100% gallery coverage', status: 'in_progress' },
+        { title: 'Publish gallery viewport frames', status: 'pending' },
+      ],
+    },
+  },
+  {
+    id: 'task-running',
+    block: {
+      type: 'task',
+      taskId: 'tsk_running',
+      title: 'Watching test runner',
+      status: 'running',
+      output: '12 passing…',
+    },
+  },
+  {
+    id: 'task-ok',
+    block: {
+      type: 'task',
+      taskId: 'tsk_ok',
+      title: 'Run shadcn lint check',
+      status: 'ok',
+      output: '100% coverage',
+    },
+  },
+  {
+    id: 'task-cancelled',
+    block: { type: 'task', taskId: 'tsk_cancelled', title: 'Long-running monitor', status: 'cancelled' },
+  },
+  {
+    id: 'task-failed',
+    block: {
+      type: 'task',
+      taskId: 'tsk_failed',
+      title: 'Run responsive E2E',
+      status: 'failed',
+      output: 'Timed out waiting for sheet drawer',
+    },
+  },
+  {
+    id: 'subagent-running',
+    block: { type: 'subagent', agentId: 'sub_running', title: 'Primitive audit', status: 'running' },
+  },
+  {
+    id: 'subagent-ok',
+    block: { type: 'subagent', agentId: 'sub_ok', title: 'Workspace audit', status: 'ok' },
+  },
+  {
+    id: 'subagent-failed',
+    block: { type: 'subagent', agentId: 'sub_failed', title: 'Broken audit', status: 'failed' },
+  },
+  {
+    id: 'compaction',
+    block: { type: 'compaction', status: 'completed', tokensBefore: 64000, tokensAfter: 18500 },
+  },
+  { id: 'notice', block: { type: 'notice', level: 'warning', message: 'Context at 82% of window.' } },
+  { id: 'retry', block: { type: 'retry', attempt: 1, willRetry: true, reason: 'Temporary rate limit' } },
+  {
+    id: 'error',
+    block: {
+      type: 'error',
+      message: 'Sample error block rendering',
+      code: 'E_SAMPLE',
+      failureClass: 'rate_limit',
+    },
+  },
+  { id: 'usage', block: { type: 'usage', inputTokens: 1200, outputTokens: 450, costUsd: 0.0042 } },
 ];
+
+const GALLERY_PREVIEW_SVG =
+  'data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 80 80%22><rect width=%2280%22 height=%2280%22 rx=%2212%22 fill=%22%23eef2ff%22/><path d=%22M18 56 34 32l12 15 8-10 9 19z%22 fill=%22%236366f1%22/><circle cx=%2258%22 cy=%2224%22 r=%226%22 fill=%22%23f59e0b%22/></svg>';
 
 const SAMPLE_ATTACHMENTS: readonly AttachmentStripItem[] = [
   {
     key: 'att_img',
-    name: 'architecture-diagram.png',
-    mediaType: 'image/png',
+    name: 'architecture-diagram.svg',
+    mediaType: 'image/svg+xml',
     size: 48200,
-    previewUrl:
-      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    previewUrl: GALLERY_PREVIEW_SVG,
   },
+  { key: 'att_pdf', name: 'design-spec.pdf', mediaType: 'application/pdf', size: 245760 },
+  { key: 'att_ts', name: 'client-state.ts', mediaType: 'text/typescript', size: 14320 },
+  { key: 'att_uploading', name: 'gallery-states.png', mediaType: 'image/png', size: 91820, uploading: true },
   {
-    key: 'att_pdf',
-    name: 'design-spec.pdf',
-    mediaType: 'application/pdf',
-    size: 245760,
-  },
-  {
-    key: 'att_ts',
-    name: 'client-state.ts',
-    mediaType: 'text/typescript',
-    size: 14320,
+    key: 'att_error',
+    name: 'broken-export.zip',
+    mediaType: 'application/zip',
+    size: 4096,
+    error: 'Upload rejected: unsupported archive',
   },
 ];
 
@@ -184,7 +322,7 @@ const SAMPLE_DISPLAY_UNIT: DisplayUnit = {
     {
       type: 'facts',
       items: [
-        { label: 'Adapter', value: 'claude' },
+        { label: 'Adapter', value: 'alpha' },
         { label: 'Context window', value: '128k', mono: true },
       ],
     },
@@ -288,8 +426,8 @@ export function DisplayShowcase({ matches }: { matches: (text: string) => boolea
 export function ReusableComponentsShowcase({ matches }: { matches: (text: string) => boolean }) {
   const [search, setSearch] = useState('');
   const [segment, setSegment] = useState<'all' | 'active' | 'archived'>('all');
-  const [chip, setChip] = useState('claude');
-  const [optionId, setOptionId] = useState('claude-sonnet-4-6');
+  const [chip, setChip] = useState('alpha');
+  const [optionId, setOptionId] = useState('alpha-model-1');
   const [pickedFolders, setPickedFolders] = useState<string[]>(['/home/user/projects/api']);
 
   return (
@@ -354,32 +492,44 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
                 ]}
               />
 
+              {/* Long labels must ellipsize inside the pill instead of spilling. */}
+              <SegmentedControl
+                fullWidth
+                aria-label="Segmented long label"
+                value={segment}
+                onValueChange={setSegment}
+                options={[
+                  { value: 'all', label: 'All (12)' },
+                  { value: 'active', label: 'Quarterly_revenue_forecast_2026_final_v3.xlsx' },
+                ]}
+              />
+
               <ChoiceChipGroup
                 aria-label="Assistant chips"
                 selectedId={chip}
                 onSelect={setChip}
                 showCheckWhenSelected
                 items={[
-                  { id: 'claude', label: 'Claude', badge: 'T1' },
-                  { id: 'codex', label: 'Codex', badge: 'T1' },
+                  { id: 'alpha', label: 'Alpha', badge: 'T1' },
+                  { id: 'beta', label: 'Beta', badge: 'T1' },
                   { id: 'repo', label: 'repo', icon: <FolderSimple size={11} aria-hidden="true" /> },
                 ]}
               />
 
               <div className="rounded-lg border border-border p-1">
                 <OptionListItem
-                  label="Sonnet 4.6"
-                  description="claude-sonnet-4-6"
+                  label="Alpha Model 1"
+                  description="alpha-model-1"
                   descriptionMono
-                  selected={optionId === 'claude-sonnet-4-6'}
-                  onClick={() => setOptionId('claude-sonnet-4-6')}
+                  selected={optionId === 'alpha-model-1'}
+                  onClick={() => setOptionId('alpha-model-1')}
                 />
                 <OptionListItem
-                  label="Opus 4.6"
-                  description="claude-opus-4-6"
+                  label="Alpha Model 2"
+                  description="alpha-model-2"
                   descriptionMono
-                  selected={optionId === 'claude-opus-4-6'}
-                  onClick={() => setOptionId('claude-opus-4-6')}
+                  selected={optionId === 'alpha-model-2'}
+                  onClick={() => setOptionId('alpha-model-2')}
                 />
               </div>
             </div>
@@ -455,8 +605,8 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
             <InspectorSection title="Session facts">
               <FactList
                 items={[
-                  { label: 'Adapter', value: 'claude' },
-                  { label: 'Model', value: 'claude-sonnet-4-6' },
+                  { label: 'Adapter', value: 'alpha' },
+                  { label: 'Model', value: 'alpha-model-1' },
                   { label: 'Folder', value: '/home/user/projects/dirijen', copyable: true },
                   { label: 'State', value: 'Idle', mono: false },
                 ]}
@@ -487,8 +637,8 @@ export function ComposedShowcase({ matches }: { matches: (text: string) => boole
           description="Every normalized transcript block rendered together in Light or Dark mode."
         >
           <div className="space-y-3">
-            {SAMPLE_BLOCKS.map((block) => (
-              <BlockView key={block.type === 'tool_call' ? block.id : block.type} block={block} />
+            {SAMPLE_BLOCKS.map(({ id, block }) => (
+              <BlockView key={id} block={block} />
             ))}
           </div>
         </GallerySection>

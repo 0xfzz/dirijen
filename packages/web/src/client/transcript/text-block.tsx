@@ -54,7 +54,7 @@ export function TextBlockView({ block, plain = false }: { block: TextBlock; plai
     return (
       <div
         data-block="text"
-        className="min-w-0 max-w-full text-ui-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+        className="min-w-0 max-w-full text-ui-md leading-[1.6] whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
       >
         {renderPlainWithFileMentions(block.text)}
       </div>

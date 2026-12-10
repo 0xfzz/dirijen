@@ -230,7 +230,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         <Tag
           key={key}
           start={startAttr}
-          className={`my-1.5 space-y-1 pl-5 text-ui-lg leading-relaxed ${
+          className={`my-1.5 space-y-1 pl-5 text-ui-md leading-[1.6] touch-or-compact:text-ui-lg ${
             token.ordered ? 'list-decimal' : 'list-disc'
           }`}
         >
@@ -253,14 +253,20 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
     }
     case 'paragraph':
       return (
-        <p key={key} className="text-ui-lg leading-relaxed [overflow-wrap:anywhere]">
+        <p
+          key={key}
+          className="text-ui-md leading-[1.6] touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+        >
           {token.tokens.length > 0 ? renderInlineTokens(token.tokens, `${key}-p`) : token.text}
         </p>
       );
     case 'html':
       // Security invariant: raw HTML blocks render strictly as literal escaped text.
       return (
-        <p key={key} className="text-ui-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <p
+          key={key}
+          className="text-ui-md leading-[1.6] whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+        >
           {token.raw}
         </p>
       );
@@ -269,13 +275,19 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         return <Fragment key={key}>{renderInlineTokens(token.tokens, `${key}-g`)}</Fragment>;
       }
       return (
-        <p key={key} className="text-ui-lg leading-relaxed [overflow-wrap:anywhere]">
+        <p
+          key={key}
+          className="text-ui-md leading-[1.6] touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+        >
           {token.raw}
         </p>
       );
     default:
       return (
-        <p key={key} className="text-ui-lg leading-relaxed [overflow-wrap:anywhere]">
+        <p
+          key={key}
+          className="text-ui-md leading-[1.6] touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+        >
           {token.raw}
         </p>
       );

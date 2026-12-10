@@ -158,7 +158,7 @@ export function useAttachmentDrafts(
     [stageFiles],
   );
 
-  const handleDragEnter = useCallback((event: DragEvent<HTMLDivElement>): void => {
+  const handleDragEnter = useCallback((event: DragEvent<HTMLElement>): void => {
     if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
     dragDepthRef.current += 1;
@@ -166,7 +166,7 @@ export function useAttachmentDrafts(
   }, []);
 
   const handleDragOver = useCallback(
-    (event: DragEvent<HTMLDivElement>): void => {
+    (event: DragEvent<HTMLElement>): void => {
       if (!event.dataTransfer?.types.includes('Files')) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = imagesAvail.available ? 'copy' : 'none';
@@ -174,7 +174,7 @@ export function useAttachmentDrafts(
     [imagesAvail.available],
   );
 
-  const handleDragLeave = useCallback((event: DragEvent<HTMLDivElement>): void => {
+  const handleDragLeave = useCallback((event: DragEvent<HTMLElement>): void => {
     if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
@@ -182,7 +182,7 @@ export function useAttachmentDrafts(
   }, []);
 
   const handleDrop = useCallback(
-    (event: DragEvent<HTMLDivElement>): void => {
+    (event: DragEvent<HTMLElement>): void => {
       if (!event.dataTransfer?.files || event.dataTransfer.files.length === 0) return;
       event.preventDefault();
       dragDepthRef.current = 0;

@@ -6,6 +6,7 @@ import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState }
 import { Composer } from '../composer/composer.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
+import { paneSwipeModeSignal } from '../lib/shell-signals.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
 import { type OnboardingProps, OnboardingState } from './onboarding-state.tsx';
@@ -220,6 +221,13 @@ export function ThreadPane({
     savePaneSwipeMode(mode);
   }, []);
 
+  useEffect(() => {
+    // Another surface changed the mode (settings dialog): re-read the stored value.
+    return paneSwipeModeSignal.subscribe(() => {
+      setSwipeMode(loadPaneSwipeMode());
+    });
+  }, []);
+
   const mobilePagesForHooks = mobilePageCount(normalizedCells.length);
   const safeMobilePageForHooks = clampMobilePage(mobilePage, normalizedCells.length);
   const canSwipeMobile =
@@ -429,7 +437,7 @@ export function ThreadPane({
               : keyboardFocusedPane
                 ? 'mobile-keyboard'
                 : compact && isGridView
-                  ? 'mobile-2'
+                  ? 'mobile-1'
                   : effectiveTemplate
           }
           data-pane-count={normalizedCells.length}
@@ -462,11 +470,7 @@ export function ThreadPane({
         </div>
 
         <div
-          className={
-            isGridView
-              ? '@container/thread shrink-0 border-t border-border/70 bg-background'
-              : '@container/thread shrink-0 bg-background'
-          }
+          className="@container/thread shrink-0 bg-background"
           onFocusCapture={() => setComposerFocused(true)}
           onBlurCapture={(event) => {
             const next = event.relatedTarget as Node | null;
@@ -483,11 +487,6 @@ export function ThreadPane({
                 targetId: `composer:${activeSession.id}`,
               }}
             >
-              <ComposerTargetStrip
-                panes={paneSummaries}
-                activeId={activeSession.id}
-                onSelectTarget={onFocusPane}
-              />
               <Composer
                 key={`composer:${activeSession.id}`}
                 client={client}
@@ -495,6 +494,16 @@ export function ThreadPane({
                 session={activeSession}
                 messages={activeMessages}
                 busy={sessionIsBusy(activeSession.state)}
+                topTray={
+                  paneSummaries.length > 1 && (!compact || keyboardFocusedPane) ? (
+                    <ComposerTargetStrip
+                      panes={paneSummaries}
+                      activeId={activeSession.id}
+                      compact={compact}
+                      onSelectTarget={onFocusPane}
+                    />
+                  ) : undefined
+                }
               />
             </ScopeProvider>
           ) : null}

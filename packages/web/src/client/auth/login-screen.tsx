@@ -46,10 +46,14 @@ function PassphraseInput({
 }) {
   const fieldProps = useFieldControl();
   return (
-    <div id="dirijen-passphrase-field" className="relative flex items-center">
+    <div
+      id="dirijen-passphrase-field"
+      className="flex items-center rounded-lg border border-control-border bg-control pr-1 transition-[color,background-color,border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover hover:bg-control-hover has-[[aria-invalid=true]]:border-destructive focus-within:border-ring focus-within:bg-control-hover focus-within:ring-[3px] focus-within:ring-ring/20"
+    >
       <Input
         ref={inputRef}
         {...fieldProps}
+        variant="bare"
         type={reveal ? 'text' : 'password'}
         autoComplete="current-password"
         enterKeyHint="go"
@@ -61,14 +65,14 @@ function PassphraseInput({
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
         placeholder="Enter server passphrase"
-        className="pr-10"
+        className="min-w-0 flex-1 px-3"
       />
       <IconButton
         label={reveal ? 'Hide passphrase' : 'Show passphrase'}
         size="icon-sm"
         type="button"
         onClick={onToggleReveal}
-        className="absolute right-1.5 text-muted-foreground hover:text-foreground"
+        className="size-7 shrink-0 touch-or-compact:size-9 text-muted-foreground hover:text-foreground"
       >
         {reveal ? <EyeSlash size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
       </IconButton>
@@ -129,55 +133,60 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
   const bannerVariant = authError !== null ? 'destructive' : 'warning';
 
   return (
-    <main
-      id="main-content"
-      data-slot="auth-login-screen"
-      className="flex min-h-(--app-viewport-height,100dvh) items-center justify-center bg-background px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-foreground"
+    <div
+      data-slot="login-screen"
+      className="flex min-h-(--app-viewport-height,100dvh) flex-col bg-background text-foreground"
     >
-      <Card variant="outlined" className="w-full max-w-sm">
-        <CardHeader className="gap-2 pb-3">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex size-8 items-center justify-center rounded-lg bg-muted text-foreground">
-              <LockKey size={16} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <CardTitle className="text-ui-lg font-semibold tracking-tight">Dirijen</CardTitle>
-              <CardDescription className="text-ui-xs">Sign in to access sessions</CardDescription>
+      <main
+        id="main-content"
+        data-slot="auth-login-screen"
+        className="flex flex-1 items-center justify-center px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))]"
+      >
+        <Card variant="outlined" className="w-full max-w-sm">
+          <CardHeader className="gap-2 pb-3">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex size-8 items-center justify-center rounded-lg bg-muted text-foreground">
+                <LockKey size={16} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <CardTitle className="text-ui-lg font-semibold tracking-tight">Dirijen</CardTitle>
+                <CardDescription className="text-ui-xs">Sign in to access sessions</CardDescription>
+              </div>
             </div>
-          </div>
-        </CardHeader>
-        <form noValidate onSubmit={(event) => void handleSubmit(event)}>
-          <CardContent className="space-y-3">
-            {bannerMessage === null ? null : (
-              <Alert variant={bannerVariant}>
-                <WarningCircle size={16} aria-hidden="true" />
-                <AlertDescription>{bannerMessage}</AlertDescription>
-              </Alert>
-            )}
-            <Field label="Passphrase" htmlFor="dirijen-passphrase" required error={fieldError}>
-              <PassphraseInput
-                inputRef={passphraseInputRef}
-                value={password}
-                disabled={submitting}
-                reveal={reveal}
-                invalid={authError !== null}
-                onChange={(next) => {
-                  setPassword(next);
-                  if (authError !== null) setAuthError(null);
-                }}
-                onBlur={() => setTouched(true)}
-                onToggleReveal={() => setReveal((prev) => !prev)}
-              />
-            </Field>
-          </CardContent>
-          <CardFooter className="pt-2">
-            <Button type="submit" disabled={submitting} className="w-full gap-2">
-              <SignIn size={15} aria-hidden="true" />
-              <span>{submitting ? 'Signing in…' : 'Sign in'}</span>
-            </Button>
-          </CardFooter>
-        </form>
-      </Card>
-    </main>
+          </CardHeader>
+          <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+            <CardContent className="space-y-3">
+              {bannerMessage === null ? null : (
+                <Alert variant={bannerVariant}>
+                  <WarningCircle size={16} aria-hidden="true" />
+                  <AlertDescription>{bannerMessage}</AlertDescription>
+                </Alert>
+              )}
+              <Field label="Passphrase" htmlFor="dirijen-passphrase" required error={fieldError}>
+                <PassphraseInput
+                  inputRef={passphraseInputRef}
+                  value={password}
+                  disabled={submitting}
+                  reveal={reveal}
+                  invalid={authError !== null}
+                  onChange={(next) => {
+                    setPassword(next);
+                    if (authError !== null) setAuthError(null);
+                  }}
+                  onBlur={() => setTouched(true)}
+                  onToggleReveal={() => setReveal((prev) => !prev)}
+                />
+              </Field>
+            </CardContent>
+            <CardFooter className="pt-2">
+              <Button type="submit" disabled={submitting} className="w-full gap-2">
+                <SignIn size={15} aria-hidden="true" />
+                <span>{submitting ? 'Signing in…' : 'Sign in'}</span>
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      </main>
+    </div>
   );
 }

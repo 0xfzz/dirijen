@@ -1,4 +1,5 @@
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from '@dirijen/web-sdk/ui';
+import { HarnessLabel } from '../lib/harness-meta.tsx';
 import type { SplitCandidate } from './thread-header.tsx';
 
 interface SplitCandidateMenuItemsProps {
@@ -38,8 +39,11 @@ export function SplitCandidateMenuItems({ candidates, itemDataUi, onSelect }: Sp
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-ui-sm">{candidate.title}</span>
-                  <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
-                    {candidate.adapterId}
+                  <span
+                    title={`Harness id: ${candidate.adapterId}`}
+                    className="inline-flex shrink-0 items-center gap-1 text-ui-2xs text-muted-foreground"
+                  >
+                    <HarnessLabel adapterId={candidate.adapterId} size={12} />
                   </span>
                 </div>
               </DropdownMenuItem>

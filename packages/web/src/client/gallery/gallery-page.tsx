@@ -1,11 +1,12 @@
 import { Badge, Button, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger } from '@dirijen/web-sdk/ui';
 import { ArrowLeft, Check } from '@phosphor-icons/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ThemeControl } from '../theme/theme-control.tsx';
 import { ComposedShowcase, ReusableComponentsShowcase } from './gallery-components.tsx';
 import { FoundationsSection, PrimitivesShowcase } from './gallery-primitives.tsx';
+import { HarnessMarksSection, WorkspaceShowcase } from './gallery-workspace.tsx';
 
-type GalleryTab = 'all' | 'foundations' | 'primitives' | 'components' | 'composed';
+type GalleryTab = 'all' | 'foundations' | 'primitives' | 'components' | 'composed' | 'workspace';
 
 export const GALLERY_PRIMITIVE_FILES = [
   'alert',
@@ -33,11 +34,13 @@ export const GALLERY_PRIMITIVE_FILES = [
 ] as const;
 
 export const GALLERY_COMPONENT_FILES = [
+  'attachment-strip',
   'choice-chips',
   'copy-button',
   'empty-state',
   'fact-list',
   'field',
+  'folder-browser',
   'icon-button',
   'option-item',
   'search-input',
@@ -46,9 +49,22 @@ export const GALLERY_COMPONENT_FILES = [
   'toast-provider',
 ] as const;
 
+export const GALLERY_WORKSPACE_SECTIONS = [
+  'harness-brand-marks',
+  'composer',
+  'onboarding',
+  'sidebar',
+  'headers',
+  'inspector',
+  'attention',
+] as const;
+
 export function GalleryPage({ onBack }: { onBack: () => void }) {
   const [tab, setTab] = useState<GalleryTab>('all');
   const [filter, setFilter] = useState('');
+  // A ref, not `document.getElementById`: the gallery owns this input, so it should
+  // never depend on a global lookup that silently returns null when it re-renders.
+  const filterRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -57,6 +73,39 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
       document.title = 'Dirijen';
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const editable =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable === true;
+      const modifier = event.metaKey || event.ctrlKey;
+
+      const input = filterRef.current;
+      if (modifier && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        input?.focus();
+        input?.select();
+        return;
+      }
+      if (event.key === '/' && !editable) {
+        event.preventDefault();
+        input?.focus();
+        return;
+      }
+      if (event.key === 'Escape' && input !== null && document.activeElement === input) {
+        event.preventDefault();
+        if (filter !== '') setFilter('');
+        else input.blur();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [filter]);
 
   const matches = useMemo(() => {
     const query = filter.trim().toLowerCase();
@@ -86,12 +135,15 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
             <Badge variant="success-subtle" size="status" className="hidden gap-1 wide:inline-flex">
               <Check size={12} aria-hidden="true" />
               <span>
-                {GALLERY_PRIMITIVE_FILES.length} primitives · {GALLERY_COMPONENT_FILES.length} shared · 100%
+                {GALLERY_PRIMITIVE_FILES.length} primitives · {GALLERY_COMPONENT_FILES.length} shared ·{' '}
+                {GALLERY_WORKSPACE_SECTIONS.length} workspace
               </span>
             </Badge>
           </div>
           <div className="flex w-full shrink-0 items-center gap-1.5 compact:w-auto compact:gap-2">
             <SearchInput
+              id="gallery-filter"
+              ref={filterRef}
               aria-label="Filter gallery"
               value={filter}
               onValueChange={setFilter}
@@ -99,6 +151,11 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
               clearLabel="Clear gallery filter"
               wrapperClassName="min-w-0 flex-1 compact:w-52 compact:flex-none"
               className="h-7.5 compact:text-ui-xs"
+              trailingHint={
+                <kbd className="rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground">
+                  ⌘K
+                </kbd>
+              }
             />
             <ThemeControl labelClassName="hidden wide:inline" />
           </div>
@@ -117,6 +174,7 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
             <TabsTrigger value="primitives">Primitives ({GALLERY_PRIMITIVE_FILES.length})</TabsTrigger>
             <TabsTrigger value="components">Reusable ({GALLERY_COMPONENT_FILES.length})</TabsTrigger>
             <TabsTrigger value="composed">Composed</TabsTrigger>
+            <TabsTrigger value="workspace">Workspace ({GALLERY_WORKSPACE_SECTIONS.length})</TabsTrigger>
           </TabsList>
 
           <TabsContent value="all" className="space-y-6">
@@ -124,10 +182,12 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
             <PrimitivesShowcase matches={matches} />
             <ReusableComponentsShowcase matches={matches} />
             <ComposedShowcase matches={matches} />
+            <WorkspaceShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
           </TabsContent>
 
-          <TabsContent value="foundations">
+          <TabsContent value="foundations" className="space-y-6">
             <FoundationsSection />
+            <HarnessMarksSection />
           </TabsContent>
 
           <TabsContent value="primitives">
@@ -140,6 +200,10 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
 
           <TabsContent value="composed">
             <ComposedShowcase matches={matches} />
+          </TabsContent>
+
+          <TabsContent value="workspace">
+            <WorkspaceShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
           </TabsContent>
         </Tabs>
       </main>

@@ -22,12 +22,10 @@ const TONE_CLASS: Record<FeedbackTone, string> = {
 };
 
 const TONE_ICON = {
-  success: <CheckCircle size={15} weight="duotone" className="shrink-0 text-positive" aria-hidden="true" />,
-  info: <Info size={15} weight="duotone" className="shrink-0 text-info" aria-hidden="true" />,
-  warning: <Warning size={15} weight="duotone" className="shrink-0 text-warning" aria-hidden="true" />,
-  error: (
-    <WarningCircle size={15} weight="duotone" className="shrink-0 text-destructive" aria-hidden="true" />
-  ),
+  success: <CheckCircle size={15} className="shrink-0 text-positive" aria-hidden="true" />,
+  info: <Info size={15} className="shrink-0 text-info" aria-hidden="true" />,
+  warning: <Warning size={15} className="shrink-0 text-warning" aria-hidden="true" />,
+  error: <WarningCircle size={15} className="shrink-0 text-destructive" aria-hidden="true" />,
 } as const;
 
 export function FeedbackBanner({ feedback }: { feedback: AnswerFeedback }) {

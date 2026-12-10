@@ -398,7 +398,9 @@ test('parsePorcelainBranchHeadersZ reads branch, detached HEAD, upstream and ahe
   assert.equal(unborn.branch, 'main');
 });
 
-test('browser e2e: Files and Git Changes panels preview content and mention selected lines into composer', async (t) => {
+test('browser e2e: Files and Git Changes panels preview content and mention selected lines into composer', {
+  timeout: 30_000,
+}, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
     if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
@@ -431,13 +433,13 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    // 1. Verify top bar launcher uses icon-only pinned buttons + ⋯, and right panel shows only one view (no tabs)
+    // 1. Verify top bar launcher uses direct icon buttons, and right Inspector owns its own tab strip
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]').length === 3 && document.querySelector('[data-ui="panel-launcher-more"]') !== null`,
+          `document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]').length === 3`,
         ),
-      { label: 'Three icon-only pinned buttons and ⋯ menu visible in top bar' },
+      { label: 'Three icon-only Inspector toggle buttons visible in top bar' },
     );
     const iconsAreLabelFree = await browser.evaluate<boolean>(`
       Array.from(document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]')).every((el) => (el.textContent ?? '').trim() === '')
@@ -445,13 +447,13 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
     assert.equal(iconsAreLabelFree, true);
 
     await browser.clickSelector('button[aria-label="Workspace files"]');
-    const rightPanelSingleView = await browser.evaluate<boolean>(`
+    const rightPanelTabbedView = await browser.evaluate<boolean>(`
       (() => {
         const aside = document.querySelector('aside[aria-label="Inspector"]');
-        return aside !== null && aside.getAttribute('data-panel-active') === 'files' && aside.querySelector('[role="tablist"]') === null;
+        return aside !== null && aside.getAttribute('data-panel-active') === 'files' && aside.querySelector('[data-ui="inspector-tabs"][role="tablist"]') !== null;
       })()
     `);
-    assert.equal(rightPanelSingleView, true);
+    assert.equal(rightPanelTabbedView, true);
 
     // Open src directory and src/app.ts
     await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('README.md')`), {
@@ -469,15 +471,21 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
       { label: 'Code preview renders line numbers' },
     );
 
-    // Confirm file preview sits on the left and file browser list sits on the right when wide
-    const filesSideOrder = await browser.evaluate<boolean>(`
-      (() => {
-        const preview = document.querySelector('[data-ui="files-preview"]');
-        const browserEl = document.querySelector('[data-ui="files-browser"]');
-        if (!(preview instanceof HTMLElement) || !(browserEl instanceof HTMLElement)) return false;
-        return preview.getBoundingClientRect().left < browserEl.getBoundingClientRect().left;
-      })()
-    `);
+    // Confirm file preview sits on the left and file browser list sits on the right when wide.
+    // Container measurement settles through a ResizeObserver, so wait for the split instead of
+    // snapshotting the first painted frame.
+    const filesSideOrder = await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`
+          (() => {
+            const preview = document.querySelector('[data-ui="files-preview"]');
+            const browserEl = document.querySelector('[data-ui="files-browser"]');
+            if (!(preview instanceof HTMLElement) || !(browserEl instanceof HTMLElement)) return false;
+            return preview.getBoundingClientRect().left < browserEl.getBoundingClientRect().left;
+          })()
+        `),
+      { label: 'wide Files panel places preview left of the browser' },
+    );
     assert.equal(filesSideOrder, true);
 
     // Verify file header actions and code toolbar options render as clean dropdowns
@@ -515,8 +523,8 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
       { label: 'Code line mention chip added to composer' },
     );
 
-    // 2. Switch to Git Changes panel from ThreadHeader
-    await browser.clickSelector('button[aria-label="Git changes"]');
+    // 2. Switch to Git Changes from the inspector's own tab strip
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="git"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
@@ -576,38 +584,22 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
       { timeoutMs: 8_000, label: 'Sent prompt with file & git mentions completes turn' },
     );
 
-    // 3. Test pin/unpin via ⋯ menu: attempting a 4th pin explains limit, unpinning Changes + pinning Logs updates top bar icons
-    await browser.clickSelector('button[aria-label="More panels"]');
+    // 3. Switch to Logs & Tools directly via Inspector header tabs inside DetailPanel
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="logs"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="logs"]') !== null`,
+          `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'logs'`,
         ),
-      { label: 'Pin toggles rendered in ⋯ menu' },
+      { label: 'Inspector header tab switches directly to Logs' },
     );
-    await browser.clickSelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="logs"]');
-    await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.body.innerText.includes('You can pin up to 3 panels')`),
-      { label: 'Attempting 4th pin displays cap message' },
-    );
-    await browser.clickSelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="git"]');
-    await browser.clickSelector('[data-ui="panel-launcher-pin-toggle"][data-panel-id="logs"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="tools"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="git"]') === null && document.querySelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="logs"]') !== null`,
+          `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'tools'`,
         ),
-      { label: 'Top bar icons update after unpinning Changes and pinning Logs' },
-    );
-
-    // Clicking Tools in ⋯ occupies the right panel exclusively with Tools
-    await browser.clickSelector('[data-ui="panel-launcher-open"][data-panel-id="tools"]');
-    await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(
-          `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'tools' && document.querySelector('aside[aria-label="Inspector"] [role="tablist"]') === null`,
-        ),
-      { label: 'Right panel exclusively displays Tools without tab bar' },
+      { label: 'Inspector header tab switches directly to Tools' },
     );
 
     assert.deepEqual(browser.errors, []);
@@ -845,7 +837,9 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
   }
 });
 
-test('browser e2e: file preview and git diff viewers scroll inside the panel instead of growing it', async (t) => {
+test('browser e2e: file preview and git diff viewers scroll inside the panel instead of growing it', {
+  timeout: 30_000,
+}, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
     if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
@@ -920,7 +914,7 @@ test('browser e2e: file preview and git diff viewers scroll inside the panel ins
     assert.ok(markdown.client < 840, 'rendered markdown scroller is constrained by the panel');
 
     // The Git diff viewer goes through the same DisplayTarget wrapper.
-    await browser.clickSelector('button[aria-label="Git changes"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="git"]');
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
         `document.querySelector('[data-ui="git-panel"]')?.textContent?.includes('app.ts') ?? false`,

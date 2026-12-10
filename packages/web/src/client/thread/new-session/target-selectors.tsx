@@ -19,7 +19,6 @@ import {
   FolderPlus,
   FolderSimple,
   GitBranch,
-  Laptop,
   X,
 } from '@phosphor-icons/react';
 import type { RefObject } from 'react';
@@ -60,13 +59,15 @@ export interface FolderTargetController {
 export interface TargetSelectorsProps {
   readonly workspace: WorkspaceTargetController;
   readonly folder: FolderTargetController;
+  /** Branch of a recent session in the selected folder, when one is known. */
+  readonly branch?: string | null | undefined;
 }
 
 /**
  * Compact top bar above the onboarding/new-session composer for switching
  * the active working folder and workspace via clean inline popovers.
  */
-export function TargetSelectors({ workspace, folder }: TargetSelectorsProps) {
+export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsProps) {
   const trimmedCwd = folder.cwd.trim();
   const folderLabel = trimmedCwd === '' ? 'Select folder' : folderName(trimmedCwd);
   const showNewWorkspaceInput = workspace.list.length === 0 || workspace.creating;
@@ -75,7 +76,7 @@ export function TargetSelectors({ workspace, folder }: TargetSelectorsProps) {
     : (workspace.selected?.name ?? 'Select workspace');
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-1 px-0.5">
+    <div className="flex flex-wrap items-center gap-1">
       <Popover
         open={folder.popoverOpen}
         onOpenChange={(open) => {
@@ -88,14 +89,22 @@ export function TargetSelectors({ workspace, folder }: TargetSelectorsProps) {
           variant="ghost"
           size="xs"
           aria-label={`Working folder: ${folderLabel}`}
-          title={trimmedCwd === '' ? 'Choose working folder' : trimmedCwd}
+          title={
+            trimmedCwd === '' ? 'Choose working folder' : branch ? `${trimmedCwd} · ⑂ ${branch}` : trimmedCwd
+          }
           className={cn(
-            'h-7 max-w-56 gap-1.5 rounded-lg px-2 text-ui-sm font-medium text-muted-foreground hover:text-foreground',
+            'h-7 max-w-56 gap-1.5 rounded-md px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground',
             folder.error !== null ? 'text-destructive' : '',
           )}
         >
           <FolderSimple size={14} className="shrink-0 opacity-80" aria-hidden="true" />
           <span className="min-w-0 truncate">{folderLabel}</span>
+          {branch ? (
+            <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground/75">
+              <GitBranch size={11} className="shrink-0" aria-hidden="true" />
+              <span className="max-w-24 truncate font-mono text-ui-2xs">{branch}</span>
+            </span>
+          ) : null}
           <CaretDown size={11} className="shrink-0 opacity-65" aria-hidden="true" />
         </PopoverTrigger>
 
@@ -226,11 +235,11 @@ export function TargetSelectors({ workspace, folder }: TargetSelectorsProps) {
           size="xs"
           aria-label={`Workspace: ${workspaceLabel}`}
           className={cn(
-            'h-7 max-w-48 gap-1.5 rounded-lg px-2 text-ui-sm font-medium text-muted-foreground hover:text-foreground',
+            'h-7 max-w-48 gap-1.5 rounded-md px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground',
             workspace.error !== null ? 'text-destructive' : '',
           )}
         >
-          <Laptop size={14} className="shrink-0 opacity-80" aria-hidden="true" />
+          <FolderSimple size={14} className="shrink-0 opacity-80" aria-hidden="true" />
           <span className="min-w-0 truncate">{workspaceLabel}</span>
           <CaretDown size={11} className="shrink-0 opacity-65" aria-hidden="true" />
         </PopoverTrigger>

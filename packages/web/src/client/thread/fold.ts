@@ -167,6 +167,28 @@ export function createFolder(seed: readonly Message[]): Folder {
     return undefined;
   }
 
+  type CompactionBlock = Extract<Block, { type: 'compaction' }>;
+
+  /**
+   * The compaction still waiting for its outcome: the newest compaction block,
+   * and only while it is `started`.
+   *
+   * Mirrors core's projector. Without the fold the live thread showed two
+   * dividers per compaction ("Compacting context" then "Context compacted"), and
+   * a compaction that failed left the "compacting" line standing above the error.
+   */
+  function openCompaction(): CompactionBlock | undefined {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const blocks = messages[index]?.blocks ?? [];
+      for (let at = blocks.length - 1; at >= 0; at -= 1) {
+        const block = blocks[at] as AnyBlock | undefined;
+        if (block?.type !== 'compaction') continue;
+        return block.status === 'started' ? (touchMessage(index).blocks[at] as CompactionBlock) : undefined;
+      }
+    }
+    return undefined;
+  }
+
   function findTaskBlock(taskId: string): Extract<Block, { type: 'task' }> | undefined {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const candidate = messages[index];
@@ -424,7 +446,15 @@ export function createFolder(seed: readonly Message[]): Folder {
           ...(event.title !== undefined ? { title: event.title } : {}),
         });
         return;
-      case 'compaction':
+      case 'compaction': {
+        // The outcome lands on the block the start opened, not under it.
+        const started = event.status === 'started' ? undefined : openCompaction();
+        if (started !== undefined) {
+          started.status = event.status;
+          if (event.tokensBefore !== undefined) started.tokensBefore = event.tokensBefore;
+          if (event.tokensAfter !== undefined) started.tokensAfter = event.tokensAfter;
+          return;
+        }
         assistantFor(where).blocks.push({
           type: 'compaction',
           status: event.status,
@@ -432,6 +462,7 @@ export function createFolder(seed: readonly Message[]): Folder {
           ...(event.tokensAfter !== undefined ? { tokensAfter: event.tokensAfter } : {}),
         });
         return;
+      }
       case 'notice':
         assistantFor(where).blocks.push({ type: 'notice', level: event.level, message: event.message });
         return;

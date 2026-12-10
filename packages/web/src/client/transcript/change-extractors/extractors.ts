@@ -1,11 +1,12 @@
+import { type PluginChangeExtractor, registerChangeExtractor } from '@dirijen/web-sdk/client';
 import {
   computeLineDiff,
   findDiffStringInPayload,
-  looksLikeCodexApplyPatch,
+  looksLikeApplyPatch,
   looksLikeUnifiedDiff,
   makeEditEntry,
   makeWriteEntry,
-  parseCodexApplyPatch,
+  parseApplyPatch,
   parseUnifiedDiff,
   splitMultiFileUnifiedDiff,
 } from './diff-lines.ts';
@@ -237,8 +238,8 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
         findDiffStringInPayload(block.result) ??
         findDiffStringInPayload(block.output);
       if (!patchOrDiff) return [];
-      if (looksLikeCodexApplyPatch(patchOrDiff)) {
-        const parsed = parseCodexApplyPatch(patchOrDiff);
+      if (looksLikeApplyPatch(patchOrDiff)) {
+        const parsed = parseApplyPatch(patchOrDiff);
         if (parsed.length > 0) return parsed;
       }
       if (!looksLikeUnifiedDiff(patchOrDiff)) return [];
@@ -256,3 +257,23 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
     },
   },
 ];
+
+let builtinsRegistered = false;
+
+/**
+ * Self-host the built-in extractors on the same registry plugins contribute to.
+ *
+ * Before this, the transcript read a private array, so a plugin could not add a
+ * harness's payload shape without editing `@dirijen/web`. Now an adapter's wrapper
+ * can register its own extractor and win, and the built-ins remain the fallback.
+ */
+export function ensureDefaultChangeExtractors(): void {
+  if (builtinsRegistered) return;
+  builtinsRegistered = true;
+  for (const extractor of defaultChangeExtractors) {
+    registerChangeExtractor(extractor as PluginChangeExtractor<unknown, unknown>, {
+      pluginId: 'host',
+      layer: 'builtin',
+    });
+  }
+}

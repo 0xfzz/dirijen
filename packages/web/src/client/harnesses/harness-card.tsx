@@ -1,0 +1,179 @@
+import type { ManagedAdapterSnapshot } from '@dirijen/web-sdk/contracts';
+import { Badge, IconButton, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
+import { ArrowsClockwise, MagnifyingGlass, Trash } from '@phosphor-icons/react';
+import { DisplayTarget } from '../display/adapter.tsx';
+import { HarnessGlyph } from '../lib/harness-meta.tsx';
+import { schemaEntriesFrom } from '../plugins/plugin-settings-schema.ts';
+import { ExtensionRow, type ExtensionStatusTone } from '../settings/extension-row.tsx';
+
+function statusTone(status: ManagedAdapterSnapshot['status']): ExtensionStatusTone {
+  if (status === 'active') return 'success';
+  if (status === 'error') return 'danger';
+  return 'neutral';
+}
+
+export interface HarnessCardProps {
+  readonly harness: ManagedAdapterSnapshot;
+  readonly currentSettings: Record<string, unknown>;
+  /** Which fields the user has already edited (so errors appear after a real edit). */
+  readonly touchedSettings?: Record<string, boolean> | undefined;
+  /** A save has been attempted, so every invalid field should surface. */
+  readonly attempted?: boolean | undefined;
+  readonly busy: boolean;
+  readonly saving: boolean;
+  readonly saved: boolean;
+  readonly onToggle: (harness: ManagedAdapterSnapshot, enabled: boolean) => Promise<void>;
+  readonly onReload: (harness: ManagedAdapterSnapshot) => Promise<void>;
+  readonly onProbe: (harness: ManagedAdapterSnapshot) => Promise<void>;
+  readonly onUninstall: (harness: ManagedAdapterSnapshot) => Promise<void>;
+  readonly onSaveSettings: (
+    harness: ManagedAdapterSnapshot,
+    focusField: (fieldId: string) => void,
+  ) => Promise<void>;
+  readonly onSettingChange: (harnessId: string, key: string, value: unknown) => void;
+  readonly onSettingTouch: (harnessId: string, key: string) => void;
+}
+
+/**
+ * One managed harness row: its own mark, a live status, the settings its manifest
+ * declares, and the lifecycle actions (reload, probe, disable, uninstall).
+ *
+ * Nothing here is harness-specific — the schema drives the form and the icons come
+ * from the harness itself, so a brand-new BYO harness renders identically.
+ */
+export function HarnessCard({
+  harness,
+  currentSettings,
+  touchedSettings = {},
+  attempted = false,
+  busy,
+  saving,
+  saved,
+  onToggle,
+  onReload,
+  onProbe,
+  onUninstall,
+  onSaveSettings,
+  onSettingChange,
+  onSettingTouch,
+}: HarnessCardProps) {
+  const schemaProps = schemaEntriesFrom(harness.settingsSchema);
+  const requiredKeys = harness.settingsSchema?.required ?? [];
+  const probe = harness.probe;
+  const capabilityCount = harness.adapterInfo ? Object.values(harness.adapterInfo.capabilities) : [];
+  const enabledCapabilities = capabilityCount.filter((value) => value === true).length;
+
+  return (
+    <DisplayTarget
+      input={{
+        id: `settings.harness:${harness.id}`,
+        domain: 'settings.harness',
+        kind: harness.status,
+        surface: 'modal',
+        payload: harness,
+        context: { compact: false },
+      }}
+      fallback={
+        <ExtensionRow
+          dataHarnessId={harness.id}
+          icon={<HarnessGlyph adapterId={harness.id} size={16} />}
+          title={harness.displayName}
+          subtitle={`${harness.id} · v${harness.version} · contract ${harness.contractVersion}`}
+          statusLabel={harness.status}
+          statusTone={statusTone(harness.status)}
+          settingsLabel="Configure"
+          infoLabel={enabledCapabilities > 0 ? `${enabledCapabilities} capabilities` : 'Details'}
+          error={harness.error ?? null}
+          actions={
+            <>
+              <IconButton
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                label={`Probe ${harness.displayName}`}
+                title="Re-probe the binary and credentials"
+                disabled={busy}
+                onClick={() => void onProbe(harness)}
+              >
+                <MagnifyingGlass size={14} aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                label={`Reload ${harness.displayName}`}
+                title="Re-load the harness from disk (no restart)"
+                disabled={busy}
+                onClick={() => void onReload(harness)}
+              >
+                <ArrowsClockwise size={14} className={busy ? 'animate-spin' : ''} aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                label={`Uninstall ${harness.displayName}`}
+                title="Remove this harness from the host"
+                disabled={busy}
+                onClick={() => void onUninstall(harness)}
+              >
+                <Trash size={14} aria-hidden="true" />
+              </IconButton>
+              <Switch
+                checked={harness.enabled}
+                aria-label={`Toggle ${harness.displayName}`}
+                className="ml-1"
+                onCheckedChange={(value) => void onToggle(harness, value)}
+              />
+            </>
+          }
+          settingsContent={
+            schemaProps.length > 0 ? (
+              <SchemaSettingsForm
+                entityId={harness.id}
+                entries={schemaProps}
+                requiredKeys={requiredKeys}
+                currentSettings={currentSettings}
+                touchedSettings={touchedSettings}
+                attempted={attempted}
+                saving={saving}
+                saved={saved}
+                onSave={(focusField) => onSaveSettings(harness, focusField)}
+                onSettingChange={onSettingChange}
+                onSettingTouch={onSettingTouch}
+              />
+            ) : (
+              <p className="text-ui-xs text-muted-foreground">
+                This harness declares no settings, so there is nothing to configure.
+              </p>
+            )
+          }
+          infoContent={
+            <div className="space-y-2 text-ui-2xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>Source: {harness.source}</span>
+                <span>Tier: {harness.adapterInfo?.tier ?? '—'}</span>
+                {probe?.installed === true ? <span>Binary: {probe.binary}</span> : null}
+                {probe?.installed === true ? <span>Detected: {probe.version}</span> : null}
+                {probe?.installed === true ? <span>Auth: {probe.auth.state}</span> : null}
+                {probe?.installed === false ? <span>Not installed: {probe.reason}</span> : null}
+              </div>
+              <p className="break-all font-mono text-ui-2xs">{harness.sourcePath}</p>
+              {harness.adapterInfo ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  {Object.entries(harness.adapterInfo.capabilities)
+                    .filter(([, value]) => value === true)
+                    .map(([name]) => (
+                      <Badge key={name} variant="secondary">
+                        {name}
+                      </Badge>
+                    ))}
+                </div>
+              ) : null}
+            </div>
+          }
+        />
+      }
+    />
+  );
+}

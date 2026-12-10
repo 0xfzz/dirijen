@@ -154,16 +154,17 @@ export function ModeChip({
       <PopoverTrigger
         variant="ghost"
         size="xs"
+        shape="pill"
         aria-label={`Permission mode: ${displayLabel}`}
         title={blocked && gate.reason !== null ? gate.reason : `Permission mode: ${displayLabel}`}
         className={cn(
-          'min-w-0 max-w-32 gap-0.5 px-1.5 @[480px]/thread:max-w-44 @[480px]/thread:gap-1 @[480px]/thread:px-2 text-muted-foreground hover:text-foreground',
+          'h-7 min-w-0 max-w-36 gap-1 px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9',
           blocked ? 'opacity-70' : '',
           className,
         )}
       >
         <ShieldCheck size={13} className="shrink-0" aria-hidden="true" />
-        <span className="hidden truncate @[480px]/thread:inline">{displayLabel}</span>
+        <span className="hidden truncate text-foreground @[400px]/thread:inline">{displayLabel}</span>
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 

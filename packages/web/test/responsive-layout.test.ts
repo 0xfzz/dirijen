@@ -15,7 +15,7 @@ import {
 import { BOTTOM_SHEET_SURFACE } from '../../web-sdk/src/ui/lib/control-classes.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
-import { boot, createTestSession, post } from './helpers.ts';
+import { boot, createTestSession, post, waitForState } from './helpers.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -256,10 +256,17 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
       deviceScaleFactor: 2,
       mobile: true,
     });
-    await new Promise((r) => setTimeout(r, 80));
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`(() => {
+          const h1 = document.querySelector('[data-ui="thread-header"] h1');
+          return h1 !== null && h1.getBoundingClientRect().width >= 140;
+        })()`),
+      { label: 'phone-390 thread header title has settled' },
+    );
     await assertClean('phone-390 thread');
     const phone390Header = await browser.evaluate<{ titleWidth: number; panelPinCount: number }>(`(() => {
-      const h1 = document.querySelector('header h1');
+      const h1 = document.querySelector('[data-ui="thread-header"] h1');
       const pins = Array.from(document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]')).filter(
         (el) => el.getBoundingClientRect().width > 0,
       );
@@ -374,17 +381,45 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     );
 
     // Long unbroken URLs / @file mentions in user messages must wrap inside the bubble and never overflow off the left edge
-    await booted.call(
+    // The chip renders mid-turn, so settle the first turn before queueing the next prompt.
+    await waitForState(booted, created.body.id, ['idle', 'done'], 20_000);
+    const longPrompt = await booted.call(
       `/api/sessions/${created.body.id}/prompt`,
       post({
         text: 'Check https://example.com/org/group/sub-group/very-long-repository-name/-/merge_requests/1234567890/diffs#da682e14bceaa1234567890abcdef and @packages/web/src/client/thread/very/deeply/nested/path/transcript-view.tsx please.',
       }),
     );
-    await browser.waitFor(() =>
+    assert.equal(
+      longPrompt.status,
+      202,
+      `long-URL prompt must be accepted, got ${longPrompt.status}: ${JSON.stringify(longPrompt.body)}`,
+    );
+    await browser.waitFor(
+      async () => {
+        const saved = await booted.call(`/api/sessions/${created.body.id}/messages`);
+        return JSON.stringify(saved.body).includes('merge_requests/1234567890');
+      },
+      { timeoutMs: 20_000, label: 'long URL user message persisted' },
+    );
+    // Let the live SSE frame and React commit settle before measuring the bubble.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const longMessageRendered = (): Promise<boolean> =>
       browser.evaluate<boolean>(
         `Array.from(document.querySelectorAll('[data-role="user"]')).some((el) => (el.textContent ?? '').includes('merge_requests/1234567890'))`,
-      ),
-    );
+      );
+    try {
+      await browser.waitFor(longMessageRendered, {
+        timeoutMs: 8_000,
+        label: 'long URL user message rendered live',
+      });
+    } catch {
+      // A dropped SSE frame must not hide a server-persisted user turn.
+      await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(created.body.id)}`);
+      await browser.waitFor(longMessageRendered, {
+        timeoutMs: 8_000,
+        label: 'long URL user message rendered after reload',
+      });
+    }
     const userBubbleBounds = await browser.evaluate<{
       leftClippedCount: number;
       rightOverflowCount: number;
@@ -469,6 +504,29 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
       })()`),
     );
 
+    // Slight upward scroll near the Copy button row (within PIN_THRESHOLD = 72px) must not snap back to bottom on inner resize
+    await new Promise((r) => setTimeout(r, 80));
+    await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      const maxTop = el.scrollHeight - el.clientHeight;
+      el.scrollTop = Math.max(0, maxTop - 45);
+      el.dispatchEvent(new Event('scroll'));
+      const spacer = document.createElement('div');
+      spacer.style.height = '12px';
+      spacer.dataset.testSpacer = '1';
+      el.firstElementChild?.prepend(spacer);
+    })()`);
+    await new Promise((r) => setTimeout(r, 120));
+    const nearBottomDistance = await browser.evaluate<number>(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      el.firstElementChild?.querySelector('[data-test-spacer]')?.remove();
+      return el ? el.scrollHeight - el.scrollTop - el.clientHeight : 0;
+    })()`);
+    assert.ok(
+      nearBottomDistance >= 30,
+      `Expected scrolling near Copy button not to snap back to bottom (distance=${nearBottomDistance}px)`,
+    );
+
     // Switching from a scrolled-up session to a non-overflowing session never leaves Jump to latest stuck
     await new Promise((r) => setTimeout(r, 80));
     await browser.evaluate(`(() => {
@@ -529,8 +587,14 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     );
     assert.equal(vpHeight, '568px');
 
-    // Open Files on phone-320, view source file, ensure gutter isn't bloated & touch mention visible
-    await browser.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="files"]');
+    // Open Inspector -> Files on phone-320, view source file, ensure gutter isn't bloated & touch mention visible
+    await browser.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="overview"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]'))`,
+      ),
+    );
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
         `Boolean(document.querySelector('[data-ui="files-browser"] button[aria-label^="Mention "]'))`,
@@ -612,9 +676,9 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     });
     await new Promise((r) => setTimeout(r, 80));
     await assertClean('phone-landscape thread');
-    await browser.clickSelector('[data-ui="panel-launcher-more"]');
+    await browser.clickSelector('[data-ui="conversation-actions-trigger"]');
     await new Promise((r) => setTimeout(r, 80));
-    await assertClean('phone-landscape launcher menu');
+    await assertClean('phone-landscape actions menu');
     await browser.pressKey('Escape');
 
     // Tight 3-column desktop split at 1040px
