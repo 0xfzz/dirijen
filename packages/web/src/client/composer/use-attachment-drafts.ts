@@ -1,4 +1,4 @@
-import type { UploadedAttachment } from '@dirijen/web-sdk';
+import { resolveAttachmentMediaType, type UploadedAttachment } from '@dirijen/web-sdk';
 import type { AttachmentsApi } from '@dirijen/web-sdk/client';
 import { isImageAttachment, useToast } from '@dirijen/web-sdk/ui';
 import { type ClipboardEvent, type DragEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -61,7 +61,7 @@ export function useAttachmentDrafts(
       for (const file of files) {
         nextDraftKeyRef.current += 1;
         const key = `draft_${nextDraftKeyRef.current}`;
-        const mediaType = file.type || 'application/octet-stream';
+        const mediaType = resolveAttachmentMediaType(file.type, file.name);
         const fallbackExt = mediaType.startsWith('image/') ? `.${mediaType.split('/')[1] || 'png'}` : '';
         const name = file.name && file.name.trim() !== '' ? file.name : `attachment${fallbackExt}`;
         const localPreviewUrl = isImageAttachment({ name, mediaType })
@@ -82,7 +82,7 @@ export function useAttachmentDrafts(
         ]);
 
         void client
-          .uploadAttachment(file, { name, mediaType })
+          .uploadAttachment(file, { name, mediaType, sessionId })
           .then((uploaded) => {
             if (!activeDraftKeysRef.current.has(key)) {
               void client.deleteAttachment(uploaded.id).catch(() => {});
@@ -113,7 +113,7 @@ export function useAttachmentDrafts(
           });
       }
     },
-    [client, imagesAvail.available, imagesAvail.reason, onClearError, toast],
+    [client, imagesAvail.available, imagesAvail.reason, onClearError, toast, sessionId],
   );
 
   const removeDraft = useCallback(

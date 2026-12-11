@@ -150,9 +150,9 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
               placeholder="Filter components…"
               clearLabel="Clear gallery filter"
               wrapperClassName="min-w-0 flex-1 compact:w-52 compact:flex-none"
-              className="h-7.5 compact:text-ui-xs"
+              className="h-7.5 compact:text-ui-xs touch-or-compact:h-9"
               trailingHint={
-                <kbd className="rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground">
+                <kbd className="rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground touch-or-compact:hidden">
                   ⌘K
                 </kbd>
               }

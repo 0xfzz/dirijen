@@ -125,6 +125,31 @@ const CHECK_LAYOUT_EXPR = `(() => {
     if (r.right > vw + 1 || r.left < -1 || r.bottom > vh + 1 || r.top < -1) {
       issues.push('overlay-offscreen:' + dlg.getAttribute('data-slot'));
     }
+    if (dlg.scrollWidth > dlg.clientWidth + 2) {
+      issues.push('overlay-overflow:' + dlg.getAttribute('data-slot') + ':' + dlg.scrollWidth + '>' + dlg.clientWidth);
+    }
+  }
+  const launcherBtns = [...document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]')]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0);
+  if (launcherBtns.length > 1) {
+    const heights = launcherBtns.map((r) => Math.round(r.height));
+    if (Math.max(...heights) - Math.min(...heights) > 2) {
+      issues.push('panel-launcher-height-mismatch:' + heights.join(','));
+    }
+  }
+  const inspectorTabs = document.querySelector('[data-ui="inspector-tabs"]');
+  if (inspectorTabs) {
+    const ir = inspectorTabs.getBoundingClientRect();
+    if (ir.height > 0 && inspectorTabs.scrollHeight > inspectorTabs.clientHeight + 1) {
+      issues.push('inspector-tabs-vertical-overflow:' + inspectorTabs.scrollHeight + '>' + inspectorTabs.clientHeight);
+    }
+    for (const tab of inspectorTabs.querySelectorAll('[data-ui="inspector-tab"]')) {
+      const tr = tab.getBoundingClientRect();
+      if (ir.height > 0 && tr.height > ir.height + 1) {
+        issues.push('inspector-tab-taller-than-strip:' + Math.round(tr.height) + '>' + Math.round(ir.height));
+      }
+    }
   }
   const codeLineBtn = document.querySelector('[data-line-number="2"] button');
   if (codeLineBtn && codeLineBtn.getBoundingClientRect().height > 28) {
@@ -640,7 +665,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
         `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('README.md')`,
       ),
     );
-    await browser.clickButtonByText('Directory');
+    await browser.clickSelector('button[aria-label="Back to files"]');
 
     await browser.clickButtonByText('src', { rootSelector: '[data-ui="files-browser"]' });
     await browser.clickButtonByText('long.ts', { rootSelector: '[data-ui="files-browser"]' });
@@ -747,8 +772,8 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
       `Expected mobile TabsTrigger height <= 36px, got ${mobileFormMetrics.tabHeight}`,
     );
     assert.ok(
-      mobileFormMetrics.searchHeight > 0 && mobileFormMetrics.searchHeight <= 34,
-      `Expected mobile SearchInput height <= 34px, got ${mobileFormMetrics.searchHeight}`,
+      mobileFormMetrics.searchHeight > 0 && mobileFormMetrics.searchHeight <= 38,
+      `Expected mobile SearchInput height <= 38px, got ${mobileFormMetrics.searchHeight}`,
     );
     assert.ok(
       mobileFormMetrics.inputFont >= 15.5,
@@ -765,6 +790,21 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     assert.ok(
       mobileFormMetrics.selectFont <= 14.5,
       `Expected mobile Select font <= 14.5px, got ${mobileFormMetrics.selectFont}`,
+    );
+
+    // Verify mobile button type scale: size="xs" must remain smaller than size="default"
+    const buttonScale = await browser.evaluate<{ xsFont: number; defaultFont: number }>(`(() => {
+      const buttons = [...document.querySelectorAll('[data-slot="button"]')];
+      const xsBtn = buttons.find((b) => b.className.includes('h-7'));
+      const defaultBtn = buttons.find((b) => b.className.includes('h-9'));
+      return {
+        xsFont: xsBtn ? parseFloat(getComputedStyle(xsBtn).fontSize) : 0,
+        defaultFont: defaultBtn ? parseFloat(getComputedStyle(defaultBtn).fontSize) : 0,
+      };
+    })()`);
+    assert.ok(
+      buttonScale.xsFont > 0 && buttonScale.defaultFont > 0 && buttonScale.xsFont < buttonScale.defaultFont,
+      `Expected mobile xs button font (${buttonScale.xsFont}px) < default button font (${buttonScale.defaultFont}px)`,
     );
 
     // Gallery at phone-landscape (667x375)

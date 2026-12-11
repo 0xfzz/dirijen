@@ -55,8 +55,8 @@ export function ExtensionRow({
       data-harness-id={dataHarnessId}
       className="py-3.5 first:pt-0 last:pb-0"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-2.5 compact:flex-nowrap compact:gap-3">
+        <div className="flex min-w-0 flex-1 basis-56 items-start gap-2.5">
           {icon ? <div className="mt-0.5 shrink-0">{icon}</div> : null}
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex items-center gap-2">
@@ -75,7 +75,7 @@ export function ExtensionRow({
                   data-ui="extension-toggle-settings"
                   aria-expanded={openSection === 'settings'}
                   onClick={() => toggleSection('settings')}
-                  className="h-5 gap-1 px-1.5 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
+                  className="h-5 gap-1 px-1.5 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-7 touch-or-compact:text-ui-xs"
                 >
                   <SlidersHorizontal size={11} aria-hidden="true" />
                   <span>{settingsLabel}</span>
@@ -89,7 +89,7 @@ export function ExtensionRow({
                   data-ui="extension-toggle-info"
                   aria-expanded={openSection === 'info'}
                   onClick={() => toggleSection('info')}
-                  className="h-5 gap-0.5 px-1.5 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
+                  className="h-5 gap-0.5 px-1.5 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-7 touch-or-compact:text-ui-xs"
                 >
                   {openSection === 'info' ? (
                     <CaretDown size={11} aria-hidden="true" />
@@ -102,7 +102,9 @@ export function ExtensionRow({
             </div>
           </div>
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+        {actions ? (
+          <div className="flex shrink-0 items-center gap-1 max-compact:ml-auto">{actions}</div>
+        ) : null}
       </div>
 
       {error ? (

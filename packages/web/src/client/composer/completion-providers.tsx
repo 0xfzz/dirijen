@@ -28,14 +28,26 @@ export function createSlashCommandProvider(commands: readonly Command[]): Comple
     ...createSlashCommandProviderLogic(commands),
     renderItem: (command) => (
       <>
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="font-mono text-ui-xs font-medium text-foreground">/{command.name}</span>
+        <span
+          className={
+            command.description
+              ? 'flex min-w-0 max-w-[60%] shrink-0 items-baseline gap-1.5 overflow-hidden'
+              : 'flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden'
+          }
+        >
+          <span className="max-w-full shrink-0 truncate font-mono text-ui-xs font-medium text-foreground">
+            /{command.name}
+          </span>
           {command.input?.hint ? (
-            <span className="truncate font-mono text-ui-2xs text-muted-foreground">{command.input.hint}</span>
+            <span className="min-w-0 truncate font-mono text-ui-2xs text-muted-foreground">
+              {command.input.hint}
+            </span>
           ) : null}
         </span>
         {command.description ? (
-          <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">{command.description}</span>
+          <span className="min-w-0 flex-1 truncate text-right text-ui-2xs text-muted-foreground">
+            {command.description}
+          </span>
         ) : null}
       </>
     ),

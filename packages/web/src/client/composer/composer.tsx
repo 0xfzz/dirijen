@@ -328,8 +328,13 @@ export function Composer({
     : 'Ask anything…';
 
   return (
-    <div className="shrink-0 bg-background pb-[env(safe-area-inset-bottom)]">
-      <div className="relative mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-1 pb-4 max-compact:px-3 max-compact:pb-2">
+    <div className="relative shrink-0 bg-background pb-[env(safe-area-inset-bottom)]">
+      <Slot
+        id="composer.backdrop"
+        context={{ sessionId, session, busy }}
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+      />
+      <div className="pointer-events-none relative z-10 mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-1 pb-4 max-compact:px-3 max-compact:pb-2 [&>*]:pointer-events-auto">
         <RefusalNotice refusal={refusal ?? adapterRefusal} className="mb-2" />
 
         {slashMenu.open ? (

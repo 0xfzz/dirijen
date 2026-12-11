@@ -35,7 +35,7 @@ import { type RefObject, useState } from 'react';
 import { declaredDefaultMode, liveModeLabel } from '../lib/live-values.ts';
 import type { Availability } from '../thread/controls/capability.ts';
 import { ContextMeter } from '../thread/controls/context-meter.tsx';
-import { McpServersList, useMcpIssueCount } from '../thread/controls/mcp-servers-list.tsx';
+import { McpChip, McpServersList, useMcpIssueCount } from '../thread/controls/mcp-servers-list.tsx';
 import { ModeChip, ModeDialog } from '../thread/controls/mode-control.tsx';
 import { ModelChip } from '../thread/controls/model-control.tsx';
 import { PastPromptsDialog } from './past-prompts-popover.tsx';
@@ -392,6 +392,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
             />
             <ModelChip client={client} session={session} adapter={adapter} compact={busy} />
             <ModeChip client={client} session={session} adapter={adapter} />
+            <McpChip client={client} session={session} adapter={adapter} compact={busy} />
           </>
         )}
         <ActionBar

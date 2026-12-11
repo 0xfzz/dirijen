@@ -85,7 +85,7 @@ export function SettingsDialog({
           className="max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] max-compact:h-auto max-compact:max-h-[calc(var(--app-viewport-height,100dvh)-32px)]"
         >
           <DialogHeader className="h-11 py-0">
-            <DialogTitle className="text-ui-md font-semibold">Settings</DialogTitle>
+            <DialogTitle className="text-ui-xl compact:text-ui-md font-semibold">Settings</DialogTitle>
             <DialogClose label="Close settings" onClick={() => onOpenChange(false)} />
           </DialogHeader>
 
@@ -93,7 +93,7 @@ export function SettingsDialog({
             <nav
               aria-label="Settings categories"
               data-ui="settings-nav"
-              className="flex shrink-0 flex-wrap gap-1 border-b border-border bg-sidebar/60 p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-compact:overflow-visible compact:w-48 compact:flex-col compact:flex-nowrap compact:overflow-x-hidden compact:overflow-y-auto compact:border-r compact:border-b-0"
+              className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border bg-sidebar/60 p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-compact:overflow-y-hidden max-compact:touch-pan-x max-compact:[mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)] compact:w-48 compact:flex-col compact:overflow-x-hidden compact:overflow-y-auto compact:border-r compact:border-b-0"
             >
               {sections.map((entry) => {
                 const active = resolvedId === entry.id;

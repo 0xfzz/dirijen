@@ -1,11 +1,32 @@
 import type { ManagedAdapterSnapshot } from '@dirijen/web-sdk/contracts';
-import { Badge, IconButton, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
+import { Badge, Button, IconButton, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, MagnifyingGlass, Trash } from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import { schemaEntriesFrom } from '../plugins/plugin-settings-schema.ts';
 import { ExtensionRow, type ExtensionStatusTone } from '../settings/extension-row.tsx';
 
+function formatAuthSummary(
+  auth: Extract<NonNullable<ManagedAdapterSnapshot['probe']>, { installed: true }>['auth'],
+): {
+  text: string;
+  envOverride?: string;
+} {
+  if (auth.state === 'authenticated') {
+    const parts = [auth.mode, auth.account, auth.provider].filter(
+      (part): part is string => typeof part === 'string' && part !== '',
+    );
+    const envOverride = auth.provider?.startsWith('env:') ? auth.provider.slice(4) : undefined;
+    return {
+      text: `authenticated (${parts.join(' · ')})`,
+      ...(envOverride ? { envOverride } : {}),
+    };
+  }
+  if (auth.state === 'unauthenticated') {
+    return { text: `unauthenticated (${auth.reason})` };
+  }
+  return { text: 'unknown' };
+}
 function statusTone(status: ManagedAdapterSnapshot['status']): ExtensionStatusTone {
   if (status === 'active') return 'success';
   if (status === 'error') return 'danger';
@@ -155,7 +176,30 @@ export function HarnessCard({
                 <span>Tier: {harness.adapterInfo?.tier ?? '—'}</span>
                 {probe?.installed === true ? <span>Binary: {probe.binary}</span> : null}
                 {probe?.installed === true ? <span>Detected: {probe.version}</span> : null}
-                {probe?.installed === true ? <span>Auth: {probe.auth.state}</span> : null}
+                {probe?.installed === true
+                  ? (() => {
+                      const summary = formatAuthSummary(probe.auth);
+                      return (
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <span>Auth: {summary.text}</span>
+                          {summary.envOverride ? (
+                            <Badge variant="outline" title="Overridden by environment variable">
+                              env:{summary.envOverride}
+                            </Badge>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={busy}
+                            onClick={() => void onProbe(harness)}
+                          >
+                            Refresh Auth
+                          </Button>
+                        </span>
+                      );
+                    })()
+                  : null}
                 {probe?.installed === false ? <span>Not installed: {probe.reason}</span> : null}
               </div>
               <p className="break-all font-mono text-ui-2xs">{harness.sourcePath}</p>

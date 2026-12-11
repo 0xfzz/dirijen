@@ -80,15 +80,16 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         ) : null}
       </CollapsibleTrigger>
       {hasBody ? (
-        <CollapsibleContent className="border-t border-border/60 p-2.5">
-          <div className="relative">
-            <div className="absolute top-1.5 right-1.5 z-10">
-              <CopyButton
-                text={unified}
-                label="Copy diff"
-                className="border border-border bg-card shadow-elev-1"
-              />
-            </div>
+        <CollapsibleContent className="border-t border-border/60">
+          <div className="flex items-center justify-between gap-2 border-b border-border/40 bg-muted/25 px-2.5 py-1">
+            <span className="font-mono text-ui-2xs text-muted-foreground">{language}</span>
+            <CopyButton
+              text={unified}
+              label="Copy diff"
+              className="border border-border bg-card shadow-elev-1"
+            />
+          </div>
+          <div className="p-2.5">
             <DiffLinesView lines={parsedLines} language={language} />
           </div>
         </CollapsibleContent>

@@ -59,7 +59,7 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
               <Slot id="harnesses.actions" context={{ manager }} />
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 aria-label="Refresh harnesses"
                 onClick={() => void manager.refresh()}
@@ -114,7 +114,7 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
             <p className="text-ui-xs text-muted-foreground">Loading harnesses…</p>
           ) : manager.harnesses.length === 0 ? (
             <EmptyState
-              surface="card"
+              variant="sheet"
               icon={<SquaresFour size={18} aria-hidden="true" />}
               title="No harnesses installed"
               hint="Install a harness package or point at a directory that exports createAdapter()."
@@ -124,7 +124,7 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
                   variant="outline"
                   size="sm"
                   onClick={() => setInstallOpen(true)}
-                  className="gap-1.5"
+                  className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
                 >
                   <Plus size={14} aria-hidden="true" />
                   <span>Install a harness</span>

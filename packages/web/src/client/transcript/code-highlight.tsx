@@ -203,9 +203,9 @@ export function FileChangeSurface({
         </div>
       ) : null}
 
-      <div className="relative">
+      <div>
         {!showHeader && copyPayload !== '' ? (
-          <div className="absolute top-1.5 right-1.5 z-10">
+          <div className="flex items-center justify-end border-b border-border/40 bg-muted/25 px-2.5 py-1">
             <CopyButton
               text={copyPayload}
               label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}

@@ -22,7 +22,7 @@
  * never enter tracked CSS, so plugins installed outside the repo are limited to
  * the primitives the shared kit already ships. */
 @source "../../../../../plugins/*/src/**/*.{ts,tsx}";
-@source "../../../../../.dirijen/plugins/*/src/**/*.{ts,tsx}";
+@source "../../../../../.ansambel/plugins/*/src/**/*.{ts,tsx}";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -20,7 +20,7 @@ import {
 test('shadcn lint passes across the entire @dirijen/web client with 100% gallery coverage', () => {
   const result = lintShadcn(WEB_ROOT);
   assert.deepEqual(result.violations, []);
-  assert.equal(result.summary.primitiveFiles, 22);
+  assert.equal(result.summary.primitiveFiles, 23);
   assert.equal(result.summary.primitiveCoverage, 100);
   assert.equal(result.summary.reusableCoverage, 100);
   assert.equal(result.summary.workspaceCoverage, 100);

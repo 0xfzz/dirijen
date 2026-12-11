@@ -34,29 +34,43 @@ export function ComposerShell({
 }) {
   return (
     <section
+      data-ui="composer-shell"
       aria-label={ariaLabel}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={cn(
-        'relative overflow-hidden rounded-2xl border bg-card shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15',
-        dragOver ? 'border-ring bg-accent/25' : 'border-control-border',
+        'relative overflow-hidden rounded-2xl border shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15',
+        dragOver ? 'border-ring' : 'border-control-border',
         className,
       )}
     >
+      {/* Surface + backdrop blur live on their own layer, never on the section:
+          a non-none backdrop-filter would make the section the containing block
+          for fixed descendants, clipping inline-rendered Radix menus to the
+          composer box and making them unclickable. */}
       <div
-        data-ui="composer-tray"
-        className="flex flex-wrap items-center gap-1.5 rounded-t-2xl border-b border-border/50 bg-muted/35 px-3 py-1.5 empty:hidden"
-      >
-        {tray}
-        <Slot
-          id="composer.tray"
-          context={trayContext}
-          className="flex min-w-0 flex-wrap items-center gap-1.5"
-        />
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-0 [backdrop-filter:var(--composer-backdrop-filter,none)] [-webkit-backdrop-filter:var(--composer-backdrop-filter,none)]',
+          dragOver ? 'bg-accent/25' : 'bg-(--composer-surface,var(--card))',
+        )}
+      />
+      <div className="relative">
+        <div
+          data-ui="composer-tray"
+          className="flex flex-wrap items-center gap-1.5 rounded-t-2xl border-b border-border/50 bg-(--composer-tray-surface,color-mix(in_oklab,var(--muted)_35%,transparent)) px-3 py-1.5 empty:hidden"
+        >
+          {tray}
+          <Slot
+            id="composer.tray"
+            context={trayContext}
+            className="flex min-w-0 flex-wrap items-center gap-1.5"
+          />
+        </div>
+        {children}
       </div>
-      {children}
     </section>
   );
 }

@@ -43,7 +43,7 @@ export function SettingRow({
         <div className="text-ui-sm font-medium text-foreground">{title}</div>
         <div className="mt-0.5 text-ui-xs text-muted-foreground">{description}</div>
       </div>
-      <div className="shrink-0">{control}</div>
+      <div className="w-full shrink-0 compact:w-auto">{control}</div>
     </div>
   );
 }
@@ -81,7 +81,7 @@ export function GeneralSettingsPane() {
               value={swipeMode}
               onValueChange={handleSwipeChange}
               align="end"
-              className="w-48"
+              className="w-full compact:w-48"
             >
               {PANE_SWIPE_MODE_OPTIONS.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value} title={opt.description}>
@@ -206,7 +206,7 @@ export function AppearanceSettingsPane() {
                 value={registeredThemeId ?? '__default__'}
                 onValueChange={choosePluginTheme}
                 align="end"
-                className="w-48"
+                className="w-full compact:w-48"
               >
                 <SelectItem value="__default__">Dirijen Default</SelectItem>
                 {registeredThemes.map((theme) => (

@@ -14,6 +14,7 @@ import type {
 } from '@dirijen/web-sdk';
 import { Badge, Button, Card, CardContent, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { type ReactNode, useState } from 'react';
+import { describeAcceptance } from '../attention/acceptance.ts';
 import { AuthCard } from '../attention/auth-card.tsx';
 import { gatesFor } from '../attention/capabilities.ts';
 import { FeedbackBanner } from '../attention/feedback-banner.tsx';
@@ -103,6 +104,7 @@ export function GalleryViewportFrame({ children }: { children: ReactNode }) {
         value={mode}
         onValueChange={setMode}
         options={VIEWPORTS}
+        className="w-full flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden compact:w-auto"
       />
       <div className="@container/gallery-viewport w-full overflow-x-auto rounded-xl border border-border bg-background p-3">
         <div className={`mx-auto w-full ${width}`}>{children}</div>
@@ -144,7 +146,7 @@ const ATTENTION_REQUESTS: readonly AttentionRequest[] = [
     generation: 1,
     kind: 'plan',
     title: 'Apply gallery refactor plan',
-    detail: 'Three steps, one clean extraction per step.',
+    detail: '1. Extract the shared shell\n2. Rewire the eight cards\n3. Verify in the gallery',
     canDefer: true,
     createdAt: 1_700_000_002_000,
   },
@@ -215,8 +217,10 @@ const ATTENTION_REQUESTS: readonly AttentionRequest[] = [
     id: 'att_gallery_generic',
     sessionId: GALLERY_SESSION_ID,
     generation: 1,
-    kind: 'permission',
-    title: 'Future attention kind',
+    // A forward-compatible synthetic kind this build does not know: the
+    // generic card must preview an unknown kind, not duplicate Permission.
+    kind: 'checkpoint' as AttentionRequest['kind'],
+    title: 'Save checkpoint before migration?',
     detail: 'The generic card covers kinds this build does not know yet.',
     canDefer: true,
     createdAt: 1_700_000_008_000,
@@ -341,9 +345,9 @@ export function HarnessMarksSection() {
     >
       <div className="grid gap-3 sm:grid-cols-2">
         {['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'agent'].map((id) => (
-          <Card key={id} className="overflow-hidden">
-            <CardContent className="flex items-center justify-between gap-2 p-3">
-              <div className="flex items-center gap-2">
+          <Card key={id} className="min-w-0 overflow-hidden">
+            <CardContent className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <HarnessGlyph adapterId={id} size={22} />
                 {[13, 16, 22].map((size) => (
                   <HarnessBadge
@@ -748,7 +752,6 @@ export function InspectorSectionPreview() {
             cwd={GALLERY_CWD}
             commitShortSha={null}
             showBack={false}
-            wide
             hasNext={false}
             hasPrev={false}
             onBack={noAnswer}
@@ -818,10 +821,18 @@ export function AttentionSection() {
         <AuthCard request={requestOf('auth')} gates={gates} answer={noAnswer} busy={false} />
         <TrustCard request={requestOf('trust')} gates={gates} answer={noAnswer} busy={false} />
         <LimitCard request={requestOf('limit')} gates={gates} answer={noAnswer} busy={false} />
-        <GenericCard request={requestOf('permission')} gates={gates} answer={noAnswer} busy={false} />
-        <FeedbackBanner
-          feedback={{ ok: true, tone: 'success', headline: 'Accepted by core', body: 'Decision recorded.' }}
+        <GenericCard
+          request={
+            ATTENTION_REQUESTS.find((request) => request.id === 'att_gallery_generic') as AttentionRequest
+          }
+          gates={gates}
+          answer={noAnswer}
+          busy={false}
         />
+        <div className="space-y-3">
+          <FeedbackBanner feedback={describeAcceptance('accepted')} />
+          <FeedbackBanner feedback={describeAcceptance('stale_generation')} />
+        </div>
       </div>
     </GallerySection>
   );

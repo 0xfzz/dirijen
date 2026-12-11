@@ -14,6 +14,7 @@ import {
   IconButton,
   Input,
   InspectorSection,
+  Kbd,
   OptionListItem,
   SearchInput,
   SegmentedControl,
@@ -263,12 +264,13 @@ const SAMPLE_PERMISSION: AttentionRequest = {
   generation: 1,
   kind: 'permission',
   title: 'Run test suite?',
-  detail: 'npm --prefix packages/web test',
+  detail: 'Runs the web package tests before continuing.',
+  meta: { command: 'npm --prefix packages/web test', tool: 'bash' },
   canDefer: false,
   options: [
     { id: 'allow_once', label: 'Allow once', kind: 'allow_once' },
     { id: 'allow_session', label: 'Allow session', kind: 'allow_session' },
-    { id: 'deny', label: 'Deny', kind: 'reject_once', severity: 'dangerous' },
+    { id: 'deny', label: 'Deny', kind: 'reject_once' },
   ],
   createdAt: Date.now(),
 };
@@ -613,13 +615,42 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
               />
             </InspectorSection>
 
-            <EmptyState
-              size="compact"
-              surface="card"
-              icon={<SlidersHorizontal size={18} aria-hidden="true" />}
-              title="EmptyState preview"
-              hint="Centered calm empty state with card icon badge, heading, hint, and optional primary action."
-            />
+            <div className="space-y-4">
+              <EmptyState
+                icon={<SlidersHorizontal size={18} aria-hidden="true" />}
+                title="Nothing here yet"
+                hint="Default variant: plain surface, proportional title, one clear action."
+              />
+              <div className="rounded-lg border border-border/60">
+                <EmptyState
+                  variant="list"
+                  title='No matches for "auth"'
+                  hint="List variant: quiet source-list row for narrow rails and filters."
+                />
+              </div>
+              <div className="rounded-lg border border-border/60 bg-background">
+                <EmptyState
+                  variant="watermark"
+                  icon={<SlidersHorizontal size={28} aria-hidden="true" />}
+                  title="Select a file to preview"
+                  shortcuts={[{ label: 'Mention lines in chat', keys: ['@'] }]}
+                />
+              </div>
+              <EmptyState
+                variant="sheet"
+                icon={<SlidersHorizontal size={32} aria-hidden="true" />}
+                title="notes.md"
+                hint="Sheet variant: hairline pedestal for files and first-run setup."
+              />
+              <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+                <Kbd>@</Kbd>
+                <span>mention file</span>
+                <Kbd>⌘K</Kbd>
+                <span>search</span>
+                <Kbd>⇧⇥</Kbd>
+                <span>cycle mode</span>
+              </div>
+            </div>
           </div>
         </GallerySection>
       ) : null}

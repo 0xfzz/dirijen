@@ -59,7 +59,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
               </Button>
               <Button
                 type="button"
-                variant={manager.browserSafeMode ? 'secondary' : 'ghost'}
+                variant={manager.browserSafeMode ? 'secondary' : 'outline'}
                 size="sm"
                 onClick={manager.toggleBrowserSafeMode}
                 className="gap-1.5 text-muted-foreground hover:text-foreground"
@@ -116,11 +116,26 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
           {manager.loading ? <p className="text-ui-sm text-muted-foreground">Loading…</p> : null}
 
           {!manager.loading && manager.plugins.length === 0 ? (
-            <EmptyState
-              icon={<PuzzlePiece size={20} aria-hidden="true" />}
-              title="No plugins installed"
-              hint="Use Install to add a local Dirijen plugin directory."
-            />
+            <div className="flex">
+              <EmptyState
+                variant="sheet"
+                icon={<PuzzlePiece size={20} aria-hidden="true" />}
+                title="No plugins installed"
+                hint="Install a local Dirijen plugin directory to extend the workspace."
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setInstallOpen(true)}
+                    className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Install plugin…</span>
+                  </Button>
+                }
+              />
+            </div>
           ) : null}
 
           {manager.plugins.length > 0 ? (

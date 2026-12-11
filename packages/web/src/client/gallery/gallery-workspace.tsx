@@ -4,7 +4,7 @@
  * Mounts each showcase section from `gallery-workspace-sections.tsx` over a
  * declarative keyword registry so filter queries and empty states stay data-driven.
  */
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@dirijen/web-sdk/ui';
+import { Button, EmptyState } from '@dirijen/web-sdk/ui';
 import type { ReactNode } from 'react';
 import { GALLERY_FILE_ENTRIES } from './gallery-fixtures.ts';
 import {
@@ -103,23 +103,24 @@ export function WorkspaceEmptyState({
   onClear?: (() => void) | undefined;
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>No workspace components match</CardTitle>
-        <CardDescription>{`Nothing in the live workspace gallery matches “${query}”.`}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={onClear === undefined}
-          onClick={() => onClear?.()}
-        >
-          Clear filter
-        </Button>
-      </CardContent>
-    </Card>
+    <EmptyState
+      variant="list"
+      title={`No matches for "${query}"`}
+      hint="Nothing in the live workspace gallery matches this filter."
+      action={
+        onClear === undefined ? undefined : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onClear}
+            className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+          >
+            Clear search
+          </Button>
+        )
+      }
+    />
   );
 }
 
