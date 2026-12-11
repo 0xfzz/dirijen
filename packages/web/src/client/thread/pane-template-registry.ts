@@ -263,6 +263,34 @@ export function setupTemplateOptions(): readonly PaneTemplateSpec[] {
   );
 }
 
+const SIDEBAR_BLUEPRINT_IDS: readonly PaneTemplateId[] = ['cols-2', 'left-1-right-2', 'grid-2x2'];
+
+const PANE_BLUEPRINT_LABELS: Readonly<Partial<Record<PaneTemplateId, string>>> = {
+  'cols-2': 'Side by side',
+  'left-1-right-2': 'Main + 2 stack',
+  'grid-2x2': '2×2 grid',
+};
+
+/**
+ * The `Panes (0)` zero-state teaches layouts by showing them: the canonical
+ * split schematics first, filled from any plugin-registered setup templates.
+ */
+export function sidebarPaneBlueprints(limit = 3): readonly PaneTemplateSpec[] {
+  const options = setupTemplateOptions();
+  const byId = new Map(options.map((item) => [item.id, item]));
+  const preferred = SIDEBAR_BLUEPRINT_IDS.flatMap((id) => {
+    const spec = byId.get(id);
+    return spec === undefined ? [] : [spec];
+  });
+  const preferredIds = new Set(preferred.map((item) => item.id));
+  const rest = options.filter((item) => !preferredIds.has(item.id));
+  return [...preferred, ...rest].slice(0, limit);
+}
+
+export function paneBlueprintLabel(spec: PaneTemplateSpec): string {
+  return PANE_BLUEPRINT_LABELS[spec.id] ?? spec.label;
+}
+
 export function resolveEffectiveTemplate(
   slotOrSessionCount: number,
   requested: PaneTemplateId | undefined,

@@ -32,6 +32,8 @@ export interface PaneDialogProps {
   readonly pane: Pane | null;
   readonly existingPaneCount: number;
   readonly initialSessionIds?: readonly string[] | undefined;
+  /** Pre-selected grid template (e.g. a blueprint clicked in the sidebar). */
+  readonly initialTemplate?: PaneTemplateId | undefined;
   readonly onSaved?: ((savedPane: Pane) => void) | undefined;
 }
 
@@ -74,6 +76,7 @@ export function PaneDialog({
   pane,
   existingPaneCount,
   initialSessionIds,
+  initialTemplate,
   onSaved,
 }: PaneDialogProps) {
   useSyncExternalStore(subscribePaneTemplates, getPaneTemplatesSnapshot, getPaneTemplatesSnapshot);
@@ -98,17 +101,19 @@ export function PaneDialog({
     setName(pane ? pane.name : defaultName);
 
     const seed = (pane ? pane.sessionIds : (initialSessionIds ?? [])).slice(0, MAX_WORKSPACE_PANE_SESSIONS);
-    const initialTemplate: PaneTemplateId =
+    const presetTemplate: PaneTemplateId =
       pane?.settings?.template && pane.settings.template !== 'single'
         ? pane.settings.template
-        : seed.length >= 2
-          ? defaultTemplateForCount(seed.length)
-          : 'cols-2';
-    setTemplate(initialTemplate);
+        : initialTemplate !== undefined && getPaneTemplateSlotCount(initialTemplate, 1) >= 2
+          ? initialTemplate
+          : seed.length >= 2
+            ? defaultTemplateForCount(seed.length)
+            : 'cols-2';
+    setTemplate(presetTemplate);
     setTouched(false);
     setAttempted(false);
     setRefusal(null);
-  }, [existingPaneCount, initialSessionIds, open, pane]);
+  }, [existingPaneCount, initialSessionIds, initialTemplate, open, pane]);
 
   const trimmedName = name.trim();
   const rawNameError = validateRequiredText(name, 'Pane name');
@@ -174,7 +179,7 @@ export function PaneDialog({
   return (
     <Overridable
       id="pane.dialog"
-      props={{ open, onOpenChange, pane, existingPaneCount, initialSessionIds, onSaved }}
+      props={{ open, onOpenChange, pane, existingPaneCount, initialSessionIds, initialTemplate, onSaved }}
       fallback={() => (
         <Dialog open={open} onOpenChange={onOpenChange}>
           <DialogHeader>

@@ -1,4 +1,4 @@
-import type { Pane, Session, Subworkspace, Workspace } from '@dirijen/web-sdk';
+import type { Pane, PaneTemplateId, Session, Subworkspace, Workspace } from '@dirijen/web-sdk';
 import type { WireClient } from '@dirijen/web-sdk/client';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { SettingsDialog, type SettingsSectionId } from './settings/settings-dialog.tsx';
@@ -23,6 +23,7 @@ interface ShellDialogsProps {
     open: boolean;
     pane: Pane | null;
     initialSessionIds?: readonly string[] | undefined;
+    initialTemplate?: PaneTemplateId | undefined;
   };
   readonly onPaneDialogOpenChange: (open: boolean) => void;
   readonly worktreeTarget: Workspace | null;
@@ -111,6 +112,7 @@ export function ShellDialogs({
         pane={paneDialog.pane}
         existingPaneCount={paneCount}
         initialSessionIds={paneDialog.initialSessionIds}
+        initialTemplate={paneDialog.initialTemplate}
         onSaved={(savedPane) => {
           sessionsActions.upsertPane(savedPane);
           toast.push(`Saved pane “${savedPane.name}”.`, 'success');

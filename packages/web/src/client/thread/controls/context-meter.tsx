@@ -28,7 +28,8 @@ export function ContextMeter({
 }) {
   const reading = liveContext(messages, busy, usage);
   const view = contextDisplay(reading);
-  const hasReading = view.hasPercent || view.tokensLabel !== '—';
+  const hasCapacity = view.hasWindow;
+  const hasReading = view.hasPercent || view.tokensLabel !== '—' || hasCapacity;
   // A compaction is invisible in the composer otherwise: the session is busy but
   // nothing is streaming, and the divider is wherever the transcript ends.
   const compacting = compactionInFlight(messages);
@@ -51,7 +52,9 @@ export function ContextMeter({
   const readingTitle = hasReading
     ? view.hasPercent
       ? `Context ${view.percentLabel} full: ${view.tokensLabel} of ${view.maxLabel}${estimate}`
-      : `Context: ${view.tokensLabel} used${estimate}`
+      : view.tokensLabel !== '—'
+        ? `Context: ${view.tokensLabel} used${estimate}`
+        : `Context window: ${view.maxLabel}`
     : 'Composer status';
   const summaryTitle = compacting ? `Compacting context · ${readingTitle}` : readingTitle;
   const accessibleTitle = hasIssue ? `${summaryTitle} · MCP servers need attention` : summaryTitle;
@@ -77,9 +80,13 @@ export function ContextMeter({
             : hasReading
               ? view.hasPercent
                 ? view.percentLabel
-                : compact
-                  ? view.tokensLabel
-                  : view.compactLabel
+                : view.tokensLabel !== '—'
+                  ? compact
+                    ? view.tokensLabel
+                    : view.compactLabel
+                  : compact
+                    ? view.maxLabel
+                    : `0% / ${view.maxLabel}`
               : 'Status'}
         </span>
         {hasIssue ? (
@@ -106,7 +113,7 @@ export function ContextMeter({
             <div className="flex items-center justify-between gap-2 text-ui-xs font-medium text-foreground">
               <span>Context window</span>
               <span className="font-mono tabular-nums">
-                {view.hasPercent ? view.percentLabel : view.tokensLabel}
+                {view.hasPercent ? view.percentLabel : hasCapacity ? view.maxLabel : view.tokensLabel}
               </span>
             </div>
             {view.hasPercent ? (
@@ -120,7 +127,11 @@ export function ContextMeter({
             <div className="flex items-center justify-between text-ui-xs text-muted-foreground">
               <span>Used</span>
               <span className="font-mono tabular-nums text-foreground">
-                {view.hasPercent ? `${view.tokensLabel} / ${view.maxLabel}` : view.tokensLabel}
+                {view.hasPercent
+                  ? `${view.tokensLabel} / ${view.maxLabel}`
+                  : hasCapacity
+                    ? `0 / ${view.maxLabel}`
+                    : view.tokensLabel}
               </span>
             </div>
             {busy ? (

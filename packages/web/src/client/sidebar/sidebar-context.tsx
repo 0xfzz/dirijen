@@ -1,4 +1,4 @@
-import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
+import type { Pane, PaneTemplateId, Session, Workspace } from '@dirijen/web-sdk';
 import { createContext, useContext } from 'react';
 import type { DraggedSessionPayload } from './session-drag.ts';
 
@@ -6,7 +6,7 @@ export interface SidebarActions {
   readonly onSelect: (sessionId: string) => void;
   readonly onOpenInPane?: ((sessionId: string) => void) | undefined;
   readonly onOpenPane?: ((pane: Pane, focusSessionId?: string) => void) | undefined;
-  readonly onCreatePane?: ((initialSession?: Session) => void) | undefined;
+  readonly onCreatePane?: ((initialSession?: Session, initialTemplate?: PaneTemplateId) => void) | undefined;
   readonly onEditPane?: ((pane: Pane) => void) | undefined;
   readonly onDeletePane?: ((pane: Pane) => void) | undefined;
   readonly onAssignSessionToPane?: ((sessionId: string, paneId: string) => void) | undefined;

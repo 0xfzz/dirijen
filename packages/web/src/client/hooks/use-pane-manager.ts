@@ -25,6 +25,7 @@ export interface PaneDialogState {
   readonly open: boolean;
   readonly pane: Pane | null;
   readonly initialSessionIds?: readonly string[];
+  readonly initialTemplate?: PaneTemplateId;
 }
 
 export interface UsePaneManagerOptions {
@@ -372,13 +373,17 @@ export function usePaneManager({
 
   const openPaneIdsSet = useMemo(() => new Set(paneSessions.map((s) => s.id)), [paneSessions]);
 
-  const openCreatePaneDialog = useCallback((initialSessionIds?: readonly string[]) => {
-    setPaneDialog({
-      open: true,
-      pane: null,
-      ...(initialSessionIds !== undefined ? { initialSessionIds } : {}),
-    });
-  }, []);
+  const openCreatePaneDialog = useCallback(
+    (initialSessionIds?: readonly string[], initialTemplate?: PaneTemplateId) => {
+      setPaneDialog({
+        open: true,
+        pane: null,
+        ...(initialSessionIds !== undefined ? { initialSessionIds } : {}),
+        ...(initialTemplate !== undefined ? { initialTemplate } : {}),
+      });
+    },
+    [],
+  );
 
   const openEditPaneDialog = useCallback((pane: Pane) => {
     setPaneDialog({ open: true, pane });

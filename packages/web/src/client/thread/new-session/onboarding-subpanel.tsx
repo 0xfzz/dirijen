@@ -1,37 +1,10 @@
 import type { AdapterInfo, AdapterNativeResponse } from '@dirijen/web-sdk';
 import { Button, EmptyState, IconButton, Overridable, Slot } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, CaretRight, Terminal, X } from '@phosphor-icons/react';
+import { STARTER_PROMPTS } from '../thread-starters.ts';
 import { NativeResumeTab } from './native-resume-tab.tsx';
 
-export const STARTER_PROMPTS = [
-  {
-    id: 'explore',
-    title: 'Map this repository',
-    hint: 'Architecture, entry points, and test commands',
-    prompt:
-      'Inspect this repository and summarize its architecture, key modules, and how to build and run tests.',
-  },
-  {
-    id: 'diff',
-    title: 'Review local changes',
-    hint: 'Check uncommitted diffs for bugs or edge cases',
-    prompt:
-      'Review the current uncommitted git changes and highlight any bugs, regressions, or missing tests.',
-  },
-  {
-    id: 'tests',
-    title: 'Diagnose failing checks',
-    hint: 'Run tests or typechecks and trace root causes',
-    prompt: 'Run the relevant test and check suite, diagnose any failures, and propose or apply a clean fix.',
-  },
-  {
-    id: 'recent',
-    title: 'Catch up on recent commits',
-    hint: 'Summarize recent history and open work',
-    prompt:
-      'Inspect recent git commits and summarize what changed recently along with any pending follow-ups.',
-  },
-] as const;
+export { STARTER_PROMPTS };
 
 export function NoAssistantsEmptyState({
   refreshing,
@@ -48,12 +21,12 @@ export function NoAssistantsEmptyState({
       id="onboarding.empty"
       props={{ refreshing, onRefresh, onManageHarnesses }}
       fallback={() => (
-        <div className="mx-auto w-full max-w-lg px-4 py-8">
+        <div className="mx-auto flex w-full max-w-lg px-4 py-8">
           <EmptyState
-            surface="card"
+            variant="sheet"
             icon={<Terminal size={18} aria-hidden="true" />}
             title="No harnesses installed"
-            hint="This host has no harness to run yet. Install one — a wrapper package, a directory, or a single module — and it appears here immediately."
+            hint="Install a CLI on PATH, an npm adapter package, or a local directory exporting createAdapter() — it appears here immediately."
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {onManageHarnesses === undefined ? null : (
@@ -62,7 +35,7 @@ export function NoAssistantsEmptyState({
                     variant="secondary"
                     size="sm"
                     onClick={onManageHarnesses}
-                    className="gap-1.5"
+                    className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
                   >
                     <span>Manage Harnesses</span>
                   </Button>
@@ -73,7 +46,7 @@ export function NoAssistantsEmptyState({
                   size="sm"
                   onClick={onRefresh}
                   disabled={refreshing}
-                  className="gap-1.5"
+                  className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
                 >
                   <ArrowsClockwise
                     size={14}

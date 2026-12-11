@@ -152,7 +152,7 @@ function PaneCard({
 
       <CollapsibleContent className="mt-0.5">
         {sessions.length > 0 ? (
-          <ul className="ml-2 space-y-0.5 border-l border-sidebar-border/70 pl-1.5">
+          <ul className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-1.5">
             {sessions.map(({ session, workspaceName }) => {
               const label = sessionListTitle(session);
               const isSelected = session.id === selectedId;
@@ -160,10 +160,10 @@ function PaneCard({
                 <li
                   key={session.id}
                   className={cn(
-                    'group/panerow relative flex h-7 items-center gap-1 rounded-md px-1.5 transition-colors',
+                    'group/panerow relative flex h-8 items-center gap-1 rounded-md px-1.5 transition-colors',
                     isSelected
-                      ? 'bg-sidebar-accent/70 text-foreground'
-                      : 'text-foreground/90 hover:bg-sidebar-accent/55 hover:text-foreground',
+                      ? 'bg-sidebar-accent text-foreground'
+                      : 'text-foreground/85 hover:bg-sidebar-accent/50 hover:text-foreground',
                   )}
                 >
                   <Slot
@@ -201,7 +201,7 @@ function PaneCard({
             })}
           </ul>
         ) : (
-          <p className="ml-2 border-l border-sidebar-border/70 px-2 py-1 text-ui-2xs text-muted-foreground">
+          <p className="px-2 py-1.5 text-ui-2xs text-muted-foreground/80">
             Empty grid — drag sessions from workspaces or click a slot
           </p>
         )}

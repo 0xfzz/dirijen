@@ -378,7 +378,7 @@ export function WorkspacePaneBar({
                   data-ui="mobile-pane-prev"
                   disabled={mobilePage <= 0}
                   onClick={() => onMobilePageChange(Math.max(0, mobilePage - 1))}
-                  className="size-7 min-h-0 min-w-0 rounded-md coarse:before:hidden"
+                  className="size-7 rounded-md coarse:before:inset-x-0 coarse:before:-inset-y-1 @[420px]/workspace:touch-or-compact:size-9"
                 >
                   <CaretLeft size={12} aria-hidden="true" />
                 </IconButton>
@@ -400,7 +400,7 @@ export function WorkspacePaneBar({
                           aria-label={`Page ${pageIdx + 1} of ${mobilePages}`}
                           aria-current={isCurrent ? 'page' : undefined}
                           onClick={() => onMobilePageChange(pageIdx)}
-                          className="h-7 w-3 min-h-0 min-w-0 shrink-0 rounded-md p-0 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-2 coarse:before:content-[''] hover:bg-transparent @[420px]/workspace:w-4"
+                          className="h-8 w-3 min-h-0 min-w-0 shrink-0 rounded-md p-0 touch-or-compact:h-9 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-1 coarse:before:content-[''] hover:bg-transparent @[420px]/workspace:w-4"
                         >
                           <span
                             aria-hidden="true"
@@ -426,7 +426,7 @@ export function WorkspacePaneBar({
                   data-ui="mobile-pane-next"
                   disabled={mobilePage >= mobilePages - 1}
                   onClick={() => onMobilePageChange(Math.min(mobilePages - 1, mobilePage + 1))}
-                  className="size-7 min-h-0 min-w-0 rounded-md coarse:before:hidden"
+                  className="size-7 rounded-md coarse:before:inset-x-0 coarse:before:-inset-y-1 @[420px]/workspace:touch-or-compact:size-9"
                 >
                   <CaretRight size={12} aria-hidden="true" />
                 </IconButton>

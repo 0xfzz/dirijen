@@ -37,8 +37,7 @@ export function NativeResumeTab({
   if (adapter !== undefined && !canResume) {
     return (
       <EmptyState
-        size="compact"
-        surface="card"
+        variant="list"
         icon={<ClockCounterClockwise size={16} aria-hidden="true" />}
         title="Resume unavailable"
         hint={`${adapter.name} does not list past conversations to resume.`}
@@ -78,16 +77,43 @@ export function NativeResumeTab({
         </div>
       ) : filteredPast.length === 0 ? (
         <EmptyState
-          size="compact"
-          surface="card"
-          icon={<ClockCounterClockwise size={16} aria-hidden="true" />}
-          title="No past conversations"
+          variant="list"
+          title={
+            resumeQuery.trim() !== ''
+              ? `No matches for "${resumeQuery.trim()}"`
+              : resumeScope === 'folder'
+                ? 'No past conversations in this folder'
+                : 'No past conversations'
+          }
           hint={
             resumeQuery.trim() !== ''
-              ? 'No matching past conversations.'
+              ? undefined
               : resumeScope === 'folder'
                 ? `No past conversations found in ${shortPath(cwd.trim() || '.', 2)}.`
                 : 'No past conversations found.'
+          }
+          action={
+            resumeQuery.trim() !== '' ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onResumeQueryChange('')}
+                className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+              >
+                Clear search
+              </Button>
+            ) : resumeScope === 'folder' ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onResumeScopeChange('all')}
+                className="min-h-9 touch-or-compact:min-h-11"
+              >
+                Search all folders
+              </Button>
+            ) : undefined
           }
         />
       ) : (

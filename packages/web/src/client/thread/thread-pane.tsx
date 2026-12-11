@@ -1,7 +1,14 @@
 import type { AdapterSummary, AttentionRequest, PaneTemplateId, Session } from '@dirijen/web-sdk';
 import { PaneGridCapabilityToken } from '@dirijen/web-sdk/client';
 import { useKeyboardCollapseViewport } from '@dirijen/web-sdk/client/hooks/use-keyboard-collapse-viewport';
-import { Overridable, ScopeProvider, Slot, useProvideScopedCapability, useToast } from '@dirijen/web-sdk/ui';
+import {
+  Button,
+  Overridable,
+  ScopeProvider,
+  Slot,
+  useProvideScopedCapability,
+  useToast,
+} from '@dirijen/web-sdk/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Composer } from '../composer/composer.tsx';
 import { useApp } from '../hooks/app-context.tsx';
@@ -118,7 +125,54 @@ export function ThreadPane({
   const [swipeMode, setSwipeMode] = useState<PaneSwipeMode>(() => loadPaneSwipeMode());
   const [swipeAnimDir, setSwipeAnimDir] = useState<'prev' | 'next' | null>(null);
   const [composerFocused, setComposerFocused] = useState(false);
+  const [authDrift, setAuthDrift] = useState<{ fromLabel: string; toLabel: string } | null>(null);
   const lastActiveIdRef = useRef<string | undefined>(activeSession?.id);
+  const preparedIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!activeSession) return;
+    if (activeSession.state !== 'idle' && activeSession.state !== 'unknown') return;
+    const needsHydration =
+      activeSession.commands.length === 0 ||
+      activeSession.mcpStatus === undefined ||
+      activeSession.usage?.contextWindow === undefined;
+    if (!needsHydration || preparedIdsRef.current.has(activeSession.id)) return;
+    preparedIdsRef.current.add(activeSession.id);
+    void client.prepareSession(activeSession.id, { warmup: true }).catch(() => {});
+  }, [activeSession, client]);
+
+  useEffect(() => {
+    const snap = activeSession?.authSnapshot;
+    const adapterId = activeSession?.adapterId;
+    if (!snap || !adapterId) {
+      setAuthDrift(null);
+      return;
+    }
+    let cancelled = false;
+    const formatIdentity = (id: { mode: string; account?: string; provider?: string }) =>
+      id.account ?? id.provider ?? id.mode;
+    void client
+      .adapter(adapterId)
+      .then((info) => {
+        if (cancelled) return;
+        const auth = info.probe?.installed ? info.probe.auth : undefined;
+        if (auth?.state !== 'authenticated') {
+          setAuthDrift(null);
+          return;
+        }
+        const changed =
+          auth.mode !== snap.mode ||
+          (auth.account ?? '') !== (snap.account ?? '') ||
+          (auth.provider ?? '') !== (snap.provider ?? '');
+        setAuthDrift(changed ? { fromLabel: formatIdentity(snap), toLabel: formatIdentity(auth) } : null);
+      })
+      .catch(() => {
+        if (!cancelled) setAuthDrift(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession?.adapterId, activeSession?.authSnapshot, client]);
 
   const paneScopeValue = useMemo(
     () => ({
@@ -487,6 +541,39 @@ export function ThreadPane({
                 targetId: `composer:${activeSession.id}`,
               }}
             >
+              {authDrift ? (
+                <div className="mx-auto mb-1.5 flex max-w-3xl items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-ui-xs text-foreground">
+                  <span>
+                    Account changed ({authDrift.fromLabel} → {authDrift.toLabel}). Resume may fail under the
+                    active credentials.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => {
+                      void client
+                        .createSession({
+                          adapterId: activeSession.adapterId,
+                          cwd: activeSession.cwd,
+                          workspaceId: activeSession.workspaceId,
+                        })
+                        .then((created) => {
+                          onFocusPane(created.id);
+                          setAuthDrift(null);
+                        })
+                        .catch((err: unknown) => {
+                          toast.push(
+                            err instanceof Error ? err.message : 'Failed to create new session',
+                            'destructive',
+                          );
+                        });
+                    }}
+                  >
+                    Start New Session
+                  </Button>
+                </div>
+              ) : null}
               <Composer
                 key={`composer:${activeSession.id}`}
                 client={client}

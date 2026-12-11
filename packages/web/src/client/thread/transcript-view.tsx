@@ -1,7 +1,8 @@
-import type { Message } from '@dirijen/web-sdk';
-import { Button, EmptyState, Overridable, Skeleton, Slot } from '@dirijen/web-sdk/ui';
-import { ArrowDown, ChatCircleDots, CircleNotch } from '@phosphor-icons/react';
+import type { Message, Session } from '@dirijen/web-sdk';
+import { Button, Overridable, Skeleton, Slot } from '@dirijen/web-sdk/ui';
+import { ArrowDown, CircleNotch } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ThreadEmptyCanvas } from './thread-empty-canvas.tsx';
 import { MessageRow } from './transcript-message-row.tsx';
 
 /**
@@ -27,6 +28,14 @@ interface TranscriptViewProps {
   initialVisibleCount?: number | undefined;
   onLoadOlder?: (() => void) | undefined;
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
+  /** Session context for the blank-thread canvas; omitted in standalone renders. */
+  session?: Session | undefined;
+  /** Live git branch for the blank-thread canvas context row. */
+  emptyBranchLabel?: string | null | undefined;
+  /** Uncommitted change count; ranks the diff starter first when dirty. */
+  emptyDirtyCount?: number | undefined;
+  /** Dispatches a starter prompt into the session composer. */
+  onSelectStarter?: ((prompt: string) => void) | undefined;
 }
 
 /** Distance from the bottom, in px, within which auto-follow stays locked to the bottom edge. */
@@ -57,6 +66,10 @@ export function TranscriptView({
   onLoadOlder,
   resolveAttachmentUrl,
   viewportRef,
+  session,
+  emptyBranchLabel,
+  emptyDirtyCount = 0,
+  onSelectStarter,
 }: TranscriptViewProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -379,7 +392,9 @@ export function TranscriptView({
       >
         <div
           ref={innerRef}
-          className="mx-auto w-full max-w-[var(--chat-content-max-width)] space-y-6 px-4 pt-6 pb-16 max-compact:px-3"
+          className={`mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-6 pb-16 max-compact:px-3 ${
+            messages.length === 0 && !loading ? 'flex min-h-full flex-col' : 'space-y-6'
+          }`}
         >
           {hiddenCount > 0 ? (
             <div className="flex justify-center">
@@ -417,15 +432,15 @@ export function TranscriptView({
           ) : messages.length === 0 ? (
             <Overridable
               id="transcript.empty"
-              props={{ busy }}
+              props={{ busy, session, branchLabel: emptyBranchLabel, dirtyCount: emptyDirtyCount }}
               fallback={() => (
-                <div className="py-8">
-                  <EmptyState
-                    size="compact"
-                    surface="card"
-                    icon={<ChatCircleDots size={18} aria-hidden="true" />}
-                    title="No messages yet"
-                    hint="Send a prompt below to get started."
+                <div className="my-auto pb-[6vh] touch-or-compact:my-0 touch-or-compact:mt-auto touch-or-compact:pb-2">
+                  <ThreadEmptyCanvas
+                    session={session}
+                    branchLabel={emptyBranchLabel}
+                    dirtyCount={emptyDirtyCount}
+                    busy={busy}
+                    onSelectStarter={onSelectStarter}
                   />
                 </div>
               )}

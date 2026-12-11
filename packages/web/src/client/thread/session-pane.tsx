@@ -1,5 +1,7 @@
 import type { AdapterSummary, Message, Session } from '@dirijen/web-sdk';
 import {
+  resolveScopedCapability,
+  TextBufferCapabilityToken,
   type TranscriptViewportCapability,
   TranscriptViewportCapabilityToken,
 } from '@dirijen/web-sdk/client';
@@ -16,7 +18,9 @@ import { WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { DisplaySessionProvider } from '../display/adapter.tsx';
 import { useApp, useSessionSync } from '../hooks/app-context.tsx';
+import { formatGitBranchLabel, useSessionGitContext } from '../hooks/use-git-context.ts';
 import { useThread } from '../hooks/use-thread.ts';
+import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
 import { usePaneActions } from './pane-actions-context.tsx';
 import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
@@ -70,6 +74,27 @@ export function SessionPane({
   const thread = useThread(client, events, session.id, session.adopted === true, canPageNativeHistory);
   const title = sessionTitle(session, thread.messages);
   const busy = sessionIsBusy(session.state);
+  const { gitContext } = useSessionGitContext(session);
+
+  // Starter prompts from the blank-thread canvas land in this session's own
+  // composer draft (scoped capability), never a sibling pane's.
+  const handleSelectStarter = (prompt: string): void => {
+    const buffer = resolveScopedCapability(TextBufferCapabilityToken, {
+      workspaceId: session.workspaceId,
+      sessionId: session.id,
+      surface: 'composer',
+    });
+    if (buffer === undefined) {
+      loadPromptInComposer(prompt);
+      return;
+    }
+    if (buffer.getSnapshot().text.trim() === '') {
+      buffer.replace(prompt);
+    } else {
+      buffer.append(prompt);
+    }
+    buffer.focus();
+  };
 
   // Sync resolved transcript/title up for DetailPanel, Composer context meter, and browser title.
   useEffect(() => {
@@ -198,6 +223,10 @@ export function SessionPane({
           resolveAttachmentUrl={client.attachmentUrl}
           loadingOlder={thread.loadingOlder}
           onLoadOlder={thread.loadOlder}
+          session={session}
+          emptyBranchLabel={formatGitBranchLabel(gitContext)}
+          emptyDirtyCount={gitContext?.changedCount ?? 0}
+          onSelectStarter={handleSelectStarter}
         />
         <Slot id="transcript.below" context={{ session, busy, messages: thread.messages }} />
       </DisplaySessionProvider>

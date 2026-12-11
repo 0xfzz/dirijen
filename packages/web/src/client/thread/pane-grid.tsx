@@ -1,31 +1,10 @@
 import type { PaneLayoutNode, PaneLayoutSplitNode, PaneTemplateId } from '@dirijen/web-sdk';
 import { getPaneTemplatesSnapshot, subscribePaneTemplates } from '@dirijen/web-sdk/client';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@dirijen/web-sdk/ui';
-import { ArrowsCounterClockwise } from '@phosphor-icons/react';
-import {
-  Fragment,
-  type KeyboardEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
-import { Group, type Layout, Panel, Separator, useGroupRef } from 'react-resizable-panels';
+import { Fragment, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { Group, type Layout, Panel, useGroupRef } from 'react-resizable-panels';
+import { ResizeHandle } from '../components/resize-handle.tsx';
 import type { GridSlotEntry } from './pane-slot-cell.tsx';
 import { defaultTemplateForCount, findPaneTemplate } from './pane-template-registry.ts';
-
-const H_SEP_CLASS =
-  'group/sep relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-y-0 before:-inset-x-1.5 before:z-10 before:content-[""]';
-const V_SEP_CLASS =
-  'group/sep relative flex h-px shrink-0 cursor-row-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-x-0 before:-inset-y-1.5 before:z-10 before:content-[""]';
-const V_SEP_TOUCH_CLASS =
-  'group/sep relative flex h-5 shrink-0 cursor-row-resize items-center justify-center border-y border-border/50 bg-muted/30 transition-colors active:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand/20';
 
 export interface PaneLayoutRendererProps {
   readonly cells: readonly GridSlotEntry[];
@@ -95,119 +74,6 @@ function resolveSplitLayoutNode(
   }
   const fallback = findPaneTemplate(defaultTemplateForCount(cells.length));
   return fallback?.layout ?? { type: 'slot', id: 'slot-0', slotIndex: 0 };
-}
-
-function PaneSeparator({
-  vertical,
-  compact,
-  hasCustomSizes,
-  onResetSizes,
-  onKeyboardStep,
-}: {
-  readonly vertical: boolean;
-  readonly compact: boolean;
-  readonly hasCustomSizes: boolean;
-  readonly onResetSizes?: (() => void) | undefined;
-  readonly onKeyboardStep: (deltaPct: number) => boolean;
-}) {
-  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  const sepClass = vertical ? (compact ? V_SEP_TOUCH_CLASS : V_SEP_CLASS) : H_SEP_CLASS;
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Home' && onResetSizes !== undefined) {
-      event.preventDefault();
-      onResetSizes();
-      return;
-    }
-    const step = event.shiftKey ? 10 : 2;
-    let delta = 0;
-    if (!vertical) {
-      if (event.key === 'ArrowLeft') delta = -step;
-      else if (event.key === 'ArrowRight') delta = step;
-    } else {
-      if (event.key === 'ArrowUp') delta = -step;
-      else if (event.key === 'ArrowDown') delta = step;
-    }
-    if (delta !== 0 && onKeyboardStep(delta)) {
-      event.preventDefault();
-    }
-  };
-
-  return (
-    <Separator
-      disableDoubleClick
-      aria-label={vertical ? 'Resize panes vertically' : 'Resize panes horizontally'}
-      data-ui="pane-separator"
-      title={
-        onResetSizes !== undefined
-          ? 'Drag or use arrow keys (Shift for 10%) to resize · Double-click to reset'
-          : 'Drag or use arrow keys to resize'
-      }
-      onKeyDown={handleKeyDown}
-      onDoubleClick={
-        onResetSizes !== undefined
-          ? (event) => {
-              event.preventDefault();
-              onResetSizes();
-            }
-          : undefined
-      }
-      onPointerUp={(event) => {
-        if (event.pointerType === 'mouse' || onResetSizes === undefined) return;
-        const now = Date.now();
-        const prev = lastTapRef.current;
-        if (
-          prev !== null &&
-          now - prev.time < 320 &&
-          Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 12
-        ) {
-          lastTapRef.current = null;
-          onResetSizes();
-        } else {
-          lastTapRef.current = { time: now, x: event.clientX, y: event.clientY };
-        }
-      }}
-      onContextMenu={
-        onResetSizes !== undefined
-          ? (event) => {
-              event.preventDefault();
-              setMenuOpen(true);
-            }
-          : undefined
-      }
-      className={sepClass}
-    >
-      <span
-        aria-hidden="true"
-        className={
-          vertical
-            ? compact
-              ? 'pointer-events-none z-20 h-1 w-9 rounded-full bg-muted-foreground/40 transition-all group-data-[separator=active]/sep:w-12 group-data-[separator=active]/sep:bg-brand'
-              : 'pointer-events-none z-20 h-0.5 w-8 rounded-full bg-brand opacity-0 transition-opacity group-hover/sep:opacity-100 group-focus-visible/sep:opacity-100 group-data-[separator=active]/sep:opacity-100'
-            : 'pointer-events-none z-20 h-8 w-0.5 rounded-full bg-brand opacity-0 transition-opacity group-hover/sep:opacity-100 group-focus-visible/sep:opacity-100 group-data-[separator=active]/sep:opacity-100'
-        }
-      />
-      {onResetSizes !== undefined ? (
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="center">
-            <DropdownMenuItem disabled={!hasCustomSizes} onSelect={onResetSizes}>
-              <ArrowsCounterClockwise
-                size={13}
-                className="shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span>{hasCustomSizes ? 'Reset split sizes' : 'Default split sizes'}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-    </Separator>
-  );
 }
 
 function SplitGroup({
@@ -297,7 +163,7 @@ function SplitGroup({
         return (
           <Fragment key={child.id}>
             {idx > 0 ? (
-              <PaneSeparator
+              <ResizeHandle
                 vertical={vertical}
                 compact={compact}
                 hasCustomSizes={hasCustomSizes}

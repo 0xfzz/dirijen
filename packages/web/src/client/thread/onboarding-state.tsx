@@ -1,9 +1,10 @@
-import type { AdapterSummary, Session, Workspace } from '@dirijen/web-sdk';
+import type { AdapterSummary, Command, McpServerStatus, Session, Workspace } from '@dirijen/web-sdk';
 import { shouldSubmitPromptOnEnter, TextBufferCapabilityToken } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useProvideScopedCapability } from '@dirijen/web-sdk/client/plugins/react';
 import {
   ActionMenuItems,
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +14,9 @@ import {
   DropdownMenuTrigger,
   IconButton,
   Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Textarea,
   useToast,
 } from '@dirijen/web-sdk/ui';
@@ -23,15 +27,20 @@ import {
   FolderOpen,
   ListBullets,
   PencilSimple,
+  PlugsConnected,
   Plus,
   X,
 } from '@phosphor-icons/react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AutocompletePopover } from '../composer/autocomplete-popover.tsx';
+import { createSlashCommandProvider } from '../composer/completion-providers.tsx';
 import { ComposerShell, useComposerAutoGrow } from '../composer/composer-shell.tsx';
+import { useProviderAutocomplete } from '../composer/use-autocomplete.ts';
 import { useTextBufferCapability } from '../composer/use-text-buffer-capability.ts';
-import { useSessionApi } from '../hooks/app-context.tsx';
+import { useAdapterApi, useSessionApi } from '../hooks/app-context.tsx';
 import { formatGitBranchLabel, useSessionGitContext } from '../hooks/use-git-context.ts';
 import { rememberSessionTitle } from '../sidebar/session-title.ts';
+import { ContextMeter } from './controls/context-meter.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { AssistantModelPopover } from './new-session/assistant-model-popover.tsx';
 import { saveLastTarget } from './new-session/last-target.ts';
@@ -89,21 +98,26 @@ export function OnboardingState({
   onSessionCreated,
   onManageHarnesses,
 }: OnboardingProps) {
+  const adapterApi = useAdapterApi();
   const sessionApi = useSessionApi();
   const toast = useToast();
   const touchOrCompact = useTouchOrCompact();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const promptValueRef = useRef('');
+  const focusTextareaOnMenuCloseRef = useRef(false);
   const submitRef = useRef<() => void>(() => {});
 
   const [prompt, setPrompt] = useState('');
+  const [cursorPos, setCursorPos] = useState(0);
   promptValueRef.current = prompt;
   useComposerAutoGrow(promptRef, prompt);
   const [title, setTitle] = useState('');
   const [showTitleInput, setShowTitleInput] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitRefusal, setSubmitRefusal] = useState<Refusal | null>(null);
+  const [previewCommands, setPreviewCommands] = useState<readonly Command[]>([]);
+  const [previewMcp, setPreviewMcp] = useState<readonly McpServerStatus[]>([]);
   const [activeSubpanel, setActiveSubpanel] = useState<'resume' | 'starters' | null>(() =>
     draft?.tab === 'resume' ? 'resume' : null,
   );
@@ -128,6 +142,55 @@ export function OnboardingState({
     onWorkspaceCreated,
     onDraftApplied: handleDraftApplied,
   });
+
+  const previewCwd = target.folderController.cwd.trim();
+  useEffect(() => {
+    if (!target.adapterId) {
+      setPreviewCommands([]);
+      setPreviewMcp([]);
+      return;
+    }
+    let cancelled = false;
+    const cwdOpt = previewCwd ? { cwd: previewCwd } : {};
+    void Promise.all([
+      adapterApi.adapterCommands(target.adapterId, cwdOpt).catch(() => [] as Command[]),
+      adapterApi.adapterMcpServers(target.adapterId, cwdOpt).catch(() => [] as McpServerStatus[]),
+    ]).then(([cmds, mcps]) => {
+      if (cancelled) return;
+      setPreviewCommands(cmds);
+      setPreviewMcp(mcps);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapterApi, target.adapterId, previewCwd]);
+
+  const slashProvider = useMemo(() => createSlashCommandProvider(previewCommands), [previewCommands]);
+  const focusWithCaret = useCallback((nextText: string, nextCaret: number) => {
+    promptValueRef.current = nextText;
+    setPrompt(nextText);
+    setCursorPos(nextCaret);
+    requestAnimationFrame(() => {
+      const el = promptRef.current;
+      if (el !== null) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  }, []);
+  const slashMenu = useProviderAutocomplete(slashProvider, {
+    text: prompt,
+    cursorPos,
+    hideWhenEmpty: true,
+    onApply: focusWithCaret,
+  });
+  const selectedModelWindow = useMemo(() => {
+    const id = target.chosenModel;
+    const match = id
+      ? target.modelChoices.find((m) => m.id === id)
+      : (target.modelChoices.find((m) => m.default) ?? target.modelChoices[0]);
+    return match?.contextWindow;
+  }, [target.chosenModel, target.modelChoices]);
 
   const matchingSession = sessions.find(
     (candidate) => candidate.cwd === target.folderController.cwd.trim() && !candidate.archived,
@@ -269,6 +332,16 @@ export function OnboardingState({
         }}
         className="contents"
       >
+        {slashMenu.open ? (
+          <AutocompletePopover
+            provider={slashProvider}
+            items={slashMenu.items}
+            activeIndex={slashMenu.activeIndex}
+            loading={slashMenu.loading}
+            onHoverIndex={slashMenu.setActiveIndex}
+            onSelect={slashMenu.accept}
+          />
+        ) : null}
         <ComposerShell
           ariaLabel="New conversation composer"
           tray={
@@ -325,8 +398,13 @@ export function OnboardingState({
               onChange={(event) => {
                 promptValueRef.current = event.target.value;
                 setPrompt(event.target.value);
+                setCursorPos(event.target.selectionStart ?? event.target.value.length);
+              }}
+              onSelect={(event) => {
+                setCursorPos(event.currentTarget.selectionStart ?? promptValueRef.current.length);
               }}
               onKeyDown={(event) => {
+                if (slashMenu.handleKeyDown(event)) return;
                 if (
                   event.key === 'Tab' &&
                   event.shiftKey &&
@@ -378,7 +456,18 @@ export function OnboardingState({
                     <Plus size={14} aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="w-56">
+                <DropdownMenuContent
+                  side="top"
+                  align="start"
+                  className="w-56"
+                  onCloseAutoFocus={(event) => {
+                    if (focusTextareaOnMenuCloseRef.current) {
+                      focusTextareaOnMenuCloseRef.current = false;
+                      event.preventDefault();
+                      promptRef.current?.focus();
+                    }
+                  }}
+                >
                   <DropdownMenuLabel>Conversation setup</DropdownMenuLabel>
                   <DropdownMenuItem
                     data-ui="new-session-title-option"
@@ -416,6 +505,25 @@ export function OnboardingState({
                     <ListBullets size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span>Starter prompts…</span>
                   </DropdownMenuItem>
+                  {previewCommands.length > 0 ? (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        focusTextareaOnMenuCloseRef.current = true;
+                        focusWithCaret('/', 1);
+                      }}
+                    >
+                      <span
+                        className="flex size-[14px] shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                        aria-hidden="true"
+                      >
+                        /
+                      </span>
+                      <span className="flex-1">Slash commands</span>
+                      <span className="font-mono text-ui-2xs text-muted-foreground">
+                        {previewCommands.length}
+                      </span>
+                    </DropdownMenuItem>
+                  ) : null}
                   <ActionMenuItems location="onboarding.addMenu" scope={{ surface: 'onboarding' }} />
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -454,18 +562,67 @@ export function OnboardingState({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              {previewMcp.length > 0 ? (
+                <Popover>
+                  <PopoverTrigger
+                    variant="ghost"
+                    size="xs"
+                    shape="pill"
+                    aria-label={`MCP servers (${previewMcp.length})`}
+                    title="Preview configured MCP servers"
+                    className="gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground"
+                  >
+                    <PlugsConnected size={13} aria-hidden="true" />
+                    <span className="hidden @[480px]/thread:inline">MCP</span>
+                    <span className="font-mono text-ui-2xs">{previewMcp.length}</span>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" side="top" className="w-[min(20rem,calc(100vw-16px))] p-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ui-xs font-medium text-muted-foreground">Configured MCP</span>
+                        <Badge variant="secondary" size="sm" className="font-mono">
+                          {previewMcp.length}
+                        </Badge>
+                      </div>
+                      <ul className="max-h-56 divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50">
+                        {previewMcp.map((srv) => (
+                          <li key={srv.name} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                            <span className="truncate font-mono text-ui-xs text-foreground">{srv.name}</span>
+                            <Badge variant="secondary" size="sm">
+                              {srv.scope ?? srv.transport ?? 'configured'}
+                            </Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              ) : null}
+              <ContextMeter
+                usage={selectedModelWindow ? { contextWindow: selectedModelWindow } : undefined}
+                messages={[]}
+                busy={false}
+                compact
+              />
               {!hasPromptText ? (
                 <Button
                   type="submit"
-                  variant="ghost"
+                  variant="outline"
                   size="xs"
                   shape="pill"
                   disabled={submitting || target.adapterId === ''}
                   aria-label="Create conversation"
                   title="Start a blank conversation"
-                  className="h-7 gap-1 px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground"
+                  className="h-7 gap-1 px-2.5 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9"
                 >
-                  <span>{submitting ? 'Starting…' : 'Start blank'}</span>
+                  {submitting ? (
+                    <span>Starting…</span>
+                  ) : (
+                    <>
+                      <span className="@[420px]/thread:hidden">Blank</span>
+                      <span className="hidden @[420px]/thread:inline">Start blank</span>
+                    </>
+                  )}
                 </Button>
               ) : null}
               <Button

@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   IconButton,
+  Kbd,
   Overridable,
   PluginErrorBoundary,
   ScrollArea,
@@ -33,7 +34,6 @@ import {
 } from '@dirijen/web-sdk/ui';
 import {
   ArrowsClockwise,
-  ChatCircleDots,
   Columns,
   DotsThree,
   FolderPlus,
@@ -47,6 +47,8 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { focusSearchSignal } from '../lib/shell-signals.ts';
+import { PaneTemplatePreview } from '../thread/pane-template-preview.tsx';
+import { paneBlueprintLabel, sidebarPaneBlueprints } from '../thread/pane-template-registry.ts';
 import { PaneSection } from './pane-section.tsx';
 import type { DraggedSessionPayload } from './session-drag.ts';
 import { SidebarActionsProvider, type SidebarActions as SidebarActionsShape } from './sidebar-context.tsx';
@@ -280,7 +282,7 @@ export function SessionsSidebar({
               size="xs"
               aria-label="New conversation"
               onClick={onCreate}
-              className="h-7 gap-1 rounded-md px-1.5 font-medium text-muted-foreground hover:text-foreground @[210px]/sidebar:px-2"
+              className="h-7 gap-1 rounded-md px-1.5 font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[210px]/sidebar:px-2"
             >
               <Plus size={14} aria-hidden="true" />
               <span className="hidden @[210px]/sidebar:inline">New chat</span>
@@ -292,7 +294,7 @@ export function SessionsSidebar({
                 label="Workspace and pane actions"
                 size="icon-sm"
                 data-ui="sidebar-new-menu"
-                className="text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground touch-or-compact:size-9"
               >
                 <DotsThree size={15} aria-hidden="true" />
               </IconButton>
@@ -325,7 +327,7 @@ export function SessionsSidebar({
               label="Close conversations"
               size="icon-sm"
               onClick={onNavigated}
-              className="text-muted-foreground hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground touch-or-compact:size-9"
             >
               <X size={14} aria-hidden="true" />
             </IconButton>
@@ -365,11 +367,7 @@ export function SessionsSidebar({
               placeholder="Search chats…"
               aria-label="Filter conversations"
               clearLabel="Clear filter"
-              trailingHint={
-                <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground wide:inline">
-                  ⌘K
-                </kbd>
-              }
+              trailingHint={<Kbd className="hidden wide:inline-flex">⌘K</Kbd>}
               className="bg-background/60 compact:text-ui-md"
             />
 
@@ -398,12 +396,12 @@ export function SessionsSidebar({
           <ScrollArea className="min-h-0 flex-1">
             {sidebarViews.some((entry) => entry.id === 'workspaces' && entry.layer === 'builtin') ? (
               <TabsContent value="workspaces">
-                <nav aria-label="Conversation history" className="px-2 pb-3">
+                <nav aria-label="Conversation history" className="px-2 pt-0.5 pb-3">
                   {loading && activeList.length === 0 ? (
-                    <div className="space-y-2 px-2 py-3">
+                    <div className="space-y-2 px-2 py-2">
                       <Skeleton className="h-4 w-24" />
-                      <Skeleton className="h-11 w-full rounded-lg" />
-                      <Skeleton className="h-11 w-full rounded-lg" />
+                      <Skeleton className="h-8 w-full rounded-md" />
+                      <Skeleton className="h-8 w-full rounded-md" />
                       <span className="sr-only">Loading…</span>
                     </div>
                   ) : groups.length === 0 ? (
@@ -413,22 +411,44 @@ export function SessionsSidebar({
                         props={{ filter, view }}
                         fallback={() => (
                           <EmptyState
-                            size="compact"
-                            surface="card"
-                            icon={<ChatCircleDots size={16} aria-hidden="true" />}
+                            variant="list"
                             title={
                               filter.trim() !== ''
-                                ? 'No matching chats'
+                                ? `No matches for "${filter.trim()}"`
                                 : view === 'archived'
                                   ? 'No archived chats'
                                   : 'No conversations yet'
                             }
                             hint={
                               filter.trim() !== ''
-                                ? 'Try a different keyword or clear the search filter.'
+                                ? undefined
                                 : view === 'archived'
                                   ? 'Archived conversations will appear here.'
                                   : 'Start a new conversation to see it grouped by workspace.'
+                            }
+                            action={
+                              filter.trim() !== '' ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setFilter('')}
+                                  className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+                                >
+                                  Clear search
+                                </Button>
+                              ) : view !== 'archived' && onCreate !== undefined ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={onCreate}
+                                  className="min-h-9 gap-1 touch-or-compact:min-h-11"
+                                >
+                                  <Plus size={13} aria-hidden="true" />
+                                  <span>New conversation</span>
+                                </Button>
+                              ) : undefined
                             }
                           />
                         )}
@@ -444,6 +464,7 @@ export function SessionsSidebar({
                         selectedId={selectedId}
                         openPaneIds={openPaneIds}
                         attentionBySession={attentionBySession}
+                        forceExpanded={filter.trim() !== ''}
                       />
                     ))
                   )}
@@ -453,7 +474,7 @@ export function SessionsSidebar({
 
             {sidebarViews.some((entry) => entry.id === 'panes' && entry.layer === 'builtin') ? (
               <TabsContent value="panes">
-                <div className="px-2 pb-3">
+                <div className="px-2 pt-0.5 pb-3">
                   {loading && panes.length === 0 ? (
                     <div className="space-y-2 px-2 py-3">
                       <Skeleton className="h-4 w-24" />
@@ -465,31 +486,75 @@ export function SessionsSidebar({
                       <Overridable
                         id="sidebar.empty.panes"
                         props={{ filter, onCreatePane }}
-                        fallback={() => (
-                          <EmptyState
-                            size="compact"
-                            surface="card"
-                            icon={<Columns size={16} aria-hidden="true" />}
-                            title={filter.trim() !== '' ? 'No matching panes' : 'No panes yet'}
-                            hint={
-                              filter.trim() !== ''
-                                ? 'Try a different keyword or clear the search filter.'
-                                : 'Group sessions from any workspace into one saved layout.'
-                            }
-                            action={
-                              filter.trim() === '' && onCreatePane !== undefined ? (
+                        fallback={() =>
+                          filter.trim() !== '' ? (
+                            <EmptyState
+                              variant="list"
+                              title={`No matches for "${filter.trim()}"`}
+                              action={
                                 <Button
                                   type="button"
-                                  variant="outline"
-                                  size="xs"
-                                  onClick={() => onCreatePane()}
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setFilter('')}
+                                  className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
                                 >
-                                  New pane
+                                  Clear search
                                 </Button>
-                              ) : undefined
-                            }
-                          />
-                        )}
+                              }
+                            />
+                          ) : (
+                            <div data-ui="sidebar-empty-panes" className="px-2.5 py-3">
+                              <p className="text-ui-xs font-medium text-foreground/90">Saved layouts</p>
+                              <p className="mt-0.5 text-ui-xs text-muted-foreground">
+                                Pin sessions across repos into a reusable split view:
+                              </p>
+                              <div className="mt-2.5 space-y-1.5">
+                                {sidebarPaneBlueprints(3).map((template) => (
+                                  <Button
+                                    key={template.id}
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-ui="pane-blueprint"
+                                    data-template-id={template.id}
+                                    disabled={onCreatePane === undefined}
+                                    onClick={() => onCreatePane?.(undefined, template.id)}
+                                    className="h-auto min-h-9 w-full justify-between gap-2 px-2.5 py-2 font-normal touch-or-compact:min-h-11"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2.5">
+                                      <PaneTemplatePreview
+                                        template={template.id}
+                                        size="md"
+                                        className="shrink-0 text-muted-foreground"
+                                      />
+                                      <span className="truncate text-ui-sm">
+                                        {paneBlueprintLabel(template)}
+                                      </span>
+                                    </span>
+                                    <Plus
+                                      size={14}
+                                      className="shrink-0 text-muted-foreground"
+                                      aria-hidden="true"
+                                    />
+                                  </Button>
+                                ))}
+                              </div>
+                              {onCreatePane === undefined ? null : (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => onCreatePane()}
+                                  className="mt-1 min-h-9 w-full justify-start gap-1 px-2 text-muted-foreground touch-or-compact:min-h-11"
+                                >
+                                  <Plus size={13} aria-hidden="true" />
+                                  <span>Custom layout…</span>
+                                </Button>
+                              )}
+                            </div>
+                          )
+                        }
                       />
                     </div>
                   ) : onOpenPane !== undefined &&
@@ -552,9 +617,7 @@ export function SessionsSidebar({
                   <GearSix size={15} className="shrink-0" aria-hidden="true" />
                   <span className="truncate">Settings</span>
                 </span>
-                <kbd className="hidden rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground wide:inline">
-                  ⌘,
-                </kbd>
+                <Kbd className="hidden wide:inline-flex">⌘,</Kbd>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

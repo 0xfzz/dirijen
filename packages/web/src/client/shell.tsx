@@ -10,8 +10,9 @@ import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-vi
 import { useShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
 import { Overridable, ScopeProvider, Sheet, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels';
+import { Group, Panel, useGroupRef } from 'react-resizable-panels';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
+import { ResizeHandle } from './components/resize-handle.tsx';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
@@ -639,8 +640,8 @@ export function Shell({
       onSelect: (id) => onSelect(id),
       onOpenInPane: paneManager.handleOpenInPane,
       onOpenPane: paneManager.handleOpenPane,
-      onCreatePane: (initialSession) =>
-        paneManager.openCreatePaneDialog(initialSession ? [initialSession.id] : undefined),
+      onCreatePane: (initialSession, initialTemplate) =>
+        paneManager.openCreatePaneDialog(initialSession ? [initialSession.id] : undefined, initialTemplate),
       onEditPane: paneManager.openEditPaneDialog,
       onDeletePane: paneManager.handleDeletePane,
       onAssignSessionToPane: paneManager.handleAssignSessionToPane,
@@ -898,7 +899,32 @@ export function Shell({
                       >
                         {sidebar}
                       </Panel>
-                      <Separator className="w-px bg-border transition-colors hover:bg-ring/60 active:bg-ring" />
+                      <ResizeHandle
+                        ariaLabel="Resize sessions sidebar"
+                        hasCustomSizes={layout?.[PANEL_IDS.sessions] !== undefined}
+                        onResetSizes={() => {
+                          const next = resolveGroupLayout(
+                            { ...(layout ?? {}), [PANEL_IDS.sessions]: DEFAULT_SIZES.sessions },
+                            sessionsOpen,
+                            detailOpen,
+                          );
+                          groupRef.current?.setLayout(next);
+                          rememberLayout(next);
+                        }}
+                        onKeyboardStep={(deltaPct) => {
+                          const api = groupRef.current;
+                          if (!api) return false;
+                          const cur = api.getLayout();
+                          const s = cur[PANEL_IDS.sessions] ?? DEFAULT_SIZES.sessions;
+                          const m = cur[PANEL_IDS.main] ?? 50;
+                          const nextS = clamp(s + deltaPct, 14, 34);
+                          const nextM = Math.max(20, m - (nextS - s));
+                          const updated = { ...cur, [PANEL_IDS.sessions]: nextS, [PANEL_IDS.main]: nextM };
+                          api.setLayout(updated);
+                          rememberLayout(updated);
+                          return true;
+                        }}
+                      />
                     </>
                   ) : null}
 
@@ -908,7 +934,32 @@ export function Shell({
 
                   {detailOpen ? (
                     <>
-                      <Separator className="w-px bg-border transition-colors hover:bg-ring/60 active:bg-ring" />
+                      <ResizeHandle
+                        ariaLabel="Resize inspector panel"
+                        hasCustomSizes={layout?.[PANEL_IDS.detail] !== undefined}
+                        onResetSizes={() => {
+                          const next = resolveGroupLayout(
+                            { ...(layout ?? {}), [PANEL_IDS.detail]: DEFAULT_SIZES.detail },
+                            sessionsOpen,
+                            detailOpen,
+                          );
+                          groupRef.current?.setLayout(next);
+                          rememberLayout(next);
+                        }}
+                        onKeyboardStep={(deltaPct) => {
+                          const api = groupRef.current;
+                          if (!api) return false;
+                          const cur = api.getLayout();
+                          const d = cur[PANEL_IDS.detail] ?? DEFAULT_SIZES.detail;
+                          const m = cur[PANEL_IDS.main] ?? 50;
+                          const nextD = clamp(d - deltaPct, 20, 72);
+                          const nextM = Math.max(20, m - (nextD - d));
+                          const updated = { ...cur, [PANEL_IDS.detail]: nextD, [PANEL_IDS.main]: nextM };
+                          api.setLayout(updated);
+                          rememberLayout(updated);
+                          return true;
+                        }}
+                      />
                       <Panel
                         id={PANEL_IDS.detail}
                         defaultSize={`${DEFAULT_SIZES.detail}`}

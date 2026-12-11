@@ -151,7 +151,7 @@ export function ThreadHeaderView({
 
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pl-0.5">
           {session === undefined ? (
-            <h1 className="m-0 min-w-0 flex-1 truncate text-ui-sm font-semibold leading-tight text-foreground">
+            <h1 className="m-0 min-w-0 flex-1 truncate text-ui-sm touch-or-compact:text-ui-md font-semibold leading-tight text-foreground">
               {title}
             </h1>
           ) : (
@@ -171,7 +171,7 @@ export function ThreadHeaderView({
               <h1
                 className={cn(
                   'm-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[460px]/thread:max-w-[44%]',
-                  isSplitCell ? 'text-ui-xs' : 'text-ui-sm',
+                  isSplitCell ? 'text-ui-xs' : 'text-ui-sm touch-or-compact:text-ui-md',
                 )}
               >
                 <Button
@@ -181,7 +181,7 @@ export function ThreadHeaderView({
                   onClick={() => onRenameOpenChange(true)}
                   title="Rename conversation"
                   className={cn(
-                    'h-6 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left leading-tight hover:bg-muted/60',
+                    'h-6 touch-or-compact:h-8 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left leading-tight hover:bg-muted/60',
                     isSplitCell
                       ? cn(
                           'text-ui-xs',
@@ -189,7 +189,7 @@ export function ThreadHeaderView({
                             ? 'font-semibold text-foreground'
                             : 'font-medium text-muted-foreground',
                         )
-                      : 'text-ui-sm font-semibold text-foreground',
+                      : 'text-ui-sm touch-or-compact:text-ui-md font-semibold text-foreground',
                   )}
                 >
                   <span className="truncate">{title}</span>

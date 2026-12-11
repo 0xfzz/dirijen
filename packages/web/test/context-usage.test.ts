@@ -194,3 +194,15 @@ test('a compaction in flight is visible to the composer, and gone once it lands'
     'the newest compaction decides: a later completed one ends the state',
   );
 });
+
+test('measuredContext uses tokensAfter from a completed compaction while keeping contextWindow', () => {
+  const messages = [
+    msg('assistant', [{ type: 'usage', contextTokens: 64_000, contextWindow: 200_000 }], 1),
+    msg(
+      'assistant',
+      [{ type: 'compaction', status: 'completed', tokensBefore: 64_000, tokensAfter: 18_500 }],
+      2,
+    ),
+  ];
+  assert.deepEqual(measuredContext(messages), { tokens: 18_500, contextWindow: 200_000 });
+});

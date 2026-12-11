@@ -35,22 +35,42 @@ const isEmpty = (reading: ContextReading): boolean =>
 /**
  * The freshest measured reading, walking backwards, or `null` if the harness has
  * never reported one. Blocks with neither field are skipped rather than treated
- * as "zero tokens", which would read as a comfortably empty window.
+ * as "zero tokens", which would read as a comfortably empty window. A completed
+ * compaction block with `tokensAfter` updates the token numerator while keeping
+ * the window denominator from the newest usage block.
  */
 export function measuredContext(messages: readonly Message[]): ContextReading | null {
+  let tokens: number | undefined;
+  let contextWindow: number | undefined;
+
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const blocks = messages[index]?.blocks ?? [];
     for (let at = blocks.length - 1; at >= 0; at -= 1) {
       const block = blocks[at];
-      if (block === undefined || block.type !== 'usage') continue;
-      const reading: ContextReading = {
-        ...(block.contextTokens === undefined ? {} : { tokens: block.contextTokens }),
-        ...(block.contextWindow === undefined ? {} : { contextWindow: block.contextWindow }),
-      };
-      if (!isEmpty(reading)) return reading;
+      if (block === undefined) continue;
+      if (block.type === 'usage') {
+        if (tokens === undefined && block.contextTokens !== undefined) tokens = block.contextTokens;
+        if (contextWindow === undefined && block.contextWindow !== undefined) {
+          contextWindow = block.contextWindow;
+        }
+      } else if (
+        block.type === 'compaction' &&
+        block.status === 'completed' &&
+        tokens === undefined &&
+        block.tokensAfter !== undefined
+      ) {
+        tokens = block.tokensAfter;
+      }
+      if (tokens !== undefined && contextWindow !== undefined) break;
     }
+    if (tokens !== undefined && contextWindow !== undefined) break;
   }
-  return null;
+
+  const reading: ContextReading = {
+    ...(tokens === undefined ? {} : { tokens }),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+  };
+  return isEmpty(reading) ? null : reading;
 }
 
 /** Map the session's live usage telemetry to a display reading. */
@@ -175,6 +195,7 @@ export interface ContextDisplay {
   /** 0–100 fill length; 0 when the percentage is unknown. */
   fillPercent: number;
   hasPercent: boolean;
+  hasWindow: boolean;
   level: ContextLevel;
 }
 
@@ -187,6 +208,7 @@ export function contextDisplay(reading: ContextReading | null | undefined): Cont
       compactLabel: '— / —',
       fillPercent: 0,
       hasPercent: false,
+      hasWindow: false,
       level: 'normal',
     };
   }
@@ -205,9 +227,16 @@ export function contextDisplay(reading: ContextReading | null | undefined): Cont
     maxLabel,
     // Without a denominator, show the count alone: "45k / —" would look like a bug.
     compactLabel:
-      percent === null ? (hasTokens ? `${tokensLabel} used` : '— / —') : `${percentLabel} / ${maxLabel}`,
+      percent === null
+        ? hasTokens
+          ? `${tokensLabel} used`
+          : hasWindow
+            ? `0 / ${maxLabel}`
+            : '— / —'
+        : `${percentLabel} / ${maxLabel}`,
     fillPercent: percent ?? 0,
     hasPercent: percent !== null,
+    hasWindow,
     level: percent === null ? 'normal' : contextLevel(percent),
   };
 }
