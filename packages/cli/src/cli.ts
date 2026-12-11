@@ -6,6 +6,7 @@
  * no harness, so the wrappers to drive are named with `--adapter` or
  * `DIRIJEN_ADAPTERS`.
  */
+import { resolve } from 'node:path';
 import { createDirijen } from '@dirijen/core';
 import { parseArgs } from './cli/args.ts';
 import { type CliContext, COMMANDS, HELP } from './cli/commands.ts';
@@ -20,7 +21,11 @@ async function main(): Promise<void> {
     wrappers,
     out: (line) => console.log(line),
     async withRuntime(fn) {
-      const dirijen = await createDirijen({ ...wrappers });
+      const stateDirArg = args.flag('state-dir');
+      const dirijen = await createDirijen({
+        ...wrappers,
+        ...(stateDirArg !== undefined ? { stateDir: resolve(stateDirArg) } : {}),
+      });
       try {
         const policyFile = args.flag('policy');
         if (policyFile) dirijen.policy.add(await readPolicyRules(policyFile));

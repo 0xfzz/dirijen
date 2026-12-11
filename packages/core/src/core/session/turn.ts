@@ -78,6 +78,8 @@ export interface TurnRunner {
   settled(sessionId: string): Promise<void>;
   /** The open handle for a session, if its harness process is being kept alive. */
   handleOf(sessionId: string): AgentSession | undefined;
+  /** Open the long-lived handle if idle and collect its initial `bootstrap()` events. */
+  prepareHandle(session: Session, adapter: AgentAdapter): Promise<AgentEvent[]>;
   /** Close a session's open handle (its harness process), if any. */
   closeHandle(sessionId: string): Promise<void>;
   /**
@@ -482,6 +484,14 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       }
       const started = bus.itemsFor(session.id).find(isTurnStartedFor(turnId));
       await handle.rollback({ turnId, nativeTurnId: started?.event.turnId });
+    },
+
+    async prepareHandle(session, adapter) {
+      if (live.has(session.id) || !adapter.openSession) return [];
+      if (session.nativeId && !adapter.capabilities.resume) return [];
+      const handle = await handlePool.ensure(session, adapter);
+      if (!handle.bootstrap) return [];
+      return handle.bootstrap();
     },
 
     async abortAll(reason) {

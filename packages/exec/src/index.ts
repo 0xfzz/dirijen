@@ -9,12 +9,21 @@ export { pageNewestFirst } from './adapters/common/history-page.ts';
 export * from './adapters/common.ts';
 export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
 export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';
+export {
+  type CommandDirectorySource,
+  discoverCommandsFromSources,
+  parseCommandMarkdownSummary,
+} from './data/commands.ts';
 export { get, isRecord, num, obj, str } from './data/get.ts';
 export {
   classifyFailureMessage,
+  classifyResumeError,
   extractTextBlocks,
   formatQuestionsDetail,
+  mergeRuntimeEnv,
+  resolveConfigDir,
   resolveHomeDir,
+  sanitizeAuthLabel,
   truncateSessionTitle,
 } from './data/helpers.ts';
 export {

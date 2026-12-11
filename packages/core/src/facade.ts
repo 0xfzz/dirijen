@@ -41,6 +41,14 @@ export function createFacade(parts: FacadeParts): Dirijen {
         const adapter = registry.get(id);
         return toAdapterInfo(adapter, registry.sourceOf(adapter.id), await adapter.probe(opts.env));
       },
+      async refresh(id) {
+        const adapter = registry.get(id);
+        await sessions.detachAdapter(id, { force: false });
+        sessions.invalidateModels(id);
+        const probe = await adapter.probe(opts.env);
+        bus.publishRuntime({ type: 'adapter.probed', adapterId: id, probe }, null);
+        return toAdapterInfo(adapter, registry.sourceOf(adapter.id), probe);
+      },
       async register(adapter, registerOpts = {}) {
         const known = registry.has(adapter.id);
         const source = registerOpts.source ?? (known ? registry.sourceOf(adapter.id) : 'user');
@@ -84,6 +92,12 @@ export function createFacade(parts: FacadeParts): Dirijen {
       async listNative(id, listOpts) {
         return sessions.listNative(id, listOpts);
       },
+      async commands(id, cmdOpts) {
+        return sessions.adapterCommands(id, cmdOpts);
+      },
+      async mcpServers(id, mcpOpts) {
+        return sessions.adapterMcpServers(id, mcpOpts);
+      },
       async login(id, loginOpts) {
         const adapter = registry.get(id);
         if (!adapter.login) {
@@ -93,7 +107,14 @@ export function createFacade(parts: FacadeParts): Dirijen {
             'capabilities.login is false for this harness.',
           );
         }
-        return adapter.login(loginOpts);
+        const result = await adapter.login(loginOpts);
+        if (result.ok) {
+          await sessions.detachAdapter(id, { force: false });
+          sessions.invalidateModels(id);
+          const probe = await adapter.probe(opts.env);
+          bus.publishRuntime({ type: 'adapter.probed', adapterId: id, probe }, null);
+        }
+        return result;
       },
     },
 
@@ -154,6 +175,9 @@ export function createFacade(parts: FacadeParts): Dirijen {
       },
       async mcpServers(id, mcpOpts) {
         return sessions.mcpServers(id, mcpOpts);
+      },
+      async prepare(id, prepareOpts) {
+        return sessions.prepare(id, prepareOpts);
       },
       async delete(id) {
         return sessions.delete(id);

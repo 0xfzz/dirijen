@@ -15,6 +15,7 @@ import type {
   AttentionOutcome,
   AttentionRequestDraft,
   AuthMode,
+  AuthState,
   Capabilities,
   Command,
   McpServerStatus,
@@ -28,12 +29,30 @@ import type {
 /** A line/payload as parsed from the harness. Deliberately `unknown`-ish: it is untrusted JSON. */
 export type Line = Record<string, unknown>;
 
+export type ProbeAuthSpec =
+  | { kind: 'none' }
+  | { kind: 'env'; name?: string; names?: readonly string[]; mode?: AuthMode }
+  | {
+      kind: 'file';
+      path: string;
+      configDirEnv?: string;
+      nonEmptyJson?: boolean;
+      mode?: AuthMode;
+    }
+  | {
+      kind: 'command';
+      args: readonly string[];
+      timeoutMs?: number;
+      parse: (result: { stdout: string; stderr: string; exitCode: number }) => AuthState | null;
+    }
+  | { kind: 'anyOf'; checks: readonly ProbeAuthSpec[] };
+
 export interface ProbeSpec {
   /** A bare command name (resolved on PATH) or a path. */
   binary: string;
   /** How to read a version, e.g. `{ args: ['--version'], regex: /(\d+\.\d+\.\d+)/ }`. */
   version?: { args: string[]; regex: RegExp };
-  auth?: { kind: 'file'; path: string } | { kind: 'env'; name: string } | { kind: 'none' };
+  auth?: ProbeAuthSpec;
 }
 
 /** A launch flag: `--flag value`, a bare literal, repeated per element, or stdin. */
@@ -224,6 +243,8 @@ export interface BaseSpec {
   nativeSessions?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<NativeSessionInfo[]>;
   /** Configured MCP servers discoverable for `cwd` before/outside live turns. */
   mcpServers?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<McpServerStatus[]>;
+  /** Offline-discoverable slash commands and skills for `cwd` before/outside live turns. */
+  listCommands?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<Command[]>;
 }
 
 /**

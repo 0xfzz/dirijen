@@ -12,7 +12,7 @@
  * split by table prefix, never by file.
  */
 
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Session } from '../contract/api.ts';
 import type { PendingAttention } from '../contract/attention.ts';
 import type { StreamItem } from '../contract/events.ts';
@@ -62,7 +62,8 @@ const DB_FILE = 'dirijen.db';
 const LOCK = 'dirijen.lock';
 
 export function defaultStateDir(ctx: CoreCtx): string {
-  return join(ctx.homeDir(), '.dirijen');
+  const configured = ctx.env().DIRIJEN_STATE_DIR?.trim();
+  return configured ? resolve(ctx.cwd(), configured) : join(ctx.homeDir(), '.dirijen');
 }
 
 export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {

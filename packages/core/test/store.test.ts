@@ -12,7 +12,7 @@ import { createDirijen } from '@dirijen/core';
 import type { StreamItem } from '../src/contract/events.ts';
 import { createCtx } from '../src/core/ctx.ts';
 import { StateLockedError } from '../src/core/errors.ts';
-import { createStore } from '../src/core/store.ts';
+import { createStore, defaultStateDir } from '../src/core/store.ts';
 
 const tmp = () => mkdtemp(join(tmpdir(), 'dirijen-store-'));
 const mode = async (p: string) => (await stat(p)).mode & 0o777;
@@ -128,4 +128,20 @@ test('S-ctx — store lock and permissions go through CoreCtx, not the host proc
   await store.close();
   assert.equal(held.size, 0);
   await rm(dir, { recursive: true, force: true });
+});
+
+test('S-defaultStateDir — defaults to <home>/.dirijen and resolves DIRIJEN_STATE_DIR against cwd', () => {
+  const real = createCtx({ quiet: true, env: {} });
+  const fakeCwd = '/workspace/sample-project';
+  const fakeHome = '/home/user';
+  assert.equal(
+    defaultStateDir({ ...real, cwd: () => fakeCwd, homeDir: () => fakeHome }),
+    join(fakeHome, '.dirijen'),
+  );
+
+  const relativeEnv = createCtx({ quiet: true, env: { DIRIJEN_STATE_DIR: './custom-state' } });
+  assert.equal(defaultStateDir({ ...relativeEnv, cwd: () => fakeCwd }), join(fakeCwd, 'custom-state'));
+
+  const absoluteEnv = createCtx({ quiet: true, env: { DIRIJEN_STATE_DIR: '/var/lib/dirijen' } });
+  assert.equal(defaultStateDir({ ...absoluteEnv, cwd: () => fakeCwd }), '/var/lib/dirijen');
 });

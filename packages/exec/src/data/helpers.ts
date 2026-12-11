@@ -5,8 +5,59 @@
  */
 
 import { homedir } from 'node:os';
-import type { FailureClass, Question } from '@dirijen/core/adapter';
+import { join } from 'node:path';
+import { type CoreCtx, DirijenError, type FailureClass, type Question } from '@dirijen/core/adapter';
 import { isRecord } from './get.ts';
+
+/**
+ * Merge runtime/process env with caller overrides so partial `settings.env`
+ * never drops `HOME`, `PATH`, or provider keys inherited from the host env.
+ */
+export function mergeRuntimeEnv(
+  ctx?: Pick<CoreCtx, 'env'>,
+  callerEnv?: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const base = ctx ? ctx.env() : process.env;
+  if (!callerEnv) return { ...base };
+  const merged: Record<string, string | undefined> = { ...base };
+  for (const [key, value] of Object.entries(callerEnv)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged;
+}
+
+/**
+ * Resolve a harness config directory: explicit setting -> env var -> `$HOME/<defaultSubpath>`.
+ */
+export function resolveConfigDir(opts: {
+  explicit?: string;
+  envVar?: string;
+  defaultSubpath: string;
+  env?: Record<string, string | undefined>;
+  homeDir?: string;
+}): string {
+  const explicit = opts.explicit?.trim();
+  if (explicit) return explicit;
+  const fromEnv = opts.envVar ? opts.env?.[opts.envVar]?.trim() : undefined;
+  if (fromEnv) return fromEnv;
+  return join(resolveHomeDir(opts.env, opts.homeDir), opts.defaultSubpath);
+}
+
+const TOKEN_LIKE_RE = /^(?:sk-|rk-|pk-|ak-|AIza|ghp_|gho_|github_pat_|xox[baprs]-|ya29\.|Bearer\s+)/i;
+const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*[a-zA-Z]`, 'g');
+
+/**
+ * Sanitize an account/provider label before surfacing it in AuthState or UI:
+ * strip ANSI escapes, collapse whitespace, cap length, and reject token-like values.
+ */
+export function sanitizeAuthLabel(raw: string | undefined, maxLen = 80): string | undefined {
+  if (!raw) return undefined;
+  const stripped = raw.replace(ANSI_ESCAPE_RE, '').replace(/\s+/g, ' ').trim();
+  if (!stripped) return undefined;
+  if (TOKEN_LIKE_RE.test(stripped)) return undefined;
+  if (stripped.length >= 40 && !/[\s@.]/.test(stripped)) return undefined;
+  return stripped.length > maxLen ? `${stripped.slice(0, maxLen - 3)}...` : stripped;
+}
 
 /** Resolve a home directory from injected `env`, an explicit `homeDir` fallback, or `os.homedir()`. */
 export function resolveHomeDir(env?: Record<string, string | undefined>, homeDir?: string): string {
@@ -57,4 +108,21 @@ export function formatQuestionsDetail(questions: readonly Question[]): string {
       return opts ? `${question.prompt}\n${opts}` : question.prompt;
     })
     .join('\n');
+}
+
+const RESUME_ACCOUNT_MISMATCH_RE =
+  /not found|no conversation|does not exist|unauthorized|forbidden|permission|different account|invalid session|unknown session|thread not found/i;
+
+/**
+ * Classify a missing/unauthorized native session resume failure with an
+ * actionable cross-account hint, or `null` when the error is unrelated.
+ */
+export function classifyResumeError(message: string | undefined, nativeId?: string): DirijenError | null {
+  if (!message || !RESUME_ACCOUNT_MISMATCH_RE.test(message)) return null;
+  const target = nativeId ? ` '${nativeId}'` : '';
+  return new DirijenError(
+    'ADAPTER_FAILED',
+    `Cannot resume conversation${target}: ${message}`,
+    'This conversation belongs to another account or profile and cannot be resumed under the active credentials. Start a new session or switch back to the original account.',
+  );
 }

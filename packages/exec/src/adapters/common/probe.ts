@@ -1,8 +1,17 @@
 /** Talking to the installed binary: probing, listing models, logging in. */
+import { join } from 'node:path';
 import type { AgentAdapter, AuthState, CoreCtx, Model, ProbeResult } from '@dirijen/core/adapter';
-import { resolveHomeDir } from '../../data/helpers.ts';
+import { mergeRuntimeEnv, resolveHomeDir, sanitizeAuthLabel } from '../../data/helpers.ts';
 import { uniqueModels } from '../../data/models-spec.ts';
-import type { AuthSpec, LoginSpec, ModelsSpec, ProbeSpec } from '../../spec.ts';
+import type { AuthSpec, LoginSpec, ModelsSpec, ProbeAuthSpec, ProbeSpec } from '../../spec.ts';
+
+function compactEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
 
 async function readStdout(
   ctx: CoreCtx,
@@ -31,27 +40,157 @@ async function readStdout(
   return text;
 }
 
+async function runCommandCapture(
+  ctx: CoreCtx,
+  binary: string,
+  args: readonly string[],
+  env: Record<string, string>,
+  timeoutMs = 3_000,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const abort = new AbortController();
+  const cap = 65_536;
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  timer?.unref();
+  const child = ctx.spawn(binary, [...args], { env, signal: abort.signal });
+  let stdout = '';
+  let stderr = '';
+  const collect = async (stream: Parameters<CoreCtx['lines']>[0], append: (chunk: string) => void) => {
+    try {
+      for await (const line of ctx.lines(stream)) {
+        append(`${line}\n`);
+      }
+    } catch {
+      /* stream closed on exit or abort */
+    }
+  };
+  await Promise.allSettled([
+    collect(child.stdout, (s) => {
+      if (stdout.length < cap) stdout += s;
+    }),
+    collect(child.stderr, (s) => {
+      if (stderr.length < cap) stderr += s;
+    }),
+  ]);
+  const exitCode = await child.exited;
+  clearTimeout(timer);
+  await child.stop();
+  return { stdout, stderr, exitCode };
+}
+
+function resolveProbeFilePath(
+  specPath: string,
+  configDirEnv: string | undefined,
+  mergedEnv: Record<string, string | undefined>,
+  home: string,
+): string {
+  const override = configDirEnv ? mergedEnv[configDirEnv]?.trim() : undefined;
+  if (override) {
+    const rel = specPath.replace(/^~\/[^/]+\//, '').replace(/^~\//, '');
+    return join(override, rel);
+  }
+  return specPath.replace(/^~/, home);
+}
+
+async function evaluateAuthSpec(
+  ctx: CoreCtx,
+  binary: string | undefined,
+  spec: ProbeAuthSpec,
+  auth: AuthSpec,
+  mergedEnv: Record<string, string | undefined>,
+): Promise<AuthState> {
+  if (spec.kind === 'none') return { state: 'unknown' };
+  const defaultMode = auth.allowed[0] ?? 'api-key';
+
+  if (spec.kind === 'env') {
+    const names = spec.names ?? (spec.name ? [spec.name] : []);
+    for (const name of names) {
+      if (mergedEnv[name]?.trim()) {
+        return {
+          state: 'authenticated',
+          mode: spec.mode ?? 'api-key',
+          provider: `env:${name}`,
+        };
+      }
+    }
+    return {
+      state: 'unauthenticated',
+      reason: names.length > 0 ? `${names.join(' / ')} is not set` : 'no auth env var configured',
+    };
+  }
+
+  if (spec.kind === 'file') {
+    const home = resolveHomeDir(mergedEnv, ctx.homeDir());
+    const path = resolveProbeFilePath(spec.path, spec.configDirEnv, mergedEnv, home);
+    if (!(await ctx.fs.exists(path))) {
+      return { state: 'unauthenticated', reason: `no credentials at ${spec.path}` };
+    }
+    if (spec.nonEmptyJson) {
+      try {
+        const parsed = JSON.parse(await ctx.fs.read(path)) as unknown;
+        const empty =
+          parsed === null ||
+          typeof parsed !== 'object' ||
+          (Array.isArray(parsed) ? parsed.length === 0 : Object.keys(parsed).length === 0);
+        if (empty) {
+          return { state: 'unauthenticated', reason: `empty credentials at ${spec.path}` };
+        }
+      } catch {
+        return { state: 'unauthenticated', reason: `invalid credentials at ${spec.path}` };
+      }
+    }
+    return { state: 'authenticated', mode: spec.mode ?? defaultMode };
+  }
+
+  if (spec.kind === 'command') {
+    if (!binary) return { state: 'unknown' };
+    try {
+      const result = await runCommandCapture(
+        ctx,
+        binary,
+        spec.args,
+        compactEnv(mergedEnv),
+        spec.timeoutMs ?? 3_000,
+      );
+      const parsed = spec.parse(result);
+      if (!parsed) return { state: 'unknown' };
+      if (parsed.state === 'authenticated') {
+        const account = sanitizeAuthLabel(parsed.account);
+        const provider = sanitizeAuthLabel(parsed.provider);
+        return {
+          state: 'authenticated',
+          mode: parsed.mode,
+          ...(account ? { account } : {}),
+          ...(provider ? { provider } : {}),
+        };
+      }
+      return parsed;
+    } catch {
+      return { state: 'unknown' };
+    }
+  }
+
+  let firstUnauthenticated: AuthState | null = null;
+  for (const check of spec.checks) {
+    const state = await evaluateAuthSpec(ctx, binary, check, auth, mergedEnv);
+    if (state.state === 'authenticated') return state;
+    if (state.state === 'unauthenticated' && !firstUnauthenticated) {
+      firstUnauthenticated = state;
+    }
+  }
+  return firstUnauthenticated ?? { state: 'unknown' };
+}
+
 async function authState(
   ctx: CoreCtx,
+  binary: string | undefined,
   probe: ProbeSpec,
   auth: AuthSpec,
   env?: Record<string, string>,
 ): Promise<AuthState> {
   const spec = probe.auth;
   if (!spec || spec.kind === 'none') return { state: 'unknown' };
-  const mode = auth.allowed[0] ?? 'api-key';
-  const mergedEnv = { ...ctx.env(), ...env };
-  if (spec.kind === 'env') {
-    const value = mergedEnv[spec.name];
-    return value
-      ? { state: 'authenticated', mode }
-      : { state: 'unauthenticated', reason: `${spec.name} is not set` };
-  }
-  const home = resolveHomeDir(mergedEnv, ctx.homeDir());
-  const path = spec.path.replace(/^~/, home);
-  return (await ctx.fs.exists(path))
-    ? { state: 'authenticated', mode }
-    : { state: 'unauthenticated', reason: `no credentials at ${spec.path}` };
+  const mergedEnv = mergeRuntimeEnv(ctx, env);
+  return evaluateAuthSpec(ctx, binary, spec, auth, mergedEnv);
 }
 
 export function probeWith(ctx: CoreCtx, probe: ProbeSpec, auth: AuthSpec) {
@@ -64,7 +203,7 @@ export function probeWith(ctx: CoreCtx, probe: ProbeSpec, auth: AuthSpec) {
       const match = probe.version.regex.exec(text);
       version = match?.[1] ?? match?.[0] ?? 'unknown';
     }
-    return { installed: true, binary, version, auth: await authState(ctx, probe, auth, env) };
+    return { installed: true, binary, version, auth: await authState(ctx, binary, probe, auth, env) };
   };
 }
 
@@ -107,17 +246,51 @@ export function loginWith(
   return async (opts = {}) => {
     const [command, ...args] = login.argv;
     if (!command) return { ok: false, detail: 'login.argv is empty' };
-    const child = ctx.spawn(command, args, {
-      env: opts.env ?? defaultEnv,
-      signal: opts.signal,
-      stdio: 'inherit',
-    });
+    const merged = compactEnv(mergeRuntimeEnv(ctx, { ...defaultEnv, ...opts.env }));
+    const interactiveTty = Boolean(process.stdin?.isTTY && process.stdout?.isTTY) && !opts.signal;
+    if (interactiveTty) {
+      const child = ctx.spawn(command, args, {
+        env: merged,
+        signal: opts.signal,
+        stdio: 'inherit',
+      });
+      const code = await child.exited;
+      await child.stop();
+      return {
+        ok: code === 0,
+        detail: code === 0 ? 'login completed' : `login exited with ${code}`,
+      };
+    }
+
+    // Headless context (e.g. @dirijen/web HTTP request): pipe stdio with bounded
+    // output capture and a 60s timeout so OAuth URLs / device codes surface in `detail`
+    // instead of hanging on unread stdin.
+    const abort = new AbortController();
+    const onCallerAbort = () => abort.abort();
+    opts.signal?.addEventListener('abort', onCallerAbort, { once: true });
+    const timer = setTimeout(() => abort.abort(), 60_000);
+    timer.unref();
+    const child = ctx.spawn(command, args, { env: merged, signal: abort.signal, stdio: 'pipe' });
+    child.end();
+    let output = '';
+    const collect = async (stream: Parameters<CoreCtx['lines']>[0]) => {
+      try {
+        for await (const line of ctx.lines(stream)) {
+          if (output.length < 4096) output += `${line}\n`;
+        }
+      } catch {
+        /* stream closed */
+      }
+    };
+    await Promise.allSettled([collect(child.stdout), collect(child.stderr)]);
     const code = await child.exited;
-    // Idempotent and fast when it already exited; reaps anything it left behind.
+    clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', onCallerAbort);
     await child.stop();
+    const detailText = output.trim();
     return {
       ok: code === 0,
-      detail: code === 0 ? 'login completed' : `login exited with ${code}`,
+      detail: detailText !== '' ? detailText : code === 0 ? 'login completed' : `login exited with ${code}`,
     };
   };
 }

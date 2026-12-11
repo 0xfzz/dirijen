@@ -288,6 +288,11 @@ export interface Dirijen {
     list(): Promise<AdapterInfo[]>;
     get(id: string): Promise<AdapterInfo>;
     /**
+     * Re-probe an adapter and reset cached runtime state (detach idle
+     * long-lived processes and invalidate cached model lists).
+     */
+    refresh(id: string): Promise<AdapterInfo>;
+    /**
      * Add an adapter, or hot-replace one with the same `id`.
      *
      * Idle long-lived handles for the id are closed first, so the next turn opens
@@ -324,6 +329,14 @@ export interface Dirijen {
      * them (`session.importable`); anything else is a typed refusal.
      */
     listNative(id: string, opts?: { cwd?: string }): Promise<import('./adapter.ts').NativeSessionInfo[]>;
+    /**
+     * Offline-discoverable slash commands and skills for `cwd` before a session exists.
+     */
+    commands(id: string, opts?: { cwd?: string }): Promise<Command[]>;
+    /**
+     * Config-discovered MCP servers for `cwd` before a session exists.
+     */
+    mcpServers(id: string, opts?: { cwd?: string }): Promise<McpServerStatus[]>;
   };
   sessions: {
     create(init: CreateSession): Promise<Session>;
@@ -415,6 +428,11 @@ export interface Dirijen {
     stopTask(id: string, taskId: string): Promise<void>;
     /** MCP servers discovered or live-reported for this session (`{ refresh: true }` re-queries). */
     mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpServerStatus[]>;
+    /**
+     * Hydrate pre-turn session metadata (offline commands, MCP servers, model
+     * context window, and optional long-lived handle handshake).
+     */
+    prepare(id: string, opts?: { warmup?: boolean }): Promise<Session>;
     /**
      * Remove a session: its harness process ends and its record is removed. The
      * event log is not rewritten, so the history stays in the log.

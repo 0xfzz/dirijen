@@ -84,7 +84,7 @@ export interface CoreCtx {
     releaseLock(path: string): void;
     holdsLock(path: string): boolean;
   };
-  /** The user's home directory, the root of the default state dir. */
+  /** The user's home directory. */
   homeDir(): string;
   /** The OS temporary directory, for staged JSON files. */
   tmpDir(): string;
@@ -102,7 +102,7 @@ export interface CoreCtx {
   /** Resolve a bare command name to a path, or null. */
   which(cmd: string): Promise<string | null>;
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
-  /** Where we are running from — the default workspace. */
+  /** Where we are running from — the default workspace and `.dirijen` state root. */
   cwd(): string;
 }
 

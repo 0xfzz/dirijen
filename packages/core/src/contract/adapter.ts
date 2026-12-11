@@ -8,6 +8,7 @@
  * A `PR` that branches on `adapter.id` inside `core/` is rejected in review.
  */
 import type { Acceptance, AttentionCapabilities, AttentionOutcome, AttentionRequest } from './attention.ts';
+import type { Command } from './commands.ts';
 import type { AgentEvent } from './events.ts';
 import type { McpServerStatus } from './mcp.ts';
 import type { Message } from './message.ts';
@@ -97,7 +98,14 @@ export interface AuthProfile {
 }
 
 export type AuthState =
-  | { state: 'authenticated'; mode: AuthMode }
+  | {
+      state: 'authenticated';
+      mode: AuthMode;
+      /** Sanitized display label (e.g. 'user@example.com', 'org-name'). Never a token or secret. */
+      account?: string;
+      /** Active provider or credential source (e.g. 'cloud', 'env:API_KEY'). */
+      provider?: string;
+    }
   | { state: 'unauthenticated'; reason: string }
   | { state: 'unknown' };
 
@@ -113,6 +121,8 @@ export interface Model {
   id: string;
   name?: string;
   default?: boolean;
+  /** Maximum context window in tokens, when the harness declares it. */
+  contextWindow?: number;
 }
 
 /**
@@ -268,6 +278,11 @@ export interface AgentSession {
   stopTask?(taskId: string): Promise<void>;
   /** Live query of MCP servers attached to this open session handle. */
   mcpServers?(): Promise<McpServerStatus[]>;
+  /**
+   * Optional pre-turn handshake facts (initial commands, modes, config options,
+   * active model, MCP status) available right after `openSession()` resolves.
+   */
+  bootstrap?(): Promise<AgentEvent[]>;
   close(): Promise<void>;
 }
 
@@ -387,6 +402,10 @@ export interface AgentAdapter {
   permissionModes?(): PermissionMode[];
   /** Configured MCP servers discoverable for `cwd` (pre-turn or config-backed harnesses). */
   listMcpServers?(opts: { cwd?: string; env?: Record<string, string> }): Promise<McpServerStatus[]>;
+  /**
+   * Slash commands and skills discoverable offline for `cwd` (pre-turn or config-backed harnesses).
+   */
+  listCommands?(opts: { cwd?: string; env?: Record<string, string> }): Promise<Command[]>;
 }
 
 /**

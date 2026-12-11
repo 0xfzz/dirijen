@@ -11,6 +11,7 @@ const CLI_OPTIONS = {
   refresh: { type: 'boolean' },
   adapter: { type: 'string', multiple: true },
   cwd: { type: 'string', multiple: true },
+  'state-dir': { type: 'string', multiple: true },
   model: { type: 'string', multiple: true },
   permission: { type: 'string', multiple: true },
   policy: { type: 'string', multiple: true },

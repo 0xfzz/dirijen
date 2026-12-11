@@ -92,7 +92,11 @@ test('probeWith and stageJsonFile route env, homeDir, tmpDir, pid, and randomId 
   const envResult = await envProbe();
   assert.equal(envResult.installed, true);
   if (envResult.installed) {
-    assert.deepEqual(envResult.auth, { state: 'authenticated', mode: 'api-key' });
+    assert.deepEqual(envResult.auth, {
+      state: 'authenticated',
+      mode: 'api-key',
+      provider: 'env:TEST_TOKEN',
+    });
   }
 
   const fileProbe = probeWith(

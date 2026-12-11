@@ -127,6 +127,7 @@ export function defineExecAdapter(
     ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
     ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
+    ...(spec.listCommands ? { listCommands: spec.listCommands } : {}),
   };
 
   return adapter;

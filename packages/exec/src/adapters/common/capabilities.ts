@@ -18,6 +18,7 @@ export interface CapabilityInput {
   capabilities?: Partial<AgentAdapter['capabilities']>;
   launch?: LaunchSpec;
   commands?: unknown;
+  listCommands?: unknown;
   login?: LoginSpec;
   /** The mode map. Its PRESENCE is what makes a mode switchable at all. */
   permissions?: { flag?: string; modes: Record<string, string> };
@@ -37,7 +38,7 @@ export function capabilitiesFor(
     mcp: launch?.mcpConfig !== undefined,
     images: launch?.attach !== undefined,
     selectModel: opts.selectModel,
-    commands: spec.commands !== undefined,
+    commands: spec.commands !== undefined || spec.listCommands !== undefined,
     fork: launch?.fork !== undefined,
     // A mode is switchable when the spec MATCHES modes and has a way to send one:
     // a launch flag or a standalone `permissions.flag`. Keyed off the flag, not

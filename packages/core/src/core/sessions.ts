@@ -102,6 +102,12 @@ export interface Sessions {
   stopTask(id: string, taskId: string): Promise<void>;
   /** MCP servers discovered or live-reported for this session (`{ refresh: true }` re-queries). */
   mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpServerStatus[]>;
+  /** Hydrate pre-turn session metadata (offline commands, MCP servers, context window, optional handle warmup). */
+  prepare(id: string, opts?: { warmup?: boolean }): Promise<Session>;
+  /** Offline-discoverable slash commands and skills for an adapter + cwd. */
+  adapterCommands(adapterId: string, opts?: { cwd?: string }): Promise<Command[]>;
+  /** Config-discovered MCP servers for an adapter + cwd. */
+  adapterMcpServers(adapterId: string, opts?: { cwd?: string }): Promise<McpServerStatus[]>;
   delete(id: string): Promise<void>;
   /** Drop the conversation back to just before `turnId`. Gated by `capabilities.rollback`. */
   rollback(id: string, turnId: string): Promise<void>;
@@ -272,6 +278,21 @@ export function createSessions(opts: SessionsOptions): Sessions {
   const expirePending = (session: Session, reason: string): void => {
     router.expireSession(session.id, reason);
     session.pendingAttention = [];
+  };
+
+  /** Seed `session.usage.contextWindow` from the adapter's model catalogue when known. */
+  const seedModelContextWindow = async (session: Session): Promise<void> => {
+    if (session.usage?.contextWindow !== undefined) return;
+    const known = await models.list(session.adapterId).catch(() => [] as Model[]);
+    if (known.length === 0) return;
+    const targetId = session.activeModel ?? session.model;
+    const matched = targetId
+      ? known.find((m) => m.id === targetId)
+      : (known.find((m) => m.default) ?? (known.length === 1 ? known[0] : undefined));
+    if (matched?.contextWindow !== undefined && matched.contextWindow > 0) {
+      reduce(session, { type: 'usage', contextWindow: matched.contextWindow });
+      lifecycle.touch(session);
+    }
   };
 
   /** Publish a new session, once it is stored. Shared by `create` and `importNative`. */
@@ -627,6 +648,77 @@ export function createSessions(opts: SessionsOptions): Sessions {
         log: ctx.log,
         refresh: mcpOpts?.refresh,
       });
+    },
+
+    async prepare(id, prepareOpts = {}) {
+      const { session, adapter } = resolve(id);
+      await Promise.all([
+        session.commands.length === 0 && adapter.listCommands
+          ? adapter
+              .listCommands({ cwd: session.cwd, env: opts.env })
+              .then((commands) => {
+                if (commands.length > 0 && session.commands.length === 0) {
+                  reduce(session, { type: 'commands', commands });
+                }
+              })
+              .catch((error: unknown) => {
+                ctx.log.debug({
+                  msg: 'adapter.listCommands failed',
+                  adapterId: adapter.id,
+                  error: String(error),
+                });
+              })
+          : Promise.resolve(),
+        session.mcpStatus === undefined
+          ? resolveSessionMcp({
+              session,
+              adapter,
+              handle: turns.handleOf(id),
+              env: opts.env,
+              bus,
+              lifecycle,
+              log: ctx.log,
+            })
+          : Promise.resolve(),
+        seedModelContextWindow(session),
+      ]);
+
+      if (prepareOpts.warmup) {
+        try {
+          const events = await turns.prepareHandle(session, adapter);
+          for (const event of events) {
+            reduce(session, event);
+          }
+          await seedModelContextWindow(session);
+          if (turns.handleOf(id)?.mcpServers) {
+            await resolveSessionMcp({
+              session,
+              adapter,
+              handle: turns.handleOf(id),
+              env: opts.env,
+              bus,
+              lifecycle,
+              log: ctx.log,
+              refresh: true,
+            });
+          }
+        } catch (error) {
+          ctx.log.debug({ msg: 'session warmup failed', sessionId: id, error: String(error) });
+        }
+      }
+      return session;
+    },
+
+    async adapterCommands(adapterId, cmdOpts = {}) {
+      const adapter = registry.get(adapterId);
+      if (!adapter.listCommands) return [];
+      return adapter.listCommands({ cwd: cmdOpts.cwd, env: opts.env });
+    },
+
+    async adapterMcpServers(adapterId, mcpOpts = {}) {
+      const adapter = registry.get(adapterId);
+      if (!adapter.listMcpServers) return [];
+      return adapter.listMcpServers({ cwd: mcpOpts.cwd, env: opts.env });
     },
 
     async delete(id) {

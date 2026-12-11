@@ -49,7 +49,7 @@ AST tests live in `packages/exec/test/`, and harness fixture tests live in `pack
 
 ## 2. Persistence and locking
 
-State lives in `stateDir` (default `$XDG_STATE_HOME/dirijen` or `~/.local/state/dirijen`).
+State lives in `stateDir` (default `<cwd>/.dirijen`, or `DIRIJEN_STATE_DIR` resolved against `cwd`).
 It is **not a database**: no multi-writer, no query.
 
 | Store | Shape |

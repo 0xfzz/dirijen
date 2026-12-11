@@ -48,7 +48,7 @@ const dirijen = await createDirijen({
 | Option | Default | Meaning |
 |---|---|---|
 | `adapters` | `[]` | Constructed `AgentAdapter`s (from `@dirijen/exec`'s `defineExecAdapter`, `@dirijen/acp`'s `defineAcpAdapter`, or `@dirijen/core/adapter`'s `defineAdapter`). |
-| `stateDir` | `$XDG_STATE_HOME/dirijen` or `~/.local/state/dirijen` | Where state and the log persist. **One runtime per `stateDir`** — see [07](./07-operations.md#2-persistence-and-locking). |
+| `stateDir` | `<cwd>/.dirijen` | Where state and the log persist (overridable via `DIRIJEN_STATE_DIR`). **One runtime per `stateDir`** — see [07](./07-operations.md#2-persistence-and-locking). |
 | `interactive` | `false` | **The honest switch.** `false` = nobody is reading: unanswered attention resolves at once via `onNoAnswer`. A UI sets `true`. |
 | `strict` | `true` | Illegal lifecycle transitions throw (dev) instead of logging (prod). |
 | `onNoAnswer` | `deny` | Default no-answer policy when a session does not set one. |

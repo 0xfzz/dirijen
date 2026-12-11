@@ -13,7 +13,7 @@
  * rate limits) all meet it. Anything that cannot meet it is not an event.
  */
 
-import type { AdapterSource, PermissionMode } from './adapter.ts';
+import type { AdapterSource, PermissionMode, ProbeResult } from './adapter.ts';
 import type { AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { McpServerStatus } from './mcp.ts';
@@ -375,7 +375,8 @@ export type RuntimeEvent =
    * whole-runtime fact, which is why it is published with `sessionId: null`.
    */
   | { type: 'adapter.registered'; adapterId: string; source: AdapterSource }
-  | { type: 'adapter.unregistered'; adapterId: string };
+  | { type: 'adapter.unregistered'; adapterId: string }
+  | { type: 'adapter.probed'; adapterId: string; probe: ProbeResult };
 
 export type RuntimeEventType = RuntimeEvent['type'];
 
