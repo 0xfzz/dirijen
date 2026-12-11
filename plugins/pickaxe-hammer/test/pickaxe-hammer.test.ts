@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validatePluginManifest } from '@dirijen/web-sdk';
 import { lintPluginUi } from '@dirijen/web-sdk/dev';
+import { ENCHANTED_DIAMOND_PICKAXE_GIF_DATA_URI } from '../src/enchanted-pickaxe-data.ts';
 import {
   DEFAULT_PICKAXE_SETTINGS,
   isRunningSessionState,
@@ -24,11 +25,16 @@ describe('pickaxe-hammer plugin', () => {
     expect(lint).toEqual({ ok: true, violations: [] });
   });
 
-  test('bundles client and styles into dist/ without binary assets', () => {
+  test('bundles client and styles cleanly with the optimized pickaxe GIF asset', () => {
     expect(existsSync(join(PLUGIN_ROOT, 'dist', 'client.js'))).toBe(true);
     expect(existsSync(join(PLUGIN_ROOT, 'dist', 'styles.css'))).toBe(true);
-    // The pickaxe is inline SVG, so the plugin ships no image binaries at all.
-    expect(existsSync(join(PLUGIN_ROOT, 'assets'))).toBe(false);
+
+    const gifPath = join(PLUGIN_ROOT, 'assets', 'enchanted-diamond-pickaxe.gif');
+    expect(existsSync(gifPath)).toBe(true);
+    expect(statSync(gifPath).size).toBeLessThanOrEqual(16 * 1024);
+
+    const expectedUri = `data:image/gif;base64,${readFileSync(gifPath).toString('base64')}`;
+    expect(ENCHANTED_DIAMOND_PICKAXE_GIF_DATA_URI).toBe(expectedUri);
   });
 
   test('detects running sessions accurately from slot context until finished', () => {

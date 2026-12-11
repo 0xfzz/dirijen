@@ -1,0 +1,22 @@
+.aquarium-tank {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--foreground, currentColor);
+  border-color: var(--border, currentColor);
+}
+
+.aquarium-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+/* Make the active composer card gently translucent so swimmers show through behind it. */
+:has(> [data-slot-target="composer.backdrop"] .aquarium-tank) [data-ui="composer-shell"] {
+  --composer-surface: color-mix(in oklab, var(--card) 52%, transparent);
+  --composer-tray-surface: color-mix(in oklab, var(--muted) 26%, transparent);
+  --composer-backdrop-filter: blur(5px);
+}

@@ -9,5 +9,5 @@ if (!result.ok) {
   process.exit(1);
 }
 
-// The sprite is inline SVG in the client bundle, so there is no binary asset to copy.
+// The optimized 16x16 animated GIF is inlined as a data URI into client.js for zero-request rendering.
 console.log('built pickaxe-hammer:', result.files.join(', '));

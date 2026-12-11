@@ -16,61 +16,11 @@
     stroke-linejoin: bevel;
   }
 
-  /* Pixel-art diamond pickaxe, drawn as inline SVG rects. */
+  /* Pixel-art enchanted diamond pickaxe GIF, mirrored so the head strikes toward center-left. */
   .pickaxe-sprite {
     transform: scaleX(-1);
+    image-rendering: pixelated;
     will-change: transform;
-  }
-
-  .pickaxe-wood {
-    fill: #7a5230;
-  }
-
-  .pickaxe-wood-dark {
-    fill: #4e3218;
-  }
-
-  .pickaxe-wood-light {
-    fill: #a97a4b;
-  }
-
-  .pickaxe-diamond {
-    fill: #2fd7e8;
-  }
-
-  .pickaxe-diamond-edge {
-    fill: #1aa8bd;
-  }
-
-  .pickaxe-diamond-dark {
-    fill: #0f7d8f;
-  }
-
-  .pickaxe-diamond-light {
-    fill: #b9f8ff;
-  }
-
-  .pickaxe-glint {
-    fill: #ffffff;
-    opacity: 0;
-    animation: pickaxe-glint 1.4s ease-in-out infinite;
-  }
-
-  @keyframes pickaxe-glint {
-    0%,
-    55% {
-      transform: translateX(0);
-      opacity: 0;
-    }
-    70% {
-      transform: translateX(20px);
-      opacity: 0.55;
-    }
-    85%,
-    100% {
-      transform: translateX(28px);
-      opacity: 0;
-    }
   }
 
   .pickaxe-arm {
@@ -174,16 +124,11 @@
     }
   }
 
-  /* Reduced motion: no jolt, no glint sweep, and no repeated swing. */
+  /* Reduced motion: no jolt and no repeated swing. */
   @media (prefers-reduced-motion: reduce) {
     .pickaxe-shake-active,
     .pickaxe-row-shake-active {
       animation-duration: 1ms;
-    }
-
-    .pickaxe-glint {
-      animation: none;
-      opacity: 0;
     }
 
     .pickaxe-arm,

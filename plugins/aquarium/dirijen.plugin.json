@@ -1,0 +1,92 @@
+{
+  "id": "aquarium",
+  "displayName": "Composer Aquarium",
+  "description": "Miniature living aquarium behind the composer where tropical fish, crabs, jellyfish, and seahorses roam among swaying kelp, seagrass, sea fans, coral, and anemones.",
+  "apiVersion": "^1.0.0",
+  "layer": "user",
+  "priority": 70,
+  "client": "./dist/client.js",
+  "styles": "./dist/styles.css",
+  "capabilities": ["ui:contribute"],
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "title": "Enable composer aquarium",
+        "description": "Show the interactive aquarium behind the active composer.",
+        "default": true
+      },
+      "fishCount": {
+        "type": "number",
+        "title": "Fish count",
+        "description": "Number of tropical fish swimming in the tank.",
+        "minimum": 0,
+        "maximum": 18,
+        "default": 7
+      },
+      "crabCount": {
+        "type": "number",
+        "title": "Crab count",
+        "description": "Number of crabs scuttling along the seabed.",
+        "minimum": 0,
+        "maximum": 6,
+        "default": 3
+      },
+      "jellyfishCount": {
+        "type": "number",
+        "title": "Jellyfish count",
+        "description": "Number of jellyfish pulsing through the water.",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 3
+      },
+      "seahorseCount": {
+        "type": "number",
+        "title": "Seahorse count",
+        "description": "Number of seahorses hovering gently among kelp and coral.",
+        "minimum": 0,
+        "maximum": 6,
+        "default": 2
+      },
+      "hungerRate": {
+        "type": "number",
+        "title": "Hunger rate",
+        "description": "Multiplier for how quickly creatures become hungry (1 = normal).",
+        "minimum": 0.2,
+        "maximum": 3,
+        "default": 1
+      },
+      "activitySpeed": {
+        "type": "number",
+        "title": "Swim speed",
+        "description": "Multiplier for creature movement and wave speed (1 = normal).",
+        "minimum": 0.4,
+        "maximum": 2,
+        "default": 1
+      },
+      "waterOpacity": {
+        "type": "number",
+        "title": "Water opacity",
+        "description": "Translucency of the water backdrop behind the composer.",
+        "minimum": 0.15,
+        "maximum": 0.85,
+        "default": 0.36
+      },
+      "targetFps": {
+        "type": "number",
+        "title": "Frame rate budget (FPS)",
+        "description": "Maximum canvas redraw rate to keep CPU and battery usage low.",
+        "minimum": 15,
+        "maximum": 60,
+        "default": 30
+      },
+      "showHungerIndicators": {
+        "type": "boolean",
+        "title": "Show hunger cues",
+        "description": "Show subtle pellet thought bubbles above creatures when they are hungry.",
+        "default": true
+      }
+    }
+  }
+}
