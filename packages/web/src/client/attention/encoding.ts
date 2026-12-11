@@ -124,24 +124,67 @@ export function encodeIntent(request: AttentionRequest, intent: AnswerIntent): A
   }
 }
 
-/** One-line, plain-text summary of a settled outcome for the transcript. */
-export function outcomeSummary(outcome: AttentionOutcome): string {
+/** The human labels a settled outcome can be resolved against, when the block carries them. */
+export interface OutcomeLabelContext {
+  options?: AttentionRequest['options'];
+  questions?: AttentionRequest['questions'];
+}
+
+function selectedLabel(
+  outcome: Extract<AttentionOutcome, { type: 'selected' }>,
+  context?: OutcomeLabelContext,
+): string {
+  return context?.options?.find((option) => option.id === outcome.optionId)?.label ?? outcome.optionId;
+}
+
+function answerLabel(
+  value: string | string[] | undefined,
+  question: NonNullable<AttentionRequest['questions']>[number] | undefined,
+): string {
+  if (value === undefined) return '';
+  const values = Array.isArray(value) ? value : [value];
+  return values
+    .map((entry) => question?.options?.find((option) => option.id === entry)?.label ?? entry)
+    .filter((entry) => entry !== '')
+    .join(', ');
+}
+
+function answersSummary(
+  outcome: Extract<AttentionOutcome, { type: 'answers' }>,
+  context?: OutcomeLabelContext,
+): string {
+  const parts: string[] = [];
+  for (const [questionId, value] of Object.entries(outcome.values)) {
+    const question = context?.questions?.find((candidate) => candidate.id === questionId);
+    const label = answerLabel(value, question);
+    if (label !== '') parts.push(label.length > 48 ? `${label.slice(0, 48)}…` : label);
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Answered';
+}
+
+/**
+ * One-line, plain-text summary of a settled outcome for the transcript.
+ * `selected`/`answers` resolve to the human labels the person actually chose
+ * (`Allow once`, `Comfortable`) when the block carries its options/questions;
+ * a bare outcome with no context keeps the raw id rather than inventing prose.
+ */
+export function outcomeSummary(outcome: AttentionOutcome, context?: OutcomeLabelContext): string {
   switch (outcome.type) {
     case 'selected':
-      return `answered with "${outcome.optionId}"`;
+      return selectedLabel(outcome, context);
     case 'answers':
-      return 'answered';
+      return answersSummary(outcome, context);
     case 'submitted':
-      return 'form submitted';
+      return 'Submitted';
     case 'approved':
-      return 'approved';
+      return 'Approved';
     case 'rejected':
-      return 'declined';
+      return 'Declined';
     case 'cancelled':
-      return 'cancelled';
+      return 'Cancelled';
     case 'timed_out':
-      return 'timed out — denied by default';
+      return 'Timed out (denied)';
     case 'deferred':
-      return 'deferred';
+      return 'Deferred';
   }
 }

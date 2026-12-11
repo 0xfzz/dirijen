@@ -4,14 +4,16 @@
  * Core and `web` are separate releases: a newer adapter can emit a kind the
  * client has never heard of. Rendering nothing would silently drop a live request
  * and leave a turn blocked with no way to answer, so the generic card draws the
- * ask, any options it carries, and the full approve/reject/cancel/defer set —
- * gated exactly like the named cards.
+ * ask, any options it carries, and — only when the request carries no options of
+ * its own — the fallback approve/reject set, gated exactly like the named cards.
+ * When `options` exist, `OptionList` already owns the primary CTA; drawing a
+ * second `Approve` beside it would offer two primaries for one decision.
  */
 import { canOffer } from './capabilities.ts';
 import {
+  AttentionActionFooter,
   AttentionFrame,
   CardLifecycleFooter,
-  DecisionControls,
   type DecisionSpec,
   type KindCardProps,
   OptionList,
@@ -19,18 +21,30 @@ import {
 } from './card-shell.tsx';
 
 export function GenericCard({ request, gates, answer, busy }: KindCardProps) {
+  const hasOptions = (request.options ?? []).length > 0;
   const specs: DecisionSpec[] = [];
-  if (canOffer(gates, 'approved')) specs.push({ intent: { kind: 'approved' }, label: 'Approve' });
-  if (canOffer(gates, 'rejected')) specs.push({ intent: { kind: 'rejected' }, label: 'Reject' });
+  if (!hasOptions) {
+    if (canOffer(gates, 'approved'))
+      specs.push({ intent: { kind: 'approved' }, label: 'Approve', tone: 'default' });
+    if (canOffer(gates, 'rejected'))
+      specs.push({ intent: { kind: 'rejected' }, label: 'Reject', tone: 'outline' });
+  }
   specs.push(...standardDecisions(request));
 
   return (
     <AttentionFrame request={request}>
-      <p className="text-ui-2xs text-muted-foreground">
-        Unrecognised request kind “{request.kind}”. Showing the general controls.
+      <p className="flex flex-wrap items-center gap-1.5 text-ui-2xs text-muted-foreground">
+        <span>Unrecognised request kind</span>
+        <span
+          data-untrusted="text"
+          className="rounded-md border border-border/70 bg-code px-1.5 py-0.5 font-mono text-ui-2xs text-foreground"
+        >
+          {request.kind}
+        </span>
+        <span>Showing the general controls.</span>
       </p>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />
-      <DecisionControls request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
+      <AttentionActionFooter request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
       <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );

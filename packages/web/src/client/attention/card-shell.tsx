@@ -11,10 +11,29 @@
  */
 
 import type { AttentionRequest } from '@dirijen/web-sdk';
-import { Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  CopyButton,
+  Slot,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretRight, WarningCircle } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import {
+  CaretRight,
+  ChatCircleDots,
+  FolderLock,
+  Gauge,
+  Key,
+  ListChecks,
+  PuzzlePiece,
+  ShieldWarning,
+  SlidersHorizontal,
+  TerminalWindow,
+} from '@phosphor-icons/react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   type AttentionGates,
   alwaysAllowLabel,
@@ -27,18 +46,113 @@ import { type AnswerIntent, intentOutcome } from './encoding.ts';
 
 // --- kind vocabulary ---------------------------------------------------------
 
+type AttentionIconComponent = typeof TerminalWindow;
+
+export interface AttentionKindSpec {
+  label: string;
+  icon: AttentionIconComponent;
+}
+
+/**
+ * One declarative table for every kind's glyph and label. The frame, the
+ * settled receipt and the inspector "Waiting on you" list all read from here,
+ * so a kind can never render with another kind's icon or a raw enum name. An
+ * unrecognised (future) kind falls back to `PuzzlePiece` with its own name.
+ *
+ * Glyphs deliberately carry no per-kind colour: like `ToolCallBlockView`'s
+ * kind icons they sit on the neutral ladder (`text-muted-foreground`), and
+ * colour is reserved for state — a dangerous permission is the one exception.
+ * A rainbow of amber/blue glyphs made benign questions and forms read as
+ * warnings and fought the card they were supposed to belong to.
+ */
+export const ATTENTION_KIND_SPEC: Record<AttentionKind, AttentionKindSpec> = {
+  permission: { label: 'Permission', icon: TerminalWindow },
+  question: { label: 'Question', icon: ChatCircleDots },
+  plan: { label: 'Plan', icon: ListChecks },
+  form: { label: 'Form', icon: SlidersHorizontal },
+  auth: { label: 'Sign-in', icon: Key },
+  trust: { label: 'Trust', icon: FolderLock },
+  limit: { label: 'Limit', icon: Gauge },
+};
+
+const UNKNOWN_KIND_SPEC: Omit<AttentionKindSpec, 'label'> = {
+  icon: PuzzlePiece,
+};
+
+export function attentionKindSpec(kind: AttentionKind | string): AttentionKindSpec {
+  const known = (ATTENTION_KIND_SPEC as Record<string, AttentionKindSpec>)[kind];
+  return known ?? { ...UNKNOWN_KIND_SPEC, label: String(kind) };
+}
+
 export const KIND_LABEL: Record<AttentionKind, string> = {
-  permission: 'Permission',
-  question: 'Question',
-  form: 'Form',
-  plan: 'Plan',
-  auth: 'Sign-in',
-  trust: 'Trust',
-  limit: 'Limit',
+  permission: ATTENTION_KIND_SPEC.permission.label,
+  question: ATTENTION_KIND_SPEC.question.label,
+  form: ATTENTION_KIND_SPEC.form.label,
+  plan: ATTENTION_KIND_SPEC.plan.label,
+  auth: ATTENTION_KIND_SPEC.auth.label,
+  trust: ATTENTION_KIND_SPEC.trust.label,
+  limit: ATTENTION_KIND_SPEC.limit.label,
 };
 
 export function kindLabel(kind: AttentionKind | string): string {
-  return (KIND_LABEL as Record<string, string>)[kind] ?? String(kind);
+  return attentionKindSpec(kind).label;
+}
+
+/**
+ * The semantic glyph for a kind; a dangerous permission swaps to `ShieldWarning`.
+ * Duotone is scoped to these glyphs only — the rest of the app keeps the
+ * regular weight. The colour stays on the neutral ladder (state aside), so
+ * the duotone fill adds depth without painting each kind a different hue.
+ */
+export function AttentionKindIcon({
+  kind,
+  tone = 'default',
+  size = 16,
+  className,
+}: {
+  kind: AttentionKind | string;
+  tone?: 'default' | 'danger';
+  size?: number;
+  className?: string;
+}) {
+  const dangerousPermission = tone === 'danger' && kind === 'permission';
+  const Icon = dangerousPermission ? ShieldWarning : attentionKindSpec(kind).icon;
+  const accent = dangerousPermission ? 'text-destructive' : 'text-muted-foreground';
+  return (
+    <Icon size={size} weight="duotone" className={cn('shrink-0', accent, className)} aria-hidden="true" />
+  );
+}
+
+// --- live clock ----------------------------------------------------------------
+
+/** A ticking `Date.now()`; only polls while `active`, so ordinary cards stay still. */
+export function useNow(active: boolean, intervalMs = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(timer);
+  }, [active, intervalMs]);
+  return now;
+}
+
+/** Live expiry state for a request: ticks only while it carries a deadline. */
+export function useExpiryCountdown(request: Pick<AttentionRequest, 'expiresAt'>): {
+  now: number;
+  remainingMs: number | null;
+  expired: boolean;
+  seconds: number | null;
+} {
+  const now = useNow(request.expiresAt !== undefined);
+  const remainingMs = request.expiresAt === undefined ? null : request.expiresAt - now;
+  const expired = remainingMs !== null && remainingMs <= 0;
+  const seconds = remainingMs === null || expired ? null : Math.ceil(remainingMs / 1000);
+  return { now, remainingMs, expired, seconds };
+}
+
+function formatRemaining(seconds: number): string {
+  return seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`;
 }
 
 // --- untrusted text ----------------------------------------------------------
@@ -126,67 +240,97 @@ interface AttentionFrameProps {
   request: AttentionRequest;
   /** `danger` tints the whole card for a request that is a hard stop. */
   tone?: 'default' | 'danger';
+  /**
+   * Suppress the frame's own `detail` paragraph when a card renders the same
+   * text in a richer form (a plan step list, a monospace trust target).
+   */
+  hideDetail?: boolean;
   children: ReactNode;
 }
 
-/** The bordered card in the thread: kind, title, untrusted detail, then actions. */
 /**
- * An inline prompt, not a card. One hairline above and below is the *only*
- * separation mechanism — no tint fill, no coloured border, no header band, no
- * shadow, no icon tile — so it cannot read as a box-in-a-box inside the thread.
- * Intent lives in exactly one element: the inline glyph, plus the title colour
- * for a hard stop.
+ * The live, human-blocking prompt as a cohesive interactive sheet: an elevated
+ * card with the same geometry as `ToolCallBlockView`/`PlanBlockView`, a
+ * semantic kind glyph (never a blanket warning), and a quiet kind pill. Only
+ * auditing history (the settled receipt) is quieter than this — a live ask is
+ * the one thing in the thread that must never be mistaken for past text.
  */
-export function AttentionFrame({ request, tone = 'default', children }: AttentionFrameProps) {
+export function AttentionFrame({
+  request,
+  tone = 'default',
+  hideDetail = false,
+  children,
+}: AttentionFrameProps) {
   const dangerous = tone === 'danger';
+  const { seconds } = useExpiryCountdown(request);
+  const countdownSoon = seconds !== null && seconds < 15;
+  const copyText = request.meta?.command ?? request.meta?.path;
   return (
     <div
       data-block="attention"
       data-kind={request.kind}
       data-tone={tone}
-      className="border-y border-border py-2.5"
+      data-attention-id={request.id}
+      className={cn(
+        'overflow-hidden rounded-xl border bg-card shadow-elev-1',
+        dangerous ? 'border-destructive-border' : 'border-border/80',
+      )}
     >
-      <div className="flex items-center gap-2">
-        <WarningCircle
-          size={15}
-          className={dangerous ? 'shrink-0 text-destructive' : 'shrink-0 text-warning'}
-          aria-hidden="true"
-        />
-        <h3
-          className={cn(
-            'min-w-0 flex-1 truncate text-ui-md font-semibold',
-            dangerous ? 'text-destructive' : 'text-foreground',
-          )}
-        >
+      <div className="flex items-center gap-2 px-3.5 pt-3 pb-2">
+        <AttentionKindIcon kind={request.kind} tone={tone} />
+        <h3 className="min-w-0 flex-1 text-ui-md leading-snug font-semibold text-foreground line-clamp-2">
           {request.title}
         </h3>
-        <span className="shrink-0 text-ui-xs text-muted-foreground">{kindLabel(request.kind)}</span>
+        {seconds === null ? null : (
+          <Badge
+            variant={countdownSoon ? 'warning-subtle' : 'secondary'}
+            size="sm"
+            className="shrink-0 tabular-nums"
+            aria-label={`Expires in ${formatRemaining(seconds)}`}
+          >
+            {formatRemaining(seconds)}
+          </Badge>
+        )}
+        <Badge variant={dangerous ? 'destructive-subtle' : 'secondary'} size="sm" className="shrink-0">
+          {kindLabel(request.kind)}
+        </Badge>
       </div>
-      <div className="mt-2 space-y-2.5">
-        {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
+      <div className="space-y-2.5 px-3.5 pb-3">
+        {hideDetail || request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
         {request.meta?.command !== undefined ||
         request.meta?.path !== undefined ||
         request.meta?.tool !== undefined ? (
-          <div className="space-y-0.5 rounded-lg bg-muted/65 px-2.5 py-2 font-mono text-ui-xs">
+          <div className="space-y-0.5 rounded-lg border border-border/70 bg-code px-2.5 py-2 font-mono text-ui-xs">
             {request.meta.command === undefined ? null : (
-              <div data-untrusted="text" className="break-all text-foreground">
-                {request.meta.command}
+              <div className="flex items-start gap-1">
+                <div data-untrusted="text" className="min-w-0 flex-1 break-all text-foreground">
+                  {request.meta.command}
+                </div>
+                {copyText === undefined ? null : (
+                  <CopyButton text={copyText} label="Copy command" className="shrink-0" />
+                )}
               </div>
             )}
             {request.meta.tool !== undefined || request.meta.path !== undefined ? (
-              <div className="flex flex-wrap gap-x-3 text-ui-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-3 text-ui-xs text-muted-foreground">
                 {request.meta.tool === undefined ? null : (
                   <span data-untrusted="text">{request.meta.tool}</span>
                 )}
                 {request.meta.path === undefined ? null : (
-                  <span data-untrusted="text">{request.meta.path}</span>
+                  <span data-untrusted="text" className="break-all">
+                    {request.meta.path}
+                  </span>
                 )}
+                {request.meta.command === undefined && copyText !== undefined ? (
+                  <CopyButton text={copyText} label="Copy path" className="shrink-0" />
+                ) : null}
               </div>
             ) : null}
           </div>
         ) : null}
         {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
         {children}
+        <Slot id="attention.card.actions" context={{ request }} />
       </div>
     </div>
   );
@@ -211,67 +355,107 @@ export function optionControlLabel(option: AttentionOption, gates: AttentionGate
   return option.label;
 }
 
-function isDangerous(option: AttentionOption): boolean {
-  return option.severity === 'dangerous';
-}
-
 function isReject(option: AttentionOption): boolean {
   return option.kind === 'reject_once' || option.kind === 'reject_always';
 }
 
-export function OptionList({ request, gates, answer, busy }: KindCardProps) {
+/**
+ * Only a non-reject option can make a card (or its own button) destructive.
+ * A dangerous `Deny` is the *safe* refusal: colouring it solid red would make
+ * the refusal shout louder than the approval it protects against.
+ */
+function isDangerousAffirmative(option: AttentionOption): boolean {
+  return option.severity === 'dangerous' && !isReject(option);
+}
+
+export function OptionList({
+  request,
+  gates,
+  answer,
+  busy,
+  showPersistenceCaption = true,
+}: KindCardProps & { showPersistenceCaption?: boolean }) {
   const options = request.options ?? [];
   const offered = options.filter((option) => optionOffered(option, gates));
   const remembered = offered.some(
     (option) => option.kind === 'allow_always' || option.kind === 'allow_session',
   );
-  const firstPrimaryIndex = offered.findIndex((option) => !isDangerous(option) && !isReject(option));
+  const firstPrimaryIndex = offered.findIndex((option) => !isReject(option));
+  const rich = offered.length > 4 || offered.some((option) => option.detail !== undefined);
 
   if (options.length === 0) return null;
 
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-col gap-1.5">
-        {offered.map((option, index) => {
-          const dangerous = isDangerous(option);
-          const reject = isReject(option);
-          const variant = dangerous
-            ? 'destructive'
-            : reject
+  const persistenceCaption = !showPersistenceCaption ? null : remembered ? (
+    <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
+  ) : !gates.canRemember && options.some((option) => option.kind === 'allow_always') ? (
+    <p className="text-ui-xs text-muted-foreground">{persistenceExplanation('none')}</p>
+  ) : null;
+
+  if (!rich) {
+    return (
+      <div className="space-y-1.5 pt-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {offered.map((option, index) => {
+            const reject = isReject(option);
+            const variant = reject
               ? 'outline'
-              : index === firstPrimaryIndex
-                ? 'default'
-                : 'outline';
-          return (
-            <div key={option.id} className="space-y-1">
+              : isDangerousAffirmative(option)
+                ? 'destructive'
+                : index === firstPrimaryIndex
+                  ? 'default'
+                  : 'outline';
+            return (
               <Button
+                key={option.id}
                 type="button"
                 variant={variant}
+                size="sm"
                 disabled={busy}
                 data-severity={option.severity ?? 'normal'}
-                className="w-full justify-start text-left"
+                className="touch-or-compact:min-h-10"
                 onClick={() => answer({ kind: 'option', optionId: option.id })}
               >
-                <span className="truncate font-medium">{optionControlLabel(option, gates)}</span>
+                <span className="font-medium">{optionControlLabel(option, gates)}</span>
               </Button>
+            );
+          })}
+        </div>
+        {persistenceCaption}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5 pt-1">
+      <div className="flex flex-col gap-1.5">
+        {offered.map((option) => {
+          const reject = isReject(option);
+          const variant = reject ? 'outline' : isDangerousAffirmative(option) ? 'destructive' : 'outline';
+          return (
+            <Button
+              key={option.id}
+              type="button"
+              variant={variant}
+              size="sm"
+              disabled={busy}
+              data-severity={option.severity ?? 'normal'}
+              className="h-auto w-full flex-col items-start justify-start gap-0.5 border-control-border bg-control px-3 py-2 text-left whitespace-normal hover:border-control-border-hover hover:bg-control-hover touch-or-compact:min-h-10"
+              onClick={() => answer({ kind: 'option', optionId: option.id })}
+            >
+              <span className="w-full text-left font-medium">{optionControlLabel(option, gates)}</span>
               {option.detail === undefined ? null : (
-                <p
+                <span
                   data-untrusted="text"
-                  className="px-1 text-ui-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]"
+                  className="w-full text-left text-ui-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]"
                 >
                   {option.detail}
-                </p>
+                </span>
               )}
-            </div>
+            </Button>
           );
         })}
       </div>
-      {remembered ? (
-        <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
-      ) : null}
-      {!gates.canRemember && options.some((option) => option.kind === 'allow_always') ? (
-        <p className="text-ui-xs text-muted-foreground">{persistenceExplanation('none')}</p>
-      ) : null}
+      {persistenceCaption}
     </div>
   );
 }
@@ -305,37 +489,120 @@ function decisionVariant(tone: DecisionSpec['tone']): 'default' | 'outline' | 'g
  * `request.canDefer`. A control whose outcome the harness does not accept is not
  * drawn, because pressing it would only ever return `not_supported`.
  */
+function isTrailingSpec(spec: DecisionSpec): boolean {
+  return spec.intent.kind === 'deferred' || spec.intent.kind === 'cancelled' || spec.tone === 'ghost';
+}
+
+function DecisionButton({
+  spec,
+  answer,
+  busy,
+}: {
+  spec: DecisionSpec;
+  answer: KindCardProps['answer'];
+  busy: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={decisionVariant(spec.tone)}
+      disabled={busy}
+      onClick={() => answer(spec.intent)}
+      className="touch-or-compact:min-h-10"
+    >
+      {spec.label}
+    </Button>
+  );
+}
+
+/**
+ * The footer buttons that are not a flat option: approve/reject/cancel/defer.
+ * Decision controls sit on the left; escape hatches (defer/cancel, always
+ * `ghost`) trail on the right (`ml-auto`), so the primary action is never
+ * crowded by the exits. Every button is `size="sm"` on desktop and a 40px
+ * touch target on mobile — one height across all eight cards.
+ */
 export function DecisionControls({
   request,
   gates,
   specs,
   answer,
   busy,
-}: KindCardProps & { specs: readonly DecisionSpec[] }) {
+  leading,
+  className,
+}: KindCardProps & {
+  specs: readonly DecisionSpec[];
+  leading?: ReactNode;
+  className?: string;
+}) {
   const offered = specs.filter((spec) => {
     const type = intentOutcome(spec.intent);
     if (type === 'deferred' && !request.canDefer) return false;
     return canOffer(gates, type);
   });
 
-  if (offered.length === 0) return null;
+  if (offered.length === 0 && leading === undefined) return null;
+
+  const leadingSpecs = offered.filter((spec) => !isTrailingSpec(spec));
+  const trailingSpecs = offered.filter((spec) => isTrailingSpec(spec));
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {offered.map((spec) => (
-        <Button
-          key={`${intentOutcome(spec.intent)}:${spec.label}`}
-          type="button"
-          size="xs"
-          variant={decisionVariant(spec.tone)}
-          disabled={busy}
-          onClick={() => answer(spec.intent)}
-          className="touch-or-compact:h-9"
-        >
-          {spec.label}
-        </Button>
-      ))}
+    <div className={cn('flex flex-wrap items-center gap-2 pt-1', className)}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {leading}
+        {leadingSpecs.map((spec) => (
+          <DecisionButton
+            key={`${intentOutcome(spec.intent)}:${spec.label}`}
+            spec={spec}
+            answer={answer}
+            busy={busy}
+          />
+        ))}
+      </div>
+      {trailingSpecs.length === 0 ? null : (
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {trailingSpecs.map((spec) => (
+            <DecisionButton
+              key={`${intentOutcome(spec.intent)}:${spec.label}`}
+              spec={spec}
+              answer={answer}
+              busy={busy}
+            />
+          ))}
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * The one unified action row every card ends with: primary (and any leading
+ * submit control a form card supplies) on the left, escape hatches trailing.
+ */
+export function AttentionActionFooter({
+  request,
+  gates,
+  specs,
+  answer,
+  busy,
+  leading,
+  className,
+}: KindCardProps & {
+  specs: readonly DecisionSpec[];
+  leading?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <DecisionControls
+      request={request}
+      gates={gates}
+      specs={specs}
+      answer={answer}
+      busy={busy}
+      leading={leading}
+      className={className}
+    />
   );
 }
 
@@ -386,20 +653,20 @@ export function NoAnswerNote({ request }: { request: AttentionRequest }) {
 }
 
 /** Expiry, stated honestly: a past `expiresAt` reads as expired, not pending. */
-export function ExpiryNote({ request, now }: { request: AttentionRequest; now: number }) {
+export function ExpiryNote({ request }: { request: AttentionRequest; now?: number }) {
+  const { expired, seconds } = useExpiryCountdown(request);
   if (request.expiresAt === undefined) return null;
-  const remainingMs = request.expiresAt - now;
-  if (remainingMs <= 0) {
+  if (expired) {
     return (
       <p className="text-ui-2xs text-destructive">
         This request expired before it was answered — it is denied by default.
       </p>
     );
   }
-  const seconds = Math.ceil(remainingMs / 1000);
+  if (seconds === null) return null;
   return (
-    <p className="text-ui-2xs text-muted-foreground">
-      Expires in {seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`}.
+    <p className={cn('text-ui-2xs', seconds < 15 ? 'font-medium text-warning' : 'text-muted-foreground')}>
+      Expires in {formatRemaining(seconds)}.
     </p>
   );
 }
@@ -410,33 +677,35 @@ export function isExpired(request: AttentionRequest, now: number): boolean {
 }
 
 /**
- * Compact one-line lifecycle footer replacing three stacked footnote paragraphs.
- * Keeps `turn-ending` prominent when answering starts a new turn.
+ * Exception-only lifecycle metadata. Resuming in place and denying-by-default
+ * are the natural expectations of an inline prompt, so they are not repeated
+ * on every card. This renders only when the lifecycle is *exceptional*:
+ * answering starts the next turn, or a deadline is (nearly) running out.
+ * The countdown ticks live via `useExpiryCountdown`.
  */
-export function CardLifecycleFooter({ request, now }: { request: AttentionRequest; now: number }) {
-  const remainingMs = request.expiresAt === undefined ? null : request.expiresAt - now;
-  const expired = remainingMs !== null && remainingMs <= 0;
-  const seconds = remainingMs === null || expired ? null : Math.ceil(remainingMs / 1000);
-  const expiryText = expired
-    ? 'Expired — denied by default'
-    : seconds === null
-      ? null
-      : `Expires in ${seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)}m`}`;
+export function CardLifecycleFooter({ request }: { request: AttentionRequest; now?: number }) {
+  const { expired, seconds } = useExpiryCountdown(request);
+  const turnEnding = request.behaviour === 'turn-ending';
+  if (!turnEnding && request.expiresAt === undefined) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/40 pt-2 text-ui-2xs text-muted-foreground">
-      {request.behaviour === 'turn-ending' ? (
-        <span className="font-medium text-foreground">Starts next turn</span>
-      ) : (
-        <span>Resumes in place</span>
-      )}
-      <span aria-hidden="true">·</span>
-      <span>Denies if unanswered</span>
-      {expiryText === null ? null : (
-        <>
-          <span aria-hidden="true">·</span>
-          <span className={expired ? 'font-medium text-destructive' : ''}>{expiryText}</span>
-        </>
+    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+      {turnEnding ? (
+        <Badge variant="info-subtle" size="sm">
+          Starts next turn
+        </Badge>
+      ) : null}
+      {expired ? (
+        <span className="text-ui-2xs font-medium text-destructive">Expired — denied by default</span>
+      ) : seconds === null ? null : (
+        <span
+          className={cn(
+            'text-ui-2xs tabular-nums',
+            seconds < 15 ? 'font-medium text-warning' : 'text-muted-foreground',
+          )}
+        >
+          Expires in {formatRemaining(seconds)}
+        </span>
       )}
     </div>
   );

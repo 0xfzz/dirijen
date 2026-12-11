@@ -1445,7 +1445,7 @@ test('browser e2e: turn-ending question card choices are selectable and Send ans
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.body.innerText.includes('answered') && document.querySelectorAll('[data-role="user"]').length >= 2`,
+          `document.querySelector('[data-settled="true"]')?.textContent.includes('SQLite') === true && document.querySelectorAll('[data-role="user"]').length >= 2`,
         ),
       { label: 'Question answered and next turn automatically triggered' },
     );

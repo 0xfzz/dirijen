@@ -13,8 +13,25 @@
  * rendered as a text node.
  */
 
-import { Button, Checkbox, Field, Input, Label, Select, SelectItem, Textarea } from '@dirijen/web-sdk/ui';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  CopyButton,
+  Field,
+  Input,
+  Label,
+  Select,
+  SelectItem,
+  Switch,
+  Textarea,
+} from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { CaretRight } from '@phosphor-icons/react';
+import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from 'react';
 import {
   type SchemaFieldConstraints,
   shouldShowFieldError,
@@ -24,9 +41,9 @@ import {
 import { useFieldFocus } from '../lib/use-field-focus.ts';
 import { canOffer } from './capabilities.ts';
 import {
+  AttentionActionFooter,
   AttentionFrame,
   CardLifecycleFooter,
-  DecisionControls,
   type KindCardProps,
   SafeText,
   standardDecisions,
@@ -164,7 +181,9 @@ function constraintsFor(field: SchemaField): SchemaFieldConstraints {
   return {
     kind: field.kind,
     required: field.required,
-    requireTrueBoolean: true,
+    // A boolean key in JSON Schema `required` means "the key must be present",
+    // not "the value must be true" — `false` is a perfectly good answer.
+    requireTrueBoolean: false,
     minLength: field.minLength,
     maxLength: field.maxLength,
     minimum: field.minimum,
@@ -222,8 +241,11 @@ function inputTypeForField(field: SchemaField): string {
 
 function usesSingleLineInput(field: SchemaField): boolean {
   if (field.kind === 'number' || field.kind === 'integer') return true;
-  if (field.format !== undefined) return true;
-  return field.maxLength !== undefined && field.maxLength <= 120;
+  if (field.kind !== 'string') return false;
+  if (field.format === 'textarea') return false;
+  // Ordinary strings are single-line inputs (like `SchemaSettingsForm`);
+  // only a long-form field earns a textarea.
+  return !(field.maxLength !== undefined && field.maxLength > 160);
 }
 
 function FieldControl({
@@ -250,13 +272,13 @@ function FieldControl({
         value={typeof value === 'string' ? value : ''}
         disabled={disabled}
         required={field.required}
+        placeholder="Select an option…"
         aria-label={field.label}
         onValueChange={(next) => {
           onChange(next);
           onBlur();
         }}
       >
-        <SelectItem value="">(choose…)</SelectItem>
         {field.options.map((option) => (
           <SelectItem key={option} value={option}>
             {option}
@@ -301,6 +323,25 @@ function FieldControl({
   );
 }
 
+/** A starting JSON document for the raw fallback: a schema example/default if the harness sent one, else `{}`. */
+export function initialRawJson(schema: unknown): string {
+  if (isRecord(schema)) {
+    if (isRecord(schema.default)) return JSON.stringify(schema.default, null, 2);
+    const examples = schema.examples;
+    if (Array.isArray(examples) && isRecord(examples[0])) return JSON.stringify(examples[0], null, 2);
+  }
+  return '{\n  \n}';
+}
+
+function schemaTextOf(schema: unknown): string | null {
+  if (schema === undefined) return null;
+  try {
+    return JSON.stringify(schema, null, 2) ?? null;
+  } catch {
+    return String(schema);
+  }
+}
+
 export function FormCard({ request, gates, answer, busy }: KindCardProps) {
   const parsed = parseForm(request.schema);
   const canSubmit = canOffer(gates, 'submitted');
@@ -316,7 +357,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [attempted, setAttempted] = useState(false);
 
-  const [raw, setRaw] = useState('');
+  const [raw, setRaw] = useState(() => initialRawJson(request.schema));
   const [rawTouched, setRawTouched] = useState(false);
 
   const fieldErrors = new Map<string, string | null>();
@@ -357,24 +398,97 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
     <AttentionFrame request={request}>
       <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-3">
         {parsed === null ? (
-          <Field
-            label="Form values (JSON object)"
-            htmlFor={`${formId}-json`}
-            required
-            hint="This schema cannot be drawn as controls directly. Enter a valid JSON object matching the expected fields."
-            error={visibleJsonError}
-          >
-            <Textarea
-              id={`${formId}-json`}
-              variant="mono"
-              value={raw}
+          <div className="space-y-2">
+            {schemaTextOf(request.schema) === null ? null : (
+              <Collapsible className="text-ui-2xs text-muted-foreground">
+                <CollapsibleTrigger
+                  variant="subtle"
+                  className="group/trig inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
+                >
+                  <CaretRight
+                    size={11}
+                    className="shrink-0 opacity-60 transition-transform group-data-[state=open]/trig:rotate-90"
+                    aria-hidden="true"
+                  />
+                  <span>View expected schema</span>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <div className="mt-1.5 space-y-1 rounded-md border border-border/70 bg-code p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ui-2xs text-muted-foreground">Expected schema</span>
+                      <CopyButton
+                        text={schemaTextOf(request.schema) ?? ''}
+                        label="Copy expected schema"
+                        className="shrink-0"
+                      />
+                    </div>
+                    <pre
+                      data-untrusted="text"
+                      className="max-h-48 overflow-auto font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+                    >
+                      {schemaTextOf(request.schema)}
+                    </pre>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            )}
+            <Field
+              label="JSON payload"
+              htmlFor={`${formId}-json`}
               required
-              onChange={(event) => setRaw(event.target.value)}
-              onBlur={() => setRawTouched(true)}
-              placeholder='{ "field": "value" }'
-              disabled={busy || !canSubmit}
-            />
-          </Field>
+              hint="This schema cannot be drawn as controls directly. Enter a valid JSON object matching the expected fields."
+              error={visibleJsonError}
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-ui-2xs text-muted-foreground">⌘↵ to submit</span>
+                  <span className="flex items-center gap-1.5">
+                    {rawTouched || attempted ? (
+                      <Badge
+                        variant={rawJsonError === null ? 'success-subtle' : 'destructive-subtle'}
+                        size="sm"
+                        className="shrink-0"
+                      >
+                        {rawJsonError === null ? 'Valid JSON' : 'Invalid JSON'}
+                      </Badge>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={busy || !canSubmit || rawJsonError !== null}
+                      className="touch-or-compact:min-h-10"
+                      onClick={() => {
+                        try {
+                          setRaw(JSON.stringify(JSON.parse(raw), null, 2));
+                        } catch {
+                          // The validity pill already says why Format is unavailable.
+                        }
+                      }}
+                    >
+                      Format
+                    </Button>
+                  </span>
+                </div>
+                <Textarea
+                  id={`${formId}-json`}
+                  variant="mono"
+                  value={raw}
+                  required
+                  onChange={(event) => setRaw(event.target.value)}
+                  onBlur={() => setRawTouched(true)}
+                  onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                      event.preventDefault();
+                      formRef.current?.requestSubmit();
+                    }
+                  }}
+                  placeholder='{ "field": "value" }'
+                  disabled={busy || !canSubmit}
+                />
+              </div>
+            </Field>
+          </div>
         ) : (
           <div className="space-y-3">
             {parsed.fields.map((field) => {
@@ -391,35 +505,39 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                   field.description !== undefined || shownError !== null ? `${controlId}-desc` : undefined;
                 return (
                   <div key={field.key} className="space-y-1">
-                    <Label htmlFor={controlId} className="flex cursor-pointer items-center gap-2 font-normal">
-                      <Checkbox
+                    <div className="flex items-start justify-between gap-3 rounded-lg border border-border/70 bg-background/50 px-3 py-2.5">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <Label htmlFor={controlId} className="cursor-pointer text-ui-sm font-medium">
+                          {field.label}
+                          {field.required ? (
+                            <span aria-hidden="true" className="ml-1 text-destructive">
+                              *
+                            </span>
+                          ) : null}
+                        </Label>
+                        {field.description === undefined ? null : (
+                          <SafeText id={shownError === null ? descId : undefined} className="text-ui-xs">
+                            {field.description}
+                          </SafeText>
+                        )}
+                      </div>
+                      <Switch
                         id={controlId}
                         checked={values[field.key] === true}
                         disabled={busy || !canSubmit}
                         aria-invalid={shownError !== null ? true : undefined}
                         aria-describedby={descId}
                         aria-required={field.required || undefined}
+                        aria-label={field.label}
+                        className="mt-0.5 shrink-0"
                         onCheckedChange={(checked) => {
                           updateValue(checked);
                           markTouched();
                         }}
                       />
-                      <span className="text-ui-sm">
-                        {field.label}
-                        {field.required ? (
-                          <span aria-hidden="true" className="ml-1 text-destructive">
-                            *
-                          </span>
-                        ) : null}
-                      </span>
-                    </Label>
-                    {field.description === undefined ? null : (
-                      <SafeText id={shownError === null ? descId : undefined} className="text-ui-xs pl-6">
-                        {field.description}
-                      </SafeText>
-                    )}
+                    </div>
                     {shownError === null ? null : (
-                      <p id={descId} role="alert" className="pl-6 text-ui-xs text-destructive">
+                      <p id={descId} role="alert" className="text-ui-xs text-destructive">
                         {shownError}
                       </p>
                     )}
@@ -455,14 +573,18 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                           <Label
                             key={option}
                             htmlFor={optionId}
-                            className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-background/50 px-2.5 py-2 font-normal transition-colors hover:bg-accent/35"
+                            className={cn(
+                              'flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color] duration-(--duration-fast) coarse:min-h-11',
+                              isChecked
+                                ? 'border-foreground/25 bg-accent/65'
+                                : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+                            )}
                           >
                             <Checkbox
                               id={optionId}
                               checked={isChecked}
                               disabled={busy || !canSubmit}
                               aria-invalid={shownError !== null ? true : undefined}
-                              className="mt-0.5"
                               onCheckedChange={(checked) => {
                                 updateValue(
                                   checked
@@ -510,24 +632,25 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
           </div>
         )}
 
-        {canSubmit ? (
-          <Button type="submit" size="sm" disabled={busy}>
-            Submit form
-          </Button>
-        ) : (
-          <p className="text-ui-xs text-muted-foreground">
-            This harness does not accept form submissions, so they are not offered.
-          </p>
-        )}
+        <AttentionActionFooter
+          request={request}
+          gates={gates}
+          answer={answer}
+          busy={busy}
+          specs={standardDecisions(request)}
+          leading={
+            canSubmit ? (
+              <Button type="submit" size="sm" disabled={busy} className="touch-or-compact:min-h-10">
+                Submit form
+              </Button>
+            ) : (
+              <p className="text-ui-xs text-muted-foreground">
+                This harness does not accept form submissions, so they are not offered.
+              </p>
+            )
+          }
+        />
       </form>
-
-      <DecisionControls
-        request={request}
-        gates={gates}
-        answer={answer}
-        busy={busy}
-        specs={standardDecisions(request)}
-      />
       <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );

@@ -17,9 +17,18 @@ export {
   PERSISTENCE_LABEL,
   persistenceExplanation,
 } from './capabilities.ts';
-export { KIND_LABEL, kindLabel } from './card-shell.tsx';
+export {
+  ATTENTION_KIND_SPEC,
+  AttentionKindIcon,
+  type AttentionKindSpec,
+  attentionKindSpec,
+  KIND_LABEL,
+  kindLabel,
+  useExpiryCountdown,
+  useNow,
+} from './card-shell.tsx';
 export { AttentionCard, type AttentionCardProps } from './dispatcher.tsx';
-export type { AnswerIntent } from './encoding.ts';
+export type { AnswerIntent, OutcomeLabelContext } from './encoding.ts';
 export {
   answersBody,
   approvedBody,

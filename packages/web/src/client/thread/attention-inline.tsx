@@ -13,12 +13,12 @@
 
 import type { Acceptance, AttentionAnswerBody, Block } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Badge } from '@dirijen/web-sdk/ui';
+import { Badge, Overridable } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CircleNotch } from '@phosphor-icons/react';
+import { CheckCircle, CircleNotch, Clock, XCircle } from '@phosphor-icons/react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
-import { kindLabel, SafeText } from '../attention/card-shell.tsx';
+import { kindLabel } from '../attention/card-shell.tsx';
 import { AttentionCard } from '../attention/dispatcher.tsx';
 import { type AnswerIntent, encodeIntent, outcomeSummary } from '../attention/encoding.ts';
 import { FeedbackBanner } from '../attention/feedback-banner.tsx';
@@ -50,48 +50,76 @@ function useAttentionSlot(): AttentionSlot | null {
   return useContext(AttentionSlotContext);
 }
 
-function Header({ children }: { children: ReactNode }) {
-  return <div className="mb-3 flex items-center gap-2">{children}</div>;
+function settledIcon(outcome: AttentionBlock['outcome']): ReactNode {
+  if (outcome === undefined)
+    return <Clock size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
+  switch (outcome.type) {
+    case 'selected':
+    case 'answers':
+    case 'submitted':
+    case 'approved':
+      return <CheckCircle size={14} className="shrink-0 text-positive" aria-hidden="true" />;
+    case 'deferred':
+      return <Clock size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
+    case 'rejected':
+    case 'cancelled':
+    case 'timed_out':
+      return <XCircle size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
+  }
 }
 
-/** A settled request, as it appears once core has recorded an outcome. */
-function SettledCard({ block }: { block: AttentionBlock }) {
+function SettledReceipt({ block }: { block: AttentionBlock }) {
+  const summary =
+    block.outcome === undefined
+      ? ''
+      : outcomeSummary(block.outcome, { options: block.options, questions: block.questions });
   return (
     <div
       data-block="attention"
       data-settled="true"
-      className="rounded-lg border border-border bg-muted/40 p-3"
+      data-attention-id={block.requestId}
+      className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-1.5 text-ui-xs"
     >
-      <Header>
-        <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-muted-foreground">
-          {block.title}
+      {settledIcon(block.outcome)}
+      <span data-untrusted="text" className="min-w-0 flex-1 truncate text-muted-foreground">
+        {block.title}
+      </span>
+      {summary === '' ? null : (
+        <span data-untrusted="text" className="shrink-0 font-medium text-foreground">
+          {summary}
         </span>
-        <Badge variant="outline" className="shrink-0">
-          {kindLabel(block.kind)}
-        </Badge>
-      </Header>
-      {block.detail === undefined ? null : <SafeText className="mb-1">{block.detail}</SafeText>}
-      <div className="text-ui-2xs text-muted-foreground">
-        {block.outcome === undefined ? '' : outcomeSummary(block.outcome)}
-      </div>
+      )}
+      <Badge variant="outline" size="sm" className="shrink-0">
+        {kindLabel(block.kind)}
+      </Badge>
     </div>
+  );
+}
+
+/** A settled request: quiet 1-line audit receipt, overridable by plugins. */
+function SettledCard({ block }: { block: AttentionBlock }) {
+  return (
+    <Overridable id="attention.settled" props={{ block }} fallback={() => <SettledReceipt block={block} />} />
   );
 }
 
 /** A block with no live request behind it: answered elsewhere, or gone. */
 function GoneCard({ block, note }: { block: AttentionBlock; note: string }) {
   return (
-    <div data-block="attention" data-live="false" className="rounded-lg border border-border p-3">
-      <Header>
-        <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-muted-foreground">
-          {block.title}
-        </span>
-        <Badge variant="outline" className="shrink-0">
-          {kindLabel(block.kind)}
-        </Badge>
-      </Header>
-      {block.detail === undefined ? null : <SafeText className="mb-1">{block.detail}</SafeText>}
-      <div className="text-ui-2xs text-muted-foreground">{note}</div>
+    <div
+      data-block="attention"
+      data-live="false"
+      data-attention-id={block.requestId}
+      className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-1.5 text-ui-xs"
+    >
+      <Clock size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span data-untrusted="text" className="min-w-0 flex-1 truncate text-muted-foreground">
+        {block.title}
+      </span>
+      <span className="shrink-0 text-muted-foreground">{note}</span>
+      <Badge variant="outline" size="sm" className="shrink-0">
+        {kindLabel(block.kind)}
+      </Badge>
     </div>
   );
 }
@@ -134,7 +162,7 @@ export function AttentionInline({ block }: { block: AttentionBlock }) {
   }
 
   return (
-    <div className="space-y-2" data-live="true">
+    <div className="space-y-2" data-live="true" data-attention-id={block.requestId}>
       {busy ? (
         <div className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
           <CircleNotch size={12} className="shrink-0 animate-spin text-info" aria-hidden="true" />

@@ -12,13 +12,13 @@
 
 import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from 'react';
 import { useFieldFocus } from '../lib/use-field-focus.ts';
 import { canOffer } from './capabilities.ts';
 import {
+  AttentionActionFooter,
   AttentionFrame,
   CardLifecycleFooter,
-  DecisionControls,
   type KindCardProps,
   SafeText,
   standardDecisions,
@@ -100,7 +100,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
         {questions.length === 0 ? (
           <p className="text-ui-sm text-muted-foreground">This question arrived with no prompts.</p>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-border/50">
             {questions.map((question, qIdx) => {
               const value = values[question.id];
               const answered = isAnswered(question, value);
@@ -110,11 +110,17 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
               const controlId = `${cardId}-${question.id}-control`;
 
               return (
-                <div key={question.id} className="space-y-1.5">
-                  {question.header === undefined ? null : (
-                    <div data-untrusted="text" className="text-ui-xs font-medium text-muted-foreground">
-                      {questions.length > 1 ? `${qIdx + 1}. ` : null}
-                      {question.header}
+                <div key={question.id} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
+                  {question.header === undefined && questions.length <= 1 ? null : (
+                    <div className="flex items-baseline gap-1.5 text-ui-xs font-medium text-muted-foreground">
+                      {questions.length > 1 ? (
+                        <span className="shrink-0 tabular-nums">{qIdx + 1}.</span>
+                      ) : null}
+                      {question.header === undefined ? null : (
+                        <span data-untrusted="text" className="min-w-0">
+                          {question.header}
+                        </span>
+                      )}
                     </div>
                   )}
                   <SafeText id={promptId} className="text-foreground">
@@ -131,6 +137,12 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                       aria-invalid={showError ? true : undefined}
                       onChange={(event) => setValue(question.id, event.target.value)}
                       onBlur={() => setTouched((prev) => ({ ...prev, [question.id]: true }))}
+                      onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                          event.preventDefault();
+                          formRef.current?.requestSubmit();
+                        }
+                      }}
                       placeholder="Type your answer"
                       enterKeyHint="done"
                       disabled={busy || !canAnswer}
@@ -149,9 +161,13 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                             key={option.id}
                             htmlFor={optionId}
                             className={cn(
-                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
+                              'flex cursor-pointer gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
+                              // The 16px control and the first text line (~17px) share a
+                              // centre; no top margin — it lands on the inner input of
+                              // the control's fixed-size wrapper and half-shifts it.
+                              option.detail === undefined ? 'items-center' : 'items-start',
                               selected
-                                ? 'border-transparent bg-accent'
+                                ? 'border-foreground/25 bg-accent/65'
                                 : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
                             )}
                           >
@@ -160,7 +176,6 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                               checked={selected}
                               disabled={busy || !canAnswer}
                               aria-invalid={showError ? true : undefined}
-                              className="mt-0.5"
                               onCheckedChange={(checked) => {
                                 const current = Array.isArray(value) ? value : [];
                                 setValue(
@@ -204,9 +219,13 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                             key={option.id}
                             htmlFor={optionId}
                             className={cn(
-                              'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
+                              'flex cursor-pointer gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
+                              // The 16px control and the first text line (~17px) share a
+                              // centre; no top margin — it lands on the inner input of
+                              // the control's fixed-size wrapper and half-shifts it.
+                              option.detail === undefined ? 'items-center' : 'items-start',
                               selected
-                                ? 'border-transparent bg-accent'
+                                ? 'border-foreground/25 bg-accent/65'
                                 : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
                             )}
                           >
@@ -214,7 +233,6 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                               id={optionId}
                               value={option.id}
                               aria-invalid={showError ? true : undefined}
-                              className="mt-0.5"
                             />
                             <span className="min-w-0 flex-1">
                               <span className="block text-ui-sm font-medium text-foreground">
@@ -245,25 +263,29 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {canAnswer ? (
-            <Button type="submit" size="xs" disabled={busy || questions.length === 0}>
-              Send answer
-            </Button>
-          ) : (
-            <p className="text-ui-2xs text-muted-foreground">
-              This harness does not accept question answers, so they are not offered.
-            </p>
-          )}
-
-          <DecisionControls
-            request={request}
-            gates={gates}
-            answer={answer}
-            busy={busy}
-            specs={standardDecisions(request)}
-          />
-        </div>
+        <AttentionActionFooter
+          request={request}
+          gates={gates}
+          answer={answer}
+          busy={busy}
+          specs={standardDecisions(request)}
+          leading={
+            canAnswer ? (
+              <Button
+                type="submit"
+                size="sm"
+                disabled={busy || questions.length === 0}
+                className="touch-or-compact:min-h-10"
+              >
+                Send answer
+              </Button>
+            ) : (
+              <p className="text-ui-2xs text-muted-foreground">
+                This harness does not accept question answers, so they are not offered.
+              </p>
+            )
+          }
+        />
       </form>
       <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>

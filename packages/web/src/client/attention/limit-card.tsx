@@ -7,9 +7,9 @@
  */
 import { canOffer } from './capabilities.ts';
 import {
+  AttentionActionFooter,
   AttentionFrame,
   CardLifecycleFooter,
-  DecisionControls,
   type DecisionSpec,
   type KindCardProps,
   OptionList,
@@ -18,14 +18,16 @@ import {
 
 export function LimitCard({ request, gates, answer, busy }: KindCardProps) {
   const specs: DecisionSpec[] = [];
-  if (canOffer(gates, 'approved')) specs.push({ intent: { kind: 'approved' }, label: 'Continue anyway' });
-  if (canOffer(gates, 'rejected')) specs.push({ intent: { kind: 'rejected' }, label: 'Stop here' });
+  if (canOffer(gates, 'approved'))
+    specs.push({ intent: { kind: 'approved' }, label: 'Continue anyway', tone: 'default' });
+  if (canOffer(gates, 'rejected'))
+    specs.push({ intent: { kind: 'rejected' }, label: 'Stop here', tone: 'outline' });
   specs.push(...standardDecisions(request));
 
   return (
     <AttentionFrame request={request}>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />
-      <DecisionControls request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
+      <AttentionActionFooter request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
       <CardLifecycleFooter request={request} now={Date.now()} />
     </AttentionFrame>
   );

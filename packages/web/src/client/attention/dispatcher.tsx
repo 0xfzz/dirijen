@@ -20,7 +20,13 @@ import { type ComponentType, useMemo } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { AuthCard } from './auth-card.tsx';
 import { type AttentionCapabilities, type AttentionGates, gatesFor } from './capabilities.ts';
-import { AttentionFrame, ExpiryNote, InformationOnlyCard, kindLabel, SafeText } from './card-shell.tsx';
+import {
+  AttentionFrame,
+  ExpiryNote,
+  InformationOnlyCard,
+  kindLabel,
+  useExpiryCountdown,
+} from './card-shell.tsx';
 import type { AttentionKind } from './contract.ts';
 import type { AnswerIntent } from './encoding.ts';
 import { FormCard } from './form-card.tsx';
@@ -58,7 +64,6 @@ const CARDS = {
 function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
   return (
     <AttentionFrame request={request} tone="danger">
-      {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
       <p className="text-ui-2xs text-destructive">
         This harness does not emit “{kindLabel(request.kind)}” requests, so there is nothing here it can
         accept an answer for.
@@ -71,7 +76,6 @@ function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
 function ExpiredCard({ request }: { request: AttentionRequest }) {
   return (
     <AttentionFrame request={request}>
-      {request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
       <ExpiryNote request={request} now={Date.now()} />
       <p className="text-ui-2xs text-muted-foreground">This request can no longer be answered.</p>
       <Badge variant="outline" className="w-fit">
@@ -88,10 +92,13 @@ function ExpiredCard({ request }: { request: AttentionRequest }) {
  */
 export function BuiltInAttentionView({ request, capabilities, answer, busy }: AttentionCardProps) {
   const gates = gatesFor(capabilities);
+  // Ticks only while a deadline exists, so the card swaps to ExpiredCard the
+  // moment the deadline passes without waiting for an external re-render.
+  const { expired } = useExpiryCountdown(request);
 
   // Expiry is checked before capability gating: an expired request is over
   // regardless of what the harness could have accepted.
-  if (request.expiresAt !== undefined && request.expiresAt <= Date.now()) {
+  if (expired) {
     return <ExpiredCard request={request} />;
   }
 
