@@ -25,7 +25,7 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 
 `server.ts` (`startServer()`) is the composition root:
 
-1. Resolves bind host, port, `stateDir` (default `~/.dirijen`), auth configuration, and `HarnessProvider` registry (`src/server/harness-registry.ts`, including plugin-contributed providers via `harness:provider`).
+1. Resolves bind host, port, `stateDir` (default `<cwd>/.dirijen`), auth configuration, and `HarnessProvider` registry (`src/server/harness-registry.ts`, including plugin-contributed providers via `harness:provider`).
 2. Opens the shared SQLite handle (`src/server/state/sqlite-db.ts` -> `<stateDir>/dirijen.db`) via the portable `SqlDriver` port (`bun:sqlite` on Bun, `node:sqlite` on Node).
 3. Constructs `createDirijen()`, `ClientState` (`src/server/client-state.ts`), `AuthService` (`src/server/auth.ts`), `LogBuffer` (`src/server/log-buffer.ts`), and `PluginManager` (`src/server/plugins/manager.ts`).
 4. Discovers and boots plugins in resolver order (`discovery.ts` &rarr; `resolvePluginOrder` &rarr; `onLoad` / `onStart`), staging plugin routes/middleware and `ServerHookPipeline` handlers.

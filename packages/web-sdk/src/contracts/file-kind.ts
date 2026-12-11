@@ -457,6 +457,26 @@ export function mimeTypeFor(name: string): string | null {
   return null;
 }
 
+/**
+ * Resolve a clean `type/subtype` media type for an attachment, falling back to
+ * filename-based MIME inference when the caller or browser supplied none or
+ * `'application/octet-stream'`.
+ */
+export function resolveAttachmentMediaType(rawMediaType: string | undefined, fileName?: string): string {
+  const base = rawMediaType?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const validDeclared = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(base) ? base : '';
+  if (validDeclared && validDeclared !== 'application/octet-stream') {
+    return validDeclared;
+  }
+  if (fileName) {
+    const inferred = mimeTypeFor(fileName)?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+    if (inferred && inferred !== 'application/octet-stream') {
+      return inferred;
+    }
+  }
+  return 'application/octet-stream';
+}
+
 const EXTENSION_LANGUAGE: Readonly<Record<string, string>> = {
   ts: 'ts',
   mts: 'ts',

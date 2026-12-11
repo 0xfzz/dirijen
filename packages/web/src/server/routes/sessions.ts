@@ -14,6 +14,18 @@ import {
   resumeNativeSchema,
 } from './session-schemas.ts';
 
+async function hydrateSession(
+  dirijen: Parameters<WireModule['register']>[1]['dirijen'],
+  sessionId: string,
+  warmup = true,
+) {
+  const prepared = await dirijen.sessions.prepare(sessionId, { warmup: false }).catch(() => null);
+  if (warmup) {
+    void dirijen.sessions.prepare(sessionId, { warmup: true }).catch(() => {});
+  }
+  return prepared;
+}
+
 export const sessionRoutes: WireModule = {
   name: 'sessions',
   register(app, { dirijen, clientState, hooks }) {
@@ -76,7 +88,8 @@ export const sessionRoutes: WireModule = {
         }
       }
       const decorated = await clientState.onSessionCreated(session, workspace.id);
-      return c.json(decorated, 201);
+      const hydrated = (await hydrateSession(dirijen, decorated.id)) ?? session;
+      return c.json(clientState.decorateSession(hydrated), 201);
     });
 
     app.post('/api/sessions/resume-latest', async (c) => {
@@ -99,7 +112,8 @@ export const sessionRoutes: WireModule = {
         { status: 409, code: 'INVALID_STATE', reason: 'session resume blocked by plugin hook' },
       );
       const resumed = await dirijen.sessions.resume(newest.id);
-      const decorated = await clientState.onResumed(resumed);
+      const hydrated = (await hydrateSession(dirijen, resumed.id)) ?? resumed;
+      const decorated = await clientState.onResumed(hydrated);
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: newest.id,
         action: 'resume' as const,
@@ -129,7 +143,8 @@ export const sessionRoutes: WireModule = {
         source: 'resume-native',
       });
       const decorated = await clientState.onSessionCreated(hookedImported, workspace.id);
-      return c.json(decorated, 201);
+      const hydrated = (await hydrateSession(dirijen, decorated.id)) ?? hookedImported;
+      return c.json(clientState.decorateSession(hydrated), 201);
     });
 
     app.get('/api/sessions/:id', async (c) => {
@@ -195,7 +210,17 @@ export const sessionRoutes: WireModule = {
         source: 'fork',
         parentId,
       });
-      return c.json(await clientState.onSessionCreated(forked, parentDecorated.workspaceId), 201);
+      const forkedDecorated = await clientState.onSessionCreated(forked, parentDecorated.workspaceId);
+      const hydrated = (await hydrateSession(dirijen, forkedDecorated.id)) ?? forked;
+      return c.json(clientState.decorateSession(hydrated), 201);
+    });
+
+    app.post('/api/sessions/:id/prepare', async (c) => {
+      const id = c.req.param('id');
+      const warmupParam = c.req.query('warmup');
+      const warmup = warmupParam === '1' || warmupParam === 'true';
+      const prepared = await dirijen.sessions.prepare(id, { warmup });
+      return c.json(clientState.decorateSession(prepared), 200);
     });
 
     app.post('/api/sessions/:id/resume', async (c) => {
@@ -207,7 +232,8 @@ export const sessionRoutes: WireModule = {
         { status: 409, code: 'INVALID_STATE', reason: 'session resume blocked by plugin hook' },
       );
       const resumed = await dirijen.sessions.resume(id);
-      const decorated = await clientState.onResumed(resumed);
+      const hydrated = (await hydrateSession(dirijen, resumed.id)) ?? resumed;
+      const decorated = await clientState.onResumed(hydrated);
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: id,
         action: 'resume' as const,

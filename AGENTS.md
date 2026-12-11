@@ -7,7 +7,7 @@ This file defines universal privacy, code-quality, dependency, and verification 
 ## 1. Hygiene & Privacy (Strict)
 
 - **Never commit local machine information.** Do not hardcode home directory paths (`/home/<user>`, `/Users/<user>`, `C:\Users\...`), OS usernames, personal emails, private workspace/project/tracker names, local hostnames or IPs, secrets, tokens, credentials, or local personal skill/plugin lists in source, docs, comments, tests, or fixtures.
-- **Keep local runtime data gitignored.** Environment overrides, local state, caches, attachments, databases, and logs belong solely in gitignored paths (such as `.state/`, `.env`, `.env.*` excluding templates).
+- **Keep local runtime data gitignored.** Environment overrides, local state, caches, attachments, databases, and logs belong solely in gitignored paths (such as `.dirijen/`, `.ansambel/`, `.state/`, `.env`, `.env.*` excluding templates).
 - **Use synthetic placeholders in tracked files.** Tests, docs, and captured fixtures must use neutral paths and identifiers (`/workspace`, `/tmp/...`, `/home/user/...`, `example.com`). Sanitize captured artifacts before committing.
 
 ---

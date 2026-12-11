@@ -102,6 +102,16 @@ export const adapterRoutes: WireModule = {
       return c.json(await dirijen.adapters.listNative(c.req.param('id'), q.cwd ? { cwd: q.cwd } : {}));
     });
 
+    app.get('/api/adapters/:id/commands', async (c) => {
+      const q = parseQuery(c, nativeQuerySchema);
+      return c.json(await dirijen.adapters.commands(c.req.param('id'), q.cwd ? { cwd: q.cwd } : {}));
+    });
+
+    app.get('/api/adapters/:id/mcp', async (c) => {
+      const q = parseQuery(c, nativeQuerySchema);
+      return c.json(await dirijen.adapters.mcpServers(c.req.param('id'), q.cwd ? { cwd: q.cwd } : {}));
+    });
+
     app.post('/api/adapters/:id/login', async (c) => {
       const id = c.req.param('id');
       const hooked = await runBeforeHook(

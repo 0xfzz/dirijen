@@ -14,7 +14,7 @@
 
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   type DirijenPluginManifest,
   type DiscoveredPlugin,
@@ -155,16 +155,26 @@ export async function discoverPlugins(sources: readonly PluginSource[]): Promise
   return results;
 }
 
-/** Default sources rooted at `cwd` + `home`. */
+/** Default sources rooted at `cwd` + `home` (with optional host fallback plugins dir). */
 export function defaultPluginSources(
   cwd: string,
   home: string,
   cliDirs: readonly string[] = [],
+  hostPluginsDir?: string,
 ): PluginSource[] {
-  return [
+  const sources: PluginSource[] = [
     ...cliDirs.map((dir) => ({ type: 'cli' as const, dir })),
     { type: 'workspace', dir: join(cwd, 'plugins') },
-    { type: 'workspace', dir: join(cwd, '.dirijen', 'plugins') },
-    { type: 'user', dir: join(home, '.dirijen', 'plugins') },
+    { type: 'workspace', dir: join(cwd, '.ansambel', 'plugins') },
   ];
+  if (
+    hostPluginsDir !== undefined &&
+    resolve(hostPluginsDir) !== resolve(cwd, 'plugins') &&
+    resolve(hostPluginsDir) !== resolve(cwd, '.ansambel', 'plugins') &&
+    existsSync(hostPluginsDir)
+  ) {
+    sources.push({ type: 'workspace', dir: hostPluginsDir });
+  }
+  sources.push({ type: 'user', dir: join(home, '.dirijen', 'plugins') });
+  return sources;
 }

@@ -19,7 +19,7 @@ const sheetVariants = cva(
         responsive:
           `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0`,
         right:
-          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] max-w-none rounded-none border-l border-border shadow-elev-panel",
+          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] touch-or-compact:w-full max-w-none rounded-none border-l border-border shadow-elev-panel",
         left:
           "top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-r border-border shadow-elev-3",
       },
@@ -61,7 +61,9 @@ function Sheet({
         returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         node.showModal();
         if (
-          document.activeElement?.closest('[data-slot="sheet-header"], [data-slot="sidebar-header"]') !== null
+          document.activeElement?.closest(
+            '[data-slot="sheet-header"], [data-slot="sidebar-header"], [data-ui="inspector-header"]',
+          ) !== null
         ) {
           node.focus({ preventScroll: true });
         }

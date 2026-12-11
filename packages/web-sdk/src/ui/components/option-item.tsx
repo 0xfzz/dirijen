@@ -36,7 +36,7 @@ export function OptionListItem({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'h-auto min-h-9 w-full select-none items-start justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal whitespace-normal coarse:min-h-11 coarse:py-2',
+        'h-auto min-h-9 w-full select-none items-start justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal whitespace-normal touch-or-compact:min-h-11 touch-or-compact:py-2',
         selected ? 'bg-accent font-medium text-foreground' : 'text-foreground',
         className,
       )}

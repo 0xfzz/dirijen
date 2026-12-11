@@ -19,6 +19,7 @@
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AdapterSource } from '@dirijen/core';
 import {
   ADAPTER_SOURCE_RANK,
@@ -263,13 +264,19 @@ async function builtinCandidates(root: string): Promise<string[]> {
  * actually shipped in without hardcoding either convention, and stops as soon as
  * a scan would yield something.
  */
-async function findBuiltinRoot(start: string): Promise<string> {
-  let dir = start;
-  for (let depth = 0; depth < 4; depth += 1) {
-    if ((await builtinCandidates(dir)).length > 0) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
+const HOST_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+async function findBuiltinRoot(start: string, hostRoot = HOST_PACKAGE_ROOT): Promise<string> {
+  // Check caller `cwd` ancestors first so an embedded/local workspace overrides,
+  // then fall back to where `@dirijen/web` itself is installed.
+  for (const seed of [start, hostRoot]) {
+    let dir = resolve(seed);
+    for (let depth = 0; depth < 4; depth += 1) {
+      if ((await builtinCandidates(dir)).length > 0) return dir;
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
   }
   return start;
 }
@@ -303,7 +310,7 @@ export function defaultHarnessSources(options: HarnessDiscoveryOptions): Harness
   }
   sources.push(
     { type: 'workspace', dir: join(options.cwd, 'adapters') },
-    { type: 'workspace', dir: join(options.cwd, '.dirijen', 'adapters') },
+    { type: 'workspace', dir: join(options.cwd, '.ansambel', 'adapters') },
     { type: 'user', dir: join(options.home, '.dirijen', 'adapters') },
   );
   return sources;

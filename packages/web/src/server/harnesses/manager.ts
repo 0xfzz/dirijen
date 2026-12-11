@@ -746,7 +746,7 @@ export async function createAdapterHarnessManager(
           if (target.adapter === null) {
             throw new HttpError(409, 'ADAPTER_DISABLED', `harness '${target.id}' is not loaded`);
           }
-          target.probe = await dirijen.adapters.get(target.id).then((info) => info.probe);
+          target.probe = await dirijen.adapters.refresh(target.id).then((info) => info.probe);
           const snapshot = await snapshotOf(target);
           return {
             result: snapshot,

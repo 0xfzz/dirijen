@@ -38,7 +38,7 @@ export function SearchInput({
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
         className={cn(
-          'h-8 border-transparent bg-secondary pl-8 shadow-none hover:border-control-border/60 hover:bg-secondary/90 focus-visible:border-ring focus-visible:bg-control compact:text-ui-sm coarse:h-11 touch-or-compact:text-ui-xl',
+          'h-8 border-transparent bg-secondary pl-8 shadow-none hover:border-control-border/60 hover:bg-secondary/90 focus-visible:border-ring focus-visible:bg-control compact:text-ui-sm touch-or-compact:h-9 coarse:h-11 touch-or-compact:text-ui-xl',
           value !== '' || showHint ? 'pr-9' : 'pr-3',
           className,
         )}

@@ -40,7 +40,7 @@ export function ChoiceChipGroup({
   return (
     <fieldset
       data-slot="choice-chip-group"
-      className={cn('flex flex-wrap items-center gap-1.5 border-0 p-0', className)}
+      className={cn('flex min-w-0 w-full flex-wrap items-center gap-1.5 border-0 p-0', className)}
       aria-label={ariaLabel}
     >
       {items.map((item) => {
@@ -57,7 +57,7 @@ export function ChoiceChipGroup({
             title={item.title}
             onClick={() => onSelect(item.id)}
             className={cn(
-              'max-w-full border border-transparent shadow-none transition-[color,background-color,transform] coarse:before:-inset-y-1.5',
+              'min-w-0 max-w-full overflow-hidden border border-transparent shadow-none transition-[color,background-color,transform] coarse:before:-inset-y-1.5',
               density === 'compact'
                 ? 'h-7 min-h-0 gap-1 px-2.5 py-0.5 text-ui-xs font-medium'
                 : 'h-8 min-h-0 gap-1.5 px-3 py-1 text-ui-sm font-medium coarse:h-9',
@@ -71,7 +71,7 @@ export function ChoiceChipGroup({
             ) : item.icon !== undefined ? (
               <span className="shrink-0 opacity-75">{item.icon}</span>
             ) : null}
-            <span className="truncate">{item.label}</span>
+            <span className="min-w-0 truncate">{item.label}</span>
             {item.badge === undefined ? null : (
               <Badge
                 variant={active ? 'outline' : 'secondary'}

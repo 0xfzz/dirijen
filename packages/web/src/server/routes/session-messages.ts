@@ -2,7 +2,8 @@
  * Session prompt execution, message/history/export projection, drafts, and prompt history routes.
  */
 
-import type { PromptOpts, Turn } from '@dirijen/core';
+import type { Dirijen, PromptOpts, Turn } from '@dirijen/core';
+import type { SessionAuthSnapshot } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
@@ -14,6 +15,20 @@ import {
   promptSchema,
   updateDraftSchema,
 } from './session-schemas.ts';
+
+async function resolveSessionAuthSnapshot(
+  dirijen: Dirijen,
+  adapterId: string,
+): Promise<SessionAuthSnapshot | undefined> {
+  const info = await dirijen.adapters.get(adapterId).catch(() => null);
+  const auth = info?.probe?.installed ? info.probe.auth : undefined;
+  if (auth?.state !== 'authenticated') return undefined;
+  return {
+    mode: auth.mode,
+    ...(auth.account ? { account: auth.account } : {}),
+    ...(auth.provider ? { provider: auth.provider } : {}),
+  };
+}
 
 export const sessionMessageRoutes: WireModule = {
   name: 'session-messages',
@@ -78,7 +93,11 @@ export const sessionMessageRoutes: WireModule = {
             new Promise<'queued'>((resolveRace) => setImmediate(() => resolveRace('queued'))),
           ]);
           if (early === 'queued') {
-            await clientState.onPromptSubmitted(id, rawText);
+            const existingSnap = clientState.decorateSession(before).authSnapshot;
+            const authSnapshot = existingSnap
+              ? undefined
+              : await resolveSessionAuthSnapshot(dirijen, before.adapterId);
+            await clientState.onPromptSubmitted(id, rawText, authSnapshot);
             await runAfterHook(hooks, 'session.afterPrompt', { sessionId: id, queued: true });
             return c.json({ sessionId: id, queued: true, accepted: true, state: before.state }, 202);
           }
@@ -105,7 +124,11 @@ export const sessionMessageRoutes: WireModule = {
         }
       }
 
-      await clientState.onPromptSubmitted(id, rawText);
+      const existingSnap = clientState.decorateSession(before).authSnapshot;
+      const authSnapshot = existingSnap
+        ? undefined
+        : await resolveSessionAuthSnapshot(dirijen, before.adapterId);
+      await clientState.onPromptSubmitted(id, rawText, authSnapshot);
       let finalTurn = turn;
       if (hooks !== undefined) {
         const hooked = (await hooks.run('session.afterPrompt', { sessionId: id, turn: finalTurn })) as {

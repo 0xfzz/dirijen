@@ -47,7 +47,7 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Honor `X-Forwarded-*` proxy headers |
 | `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only `layer === 'builtin'` plugins |
 | `--plugin` | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin directory / root (repeatable CLI flag or comma-separated env var) |
-| `--state-dir` | `DIRIJEN_STATE_DIR` | `~/.dirijen` | SQLite & attachment state directory |
+| `--state-dir` | `DIRIJEN_STATE_DIR` | `<cwd>/.dirijen` | SQLite & attachment state directory |
 | `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in milliseconds |
 
 Additional auth env vars (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`, `DIRIJEN_WEB_REFRESH_TTL_SECONDS`, `DIRIJEN_WEB_MAX_SESSION_SECONDS`, `DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP`, `DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL`, `DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS`, `DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS`) are configured in `server.ts`.

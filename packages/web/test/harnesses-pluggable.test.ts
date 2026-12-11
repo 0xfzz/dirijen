@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createServerHookPipeline } from '@dirijen/web-sdk/server';
 import { startServer } from '../server.ts';
+import { discoverHarnesses } from '../src/server/harnesses/discovery.ts';
 
 /**
  * A harness package as a BYO author would write it: a manifest, two icons, and
@@ -603,4 +604,13 @@ export function onStart(ctx) {
     await rm(stateDir, { recursive: true, force: true });
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('discoverHarnesses falls back to host root for builtin adapters when launched from an arbitrary cwd', async (t) => {
+  const externalCwd = await mkdtemp(join(tmpdir(), 'dirijen-external-cwd-'));
+  t.after(() => rm(externalCwd, { recursive: true, force: true }));
+
+  const discovered = await discoverHarnesses([], { cwd: externalCwd });
+  const builtins = discovered.filter((entry) => entry.source === 'builtin');
+  assert.ok(builtins.length > 0, 'shipped builtin adapters must still be discovered outside the host repo');
 });

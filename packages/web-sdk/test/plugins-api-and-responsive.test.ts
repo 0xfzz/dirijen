@@ -7,6 +7,7 @@ import {
   type PluginInstallPreview,
   type PluginListResponse,
   type PluginSnapshot,
+  resolveAttachmentMediaType,
 } from '@dirijen/web-sdk';
 import { createClient, createPluginsApi, type PluginsApi, type WireClient } from '@dirijen/web-sdk/client';
 import {
@@ -141,4 +142,12 @@ test('consolidated MIME helpers cover static/plugin assets and attachment extens
   assert.equal(extensionForMimeType('image/png; charset=binary'), '.png');
   assert.equal(extensionForMimeType('application/pdf'), '.pdf');
   assert.equal(extensionForMimeType('application/x-unknown'), '');
+  assert.equal(resolveAttachmentMediaType('', 'flow.drawio'), 'text/plain');
+  assert.equal(resolveAttachmentMediaType('application/octet-stream', 'flow.drawio'), 'text/plain');
+  assert.equal(resolveAttachmentMediaType('application/octet-stream', 'photo.webp'), 'image/webp');
+  assert.equal(resolveAttachmentMediaType('image/png; charset=binary', 'shot.png'), 'image/png');
+  assert.equal(
+    resolveAttachmentMediaType('application/octet-stream', 'archive.xyz'),
+    'application/octet-stream',
+  );
 });

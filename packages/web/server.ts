@@ -49,7 +49,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export interface StartOptions {
   port?: number;
   host?: string;
-  /** Where core persists sessions, auth families, and the event log. */
+  /** Working directory for default `.dirijen` state and project-local discovery; defaults to `process.cwd()`. */
+  cwd?: string;
+  /** Where core persists sessions, auth families, attachments, and the event log. Defaults to `<cwd>/.dirijen`. */
   stateDir?: string;
   /** Passphrase verified at `/api/auth/login` to issue access + refresh tokens. */
   password?: string;
@@ -134,7 +136,11 @@ async function resolvePasswordOption(opts: StartOptions): Promise<string | undef
 export async function startServer(opts: StartOptions = {}): Promise<Running> {
   const host = opts.host ?? '127.0.0.1';
   const port = opts.port ?? 8788;
-  const stateDir = opts.stateDir ?? process.env.DIRIJEN_STATE_DIR ?? join(homedir(), '.dirijen');
+  const cwd = resolve(opts.cwd ?? process.cwd());
+  const configuredStateDir = opts.stateDir ?? envNonEmpty(process.env.DIRIJEN_STATE_DIR);
+  const homeDir = envNonEmpty(process.env.HOME) ?? envNonEmpty(process.env.USERPROFILE) ?? homedir();
+  const stateDir =
+    configuredStateDir !== undefined ? resolve(cwd, configuredStateDir) : join(homeDir, '.dirijen');
   const turnTimeoutMs =
     opts.turnTimeoutMs ?? Number(process.env.DIRIJEN_WEB_TURN_TIMEOUT_MS ?? 5 * 60 * 1000);
   const isLoopback = LOOPBACK.has(host);
@@ -176,8 +182,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       ...(opts.auth ?? {}),
     });
 
+    const hostPluginsDir = resolve(HERE, '..', '..', 'plugins');
     const pluginSources =
-      opts.pluginSources ?? defaultPluginSources(process.cwd(), homedir(), opts.pluginDirs ?? []);
+      opts.pluginSources ?? defaultPluginSources(cwd, homedir(), opts.pluginDirs ?? [], hostPluginsDir);
 
     // Explicitly supplied wrappers/providers still win: an embedding host passes
     // CONSTRUCTED adapters, not a discovery root. Everything else — including the
@@ -209,7 +216,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     const harnessSources =
       opts.harnessSources ??
       defaultHarnessSources({
-        cwd: process.cwd(),
+        cwd,
         home: homedir(),
         cliSpecs: opts.adapters ?? [],
         cliDirs: opts.adapterDirs ?? [],
@@ -224,7 +231,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
             dirijen,
             db: webDb.db,
             sources: harnessSources,
-            cwd: process.cwd(),
+            cwd,
             ...(opts.noDefaultAdapters !== undefined
               ? { noDefaultAdapters: opts.noDefaultAdapters }
               : {}),
@@ -245,7 +252,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       logBuffer,
       version: serverVersion,
       startedAt: Date.now(),
-      cwd: process.cwd(),
+      cwd,
       defaultTurnTimeoutMs: turnTimeoutMs,
       sources: pluginSources,
       safeMode: opts.safeMode ?? false,
@@ -264,6 +271,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       logBuffer,
       auth,
       webRoot: join(HERE, 'public'),
+      cwd,
       version: serverVersion,
       startedAt: Date.now(),
       turnTimeoutMs,

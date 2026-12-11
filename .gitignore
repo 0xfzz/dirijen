@@ -10,6 +10,7 @@ coverage/
 # Runtime state written by the sample server (sessions, events, lock file)
 .state/
 .dirijen/
+.ansambel/
 
 # Local planning artifacts and PRDs
 .artifact/

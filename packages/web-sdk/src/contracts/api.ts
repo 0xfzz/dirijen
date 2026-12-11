@@ -208,12 +208,19 @@ export interface Message extends CoreMessage {
   syntheticText?: boolean;
 }
 
+export interface SessionAuthSnapshot {
+  mode: string;
+  account?: string;
+  provider?: string;
+}
+
 export interface Session extends Omit<CoreSession, 'state'> {
   workspaceId: string;
   state: CoreSession['state'] | 'done';
   seen: boolean;
   archived?: boolean;
   titleSource?: 'user' | 'harness';
+  authSnapshot?: SessionAuthSnapshot;
 }
 
 export interface SessionFilter {

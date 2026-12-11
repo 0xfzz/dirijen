@@ -1,4 +1,6 @@
-# The server owns one stateDir. Delete it and the sessions are gone.
+# The server owns one global stateDir (default `$HOME/.dirijen`), and workspace-scoped files live in `<cwd>/.ansambel`.
+.dirijen/
+.ansambel/
 .state/
 
 # Local environment overrides

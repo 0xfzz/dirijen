@@ -399,6 +399,18 @@ test('attachments: upload, preview, prompt submission, persistence, capability g
   assert.equal(preview.headers.get('content-type'), 'image/png');
   assert.deepEqual(Buffer.from(await preview.arrayBuffer()), pngBytes);
 
+  // Non-image upload with missing/generic MIME infers its known media type from filename.
+  const drawioBytes = Buffer.from('<mxfile><diagram id="d1"/></mxfile>', 'utf8');
+  const drawioRes = await b.fetch('/api/attachments?name=flow.drawio', {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: drawioBytes,
+  });
+  assert.equal(drawioRes.status, 201);
+  const drawioUploaded = (await drawioRes.json()) as typeof uploaded;
+  assert.equal(drawioUploaded.mediaType, 'text/plain');
+  await b.call(drawioUploaded.previewUrl, { method: 'DELETE' });
+
   // 2. Deleting an unreferenced draft removes it immediately.
   const delDraft = await b.call(uploaded.previewUrl, { method: 'DELETE' });
   assert.equal(delDraft.status, 204);

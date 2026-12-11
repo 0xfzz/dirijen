@@ -283,6 +283,11 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
         if (!found) throw Object.assign(new Error(`Unknown adapter: ${id}`), { code: 'NOT_FOUND' });
         return found;
       },
+      refresh: async (id) => {
+        const found = adapters.find((a) => a.id === id);
+        if (!found) throw Object.assign(new Error(`Unknown adapter: ${id}`), { code: 'NOT_FOUND' });
+        return found;
+      },
       register: async (adapter) => {
         void adapter;
       },
@@ -290,6 +295,8 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       models: async () => [{ id: 'synthetic-fast', name: 'Synthetic Fast' }],
       login: async () => ({ ok: true, detail: 'ok' }),
       listNative: async () => [],
+      commands: async () => [],
+      mcpServers: async () => [],
     },
     sessions: {
       create: async (init) =>
@@ -382,6 +389,11 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       shell: async () => {},
       stopTask: async () => {},
       mcpServers: async () => [],
+      prepare: async (id) => {
+        const s = sessions.get(id);
+        if (!s) throw Object.assign(new Error(`Session not found: ${id}`), { code: 'NOT_FOUND' });
+        return s;
+      },
       delete: async (id) => {
         sessions.delete(id);
         messagesBySession.delete(id);

@@ -41,6 +41,7 @@ export interface SessionApi {
   setConfig(id: string, body: SetConfigBody): Promise<SessionResponse>;
   commands(id: string): Promise<CommandsResponse>;
   mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpStatusResponse>;
+  prepareSession(id: string, opts?: { warmup?: boolean }): Promise<SessionResponse>;
   fork(id: string, body?: ForkBody): Promise<SessionResponse>;
   /** Resolves with what the harness reported, so the caller can say what happened. */
   compact(id: string): Promise<CompactionOutcome>;
@@ -110,6 +111,11 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
       transport.call(
         'GET',
         `/api/sessions/${enc(id)}/mcp${query({ refresh: opts.refresh ? 1 : undefined })}`,
+      ),
+    prepareSession: (id, opts = {}) =>
+      transport.call(
+        'POST',
+        `/api/sessions/${enc(id)}/prepare${query({ warmup: opts.warmup ? 1 : undefined })}`,
       ),
     fork: (id, body = {}) => transport.call('POST', `/api/sessions/${enc(id)}/fork`, body),
     compact: (id) => transport.call<CompactionOutcome>('POST', `/api/sessions/${enc(id)}/compact`),

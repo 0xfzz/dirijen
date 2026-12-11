@@ -17,7 +17,7 @@ function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
 }
 
 const itemVariants = cva(
-  "relative flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 coarse:min-h-10 coarse:py-2 coarse:text-ui-md",
+  "relative flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
   {
     variants: {
       variant: {
@@ -136,7 +136,7 @@ function SubTrigger({
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       className={cn(
-        "flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent data-[state=open]:bg-accent coarse:min-h-10 coarse:py-2 coarse:text-ui-md",
+        "flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent data-[state=open]:bg-accent touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
         className,
       )}
       {...props}

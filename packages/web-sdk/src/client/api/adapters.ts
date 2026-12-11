@@ -8,7 +8,9 @@ import type {
   AdapterNativeResponse,
   AdaptersListResponse,
   AdapterToggleResponse,
+  CommandsResponse,
   LoginResponse,
+  McpStatusResponse,
 } from '@dirijen/web-sdk';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
@@ -25,6 +27,8 @@ export interface AdapterApi {
   adapter(id: string): Promise<AdapterGetResponse>;
   adapterModels(id: string, opts?: { refresh?: boolean }): Promise<AdapterModelsResponse>;
   adapterNative(id: string, opts?: { cwd?: string }): Promise<AdapterNativeResponse>;
+  adapterCommands(id: string, opts?: { cwd?: string }): Promise<CommandsResponse>;
+  adapterMcpServers(id: string, opts?: { cwd?: string }): Promise<McpStatusResponse>;
   adapterLogin(id: string): Promise<LoginResponse>;
 
   /** Every managed harness: installed, disabled, or failed. */
@@ -50,6 +54,10 @@ export function createAdapterApi(transport: HttpTransport): AdapterApi {
       transport.call('GET', `/api/adapters/${enc(id)}/models${query({ refresh: opts.refresh })}`),
     adapterNative: (id, opts = {}) =>
       transport.call('GET', `/api/adapters/${enc(id)}/native${query({ cwd: opts.cwd })}`),
+    adapterCommands: (id, opts = {}) =>
+      transport.call('GET', `/api/adapters/${enc(id)}/commands${query({ cwd: opts.cwd })}`),
+    adapterMcpServers: (id, opts = {}) =>
+      transport.call('GET', `/api/adapters/${enc(id)}/mcp${query({ cwd: opts.cwd })}`),
     adapterLogin: (id) => transport.call('POST', `/api/adapters/${enc(id)}/login`),
 
     managedAdapters: () => transport.call('GET', '/api/adapters/catalog'),

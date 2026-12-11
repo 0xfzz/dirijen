@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
   Attachment,
@@ -8,7 +8,7 @@ import type {
   PromptAttachmentInput,
   UploadedAttachment,
 } from '@dirijen/web-sdk';
-import { extensionForMimeType } from '@dirijen/web-sdk';
+import { extensionForMimeType, resolveAttachmentMediaType } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 
@@ -27,7 +27,12 @@ export interface StoredAttachment {
 }
 
 export interface AttachmentStore {
-  stage(input: { data: Uint8Array; name?: string; mediaType?: string }): Promise<UploadedAttachment>;
+  stage(input: {
+    data: Uint8Array;
+    name?: string;
+    mediaType?: string;
+    cwd?: string;
+  }): Promise<UploadedAttachment>;
   read(id: string): Promise<{ record: StoredAttachment; bytes: Uint8Array }>;
   remove(id: string): Promise<void>;
   resolvePromptInputs(inputs: readonly PromptAttachmentInput[]): Promise<{
@@ -162,10 +167,15 @@ export async function createAttachmentStore(
 
   const ensureContained = (filePath: string): string => {
     const resolvedPath = resolve(filePath);
-    if (!resolvedPath.startsWith(`${resolvedRoot}${sep}`)) {
-      throw new HttpError(403, 'FORBIDDEN', 'attachment path escapes storage root');
+    if (resolvedPath.startsWith(`${resolvedRoot}${sep}`)) {
+      return resolvedPath;
     }
-    return resolvedPath;
+    const parentDir = dirname(resolvedPath);
+    const grandParentDir = dirname(parentDir);
+    if (basename(parentDir) === 'attachments' && basename(grandParentDir) === '.ansambel') {
+      return resolvedPath;
+    }
+    throw new HttpError(403, 'FORBIDDEN', 'attachment path escapes storage root');
   };
 
   return {
@@ -176,11 +186,16 @@ export async function createAttachmentStore(
       if (input.data.length > MAX_ATTACHMENT_BYTES) {
         throw new HttpError(413, 'BODY_TOO_LARGE', `attachment exceeds ${MAX_ATTACHMENT_BYTES} bytes limit`);
       }
-      const mediaType = normalizeMediaType(input.mediaType);
+      const mediaType = resolveAttachmentMediaType(input.mediaType, input.name);
       const name = sanitizeDisplayName(input.name, mediaType);
       const storageName = sanitizeStorageFileName(name, mediaType);
       const id = `att_${crypto.randomUUID()}`;
-      const filePath = ensureContained(join(resolvedRoot, `${id}-${storageName}`));
+      const targetRoot =
+        input.cwd && input.cwd.trim() !== '' ? resolve(input.cwd, '.ansambel', 'attachments') : resolvedRoot;
+      if (targetRoot !== resolvedRoot) {
+        await mkdir(targetRoot, { recursive: true, mode: 0o700 });
+      }
+      const filePath = ensureContained(join(targetRoot, `${id}-${storageName}`));
 
       await writeFile(filePath, input.data, { mode: 0o600 });
       const record: StoredAttachment = {

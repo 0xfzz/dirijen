@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -57,4 +58,20 @@ test('every Tailwind source resolves inside this package or a tracked sibling pa
       `@source must point at a tracked path, saw '${glob}' resolved to '${resolved}'`,
     );
   }
+});
+
+test('defaultPluginSources puts caller cwd workspace dirs before host plugins fallback', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-plugin-sources-'));
+  const hostPlugins = join(root, 'host-plugins');
+  await mkdir(hostPlugins, { recursive: true });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const callerCwd = join(root, 'caller-project');
+  const sources = defaultPluginSources(callerCwd, FAKE_HOME, [], hostPlugins);
+  assert.deepEqual(sources, [
+    { type: 'workspace', dir: join(callerCwd, 'plugins') },
+    { type: 'workspace', dir: join(callerCwd, '.ansambel', 'plugins') },
+    { type: 'workspace', dir: hostPlugins },
+    { type: 'user', dir: join(FAKE_HOME, '.dirijen', 'plugins') },
+  ]);
 });

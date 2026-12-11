@@ -9,10 +9,12 @@ import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 export const attachmentRoutes: WireModule = {
   name: 'attachments',
-  register(app, { clientState, hooks }) {
+  register(app, { clientState, hooks, dirijen }) {
     app.post('/api/attachments', async (c) => {
       const data = await readBoundedRequestBytes(c.req.raw, MAX_ATTACHMENT_BYTES);
       const name = c.req.query('name');
+      const sessionId = c.req.query('sessionId');
+      const session = sessionId ? await dirijen.sessions.get(sessionId).catch(() => null) : null;
       const mediaType = c.req.header('content-type') ?? undefined;
       const before = await runBeforeHook(
         hooks,
@@ -28,6 +30,7 @@ export const attachmentRoutes: WireModule = {
         data,
         ...(before.name !== undefined ? { name: before.name } : {}),
         ...(before.mediaType !== undefined ? { mediaType: before.mediaType } : {}),
+        ...(session?.cwd ? { cwd: session.cwd } : {}),
       });
       const after = await runAfterHook(hooks, 'attachment.afterUpload', { attachment: uploaded });
       return c.json(after.attachment, 201);

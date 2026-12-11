@@ -55,7 +55,7 @@ bun server.ts --no-auth
 | `--password-file` | `DIRIJEN_WEB_PASSWORD_FILE` | — | File holding the login passphrase |
 | `--no-auth` | `DIRIJEN_WEB_NO_AUTH` | `false` | Explicitly disable auth on loopback only (`true` / `1`) |
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Respect `X-Forwarded-Proto`/`X-Forwarded-Host`/`X-Forwarded-For` behind an HTTPS reverse proxy |
-| `--state-dir` | `DIRIJEN_STATE_DIR` | `~/.dirijen` | Directory holding the shared SQLite state file `dirijen.db` (core sessions, attention, event log, plus web workspaces, drafts, attachments, auth and plugin state) |
+| `--state-dir` | `DIRIJEN_STATE_DIR` | `<cwd>/.dirijen` | Directory holding the shared SQLite state file `dirijen.db` (core sessions, attention, event log, plus web workspaces, drafts, attachments, auth and plugin state) |
 | `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in ms |
 | `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`); defaults to `.env` in cwd, package root, or repo root |
 

@@ -22,6 +22,7 @@ import type {
   Pane,
   PromptHistoryEntry,
   PromptReference,
+  SessionAuthSnapshot,
   SessionDraft,
   UpdatePaneBody,
   Message as WebMessage,
@@ -56,6 +57,7 @@ interface SessionMeta {
   archived?: boolean;
   customTitle?: string;
   titleSource?: 'user' | 'harness';
+  authSnapshot?: SessionAuthSnapshot;
   /** Keyed by monotonic event `seq` (`String(seq)`) so attachments never collide when `turnId` resets across restarts. */
   promptAttachments?: Record<string, StoredTurnAttachments>;
   /** Legacy turnId-keyed map from earlier state files; ignored whenever a `turnId` appears more than once. */
@@ -123,7 +125,7 @@ export interface ClientState {
   deletePane(id: string): Promise<void>;
   sessionIdsInWorkspace(workspaceId: string): string[];
   onSessionCreated(session: CoreSession, workspaceId: string): Promise<WebSession>;
-  onPromptSubmitted(id: string, rawText?: string): Promise<void>;
+  onPromptSubmitted(id: string, rawText?: string, authSnapshot?: SessionAuthSnapshot): Promise<void>;
   onResumed(session: CoreSession): Promise<WebSession>;
   onDeleted(id: string): Promise<void>;
   markSeen(session: CoreSession): Promise<WebSession>;
@@ -270,6 +272,7 @@ export async function createClientState(
       ...(title !== undefined ? { title } : {}),
       ...(titleSource !== undefined ? { titleSource } : {}),
       ...(entry?.archived ? { archived: true } : {}),
+      ...(entry?.authSnapshot ? { authSnapshot: entry.authSnapshot } : {}),
     };
   };
 
@@ -340,9 +343,14 @@ export async function createClientState(
       return decorateSession(session);
     },
 
-    async onPromptSubmitted(id, rawText) {
+    async onPromptSubmitted(id, rawText, authSnapshot) {
       const prev = requireSessionMeta(id);
-      meta.set(id, { ...prev, seen: false, unreadTurn: true });
+      meta.set(id, {
+        ...prev,
+        seen: false,
+        unreadTurn: true,
+        ...(authSnapshot ? { authSnapshot } : {}),
+      });
       await enqueuePersist();
       if (rawText !== undefined && rawText.trim() !== '') {
         store.recordPromptHistory?.(id, prev.workspaceId, rawText);

@@ -10,6 +10,7 @@ const tabsListVariants = cva(
     variants: {
       variant: {
         solid: "rounded-lg bg-muted/75 p-0.5 dark:bg-background/70 dark:ring-1 dark:ring-border/50",
+        plain: "rounded-none bg-transparent p-0",
         line:
           "rounded-none border-b border-border bg-transparent px-0 [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)]",
       },
@@ -130,7 +131,7 @@ function TabsTrigger({ value, className, onClick, tabIndex, ...props }: TabsTrig
       data-slot="tabs-trigger"
       data-state={active ? "active" : "inactive"}
       className={cn(
-        "inline-flex min-h-7 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-ui-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-9 touch-or-compact:px-2.5 touch-or-compact:text-ui-md",
+        "inline-flex min-h-7 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-ui-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 touch-or-compact:min-h-9 touch-or-compact:px-2.5",
         active
           ? "bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border/60"
           : "text-muted-foreground hover:text-foreground",

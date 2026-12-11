@@ -90,7 +90,10 @@ export function Field({ label, hint, error, required = false, htmlFor, className
   return (
     <FieldControlContext.Provider value={fieldControlProps}>
       <div className={cn('space-y-1.5', className)}>
-        <Label htmlFor={controlId} className="flex items-center gap-1 text-ui-sm font-medium text-foreground">
+        <Label
+          htmlFor={controlId}
+          className="flex items-center gap-1 text-ui-sm touch-or-compact:text-ui-md font-medium text-foreground"
+        >
           <span>{label}</span>
           {required ? (
             <>

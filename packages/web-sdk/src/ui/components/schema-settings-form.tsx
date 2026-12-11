@@ -129,10 +129,17 @@ function SchemaFieldRow({
     return (
       <div className="flex items-start justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
         <div className="min-w-0 flex-1 space-y-0.5">
-          <Label htmlFor={fieldId} className="cursor-pointer text-ui-xs font-medium text-foreground">
+          <Label
+            htmlFor={fieldId}
+            className="cursor-pointer text-ui-xs touch-or-compact:text-ui-sm font-medium text-foreground"
+          >
             {labelText}
           </Label>
-          {prop.description ? <p className="text-ui-2xs text-muted-foreground">{prop.description}</p> : null}
+          {prop.description ? (
+            <p className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">
+              {prop.description}
+            </p>
+          ) : null}
         </div>
         <Switch
           id={fieldId}
@@ -162,11 +169,16 @@ function SchemaFieldRow({
   return (
     <div className="flex flex-col justify-between gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-4">
       <div className="min-w-0 flex-1 space-y-0.5">
-        <Label htmlFor={fieldId} className="text-ui-xs font-medium text-foreground">
+        <Label
+          htmlFor={fieldId}
+          className="text-ui-xs touch-or-compact:text-ui-sm font-medium text-foreground"
+        >
           {labelText}
           {required ? <span className="ml-0.5 text-destructive">*</span> : null}
         </Label>
-        {prop.description ? <p className="text-ui-2xs text-muted-foreground">{prop.description}</p> : null}
+        {prop.description ? (
+          <p className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">{prop.description}</p>
+        ) : null}
       </div>
       <div className="w-full shrink-0 sm:w-56">
         <Field

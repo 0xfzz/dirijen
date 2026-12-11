@@ -16,7 +16,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -506,4 +506,35 @@ test('CLI loads .env files cleanly without overriding existing env or CLI flags'
   assert.deepEqual(resolved.auth, { accessTtlSeconds: 600, maxFailedAttemptsPerIp: 5 });
 
   assert.throws(() => loadCliEnvFiles(join(tempDir, 'missing.env')), /env file not found/);
+});
+
+test('startServer stores global .dirijen runtime state under HOME rather than server directory', async (t) => {
+  const fakeHome = await mkdtemp(join(tmpdir(), 'dirijen-fake-home-'));
+  const callerCwd = await mkdtemp(join(tmpdir(), 'dirijen-caller-cwd-'));
+  t.after(() => rm(fakeHome, { recursive: true, force: true }));
+  t.after(() => rm(callerCwd, { recursive: true, force: true }));
+
+  const prevEnvState = process.env.DIRIJEN_STATE_DIR;
+  const prevHome = process.env.HOME;
+  delete process.env.DIRIJEN_STATE_DIR;
+  process.env.HOME = fakeHome;
+  t.after(() => {
+    if (prevEnvState !== undefined) process.env.DIRIJEN_STATE_DIR = prevEnvState;
+    if (prevHome !== undefined) process.env.HOME = prevHome;
+  });
+
+  const server = await startServer({
+    port: 0,
+    cwd: callerCwd,
+    noAuth: true,
+    quiet: true,
+    ...fixtureArgs,
+  });
+  try {
+    const expectedDb = join(fakeHome, '.dirijen', 'dirijen.db');
+    const info = await stat(expectedDb);
+    assert.ok(info.isFile(), 'expected dirijen.db inside $HOME/.dirijen');
+  } finally {
+    await server.close();
+  }
 });
