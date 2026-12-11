@@ -171,16 +171,25 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
   return messages;
 }
 
-/** `~/.gemini/<app>/conversations/<id>.db`, whichever app directory holds it. */
-function findConversation(nativeId: string, home: string): string | undefined {
+/** `~/.gemini/<app>/conversations/<id>.db` or `<appDataDir>/conversations/<id>.db`. */
+function findConversation(nativeId: string, home: string, appDataDir?: string): string | undefined {
   if (!/^[A-Za-z0-9-]+$/.test(nativeId)) return undefined;
+  if (appDataDir) {
+    const direct = join(appDataDir, 'conversations', `${nativeId}.db`);
+    const nested = findAgyStorePaths(appDataDir, 'conversations', `${nativeId}.db`)[0];
+    return nested ?? direct;
+  }
   return findAgyStorePaths(join(home, '.gemini'), 'conversations', `${nativeId}.db`)[0];
 }
 
 export async function readAgyHistory(
-  opts: NativeHistoryRequest & { sqlDriver?: SqlDriver },
+  opts: NativeHistoryRequest & { sqlDriver?: SqlDriver; appDataDir?: string },
 ): Promise<NativeHistoryPage> {
-  const path = findConversation(opts.nativeId, resolveHomeDir(opts.env));
+  const path = findConversation(
+    opts.nativeId,
+    resolveHomeDir(opts.env),
+    opts.appDataDir?.trim() || undefined,
+  );
   if (!path) return { messages: [] };
   try {
     const db = openSqlDatabase(path, { readonly: true }, opts.sqlDriver);

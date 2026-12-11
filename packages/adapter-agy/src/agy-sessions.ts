@@ -255,18 +255,17 @@ async function readConversationTable(
   binary: string,
   env?: Record<string, string>,
   signal?: AbortSignal,
+  appDataDir?: string,
 ): Promise<string | undefined> {
   const run = createCoreCliRunner(ctx);
   try {
-    const { exitCode, stdout } = await run(
-      binary,
-      ['conversations', 'list', '--limit', '0', '--sort', 'age'],
-      {
-        env,
-        timeoutMs: LIST_TIMEOUT_MS,
-        signal,
-      },
-    );
+    const args = ['conversations', 'list', '--limit', '0', '--sort', 'age'];
+    if (appDataDir) args.push('--app-data-dir', appDataDir);
+    const { exitCode, stdout } = await run(binary, args, {
+      env,
+      timeoutMs: LIST_TIMEOUT_MS,
+      signal,
+    });
     return exitCode === 0 ? stdout : undefined;
   } catch {
     return undefined;
@@ -284,6 +283,7 @@ export async function listAgyConversations(opts: {
   cwd?: string;
   env?: Record<string, string>;
   binary?: string;
+  appDataDir?: string;
   /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
   ctx?: CoreCtx;
   /** Cancels the listing and stops the whole process tree. */
@@ -292,11 +292,12 @@ export async function listAgyConversations(opts: {
   sqlDriver?: SqlDriver;
 }): Promise<NativeSessionInfo[]> {
   const ctx = opts.ctx ?? createCtx({ quiet: true });
-  const stdout = await readConversationTable(ctx, opts.binary ?? 'agy', opts.env, opts.signal);
+  const appDataDir = opts.appDataDir?.trim() || undefined;
+  const stdout = await readConversationTable(ctx, opts.binary ?? 'agy', opts.env, opts.signal, appDataDir);
   if (stdout === undefined) return [];
 
   const home = resolveHomeDir(opts.env);
-  const dirs = await workspaceDirs(join(home, '.gemini'), opts.sqlDriver);
+  const dirs = await workspaceDirs(appDataDir ?? join(home, '.gemini'), opts.sqlDriver);
   const enriched = conversationsFromTable(stdout).map((session) => {
     const cwd = dirs.get(session.nativeId);
     return cwd === undefined ? session : { ...session, cwd };

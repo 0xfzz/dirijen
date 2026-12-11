@@ -32,6 +32,16 @@
         },
         "title": "Environment variables",
         "description": "KEY=VALUE entries added to every harness process this adapter spawns."
+      },
+      "processPerSession": {
+        "type": "boolean",
+        "title": "Isolate process per session",
+        "description": "Pass --process-per-session to agy acp so sessions do not share stale daemon state (default true)."
+      },
+      "appDataDir": {
+        "type": "string",
+        "title": "App data directory",
+        "description": "Optional --app-data-dir profile path to isolate Antigravity auth and conversation state."
       }
     },
     "additionalProperties": false

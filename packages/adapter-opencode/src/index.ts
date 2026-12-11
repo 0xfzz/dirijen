@@ -12,25 +12,40 @@
  * @dirijen/adapter-opencode` silently loaded the DEGRADED one-shot wrapper.
  */
 import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
-import { type AdapterLaunchOptions, type AgentAdapter, withLaunchEnv } from '@dirijen/core/adapter';
-import { opencodeSpec } from './opencode.ts';
+import {
+  type AdapterLaunchOptions,
+  type AgentAdapter,
+  normalizeLaunchEnv,
+  withLaunchEnv,
+} from '@dirijen/core/adapter';
+import { opencodeProbeAuth } from './opencode.ts';
 import { opencodeAcpSpec } from './opencode-acp.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
+export { OPENCODE_PROBE_AUTH, opencodeProbeAuth, opencodeSpec, parseOpencodeAuthList } from './opencode.ts';
 export { createOpencodeAdapter, opencodeAcpSpec } from './opencode-acp.ts';
-export { opencodeSpec };
+
+export interface OpencodeAdapterOptions extends AdapterLaunchOptions {
+  /** Pass `--standalone` to supported CLI probes (auth) to bypass background `opencode service` daemons (default `true`). */
+  standalone?: boolean;
+  /** Optional `XDG_CONFIG_HOME` override. */
+  configDir?: string;
+  /** Optional `XDG_DATA_HOME` override. */
+  dataDir?: string;
+}
 
 /** The spec with the caller's launch settings folded into argv, probe and login. */
-function opencodeAcpSpecFor(options: AdapterLaunchOptions): AcpAdapterSpec {
+function opencodeAcpSpecFor(options: OpencodeAdapterOptions): AcpAdapterSpec {
   const binary = options.binary ?? opencodeAcpSpec.argv[0] ?? 'opencode';
   const extra = options.extraArgs ?? [];
-  if (binary === opencodeAcpSpec.argv[0] && extra.length === 0) return opencodeAcpSpec;
+  const standalone = options.standalone !== false;
   const login = opencodeAcpSpec.login;
   return {
     ...opencodeAcpSpec,
+    // `opencode acp` rejects `--standalone` and already runs standalone over stdio.
     argv: [binary, ...opencodeAcpSpec.argv.slice(1), ...extra],
-    probe: { ...opencodeAcpSpec.probe, binary },
+    probe: { ...opencodeAcpSpec.probe, binary, auth: opencodeProbeAuth(standalone) },
     ...(login ? { login: { ...login, argv: [binary, ...login.argv.slice(1)] } } : {}),
     ...(options.binary
       ? {
@@ -42,10 +57,14 @@ function opencodeAcpSpecFor(options: AdapterLaunchOptions): AcpAdapterSpec {
 }
 
 /** BYOH factory: the long-lived ACP adapter, with the host's launch settings. */
-export function createAdapter(options: AdapterLaunchOptions = {}): AgentAdapter {
+export function createAdapter(options: OpencodeAdapterOptions = {}): AgentAdapter {
   const spec = opencodeAcpSpecFor(options);
   const adapter = defineAcpAdapter(spec, options.ctx ? { ctx: options.ctx } : {});
-  return withLaunchEnv(adapter, options.env);
+  const baseEnv = normalizeLaunchEnv(options.env) ?? {};
+  const env: Record<string, string> = { ...baseEnv };
+  if (options.configDir?.trim()) env.XDG_CONFIG_HOME = options.configDir.trim();
+  if (options.dataDir?.trim()) env.XDG_DATA_HOME = options.dataDir.trim();
+  return withLaunchEnv(adapter, Object.keys(env).length > 0 ? env : undefined);
 }
 
 export default createAdapter();

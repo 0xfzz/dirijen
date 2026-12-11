@@ -10,6 +10,7 @@ import {
   mcpStatusesFromRecord,
   normalizeMcpStatus,
   readJsonConfig,
+  resolveConfigDir,
   resolveHomeDir,
   str,
 } from '@dirijen/exec';
@@ -72,10 +73,18 @@ export async function listClaudeMcpServers(
   opts: { cwd?: string; env?: Record<string, string>; homeDir?: string } = {},
 ): Promise<McpServerStatus[]> {
   const home = resolveHomeDir(opts.env, opts.homeDir);
-  const [userConfig, projectConfig] = await Promise.all([
+  const configDir = resolveConfigDir({
+    env: opts.env,
+    envVar: 'CLAUDE_CONFIG_DIR',
+    defaultSubpath: '.claude',
+    homeDir: opts.homeDir,
+  });
+  const [dirConfig, homeConfig, projectConfig] = await Promise.all([
+    readJsonConfig(join(configDir, '.claude.json')),
     readJsonConfig(join(home, '.claude.json')),
     opts.cwd ? readJsonConfig(join(opts.cwd, '.mcp.json')) : Promise.resolve(undefined),
   ]);
+  const userConfig = dirConfig ?? homeConfig;
 
   const userServers = mcpStatusesFromRecord(userConfig?.mcpServers, {
     source: 'config',

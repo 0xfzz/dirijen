@@ -32,6 +32,21 @@
         },
         "title": "Environment variables",
         "description": "KEY=VALUE entries added to every harness process this adapter spawns."
+      },
+      "agentDir": {
+        "type": "string",
+        "title": "Pi agent directory",
+        "description": "Optional PI_CODING_AGENT_DIR path to isolate Pi auth.json, settings, and sessions."
+      },
+      "sessionDir": {
+        "type": "string",
+        "title": "Pi session directory",
+        "description": "Optional PI_CODING_AGENT_SESSION_DIR override for Pi session transcripts."
+      },
+      "loginProvider": {
+        "type": "string",
+        "title": "Login provider",
+        "description": "Optional OAuth provider id (e.g. anthropic, openai) for pi auth login."
       }
     },
     "additionalProperties": false

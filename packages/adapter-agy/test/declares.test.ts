@@ -31,6 +31,7 @@ test('capabilities — ACP carries MCP, images, commands and cancel; no fork ext
   assert.equal(caps.mcp, true);
   assert.equal(caps.images, true);
   assert.equal(caps.commands, true);
+  assert.equal(caps.compact, true);
   assert.equal(caps.cancel, true);
   // NOT fork: ACP v1 defines no session/fork, and agy declares no extension
   // method for one — so claiming it would be exactly the lie this guards.

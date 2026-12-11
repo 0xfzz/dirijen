@@ -32,6 +32,21 @@
         },
         "title": "Environment variables",
         "description": "KEY=VALUE entries added to every harness process this adapter spawns."
+      },
+      "standalone": {
+        "type": "boolean",
+        "title": "Standalone mode",
+        "description": "Pass --standalone to supported OpenCode CLI subcommands (auth probe) to bypass background opencode service daemons (default true); opencode acp always runs directly over stdio."
+      },
+      "configDir": {
+        "type": "string",
+        "title": "XDG config directory",
+        "description": "Optional XDG_CONFIG_HOME override to isolate OpenCode configuration."
+      },
+      "dataDir": {
+        "type": "string",
+        "title": "XDG data directory",
+        "description": "Optional XDG_DATA_HOME override to isolate OpenCode auth and session storage."
       }
     },
     "additionalProperties": false

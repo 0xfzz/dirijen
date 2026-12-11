@@ -22,8 +22,9 @@ import {
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/core/adapter';
-import { num, obj, probeWith, str } from '@dirijen/exec';
+import { loginWith, num, obj, probeWith, str } from '@dirijen/exec';
 import { connect, openThread } from './app-server-session.ts';
+import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
 import { listCodexMcpServers } from './codex-mcp.ts';
 
 export { approvalDraft, decisionFor, eventsFromNotification } from './app-server-events.ts';
@@ -106,8 +107,10 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       resume: true,
       fork: true,
       selectModel: true,
+      commands: true,
       compact: true,
       rollback: true,
+      login: true,
     },
     auth,
     attention: { structured: true, kinds: ['permission'], persistence: 'session' },
@@ -116,10 +119,11 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       {
         binary: argv[0] ?? 'codex',
         version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
-        auth: { kind: 'file', path: '~/.codex/auth.json' },
+        auth: CODEX_PROBE_AUTH,
       },
       auth,
     ),
+    login: loginWith(ctx, { argv: [argv[0] ?? 'codex', 'login'] }),
     async *run(runOptions: RunOptions): AsyncIterable<AgentEvent> {
       // A one-shot run is a session that lives for one turn.
       const session = await openThread(ctx, argv, runOptions);
@@ -132,6 +136,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     openSession: (launch: SessionLaunch) => openThread(ctx, argv, launch),
     listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd, listOpts.env),
     listMcpServers: (listOpts) => listCodexMcpServers({ cwd: listOpts.cwd, env: listOpts.env }),
+    listCommands: (cmdOpts) => listCodexCommands({ cwd: cmdOpts.cwd, env: cmdOpts.env }),
     models: (env) => listModels(ctx, argv, env),
   });
 }

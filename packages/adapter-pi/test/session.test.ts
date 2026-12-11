@@ -268,3 +268,54 @@ test('pi adapter — abort usage does not reset the context meter', async () => 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('pi adapter — non-image files pass as path/text references and only raster images go in images[]', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-files-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const d = await createDirijen({ stateDir: join(dir, 'state'), adapters: [adapter] });
+
+  try {
+    const drawioPath = join(dir, 'flow.drawio');
+    await writeFile(drawioPath, '<mxfile><diagram id="d1">node</diagram></mxfile>', 'utf8');
+    const svgPath = join(dir, 'icon.svg');
+    await writeFile(svgPath, '<svg xmlns="http://www.w3.org/2000/svg"/>', 'utf8');
+    const pngPath = join(dir, 'shot.bin');
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    await writeFile(pngPath, pngBytes);
+
+    const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
+
+    // Non-image files (.drawio with octet-stream, .svg with image/svg+xml) never enter `images[]`.
+    const t1 = await d.sessions.prompt(session.id, 'inspect diagram', {
+      attachments: [
+        { uri: `file://${drawioPath}`, name: 'flow.drawio', mediaType: 'application/octet-stream' },
+        { uri: `file://${svgPath}`, name: 'icon.svg', mediaType: 'image/svg+xml' },
+      ],
+    });
+    assert.match(t1.text, /imgs:0\|/);
+    assert.match(t1.text, /<attached_files/);
+    assert.match(t1.text, /name="flow\.drawio"/);
+    assert.match(t1.text, /name="icon\.svg"/);
+    assert.ok(t1.text.includes(drawioPath));
+
+    // Mixed turn: sniffed raster PNG (even with .bin extension and octet-stream) goes in `images[]`,
+    // while .drawio stays a file reference; non-image data: URIs decode inline as `<file>`.
+    const inlineNote = Buffer.from('hello from note', 'utf8').toString('base64');
+    const t2 = await d.sessions.prompt(session.id, 'compare', {
+      attachments: [
+        { uri: `file://${pngPath}`, name: 'shot.bin', mediaType: 'application/octet-stream' },
+        { uri: `file://${drawioPath}`, name: 'flow.drawio', mediaType: 'text/plain' },
+        { uri: `data:text/plain;base64,${inlineNote}`, name: 'note.txt', mediaType: 'text/plain' },
+      ],
+    });
+    assert.match(t2.text, /imgs:1\|/);
+    assert.match(t2.text, /name="flow\.drawio"/);
+    assert.match(t2.text, /hello from note/);
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

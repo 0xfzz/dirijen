@@ -2,7 +2,7 @@
  * Pi binary, version, and credential detection.
  */
 import type { AuthState, CoreCtx, ProbeResult } from '@dirijen/core/adapter';
-import { createCoreCliRunner, isRecord } from '@dirijen/exec';
+import { createCoreCliRunner, isRecord, sanitizeAuthLabel } from '@dirijen/exec';
 import { piAgentDir } from './pi-sessions.ts';
 
 const API_KEY_ENV_VARS = [
@@ -38,23 +38,32 @@ export async function readPiVersion(
 
 /** Detect Pi credentials from `auth.json` or injected/process provider env vars. */
 export async function detectPiAuth(ctx: CoreCtx, env?: Record<string, string>): Promise<AuthState> {
-  const authPath = `${piAgentDir(env)}/auth.json`;
+  const source = env ?? ctx.env();
+  const compact: Record<string, string> = {};
+  for (const [k, v] of Object.entries(source)) {
+    if (v !== undefined) compact[k] = v;
+  }
+  const authPath = `${piAgentDir(compact, ctx.homeDir())}/auth.json`;
   if (await ctx.fs.exists(authPath)) {
     try {
       const content = await ctx.fs.read(authPath);
       const parsed = JSON.parse(content) as unknown;
       if (isRecord(parsed) && Object.keys(parsed).length > 0) {
-        return { state: 'authenticated', mode: 'oauth-personal' };
+        const provider = sanitizeAuthLabel(Object.keys(parsed).slice(0, 3).join(', '));
+        return {
+          state: 'authenticated',
+          mode: 'oauth-personal',
+          ...(provider ? { provider } : {}),
+        };
       }
     } catch {
       /* fall back to env var check */
     }
   }
-  const source = env ?? process.env;
   for (const name of API_KEY_ENV_VARS) {
     const val = source[name];
     if (val && val.trim() !== '') {
-      return { state: 'authenticated', mode: 'api-key' };
+      return { state: 'authenticated', mode: 'api-key', provider: `env:${name}` };
     }
   }
   return { state: 'unauthenticated', reason: 'no Pi credentials in auth.json or provider env vars' };

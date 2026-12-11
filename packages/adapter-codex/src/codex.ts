@@ -6,8 +6,83 @@
  * the right long-lived transport and is deliberately left to a bespoke adapter,
  * since it is a different protocol from `exec`.
  */
-import { type ExecAdapterSpec, get, type Line, num, str } from '@dirijen/exec';
+import { join } from 'node:path';
+import type { AuthState, Command } from '@dirijen/core/adapter';
+import {
+  discoverCommandsFromSources,
+  type ExecAdapterSpec,
+  get,
+  type Line,
+  num,
+  type ProbeAuthSpec,
+  resolveConfigDir,
+  resolveHomeDir,
+  sanitizeAuthLabel,
+  str,
+} from '@dirijen/exec';
 import { listCodexMcpServers } from './codex-mcp.ts';
+
+export async function listCodexCommands(
+  opts: { cwd?: string; env?: Record<string, string> } = {},
+): Promise<Command[]> {
+  const codexHome = resolveConfigDir({
+    env: opts.env,
+    envVar: 'CODEX_HOME',
+    defaultSubpath: '.codex',
+  });
+  const home = resolveHomeDir(opts.env);
+  return discoverCommandsFromSources([
+    ...(opts.cwd
+      ? [
+          { dir: join(opts.cwd, '.codex', 'skills'), kind: 'skills' as const },
+          { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const },
+        ]
+      : []),
+    { dir: join(codexHome, 'skills'), kind: 'skills' as const },
+    { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
+  ]);
+}
+
+export function parseCodexLoginStatus(result: {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}): AuthState | null {
+  const combined = `${result.stdout}\n${result.stderr}`.trim();
+  if (result.exitCode === 0 || /logged in/i.test(combined)) {
+    const isApiKey = /api[\s_-]*key/i.test(combined);
+    const emailMatch = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/.exec(combined);
+    const account = sanitizeAuthLabel(emailMatch?.[1]);
+    return {
+      state: 'authenticated',
+      mode: isApiKey ? 'api-key' : 'oauth-personal',
+      ...(account ? { account } : {}),
+      provider: isApiKey ? 'api-key' : 'chatgpt',
+    };
+  }
+  if (result.exitCode === 1 || /not logged in/i.test(combined)) {
+    return {
+      state: 'unauthenticated',
+      reason: sanitizeAuthLabel(combined, 160) ?? 'Not logged in to Codex',
+    };
+  }
+  return null;
+}
+
+export const CODEX_PROBE_AUTH: ProbeAuthSpec = {
+  kind: 'anyOf',
+  checks: [
+    { kind: 'command', args: ['login', 'status'], parse: parseCodexLoginStatus },
+    { kind: 'env', names: ['OPENAI_API_KEY'], mode: 'api-key' },
+    {
+      kind: 'file',
+      path: '~/.codex/auth.json',
+      configDirEnv: 'CODEX_HOME',
+      nonEmptyJson: true,
+      mode: 'oauth-personal',
+    },
+  ],
+};
 
 const item = (line: Line): unknown => get(line, 'item');
 const itemType = (line: Line): unknown => get(item(line), 'type');
@@ -49,6 +124,7 @@ export const codexSpec: ExecAdapterSpec = {
   probe: {
     binary: 'codex',
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
+    auth: CODEX_PROBE_AUTH,
   },
 
   // mcp is NOT claimed: `codex exec` takes MCP servers through config only, with
@@ -127,6 +203,7 @@ export const codexSpec: ExecAdapterSpec = {
   // exec mode has no approval channel — approvals need `app-server`.
   attention: { structured: false, onNoAnswer: 'deny', policyBinding: true },
   mcpServers: listCodexMcpServers,
+  listCommands: listCodexCommands,
 
   permissions: {
     flag: '--sandbox',

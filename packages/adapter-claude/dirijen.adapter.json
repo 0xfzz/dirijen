@@ -32,6 +32,11 @@
         },
         "title": "Environment variables",
         "description": "KEY=VALUE entries added to every harness process this adapter spawns."
+      },
+      "configDir": {
+        "type": "string",
+        "title": "Claude config directory",
+        "description": "Optional CLAUDE_CONFIG_DIR path to isolate Claude Code credentials and session history."
       }
     },
     "additionalProperties": false

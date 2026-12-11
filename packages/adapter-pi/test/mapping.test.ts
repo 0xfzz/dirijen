@@ -338,7 +338,11 @@ test('detectPiAuth isolates explicit env from host process.env', async () => {
       HOME: '/nonexistent-dirijen-test-home',
       OPENAI_API_KEY: 'sk-injected',
     });
-    assert.deepEqual(withKey, { state: 'authenticated', mode: 'api-key' });
+    assert.deepEqual(withKey, {
+      state: 'authenticated',
+      mode: 'api-key',
+      provider: 'env:OPENAI_API_KEY',
+    });
   } finally {
     if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = prevKey;

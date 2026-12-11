@@ -75,11 +75,13 @@ export async function listOpencodeSessions(opts: {
     if (typeof msg.id !== 'number') return;
     transport?.resolvePending(String(msg.id), msg);
   };
+  // `opencode acp` does not accept `--standalone` and runs standalone over stdio.
+  const argv = [binary, 'acp'];
   const started = startJsonRpcStdioTransport({
     ctx,
-    argv: [binary, 'acp'],
+    argv,
     env: opts.env,
-    label: `${binary} acp`,
+    label: argv.join(' '),
     onMessage,
   });
   transport = started;

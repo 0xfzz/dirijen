@@ -19,9 +19,48 @@
  *   2. Its permission fields are `args.CommandLine` / `args.Path`, not the
  *      ACP-standard shape.
  */
-import type { AcpAdapterSpec } from '@dirijen/acp';
-import type { AttentionOption, AttentionRequestDraft, Question } from '@dirijen/core/adapter';
-import { formatQuestionsDetail, get, obj, str } from '@dirijen/exec';
+import { join } from 'node:path';
+import type { AcpAdapterSpec, CompactTurnResult } from '@dirijen/acp';
+import type {
+  AgentEvent,
+  AttentionOption,
+  AttentionRequestDraft,
+  AuthState,
+  Command,
+  Question,
+} from '@dirijen/core/adapter';
+import {
+  discoverCommandsFromSources,
+  formatQuestionsDetail,
+  get,
+  obj,
+  resolveHomeDir,
+  sanitizeAuthLabel,
+  str,
+} from '@dirijen/exec';
+
+export async function listAgyCommands(
+  opts: { cwd?: string; env?: Record<string, string>; appDataDir?: string } = {},
+): Promise<Command[]> {
+  const home = resolveHomeDir(opts.env);
+  const appDataDir = opts.appDataDir ?? opts.env?.AGY_APP_DATA_DIR;
+  const userGeminiDir = appDataDir ? join(appDataDir, '..') : join(home, '.gemini', 'antigravity');
+  return discoverCommandsFromSources([
+    ...(opts.cwd
+      ? [
+          { dir: join(opts.cwd, '.agent', 'workflows'), kind: 'markdown' as const },
+          { dir: join(opts.cwd, '.agents', 'workflows'), kind: 'markdown' as const },
+          { dir: join(opts.cwd, '.agent', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+          { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+        ]
+      : []),
+    ...(appDataDir ? [{ dir: join(appDataDir, 'skills'), kind: 'skills' as const, prefix: 'skill:' }] : []),
+    { dir: join(userGeminiDir, 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+    { dir: join(userGeminiDir, 'global_workflows'), kind: 'markdown' as const },
+    { dir: join(home, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+  ]);
+}
+
 import { readAgyHistory } from './agy-history.ts';
 import { listAgyMcpServers } from './agy-mcp.ts';
 import { listAgyConversations } from './agy-sessions.ts';
@@ -94,6 +133,76 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
   };
 }
 
+/**
+ * agy runs `/compact` as a prompt without emitting ACP `compaction_update`, and
+ * its mid-turn `usage_update` counts the summarization call (`input + output`)
+ * rather than the compacted window. Synthesize the outcome and reset `contextTokens`
+ * to the generated summary's output token count until the next turn measures again.
+ */
+export function agyCompactFromTurn(result: CompactTurnResult): AgentEvent[] {
+  if (result.hadError || result.stopReason !== 'end_turn') {
+    return [{ type: 'compaction', status: 'failed' }];
+  }
+
+  const contextWindow = result.usageUpdate?.contextWindow ?? result.turnUsage?.contextWindow;
+  const tokensBefore = result.turnUsage?.inputTokens ?? result.usageUpdate?.contextTokens;
+  const tokensAfter = result.turnUsage?.outputTokens;
+
+  if (tokensAfter === undefined && result.text.trim() !== '') {
+    return [
+      { type: 'compaction', status: 'failed' },
+      { type: 'error', message: result.text.trim() },
+    ];
+  }
+
+  const events: AgentEvent[] = [
+    {
+      type: 'compaction',
+      status: 'completed',
+      ...(tokensBefore !== undefined ? { tokensBefore } : {}),
+      ...(tokensAfter !== undefined ? { tokensAfter } : {}),
+    },
+  ];
+
+  if (tokensAfter !== undefined) {
+    events.push({
+      type: 'usage',
+      contextTokens: tokensAfter,
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+    });
+  } else if (contextWindow !== undefined) {
+    events.push({ type: 'usage', contextWindow });
+  }
+
+  return events;
+}
+
+export function parseAgyLoginStatus(result: {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}): AuthState | null {
+  const combined = `${result.stdout}\n${result.stderr}`.trim();
+  if (result.exitCode === 0) {
+    const match = /Signed in as\s+([^\s(]+)(?:\s*\(([^)]+)\))?/i.exec(combined);
+    const account = sanitizeAuthLabel(match?.[1]);
+    const provider = sanitizeAuthLabel(match?.[2]);
+    return {
+      state: 'authenticated',
+      mode: 'oauth-personal',
+      ...(account ? { account } : {}),
+      ...(provider ? { provider } : {}),
+    };
+  }
+  if (result.exitCode === 1 || /not signed in|not logged in|unauthenticated/i.test(combined)) {
+    return {
+      state: 'unauthenticated',
+      reason: sanitizeAuthLabel(combined, 160) ?? 'Not signed in to Antigravity',
+    };
+  }
+  return null;
+}
+
 export const agySpec: AcpAdapterSpec = {
   id: 'agy',
   name: 'Antigravity',
@@ -104,11 +213,30 @@ export const agySpec: AcpAdapterSpec = {
   probe: {
     binary: 'agy',
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
+    auth: {
+      kind: 'anyOf',
+      checks: [
+        {
+          kind: 'command',
+          args: ['login', '--status'],
+          parse: parseAgyLoginStatus,
+        },
+        { kind: 'env', names: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], mode: 'api-key' },
+      ],
+    },
   },
 
-  capabilities: { streaming: true, resume: true, mcp: true },
+  login: { argv: ['agy', 'login'] },
 
-  argv: ['agy', 'acp'],
+  capabilities: { streaming: true, resume: true, mcp: true, login: true },
+
+  compact: {
+    prompt: '/compact',
+    holdPromptUsage: true,
+    fromTurn: agyCompactFromTurn,
+  },
+
+  argv: ['agy', 'acp', '--process-per-session'],
 
   attention: {
     structured: true,
@@ -194,4 +322,5 @@ export const agySpec: AcpAdapterSpec = {
   nativeSessions: listAgyConversations,
   nativeHistory: readAgyHistory,
   mcpServers: (mcpOpts) => listAgyMcpServers({ env: mcpOpts.env }),
+  listCommands: (cmdOpts) => listAgyCommands({ cwd: cmdOpts.cwd, env: cmdOpts.env }),
 };

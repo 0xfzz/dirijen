@@ -12,9 +12,13 @@
  * @dirijen/adapter-codex` silently loaded the DEGRADED one-shot wrapper. The BYOH
  * contract fixes that: `default` is always the full-featured adapter.
  */
-import { type AdapterLaunchOptions, type AgentAdapter, withLaunchEnv } from '@dirijen/core/adapter';
+import {
+  type AdapterLaunchOptions,
+  type AgentAdapter,
+  normalizeLaunchEnv,
+  withLaunchEnv,
+} from '@dirijen/core/adapter';
 import { APP_SERVER_ARGV, createCodexAppServer } from './app-server.ts';
-import { codexSpec } from './codex.ts';
 
 export {
   APP_SERVER_ARGV,
@@ -23,17 +27,25 @@ export {
   decisionFor,
   eventsFromNotification,
 } from './app-server.ts';
-export { codexSpec };
+export { CODEX_PROBE_AUTH, codexSpec, parseCodexLoginStatus } from './codex.ts';
+
+export interface CodexAdapterOptions extends AdapterLaunchOptions {
+  /** Optional `CODEX_HOME` path to isolate Codex credentials, config, and threads. */
+  codexHome?: string;
+}
 
 /** BYOH factory: the long-lived app-server adapter, with the host's launch settings. */
-export function createAdapter(options: AdapterLaunchOptions = {}): AgentAdapter {
+export function createAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
   const binary = options.binary ?? APP_SERVER_ARGV[0] ?? 'codex';
   const argv = [binary, ...APP_SERVER_ARGV.slice(1), ...(options.extraArgs ?? [])];
   const adapter = createCodexAppServer({
     argv,
     ...(options.ctx ? { ctx: options.ctx } : {}),
   });
-  return withLaunchEnv(adapter, options.env);
+  const baseEnv = normalizeLaunchEnv(options.env) ?? {};
+  const codexHome = options.codexHome?.trim();
+  const env = codexHome ? { ...baseEnv, CODEX_HOME: codexHome } : baseEnv;
+  return withLaunchEnv(adapter, Object.keys(env).length > 0 ? env : undefined);
 }
 
 export default createAdapter();

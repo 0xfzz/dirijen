@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
 import { extractTextBlocks, isRecord, num, pageNewestFirst, str } from '@dirijen/exec';
-import { extractContentText, toolKindFor, toolLocationsFor } from './pi-events.ts';
+import { extractContentText, toolKindFor, toolLocationsFor, usageFromPi } from './pi-events.ts';
 import { findPiSessionFile } from './pi-sessions.ts';
 
 function timestampOf(entry: Record<string, unknown>, message: Record<string, unknown>): number {
@@ -115,6 +115,8 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
         blocks.push(toolBlock);
       }
     }
+    const usage = usageFromPi(msg.usage);
+    if (usage) blocks.push({ type: 'usage', ...usage });
     if (blocks.length === 0) return;
     const provider = str(msg.provider);
     const modelId = str(msg.model);

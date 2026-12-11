@@ -62,7 +62,11 @@ export async function listPiModels(
     for (const row of rows) {
       const ref = formatModelRef(row);
       if (!ref) continue;
-      models.push(ref.name ? { id: ref.id, name: ref.name } : { id: ref.id });
+      models.push({
+        id: ref.id,
+        ...(ref.name ? { name: ref.name } : {}),
+        ...(ref.contextWindow ? { contextWindow: ref.contextWindow } : {}),
+      });
     }
     return uniqueModels(models);
   } finally {

@@ -21,7 +21,7 @@ import {
   type NativeHistoryPage,
   type NativeHistoryRequest,
 } from '@dirijen/core/adapter';
-import { isRecord, pageNewestFirst } from '@dirijen/exec';
+import { isRecord, num, pageNewestFirst } from '@dirijen/exec';
 
 const EXPORT_TIMEOUT_MS = 60_000;
 
@@ -99,6 +99,29 @@ function modelFromEntry(entry: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+function usageBlockFromTokens(raw: unknown): Extract<Block, { type: 'usage' }> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const inputTokens = num(raw.input);
+  const outputTokens = num(raw.output);
+  const cache = isRecord(raw.cache) ? raw.cache : undefined;
+  const cacheRead = num(cache?.read);
+  const cacheWrite = num(cache?.write) ?? 0;
+  const contextTokens =
+    inputTokens !== undefined || cacheRead !== undefined || cacheWrite > 0
+      ? (inputTokens ?? 0) + (cacheRead ?? 0) + cacheWrite
+      : undefined;
+  if (inputTokens === undefined && outputTokens === undefined && contextTokens === undefined) {
+    return undefined;
+  }
+  return {
+    type: 'usage',
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(cacheRead !== undefined ? { cachedInputTokens: cacheRead } : {}),
+    ...(contextTokens !== undefined ? { contextTokens } : {}),
+  };
+}
+
 /** An export document -> the thread. Pure, so it is tested against recorded JSON. */
 export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
   if (!isRecord(doc) || !Array.isArray(doc.messages)) return [];
@@ -121,6 +144,8 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
       if (role === 'assistant') {
         const model = modelFromEntry(entry);
         if (model) message.model = model;
+        const usage = usageBlockFromTokens(entry.tokens);
+        if (usage) blocks.push(usage);
       }
       out.push(message);
       return;
@@ -134,7 +159,11 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
     const blocks = blocksFromParts(entry.parts);
     if (blocks.length === 0) return;
     const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
-    if (role === 'assistant' && typeof entry.info.modelID === 'string') message.model = entry.info.modelID;
+    if (role === 'assistant') {
+      if (typeof entry.info.modelID === 'string') message.model = entry.info.modelID;
+      const usage = usageBlockFromTokens(entry.info.tokens);
+      if (usage) blocks.push(usage);
+    }
     out.push(message);
   });
   return out;

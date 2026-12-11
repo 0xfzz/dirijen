@@ -62,6 +62,10 @@ test('listOpencodeSessions paginates over ACP session/list and forwards cwd', as
   const bin = join(dir, 'opencode');
   const script = `#!/usr/bin/env node
 import { createInterface } from 'node:readline';
+if (process.argv.slice(2).join(' ') !== 'acp') {
+  process.stderr.write('Unexpected args: ' + process.argv.slice(2).join(' ') + '\\n');
+  process.exit(1);
+}
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return;

@@ -25,7 +25,7 @@
 import { type AcpAdapterSpec, compactionEvents, defineAcpAdapter } from '@dirijen/acp';
 import type { AgentAdapter, AgentEvent, CoreCtx } from '@dirijen/core/adapter';
 import { get, obj, str } from '@dirijen/exec';
-import { opencodeModels } from './opencode.ts';
+import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
@@ -56,10 +56,12 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   probe: {
     binary: 'opencode',
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
+    auth: OPENCODE_PROBE_AUTH,
   },
 
-  capabilities: { streaming: true, resume: true },
+  capabilities: { streaming: true, resume: true, login: true },
 
+  // `opencode acp` always runs over stdio directly and rejects `--standalone`.
   argv: ['opencode', 'acp'],
 
   // ACP has no session/compact method: a `/compact` prompt is how opencode asks
@@ -125,6 +127,7 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
   mcpServers: listOpencodeMcpServers,
+  listCommands: listOpencodeCommands,
 };
 
 /**

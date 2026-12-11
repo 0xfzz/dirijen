@@ -54,12 +54,18 @@ export async function listAgyMcpServers(
   opts: {
     env?: Record<string, string>;
     homeDir?: string;
+    appDataDir?: string;
+    binary?: string;
     runListCli?: () => Promise<string>;
     runCli?: CliRunner;
   } = {},
 ): Promise<McpServerStatus[]> {
   const home = resolveHomeDir(opts.env, opts.homeDir);
-  const config = await readJsonConfig(join(home, '.gemini', 'antigravity', 'mcp_config.json'));
+  const appDataDir = opts.appDataDir?.trim() || undefined;
+  const configPath = appDataDir
+    ? join(appDataDir, 'mcp_config.json')
+    : join(home, '.gemini', 'antigravity', 'mcp_config.json');
+  const config = await readJsonConfig(configPath);
   if (config?.mcpServers) {
     return mcpStatusesFromRecord(config.mcpServers, { source: 'config', scope: 'user' });
   }
@@ -69,7 +75,9 @@ export async function listAgyMcpServers(
       return parseAgyMcpTable(await opts.runListCli());
     }
     const run = opts.runCli ?? createCoreCliRunner();
-    const { exitCode, stdout } = await run('agy', ['mcp', 'list'], {
+    const args = ['mcp', 'list'];
+    if (appDataDir) args.push('--app-data-dir', appDataDir);
+    const { exitCode, stdout } = await run(opts.binary ?? 'agy', args, {
       env: opts.env,
       timeoutMs: 3_000,
     });

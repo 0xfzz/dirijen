@@ -1,13 +1,9 @@
 /**
  * Long-lived Pi RPC session lifecycle (`openPiSession`).
  */
-import { readFile } from 'node:fs/promises';
-import { extname, isAbsolute, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   type AgentEvent,
   type AgentSession,
-  type Attachment,
   type Command,
   type CoreCtx,
   DirijenError,
@@ -15,52 +11,19 @@ import {
   type SessionLaunch,
   validCommands,
 } from '@dirijen/core/adapter';
-import { classifyFailureMessage, createEventQueue, isRecord, num, str } from '@dirijen/exec';
+import {
+  classifyFailureMessage,
+  classifyResumeError,
+  createEventQueue,
+  isRecord,
+  num,
+  str,
+} from '@dirijen/exec';
+import { preparePiPromptAttachments } from './pi-attachments.ts';
 import { createPiEventState, eventsFromPiRecord, resetTurnState, thinkingConfigOption } from './pi-events.ts';
 import { formatModelRef, type PiModelRef, resolveModelTarget } from './pi-models.ts';
 import { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
 import { startPiRpc } from './rpc.ts';
-
-const MIME_BY_EXT: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-};
-
-async function encodeAttachments(
-  ctx: CoreCtx,
-  cwd: string,
-  attachments: readonly Attachment[] | undefined,
-): Promise<Array<{ type: 'image'; data: string; mimeType: string }>> {
-  if (!attachments || attachments.length === 0) return [];
-  const images: Array<{ type: 'image'; data: string; mimeType: string }> = [];
-
-  for (const attachment of attachments) {
-    const dataMatch = /^data:([^;,]+);base64,(.+)$/i.exec(attachment.uri);
-    if (dataMatch) {
-      images.push({
-        type: 'image',
-        mimeType: attachment.mediaType ?? dataMatch[1] ?? 'image/png',
-        data: dataMatch[2] ?? '',
-      });
-      continue;
-    }
-
-    const path = attachment.uri.startsWith('file://')
-      ? fileURLToPath(attachment.uri)
-      : isAbsolute(attachment.uri)
-        ? attachment.uri
-        : resolve(cwd, attachment.uri);
-    const bytes = await readFile(path);
-    const ext = extname(path).toLowerCase();
-    const mimeType = attachment.mediaType ?? MIME_BY_EXT[ext] ?? 'image/png';
-    ctx.log.debug({ msg: 'encoded pi image attachment', path, mimeType, bytes: bytes.length });
-    images.push({ type: 'image', data: bytes.toString('base64'), mimeType });
-  }
-  return images;
-}
 
 function buildLaunchArgv(baseArgv: readonly string[], launch: SessionLaunch): string[] {
   const argv = [...baseArgv];
@@ -125,6 +88,13 @@ export async function openPiSession(
     commandsData = isRecord(rawCommands) ? rawCommands : {};
   } catch (error) {
     await rpc.close();
+    if (launch.resume) {
+      const classified = classifyResumeError(
+        error instanceof Error ? error.message : String(error),
+        launch.resume,
+      );
+      if (classified) throw classified;
+    }
     throw error;
   }
 
@@ -267,8 +237,47 @@ export async function openPiSession(
     }
   }
 
+  function initialEvents(): AgentEvent[] {
+    const events: AgentEvent[] = [
+      {
+        type: 'session.started',
+        sessionId: nativeId,
+        cwd: launch.cwd,
+        ...(currentModel ? { model: currentModel.id } : {}),
+        ...(modelCatalog.length > 0
+          ? {
+              availableModels: modelCatalog.map((m) => ({
+                id: m.id,
+                ...(m.name ? { name: m.name } : {}),
+                ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}),
+              })),
+            }
+          : {}),
+      },
+    ];
+    if (commands.length > 0) {
+      events.push({ type: 'commands', commands });
+    }
+    if (eventState.thinkingLevel) {
+      events.push({
+        type: 'config',
+        options: [thinkingConfigOption(eventState.thinkingLevel, eventState.availableThinkingLevels)],
+      });
+    }
+    if (eventState.contextWindow !== undefined) {
+      events.push({ type: 'usage', contextWindow: eventState.contextWindow });
+    }
+    return events;
+  }
+
   return {
     nativeId,
+
+    async bootstrap() {
+      if (announced) return [];
+      announced = true;
+      return initialEvents();
+    },
 
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
       activeAttention = turn.attention;
@@ -277,29 +286,7 @@ export async function openPiSession(
 
       if (!announced) {
         announced = true;
-        yield {
-          type: 'session.started',
-          sessionId: nativeId,
-          cwd: launch.cwd,
-          ...(currentModel ? { model: currentModel.id } : {}),
-          ...(modelCatalog.length > 0
-            ? {
-                availableModels: modelCatalog.map((m) => ({
-                  id: m.id,
-                  ...(m.name ? { name: m.name } : {}),
-                })),
-              }
-            : {}),
-        };
-        if (commands.length > 0) {
-          yield { type: 'commands', commands };
-        }
-        if (eventState.thinkingLevel) {
-          yield {
-            type: 'config',
-            options: [thinkingConfigOption(eventState.thinkingLevel, eventState.availableThinkingLevels)],
-          };
-        }
+        for (const ev of initialEvents()) yield ev;
       }
 
       try {
@@ -321,9 +308,14 @@ export async function openPiSession(
           yield { type: 'turn.completed', stopReason: compactFailed ? 'error' : 'end_turn' };
           return;
         }
-        const images = await encodeAttachments(ctx, launch.cwd, turn.attachments);
+        const { message, images } = await preparePiPromptAttachments(
+          ctx,
+          launch.cwd,
+          turn.prompt,
+          turn.attachments,
+        );
         const promptResp = await rpc.request<{ disposition?: string }>('prompt', {
-          message: turn.prompt,
+          message,
           ...(images.length > 0 ? { images } : {}),
         });
 

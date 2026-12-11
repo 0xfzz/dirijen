@@ -18,7 +18,20 @@
  *   2. `tool.result` was never mapped, so every tool card stayed `in_progress` and
  *      the output was discarded.
  */
-import { type ExecAdapterSpec, get, type Line, num, obj, str } from '@dirijen/exec';
+import { join } from 'node:path';
+import type { AuthState } from '@dirijen/core/adapter';
+import {
+  discoverCommandsFromSources,
+  type ExecAdapterSpec,
+  get,
+  type Line,
+  num,
+  obj,
+  resolveConfigDir,
+  resolveHomeDir,
+  sanitizeAuthLabel,
+  str,
+} from '@dirijen/exec';
 import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
 import { readClaudeHistory } from './claude-history.ts';
 import { extractClaudeMcpServers, listClaudeMcpServers } from './claude-mcp.ts';
@@ -78,6 +91,39 @@ const contextWindowOf = (line: Line): number | undefined => {
   return best?.window;
 };
 
+export function parseClaudeAuthStatus(result: {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}): AuthState | null {
+  const raw = result.stdout.trim();
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const rec = obj(parsed);
+    if (!rec) return null;
+    if (rec.loggedIn === true) {
+      const authMethod = str(rec.authMethod)?.toLowerCase();
+      const apiProvider = str(rec.apiProvider);
+      const mode = authMethod?.includes('api') || authMethod === 'api_key' ? 'api-key' : 'oauth-personal';
+      const account = sanitizeAuthLabel(str(rec.email) ?? str(rec.orgName));
+      const provider = sanitizeAuthLabel(apiProvider ?? authMethod);
+      return {
+        state: 'authenticated',
+        mode,
+        ...(account ? { account } : {}),
+        ...(provider ? { provider } : {}),
+      };
+    }
+    if (rec.loggedIn === false) {
+      return { state: 'unauthenticated', reason: 'Not logged in to Claude Code' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export const claudeSpec: ExecAdapterSpec = {
   id: 'claude',
   name: 'Claude Code',
@@ -87,8 +133,30 @@ export const claudeSpec: ExecAdapterSpec = {
   probe: {
     binary: 'claude',
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
-    auth: { kind: 'file', path: '~/.claude/.credentials.json' },
+    auth: {
+      kind: 'anyOf',
+      checks: [
+        {
+          kind: 'command',
+          args: ['auth', 'status', '--json'],
+          parse: parseClaudeAuthStatus,
+        },
+        {
+          kind: 'env',
+          names: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'],
+          mode: 'api-key',
+        },
+        {
+          kind: 'file',
+          path: '~/.claude/.credentials.json',
+          configDirEnv: 'CLAUDE_CONFIG_DIR',
+          mode: 'oauth-personal',
+        },
+      ],
+    },
   },
+
+  login: { argv: ['claude', 'auth', 'login'] },
 
   // Only the descriptive flags: mcp/fork/structuredOutput/commands are DERIVED
   // from the spec fields below, so they cannot claim more than the CLI accepts.
@@ -295,6 +363,26 @@ export const claudeSpec: ExecAdapterSpec = {
   },
   mcp: extractClaudeMcpServers,
   mcpServers: listClaudeMcpServers,
+  listCommands: (cmdOpts) => {
+    const configDir = resolveConfigDir({
+      env: cmdOpts.env,
+      envVar: 'CLAUDE_CONFIG_DIR',
+      defaultSubpath: '.claude',
+    });
+    const home = resolveHomeDir(cmdOpts.env);
+    return discoverCommandsFromSources([
+      ...(cmdOpts.cwd
+        ? [
+            { dir: join(cmdOpts.cwd, '.claude', 'commands'), kind: 'markdown' as const },
+            { dir: join(cmdOpts.cwd, '.claude', 'skills'), kind: 'skills' as const },
+            { dir: join(cmdOpts.cwd, '.agents', 'skills'), kind: 'skills' as const },
+          ]
+        : []),
+      { dir: join(configDir, 'commands'), kind: 'markdown' as const },
+      { dir: join(configDir, 'skills'), kind: 'skills' as const },
+      { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
+    ]);
+  },
 
   /**
    * Live context telemetry, without stealing the line's primary event.

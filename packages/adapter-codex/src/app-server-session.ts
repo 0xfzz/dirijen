@@ -11,7 +11,7 @@ import {
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/core/adapter';
-import { createEventQueue, obj, str } from '@dirijen/exec';
+import { classifyResumeError, createEventQueue, obj, str } from '@dirijen/exec';
 import {
   approvalDraft,
   decisionFor,
@@ -57,6 +57,13 @@ async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promi
     }
   } catch (error) {
     await rpc.close();
+    if (launch.resume) {
+      const classified = classifyResumeError(
+        error instanceof Error ? error.message : String(error),
+        launch.resume,
+      );
+      if (classified) throw classified;
+    }
     throw error;
   }
   const threadId = str(obj(obj(thread)?.thread)?.id);
@@ -176,6 +183,24 @@ export async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLa
 
   return {
     nativeId: threadId,
+
+    async bootstrap() {
+      if (announced) return [];
+      announced = true;
+      const events: AgentEvent[] = [
+        {
+          type: 'session.started',
+          sessionId: threadId,
+          cwd: launch.cwd,
+          ...(launch.model ? { model: launch.model } : {}),
+        },
+      ];
+      const liveMcp = await fetchLiveMcp(500);
+      if (liveMcp.length > 0) {
+        events.push({ type: 'mcp.servers', servers: liveMcp });
+      }
+      return events;
+    },
 
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
       attention = turn.attention;

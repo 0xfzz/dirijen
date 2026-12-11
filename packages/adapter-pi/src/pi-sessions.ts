@@ -12,16 +12,15 @@ import { readLfLines } from './rpc.ts';
 /** Resolve Pi's agent config directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
 export function piAgentDir(env?: Record<string, string>, homeDir?: string): string {
   const source = env ?? process.env;
-  const override = source.PI_CODING_AGENT_DIR;
-  if (override && override.trim() !== '') return override;
-  const home = resolveHomeDir(env, homeDir);
-  return join(home, '.pi', 'agent');
+  const override = source.PI_CODING_AGENT_DIR?.trim();
+  if (override) return override;
+  return join(resolveHomeDir(env, homeDir), '.pi', 'agent');
 }
 
 export function piSessionsRoot(env?: Record<string, string>): string {
   const source = env ?? process.env;
-  const override = source.PI_CODING_AGENT_SESSION_DIR;
-  if (override && override.trim() !== '') return override;
+  const override = source.PI_CODING_AGENT_SESSION_DIR?.trim();
+  if (override) return override;
   return join(piAgentDir(env), 'sessions');
 }
 

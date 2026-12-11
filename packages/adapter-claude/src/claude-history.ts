@@ -19,14 +19,19 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
-import { extractTextBlocks, isRecord, pageNewestFirst, resolveHomeDir } from '@dirijen/exec';
+import { extractTextBlocks, isRecord, num, pageNewestFirst, resolveConfigDir } from '@dirijen/exec';
 
 type Line = Record<string, unknown>;
 
 async function findTranscript(nativeId: string, env?: Record<string, string>): Promise<string | undefined> {
   // The id becomes a file name, so anything that could escape the folder is refused.
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
-  const root = join(resolveHomeDir(env), '.claude', 'projects');
+  const configDir = resolveConfigDir({
+    env,
+    envVar: 'CLAUDE_CONFIG_DIR',
+    defaultSubpath: '.claude',
+  });
+  const root = join(configDir, 'projects');
   let folders: string[];
   try {
     folders = await readdir(root);
@@ -119,6 +124,29 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
         };
         toolBlocks.set(part.id, block);
         target.blocks.push(block);
+      }
+    }
+    if (isRecord(message.usage)) {
+      const u = message.usage;
+      const inputTokens = num(u.input_tokens);
+      const outputTokens = num(u.output_tokens);
+      const cacheCreation = num(u.cache_creation_input_tokens) ?? 0;
+      const cacheRead = num(u.cache_read_input_tokens);
+      const contextTokens =
+        inputTokens !== undefined || cacheCreation > 0 || cacheRead !== undefined
+          ? (inputTokens ?? 0) + cacheCreation + (cacheRead ?? 0)
+          : undefined;
+      if (inputTokens !== undefined || outputTokens !== undefined || contextTokens !== undefined) {
+        const usageBlock: Extract<Block, { type: 'usage' }> = {
+          type: 'usage',
+          ...(inputTokens !== undefined ? { inputTokens } : {}),
+          ...(outputTokens !== undefined ? { outputTokens } : {}),
+          ...(cacheRead !== undefined ? { cachedInputTokens: cacheRead } : {}),
+          ...(contextTokens !== undefined ? { contextTokens } : {}),
+        };
+        const existingIndex = target.blocks.findIndex((b) => b.type === 'usage');
+        if (existingIndex >= 0) target.blocks[existingIndex] = usageBlock;
+        else target.blocks.push(usageBlock);
       }
     }
   });

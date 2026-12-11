@@ -19,10 +19,99 @@
  * Turn end is `step_finish` with `part.reason`: `"stop"` ends the turn,
  * `"tool-calls"` means another step follows.
  */
-import { type ExecAdapterSpec, get, type Line, num, obj, str } from '@dirijen/exec';
+import { join } from 'node:path';
+import type { AuthState, Command } from '@dirijen/core/adapter';
+import {
+  discoverCommandsFromSources,
+  type ExecAdapterSpec,
+  get,
+  type Line,
+  num,
+  obj,
+  type ProbeAuthSpec,
+  resolveHomeDir,
+  sanitizeAuthLabel,
+  str,
+} from '@dirijen/exec';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
+
+export function parseOpencodeAuthList(result: {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}): AuthState | null {
+  const raw = result.stdout.trim();
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    let providers: string[] = [];
+    let hasOauth = false;
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (typeof entry === 'string') providers.push(entry);
+        else if (entry && typeof entry === 'object') {
+          const rec = entry as Record<string, unknown>;
+          const name = str(rec.provider) ?? str(rec.id) ?? str(rec.name);
+          if (name) providers.push(name);
+          if (str(rec.type) === 'oauth') hasOauth = true;
+        }
+      }
+    } else if (parsed && typeof parsed === 'object') {
+      const rec = parsed as Record<string, unknown>;
+      providers = Object.keys(rec);
+      hasOauth = Object.values(rec).some(
+        (v) => v && typeof v === 'object' && str((v as Record<string, unknown>).type) === 'oauth',
+      );
+    }
+    providers = [...new Set(providers)].filter(Boolean);
+    if (providers.length === 0) {
+      return { state: 'unauthenticated', reason: 'No OpenCode auth providers configured' };
+    }
+    const label = sanitizeAuthLabel(providers.slice(0, 3).join(', '));
+    return {
+      state: 'authenticated',
+      mode: hasOauth ? 'oauth-personal' : 'api-key',
+      ...(label ? { provider: label } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Build auth probe checks; `--standalone` honors `XDG_DATA_HOME` overrides cleanly. */
+export function opencodeProbeAuth(standalone = true): ProbeAuthSpec {
+  const args = standalone
+    ? ['auth', 'list', '--format', 'json', '--standalone']
+    : ['auth', 'list', '--format', 'json'];
+  return {
+    kind: 'anyOf',
+    checks: [
+      {
+        kind: 'command',
+        args,
+        // Standalone auth listing boots OpenCode's server (~6s on some setups); exceed 3s default.
+        timeoutMs: standalone ? 15_000 : 5_000,
+        parse: parseOpencodeAuthList,
+      },
+      {
+        kind: 'env',
+        names: ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY'],
+        mode: 'api-key',
+      },
+      {
+        kind: 'file',
+        path: '~/.local/share/opencode/auth.json',
+        configDirEnv: 'XDG_DATA_HOME',
+        nonEmptyJson: true,
+        mode: 'api-key',
+      },
+    ],
+  };
+}
+
+export const OPENCODE_PROBE_AUTH: ProbeAuthSpec = opencodeProbeAuth(true);
 
 const part = (line: Line): unknown => get(line, 'part');
 const status = (line: Line): unknown => get(part(line), 'state', 'status');
@@ -75,6 +164,7 @@ export const opencodeSpec: ExecAdapterSpec = {
   probe: {
     binary: 'opencode',
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
+    auth: OPENCODE_PROBE_AUTH,
   },
 
   // mcp is NOT claimed: OpenCode reads MCP servers from opencode.json only, and
@@ -187,4 +277,27 @@ export const opencodeSpec: ExecAdapterSpec = {
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
   mcpServers: listOpencodeMcpServers,
+  listCommands: listOpencodeCommands,
 };
+
+export async function listOpencodeCommands(
+  opts: { cwd?: string; env?: Record<string, string> } = {},
+): Promise<Command[]> {
+  const home = resolveHomeDir(opts.env);
+  const xdgConfig = opts.env?.XDG_CONFIG_HOME ?? join(home, '.config');
+  const userDir = join(xdgConfig, 'opencode');
+  return discoverCommandsFromSources([
+    ...(opts.cwd
+      ? [
+          { dir: join(opts.cwd, '.opencode', 'commands'), kind: 'markdown' as const },
+          { dir: join(opts.cwd, '.opencode', 'command'), kind: 'markdown' as const },
+          { dir: join(opts.cwd, '.opencode', 'skills'), kind: 'skills' as const },
+          { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const },
+        ]
+      : []),
+    { dir: join(userDir, 'commands'), kind: 'markdown' as const },
+    { dir: join(userDir, 'command'), kind: 'markdown' as const },
+    { dir: join(userDir, 'skills'), kind: 'skills' as const },
+    { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
+  ]);
+}

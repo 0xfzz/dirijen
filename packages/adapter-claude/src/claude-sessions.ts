@@ -10,7 +10,7 @@
 import { type FileHandle, open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { NativeSessionInfo } from '@dirijen/core/adapter';
-import { extractTextBlocks, isRecord, resolveHomeDir, truncateSessionTitle } from '@dirijen/exec';
+import { extractTextBlocks, isRecord, resolveConfigDir, truncateSessionTitle } from '@dirijen/exec';
 
 /** How much of a transcript is read to find its title. Titles are near the top. */
 const TITLE_SCAN_BYTES = 64 * 1024;
@@ -101,8 +101,12 @@ export async function listClaudeSessions(opts: {
   cwd?: string;
   env?: Record<string, string>;
 }): Promise<NativeSessionInfo[]> {
-  const home = resolveHomeDir(opts.env);
-  const root = join(home, '.claude', 'projects');
+  const configDir = resolveConfigDir({
+    env: opts.env,
+    envVar: 'CLAUDE_CONFIG_DIR',
+    defaultSubpath: '.claude',
+  });
+  const root = join(configDir, 'projects');
   const dirs = opts.cwd ? [encodeProjectDir(opts.cwd)] : await readdir(root).catch(() => [] as string[]);
 
   const found: NativeSessionInfo[] = [];

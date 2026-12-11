@@ -32,6 +32,11 @@
         },
         "title": "Environment variables",
         "description": "KEY=VALUE entries added to every harness process this adapter spawns."
+      },
+      "codexHome": {
+        "type": "string",
+        "title": "Codex home directory",
+        "description": "Optional CODEX_HOME path to isolate Codex credentials, config, and thread state."
       }
     },
     "additionalProperties": false
