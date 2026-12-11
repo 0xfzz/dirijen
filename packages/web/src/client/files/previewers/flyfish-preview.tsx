@@ -4,15 +4,16 @@ import {
   type SessionFilesTextData,
 } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { Button, EmptyState } from '@dirijen/web-sdk/ui';
+import { Button } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, SpinnerGap, Warning } from '@phosphor-icons/react';
 import { Component, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { DisplayTarget } from '@/display/adapter.tsx';
 import { useFilesApi } from '@/hooks/app-context.tsx';
 import { activeTheme, subscribeTheme } from '@/theme/index.ts';
 import { CodePreview } from '../code-preview.tsx';
-import { type FileRef, fileKindIcon, formatBytes } from './types.tsx';
+import { type FileRef, formatBytes } from './types.tsx';
 import type { UniversalViewerEngine, UniversalViewerState } from './universal-viewer-port.ts';
+import { QuickLookPedestal } from './unsupported-preview.tsx';
 import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
 
 const LazyEngineHost = lazy(async () => {
@@ -252,20 +253,11 @@ export function FlyfishPreview({
   if (viewerState.errorMessage !== null) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <EmptyState
-          size="compact"
-          surface="card"
-          icon={fileKindIcon(file.fileKind, 20)}
-          title={file.name}
-          hint={viewerState.errorMessage}
-          action={
-            <Button asChild variant="outline" size="sm" className="gap-1.5">
-              <a href={downloadUrl} download={file.name}>
-                <ArrowSquareOut size={13} aria-hidden="true" />
-                <span>Download file</span>
-              </a>
-            </Button>
-          }
+        <QuickLookPedestal
+          file={file}
+          downloadUrl={downloadUrl}
+          mentionLabel={mentionLabel}
+          note={viewerState.errorMessage}
         />
       </div>
     );
@@ -298,7 +290,8 @@ export function FlyfishPreview({
 
       <div
         ref={containerRef}
-        className="relative min-h-0 min-w-0 flex-1 overflow-auto"
+        data-no-swipe="true"
+        className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-x-contain"
         style={useFallbackZoom ? zoomStyleForScale(fallbackZoom.scale) : undefined}
         {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
         data-ui="flyfish-preview-surface"
@@ -307,20 +300,11 @@ export function FlyfishPreview({
           resetKey={`${file.path}:${url}`}
           fallback={(err) => (
             <div className="flex min-h-full items-center justify-center p-6">
-              <EmptyState
-                size="compact"
-                surface="card"
-                icon={fileKindIcon(file.fileKind, 20)}
-                title={file.name}
-                hint={err.message || 'Unable to render this file inline.'}
-                action={
-                  <Button asChild variant="outline" size="sm" className="gap-1.5">
-                    <a href={downloadUrl} download={file.name}>
-                      <ArrowSquareOut size={13} aria-hidden="true" />
-                      <span>Download file</span>
-                    </a>
-                  </Button>
-                }
+              <QuickLookPedestal
+                file={file}
+                downloadUrl={downloadUrl}
+                mentionLabel={mentionLabel}
+                note={err.message || 'Unable to render this file inline.'}
               />
             </div>
           )}

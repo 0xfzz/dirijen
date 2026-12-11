@@ -7,10 +7,28 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Separator,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowLeft, At, CaretDown, CaretUp, Check, Columns, TextAlignLeft } from '@phosphor-icons/react';
-import type { MouseEvent as ReactMouseEvent, ReactNode, PointerEvent as ReactPointerEvent } from 'react';
+import {
+  ArrowLeft,
+  ArrowSquareOut,
+  At,
+  CaretDown,
+  CaretUp,
+  Check,
+  Columns,
+  SidebarSimple,
+  TextAlignLeft,
+} from '@phosphor-icons/react';
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useRef,
+  useState,
+} from 'react';
+import { formatMiddlePath } from '@/lib/path-format.ts';
 import { DiffStats, tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
 import { gitFileName, gitPanelFileBadge, gitToneBadgeVariant } from './git-panel-view.ts';
 import { changedSpanBetween, type GitDiffRow, type SplitDiffPair } from './patch-parser.ts';
@@ -80,34 +98,35 @@ function DiffLineButton({
   const markerCls = isAdd ? 'text-positive' : isRemove ? 'text-destructive' : 'text-subtle-foreground';
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      aria-pressed={selected}
-      onPointerDown={(event) => onRowPress(row.key, event)}
-      onPointerEnter={(event) => onRowEnter(row.key, event)}
-      onMouseDown={(event) => {
-        if (event.button === 0) event.preventDefault();
-      }}
-      onClick={(event) => onRowClick(row.key, event)}
+    <div
       className={cn(
-        'flex h-auto min-h-0 w-full items-stretch justify-start gap-0 rounded-none px-0 py-0 text-left font-mono text-ui-xs font-normal leading-5 whitespace-normal select-none',
+        'flex h-auto min-h-0 w-full items-stretch justify-start gap-0 text-left font-mono text-ui-xs font-normal leading-5 whitespace-normal',
         rowToneCls,
       )}
       data-ui={variant === 'unified' ? 'git-panel-diff-row' : undefined}
       data-selected={variant === 'unified' && selected ? 'true' : undefined}
     >
-      <span
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        aria-pressed={selected}
+        aria-label={lineNumber !== null ? `Select diff line ${lineNumber}` : 'Select diff line'}
         data-ui={variant === 'unified' ? 'git-diff-line-num' : undefined}
-        className="w-10 shrink-0 self-stretch border-r border-border/40 pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground"
+        onPointerDown={(event) => onRowPress(row.key, event)}
+        onPointerEnter={(event) => onRowEnter(row.key, event)}
+        onMouseDown={(event) => {
+          if (event.button === 0) event.preventDefault();
+        }}
+        onClick={(event) => onRowClick(row.key, event)}
+        className="h-auto min-h-0 w-10 shrink-0 justify-end rounded-none self-stretch border-r border-border/40 px-0 py-0 pr-2 text-right font-mono text-ui-2xs font-normal leading-5 tabular-nums text-subtle-foreground select-none hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/80 touch-or-compact:w-11 touch-or-compact:py-0.5"
       >
         {lineNumber ?? '\u00a0'}
-      </span>
+      </Button>
       <span
         className={cn(
           variant === 'unified' ? 'w-5' : 'w-4',
-          'shrink-0 self-stretch text-center font-semibold leading-5',
+          'shrink-0 self-stretch text-center font-semibold leading-5 select-none',
           markerCls,
         )}
       >
@@ -115,14 +134,14 @@ function DiffLineButton({
       </span>
       <span
         className={cn(
-          'min-w-0 flex-1 leading-5 text-foreground',
+          'min-w-0 flex-1 leading-5 text-foreground select-text',
           variant === 'unified' ? 'pr-3' : 'pr-2',
           wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
         )}
       >
         {renderDiffTextWithHighlight(row.text, language, wordSpan, row.kind)}
       </span>
-    </Button>
+    </div>
   );
 }
 
@@ -185,8 +204,73 @@ export function SplitDiffTable({
   onRowEnter,
   onRowClick,
 }: SplitDiffTableProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [splitRatio, setSplitRatio] = useState(50);
+
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const container = containerRef.current;
+    if (!container) return;
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const rect = container.getBoundingClientRect();
+    if (rect.width <= 0) return;
+
+    const updateRatio = (clientX: number) => {
+      const pct = ((clientX - rect.left) / rect.width) * 100;
+      setSplitRatio(Math.max(25, Math.min(75, Math.round(pct * 10) / 10)));
+    };
+
+    const onMove = (moveEvent: PointerEvent) => updateRatio(moveEvent.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, { once: true });
+  };
+
+  const gridStyle = {
+    ['--diff-split-ratio' as string]: `${splitRatio}%`,
+  };
+
   return (
-    <div data-no-swipe="true" className="divide-y divide-border/20 font-mono text-ui-xs leading-5">
+    <div
+      ref={containerRef}
+      data-no-swipe="true"
+      style={gridStyle}
+      className="divide-y divide-border/20 font-mono text-ui-xs leading-5"
+    >
+      <div className="relative grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border/50 border-b border-border/60 bg-muted/35 font-sans text-ui-2xs font-medium text-muted-foreground select-none">
+        <div className="truncate px-2.5 py-1">Original</div>
+        <div className="truncate px-2.5 py-1">Modified</div>
+        <Separator
+          orientation="vertical"
+          aria-label="Resize split diff columns"
+          aria-valuemin={25}
+          aria-valuemax={75}
+          aria-valuenow={Math.round(splitRatio)}
+          title="Drag to resize columns · Double-click to reset 50/50"
+          data-ui="split-diff-resizer"
+          tabIndex={0}
+          onPointerDown={startResize}
+          onDoubleClick={() => setSplitRatio(50)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              setSplitRatio((prev) => Math.max(25, prev - (e.shiftKey ? 10 : 2)));
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              setSplitRatio((prev) => Math.min(75, prev + (e.shiftKey ? 10 : 2)));
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              setSplitRatio(50);
+            }
+          }}
+          style={{ left: `calc(var(--diff-split-ratio, 50%) - 6px)` }}
+          className="absolute inset-y-0 z-10 m-0 flex h-full w-3 cursor-col-resize items-center justify-center border-0 bg-transparent hover:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 after:h-3.5 after:w-0.5 after:rounded-full after:bg-border after:content-['']"
+        />
+      </div>
       {pairs.map((pair) => {
         const left = pair.left;
         const right = pair.right;
@@ -195,7 +279,10 @@ export function SplitDiffTable({
             ? changedSpanBetween(left.text, right.text)
             : null;
         return (
-          <div key={pair.key} className="grid grid-cols-2 divide-x divide-border/50">
+          <div
+            key={pair.key}
+            className="grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border/50"
+          >
             {left === null ? (
               <div className="bg-muted/20" />
             ) : (
@@ -238,6 +325,9 @@ export function SplitDiffTable({
 interface GitDiffHeaderProps {
   readonly file: GitPanelFileRow;
   readonly showBack: boolean;
+  readonly showRailToggle?: boolean | undefined;
+  readonly railCollapsed?: boolean | undefined;
+  readonly onToggleRail?: (() => void) | undefined;
   readonly wide: boolean;
   readonly wrap: boolean;
   readonly viewMode: GitPanelViewMode;
@@ -247,6 +337,7 @@ interface GitDiffHeaderProps {
   readonly onPrev: () => void;
   readonly onNext: () => void;
   readonly onMentionWholeFile: () => void;
+  readonly onOpenFullFile?: (() => void) | undefined;
   readonly onToggleWrap: () => void;
   readonly onChangeViewMode: (mode: GitPanelViewMode) => void;
 }
@@ -254,6 +345,9 @@ interface GitDiffHeaderProps {
 export function GitDiffHeader({
   file,
   showBack,
+  showRailToggle = false,
+  railCollapsed = false,
+  onToggleRail,
   wide,
   wrap,
   viewMode,
@@ -263,12 +357,13 @@ export function GitDiffHeader({
   onPrev,
   onNext,
   onMentionWholeFile,
+  onOpenFullFile,
   onToggleWrap,
   onChangeViewMode,
 }: GitDiffHeaderProps) {
   const badge = gitPanelFileBadge(file);
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-3 py-2">
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card/60 px-3 py-2">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 compact:gap-2">
         {showBack ? (
           <Button
@@ -276,17 +371,25 @@ export function GitDiffHeader({
             variant="ghost"
             size="icon-sm"
             aria-label="Back to changed files"
-            className="shrink-0"
+            className="shrink-0 touch-or-compact:size-10"
             onClick={onBack}
           >
             <ArrowLeft size={15} aria-hidden="true" />
           </Button>
+        ) : showRailToggle && onToggleRail ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={railCollapsed ? 'Show changed files list' : 'Hide changed files list'}
+            title={railCollapsed ? 'Show changed files list' : 'Hide changed files list'}
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={onToggleRail}
+          >
+            <SidebarSimple size={15} weight={railCollapsed ? 'regular' : 'fill'} aria-hidden="true" />
+          </Button>
         ) : null}
-        <Badge
-          variant={gitToneBadgeVariant(badge.tone)}
-          size="sm"
-          className="hidden compact:inline-flex shrink-0"
-        >
+        <Badge variant={gitToneBadgeVariant(badge.tone)} size="sm" className="inline-flex shrink-0">
           {badge.label}
         </Badge>
         <div className="min-w-0 flex-1">
@@ -295,7 +398,9 @@ export function GitDiffHeader({
           </div>
           <div className="flex items-center gap-2 font-mono text-ui-2xs text-muted-foreground">
             <span className="truncate" title={file.path}>
-              {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+              {file.oldPath
+                ? `${formatMiddlePath(file.oldPath, 24)} → ${formatMiddlePath(file.path, 24)}`
+                : formatMiddlePath(file.path)}
             </span>
             <DiffStats added={file.additions} removed={file.deletions} />
           </div>
@@ -311,7 +416,7 @@ export function GitDiffHeader({
               size="xs"
               aria-label="Diff options"
               data-ui="git-diff-options"
-              className="gap-1"
+              className="gap-1 touch-or-compact:h-9"
             >
               <span>Options</span>
               <CaretDown size={10} aria-hidden="true" />
@@ -322,6 +427,12 @@ export function GitDiffHeader({
               <At size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
               <span>Mention file in prompt</span>
             </DropdownMenuItem>
+            {onOpenFullFile !== undefined && file.status !== 'D' ? (
+              <DropdownMenuItem data-ui="git-diff-open-file" onSelect={onOpenFullFile}>
+                <ArrowSquareOut size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>Open full file</span>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem onSelect={onToggleWrap}>
               <TextAlignLeft size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="flex-1">Wrap lines</span>
@@ -356,6 +467,7 @@ export function GitDiffHeader({
             disabled={!hasPrev}
             aria-label="Previous changed file"
             title="Previous changed file"
+            className="touch-or-compact:size-10"
             onClick={onPrev}
           >
             <CaretUp size={13} aria-hidden="true" />
@@ -367,6 +479,7 @@ export function GitDiffHeader({
             disabled={!hasNext}
             aria-label="Next changed file"
             title="Next changed file"
+            className="touch-or-compact:size-10"
             onClick={onNext}
           >
             <CaretDown size={13} aria-hidden="true" />

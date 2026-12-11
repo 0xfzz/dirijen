@@ -4,13 +4,16 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowCounterClockwise,
   ArrowLeft,
+  ArrowRight,
   At,
+  CaretDown,
   CaretRight,
+  CheckCircle,
   FolderSimple,
   GitCommit,
-  GitDiff,
   SpinnerGap,
 } from '@phosphor-icons/react';
+import { useMemo, useState } from 'react';
 import { DiffStats } from '@/transcript/code-highlight.tsx';
 import {
   type GitPanelFileGroup,
@@ -37,6 +40,7 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
           variant="ghost"
           size="icon-sm"
           aria-label="Back to changed files"
+          className="touch-or-compact:size-10"
           onClick={onBack}
         >
           <ArrowLeft size={14} aria-hidden="true" />
@@ -50,12 +54,7 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
             <span>Loading commit history…</span>
           </div>
         ) : history.commits.length === 0 ? (
-          <EmptyState
-            size="compact"
-            surface="card"
-            title="No commits yet"
-            hint="This repository has no commit history yet."
-          />
+          <EmptyState variant="list" title="No commits yet" hint="Unborn branch — no commits recorded yet." />
         ) : (
           <div className="space-y-1">
             {history.commits.map((item) => {
@@ -98,6 +97,7 @@ interface GitFileListProps {
   onFileFilterChange: (value: string) => void;
   filteredFiles: readonly GitPanelFileRow[];
   groupedFiles: readonly GitPanelFileGroup[];
+  latestCommit?: GitPanelCommit | undefined;
   selectedPath: string | null;
   onOpenCommitChooser: () => void;
   onSelectFile: (path: string) => void;
@@ -116,6 +116,7 @@ export function GitFileList({
   onFileFilterChange,
   filteredFiles,
   groupedFiles,
+  latestCommit,
   selectedPath,
   onOpenCommitChooser,
   onSelectFile,
@@ -123,6 +124,41 @@ export function GitFileList({
   onRefresh,
   onSwitchToCommits,
 }: GitFileListProps) {
+  const [statusFilter, setStatusFilter] = useState<'all' | 'M' | 'A' | 'D'>('all');
+  const [collapsedDirs, setCollapsedDirs] = useState<ReadonlySet<string>>(() => new Set());
+
+  const statusCounts = useMemo(() => {
+    let m = 0;
+    let a = 0;
+    let d = 0;
+    for (const f of snapshot.files) {
+      if (f.status === 'M' || f.status === 'R' || f.status === 'U') m += 1;
+      else if (f.status === 'A' || f.untracked) a += 1;
+      else if (f.status === 'D') d += 1;
+    }
+    return { all: snapshot.files.length, M: m, A: a, D: d };
+  }, [snapshot.files]);
+
+  const visibleGroups = useMemo(() => {
+    if (statusFilter === 'all') return groupedFiles;
+    const matchesStatus = (f: GitPanelFileRow): boolean => {
+      if (statusFilter === 'M') return f.status === 'M' || f.status === 'R' || f.status === 'U';
+      if (statusFilter === 'A') return f.status === 'A' || f.untracked;
+      return f.status === 'D';
+    };
+    return groupedFiles
+      .map((g) => ({ ...g, files: g.files.filter(matchesStatus) }))
+      .filter((g) => g.files.length > 0);
+  }, [groupedFiles, statusFilter]);
+
+  const toggleDir = (dir: string): void => {
+    setCollapsedDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(dir)) next.delete(dir);
+      else next.add(dir);
+      return next;
+    });
+  };
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar/40" data-ui="git-files-rail">
       {mode === 'commit' ? (
@@ -180,8 +216,36 @@ export function GitFileList({
             placeholder="Filter changed files…"
             aria-label="Filter changed files"
             clearLabel="Clear changed file filter"
-            className="h-7.5 compact:text-ui-xs touch-or-compact:h-8"
+            className="h-7.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
           />
+        </div>
+      ) : null}
+
+      {snapshot.files.length > 0 ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-2.5 py-1.5">
+          {(
+            [
+              { id: 'all', label: `All ${statusCounts.all}` },
+              { id: 'M', label: `Modified ${statusCounts.M}` },
+              { id: 'A', label: `Added ${statusCounts.A}` },
+              { id: 'D', label: `Deleted ${statusCounts.D}` },
+            ] as const
+          ).map((chip) => {
+            if (chip.id !== 'all' && statusCounts[chip.id] === 0) return null;
+            const active = statusFilter === chip.id;
+            return (
+              <Button
+                key={chip.id}
+                type="button"
+                variant={active ? 'secondary' : 'ghost'}
+                size="xs"
+                onClick={() => setStatusFilter(chip.id)}
+                className="h-6 px-2 text-ui-2xs touch-or-compact:h-8"
+              >
+                {chip.label}
+              </Button>
+            );
+          })}
         </div>
       ) : null}
 
@@ -202,32 +266,52 @@ export function GitFileList({
             </Button>
           </div>
         ) : filteredFiles.length === 0 ? (
-          <EmptyState
-            size="compact"
-            surface="card"
-            icon={<GitDiff size={18} aria-hidden="true" />}
-            title={
-              fileFilter.trim() !== ''
-                ? 'No matching changed files'
-                : mode === 'uncommitted'
-                  ? 'Working tree is clean'
-                  : 'No changes in this commit'
-            }
-            hint={
-              fileFilter.trim() !== ''
-                ? `No files matched "${fileFilter.trim()}".`
-                : mode === 'uncommitted' && commitCount > 0
-                  ? 'Switch to Commits to review recent history.'
-                  : undefined
-            }
-            action={
-              fileFilter.trim() === '' && mode === 'uncommitted' && commitCount > 0 ? (
-                <Button type="button" variant="outline" size="xs" onClick={onSwitchToCommits}>
-                  View recent commits
+          fileFilter.trim() !== '' ? (
+            <EmptyState
+              variant="list"
+              title={`No matches for "${fileFilter.trim()}"`}
+              action={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onFileFilterChange('')}
+                  className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+                >
+                  Clear filter
                 </Button>
-              ) : undefined
-            }
-          />
+              }
+            />
+          ) : mode === 'uncommitted' ? (
+            <div data-ui="git-clean-state" className="px-2.5 py-4">
+              <div className="flex items-center gap-2">
+                <CheckCircle size={15} className="shrink-0 text-positive/80" aria-hidden="true" />
+                <span className="text-ui-xs font-medium text-foreground/90">Working tree clean</span>
+              </div>
+              {latestCommit === undefined ? null : (
+                <p
+                  className="mt-1.5 truncate font-mono text-ui-2xs text-muted-foreground"
+                  title={`${latestCommit.shortSha} · ${latestCommit.subject}`}
+                >
+                  {latestCommit.shortSha} · {latestCommit.subject}
+                </p>
+              )}
+              {commitCount === 0 ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onSwitchToCommits}
+                  className="mt-1.5 min-h-8 gap-1 px-0 text-muted-foreground touch-or-compact:min-h-10"
+                >
+                  <span>Browse recent commits</span>
+                  <ArrowRight size={12} aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+          ) : (
+            <EmptyState variant="list" title="No changes in this commit" />
+          )
         ) : (
           <div className="space-y-3">
             {snapshot.message !== null ? (
@@ -235,70 +319,90 @@ export function GitFileList({
                 <AlertDescription className="text-ui-2xs">{snapshot.message}</AlertDescription>
               </Alert>
             ) : null}
-            {groupedFiles.map((group) => (
-              <div key={group.directory || '__root__'} className="space-y-0.5">
-                {group.directory !== '' ? (
-                  <div className="flex items-center gap-1 px-1.5 py-0.5 font-mono text-ui-2xs text-muted-foreground">
-                    <FolderSimple size={11} className="shrink-0" aria-hidden="true" />
-                    <span className="truncate">{group.directory}</span>
-                  </div>
-                ) : null}
-                {group.files.map((file) => {
-                  const badge = gitPanelFileBadge(file);
-                  const activeRow = selectedPath === file.path;
-                  return (
-                    <div
-                      key={file.path}
-                      className={cn(
-                        'group/row flex items-center gap-1 rounded-lg pr-1 transition-colors',
-                        activeRow ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/55',
-                      )}
+            {visibleGroups.map((group) => {
+              const isCollapsed = group.directory !== '' && collapsedDirs.has(group.directory);
+              return (
+                <div key={group.directory || '__root__'} className="space-y-0.5">
+                  {group.directory !== '' ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => toggleDir(group.directory)}
+                      aria-expanded={!isCollapsed}
+                      className="h-auto min-h-0 w-full justify-start gap-1 rounded px-1.5 py-1 text-left font-mono text-ui-2xs font-normal text-muted-foreground hover:bg-accent/40 hover:text-foreground touch-or-compact:min-h-9"
                     >
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onSelectFile(file.path)}
-                        title={file.path}
-                        className="h-auto min-h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Badge
-                            variant={gitToneBadgeVariant(badge.tone)}
-                            size="sm"
-                            className="size-5 shrink-0 justify-center px-0 font-mono"
-                            title={badge.label}
+                      {isCollapsed ? (
+                        <CaretRight size={11} className="shrink-0" aria-hidden="true" />
+                      ) : (
+                        <CaretDown size={11} className="shrink-0" aria-hidden="true" />
+                      )}
+                      <FolderSimple size={11} className="shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">{group.directory}</span>
+                      <span className="shrink-0 tabular-nums text-subtle-foreground">
+                        {group.files.length}
+                      </span>
+                    </Button>
+                  ) : null}
+                  {isCollapsed
+                    ? null
+                    : group.files.map((file) => {
+                        const badge = gitPanelFileBadge(file);
+                        const activeRow = selectedPath === file.path;
+                        return (
+                          <div
+                            key={file.path}
+                            className={cn(
+                              'group/row flex items-center gap-1 rounded-lg pr-1 transition-colors',
+                              activeRow ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/55',
+                            )}
                           >
-                            {badge.mark}
-                          </Badge>
-                          <span className="truncate text-ui-xs font-medium text-foreground">
-                            {gitFileName(file.path)}
-                          </span>
-                        </span>
-                        <span className="shrink-0">
-                          {file.binary ? (
-                            <span className="font-mono text-ui-2xs text-muted-foreground">bin</span>
-                          ) : (
-                            <DiffStats added={file.additions} removed={file.deletions} />
-                          )}
-                        </span>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Mention ${gitFileName(file.path)}`}
-                        title={`Mention ${file.path}`}
-                        onClick={() => onMentionFile(file)}
-                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-7 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
-                      >
-                        <At size={12} aria-hidden="true" />
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onSelectFile(file.path)}
+                              title={file.path}
+                              className="h-auto min-h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent touch-or-compact:min-h-11"
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <Badge
+                                  variant={gitToneBadgeVariant(badge.tone)}
+                                  size="sm"
+                                  className="size-5 shrink-0 justify-center px-0 font-mono"
+                                  title={badge.label}
+                                >
+                                  {badge.mark}
+                                </Badge>
+                                <span className="truncate text-ui-xs font-medium text-foreground">
+                                  {gitFileName(file.path)}
+                                </span>
+                              </span>
+                              <span className="shrink-0">
+                                {file.binary ? (
+                                  <span className="font-mono text-ui-2xs text-muted-foreground">bin</span>
+                                ) : (
+                                  <DiffStats added={file.additions} removed={file.deletions} />
+                                )}
+                              </span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Mention ${gitFileName(file.path)}`}
+                              title={`Mention ${file.path}`}
+                              onClick={() => onMentionFile(file)}
+                              className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-10 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                            >
+                              <At size={12} aria-hidden="true" />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

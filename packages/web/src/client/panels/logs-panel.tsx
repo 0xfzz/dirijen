@@ -1,6 +1,6 @@
 import type { LogEntry, LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
-import { Badge, Button, CopyButton, EmptyState, SearchInput, SegmentedControl } from '@dirijen/web-sdk/ui';
-import { Terminal, Trash } from '@phosphor-icons/react';
+import { Badge, Button, CopyButton, SearchInput, SegmentedControl, StatusDot } from '@dirijen/web-sdk/ui';
+import { Trash } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useEventsApi, useLogsApi } from '../hooks/app-context.tsx';
@@ -176,18 +176,18 @@ export function LogsPanel({ active }: LogsPanelProps) {
             variant={following ? 'secondary' : 'outline'}
             onClick={() => setFollowing((current) => !current)}
             title={following ? 'Pause auto-scroll' : 'Resume auto-scroll'}
-            className="gap-1.5"
+            className="h-7 gap-1.5 touch-or-compact:h-9"
           >
             <span>{following ? 'Live' : 'Paused'}</span>
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="xs"
             aria-label="Clear view"
             title="Clear displayed logs"
             onClick={() => (sourceMode === 'runtime' ? setEntries([]) : setEventsLog([]))}
-            className="gap-1 text-muted-foreground hover:text-foreground"
+            className="h-7 gap-1 text-muted-foreground hover:text-foreground touch-or-compact:h-9"
           >
             <Trash size={12} aria-hidden="true" />
             <span>Clear</span>
@@ -212,11 +212,11 @@ export function LogsPanel({ active }: LogsPanelProps) {
         }
         spellCheck={false}
         autoComplete="off"
-        className="h-7.5 compact:text-ui-xs touch-or-compact:h-8"
+        className="h-7.5 compact:text-ui-xs touch-or-compact:h-9"
       />
 
       {sourceMode === 'runtime' ? (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden compact:flex-wrap compact:overflow-visible">
           <SegmentedControl
             aria-label="Filter log level"
             value={levelFilter}
@@ -244,17 +244,31 @@ export function LogsPanel({ active }: LogsPanelProps) {
       >
         {sourceMode === 'runtime' ? (
           filteredEntries.length === 0 ? (
-            <div className="flex h-full min-h-36 items-center justify-center p-2 font-sans">
-              <EmptyState
-                size="compact"
-                icon={<Terminal size={16} aria-hidden="true" />}
-                title={entries.length === 0 ? 'Waiting for logs' : 'No matching logs'}
-                hint={
-                  entries.length === 0
-                    ? 'Waiting for core or server logs…'
-                    : 'No log entries match your filter.'
-                }
-              />
+            <div
+              data-ui="logs-standby"
+              className="flex items-center gap-2 px-2 py-2 text-ui-xs text-muted-foreground"
+            >
+              <StatusDot tone="info" pulse />
+              <span>
+                {entries.length === 0
+                  ? 'Listening for runtime logs…'
+                  : 'No log entries match the current filter.'}
+              </span>
+              {entries.length === 0 ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setLevelFilter('all');
+                    setSourceFilter('all');
+                    setQuery('');
+                  }}
+                  className="min-h-8 px-2 touch-or-compact:min-h-10"
+                >
+                  Reset filters
+                </Button>
+              )}
             </div>
           ) : (
             <div className="space-y-1">
@@ -296,15 +310,27 @@ export function LogsPanel({ active }: LogsPanelProps) {
             </div>
           )
         ) : filteredEvents.length === 0 ? (
-          <div className="flex h-full min-h-36 items-center justify-center p-2 font-sans">
-            <EmptyState
-              size="compact"
-              icon={<Terminal size={16} aria-hidden="true" />}
-              title={eventsLog.length === 0 ? 'No events yet' : 'No matching events'}
-              hint={
-                eventsLog.length === 0 ? 'No core events recorded yet.' : 'No core events match your filter.'
-              }
-            />
+          <div
+            data-ui="events-standby"
+            className="flex items-center gap-2 px-2 py-2 text-ui-xs text-muted-foreground"
+          >
+            <StatusDot tone="info" pulse />
+            <span>
+              {eventsLog.length === 0
+                ? 'Listening for core events…'
+                : 'No core events match the current filter.'}
+            </span>
+            {eventsLog.length === 0 ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setQuery('')}
+                className="min-h-8 px-2 touch-or-compact:min-h-10"
+              >
+                Reset filter
+              </Button>
+            )}
           </div>
         ) : (
           <div className="space-y-1">

@@ -27,6 +27,7 @@ import {
   changedSpanBetween,
   parseGitPatches,
 } from '../src/client/git/patch-parser.ts';
+import { formatMiddlePath } from '../src/client/lib/path-format.ts';
 import {
   COMPACT_PIN_LIMIT,
   DEFAULT_PINNED_PANELS,
@@ -455,6 +456,9 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
     `);
     assert.equal(rightPanelTabbedView, true);
 
+    // Expand panel to >= 640px so Files & Git render their resizable 2-pane split layouts.
+    await browser.clickSelector('button[aria-label="Expand panel"]');
+
     // Open src directory and src/app.ts
     await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('README.md')`), {
       label: 'Files browser lists workspace entries',
@@ -471,9 +475,6 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
       { label: 'Code preview renders line numbers' },
     );
 
-    // Confirm file preview sits on the left and file browser list sits on the right when wide.
-    // Container measurement settles through a ResizeObserver, so wait for the split instead of
-    // snapshotting the first painted frame.
     const filesSideOrder = await browser.waitFor(
       () =>
         browser.evaluate<boolean>(`
@@ -481,10 +482,10 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
             const preview = document.querySelector('[data-ui="files-preview"]');
             const browserEl = document.querySelector('[data-ui="files-browser"]');
             if (!(preview instanceof HTMLElement) || !(browserEl instanceof HTMLElement)) return false;
-            return preview.getBoundingClientRect().left < browserEl.getBoundingClientRect().left;
+            return browserEl.getBoundingClientRect().left < preview.getBoundingClientRect().left;
           })()
         `),
-      { label: 'wide Files panel places preview left of the browser' },
+      { label: 'wide Files panel places browser left of the preview' },
     );
     assert.equal(filesSideOrder, true);
 
@@ -539,7 +540,7 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
       { label: 'Git diff rows rendered' },
     );
 
-    // Confirm git diff content sits on the left, changed files rail sits on the right, Options dropdown exists, and unified gutter uses a single line-number column
+    // Confirm changed files rail sits on the left, git diff content sits on the right, Options dropdown exists, and unified gutter uses a single line-number column
     const gitSideOrder = await browser.evaluate<boolean>(`
       (() => {
         const diffRow = document.querySelector('[data-ui="git-panel-diff-row"]');
@@ -547,17 +548,18 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
         const options = document.querySelector('[data-ui="git-diff-options"]');
         if (!(diffRow instanceof HTMLElement) || !(rail instanceof HTMLElement) || options === null) return false;
         const singleGutter = diffRow.querySelectorAll('[data-ui="git-diff-line-num"]').length === 1;
-        return singleGutter && diffRow.getBoundingClientRect().left < rail.getBoundingClientRect().left;
+        return singleGutter && rail.getBoundingClientRect().left < diffRow.getBoundingClientRect().left;
       })()
     `);
     assert.equal(gitSideOrder, true);
 
-    // Click the added diff row containing 777 and click Mention
+    // Click the gutter line number of the added diff row containing 777 and click Mention
     await browser.evaluate(`(() => {
       const rows = Array.from(document.querySelectorAll('[data-ui="git-panel-diff-row"]'));
       const target = rows.find((el) => (el.textContent ?? '').includes('777'));
-      if (!(target instanceof HTMLElement)) throw new Error('missing diff row with 777');
-      target.click();
+      const gutter = target?.querySelector('[data-ui="git-diff-line-num"]');
+      if (!(gutter instanceof HTMLElement)) throw new Error('missing diff gutter for 777');
+      gutter.click();
     })()`);
 
     await browser.waitFor(
@@ -574,7 +576,8 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
       { label: 'Both file and git diff mentions present in composer' },
     );
 
-    // Send prompt and verify transcript contains both references
+    // Restore chat beside inspector, then send prompt and verify transcript contains both references
+    await browser.clickSelector('button[aria-label="Restore panel width"]');
     await browser.clickSelector('button[aria-label="Send prompt"]');
     await browser.waitFor(
       () =>
@@ -675,7 +678,8 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
       { label: 'Find jumps virtualized viewer cleanly to line 4500' },
     );
 
-    // 2. Open minified single-line JSON file: verify line trim button & Format JSON toggle inside Options dropdown
+    // 2. Return to file browser and open minified single-line JSON file
+    await browser.clickSelector('button[aria-label="Back to files"]');
     await browser.clickButtonByText('minified.json', { rootSelector: '[data-ui="files-browser"]' });
     await browser.waitFor(
       () =>
@@ -815,7 +819,8 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
     );
     assert.equal(showsRawHunkHeader, false);
 
-    // Select untracked file beyond the 40-file initial batch and verify diff loads on demand
+    // Return to changed files list, select untracked file beyond the 40-file initial batch and verify diff loads on demand
+    await browser.clickSelector('button[aria-label="Back to changed files"]');
     await browser.clickButtonByText('z-untracked.ts', { rootSelector: '[data-ui="git-files-rail"]' });
     await browser.waitFor(
       () =>
@@ -904,6 +909,7 @@ test('browser e2e: file preview and git diff viewers scroll inside the panel ins
     );
 
     // Rendered Markdown uses a different scroller but the same wrapper.
+    await browser.clickSelector('button[aria-label="Back to files"]');
     await browser.clickButtonByText('Root', { rootSelector: '[data-ui="files-browser"]' });
     await browser.clickButtonByText('README.md', { rootSelector: '[data-ui="files-browser"]' });
     await browser.waitFor(() =>
@@ -928,6 +934,164 @@ test('browser e2e: file preview and git diff viewers scroll inside the panel ins
     const diff = await scrollGeometry('[data-ui="git-diff-scroll"]');
     assert.ok(diff.scroll > diff.client, 'git diff has overflow to scroll');
     assert.ok(diff.client < 840, 'git diff scroller is constrained by the panel');
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
+test('parseGitPatches preserves enclosing hunk context and formatMiddlePath keeps parent directory', () => {
+  const samplePatch = [
+    'diff --git a/src/app.ts b/src/app.ts',
+    'index 1111111..2222222 100644',
+    '--- a/src/app.ts',
+    '+++ b/src/app.ts',
+    '@@ -10,3 +10,4 @@ export function computeLayout(width: number) {',
+    '   const min = 640;',
+    '+  const compact = false;',
+    '   return width >= min;',
+  ].join('\n');
+  const parsed = parseGitPatches(samplePatch);
+  assert.equal(parsed[0]?.hunks[0]?.context, 'export function computeLayout(width: number) {');
+
+  const shortened = formatMiddlePath(
+    'packages/web/src/client/components/deeply-nested/inspector-panel.tsx',
+    44,
+  );
+  assert.ok(shortened.startsWith('packages/…/'), `expected root prefix in "${shortened}"`);
+  assert.ok(shortened.includes('deeply-nested/inspector-panel.tsx'), `expected parent dir in "${shortened}"`);
+});
+
+test('browser e2e: Files and Git panes are resizable on desktop, single-pane on mobile, and gutter-only for diff selection', async (t) => {
+  const binary = await findChromiumBinary();
+  if (binary === null) {
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-responsive-files-git-'));
+  t.after(() => rm(repoDir, { recursive: true, force: true }));
+  await initRepoWithCommit(repoDir);
+  await writeFile(
+    join(repoDir, 'src/app.ts'),
+    [
+      'export function greet(name: string): string {',
+      '  const prefix = "Hello";',
+      '  return prefix + ", " + name + "!";',
+      '}',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-folder-trigger');
+    await browser.fillSelector('#new-session-cwd', repoDir);
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+
+    // Desktop maximized inspector -> FilesPanel & GitPanel render internal resizable pane-separator.
+    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="files-panel"]') !== null`),
+    );
+    await browser.clickSelector('button[aria-label="Expand panel"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="files-panel"] [data-ui="pane-separator"]') !== null`,
+        ),
+      { label: 'FilesPanel renders resizable separator when >= 640px' },
+    );
+
+    // Switch to Git changes -> renders resizable separator + gutter-only row selection.
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="git"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="git-panel"] [data-ui="pane-separator"]') !== null`,
+        ),
+      { label: 'GitPanel renders resizable separator when >= 640px' },
+    );
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="git-panel-diff-row"]') !== null`),
+    );
+
+    // Clicking code text outside the gutter must NOT select the row.
+    await browser.evaluate(`(() => {
+      const row = document.querySelector('[data-ui="git-panel-diff-row"]');
+      const spans = row?.querySelectorAll('span');
+      const codeSpan = spans?.[spans.length - 1];
+      codeSpan?.click();
+    })()`);
+    const selectedAfterTextClick = await browser.evaluate<number>(
+      `document.querySelectorAll('[data-ui="git-panel-diff-row"][data-selected="true"]').length`,
+    );
+    assert.equal(selectedAfterTextClick, 0);
+
+    // Clicking the gutter line number DOES select the row.
+    await browser.evaluate(`document.querySelector('[data-ui="git-diff-line-num"]')?.click()`);
+    await browser.waitFor(
+      async () =>
+        (await browser.evaluate<number>(
+          `document.querySelectorAll('[data-ui="git-panel-diff-row"][data-selected="true"]').length`,
+        )) === 1,
+      { label: 'Gutter click selects diff row' },
+    );
+
+    // Portrait 430x932 mobile must never enter 2-column split mode.
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 430,
+      height: 932,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="git-panel"]') !== null || document.querySelector('button[aria-label="Workspace files"]') !== null`,
+      ),
+    );
+    if (
+      await browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]') === null`,
+      )
+    ) {
+      await browser.clickSelector('button[aria-label="Workspace files"]');
+    } else {
+      await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
+    }
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="files-panel"]') !== null`),
+    );
+    const mobileFilesSplit = await browser.evaluate<boolean>(
+      `document.querySelector('[data-ui="files-browser"]') !== null && document.querySelector('[data-ui="files-preview"]') !== null`,
+    );
+    assert.equal(mobileFilesSplit, false, '430px mobile must stay single-pane');
+
+    // Short landscape 667x375 mobile must also stay single-pane.
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 667,
+      height: 375,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="files-panel"]') !== null`),
+    );
+    const landscapeFilesSplit = await browser.evaluate<boolean>(
+      `document.querySelector('[data-ui="files-browser"]') !== null && document.querySelector('[data-ui="files-preview"]') !== null`,
+    );
+    assert.equal(landscapeFilesSplit, false, '667x375 landscape mobile must stay single-pane');
 
     assert.deepEqual(browser.errors, []);
   } finally {

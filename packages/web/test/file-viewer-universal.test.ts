@@ -210,6 +210,7 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('files')`), {
     label: 'Workspace lists files/ directory',
   });
+  await browser.clickSelector('button[aria-label="Expand panel"]');
   await browser.clickButtonByText('files', { rootSelector: '[data-ui="files-browser"]' });
   await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('sample.pdf')`), {
     label: 'Files folder displays all fixtures',

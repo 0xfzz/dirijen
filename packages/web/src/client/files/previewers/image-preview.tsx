@@ -12,11 +12,10 @@ export function ImagePreview({ url, name }: { url: string; name: string }) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         <EmptyState
-          size="compact"
-          surface="card"
-          icon={<FileImage size={20} aria-hidden="true" />}
-          title="Image could not be displayed"
-          hint="Use Download above to open the file directly."
+          variant="sheet"
+          icon={<FileImage size={32} aria-hidden="true" />}
+          title={name}
+          hint="This image could not be displayed inline. Use Download in the file actions above."
         />
       </div>
     );

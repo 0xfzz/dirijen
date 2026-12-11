@@ -119,7 +119,7 @@ export function CodeFindBar({
         }}
         placeholder="Find text in file…"
         aria-label="Find text in file"
-        className="h-7 min-w-0 flex-1 compact:text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
+        className="h-7 min-w-0 flex-1 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-base"
       />
       {query.trim() === '' ? null : (
         <span className="shrink-0 text-right font-mono text-ui-2xs tabular-nums text-muted-foreground">
@@ -134,7 +134,7 @@ export function CodeFindBar({
         size="icon-sm"
         disabled={matchCount === 0}
         aria-label="Previous match"
-        className="size-7 shrink-0"
+        className="size-7 shrink-0 touch-or-compact:size-10"
         onClick={() => onStepMatch(-1)}
       >
         <ArrowUp size={12} aria-hidden="true" />
@@ -145,7 +145,7 @@ export function CodeFindBar({
         size="icon-sm"
         disabled={matchCount === 0}
         aria-label="Next match"
-        className="size-7 shrink-0"
+        className="size-7 shrink-0 touch-or-compact:size-10"
         onClick={() => onStepMatch(1)}
       >
         <ArrowDown size={12} aria-hidden="true" />
@@ -155,7 +155,7 @@ export function CodeFindBar({
         variant="ghost"
         size="icon-sm"
         aria-label="Close find"
-        className="size-7 shrink-0"
+        className="size-7 shrink-0 touch-or-compact:size-10"
         onClick={onClose}
       >
         <X size={12} aria-hidden="true" />

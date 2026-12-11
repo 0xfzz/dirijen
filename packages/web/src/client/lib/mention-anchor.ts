@@ -12,6 +12,7 @@ export interface ClampAnchorOptions {
   readonly height?: number;
   readonly margin?: number;
   readonly gap?: number;
+  readonly bounds?: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'> | undefined;
 }
 
 /**
@@ -34,13 +35,20 @@ export function clampFloatingAnchor(
     vv?.width ?? (typeof window !== 'undefined' ? window.innerWidth : maxWidth + margin * 2);
   const viewportHeight = vv?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 800);
 
-  const usableWidth = Math.min(maxWidth, Math.max(Math.min(200, maxWidth), viewportWidth - margin * 2));
-  const minLeft = vpLeft + margin;
-  const maxLeft = Math.max(minLeft, vpLeft + viewportWidth - usableWidth - margin);
-  const left = Math.max(minLeft, Math.min(rect.left, maxLeft));
+  const bounds = options.bounds;
+  const leftEdge = bounds ? Math.max(vpLeft + margin, bounds.left + margin) : vpLeft + margin;
+  const rightEdge = bounds
+    ? Math.min(vpLeft + viewportWidth - margin, bounds.right - margin)
+    : vpLeft + viewportWidth - margin;
+  const availableWidth = Math.max(160, rightEdge - leftEdge);
+  const usableWidth = Math.min(maxWidth, availableWidth);
+  const maxLeft = Math.max(leftEdge, rightEdge - usableWidth);
+  const left = Math.max(leftEdge, Math.min(rect.left, maxLeft));
 
-  const minTop = vpTop + margin;
-  const maxTop = vpTop + viewportHeight - margin;
+  const minTop = bounds ? Math.max(vpTop + margin, bounds.top + 8) : vpTop + margin;
+  const maxTop = bounds
+    ? Math.min(vpTop + viewportHeight - margin, bounds.bottom - 8)
+    : vpTop + viewportHeight - margin;
   const below = rect.bottom + gap;
   const top =
     below + height > maxTop ? Math.max(minTop, Math.min(rect.top - height - gap, maxTop - height)) : below;

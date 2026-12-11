@@ -1,8 +1,9 @@
 import { inspectorPanelExtensionPoint } from '@dirijen/web-sdk/client';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
-import { EmptyState, PluginErrorBoundary, ScrollArea } from '@dirijen/web-sdk/ui';
+import { PluginErrorBoundary, ScrollArea } from '@dirijen/web-sdk/ui';
 import { FolderOpen, GitDiff, Info, SlidersHorizontal, Terminal } from '@phosphor-icons/react';
 import { lazy, Suspense, useMemo } from 'react';
+import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 import { getRightPanelMeta, RIGHT_PANELS, type RightPanelId } from './panel-pins.ts';
 import {
   createInspectorPanelRegistry,
@@ -30,7 +31,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     wide: true,
     pin: {
       order: 10,
-      className: 'hidden @[200px]/thread:inline-flex',
+      className: 'inline-flex',
       compactClassName: 'hidden @[420px]/thread:inline-flex',
     },
     renderIcon: (size) => <FolderOpen size={size} aria-hidden="true" />,
@@ -45,7 +46,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     wide: true,
     pin: {
       order: 20,
-      className: 'hidden @[240px]/thread:inline-flex',
+      className: 'inline-flex',
       compactClassName: 'hidden @[480px]/thread:inline-flex',
     },
     renderIcon: (size) => <GitDiff size={size} aria-hidden="true" />,
@@ -75,15 +76,11 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     renderIcon: (size) => <SlidersHorizontal size={size} aria-hidden="true" />,
     renderBody: ({ client, session, messages }) =>
       session === undefined ? (
-        <div className="flex h-full items-center justify-center overflow-y-auto p-4">
-          <EmptyState
-            size="compact"
-            surface="card"
-            icon={<SlidersHorizontal size={18} aria-hidden="true" />}
-            title="No chat selected"
-            hint="Select or start a conversation to configure its model, permissions, shell, and tasks."
-          />
-        </div>
+        <InspectorNoSessionState
+          panelId="tools"
+          icon={<SlidersHorizontal size={28} aria-hidden="true" />}
+          hint="Select or start a conversation to configure its model, permissions, shell, and tasks."
+        />
       ) : (
         <ScrollArea className="h-full">
           <div className="p-3">

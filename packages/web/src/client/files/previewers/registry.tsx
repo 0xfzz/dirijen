@@ -109,7 +109,14 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
         );
       }
       if (textData.binary) {
-        return <UnsupportedPreview file={file} downloadUrl={downloadUrl} note="Binary content." />;
+        return (
+          <UnsupportedPreview
+            file={file}
+            downloadUrl={downloadUrl}
+            mentionLabel={mentionLabel}
+            note="Binary content."
+          />
+        );
       }
       return renderWithTruncationBanner(
         textData.truncated,
@@ -128,7 +135,14 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
     render: ({ file, downloadUrl, mentionLabel, textData }) => {
       if (textData === null) return null;
       if (textData.binary) {
-        return <UnsupportedPreview file={file} downloadUrl={downloadUrl} note="Binary content." />;
+        return (
+          <UnsupportedPreview
+            file={file}
+            downloadUrl={downloadUrl}
+            mentionLabel={mentionLabel}
+            note="Binary content."
+          />
+        );
       }
       return renderWithTruncationBanner(
         textData.truncated,
@@ -141,7 +155,14 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
     render: ({ file, downloadUrl, mentionLabel, textData }) => {
       if (textData === null) return null;
       if (textData.binary) {
-        return <UnsupportedPreview file={file} downloadUrl={downloadUrl} note="Binary content." />;
+        return (
+          <UnsupportedPreview
+            file={file}
+            downloadUrl={downloadUrl}
+            mentionLabel={mentionLabel}
+            note="Binary content."
+          />
+        );
       }
       return renderWithTruncationBanner(
         textData.truncated,

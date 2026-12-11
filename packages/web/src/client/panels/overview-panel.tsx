@@ -1,15 +1,9 @@
 import type { AdapterInfo, AttentionRequest, Session, SessionGitContext, Workspace } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import {
-  Button,
-  EmptyState,
-  type FactItem,
-  FactList,
-  InspectorSection,
-  ScrollArea,
-} from '@dirijen/web-sdk/ui';
+import { Button, type FactItem, FactList, InspectorSection, ScrollArea } from '@dirijen/web-sdk/ui';
 import { folderName } from '@dirijen/web-sdk/ui/format';
-import { Info, ShieldCheck } from '@phosphor-icons/react';
+import { ShieldCheck } from '@phosphor-icons/react';
+import { AttentionKindIcon, kindLabel } from '../attention/card-shell.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import {
   formatGitBranchLabel,
@@ -23,6 +17,7 @@ import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { CommandsList } from '../thread/controls/commands-list.tsx';
 import { ExportControl } from '../thread/controls/export-control.tsx';
 import { McpServersList } from '../thread/controls/mcp-servers-list.tsx';
+import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 
 interface OverviewPanelProps {
   session: Session | undefined;
@@ -33,6 +28,19 @@ interface OverviewPanelProps {
   client?: Pick<SessionApi, 'mcpServers' | 'exportSession'> | undefined;
   adapter?: AdapterInfo | undefined;
   gitContext?: SessionGitContext | null | undefined;
+}
+
+/** Scroll the live attention card in the transcript into view and focus its first control. */
+function focusAttentionRequest(requestId: string): void {
+  const escaped =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(requestId) : requestId;
+  const element = document.querySelector(`[data-attention-id="${escaped}"]`);
+  if (element === null) return;
+  element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const focusable = element.querySelector<HTMLElement>(
+    'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  );
+  focusable?.focus({ preventScroll: true });
 }
 
 /**
@@ -62,23 +70,24 @@ export function OverviewPanel({
 
   if (session === undefined) {
     return (
-      <div className="flex h-full items-center justify-center overflow-y-auto p-4">
-        <EmptyState
-          size="compact"
-          surface="card"
-          icon={<Info size={18} aria-hidden="true" />}
-          title="No chat selected"
-          hint="Select a chat on the left or start a new one to see its details, commands, and policy."
-          action={
-            onOpenPolicy === undefined ? undefined : (
-              <Button type="button" variant="outline" size="sm" onClick={onOpenPolicy} className="gap-1.5">
-                <ShieldCheck size={14} aria-hidden="true" />
-                <span>Policy rules…</span>
-              </Button>
-            )
-          }
-        />
-      </div>
+      <InspectorNoSessionState
+        panelId="overview"
+        hint="Select a chat or start a new one to see its details, commands, and policy."
+        action={
+          onOpenPolicy === undefined ? undefined : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenPolicy}
+              className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
+            >
+              <ShieldCheck size={14} aria-hidden="true" />
+              <span>Policy rules…</span>
+            </Button>
+          )
+        }
+      />
     );
   }
 
@@ -122,12 +131,23 @@ export function OverviewPanel({
           <InspectorSection title="Waiting on you">
             <ul className="space-y-2">
               {waiting.map((request) => (
-                <li
-                  key={request.id}
-                  className="rounded-lg border border-warning/50 bg-warning-soft px-3 py-2"
-                >
-                  <div className="text-ui-sm font-medium text-foreground">{request.title}</div>
-                  <div className="text-ui-2xs text-muted-foreground">{request.kind}</div>
+                <li key={request.id}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => focusAttentionRequest(request.id)}
+                    className="h-auto w-full flex-col items-start gap-0.5 rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-left whitespace-normal hover:bg-warning-soft touch-or-compact:min-h-10"
+                    aria-label={`Jump to ${kindLabel(request.kind)} request: ${request.title}`}
+                  >
+                    <span className="w-full truncate text-ui-sm font-medium text-foreground">
+                      {request.title}
+                    </span>
+                    <span className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
+                      <AttentionKindIcon kind={request.kind} size={14} />
+                      {kindLabel(request.kind)}
+                    </span>
+                  </Button>
                 </li>
               ))}
             </ul>

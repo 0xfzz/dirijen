@@ -10,8 +10,29 @@ import {
   MENTION_OWN_ATTRIBUTE,
   referencePath,
 } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Button, useToast } from '@dirijen/web-sdk/ui';
-import { ArrowDown, ArrowUp, CaretRight, SpinnerGap } from '@phosphor-icons/react';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-split';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Sheet,
+  SheetBody,
+  SheetHeader,
+  SheetTitle,
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import {
+  ArrowDown,
+  ArrowUp,
+  At,
+  CaretLeft,
+  CaretRight,
+  CaretUp,
+  SpinnerGap,
+  TextAlignLeft,
+} from '@phosphor-icons/react';
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -21,14 +42,16 @@ import {
   useState,
 } from 'react';
 import { FloatingMentionPill } from '@/files/floating-mention-pill.tsx';
+import { MobileSelectionBar } from '@/files/mobile-selection-bar.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
+import { openFileSignal } from '@/lib/shell-signals.ts';
 import { useFloatingSelectionAnchor, usePointerDragEnd } from '@/lib/use-floating-selection.ts';
 import { useEscapeDismiss } from '@/lib/use-selection-mention.ts';
-import { isWideViewport } from '@/lib/viewport.ts';
+import { INSPECTOR_SPLIT_MIN_WIDTH, isWideViewport } from '@/lib/viewport.ts';
 import { GitDiffHeader, SplitDiffTable, UnifiedDiffTable } from './diff-tables.tsx';
-import { gitFileName, gitPanelPatchNote } from './git-panel-view.ts';
-import type { ParsedPatchFile } from './patch-parser.ts';
+import { gitFileName, gitPanelFileBadge, gitPanelPatchNote, gitToneBadgeVariant } from './git-panel-view.ts';
+import type { ParsedHunk, ParsedPatchFile } from './patch-parser.ts';
 import { useDiffExpansion } from './use-diff-expansion.ts';
 
 interface GitDiffViewProps {
@@ -40,9 +63,14 @@ interface GitDiffViewProps {
   readonly cwd: string;
   readonly commitShortSha: string | null;
   readonly showBack: boolean;
-  readonly wide: boolean;
+  readonly showRailToggle?: boolean | undefined;
+  readonly railCollapsed?: boolean | undefined;
+  readonly onToggleRail?: (() => void) | undefined;
   readonly hasNext: boolean;
   readonly hasPrev: boolean;
+  readonly files?: readonly GitPanelFileRow[] | undefined;
+  readonly selectedIndex?: number | undefined;
+  readonly onSelectFile?: ((path: string) => void) | undefined;
   readonly onBack: () => void;
   readonly onNext: () => void;
   readonly onPrev: () => void;
@@ -57,20 +85,29 @@ export function GitDiffView({
   cwd,
   commitShortSha,
   showBack,
-  wide,
+  showRailToggle = false,
+  railCollapsed = false,
+  onToggleRail,
   hasNext,
   hasPrev,
+  files = [],
+  selectedIndex = -1,
+  onSelectFile,
   onBack,
   onNext,
   onPrev,
 }: GitDiffViewProps) {
   const toast = useToast();
+  const compact = useCompactViewport();
+  const { ref: diffContainerRef, wide: diffWide } = useContainerSplit(INSPECTOR_SPLIT_MIN_WIDTH);
+  const canSplitDiff = !compact && diffWide;
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const [viewMode, setViewMode] = useState<GitPanelViewMode>('unified');
   const [wrap, setWrap] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
-  const effectiveView: GitPanelViewMode = wide ? viewMode : 'unified';
+  const effectiveView: GitPanelViewMode = canSplitDiff ? viewMode : 'unified';
   const language = useMemo(() => languageFromPath(file.path), [file.path]);
   const note = fragment === undefined ? '' : gitPanelPatchNote(fragment);
 
@@ -87,6 +124,8 @@ export function GitDiffView({
   const rowIndexMap = useMemo(() => new Map(visibleRows.map((row, idx) => [row.key, idx])), [visibleRows]);
 
   const [selectedRows, setSelectedRows] = useState<ReadonlySet<string>>(new Set());
+  const [rangeExtending, setRangeExtending] = useState(false);
+  const [rangeAnchorIdx, setRangeAnchorIdx] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<FloatingAnchor | null>(null);
   const anchorElRef = useRef<HTMLElement | null>(null);
   const dragStateRef = useRef<{ anchorIdx: number; moved: boolean } | null>(null);
@@ -99,6 +138,7 @@ export function GitDiffView({
       clampFloatingAnchor(rect, {
         maxWidth: isWideViewport() ? 360 : 280,
         height: 52,
+        bounds: scrollRef.current?.getBoundingClientRect(),
       }),
     );
   }, []);
@@ -120,6 +160,8 @@ export function GitDiffView({
 
   const clearSelection = useCallback((): void => {
     setSelectedRows(new Set());
+    setRangeExtending(false);
+    setRangeAnchorIdx(null);
     setAnchor(null);
     anchorElRef.current = null;
   }, []);
@@ -149,8 +191,18 @@ export function GitDiffView({
     const endedDrag = event.detail !== 0 && dragEndedRef.current;
     dragEndedRef.current = false;
     if (endedDrag) return;
+    const clickedIdx = rowIndexMap.get(rowKey);
+    if (rangeExtending && clickedIdx !== undefined) {
+      const baseIdx = rangeAnchorIdx ?? clickedIdx;
+      const start = Math.min(baseIdx, clickedIdx);
+      const end = Math.max(baseIdx, clickedIdx);
+      setSelectedRows(new Set(visibleRows.slice(start, end + 1).map((r) => r.key)));
+      setRangeExtending(false);
+      setRangeAnchorIdx(end);
+      placeAnchor(event.currentTarget);
+      return;
+    }
     if (event.shiftKey && selectedRows.size > 0) {
-      const clickedIdx = rowIndexMap.get(rowKey);
       const selectedIndices = visibleRows
         .map((r, i) => (selectedRows.has(r.key) ? i : -1))
         .filter((i) => i >= 0);
@@ -159,6 +211,7 @@ export function GitDiffView({
         const start = Math.min(firstIdx, clickedIdx);
         const end = Math.max(firstIdx, clickedIdx);
         setSelectedRows(new Set(visibleRows.slice(start, end + 1).map((r) => r.key)));
+        setRangeAnchorIdx(firstIdx);
         placeAnchor(event.currentTarget);
         return;
       }
@@ -169,7 +222,34 @@ export function GitDiffView({
       else next.add(rowKey);
       return next;
     });
+    if (clickedIdx !== undefined) setRangeAnchorIdx(clickedIdx);
     placeAnchor(event.currentTarget);
+  };
+
+  const selectedText = useMemo(() => {
+    if (selectedRows.size === 0) return '';
+    return visibleRows
+      .filter((row) => selectedRows.has(row.key))
+      .map((row) => `${row.marker}${row.text}`)
+      .join('\n');
+  }, [selectedRows, visibleRows]);
+
+  const mentionHunk = (hunk: ParsedHunk): void => {
+    const start = hunk.additionStart;
+    const end = Math.max(start, hunk.additionStart + Math.max(1, hunk.additionCount) - 1);
+    const context = commitShortSha !== null ? `commit ${commitShortSha}` : undefined;
+    const ref = buildPromptReference({
+      kind: 'git-diff',
+      id: `git:${commitShortSha ?? 'working'}:${file.path}:hunk-${hunk.index}`,
+      label: referencePath(cwd, file.path),
+      name: `${gitFileName(file.path)}:${start}-${end}`,
+      range: { start, end },
+      context,
+      text: hunk.rows.map((row) => `${row.marker}${row.text}`).join('\n'),
+    });
+    if (ref === null) return;
+    mentionInComposer(ref);
+    toast.push(`Added ${gitFileName(file.path)}:${start}-${end} to prompt`, 'info');
   };
 
   const mentionReference = useMemo(() => {
@@ -210,6 +290,7 @@ export function GitDiffView({
 
   return (
     <div
+      ref={diffContainerRef}
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background"
       data-ui="git-diff-view"
       {...{ [MENTION_OWN_ATTRIBUTE]: '' }}
@@ -217,7 +298,10 @@ export function GitDiffView({
       <GitDiffHeader
         file={file}
         showBack={showBack}
-        wide={wide}
+        showRailToggle={showRailToggle}
+        railCollapsed={railCollapsed}
+        onToggleRail={onToggleRail}
+        wide={canSplitDiff}
         wrap={wrap}
         viewMode={viewMode}
         hasPrev={hasPrev}
@@ -226,6 +310,7 @@ export function GitDiffView({
         onPrev={onPrev}
         onNext={onNext}
         onMentionWholeFile={mentionWholeFile}
+        onOpenFullFile={() => openFileSignal.request({ sessionId: scope.sessionId, path: file.path })}
         onToggleWrap={() => setWrap((prev) => !prev)}
         onChangeViewMode={setViewMode}
       />
@@ -255,7 +340,9 @@ export function GitDiffView({
         ) : (
           <div className="space-y-3">
             <div className="text-ui-2xs text-subtle-foreground">
-              Click or drag across diff lines to mention a range in your prompt.
+              {compact
+                ? 'Tap line numbers to select lines, or swipe text to read and copy.'
+                : 'Click or drag line numbers to mention a range in your prompt.'}
             </div>
 
             <section className="overflow-hidden rounded-lg border border-border/80 bg-background shadow-elev-1">
@@ -288,7 +375,7 @@ export function GitDiffView({
                               size="xs"
                               data-ui="git-diff-expand-above"
                               onClick={() => expand('above', hunk.index, Math.min(20, remainingBefore))}
-                              className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
+                              className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                             >
                               <ArrowUp size={11} aria-hidden="true" />
                               <span>
@@ -307,7 +394,7 @@ export function GitDiffView({
                             size="xs"
                             data-ui="git-diff-expand-gap"
                             onClick={() => expand('above', hunk.index, remainingBefore)}
-                            className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
+                            className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                           >
                             <ArrowUp size={11} aria-hidden="true" />
                             <span>
@@ -324,7 +411,7 @@ export function GitDiffView({
                                   size="xs"
                                   data-ui="git-diff-expand-below"
                                   onClick={() => expand('below', prevHunkIndex, 20)}
-                                  className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
+                                  className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                                 >
                                   <ArrowDown size={11} aria-hidden="true" />
                                   <span>Show 20 below</span>
@@ -336,7 +423,7 @@ export function GitDiffView({
                                 size="xs"
                                 data-ui="git-diff-expand-above"
                                 onClick={() => expand('above', hunk.index, 20)}
-                                className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
+                                className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                               >
                                 <ArrowUp size={11} aria-hidden="true" />
                                 <span>Show 20 above</span>
@@ -349,6 +436,33 @@ export function GitDiffView({
                         )}
                       </div>
                     ) : null}
+
+                    <div className="flex items-center justify-between gap-2 border-y border-border/50 bg-muted/25 px-2.5 py-1 text-ui-2xs text-muted-foreground">
+                      <span className="min-w-0 truncate font-mono" title={hunk.context || hunk.header}>
+                        {hunk.context ? (
+                          <>
+                            <span className="text-foreground/80">{hunk.context}</span>
+                            <span className="ml-2 text-subtle-foreground">
+                              Lines {hunk.additionStart}–
+                              {hunk.additionStart + Math.max(1, hunk.additionCount) - 1}
+                            </span>
+                          </>
+                        ) : (
+                          `Lines ${hunk.additionStart}–${hunk.additionStart + Math.max(1, hunk.additionCount) - 1}`
+                        )}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => mentionHunk(hunk)}
+                        className="h-5 shrink-0 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-8"
+                        title="Mention this hunk in prompt"
+                      >
+                        <At size={11} aria-hidden="true" />
+                        <span>Hunk</span>
+                      </Button>
+                    </div>
 
                     {effectiveView === 'unified' ? (
                       <UnifiedDiffTable
@@ -387,7 +501,7 @@ export function GitDiffView({
                               remainingAfter !== null ? Math.min(20, remainingAfter) : 20,
                             )
                           }
-                          className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
+                          className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                         >
                           <ArrowDown size={11} aria-hidden="true" />
                           <span>
@@ -410,17 +524,97 @@ export function GitDiffView({
         )}
       </div>
 
-      <FloatingMentionPill
-        reference={mentionReference}
-        anchor={anchor}
-        onClear={clearSelection}
-        containerDataUi="git-panel-mention"
-        buttonDataUi="git-panel-mention-button"
-        clearAriaLabel="Clear diff selection"
-        labelMaxWidthClass="max-w-52"
-      />
+      {compact ? (
+        <MobileSelectionBar
+          reference={mentionReference}
+          selectedText={selectedText}
+          rangeExtending={rangeExtending}
+          onToggleRangeExtend={() => setRangeExtending((prev) => !prev)}
+          onClear={clearSelection}
+          containerDataUi="git-panel-mention"
+          mentionButtonDataUi="git-panel-mention-button"
+        />
+      ) : (
+        <FloatingMentionPill
+          reference={mentionReference}
+          anchor={anchor}
+          portalTarget={scrollRef.current}
+          onClear={clearSelection}
+          containerDataUi="git-panel-mention"
+          buttonDataUi="git-panel-mention-button"
+          clearAriaLabel="Clear diff selection"
+          labelMaxWidthClass="max-w-52"
+        />
+      )}
 
-      {hasNext ? (
+      {compact ? (
+        <div
+          data-ui="git-mobile-bottom-bar"
+          className="flex shrink-0 items-center justify-between gap-1.5 border-t border-border bg-card px-2.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={!hasPrev}
+              aria-label="Previous changed file"
+              onClick={onPrev}
+              className="size-10"
+            >
+              <CaretLeft size={16} aria-hidden="true" />
+            </Button>
+            {files.length > 0 && selectedIndex >= 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setPickerOpen(true)}
+                className="h-10 gap-1 px-2.5 font-mono text-ui-xs tabular-nums"
+              >
+                <span>
+                  {selectedIndex + 1} / {files.length}
+                </span>
+                <CaretUp size={11} aria-hidden="true" />
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={!hasNext}
+              aria-label="Next changed file"
+              onClick={onNext}
+              className="size-10"
+            >
+              <CaretRight size={16} aria-hidden="true" />
+            </Button>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant={wrap ? 'secondary' : 'ghost'}
+              size="xs"
+              onClick={() => setWrap((prev) => !prev)}
+              className="h-10 gap-1 px-2.5"
+              aria-pressed={wrap}
+            >
+              <TextAlignLeft size={14} aria-hidden="true" />
+              <span>Wrap</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={mentionWholeFile}
+              className="h-10 gap-1 px-2.5"
+            >
+              <At size={14} aria-hidden="true" />
+              <span>Mention</span>
+            </Button>
+          </div>
+        </div>
+      ) : hasNext ? (
         <div className="flex shrink-0 items-center justify-end border-t border-border bg-card/60 px-3 py-1.5">
           <Button type="button" variant="outline" size="xs" onClick={onNext} className="gap-1">
             <span>Next changed file</span>
@@ -428,6 +622,41 @@ export function GitDiffView({
           </Button>
         </div>
       ) : null}
+
+      <Sheet open={pickerOpen} onOpenChange={setPickerOpen} side="bottom">
+        <SheetHeader>
+          <SheetTitle>Changed files ({files.length})</SheetTitle>
+        </SheetHeader>
+        <SheetBody className="max-h-[60dvh] space-y-1 overflow-y-auto px-3 pb-6">
+          {files.map((item) => {
+            const itemBadge = gitPanelFileBadge(item);
+            const activeItem = item.path === file.path;
+            return (
+              <Button
+                key={item.path}
+                type="button"
+                variant={activeItem ? 'secondary' : 'ghost'}
+                onClick={() => {
+                  onSelectFile?.(item.path);
+                  setPickerOpen(false);
+                }}
+                className="h-auto min-h-11 w-full justify-between gap-2 px-2.5 py-2 text-left font-normal"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <Badge
+                    variant={gitToneBadgeVariant(itemBadge.tone)}
+                    size="sm"
+                    className="size-5 shrink-0 justify-center px-0 font-mono"
+                  >
+                    {itemBadge.mark}
+                  </Badge>
+                  <span className="truncate text-ui-xs font-medium">{item.path}</span>
+                </span>
+              </Button>
+            );
+          })}
+        </SheetBody>
+      </Sheet>
     </div>
   );
 }

@@ -22,6 +22,7 @@ export interface GitDiffRow {
 export interface ParsedHunk {
   readonly index: number;
   readonly header: string;
+  readonly context?: string | undefined;
   readonly deletionStart: number;
   readonly deletionCount: number;
   readonly additionStart: number;
@@ -230,12 +231,23 @@ function parsePatchRows(hunkIndex: number, hunk: StructuredPatch['hunks'][number
   return rows;
 }
 
+function extractHunkContexts(patchesText: string): string[] {
+  const contexts: string[] = [];
+  const pattern = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@(.*)$/gm;
+  for (const match of patchesText.matchAll(pattern)) {
+    contexts.push((match[1] ?? '').trim());
+  }
+  return contexts;
+}
+
 /** Create the default `DiffEngine` powered by `diff` (`jsdiff`). */
 export function createJsDiffEngine(): DiffEngine {
   return {
     parseGitPatches(patchesText: string): ParsedPatchFile[] {
       if (patchesText.trim() === '') return [];
       const structured = safeParsePatch(patchesText);
+      const hunkContexts = extractHunkContexts(patchesText);
+      let contextCursor = 0;
       const files: ParsedPatchFile[] = [];
 
       for (const filePatch of structured) {
@@ -246,9 +258,12 @@ export function createJsDiffEngine(): DiffEngine {
         for (const rawHunk of filePatch.hunks) {
           const index = hunks.length;
           const collapsedBefore = Math.max(0, rawHunk.newStart - prevAdditionEnd);
+          const context = hunkContexts[contextCursor] ?? '';
+          contextCursor += 1;
           hunks.push({
             index,
             header: formatHunkHeader(rawHunk.oldStart, rawHunk.oldLines, rawHunk.newStart, rawHunk.newLines),
+            ...(context !== '' ? { context } : {}),
             deletionStart: rawHunk.oldStart,
             deletionCount: rawHunk.oldLines,
             additionStart: rawHunk.newStart,

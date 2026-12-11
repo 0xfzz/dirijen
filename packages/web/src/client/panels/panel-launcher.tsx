@@ -75,7 +75,7 @@ export function PanelLauncher({
               data-panel-id={panel.id}
               onClick={() => onToggle(panel.id)}
               className={cn(
-                'size-7 rounded-md',
+                'size-7 rounded-md touch-or-compact:size-9',
                 compact ? panel.pin?.compactClassName : panel.pin?.className,
                 activePanel === panel.id
                   ? 'bg-muted text-foreground'

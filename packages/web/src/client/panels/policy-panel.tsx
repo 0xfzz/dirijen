@@ -266,7 +266,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
                 '[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'
               }
               spellCheck={false}
-              className="font-mono compact:text-ui-sm"
+              className="font-mono"
             />
           </Field>
 

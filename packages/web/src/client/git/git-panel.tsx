@@ -1,12 +1,16 @@
 import type { GitPanelFileRow, Session } from '@dirijen/web-sdk';
 import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-split';
-import { Button, EmptyState, SegmentedControl, useToast } from '@dirijen/web-sdk/ui';
+import { Button, EmptyState, Overridable, SegmentedControl, useToast } from '@dirijen/web-sdk/ui';
 import { ArrowCounterClockwise, GitDiff } from '@phosphor-icons/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
+import { ResizableSplitPane } from '../components/resizable-split-pane.tsx';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { openGitDiffSignal } from '../lib/shell-signals.ts';
 import { INSPECTOR_SPLIT_MIN_WIDTH } from '../lib/viewport.ts';
+import { InspectorNoSessionState } from '../panels/inspector-empty-state.tsx';
 import { GitDiffView } from './git-diff-view.tsx';
 import { GitCommitChooser, GitFileList } from './git-file-list.tsx';
 import { gitFileName } from './git-panel-view.ts';
@@ -19,7 +23,10 @@ interface GitPanelProps {
 
 export function GitPanel({ session, active }: GitPanelProps) {
   const toast = useToast();
+  const compact = useCompactViewport();
   const { ref: containerRef, wide: splitWide } = useContainerSplit(INSPECTOR_SPLIT_MIN_WIDTH);
+  const canSplit = !compact && splitWide;
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const {
     mode,
     setMode,
@@ -44,26 +51,41 @@ export function GitPanel({ session, active }: GitPanelProps) {
     activeCommit,
   } = useGitPanelData(session, active);
 
+  // Honor cross-panel navigation from Files -> Changes.
+  useEffect(() => {
+    const sid = session?.id;
+    if (sid === undefined) return;
+    const pending = openGitDiffSignal.consumePending(sid);
+    if (pending !== null) {
+      setMode('uncommitted');
+      setSelectingCommit(false);
+      setSelectedPath(pending.path);
+    }
+    return openGitDiffSignal.subscribe((target) => {
+      if (target.sessionId !== sid) return;
+      openGitDiffSignal.consumePending(sid);
+      setMode('uncommitted');
+      setSelectingCommit(false);
+      setSelectedPath(target.path);
+    });
+  }, [session?.id, setMode, setSelectedPath, setSelectingCommit]);
+
   // Auto-select first file in split-wide desktop layout when files load.
   useEffect(() => {
-    if (!splitWide) return;
+    if (!canSplit) return;
     if (selectedFile === null && filteredFiles.length > 0) {
       const first = filteredFiles[0];
       if (first !== undefined) setSelectedPath(first.path);
     }
-  }, [filteredFiles, selectedFile, setSelectedPath, splitWide]);
+  }, [canSplit, filteredFiles, selectedFile, setSelectedPath]);
 
   if (session === undefined) {
     return (
-      <div className="flex h-full items-center justify-center p-4">
-        <EmptyState
-          size="compact"
-          surface="card"
-          icon={<GitDiff size={18} aria-hidden="true" />}
-          title="No chat selected"
-          hint="Select or start a conversation to inspect uncommitted changes and commit history."
-        />
-      </div>
+      <InspectorNoSessionState
+        panelId="git"
+        icon={<GitDiff size={28} aria-hidden="true" />}
+        hint="Select or start a conversation to inspect changes and commit history."
+      />
     );
   }
 
@@ -108,6 +130,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
       onFileFilterChange={setFileFilter}
       filteredFiles={filteredFiles}
       groupedFiles={groupedFiles}
+      latestCommit={history.commits[0]}
       selectedPath={selectedFile?.path ?? null}
       onOpenCommitChooser={() => setSelectingCommit(true)}
       onSelectFile={setSelectedPath}
@@ -117,17 +140,44 @@ export function GitPanel({ session, active }: GitPanelProps) {
     />
   );
 
+  const workingTreeClean = mode === 'uncommitted' && snapshot.files.length === 0;
+
   const diffNode =
     selectedFile === null || scope === null ? (
-      <div className="flex h-full items-center justify-center p-6">
-        <EmptyState
-          size="compact"
-          surface="card"
-          icon={<GitDiff size={18} aria-hidden="true" />}
-          title="Select a changed file"
-          hint="Pick a file on the right to inspect its diff and select lines to mention."
-        />
-      </div>
+      <Overridable
+        id="git.diff.empty"
+        props={{ sessionId: session.id, mode, clean: workingTreeClean }}
+        fallback={() => (
+          <div className="flex h-full items-center justify-center bg-background p-6">
+            <EmptyState
+              variant="watermark"
+              icon={<GitDiff size={28} aria-hidden="true" />}
+              title={workingTreeClean ? 'No diff to display' : 'Select a changed file'}
+              shortcuts={workingTreeClean ? undefined : [{ label: 'Mention file', keys: ['@'] }]}
+            >
+              {workingTreeClean || filteredFiles.length === 0 ? null : (
+                <div className="mx-auto w-full max-w-xs space-y-0.5">
+                  {filteredFiles.slice(0, 3).map((file) => (
+                    <Button
+                      key={file.path}
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      data-ui="git-diff-quick-pick"
+                      data-path={file.path}
+                      onClick={() => setSelectedPath(file.path)}
+                      className="h-auto min-h-8 w-full justify-start gap-2 rounded-md px-2 text-left font-mono text-ui-xs font-normal text-muted-foreground hover:bg-accent/50 hover:text-foreground touch-or-compact:min-h-10"
+                      title={file.path}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{file.path}</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </EmptyState>
+          </div>
+        )}
+      />
     ) : (
       <DisplayTarget
         input={{
@@ -140,9 +190,9 @@ export function GitPanel({ session, active }: GitPanelProps) {
             patch: patchByPath.get(selectedFile.path),
             commitSha,
           },
-          context: { session, compact: !splitWide },
+          context: { session, compact: !canSplit },
         }}
-        compact={!splitWide}
+        compact={!canSplit}
         fallback={
           <GitDiffView
             key={`${mode}:${commitSha ?? 'working'}:${selectedFile.path}`}
@@ -153,10 +203,15 @@ export function GitPanel({ session, active }: GitPanelProps) {
             scope={scope}
             cwd={session.cwd}
             commitShortSha={activeCommit?.shortSha ?? null}
-            showBack={!splitWide}
-            wide={splitWide}
+            showBack={!canSplit}
+            showRailToggle={canSplit}
+            railCollapsed={railCollapsed}
+            onToggleRail={() => setRailCollapsed((c) => !c)}
             hasPrev={hasPrev}
             hasNext={hasNext}
+            files={filteredFiles}
+            selectedIndex={selectedIndex}
+            onSelectFile={setSelectedPath}
             onBack={() => setSelectedPath(null)}
             onPrev={() => {
               const prev = filteredFiles[selectedIndex - 1];
@@ -205,13 +260,31 @@ export function GitPanel({ session, active }: GitPanelProps) {
         </Button>
       </div>
 
-      {splitWide ? (
-        <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
-          <div className="flex min-w-0 flex-1 flex-col">{diffNode}</div>
-          <div className="flex w-[36%] max-w-76 min-w-48 shrink-0 flex-col border-l border-border">
-            {fileRailNode}
-          </div>
-        </div>
+      {canSplit ? (
+        <Overridable
+          id="git.panel.layout"
+          props={{
+            session,
+            mode,
+            selectedFile,
+            railCollapsed,
+            onToggleRail: () => setRailCollapsed((c) => !c),
+          }}
+          fallback={() => (
+            <ResizableSplitPane
+              storageKey="dirijen-web:git-split:v1"
+              groupId="git-split"
+              defaultPrimaryPct={32}
+              minPrimaryPct={20}
+              maxPrimaryPct={55}
+              minSecondaryPct={35}
+              primaryCollapsed={railCollapsed}
+              primary={fileRailNode}
+              secondary={diffNode}
+              separatorLabel="Resize changed files list and diff viewer"
+            />
+          )}
+        />
       ) : selectedFile !== null && !selectingCommit ? (
         diffNode
       ) : (

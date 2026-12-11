@@ -1,4 +1,5 @@
 import type { AttentionRequest, Message, Session, Workspace } from '@dirijen/web-sdk';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Button,
   Overridable,
@@ -12,8 +13,10 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsIn, ArrowsOut, X } from '@phosphor-icons/react';
+import { useEffect, useRef } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useApp } from '../hooks/app-context.tsx';
+import { openFileSignal, openGitDiffSignal } from '../lib/shell-signals.ts';
 import type { RightPanelId } from './panel-pins.ts';
 import { type InspectorPanelRegistry, useInspectorPanelRegistry } from './registry.tsx';
 
@@ -52,12 +55,32 @@ export function DetailPanel({
   onClose,
   onOpenPolicy,
 }: DetailPanelProps) {
+  const compact = useCompactViewport();
+  const activeTabRef = useRef<HTMLButtonElement | null>(null);
   const { client } = useApp();
   const liveRegistry = useInspectorPanelRegistry();
   const registry = explicitRegistry ?? liveRegistry;
 
   const activeTab: InspectorTab = registry.resolveActiveId(tab, session !== undefined);
   const plugin = registry.get(activeTab) ?? registry.plugins[0];
+
+  useEffect(() => {
+    void activeTab;
+    activeTabRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTab]);
+
+  useEffect(() => {
+    const unsubFile = openFileSignal.subscribe(() => {
+      onSelectTab?.('files');
+    });
+    const unsubGit = openGitDiffSignal.subscribe(() => {
+      onSelectTab?.('git');
+    });
+    return () => {
+      unsubFile();
+      unsubGit();
+    };
+  }, [onSelectTab]);
 
   const waiting = session === undefined ? [] : pending.filter((request) => request.sessionId === session.id);
 
@@ -68,22 +91,24 @@ export function DetailPanel({
       className="@container/inspector flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground pt-[env(safe-area-inset-top)]"
     >
       {/*
-        A phone cannot fit every section label on one 28px row (five tabs are
-        ~394px wide), so the strip WRAPS on compact instead of scrolling. A
-        horizontal scroller sliced the first tab in half as soon as the active
-        one was scrolled into view — a cut-off label reads as a rendering bug,
-        not as "there is more to the right".
+        Keep the inspector tab strip on a single non-wrapping row with matching
+        tab heights and `overflow-y-hidden touch-pan-x`, so WebKit/iOS Safari can
+        scroll horizontally without ever vertically scrolling or clipping tabs.
       */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-2.5 select-none touch-or-compact:h-auto touch-or-compact:min-h-11 touch-or-compact:py-1.5">
+      <div
+        data-ui="inspector-header"
+        className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-2.5 select-none touch-or-compact:h-12"
+      >
         <Tabs
           value={activeTab}
           onValueChange={(next) => onSelectTab?.(next as InspectorTab)}
           className="min-w-0 flex-1 gap-0 overflow-hidden touch-or-compact:gap-0"
         >
           <TabsList
+            variant="plain"
             aria-label="Inspector sections"
             data-ui="inspector-tabs"
-            className="h-7 w-full justify-start gap-0.5 overflow-x-auto bg-transparent p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)] touch-or-compact:h-auto touch-or-compact:flex-wrap touch-or-compact:[mask-image:none]"
+            className="h-8 w-full flex-nowrap justify-start gap-0.5 overflow-x-auto overflow-y-hidden touch-pan-x [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)] touch-or-compact:h-10"
           >
             {registry.plugins.map((entry) => {
               const disabled = entry.sessionOnly && session === undefined;
@@ -93,13 +118,14 @@ export function DetailPanel({
                 <Tooltip key={entry.id}>
                   <TooltipTrigger asChild>
                     <TabsTrigger
+                      ref={isSelected ? activeTabRef : undefined}
                       value={entry.id}
                       disabled={disabled}
                       data-ui="inspector-tab"
                       data-panel-id={entry.id}
                       aria-label={entry.title}
                       className={cn(
-                        'h-7 min-h-0 shrink-0 gap-1 rounded-md px-1.5 py-1 text-ui-xs shadow-none coarse:min-h-8 dark:data-[state=active]:bg-sidebar-accent',
+                        'h-7 min-h-0 shrink-0 gap-1 rounded-md px-1.5 py-1 text-ui-xs shadow-none touch-or-compact:h-10 touch-or-compact:min-h-10 touch-or-compact:px-2 dark:data-[state=active]:bg-sidebar-accent',
                         isSelected
                           ? 'bg-sidebar-accent text-foreground font-medium'
                           : 'text-muted-foreground hover:bg-sidebar-accent/55 hover:text-foreground',
@@ -170,6 +196,7 @@ export function DetailPanel({
           props={{ tab: activeTab, session, workspace }}
           fallback={() => (
             <DisplayTarget
+              compact={compact}
               input={{
                 id: `inspector:${activeTab}`,
                 domain: 'inspector.section',
@@ -179,7 +206,7 @@ export function DetailPanel({
                 context: {
                   ...(session !== undefined ? { session } : {}),
                   ...(workspace !== undefined ? { workspace } : {}),
-                  compact: false,
+                  compact,
                 },
               }}
               fallback={

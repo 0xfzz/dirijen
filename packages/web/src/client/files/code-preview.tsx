@@ -1,4 +1,5 @@
 import { languageFromPath, MENTION_OWN_ATTRIBUTE } from '@dirijen/web-sdk';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Badge,
   Button,
@@ -33,6 +34,7 @@ import {
   WRAPPED_WINDOW_CHUNK,
 } from './code-preview-perf.ts';
 import { FloatingMentionPill } from './floating-mention-pill.tsx';
+import { MobileSelectionBar } from './mobile-selection-bar.tsx';
 import { useZoomScale, ZoomToolbarControls } from './previewers/zoom.tsx';
 import { CodeFindBar, useCodeFind } from './use-code-find.tsx';
 import { useCodeLineSelection } from './use-code-line-selection.ts';
@@ -61,6 +63,7 @@ function gutterWidthClass(lineCount: number): string {
  * Both produce a floating pill to Mention `path:start-end` with the exact snippet.
  */
 export function CodePreview({ text, filename, mentionLabel, truncated = false }: CodePreviewProps) {
+  const compact = useCompactViewport();
   const containerRef = useRef<HTMLDivElement>(null);
   const pointerSelectedOnDownRef = useRef(false);
   const zoom = useZoomScale({
@@ -266,7 +269,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 size="xs"
                 disabled={wrappedOffset === 0}
                 onClick={() => setWrappedOffset((prev) => Math.max(0, prev - WRAPPED_WINDOW_CHUNK))}
-                className="h-5 px-1.5 text-ui-2xs"
+                className="h-5 px-1.5 text-ui-2xs touch-or-compact:h-9 touch-or-compact:px-2.5"
               >
                 Prev {WRAPPED_WINDOW_CHUNK}
               </Button>
@@ -280,7 +283,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     Math.min(Math.max(0, lines.length - WRAPPED_WINDOW_CHUNK), prev + WRAPPED_WINDOW_CHUNK),
                   )
                 }
-                className="h-5 px-1.5 text-ui-2xs"
+                className="h-5 px-1.5 text-ui-2xs touch-or-compact:h-9 touch-or-compact:px-2.5"
               >
                 Next {WRAPPED_WINDOW_CHUNK}
               </Button>
@@ -305,7 +308,8 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-auto font-mono text-ui-xs leading-5"
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain font-mono text-ui-xs leading-5"
         style={
           zoom.scale !== 1 ? { fontSize: `${codeFontSizePx}px`, lineHeight: `${lineHeightPx}px` } : undefined
         }
@@ -397,7 +401,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                       size="xs"
                       data-ui="expand-long-line"
                       onClick={() => toggleExpandLongLine(lineNum)}
-                      className="ml-2 inline-flex h-4 px-1.5 py-0 align-middle font-mono text-ui-2xs leading-none text-muted-foreground"
+                      className="ml-2 inline-flex h-4 px-1.5 py-0 align-middle font-mono text-ui-2xs leading-none text-muted-foreground touch-or-compact:h-8 touch-or-compact:px-2.5"
                     >
                       {`+${lineSlice.hiddenChars.toLocaleString()} chars · Show full line`}
                     </Button>
@@ -409,13 +413,76 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
         </div>
       </div>
 
-      <FloatingMentionPill
-        reference={selection.mentionReference}
-        anchor={selection.anchor}
-        onClear={selection.clearSelection}
-        containerDataUi="code-mention-pill"
-        clearAriaLabel="Clear line selection"
-      />
+      {compact ? (
+        <MobileSelectionBar
+          reference={selection.mentionReference}
+          selectedText={selection.selectedText}
+          rangeExtending={selection.rangeExtending}
+          onToggleRangeExtend={selection.toggleRangeExtend}
+          onClear={selection.clearSelection}
+          containerDataUi="code-mention-pill"
+        />
+      ) : (
+        <FloatingMentionPill
+          reference={selection.mentionReference}
+          anchor={selection.anchor}
+          portalTarget={containerRef.current}
+          onClear={selection.clearSelection}
+          containerDataUi="code-mention-pill"
+          clearAriaLabel="Clear line selection"
+        />
+      )}
+
+      {compact ? (
+        <div
+          data-ui="code-mobile-bottom-bar"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-2.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        >
+          <Button
+            type="button"
+            variant={find.findOpen ? 'secondary' : 'ghost'}
+            size="xs"
+            onClick={find.toggleFind}
+            className="h-10 gap-1.5 px-3"
+          >
+            <MagnifyingGlass size={14} aria-hidden="true" />
+            <span>Find</span>
+          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant={wrap ? 'secondary' : 'ghost'}
+              size="xs"
+              onClick={() => setWrap((prev) => !prev)}
+              className="h-10 gap-1.5 px-3"
+              aria-pressed={wrap}
+            >
+              <TextAlignLeft size={14} aria-hidden="true" />
+              <span>Wrap</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                void copyToClipboard(activeText).then((ok) => {
+                  if (!ok) return;
+                  setCopiedFile(true);
+                  setTimeout(() => setCopiedFile(false), 1500);
+                });
+              }}
+              className="h-10 gap-1.5 px-3"
+            >
+              {copiedFile ? (
+                <Check size={14} className="text-positive" aria-hidden="true" />
+              ) : (
+                <Copy size={14} aria-hidden="true" />
+              )}
+              <span>{copiedFile ? 'Copied' : 'Copy'}</span>
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { SessionFilesTextData } from '@dirijen/web-sdk';
 import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Alert,
   AlertDescription,
@@ -23,10 +24,13 @@ import {
   Check,
   Clock,
   Copy,
+  GitDiff,
+  SidebarSimple,
   SpinnerGap,
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
+import { formatMiddlePath } from '@/lib/path-format.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useFilesApi } from '../hooks/app-context.tsx';
 import { useFilePreviewRegistry } from './previewers/registry.tsx';
@@ -46,6 +50,11 @@ interface FilePreviewProps {
   root: string;
   file: FileRef;
   showBack?: boolean;
+  showRailToggle?: boolean | undefined;
+  railCollapsed?: boolean | undefined;
+  onToggleRail?: (() => void) | undefined;
+  dirtyStatus?: string | undefined;
+  onViewGitDiff?: (() => void) | undefined;
   registry?: FilePreviewRegistry;
   onBack: () => void;
 }
@@ -55,9 +64,15 @@ export function FilePreview({
   root,
   file,
   showBack = true,
+  showRailToggle = false,
+  railCollapsed = false,
+  onToggleRail,
+  dirtyStatus,
+  onViewGitDiff,
   registry: overrideRegistry,
   onBack,
 }: FilePreviewProps) {
+  const compact = useCompactViewport();
   const registry = useFilePreviewRegistry(overrideRegistry);
   const client = useFilesApi();
   const toast = useToast();
@@ -134,9 +149,21 @@ export function FilePreview({
                 size="icon-sm"
                 aria-label="Back to files"
                 onClick={onBack}
-                className="shrink-0"
+                className="shrink-0 touch-or-compact:size-10"
               >
                 <ArrowLeft size={15} aria-hidden="true" />
+              </Button>
+            ) : showRailToggle && onToggleRail ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={railCollapsed ? 'Show file browser' : 'Hide file browser'}
+                title={railCollapsed ? 'Show file browser' : 'Hide file browser'}
+                onClick={onToggleRail}
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <SidebarSimple size={15} weight={railCollapsed ? 'regular' : 'fill'} aria-hidden="true" />
               </Button>
             ) : null}
             <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/60 text-muted-foreground">
@@ -154,7 +181,7 @@ export function FilePreview({
               <div className="flex items-center gap-2 font-mono text-ui-2xs text-muted-foreground">
                 {file.path !== file.name ? (
                   <span className="truncate" title={file.path}>
-                    {file.path}
+                    {formatMiddlePath(file.path)}
                   </span>
                 ) : null}
                 <span className="shrink-0 tabular-nums">{formatBytes(size)}</span>
@@ -172,6 +199,23 @@ export function FilePreview({
                 context={{ sessionId, file, inlineUrl, downloadUrl, mentionLabel }}
                 className="flex shrink-0 items-center gap-1"
               />
+              {onViewGitDiff !== undefined ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  data-ui="file-preview-view-diff"
+                  onClick={onViewGitDiff}
+                  className="shrink-0 gap-1 touch-or-compact:h-9"
+                  title="View uncommitted git diff"
+                >
+                  <GitDiff size={13} aria-hidden="true" />
+                  <span className="hidden compact:inline">Diff</span>
+                  {dirtyStatus !== undefined ? (
+                    <span className="font-mono text-ui-2xs text-warning">{dirtyStatus}</span>
+                  ) : null}
+                </Button>
+              ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -180,7 +224,7 @@ export function FilePreview({
                     size="xs"
                     aria-label="File actions"
                     data-ui="file-preview-actions"
-                    className="shrink-0 gap-1"
+                    className="shrink-0 gap-1 touch-or-compact:h-9"
                   >
                     <span>Actions</span>
                     <CaretDown size={11} aria-hidden="true" />
@@ -232,13 +276,14 @@ export function FilePreview({
         ) : (
           <DisplayTarget
             className="flex-1"
+            compact={compact}
             input={{
               id: `file:${file.path}`,
               domain: 'file.preview',
               kind: file.fileKind,
               surface: 'file-preview',
               payload: { ctx: previewContext, registry },
-              context: { compact: false },
+              context: { compact },
             }}
             fallback={adapter.render(previewContext)}
           />

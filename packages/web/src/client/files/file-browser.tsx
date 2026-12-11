@@ -4,6 +4,7 @@ import type { FilesApi } from '@dirijen/web-sdk/client';
 import {
   Alert,
   AlertDescription,
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -30,7 +31,7 @@ import {
   FunnelSimple,
   SpinnerGap,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { useFilesApi } from '../hooks/app-context.tsx';
 import { type FileRef, fileKindIcon } from './file-preview.tsx';
@@ -45,6 +46,7 @@ interface FileBrowserProps {
   onHiddenChange: (hidden: boolean) => void;
   query: string;
   onQueryChange: (query: string) => void;
+  dirtyStatusByPath?: ReadonlyMap<string, string> | undefined;
   onOpenFile: (file: FileRef) => void;
   /** Optional injected port; gallery and plugins can render against deterministic fixtures. */
   filesApi?: FilesApi | undefined;
@@ -68,12 +70,14 @@ export function FileBrowser({
   onHiddenChange,
   query,
   onQueryChange,
+  dirtyStatusByPath,
   onOpenFile,
   filesApi,
 }: FileBrowserProps) {
   const liveFilesApi = useFilesApi();
   const client = filesApi ?? liveFilesApi;
   const toast = useToast();
+  const breadcrumbNavRef = useRef<HTMLElement>(null);
   const [listing, setListing] = useState<SessionFilesListData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -174,11 +178,20 @@ export function FileBrowser({
     toast.push(`Added ${name} to prompt`, 'info');
   };
 
+  useEffect(() => {
+    void path;
+    const nav = breadcrumbNavRef.current;
+    if (!nav) return;
+    nav.scrollLeft = nav.scrollWidth;
+  }, [path]);
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-sidebar/40" data-ui="files-browser">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2.5 py-1.5">
         <nav
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-0.5"
+          ref={breadcrumbNavRef}
+          data-no-swipe="true"
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain py-0.5"
           aria-label="Current directory"
         >
           <Button
@@ -186,7 +199,7 @@ export function FileBrowser({
             variant={path === '' ? 'secondary' : 'ghost'}
             size="xs"
             onClick={() => onPathChange('')}
-            className="shrink-0 gap-1"
+            className="shrink-0 gap-1 touch-or-compact:h-9"
           >
             <FolderSimple size={13} aria-hidden="true" />
             <span>Root</span>
@@ -199,7 +212,7 @@ export function FileBrowser({
                 variant={crumb.path === path ? 'secondary' : 'ghost'}
                 size="xs"
                 onClick={() => onPathChange(crumb.path)}
-                className="max-w-32 truncate font-mono"
+                className="max-w-32 truncate font-mono touch-or-compact:h-9"
                 title={crumb.path}
               >
                 {crumb.label}
@@ -215,7 +228,7 @@ export function FileBrowser({
               size="xs"
               aria-label="File browser options"
               data-ui="file-browser-options"
-              className="shrink-0 gap-1 text-muted-foreground hover:text-foreground"
+              className="shrink-0 gap-1 text-muted-foreground hover:text-foreground touch-or-compact:h-9"
             >
               <FunnelSimple size={13} aria-hidden="true" />
               <span className="hidden compact:inline">Options</span>
@@ -259,7 +272,7 @@ export function FileBrowser({
           aria-label="Search filenames"
           clearLabel="Clear file search"
           wrapperClassName="min-w-0 flex-1"
-          className="h-8 compact:text-ui-xs"
+          className="h-8 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-base"
         />
       </div>
 
@@ -276,11 +289,19 @@ export function FileBrowser({
             </div>
           ) : matches.length === 0 ? (
             <EmptyState
-              size="compact"
-              surface="card"
-              title="No matching files"
-              hint={`No files matched "${query.trim()}".`}
-              className="my-2"
+              variant="list"
+              title={`No matches for "${query.trim()}"`}
+              action={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onQueryChange('')}
+                  className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+                >
+                  Clear search
+                </Button>
+              }
             />
           ) : (
             <div className="space-y-0.5">
@@ -302,7 +323,7 @@ export function FileBrowser({
                       role="option"
                       aria-selected={active}
                       onClick={() => onOpenFile({ path: match.path, name: match.name, fileKind: kind })}
-                      className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent"
+                      className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent touch-or-compact:min-h-11"
                       title={match.path}
                     >
                       <span className="shrink-0 text-muted-foreground">{fileKindIcon(kind, 14)}</span>
@@ -322,7 +343,7 @@ export function FileBrowser({
                       aria-label={`Mention ${match.name}`}
                       title={`Mention ${match.path}`}
                       onClick={() => quickMention(match.path, match.name)}
-                      className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-7 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                      className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-10 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                     >
                       <At size={12} aria-hidden="true" />
                     </Button>
@@ -352,11 +373,22 @@ export function FileBrowser({
             </div>
           ) : listing !== null && listing.entries.length === 0 ? (
             <EmptyState
-              size="compact"
-              surface="card"
-              title="Empty directory"
-              hint="No visible files in this folder."
-              className="my-2"
+              variant="list"
+              title="This folder is empty"
+              action={
+                hidden ? undefined : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onHiddenChange(true)}
+                    className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
+                  >
+                    <Eye size={13} aria-hidden="true" />
+                    <span>Show hidden files</span>
+                  </Button>
+                )
+              }
             />
           ) : listing !== null ? (
             <div className="space-y-0.5">
@@ -371,7 +403,7 @@ export function FileBrowser({
                       role="option"
                       aria-selected={false}
                       onClick={() => onPathChange(entry.path)}
-                      className="h-auto min-h-8 w-full justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-accent/55"
+                      className="h-auto min-h-8 w-full justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-accent/55 touch-or-compact:min-h-11"
                       title={entry.path}
                     >
                       <span className="flex min-w-0 items-center gap-2">
@@ -387,6 +419,7 @@ export function FileBrowser({
                   const active = selectedPath === entry.path;
                   const kind = entry.fileKind ?? classifyFile(entry.name);
                   const sizeLabel = formatFileSize(entry.size);
+                  const dirtyMark = dirtyStatusByPath?.get(entry.path);
                   return (
                     <div
                       key={entry.path}
@@ -402,7 +435,7 @@ export function FileBrowser({
                         role="option"
                         aria-selected={active}
                         onClick={() => openEntryFile(entry)}
-                        className="h-auto min-h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent"
+                        className="h-auto min-h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent touch-or-compact:min-h-11"
                         title={entry.path}
                       >
                         <span className="flex min-w-0 items-center gap-2">
@@ -411,11 +444,22 @@ export function FileBrowser({
                             {entry.name}
                           </span>
                         </span>
-                        {sizeLabel ? (
-                          <span className="shrink-0 font-mono text-ui-2xs tabular-nums text-muted-foreground">
-                            {sizeLabel}
-                          </span>
-                        ) : null}
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          {dirtyMark !== undefined ? (
+                            <Badge
+                              variant="outline"
+                              size="sm"
+                              className="px-1 font-mono text-ui-2xs text-warning"
+                            >
+                              {dirtyMark}
+                            </Badge>
+                          ) : null}
+                          {sizeLabel ? (
+                            <span className="font-mono text-ui-2xs tabular-nums text-muted-foreground">
+                              {sizeLabel}
+                            </span>
+                          ) : null}
+                        </span>
                       </Button>
                       <Button
                         type="button"
@@ -424,7 +468,7 @@ export function FileBrowser({
                         aria-label={`Mention ${entry.name}`}
                         title={`Mention ${entry.path}`}
                         onClick={() => quickMention(entry.path, entry.name)}
-                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-7 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-10 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                       >
                         <At size={12} aria-hidden="true" />
                       </Button>

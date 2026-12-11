@@ -64,7 +64,8 @@ export function CsvPreview({
       ) : (
         <div
           ref={tableContainerRef}
-          className="min-h-0 flex-1 overflow-auto bg-background"
+          data-no-swipe="true"
+          className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-background"
           style={zoomStyleForScale(zoom.scale)}
           {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
         >
