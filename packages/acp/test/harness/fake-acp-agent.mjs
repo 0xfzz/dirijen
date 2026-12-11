@@ -55,6 +55,15 @@ async function handlePrompt(id, params) {
     return send({ id, result: { stopReason: 'end_turn' } });
   }
 
+  if (text.trim() === '/compact-summary') {
+    const update = (body) => send({ method: 'session/update', params: { sessionId, update: body } });
+    update({ sessionUpdate: 'usage_update', used: 422_883, size: 1_048_576 });
+    return send({
+      id,
+      result: { stopReason: 'end_turn', usage: { inputTokens: 418_845, outputTokens: 4_038 } },
+    });
+  }
+
   if (text.includes('ask')) {
     const requestId = nextRequestId++;
     const answered = new Promise((resolve) => awaitingAnswer.set(requestId, resolve));

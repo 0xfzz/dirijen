@@ -19,6 +19,8 @@ export type {
   AcpAdapterSpec,
   AcpAttentionSpec,
   AcpModelsSpec,
+  CompactSpec,
+  CompactTurnResult,
   ForkSpec,
   ModelSessionSpec,
   ModelSetSpec,

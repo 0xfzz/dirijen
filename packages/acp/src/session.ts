@@ -10,7 +10,14 @@
  * inbound handler, and the reading of a turn's end. Nothing here names a harness:
  * the spec supplies the vocabulary, as it does for a turn.
  */
-import type { AgentEvent, AgentSession, CoreCtx, RunOptions, SessionLaunch } from '@dirijen/core/adapter';
+import type {
+  AgentEvent,
+  AgentSession,
+  CoreCtx,
+  RunOptions,
+  SessionLaunch,
+  Usage,
+} from '@dirijen/core/adapter';
 import { DirijenError } from '@dirijen/core/adapter';
 import type { CompactSpec } from './spec.ts';
 import {
@@ -65,37 +72,118 @@ function answeredWithin<T>(label: string, ms: number, exited: Promise<number>, w
   });
 }
 
+function mergePartialUsage(prev: Usage | undefined, next: Usage): Usage {
+  const merged: Record<string, unknown> = { ...(prev ?? {}) };
+  for (const [key, value] of Object.entries(next)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as Usage;
+}
+
+function matchesCompactCommand(prompt: string, compactPrompt: string): boolean {
+  const trimmed = prompt.trim();
+  const command = compactPrompt.trim();
+  if (!command) return false;
+  if (trimmed.toLowerCase() === command.toLowerCase()) return true;
+  return (
+    trimmed.slice(0, command.length).toLowerCase() === command.toLowerCase() &&
+    /^\s/.test(trimmed.slice(command.length))
+  );
+}
+
 /**
  * Compaction is a prompt in ACP, not a dedicated method. The harness owns the
  * lifecycle; we open the block, forward its outcome and the usage reading that
  * follows, and never turn its chat reply into an assistant turn.
  */
-async function* promptCompaction(
-  proc: AcpProcess,
-  sessionId: string,
-  compact: CompactSpec,
-  label: string,
-): AsyncIterable<AgentEvent> {
+async function* promptCompaction(opts: {
+  proc: AcpProcess;
+  sessionId: string;
+  compact: CompactSpec;
+  label: string;
+  promptText?: string;
+  asTurn?: boolean;
+}): AsyncIterable<AgentEvent> {
+  const { proc, sessionId, compact, label } = opts;
   yield { type: 'compaction', status: 'started' };
   let reported = false;
+  let failed = false;
+  let hadError = false;
+  let text = '';
+  let heldUsage: Usage | undefined;
+  let turnEnd: Extract<AgentEvent, { type: 'turn.completed' }> | undefined;
+
   for await (const event of streamPromptTurn({
     proc,
     sessionId,
-    content: [{ type: 'text', text: compact.prompt }],
+    content: [{ type: 'text', text: opts.promptText ?? compact.prompt }],
     label,
   })) {
     if (event.type === 'compaction') {
       if (event.status === 'started') continue; // already open
       reported = true;
+      if (event.status === 'failed') failed = true;
       yield event;
       continue;
     }
-    // Usage arrives after the summary and is what actually frees the meter.
-    if (event.type === 'usage' || event.type === 'error') yield event;
+    if (event.type === 'usage') {
+      const { type: _type, ...fields } = event;
+      heldUsage = mergePartialUsage(heldUsage, fields);
+      // Wait for the outcome when pre-compaction summarization usage arrives mid-prompt.
+      if (!compact.holdPromptUsage || reported) yield event;
+      continue;
+    }
+    if (event.type === 'error') {
+      hadError = true;
+      yield event;
+      continue;
+    }
+    if (event.type === 'text.delta') {
+      if (!event.agentId && text.length < 4096) text += event.text;
+      continue;
+    }
+    if (event.type === 'turn.completed') {
+      turnEnd = event;
+    }
   }
+
+  const stopReason = turnEnd?.stopReason ?? (hadError ? 'error' : 'end_turn');
+  if (!reported && compact.fromTurn) {
+    const synthesized = compact.fromTurn({
+      stopReason,
+      ...(heldUsage ? { usageUpdate: heldUsage } : {}),
+      ...(turnEnd?.usage ? { turnUsage: turnEnd.usage } : {}),
+      hadError,
+      text,
+    });
+    if (synthesized && synthesized.length > 0) {
+      for (const event of synthesized) {
+        if (event.type === 'compaction' && event.status !== 'started') {
+          reported = true;
+          if (event.status === 'failed') failed = true;
+        }
+        if (event.type === 'error') hadError = true;
+        yield event;
+      }
+    }
+  }
+
   if (!reported) {
+    failed = true;
     yield { type: 'compaction', status: 'failed' };
-    yield { type: 'error', message: `${label} finished without reporting a compaction result` };
+    if (stopReason !== 'cancelled') {
+      yield { type: 'error', message: `${label} finished without reporting a compaction result` };
+    }
+  } else if (failed && !hadError && stopReason !== 'cancelled') {
+    yield { type: 'error', message: `${label} compaction ended with stopReason '${stopReason}'` };
+  }
+
+  if (opts.asTurn) {
+    yield {
+      type: 'turn.completed',
+      stopReason: failed ? (stopReason === 'cancelled' ? 'cancelled' : 'error') : stopReason,
+      ...(turnEnd?.usage ? { usage: turnEnd.usage } : {}),
+    };
   }
 }
 
@@ -156,6 +244,12 @@ export async function openAcpSession(
   const session: AgentSession = {
     nativeId: sessionId,
 
+    async bootstrap() {
+      if (announced) return [];
+      announced = true;
+      return initialSessionEvents(established, launch.cwd);
+    },
+
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
       attention = turn.attention;
       try {
@@ -168,6 +262,22 @@ export async function openAcpSession(
           // The setup's facts are reported once, on the first turn, as `runAcp` reports them.
           announced = true;
           for (const event of initialSessionEvents(established, launch.cwd)) yield event;
+        }
+
+        if (
+          compact &&
+          (!turn.attachments || turn.attachments.length === 0) &&
+          matchesCompactCommand(turn.prompt, compact.prompt)
+        ) {
+          yield* promptCompaction({
+            proc,
+            sessionId,
+            compact,
+            label,
+            promptText: turn.prompt.trim(),
+            asTurn: true,
+          });
+          return;
         }
 
         const content = buildPromptContent(established, turn.prompt, turn.attachments);
@@ -206,7 +316,7 @@ export async function openAcpSession(
       );
     },
 
-    ...(compact ? { compact: () => promptCompaction(proc, sessionId, compact, label) } : {}),
+    ...(compact ? { compact: () => promptCompaction({ proc, sessionId, compact, label }) } : {}),
 
     async close() {
       proc.child.end();

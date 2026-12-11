@@ -5,7 +5,7 @@
  * protocol some harnesses happen to speak, not part of the Dirijen Protocol:
  * whether a harness is wrapped over ACP is that wrapper's decision.
  */
-import type { AttentionRequestDraft } from '@dirijen/core/adapter';
+import type { AgentEvent, AttentionRequestDraft, Usage } from '@dirijen/core/adapter';
 import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/exec';
 import type { CompactionMarker } from './transport/protocol.ts';
 
@@ -69,6 +69,19 @@ export interface AcpAttentionSpec extends AttentionSpec {
   };
 }
 
+/** What a completed compaction prompt turn reported when ACP's own update was absent. */
+export interface CompactTurnResult {
+  stopReason: string;
+  /** Latest usage update emitted while the compaction prompt ran, if any. */
+  usageUpdate?: Usage;
+  /** Usage reported on the `session/prompt` reply, if any. */
+  turnUsage?: Usage;
+  /** True if any `error` event was emitted while the compaction prompt ran. */
+  hadError: boolean;
+  /** Accumulated assistant text emitted while the compaction prompt ran, if any. */
+  text: string;
+}
+
 /**
  * A compaction request sent as a normal prompt — ACP has no `session/compact`.
  * The harness reports its own lifecycle via `compaction_update`.
@@ -78,6 +91,19 @@ export interface CompactSpec {
   prompt: string;
   /** Recognise a harness-specific compaction marker when ACP's update is absent. */
   marker?: CompactionMarker;
+  /**
+   * Hold `usage_update` frames emitted before a compaction outcome arrives.
+   * Harnesses that execute `/compact` as a regular summarization prompt often emit
+   * `usage_update` for the summarization call itself (the pre-compaction context
+   * size), which would otherwise overwrite or freeze the context meter.
+   */
+  holdPromptUsage?: boolean;
+  /**
+   * Synthesize compaction outcome (and optional fresh usage) from the prompt's
+   * completion when the harness neither sent ACP `compaction_update` nor matched
+   * `marker`.
+   */
+  fromTurn?: (result: CompactTurnResult) => AgentEvent[] | undefined;
 }
 
 /** A harness that speaks ACP (JSON-RPC 2.0 over stdio). */

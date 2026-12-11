@@ -256,3 +256,86 @@ test('a compaction prompt reports one lifecycle and the new usage reading', asyn
     await s.close();
   }
 });
+
+test('typing /compact in session.send runs the compaction lifecycle and finishes the turn', async () => {
+  const s = await openSession();
+  try {
+    const compactEvents = await turn(s, '/compact');
+    assert.deepEqual(
+      compactEvents.filter((event) => event.type === 'compaction').map((event) => event.status),
+      ['started', 'completed'],
+    );
+    assert.ok(
+      compactEvents.some((event) => event.type === 'usage' && event.contextTokens === 1_200),
+      'post-compaction usage is emitted on slash-command compaction too',
+    );
+    assert.equal(
+      compactEvents.at(-1)?.type,
+      'turn.completed',
+      'turn completes cleanly so TurnRunner keeps the handle alive',
+    );
+
+    const normalEvents = await turn(s, '/compactify');
+    assert.equal(
+      normalEvents.some((event) => event.type === 'compaction'),
+      false,
+      'prefixes like /compactify must not be intercepted as compaction',
+    );
+  } finally {
+    await s.close();
+  }
+});
+
+test('holdPromptUsage and fromTurn synthesize compaction outcome and suppress pre-compaction spikes', async () => {
+  const summaryAdapter = defineAcpAdapter({
+    ...spec,
+    id: 'fakeacp-summary',
+    compact: {
+      prompt: '/compact-summary',
+      holdPromptUsage: true,
+      fromTurn: (result) => {
+        const tokensBefore = result.turnUsage?.inputTokens ?? result.usageUpdate?.contextTokens;
+        const tokensAfter = result.turnUsage?.outputTokens;
+        const contextWindow = result.usageUpdate?.contextWindow;
+        return [
+          {
+            type: 'compaction',
+            status: 'completed',
+            ...(tokensBefore !== undefined ? { tokensBefore } : {}),
+            ...(tokensAfter !== undefined ? { tokensAfter } : {}),
+          },
+          ...(tokensAfter !== undefined
+            ? [
+                {
+                  type: 'usage' as const,
+                  contextTokens: tokensAfter,
+                  ...(contextWindow !== undefined ? { contextWindow } : {}),
+                },
+              ]
+            : []),
+        ];
+      },
+    },
+  });
+
+  const s = await summaryAdapter.openSession!(launch);
+  try {
+    assert.ok(s.compact);
+    const events: AgentEvent[] = [];
+    for await (const event of s.compact()) events.push(event);
+    assert.deepEqual(
+      events.filter((event) => event.type === 'compaction'),
+      [
+        { type: 'compaction', status: 'started' },
+        { type: 'compaction', status: 'completed', tokensBefore: 418_845, tokensAfter: 4_038 },
+      ],
+    );
+    assert.deepEqual(
+      events.filter((event) => event.type === 'usage'),
+      [{ type: 'usage', contextTokens: 4_038, contextWindow: 1_048_576 }],
+      'pre-compaction usage (422883) was held and replaced with post-compaction summary tokens',
+    );
+  } finally {
+    await s.close();
+  }
+});

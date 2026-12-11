@@ -126,6 +126,7 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } =
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
     ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
     ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
+    ...(spec.listCommands ? { listCommands: spec.listCommands } : {}),
   };
 
   return adapter;

@@ -8,6 +8,7 @@
  */
 import type { AgentEvent, McpServerSpec, PermissionMode, RunOptions } from '@dirijen/core/adapter';
 import { DirijenError, ModelError } from '@dirijen/core/adapter';
+import { classifyResumeError } from '@dirijen/exec';
 import {
   ACP_PROTOCOL_VERSION,
   type AcpModels,
@@ -65,7 +66,7 @@ function assertMcpTransports(servers: McpServerSpec[] | undefined, negotiated: N
  * replaying history and `session/load` replays it, so prefer resume and use load
  * only when the agent advertises it.
  */
-function openSession(
+async function openSession(
   rpc: RpcClient,
   opts: HandshakeOptions,
   negotiated: NegotiatedCapabilities,
@@ -101,7 +102,12 @@ function openSession(
         'Start a new session instead.',
       );
     }
-    return rpc.request(method, { sessionId: opts.resume, cwd: opts.cwd, mcpServers });
+    const reply = await rpc.request(method, { sessionId: opts.resume, cwd: opts.cwd, mcpServers });
+    if (reply.error !== undefined) {
+      const classified = classifyResumeError(errorMessage(reply), opts.resume);
+      if (classified) throw classified;
+    }
+    return reply;
   }
   return rpc.request('session/new', { cwd: opts.cwd, mcpServers });
 }
