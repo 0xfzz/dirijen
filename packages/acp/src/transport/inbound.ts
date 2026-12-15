@@ -7,16 +7,26 @@
  *   - a notification    -> mapped onto events and queued for the turn loop
  */
 
-import type { AgentEvent, AttentionOutcome, CoreCtx, RunOptions } from '@dirijen/core/adapter';
+import type {
+  AgentEvent,
+  AttentionOutcome,
+  AttentionRequestDraft,
+  ConfigOption,
+  CoreCtx,
+  RunOptions,
+} from '@dirijen/core/adapter';
 import { obj } from '@dirijen/exec';
+import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
 import {
   type AcpPermissionFields,
   type AcpQuestion,
-  type CompactionMarker,
   draftFromPermissionRequest,
+  ELICITATION_METHOD,
+  elicitationResult,
   eventsFromUpdate,
   optionForOutcome,
   type RpcMessage,
+  type UpdateMarker,
 } from './protocol.ts';
 import type { RpcClient } from './rpc.ts';
 
@@ -28,7 +38,14 @@ export interface InboundOptions {
   attention: () => RunOptions['attention'] | undefined;
   question?: AcpQuestion | null;
   permissionFields?: AcpPermissionFields;
-  compactionMarker?: CompactionMarker;
+  /** Vendor update vocabulary, applied on top of ACP's own `session/update` handlers. */
+  markers?: UpdateMarker[];
+  /** A child-session channel, when the harness reports subagents outside `session/update`. */
+  subagents?: SubagentChannelSpec;
+  /** A form channel, when the harness asks the client to fill one. */
+  elicitations?: Pick<ElicitationSpec, 'ask'>;
+  /** The spec's config-option mapper, for `config_options_update` frames. */
+  mapConfigOptions?: (source: unknown) => ConfigOption[];
   log?: CoreCtx['log'];
 }
 
@@ -38,6 +55,57 @@ type NativeOptions = Array<{ optionId: string; kind: string }>;
 const refusalOption = (native: NativeOptions): string =>
   (native.find((o) => o.kind.startsWith('reject')) ?? native.at(-1))?.optionId ?? 'deny';
 
+/**
+ * Fold several vendor markers into the one hook `eventsFromUpdate` takes.
+ *
+ * `null` from every marker means no vendor recognised the frame, so the generic
+ * `raw` fallback still applies. A marker returning `[]` HAS recognised the
+ * frame ("recognised, ignore"), so that verdict survives composition too —
+ * collapsing it to `null` would resurrect the `raw` it meant to suppress.
+ */
+function composeMarkers(markers: UpdateMarker[] | undefined, log?: CoreCtx['log']): UpdateMarker | undefined {
+  if (!markers || markers.length === 0) return undefined;
+  return (update) => {
+    const out: AgentEvent[] = [];
+    let recognised = false;
+    for (const marker of markers) {
+      // A throwing marker loses only its own verdict, never the pump: the
+      // frame falls back to the generic handlers (or `raw`) without it.
+      let events: AgentEvent[] | null = null;
+      try {
+        events = marker(update);
+      } catch (error) {
+        log?.debug({ msg: 'acp update marker failed', error: String(error) });
+      }
+      if (events !== null) recognised = true;
+      out.push(...(events ?? []));
+    }
+    return recognised ? out : null;
+  };
+}
+
+/**
+ * The event kinds whose contract carries an `agentId`.
+ *
+ * A child-session frame's `agentId` is stamped onto exactly these by the
+ * transport, so a wrapper mapping a child frame never has to tag its own
+ * events — the frame's owner is a transport fact, not a wrapper per-event one.
+ */
+const AGENT_ID_EVENT_TYPES = new Set<string>([
+  'text.delta',
+  'thinking.delta',
+  'tool.call',
+  'tool.progress',
+  'tool.result',
+  'diff',
+  'task.started',
+  'subagent.started',
+  'subagent.finished',
+]);
+
+const withAgentId = (event: AgentEvent, agentId: string): AgentEvent =>
+  AGENT_ID_EVENT_TYPES.has(event.type) ? ({ ...event, agentId } as AgentEvent) : event;
+
 export function createInboundHandler(
   rpc: RpcClient,
   opts: InboundOptions,
@@ -45,6 +113,8 @@ export function createInboundHandler(
 ): (message: RpcMessage) => Promise<void> {
   const answerPermission = (id: string | number, optionId: string): void =>
     rpc.respond(id, { outcome: { outcome: 'selected', optionId } });
+
+  const marker = composeMarkers(opts.markers, opts.log);
 
   const onPermissionRequest = async (id: string | number, params: unknown): Promise<void> => {
     const { draft, nativeOptions } = draftFromPermissionRequest(params, opts.permissionFields);
@@ -83,7 +153,53 @@ export function createInboundHandler(
       }
       return;
     }
-    for (const event of eventsFromUpdate(update, opts.compactionMarker)) emit(event);
+    for (const event of eventsFromUpdate(update, marker, opts.mapConfigOptions)) emit(event);
+  };
+
+  /**
+   * A child session's frame, on the harness's own notification method.
+   *
+   * A throwing mapper loses the frame, never the pump: the stdout loop is the
+   * session's lifeline, and one bad frame must not reject every pending RPC.
+   */
+  const onSubagentFrame = (params: unknown): void => {
+    const channel = opts.subagents;
+    if (!channel) return;
+    let frame: ReturnType<NonNullable<InboundOptions['subagents']>['frame']>;
+    try {
+      frame = channel.frame(params);
+    } catch (error) {
+      opts.log?.debug({ msg: 'acp subagent frame mapping failed', error: String(error) });
+      return;
+    }
+    if (!frame) return;
+    for (const event of frame.events) emit(withAgentId(event, frame.agentId));
+  };
+
+  /**
+   * A form request: the agent is waiting for values, in place.
+   *
+   * Answered ALWAYS, on every path — the harness is blocked on it, so silence
+   * would hang the turn. No ask mapping, a throwing one, no attention channel,
+   * or a refusal all mean the same thing to the agent: cancel.
+   */
+  const onElicitation = async (id: string | number, params: unknown): Promise<void> => {
+    let ask: AttentionRequestDraft | null = null;
+    try {
+      ask = opts.elicitations?.ask(params) ?? null;
+    } catch (error) {
+      opts.log?.debug({ msg: 'acp elicitation mapping failed', error: String(error) });
+    }
+    const attention = opts.attention();
+    if (!ask || !attention?.onRequest) return rpc.respond(id, elicitationResult({ type: 'cancelled' }));
+
+    let outcome: AttentionOutcome;
+    try {
+      outcome = await attention.onRequest(ask);
+    } catch {
+      outcome = { type: 'cancelled' };
+    }
+    rpc.respond(id, elicitationResult(outcome));
   };
 
   return async (message) => {
@@ -92,6 +208,16 @@ export function createInboundHandler(
       return onPermissionRequest(message.id, message.params);
     }
     if (message.method === 'session/update') return onUpdate(message.params);
+    // A child channel is a notification method; a REQUEST on it falls through
+    // to the generic empty reply below rather than hanging its caller.
+    if (opts.subagents && message.method === opts.subagents.method && message.id === undefined) {
+      return onSubagentFrame(message.params);
+    }
+    // Answered even when this wrapper declared no form channel: the agent is
+    // blocked on a reply, and `{}` is not one it can read — cancel is.
+    if (message.method === ELICITATION_METHOD && message.id !== undefined) {
+      return onElicitation(message.id, message.params);
+    }
     // Any other agent→client request: answer empty and keep going.
     if (message.method && message.id !== undefined) rpc.respond(message.id, {});
   };

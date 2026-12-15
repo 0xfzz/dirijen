@@ -11,6 +11,7 @@ import {
   type AttentionOutcome,
   type AttentionRequestDraft,
   type Command,
+  type ConfigOption,
   type McpServerSpec,
   type Model,
   type PermissionMode,
@@ -19,7 +20,7 @@ import {
 } from '@dirijen/core/adapter';
 import { obj } from '@dirijen/exec';
 
-export { type CompactionMarker, compactionEvents, eventsFromUpdate } from './updates.ts';
+export { type CompactionMarker, compactionEvents, eventsFromUpdate, type UpdateMarker } from './updates.ts';
 export { obj as asRecord };
 
 export interface AcpModels {
@@ -53,6 +54,26 @@ export interface AcpPermissionFields {
 
 /** The protocol version we speak. `initialize` echoes it back. */
 export const ACP_PROTOCOL_VERSION = 1;
+
+/**
+ * ACP extension: the agent asks the CLIENT to fill a form, and waits for the
+ * answer in place (MCP elicitation, carried over ACP).
+ *
+ * It is a request from agent to client, like `session/request_permission`, so a
+ * turn that wants a person's values blocks on it until they answer.
+ */
+export const ELICITATION_METHOD = 'elicitation/create';
+
+/**
+ * The reply to one elicitation: the filled values, or a cancel.
+ *
+ * ACP carries values as a FLAT record keyed by the schema's field names (it is
+ * MCP's `ElicitResult`), which is exactly what a `submitted` outcome holds — so
+ * the answer needs no vendor-specific shaping on the way out.
+ */
+export function elicitationResult(outcome: AttentionOutcome): unknown {
+  return outcome.type === 'submitted' ? { action: 'accept', content: outcome.values } : { action: 'cancel' };
+}
 
 export interface RpcMessage {
   jsonrpc: '2.0';
@@ -294,6 +315,103 @@ export function negotiatedCapabilities(initResult: unknown): NegotiatedCapabilit
     mcpHttp: mcp.http === true,
     mcpSse: mcp.sse === true,
   };
+}
+
+/**
+ * ACP category words -> our `ConfigOption.category`.
+ *
+ * Agents spell the thought category several ways (`thought_level` is what
+ * the two verified ACP harnesses send); all of them mean the same session
+ * setting — how much the model should think — so they normalize to
+ * `thought`, the category core derives its effort state from.
+ */
+function configCategory(raw: unknown): ConfigOption['category'] {
+  const category = typeof raw === 'string' ? raw.toLowerCase() : '';
+  if (
+    category === 'thought_level' ||
+    category === 'thought' ||
+    category === 'thinking' ||
+    category === 'effort'
+  ) {
+    return 'thought';
+  }
+  if (category === 'model' || category === 'mode' || category === 'speed') return category;
+  return category === '' ? undefined : 'other';
+}
+
+/** Which advertised options to leave out of the generic config list. */
+export interface AcpConfigFilter {
+  /** The model is driven through the spec's model handling, not generic config. */
+  excludeModel?: boolean;
+  /** The mode is driven through the spec's mode handling, not generic config. */
+  excludeMode?: boolean;
+}
+
+/**
+ * ACP `configOptions` (on a session reply, a `set_config_option` reply, or a
+ * `config_options_update`) -> our `ConfigOption[]`.
+ *
+ * This is a REPLACEMENT list like the wire's: callers adopt it wholesale.
+ * Options the spec already drives specially (the model list, the mode list)
+ * are excluded when the filter says so — duplicating them here would put a
+ * second, competing model/mode selector in every client.
+ */
+export function configOptionsFromAcp(source: unknown, filter: AcpConfigFilter = {}): ConfigOption[] {
+  const raw = obj(source)?.configOptions;
+  if (!Array.isArray(raw)) return [];
+  const out: ConfigOption[] = [];
+  for (const element of raw) {
+    const record = obj(element);
+    if (!record) continue;
+    const id = typeof record.id === 'string' ? record.id : '';
+    if (!id) continue;
+    const category = configCategory(record.category);
+    if (filter.excludeModel && category === 'model') continue;
+    if (filter.excludeMode && category === 'mode') continue;
+    const type: ConfigOption['type'] =
+      record.type === 'boolean' ? 'boolean' : record.type === 'select' ? 'select' : 'text';
+    const name = typeof record.name === 'string' && record.name !== '' ? record.name : id;
+    const current =
+      type === 'boolean'
+        ? record.currentValue === true
+        : record.currentValue === undefined || record.currentValue === null
+          ? ''
+          : String(record.currentValue);
+    const choices =
+      type === 'select' && Array.isArray(record.options)
+        ? record.options.flatMap((choice) => {
+            const entry = obj(choice);
+            if (!entry || entry.value === undefined || entry.value === null) return [];
+            const value = String(entry.value);
+            return [
+              {
+                value,
+                name: typeof entry.name === 'string' && entry.name !== '' ? entry.name : value,
+                ...(typeof entry.description === 'string' ? { detail: entry.description } : {}),
+              },
+            ];
+          })
+        : undefined;
+    out.push({
+      id,
+      name,
+      ...(category !== undefined ? { category } : {}),
+      type,
+      current,
+      ...(choices !== undefined && choices.length > 0 ? { choices } : {}),
+    });
+  }
+  return out;
+}
+
+/** The thought option in a mapped list — the effort setting, when the harness advertises one. */
+export function thoughtConfigOption(options: readonly ConfigOption[]): ConfigOption | undefined {
+  return options.find((option) => option.category === 'thought');
+}
+
+/** The default source -> options mapper: no exclusions (direct transport users). */
+export function defaultMapConfigOptions(source: unknown): ConfigOption[] {
+  return configOptionsFromAcp(source);
 }
 
 /** ACP `modes.availableModes` -> our `PermissionMode[]`, in the agent's vocabulary. */

@@ -7,7 +7,7 @@
  */
 import type { AgentEvent, AttentionRequestDraft, Usage } from '@dirijen/core/adapter';
 import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/exec';
-import type { CompactionMarker } from './transport/protocol.ts';
+import type { UpdateMarker } from './transport/protocol.ts';
 
 /** How the handshake (`session/new`) reports models. */
 export interface ModelSessionSpec {
@@ -29,6 +29,14 @@ export interface ModelSetSpec {
 export interface AcpModelsSpec extends ModelsSpec {
   session?: ModelSessionSpec;
   set?: ModelSetSpec;
+}
+
+export interface ModeLaunchSpec {
+  /** Extra CLI launch flags appended when this permission mode is active. */
+  args: readonly string[];
+  /** Optional mode metadata exposed in `session.started` alongside ACP modes. */
+  name?: string;
+  detail?: string;
 }
 
 /**
@@ -90,7 +98,7 @@ export interface CompactSpec {
   /** Prompt text, e.g. `/compact`. */
   prompt: string;
   /** Recognise a harness-specific compaction marker when ACP's update is absent. */
-  marker?: CompactionMarker;
+  marker?: UpdateMarker;
   /**
    * Hold `usage_update` frames emitted before a compaction outcome arrives.
    * Harnesses that execute `/compact` as a regular summarization prompt often emit
@@ -106,6 +114,50 @@ export interface CompactSpec {
   fromTurn?: (result: CompactTurnResult) => AgentEvent[] | undefined;
 }
 
+/** One child (subagent) session frame, translated.
+ *
+ * The transport stamps this `agentId` onto every event that carries one, so a
+ * client can read a subagent's work apart from the main thread's — a wrapper
+ * returns its child's events untagged and never repeats the tagging itself.
+ */
+export interface SubagentFrame {
+  agentId: string;
+  /** `subagent.started` / `subagent.finished` open and close the child; the rest ride along. */
+  events: AgentEvent[];
+}
+
+/**
+ * A child-session channel: how a harness reports its subagents.
+ *
+ * ACP v1 has no subagent concept, and a harness that runs child sessions cannot
+ * put their frames in `session/update` without lying about which session they
+ * belong to. So it ships them on its own notification method — and the wrapper
+ * names that method here, so the transport stays free of vendor vocabulary.
+ */
+export interface SubagentChannelSpec {
+  /** The JSON-RPC notification method that carries child frames. */
+  method: string;
+  /** One frame -> the child it belongs to and the events it carries, or `null`. */
+  frame: (params: unknown) => SubagentFrame | null;
+}
+
+/**
+ * A client-rendered FORM request: the agent hands the UI a JSON Schema and waits
+ * for the values (`elicitation/create`, ACP's port of MCP elicitation).
+ *
+ * The envelope is the protocol's; the schema is the harness's, so the schema's
+ * vocabulary lives in the wrapper and the transport stays vendor-free. Declaring
+ * this is what makes the capability true: the transport advertises
+ * `elicitation` in `initialize` only when a spec has one, because announcing a
+ * form channel we cannot serve would have the agent ask and never get an answer.
+ */
+export interface ElicitationSpec {
+  /** `initialize.clientCapabilities.elicitation`, announced verbatim. */
+  capabilities: Record<string, unknown>;
+  /** One request -> the form to show, or `null` to refuse it (answered as cancel). */
+  ask: (params: unknown) => AttentionRequestDraft | null;
+}
+
 /** A harness that speaks ACP (JSON-RPC 2.0 over stdio). */
 export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
   /** e.g. `['mytool', 'acp']`. */
@@ -114,10 +166,36 @@ export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
   attention?: AcpAttentionSpec;
   /** How to change mode mid-session. */
   modes?: ModesSpec;
+  /**
+   * CLI launch flags required by specific permission modes (e.g. `bypass`
+   * needing `--dangerously-skip-permissions` at process start).
+   */
+  modeLaunchArgs?: Readonly<Record<string, ModeLaunchSpec>>;
   /** An extension method that branches a session. Omit for none. */
   fork?: ForkSpec;
   /** How to ask this harness to compact a long-lived session. Omit for none. */
   compact?: CompactSpec;
+  /**
+   * Extra vendor `session/update` markers, applied alongside `compact.marker`.
+   *
+   * A harness can extend ACP's update vocabulary beyond the spec'd frames (a
+   * provider retry notice is the common case). Recognised frames become typed
+   * events instead of `raw`, which a client can then actually show.
+   */
+  markers?: UpdateMarker[];
+  /**
+   * Extra `initialize.clientCapabilities._meta`, announced verbatim.
+   *
+   * A cabinet of ACP extensions is negotiated this way: the agent advertises
+   * support in `agentCapabilities._meta`, the client opts in by repeating the key
+   * under `clientCapabilities._meta`. Without this the transport could only opt
+   * into extensions it knows by name, which is the wrong side of the boundary.
+   */
+  clientMeta?: Record<string, unknown>;
+  /** How this harness reports child (subagent) sessions, when it runs any. */
+  subagents?: SubagentChannelSpec;
+  /** How this harness asks the client to fill a form mid-turn. Omit for none. */
+  elicitations?: ElicitationSpec;
   /**
    * Does this harness honour `session/cancel`?
    *

@@ -21,12 +21,19 @@ import type {
 import { DirijenError } from '@dirijen/core/adapter';
 import type { CompactSpec } from './spec.ts';
 import {
+  adoptedConfigOptions,
+  applyEffort,
   applyMode,
   applyModel,
   type EstablishedSession,
   establishSession,
+  extraModesFromLaunchSpec,
   type HandshakeOptions,
+  launchArgsForMode,
+  resolveAcpArgv,
+  sameLaunchArgs,
 } from './transport/handshake.ts';
+import { defaultMapConfigOptions, thoughtConfigOption } from './transport/protocol.ts';
 import {
   type AcpProcess,
   buildPromptContent,
@@ -35,7 +42,7 @@ import {
   processEnded,
   streamPromptTurn,
 } from './transport/turn.ts';
-import type { AcpHarnessOptions } from './transport.ts';
+import { type AcpHarnessOptions, markersOf } from './transport.ts';
 
 /** How long setup may take before the session fails to open. */
 const SETUP_REPLY_MS = 30_000;
@@ -103,6 +110,8 @@ async function* promptCompaction(opts: {
   label: string;
   promptText?: string;
   asTurn?: boolean;
+  signal?: AbortSignal;
+  onAbort?: () => Promise<void>;
 }): AsyncIterable<AgentEvent> {
   const { proc, sessionId, compact, label } = opts;
   yield { type: 'compaction', status: 'started' };
@@ -118,6 +127,8 @@ async function* promptCompaction(opts: {
     sessionId,
     content: [{ type: 'text', text: opts.promptText ?? compact.prompt }],
     label,
+    signal: opts.signal,
+    onAbort: opts.onAbort,
   })) {
     if (event.type === 'compaction') {
       if (event.status === 'started') continue; // already open
@@ -201,15 +212,20 @@ export async function openAcpSession(
 ): Promise<AgentSession> {
   // The attention channel of the turn running now. Between turns nobody can answer.
   let attention: RunOptions['attention'] | undefined;
+  const launchArgs = launchArgsForMode(harness.modeLaunchArgs, launch.permissionMode);
+  const extraModes = extraModesFromLaunchSpec(harness.modeLaunchArgs);
   const proc = openAcpProcess(ctx, {
-    argv: harness.argv,
+    argv: resolveAcpArgv(harness.argv, harness.modeLaunchArgs, launch.permissionMode),
     cwd: launch.cwd,
     env: launch.env,
     onStderr: harness.onStderr,
     attention: () => attention,
     question: harness.question,
     permissionFields: harness.permissionFields,
-    compactionMarker: harness.compact?.marker,
+    markers: markersOf(harness),
+    ...(harness.subagents ? { subagents: harness.subagents } : {}),
+    ...(harness.elicitations ? { elicitations: harness.elicitations } : {}),
+    ...(harness.mapConfigOptions ? { mapConfigOptions: harness.mapConfigOptions } : {}),
   });
 
   const handshake: HandshakeOptions = {
@@ -218,11 +234,17 @@ export async function openAcpSession(
     fork: launch.fork,
     model: launch.model,
     permissionMode: launch.permissionMode,
+    effort: launch.effort,
     mcpServers: launch.mcpServers,
     models: harness.models,
     modes: harness.modes,
     forkMethod: harness.forkMethod,
     modeMap: harness.modeMap,
+    ...(harness.modeLaunchArgs ? { modeLaunchArgs: harness.modeLaunchArgs } : {}),
+    ...(extraModes.length > 0 ? { extraModes } : {}),
+    ...(harness.mapConfigOptions ? { mapConfigOptions: harness.mapConfigOptions } : {}),
+    ...(harness.clientMeta ? { clientMeta: harness.clientMeta } : {}),
+    ...(harness.elicitations ? { elicitation: harness.elicitations.capabilities } : {}),
   };
 
   let established: EstablishedSession;
@@ -240,6 +262,37 @@ export async function openAcpSession(
   const { sessionId } = established;
   const compact = harness.compact;
   let announced = false;
+
+  // The generic config options as this session knows them NOW. A model or
+  // config switch answers with the refreshed list (effort levels are a
+  // per-model fact), so each adoption repoints the thought option and
+  // queues a replacement `config` event for the next turn to fold in.
+  const mapConfigOptions = handshake.mapConfigOptions ?? defaultMapConfigOptions;
+  let thoughtOption = thoughtConfigOption(established.configOptions ?? []);
+  const adoptConfigOptions = (source: unknown): boolean => {
+    const adopted = adoptedConfigOptions(source, mapConfigOptions);
+    if (adopted === undefined) return false;
+    thoughtOption = thoughtConfigOption(adopted);
+    proc.queue.push({ type: 'config', options: adopted });
+    return true;
+  };
+
+  /** One `session/set_config_option` round-trip, with the reply adopted. */
+  const setConfigOption = async (configId: string, value: string | boolean): Promise<void> => {
+    const reply = await answeredWithin(
+      `config option '${configId}'`,
+      CONTROL_REPLY_MS,
+      proc.child.exited,
+      proc.rpc.request('session/set_config_option', { sessionId, configId, value }),
+    );
+    if (reply.error !== undefined) {
+      throw new DirijenError(
+        'ADAPTER_FAILED',
+        `the harness rejected config option '${configId}': ${String(reply.error.message ?? JSON.stringify(reply.error))}`,
+      );
+    }
+    adoptConfigOptions(reply.result);
+  };
 
   const session: AgentSession = {
     nativeId: sessionId,
@@ -264,6 +317,15 @@ export async function openAcpSession(
           for (const event of initialSessionEvents(established, launch.cwd)) yield event;
         }
 
+        // An aborted turn must reach the hold loop in `streamPromptTurn`:
+        // past the prompt reply it is the ONLY thing that frees a turn held
+        // open for a subagent/background task (the harness already answered,
+        // so its `session/cancel` may be a no-op there). The cancel
+        // notification rides along when the harness declared one.
+        const onAbort = async (): Promise<void> => {
+          if (harness.cancel) proc.rpc.notify('session/cancel', { sessionId });
+        };
+
         if (
           compact &&
           (!turn.attachments || turn.attachments.length === 0) &&
@@ -276,6 +338,8 @@ export async function openAcpSession(
             label,
             promptText: turn.prompt.trim(),
             asTurn: true,
+            signal: turn.signal,
+            onAbort,
           });
           return;
         }
@@ -286,6 +350,8 @@ export async function openAcpSession(
           sessionId,
           content,
           label,
+          signal: turn.signal,
+          onAbort,
         });
       } finally {
         attention = undefined;
@@ -299,13 +365,44 @@ export async function openAcpSession(
     },
 
     async setModel(model: string) {
-      await answeredWithin(
+      const reply = await answeredWithin(
         `the model '${model}'`,
         CONTROL_REPLY_MS,
         proc.child.exited,
         applyModel(proc.rpc, { ...handshake, model }, sessionId),
       );
+      // A model switch can change which effort levels exist; the reply's
+      // refreshed options (when the harness sends them) repoint the thought
+      // option before the next effort switch is addressed. A reply with no
+      // refreshed options leaves the PREVIOUS model's thought option in
+      // hand — drop it rather than address the next switch to it.
+      if (!adoptConfigOptions(reply)) thoughtOption = undefined;
     },
+
+    async setEffort(effort: string) {
+      // No thought option advertised for the current model — or one whose
+      // choices do not include this level (a selection learned under another
+      // model): there is no such adjustable level to set here, so leave the
+      // harness at its own default rather than failing the switch (or the
+      // turn after it). A level the option does advertise but the harness
+      // rejects still fails loudly, in `applyEffort`.
+      if (thoughtOption === undefined) return;
+      const offered = thoughtOption.choices;
+      if (offered !== undefined && offered.length > 0 && !offered.some((choice) => choice.value === effort))
+        return;
+      await answeredWithin(
+        `the thinking/effort level '${effort}'`,
+        CONTROL_REPLY_MS,
+        proc.child.exited,
+        applyEffort(proc.rpc, sessionId, effort, thoughtOption.id),
+      ).then((reply) => adoptConfigOptions(reply));
+    },
+
+    async setConfig(id: string, value: string | boolean) {
+      await setConfigOption(id, value);
+    },
+
+    canSetMode: (mode: string) => sameLaunchArgs(launchArgs, launchArgsForMode(harness.modeLaunchArgs, mode)),
 
     async setMode(mode: string) {
       await answeredWithin(

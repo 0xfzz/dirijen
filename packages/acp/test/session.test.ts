@@ -339,3 +339,109 @@ test('holdPromptUsage and fromTurn synthesize compaction outcome and suppress pr
     await s.close();
   }
 });
+
+test('modeLaunchArgs — canSetMode returns false when toggling into or out of a launch-flag mode', async () => {
+  const launchAdapter = defineAcpAdapter({
+    ...spec,
+    id: 'fakeacp-launch-mode',
+    permissions: {
+      modes: {
+        ask: 'ask',
+        plan: 'plan',
+        bypass: 'ask',
+      },
+    },
+    modeLaunchArgs: {
+      bypass: { args: ['--dangerously-skip-permissions'], name: 'Bypass' },
+    },
+  });
+
+  const normal = await launchAdapter.openSession!(launch);
+  try {
+    assert.equal(normal.canSetMode?.('plan'), true, 'in-band mode change stays on the live handle');
+    assert.equal(
+      normal.canSetMode?.('bypass'),
+      false,
+      'switching into a launch-flag mode requires reopening the process',
+    );
+  } finally {
+    await normal.close();
+  }
+
+  const bypass = await launchAdapter.openSession!({ ...launch, permissionMode: 'bypass' });
+  try {
+    assert.equal(bypass.canSetMode?.('bypass'), true, 'staying in bypass needs no reopen');
+    assert.equal(
+      bypass.canSetMode?.('ask'),
+      false,
+      'switching out of a launch-flag mode requires reopening without the flag',
+    );
+    const events = await bypass.bootstrap!();
+    const started = events.find((e) => e.type === 'session.started');
+    assert.ok(started?.type === 'session.started');
+  } finally {
+    await bypass.close();
+  }
+});
+
+test('modeLaunchArgs — handshake skips session/set_mode when permissionMode uses launch flags', async () => {
+  const sentMethods: string[] = [];
+  const { applyMode } = await import('../src/transport/handshake.ts');
+  const fakeRpc = {
+    request: async (method: string) => {
+      sentMethods.push(method);
+      return { jsonrpc: '2.0' as const, id: 1, result: {} };
+    },
+    notify: () => {},
+    respond: () => {},
+    settle: () => false,
+    rejectAll: () => {},
+  };
+
+  await applyMode(
+    fakeRpc,
+    {
+      cwd: '/workspace',
+      mcpServers: [],
+      permissionMode: 'bypass',
+      modes: {
+        set: {
+          method: 'session/set_mode',
+          params: ({ session, mode }) => ({ sessionId: session, modeId: mode }),
+        },
+      },
+      modeMap: { bypass: 'auto' },
+      modeLaunchArgs: { bypass: { args: ['--dangerously-skip-permissions'] } },
+    },
+    'ses-1',
+    [{ id: 'auto', name: 'Auto' }],
+  );
+  assert.deepEqual(
+    sentMethods,
+    [],
+    'must not send session/set_mode and downgrade --dangerously-skip-permissions',
+  );
+
+  await applyMode(
+    fakeRpc,
+    {
+      cwd: '/workspace',
+      mcpServers: [],
+      permissionMode: 'ask',
+      modes: {
+        set: {
+          method: 'session/set_mode',
+          params: ({ session, mode }) => ({ sessionId: session, modeId: mode }),
+        },
+      },
+      modeMap: { ask: 'default', bypass: 'auto' },
+      modeLaunchArgs: { bypass: { args: ['--dangerously-skip-permissions'] } },
+    },
+    'ses-1',
+    [
+      { id: 'default', name: 'Default' },
+      { id: 'auto', name: 'Auto' },
+    ],
+  );
+  assert.deepEqual(sentMethods, ['session/set_mode'], 'non-launch modes still send session/set_mode');
+});

@@ -6,30 +6,56 @@
  * is a small function, so the sequence reads top to bottom in `establishSession`
  * and each rule is refused in one place.
  */
-import type { AgentEvent, McpServerSpec, PermissionMode, RunOptions } from '@dirijen/core/adapter';
+import type {
+  AgentEvent,
+  ConfigOption,
+  McpServerSpec,
+  PermissionMode,
+  RunOptions,
+} from '@dirijen/core/adapter';
 import { DirijenError, ModelError } from '@dirijen/core/adapter';
 import { classifyResumeError } from '@dirijen/exec';
+import type { ModeLaunchSpec } from '../spec.ts';
 import {
   ACP_PROTOCOL_VERSION,
   type AcpModels,
   type AcpModes,
   asRecord,
+  defaultMapConfigOptions,
   mcpServersToAcp,
   modesFromSession,
   type NegotiatedCapabilities,
   negotiatedCapabilities,
   type RpcMessage,
+  thoughtConfigOption,
 } from './protocol.ts';
 import type { RpcClient } from './rpc.ts';
 
 export interface HandshakeOptions
-  extends Pick<RunOptions, 'cwd' | 'resume' | 'fork' | 'model' | 'permissionMode' | 'mcpServers'> {
+  extends Pick<RunOptions, 'cwd' | 'resume' | 'fork' | 'model' | 'permissionMode' | 'mcpServers' | 'effort'> {
   models?: AcpModels;
   modes?: AcpModes;
+  /**
+   * The spec's config-option mapper (its model/mode exclusions applied).
+   * Defaults to the unfiltered ACP mapping for direct transport users.
+   */
+  mapConfigOptions?: (source: unknown) => ConfigOption[];
   /** An ACP extension method that branches a session, when the spec declares one. */
   forkMethod?: { method: string; params: (vars: { session: string; cwd: string }) => unknown };
   /** Our canonical mode id -> the agent's own mode id. */
   modeMap?: Record<string, string>;
+  /** Per-mode CLI launch flags; modes with launch args skip `session/set_mode`. */
+  modeLaunchArgs?: Readonly<Record<string, ModeLaunchSpec>> | undefined;
+  /** Extra adapter-level modes (such as launch-flag modes) merged into `session.started`. */
+  extraModes?: PermissionMode[];
+  /** Extra `initialize.clientCapabilities._meta`, announced verbatim. */
+  clientMeta?: Record<string, unknown>;
+  /**
+   * `initialize.clientCapabilities.elicitation`, announced when the spec serves
+   * one. Announcing it is the whole opt-in: an agent asks a form only when the
+   * client said it could show one.
+   */
+  elicitation?: Record<string, unknown>;
 }
 
 export interface EstablishedSession {
@@ -41,7 +67,15 @@ export interface EstablishedSession {
   activeModel: string | undefined;
   availableModels: ReturnType<NonNullable<NonNullable<AcpModels['fromHandshake']>>>['available'];
   offeredModes: PermissionMode[];
+  /** Extra adapter-level modes merged into `session.started` alongside `offeredModes`. */
+  extraModes?: PermissionMode[];
   currentMode: string | undefined;
+  /** The generic config options (effort included), model/mode already excluded by the mapper. */
+  configOptions?: ConfigOption[];
+  /** The advertised thought option's id — the effort setting's wire name, when present. */
+  thoughtOptionId?: string;
+  /** A level was requested but this model advertises no thought option to apply it to. */
+  effortUnsupported?: boolean;
 }
 
 const errorMessage = (reply: RpcMessage): string =>
@@ -116,9 +150,18 @@ async function openSession(
  * Apply the requested model with the spec's declared method. Re-sent every turn,
  * because a fresh harness process does not remember a switch (verified: some agents
  * revert to its default on session/load in a new process).
+ *
+ * Returns the reply result: a `session/set_config_option` switch answers with
+ * the refreshed `configOptions`, and the effort levels depend on the model —
+ * the caller adopts them so the thought option it drives next is this
+ * model's, not the previous one's.
  */
-export async function applyModel(rpc: RpcClient, opts: HandshakeOptions, sessionId: string): Promise<void> {
-  if (!opts.model) return;
+export async function applyModel(
+  rpc: RpcClient,
+  opts: HandshakeOptions,
+  sessionId: string,
+): Promise<unknown> {
+  if (!opts.model) return undefined;
   const set = opts.models?.set;
   if (!set) {
     throw new ModelError(
@@ -134,6 +177,43 @@ export async function applyModel(rpc: RpcClient, opts: HandshakeOptions, session
       `the harness rejected model '${opts.model}': ${errorMessage(reply)}`,
     );
   }
+  return reply.result;
+}
+
+/**
+ * Apply a thinking/effort level through the thought config option the
+ * harness advertised (`session/set_config_option` — the one ACP method every
+ * config option shares). Returns the reply result, for the same adoption as
+ * `applyModel`. A harness that advertised no thought option for this model
+ * is handled by the caller BEFORE calling: there is nothing to apply to,
+ * and that is a leave-it case, not an error.
+ */
+export async function applyEffort(
+  rpc: RpcClient,
+  sessionId: string,
+  effort: string,
+  thoughtOptionId: string,
+): Promise<unknown> {
+  const reply = await rpc.request('session/set_config_option', {
+    sessionId,
+    configId: thoughtOptionId,
+    value: effort,
+  });
+  if (reply.error !== undefined) {
+    throw new DirijenError(
+      'ADAPTER_FAILED',
+      `the harness rejected thinking/effort level '${effort}': ${errorMessage(reply)}`,
+    );
+  }
+  return reply.result;
+}
+
+/** The mapped options a reply result carries, or `undefined` when it carries none. */
+export function adoptedConfigOptions(
+  source: unknown,
+  map: (source: unknown) => ConfigOption[],
+): ConfigOption[] | undefined {
+  return Array.isArray(asRecord(source)?.configOptions) ? map(source) : undefined;
 }
 
 /**
@@ -148,6 +228,10 @@ export async function applyMode(
   offered: PermissionMode[],
 ): Promise<void> {
   if (!opts.permissionMode) return;
+  // Modes backed by CLI launch flags (`--dangerously-skip-permissions`) are
+  // already active on the spawned process; sending `session/set_mode` with a
+  // mapped fallback (such as `auto`) would downgrade the process out of bypass.
+  if (launchArgsForMode(opts.modeLaunchArgs, opts.permissionMode).length > 0) return;
   const set = opts.modes?.set;
   if (!set) {
     throw new DirijenError(
@@ -170,17 +254,72 @@ export async function applyMode(
   }
 }
 
+/** Launch flags declared for `permissionMode`, or empty when none apply. */
+export function launchArgsForMode(
+  modeLaunchArgs: Readonly<Record<string, ModeLaunchSpec>> | undefined,
+  permissionMode: string | undefined,
+): readonly string[] {
+  if (!modeLaunchArgs || !permissionMode) return [];
+  return modeLaunchArgs[permissionMode]?.args ?? [];
+}
+
+/** Base ACP argv plus any per-mode launch flags not already present in `baseArgv`. */
+export function resolveAcpArgv(
+  baseArgv: readonly string[],
+  modeLaunchArgs: Readonly<Record<string, ModeLaunchSpec>> | undefined,
+  permissionMode: string | undefined,
+): string[] {
+  const extra = launchArgsForMode(modeLaunchArgs, permissionMode);
+  if (extra.length === 0) return [...baseArgv];
+  return [...baseArgv, ...extra.filter((flag) => !baseArgv.includes(flag))];
+}
+
+/** True when two launch-flag lists contain the exact same ordered tokens. */
+export function sameLaunchArgs(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** Mode entries advertised by `modeLaunchArgs` so they remain selectable after handshake. */
+export function extraModesFromLaunchSpec(
+  modeLaunchArgs: Readonly<Record<string, ModeLaunchSpec>> | undefined,
+): PermissionMode[] {
+  if (!modeLaunchArgs) return [];
+  return Object.entries(modeLaunchArgs).map(([id, entry]) => ({
+    id,
+    name: entry.name ?? id,
+    ...(entry.detail ? { detail: entry.detail } : {}),
+  }));
+}
+
+/** Merge adapter-level launch modes onto the harness's offered ACP modes without duplicating IDs. */
+function mergeSessionModes(
+  offered: PermissionMode[],
+  extra: readonly PermissionMode[] | undefined,
+): PermissionMode[] {
+  if (!extra || extra.length === 0) return offered;
+  const seen = new Set(offered.map((mode) => mode.id));
+  const merged = [...offered];
+  for (const mode of extra) {
+    if (!seen.has(mode.id)) {
+      seen.add(mode.id);
+      merged.push(mode);
+    }
+  }
+  return merged;
+}
+
 /** The `session.started` event for an established session: its id, cwd, models and modes. */
 export function sessionStartedEvent(established: EstablishedSession, cwd: string): AgentEvent {
-  const { activeModel, availableModels, offeredModes, currentMode } = established;
+  const { activeModel, availableModels, offeredModes, extraModes, currentMode } = established;
+  const modes = offeredModes.length > 0 ? mergeSessionModes(offeredModes, extraModes) : [];
   return {
     type: 'session.started',
     sessionId: established.sessionId,
     cwd,
     ...(activeModel ? { model: activeModel } : {}),
     ...(availableModels.length > 0 ? { availableModels } : {}),
-    ...(offeredModes.length > 0
-      ? { modes: { ...(currentMode ? { current: currentMode } : {}), available: offeredModes } }
+    ...(modes.length > 0
+      ? { modes: { ...(currentMode ? { current: currentMode } : {}), available: modes } }
       : {}),
   } satisfies AgentEvent;
 }
@@ -193,6 +332,11 @@ export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): 
       // ACP compaction updates are ID-addressed and replayable; opting in gives
       // us real start/outcome frames instead of a vendor-specific info marker.
       session: { compaction: {} },
+      // A form channel: only when this wrapper declared how to show one, because
+      // the agent blocks on the answer.
+      ...(opts.elicitation ? { elicitation: opts.elicitation } : {}),
+      // Extensions the wrapper's spec asked for, in the agent's own vocabulary.
+      ...(opts.clientMeta ? { _meta: opts.clientMeta } : {}),
     },
   });
   const negotiated = negotiatedCapabilities(init.result);
@@ -204,7 +348,50 @@ export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): 
   if (!sessionId) throw new DirijenError('ADAPTER_FAILED', 'ACP session could not be established');
 
   const offered = opts.models?.fromHandshake?.(reply.result) ?? { available: [] };
-  await applyModel(rpc, opts, sessionId);
+
+  // The generic config options, with the spec's exclusions. The thought
+  // option among them is this model's effort setting: its id is what every
+  // later effort switch is addressed to, and a model switch may repoint it.
+  const map = opts.mapConfigOptions ?? defaultMapConfigOptions;
+  let configOptions = map(reply.result);
+  let thoughtOption = thoughtConfigOption(configOptions);
+  const adopt = (source: unknown): void => {
+    const adopted = adoptedConfigOptions(source, map);
+    if (adopted !== undefined) {
+      configOptions = adopted;
+      thoughtOption = thoughtConfigOption(adopted);
+    }
+  };
+
+  const modelReply = await applyModel(rpc, opts, sessionId);
+  adopt(modelReply);
+  if (opts.model !== undefined && adoptedConfigOptions(modelReply, map) === undefined) {
+    // The switch answered with no refreshed options (some harnesses answer
+    // `{}`): the thought option still in hand describes the PREVIOUS model —
+    // its id and levels may not exist on this one. Drop it rather than
+    // address the effort switch to a stale option; a later
+    // `config_options_update` re-teaches it when the harness sends one.
+    thoughtOption = undefined;
+    configOptions = configOptions.filter((option) => option.category !== 'thought');
+  }
+
+  // Effort after model: which levels exist is a property of the model just
+  // applied. No thought option advertised — or one whose choices do not
+  // include the requested level (a selection learned under another model) —
+  // means this model has no such adjustable level here: leave it (flagged
+  // for a notice), never fail the turn. A level the option DOES advertise
+  // but the harness rejects still fails setup loudly, in `applyEffort`.
+  let effortUnsupported = false;
+  if (opts.effort !== undefined) {
+    const offered = thoughtOption?.choices;
+    const notOffered =
+      offered !== undefined && offered.length > 0 && !offered.some((c) => c.value === opts.effort);
+    if (thoughtOption !== undefined && !notOffered) {
+      adopt(await applyEffort(rpc, sessionId, opts.effort, thoughtOption.id));
+    } else {
+      effortUnsupported = true;
+    }
+  }
 
   // The modes the agent offers, in ITS vocabulary: the only honest source, since
   // our canonical ids (`ask`, `bypass`) are not ones an agent will accept.
@@ -219,6 +406,10 @@ export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): 
     activeModel: opts.model ?? offered.current,
     availableModels: offered.available,
     offeredModes,
+    ...(opts.extraModes && opts.extraModes.length > 0 ? { extraModes: opts.extraModes } : {}),
     currentMode: typeof rawCurrent === 'string' ? rawCurrent : undefined,
+    configOptions,
+    thoughtOptionId: thoughtOption?.id,
+    effortUnsupported,
   };
 }

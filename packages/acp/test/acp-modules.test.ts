@@ -9,10 +9,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentEvent, AttentionOutcome } from '@dirijen/core/adapter';
-import { establishSession } from '../src/transport/handshake.ts';
-import { createInboundHandler } from '../src/transport/inbound.ts';
-import { eventsFromUpdate, type RpcMessage } from '../src/transport/protocol.ts';
+import { createEventQueue } from '@dirijen/exec';
+import {
+  establishSession,
+  extraModesFromLaunchSpec,
+  resolveAcpArgv,
+  sessionStartedEvent,
+} from '../src/transport/handshake.ts';
+import { createInboundHandler, type InboundOptions } from '../src/transport/inbound.ts';
+import {
+  configOptionsFromAcp,
+  eventsFromUpdate,
+  type RpcMessage,
+  thoughtConfigOption,
+} from '../src/transport/protocol.ts';
 import { createRpcClient } from '../src/transport/rpc.ts';
+import {
+  type AcpProcess,
+  initialSessionEvents,
+  streamPromptTurn,
+  turnEndEvents,
+} from '../src/transport/turn.ts';
 
 type Reply = (params: Record<string, unknown>) => Record<string, unknown> | { error: unknown };
 
@@ -93,6 +110,231 @@ test('handshake — a new session sends initialize then session/new', async () =
   );
 });
 
+/** An opencode-shaped `configOptions` list: model + effort + mode. */
+function opencodeConfigOptions(effortCurrent = 'default') {
+  return [
+    {
+      id: 'model',
+      name: 'Model',
+      category: 'model',
+      type: 'select',
+      currentValue: 'prov/a',
+      options: [{ value: 'prov/a', name: 'Prov / A' }],
+    },
+    {
+      id: 'effort',
+      name: 'Effort',
+      category: 'thought_level',
+      type: 'select',
+      currentValue: effortCurrent,
+      options: [
+        { value: 'low', name: 'Low' },
+        { value: 'high', name: 'High', description: 'Think harder' },
+        { value: 'default', name: 'Default' },
+      ],
+    },
+    {
+      id: 'mode',
+      name: 'Session Mode',
+      category: 'mode',
+      type: 'select',
+      currentValue: 'build',
+      options: [{ value: 'build', name: 'build' }],
+    },
+  ];
+}
+
+test('configOptionsFromAcp — thought_level normalizes to thought; model/mode excluded on request', () => {
+  const all = configOptionsFromAcp({ configOptions: opencodeConfigOptions() });
+  assert.deepEqual(
+    all.map((o) => o.id),
+    ['model', 'effort', 'mode'],
+  );
+  const thought = thoughtConfigOption(all);
+  assert.equal(thought?.category, 'thought');
+  assert.deepEqual(thought?.choices, [
+    { value: 'low', name: 'Low' },
+    { value: 'high', name: 'High', detail: 'Think harder' },
+    { value: 'default', name: 'Default' },
+  ]);
+
+  const filtered = configOptionsFromAcp(
+    { configOptions: opencodeConfigOptions() },
+    { excludeModel: true, excludeMode: true },
+  );
+  assert.deepEqual(
+    filtered.map((o) => o.id),
+    ['effort'],
+  );
+
+  // An agy-shaped thought option (id `thought_level`) normalizes the same way.
+  const agy = configOptionsFromAcp({
+    configOptions: [
+      {
+        id: 'thought_level',
+        name: 'Thinking Level',
+        category: 'thought_level',
+        type: 'select',
+        currentValue: 'high',
+        options: [{ value: 'low', name: 'Low' }],
+      },
+      { id: 'fast', name: 'Fast', category: 'mystery', type: 'boolean', currentValue: true },
+    ],
+  });
+  assert.equal(agy[0]?.category, 'thought');
+  assert.equal(agy[0]?.current, 'high');
+  assert.equal(agy[1]?.category, 'other', 'an unrecognized category degrades to other, not a lie');
+  assert.equal(agy[1]?.current, true);
+});
+
+test('handshake — effort is applied to the thought option after the model, and reply options adopted', async () => {
+  const afterModel = opencodeConfigOptions('low');
+  const { rpc, seen } = scriptedAgent({
+    initialize: () => ({ agentCapabilities: {} }),
+    'session/new': () => ({ sessionId: 's1', configOptions: opencodeConfigOptions() }),
+    'session/set_config_option': (params) =>
+      params.configId === 'model'
+        ? { configOptions: afterModel }
+        : { configOptions: opencodeConfigOptions(String(params.value)) },
+  });
+  const session = await establishSession(rpc, {
+    cwd: '/w',
+    model: 'prov/a',
+    effort: 'high',
+    models: {
+      set: {
+        method: 'session/set_config_option',
+        params: ({ session, model }) => ({ sessionId: session, configId: 'model', value: model }),
+      },
+    },
+    mapConfigOptions: (source) => configOptionsFromAcp(source, { excludeModel: true, excludeMode: true }),
+  });
+
+  const sets = seen.filter((s) => s.method === 'session/set_config_option');
+  assert.deepEqual(
+    sets.map((s) => [s.params.configId, s.params.value]),
+    [
+      ['model', 'prov/a'],
+      ['effort', 'high'],
+    ],
+    'model first (levels are per-model), then effort on the adopted thought option',
+  );
+  assert.deepEqual(
+    session.configOptions?.map((o) => o.id),
+    ['effort'],
+  );
+  assert.equal(session.thoughtOptionId, 'effort');
+  assert.equal(thoughtConfigOption(session.configOptions ?? [])?.current, 'high');
+  assert.equal(session.effortUnsupported, false);
+
+  const events = initialSessionEvents(session, '/w');
+  assert.ok(
+    events.some((e) => e.type === 'config'),
+    'the initial events carry the config list',
+  );
+});
+
+test('handshake — a requested level with no thought option is left, flagged, never failed', async () => {
+  const { rpc, seen } = scriptedAgent({
+    initialize: () => ({ agentCapabilities: {} }),
+    'session/new': () => ({
+      sessionId: 's1',
+      configOptions: opencodeConfigOptions().filter((o) => o.category !== 'thought_level'),
+    }),
+  });
+  const session = await establishSession(rpc, { cwd: '/w', effort: 'high' });
+  assert.equal(session.effortUnsupported, true);
+  assert.equal(
+    seen.some((s) => s.method === 'session/set_config_option'),
+    false,
+    'nothing was sent to a model with no adjustable level',
+  );
+  const events = initialSessionEvents(session, '/w');
+  assert.ok(
+    events.some((e) => e.type === 'notice' && e.code === 'EFFORT_UNSUPPORTED'),
+    'the user is told the level was not applied',
+  );
+});
+
+test('handshake — a rejected effort level fails setup loudly', async () => {
+  const { rpc } = scriptedAgent({
+    initialize: () => ({ agentCapabilities: {} }),
+    'session/new': () => ({ sessionId: 's1', configOptions: opencodeConfigOptions() }),
+    'session/set_config_option': () => ({ error: { code: -32602, message: 'unknown level' } }),
+  });
+  // `high` IS advertised by the thought option, yet the harness rejects it:
+  // that is a genuine setup failure and must stay loud.
+  await assert.rejects(
+    establishSession(rpc, { cwd: '/w', effort: 'high' }),
+    /rejected thinking\/effort level/,
+  );
+});
+
+test('handshake — a level the current model does not offer is simply not sent', async () => {
+  const { rpc, seen } = scriptedAgent({
+    initialize: () => ({ agentCapabilities: {} }),
+    'session/new': () => ({ sessionId: 's1', configOptions: opencodeConfigOptions() }),
+    'session/set_config_option': () => ({ error: { code: -32602, message: 'unknown level' } }),
+  });
+  // `extreme` is a stale selection learned under another model: the thought
+  // option advertises only low/high/default, so nothing is sent and setup
+  // succeeds, flagged unsupported — never a failed turn.
+  const session = await establishSession(rpc, { cwd: '/w', effort: 'extreme' });
+  assert.equal(session.effortUnsupported, true);
+  assert.equal(
+    seen.some((s) => s.method === 'session/set_config_option'),
+    false,
+    'the un-offered level was never sent to the harness',
+  );
+});
+
+test('handshake — a model switch whose reply carries no configOptions drops the stale thought option', async () => {
+  const { rpc, seen } = scriptedAgent({
+    initialize: () => ({ agentCapabilities: {} }),
+    'session/new': () => ({ sessionId: 's1', configOptions: opencodeConfigOptions() }),
+    // The agy shape: `session/set_model` answers `{}` — no refreshed options.
+    'session/set_config_option': (params) =>
+      params.configId === 'model' ? {} : { configOptions: opencodeConfigOptions(String(params.value)) },
+  });
+  const session = await establishSession(rpc, {
+    cwd: '/w',
+    model: 'prov/b',
+    effort: 'high',
+    models: {
+      set: {
+        method: 'session/set_config_option',
+        params: ({ session, model }) => ({ sessionId: session, configId: 'model', value: model }),
+      },
+    },
+    mapConfigOptions: (source) => configOptionsFromAcp(source, { excludeModel: true, excludeMode: true }),
+  });
+  assert.equal(session.thoughtOptionId, undefined, 'the previous model’s thought option is not carried over');
+  assert.equal(session.effortUnsupported, true, 'effort is left, not addressed to the stale option');
+  assert.deepEqual(
+    session.configOptions?.filter((o) => o.category === 'thought'),
+    [],
+    'no stale thought option is advertised to the session fold either',
+  );
+  assert.deepEqual(
+    seen.filter((s) => s.method === 'session/set_config_option').map((s) => s.params.configId),
+    ['model'],
+    'only the model switch was sent',
+  );
+});
+
+test('updates — config_options_update maps through the spec mapper, else stays raw', () => {
+  const update = { sessionUpdate: 'config_options_update', configOptions: opencodeConfigOptions() };
+  const mapped = eventsFromUpdate(update, undefined, (source) =>
+    configOptionsFromAcp(source, { excludeModel: true, excludeMode: true }),
+  );
+  assert.equal(mapped.length, 1);
+  assert.equal(mapped[0]?.type, 'config');
+  assert.deepEqual(mapped[0]?.type === 'config' ? mapped[0].options.map((o) => o.id) : [], ['effort']);
+
+  const raw = eventsFromUpdate(update);
+  assert.equal(raw[0]?.type, 'raw', 'no mapper declared, no filtered list invented');
+});
+
 test('handshake — resume prefers session/resume, falls back to load, else refuses', async () => {
   const resumable = scriptedAgent({
     initialize: () => ({ agentCapabilities: { sessionCapabilities: { resume: {} }, loadSession: true } }),
@@ -144,6 +386,205 @@ test('handshake — a canonical mode is translated, then validated against what 
     establishSession(bad.rpc, { cwd: '/w', permissionMode: 'ask', modes, modeMap: { ask: 'nope' } }),
     /no mode 'nope'/,
   );
+
+  const launchSpec = {
+    bypass: {
+      args: ['--dangerously-skip-permissions'],
+      name: 'Bypass',
+      detail: 'Approve everything without asking.',
+    },
+  };
+  assert.deepEqual(resolveAcpArgv(['agy', 'acp'], launchSpec, 'bypass'), [
+    'agy',
+    'acp',
+    '--dangerously-skip-permissions',
+  ]);
+  assert.deepEqual(
+    resolveAcpArgv(['agy', 'acp', '--dangerously-skip-permissions'], launchSpec, 'bypass'),
+    ['agy', 'acp', '--dangerously-skip-permissions'],
+    'does not duplicate launch flags already in base argv',
+  );
+  assert.deepEqual(resolveAcpArgv(['agy', 'acp'], launchSpec, 'ask'), ['agy', 'acp']);
+
+  const withExtra = scriptedAgent({
+    initialize: () => ({ agentCapabilities: {} }),
+    'session/new': () => ({
+      sessionId: 's1',
+      modes: { availableModes: [{ id: 'default' }, { id: 'auto' }] },
+    }),
+    'session/set_mode': () => ({}),
+  });
+  const est = await establishSession(withExtra.rpc, {
+    cwd: '/w',
+    permissionMode: 'bypass',
+    modes,
+    modeMap: { bypass: 'auto' },
+    extraModes: extraModesFromLaunchSpec(launchSpec),
+  });
+  const started = sessionStartedEvent(est, '/w');
+  assert.equal(started.type, 'session.started');
+  assert.deepEqual(
+    started.modes?.available.map((m) => m.id),
+    ['default', 'auto', 'bypass'],
+  );
+});
+
+// --- turn hold -------------------------------------------------------------
+
+/** An in-memory `AcpProcess` whose prompt answers at once and never exits (unless `setExit` says so). */
+function fakeTurnProc() {
+  const queue = createEventQueue<AgentEvent>();
+  const subagents = new Set<string>();
+  const tasks = new Set<string>();
+  let exit: number | undefined;
+  const { rpc } = scriptedAgent({ 'session/prompt': () => ({ stopReason: 'end_turn' }) });
+  const proc = {
+    rpc,
+    queue,
+    exitCode: () => exit,
+    openSubagents: () => [...subagents],
+    forgetSubagents: (ids: readonly string[]) => {
+      for (const id of ids) subagents.delete(id);
+    },
+    openTasks: () => [...tasks],
+    forgetTasks: (ids: readonly string[]) => {
+      for (const id of ids) tasks.delete(id);
+    },
+  } as unknown as AcpProcess;
+  const push = (event: AgentEvent): void => {
+    if (event.type === 'subagent.started') subagents.add(event.agentId);
+    if (event.type === 'task.started') tasks.add(event.taskId);
+    queue.push(event);
+  };
+  const setExit = (code: number): void => {
+    exit = code;
+    queue.wake();
+  };
+  return { proc, push, setExit };
+}
+
+const SHORT_HOLDS = { subagentMs: 40, backgroundTaskMs: 40, tailQuietMs: 10, backgroundTailQuietMs: 10 };
+
+test('turn hold — ceiling expiry closes subagents and tasks as cancelled, never stranded running', async () => {
+  const { proc, push } = fakeTurnProc();
+  push({ type: 'subagent.started', agentId: 'child-9' });
+  push({ type: 'task.started', taskId: 'sh-9' });
+
+  const events: AgentEvent[] = [];
+  for await (const event of streamPromptTurn({
+    proc,
+    sessionId: 's1',
+    content: [],
+    label: 'fake',
+    holds: SHORT_HOLDS,
+  })) {
+    events.push(event);
+  }
+
+  assert.ok(
+    events.some((e) => e.type === 'subagent.finished' && e.agentId === 'child-9' && e.status === 'cancelled'),
+    `no synthetic subagent finish in: ${JSON.stringify(events.map((e) => e.type))}`,
+  );
+  assert.ok(
+    events.some((e) => e.type === 'task.finished' && e.taskId === 'sh-9' && e.status === 'cancelled'),
+  );
+  assert.ok(events.some((e) => e.type === 'notice'));
+  const done = events.findLast((e) => e.type === 'turn.completed');
+  assert.equal(done?.type === 'turn.completed' ? done.stopReason : undefined, 'end_turn');
+  assert.deepEqual(proc.openSubagents(), [], 'forgotten children cannot hold the next turn');
+  assert.deepEqual(proc.openTasks(), []);
+});
+
+test('turn hold — an abort during the hold frees the turn and forgets child and task alike', async () => {
+  const { proc, push } = fakeTurnProc();
+  push({ type: 'subagent.started', agentId: 'child-9' });
+  push({ type: 'task.started', taskId: 'sh-9' });
+
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  const consuming = (async (): Promise<void> => {
+    for await (const event of streamPromptTurn({
+      proc,
+      sessionId: 's1',
+      content: [],
+      label: 'fake',
+      signal: controller.signal,
+      holds: { subagentMs: 60_000, backgroundTaskMs: 60_000, tailQuietMs: 10, backgroundTailQuietMs: 10 },
+    })) {
+      events.push(event);
+    }
+  })();
+  consuming.catch(() => undefined);
+
+  // Wait until the hold is entered (both starts delivered), then interrupt:
+  // the prompt already settled, so only the signal can free the turn.
+  while (!events.some((e) => e.type === 'task.started')) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  controller.abort(new Error('interrupt'));
+  await assert.rejects(consuming, /interrupt/);
+
+  assert.ok(
+    events.some((e) => e.type === 'subagent.finished' && e.agentId === 'child-9' && e.status === 'cancelled'),
+    `no synthetic subagent finish on abort in: ${JSON.stringify(events.map((e) => e.type))}`,
+  );
+  assert.ok(
+    events.some((e) => e.type === 'task.finished' && e.taskId === 'sh-9' && e.status === 'cancelled'),
+  );
+  assert.deepEqual(proc.openSubagents(), [], 'the forgotten child must not hold the next turn open');
+  assert.deepEqual(proc.openTasks(), []);
+
+  // The NEXT turn on the same process completes promptly (tail only).
+  const next: AgentEvent[] = [];
+  for await (const event of streamPromptTurn({
+    proc,
+    sessionId: 's1',
+    content: [],
+    label: 'fake',
+    holds: SHORT_HOLDS,
+  })) {
+    next.push(event);
+  }
+  assert.equal(next.findLast((e) => e.type === 'turn.completed')?.type, 'turn.completed');
+});
+
+test('turn hold — the process exiting with work open closes it as cancelled, never stranded', async () => {
+  const { proc, push, setExit } = fakeTurnProc();
+  push({ type: 'subagent.started', agentId: 'child-9' });
+  push({ type: 'task.started', taskId: 'sh-9' });
+
+  const events: AgentEvent[] = [];
+  const consuming = (async (): Promise<void> => {
+    for await (const event of streamPromptTurn({
+      proc,
+      sessionId: 's1',
+      content: [],
+      label: 'fake',
+      holds: { subagentMs: 60_000, backgroundTaskMs: 60_000, tailQuietMs: 10, backgroundTailQuietMs: 10 },
+    })) {
+      events.push(event);
+    }
+  })();
+
+  // Let the turn settle into its hold, then kill the process under it: the
+  // hold is gated on the process being alive, so this exit path must close
+  // the open lifetimes itself instead of stranding them at `running`.
+  while (!events.some((e) => e.type === 'task.started')) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  setExit(1);
+  await consuming;
+
+  assert.ok(
+    events.some((e) => e.type === 'subagent.finished' && e.agentId === 'child-9' && e.status === 'cancelled'),
+    `no synthetic subagent finish on process exit in: ${JSON.stringify(events.map((e) => e.type))}`,
+  );
+  assert.ok(
+    events.some((e) => e.type === 'task.finished' && e.taskId === 'sh-9' && e.status === 'cancelled'),
+    'no synthetic task finish on process exit',
+  );
+  assert.deepEqual(proc.openSubagents(), [], 'the dead child must not hold the next turn open');
+  assert.deepEqual(proc.openTasks(), []);
 });
 
 // --- inbound ---------------------------------------------------------------
@@ -161,7 +602,10 @@ const permission = (id: number): RpcMessage => ({
   },
 });
 
-function inbound(onRequest?: (draft: unknown) => Promise<AttentionOutcome>) {
+function inbound(
+  onRequest?: (draft: unknown) => Promise<AttentionOutcome>,
+  extra: Partial<InboundOptions> = {},
+) {
   const events: AgentEvent[] = [];
   const written: Array<Record<string, unknown>> = [];
   const rpc = createRpcClient((frame) => written.push(JSON.parse(frame)));
@@ -177,6 +621,7 @@ function inbound(onRequest?: (draft: unknown) => Promise<AttentionOutcome>) {
               onRequest: onRequest as never,
             }
           : undefined,
+      ...extra,
     },
     (event) => events.push(event),
   );
@@ -201,6 +646,85 @@ test('inbound — a throwing attention hook still answers, with a refusal', asyn
   });
   await handle(permission(9));
   assert.deepEqual(written[0]?.result, { outcome: { outcome: 'selected', optionId: 'no' } });
+});
+
+test('inbound — a marker returning [] suppresses the raw fallback, even composed with others', async () => {
+  const { handle, events } = inbound(undefined, {
+    markers: [
+      () => null,
+      // "Recognised, ignore": with a second marker present this verdict must
+      // survive composition instead of collapsing back to an unrecognised frame.
+      () => [],
+    ],
+  });
+  await handle({
+    jsonrpc: '2.0',
+    method: 'session/update',
+    params: { update: { sessionUpdate: 'vendor_thing', payload: 1 } },
+  });
+  assert.deepEqual(events, []);
+});
+
+test('inbound — a throwing marker loses only its own verdict, not the frame', async () => {
+  const { handle, events } = inbound(undefined, {
+    markers: [
+      () => {
+        throw new Error('marker boom');
+      },
+      () => [{ type: 'notice', level: 'info', message: 'recognised' }],
+    ],
+  });
+  await handle({
+    jsonrpc: '2.0',
+    method: 'session/update',
+    params: { update: { sessionUpdate: 'vendor_thing', payload: 1 } },
+  });
+  assert.deepEqual(events, [{ type: 'notice', level: 'info', message: 'recognised' }]);
+});
+
+test('inbound — a form ask is cancelled when its mapping throws, never left hanging', async () => {
+  const { handle, written } = inbound(async () => ({ type: 'submitted', values: {} }), {
+    elicitations: {
+      ask: () => {
+        throw new Error('unparsable form');
+      },
+    },
+  });
+  await handle({ jsonrpc: '2.0', id: 11, method: 'elicitation/create', params: { message: 'Q' } });
+  assert.deepEqual(written[0]?.result, { action: 'cancel' });
+});
+
+test('inbound — a form ask to a wrapper with no form channel is still answered, as cancel', async () => {
+  const { handle, written } = inbound(async () => ({ type: 'submitted', values: {} }));
+  await handle({ jsonrpc: '2.0', id: 12, method: 'elicitation/create', params: { message: 'Q' } });
+  assert.deepEqual(written[0]?.result, { action: 'cancel' });
+});
+
+test('inbound — child frames are tagged with their agentId by the transport, not the wrapper', async () => {
+  const { handle, events } = inbound(undefined, {
+    subagents: {
+      method: 'vendor/child_update',
+      frame: () => ({
+        agentId: 'child-9',
+        events: [
+          { type: 'subagent.started', agentId: 'child-9' },
+          { type: 'text.delta', text: 'from the child' },
+          { type: 'usage', contextTokens: 10 },
+        ],
+      }),
+    },
+  });
+  await handle({
+    jsonrpc: '2.0',
+    method: 'vendor/child_update',
+    params: { childSessionId: 'child-9', type: 'update' },
+  });
+  assert.deepEqual(events, [
+    { type: 'subagent.started', agentId: 'child-9' },
+    { type: 'text.delta', text: 'from the child', agentId: 'child-9' },
+    // Session-level readings are not re-owned by the child.
+    { type: 'usage', contextTokens: 10 },
+  ]);
 });
 
 test('inbound — a notification becomes events; an unknown agent request gets an empty reply', async () => {
@@ -296,6 +820,133 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
         id: 'tc_2',
         status: 'declined',
         title: 'Cancelled by user',
+      },
+    ],
+  );
+});
+
+test('eventsFromUpdate — metadata-only rawOutput keeps its content text (OpenCode v2 ACP shape)', () => {
+  // Current OpenCode ACP puts the tool's text in `content` and ships
+  // `rawOutput` as metadata alone. The result must carry both, or the
+  // transcript shows `{metadata:{…}}` instead of what the tool produced.
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_read',
+      status: 'completed',
+      title: 'read',
+      content: [{ type: 'content', content: { type: 'text', text: '1: hello-acp-probe-123' } }],
+      rawOutput: { metadata: { truncated: false } },
+    }),
+    [
+      {
+        type: 'tool.result',
+        id: 'tc_read',
+        status: 'ok',
+        title: 'read',
+        result: {
+          metadata: { truncated: false },
+          content: [{ type: 'content', content: { type: 'text', text: '1: hello-acp-probe-123' } }],
+        },
+      },
+    ],
+  );
+
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_shell',
+      status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: 'hello-acp-probe-123\n' } }],
+      rawOutput: { metadata: { status: 'completed', truncated: false, exit: 0 } },
+    }),
+    [
+      {
+        type: 'tool.result',
+        id: 'tc_shell',
+        status: 'ok',
+        result: {
+          metadata: { status: 'completed', truncated: false, exit: 0 },
+          content: [{ type: 'content', content: { type: 'text', text: 'hello-acp-probe-123\n' } }],
+        },
+      },
+    ],
+  );
+});
+
+test('eventsFromUpdate — rawOutput that already carries its text wins over duplicate content', () => {
+  // Older agents repeat the same text in both places; keep the rawOutput
+  // verbatim rather than merging a duplicate copy of the content into it.
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_dup',
+      status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: 'hi-acp' } }],
+      rawOutput: { output: 'hi-acp', metadata: { output: 'hi-acp', exit: 0, truncated: false } },
+    }),
+    [
+      {
+        type: 'tool.result',
+        id: 'tc_dup',
+        status: 'ok',
+        result: { output: 'hi-acp', metadata: { output: 'hi-acp', exit: 0, truncated: false } },
+      },
+    ],
+  );
+});
+
+test('eventsFromUpdate — usage_update carries a USD cost', () => {
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'usage_update',
+      used: 88_035,
+      size: 200_000,
+      cost: { amount: 0.0123, currency: 'USD' },
+    }),
+    [{ type: 'usage', contextTokens: 88_035, contextWindow: 200_000, costUsd: 0.0123 }],
+  );
+
+  // A non-USD amount cannot ride `costUsd` without an invented exchange rate.
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'usage_update',
+      used: 10,
+      size: 100,
+      cost: { amount: 5, currency: 'EUR' },
+    }),
+    [{ type: 'usage', contextTokens: 10, contextWindow: 100 }],
+  );
+});
+
+test('turnEndEvents — prompt-reply usage keeps cache-write and thought tokens', () => {
+  assert.deepEqual(
+    turnEndEvents({
+      jsonrpc: '2.0',
+      id: 3,
+      result: {
+        stopReason: 'end_turn',
+        usage: {
+          inputTokens: 227,
+          outputTokens: 60,
+          cachedReadTokens: 87_808,
+          cachedWriteTokens: 512,
+          thoughtTokens: 56,
+          totalTokens: 88_095,
+        },
+      },
+    }),
+    [
+      {
+        type: 'turn.completed',
+        stopReason: 'end_turn',
+        usage: {
+          inputTokens: 227,
+          outputTokens: 60,
+          cachedInputTokens: 87_808,
+          cacheWriteTokens: 512,
+          reasoningTokens: 56,
+        },
       },
     ],
   );

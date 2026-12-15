@@ -21,9 +21,13 @@ export type {
   AcpModelsSpec,
   CompactSpec,
   CompactTurnResult,
+  ElicitationSpec,
   ForkSpec,
+  ModeLaunchSpec,
   ModelSessionSpec,
   ModelSetSpec,
   ModesSpec,
+  SubagentChannelSpec,
+  SubagentFrame,
 } from './spec.ts';
 export * from './transport.ts';

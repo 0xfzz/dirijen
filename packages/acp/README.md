@@ -30,6 +30,29 @@ question/permission readers on `attention`. Session resume runs over JSON-RPC
 (`session/resume` or `session/load` per `initialize` capabilities), not a CLI
 `resumeArgv`.
 
+Three more slots cover what a harness does **beyond** ACP v1, all as data:
+
+- `markers` — a list of functions that recognise a vendor `session/update`
+  (`compaction.marker` is the first one) and return typed events instead of
+  leaving the frame as `raw`. A provider retry notice becomes a `retry` block.
+- `clientMeta` — extra `initialize.clientCapabilities._meta`, announced verbatim.
+  This is how ACP extensions are negotiated: the agent advertises a key in
+  `agentCapabilities._meta`, the client opts in by repeating it.
+- `subagents` — `{ method, frame }`: a harness that runs subagents as **child
+  sessions** reports them on its own notification method, and `frame` maps one to
+  the child's id plus events. The transport tags those events with `agentId`,
+  opens/closes a `subagent` block, and — the reason it matters — keeps the turn
+  open while a child is still live. `session/prompt` answers for the parent's
+  execution, so without this a turn reported itself finished mid-run and the rest
+  of the work surfaced in the next turn, out of context.
+- `elicitations` — `{ capabilities, ask }`: the agent asks the CLIENT to fill a form
+  and **blocks** on the answer (`elicitation/create`, ACP's port of MCP
+  elicitation). `ask` maps the request onto a `form` attention draft; the answer
+  goes back as `{ action: 'accept', content: { …values } }`, or `cancel` when nobody
+  can answer — never silence, because the harness is waiting. Announcing
+  `capabilities` in `initialize` is the whole opt-in: an agent that asked without it
+  would have no way to know the client can show a form.
+
 The harness's own vocabulary (question tools, permission field paths, config
 options) stays in **its** wrapper's spec. `src/transport/` holds none.
 `@dirijen/adapter-agy` and `@dirijen/adapter-opencode` (`opencodeAcpSpec`) are

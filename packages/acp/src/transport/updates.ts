@@ -3,6 +3,7 @@
  */
 import {
   type AgentEvent,
+  type ConfigOption,
   TOOL_KINDS,
   type ToolKind,
   type ToolLocation,
@@ -69,6 +70,16 @@ function toolInputFrom(record: Record<string, unknown>): unknown {
   return isEmptyPlainObject(raw) ? undefined : raw;
 }
 
+/** Whether a `rawOutput` already carries the tool's text (so `content` would only duplicate it). */
+function hasTextualRawOutput(value: unknown): boolean {
+  if (typeof value === 'string') return value !== '';
+  const rec = obj(value);
+  if (!rec) return false;
+  return ['output', 'stdout', 'stderr', 'error', 'text', 'result'].some(
+    (key) => typeof rec[key] === 'string' && rec[key] !== '',
+  );
+}
+
 function toolResultFrom(record: Record<string, unknown>): unknown {
   const rawOutput = record.rawOutput;
   const content = record.content;
@@ -77,12 +88,19 @@ function toolResultFrom(record: Record<string, unknown>): unknown {
   if (rawOutput === undefined || (isEmptyPlainObject(rawOutput) && content !== undefined)) {
     return content;
   }
-  if (hasStructuredDiff) {
-    const outRec = obj(rawOutput);
-    if (outRec && outRec.content === undefined) {
-      return { ...outRec, content };
+  const outRec = obj(rawOutput);
+  // Some agents put the tool's text only in `content` and ship `rawOutput` as
+  // metadata alone (e.g. `{ metadata: { truncated: false, exit: 0 } }`).
+  // Returning that bare would drop the result text entirely, leaving the
+  // transcript showing a metadata blob. Merge instead, so the text (and any
+  // structured diff) survives alongside the metadata. A `rawOutput` that
+  // already carries its text wins verbatim — unless `content` holds a
+  // structured diff it cannot.
+  if (content !== undefined && (!hasTextualRawOutput(rawOutput) || hasStructuredDiff)) {
+    if (outRec) {
+      return outRec.content === undefined ? { ...outRec, content } : rawOutput;
     }
-    if (!outRec) return content;
+    return content;
   }
   return rawOutput;
 }
@@ -185,7 +203,17 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
   usage_update(record) {
     const used = typeof record.used === 'number' ? record.used : undefined;
     const size = typeof record.size === 'number' ? record.size : undefined;
-    if (used === undefined && size === undefined) {
+    // ACP reports cost in its own currency field; only a USD amount (or an
+    // amount with no currency stated) can ride the protocol's `costUsd`
+    // without inventing an exchange rate.
+    const cost = obj(record.cost);
+    const costUsd =
+      cost !== undefined &&
+      typeof cost.amount === 'number' &&
+      (cost.currency === undefined || cost.currency === 'USD')
+        ? cost.amount
+        : undefined;
+    if (used === undefined && size === undefined && costUsd === undefined) {
       return [{ type: 'raw', transport: 'acp', payload: record }];
     }
     return [
@@ -193,6 +221,7 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
         type: 'usage',
         ...(used === undefined ? {} : { contextTokens: used }),
         ...(size === undefined ? {} : { contextWindow: size }),
+        ...(costUsd === undefined ? {} : { costUsd }),
       },
     ];
   },
@@ -219,18 +248,39 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
 };
 
 /**
- * A vendor's compaction marker is declared by its spec, never hard-coded in the
- * transport. `null` means "not mine"; an empty array means "recognised, ignore".
+ * A vendor's `session/update` marker, declared by its spec and never hard-coded in
+ * the transport. `null` means "not mine"; an empty array means "recognised,
+ * ignore".
  */
-export type CompactionMarker = (update: Record<string, unknown>) => AgentEvent[] | null;
+export type UpdateMarker = (update: Record<string, unknown>) => AgentEvent[] | null;
 
-/** Map one `session/update` onto normalized events. */
-export function eventsFromUpdate(update: unknown, marker?: CompactionMarker): AgentEvent[] {
+/** A marker that speaks for compaction. Same hook, named for the role. */
+export type CompactionMarker = UpdateMarker;
+
+/**
+ * Map one `session/update` onto normalized events.
+ *
+ * `mapConfigOptions` is the spec's config-option mapper (with its model/mode
+ * exclusions): a `config_options_update` becomes a `config` event only when
+ * the harness declared how its options map, because emitting the unfiltered
+ * list would resurrect the model/mode options the spec drives separately.
+ * Without a mapper the frame keeps the generic `raw` fallback.
+ */
+export function eventsFromUpdate(
+  update: unknown,
+  marker?: CompactionMarker,
+  mapConfigOptions?: (source: unknown) => ConfigOption[],
+): AgentEvent[] {
   const record = obj(update);
   if (!record) return [];
   const kind = String(record.sessionUpdate ?? '');
   const handler = UPDATE_HANDLERS[kind];
-  const generic = handler ? handler(record) : undefined;
+  const generic =
+    kind === 'config_options_update' && mapConfigOptions
+      ? [{ type: 'config', options: mapConfigOptions(record) } as AgentEvent]
+      : handler
+        ? handler(record)
+        : undefined;
   const vendor = marker?.(record) ?? undefined;
   if (vendor !== undefined) return [...(generic ?? []), ...vendor];
   return generic ?? [{ type: 'raw', transport: 'acp', payload: record }];

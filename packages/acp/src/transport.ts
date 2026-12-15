@@ -20,9 +20,14 @@
  */
 
 import type { AgentEvent, CoreCtx, RunOptions } from '@dirijen/core/adapter';
-import type { CompactSpec } from './spec.ts';
-import { establishSession, type HandshakeOptions } from './transport/handshake.ts';
-import type { AcpPermissionFields, AcpQuestion, RpcMessage } from './transport/protocol.ts';
+import type { CompactSpec, ElicitationSpec, ModeLaunchSpec, SubagentChannelSpec } from './spec.ts';
+import {
+  establishSession,
+  extraModesFromLaunchSpec,
+  type HandshakeOptions,
+  resolveAcpArgv,
+} from './transport/handshake.ts';
+import type { AcpPermissionFields, AcpQuestion, RpcMessage, UpdateMarker } from './transport/protocol.ts';
 import {
   buildPromptContent,
   initialSessionEvents,
@@ -38,15 +43,26 @@ const CANCEL_GRACE_MS = 2000;
 
 export interface AcpRunOptions
   extends RunOptions,
-    Pick<HandshakeOptions, 'models' | 'modes' | 'forkMethod' | 'modeMap'> {
+    Pick<
+      HandshakeOptions,
+      'models' | 'modes' | 'forkMethod' | 'modeMap' | 'clientMeta' | 'mapConfigOptions'
+    > {
   /** e.g. `['mytool', 'acp']`. */
   argv: string[];
+  /** Extra CLI launch flags appended per permission mode. */
+  modeLaunchArgs?: Readonly<Record<string, ModeLaunchSpec>>;
   /** How this harness expresses a decision question; absent means it asks none. */
   question?: AcpQuestion | null;
   /** Where permission fields live; absent means ACP-standard fields. */
   permissionFields?: AcpPermissionFields;
   /** Prompt/marker compaction spec supplied by `harnessFor()`. */
   compact?: Pick<CompactSpec, 'marker'>;
+  /** Vendor `session/update` vocabulary this harness uses beyond ACP's own. */
+  markers?: UpdateMarker[];
+  /** How this harness reports child (subagent) sessions, when it runs any. */
+  subagents?: SubagentChannelSpec;
+  /** How this harness asks the client to fill a form mid-turn. Omit for none. */
+  elicitations?: ElicitationSpec;
   /**
    * Send `session/cancel` on abort and let the harness unwind, instead of only
    * killing the process tree. Declared by the spec (`capabilities.cancel`).
@@ -66,12 +82,31 @@ export type AcpHarnessOptions = Pick<
   | 'onStderr'
   | 'models'
   | 'modes'
+  | 'modeLaunchArgs'
   | 'forkMethod'
   | 'modeMap'
+  | 'clientMeta'
+  | 'markers'
+  | 'subagents'
+  | 'elicitations'
+  | 'mapConfigOptions'
 > & {
   /** Prompt that asks the harness to compact; absent means no compaction. */
   compact?: CompactSpec;
 };
+
+/**
+ * Every vendor update marker this harness declared, compaction's first.
+ *
+ * Compaction keeps its own spec slot because it drives a whole block, but the
+ * transport applies one marker list, in declaration order.
+ */
+export function markersOf(harness: {
+  compact?: Pick<CompactSpec, 'marker'>;
+  markers?: UpdateMarker[];
+}): UpdateMarker[] {
+  return [...(harness.compact?.marker ? [harness.compact.marker] : []), ...(harness.markers ?? [])];
+}
 
 /**
  * Wait for a request to settle, but never longer than `ms`.
@@ -109,15 +144,19 @@ export async function* runAcp(
   ctx: CoreCtx,
   opts: AcpRunOptions,
 ): AsyncIterable<AgentEvent> & { nativeId?: string } {
+  const extraModes = extraModesFromLaunchSpec(opts.modeLaunchArgs);
   const proc = openAcpProcess(ctx, {
-    argv: opts.argv,
+    argv: resolveAcpArgv(opts.argv, opts.modeLaunchArgs, opts.permissionMode),
     cwd: opts.cwd,
     env: opts.env,
     onStderr: opts.onStderr,
     attention: () => opts.attention,
     question: opts.question,
     permissionFields: opts.permissionFields,
-    compactionMarker: opts.compact?.marker,
+    markers: markersOf(opts),
+    ...(opts.subagents ? { subagents: opts.subagents } : {}),
+    ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
+    ...(opts.mapConfigOptions ? { mapConfigOptions: opts.mapConfigOptions } : {}),
   });
 
   // Visible to the `finally`, the only place that can be sure an abort has
@@ -137,7 +176,12 @@ export async function* runAcp(
   };
 
   try {
-    const established = await establishSession(proc.rpc, opts);
+    const established = await establishSession(proc.rpc, {
+      ...opts,
+      ...(extraModes.length > 0 ? { extraModes } : {}),
+      // The spec names what it can serve; initialize announces exactly that.
+      ...(opts.elicitations ? { elicitation: opts.elicitations.capabilities } : {}),
+    });
     const { sessionId } = established;
 
     // From here an abort is answerable, because we know which session to cancel.

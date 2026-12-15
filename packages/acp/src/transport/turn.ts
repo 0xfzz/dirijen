@@ -2,18 +2,19 @@
  * Shared ACP process lifecycle and turn-streaming helpers used by both one-shot
  * turns (`transport.ts`) and long-lived sessions (`session.ts`).
  */
-import type { AgentEvent, Attachment, Child, CoreCtx, RunOptions } from '@dirijen/core/adapter';
+import type { AgentEvent, Attachment, Child, ConfigOption, CoreCtx, RunOptions } from '@dirijen/core/adapter';
 import { DirijenError } from '@dirijen/core/adapter';
 import { createEventQueue, type EventQueue, isRecord, obj } from '@dirijen/exec';
+import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
 import { type EstablishedSession, sessionStartedEvent } from './handshake.ts';
 import { createInboundHandler } from './inbound.ts';
 import {
   type AcpPermissionFields,
   type AcpQuestion,
-  type CompactionMarker,
   commandsFromAcp,
   promptContentFrom,
   type RpcMessage,
+  type UpdateMarker,
 } from './protocol.ts';
 import { createRpcClient, type RpcClient } from './rpc.ts';
 
@@ -56,11 +57,16 @@ export function turnEndEvents(reply: RpcMessage): AgentEvent[] {
     {
       type: 'turn.completed',
       stopReason: String(body?.stopReason ?? 'end_turn'),
+      // `totalTokens` is deliberately not carried: agents sum it differently
+      // (some include cached reads, some do not), and the window reading comes
+      // from `usage_update`, not from this per-turn tally.
       usage: usage
         ? {
             inputTokens: count(usage.inputTokens),
             outputTokens: count(usage.outputTokens),
             cachedInputTokens: count(usage.cachedReadTokens),
+            cacheWriteTokens: count(usage.cachedWriteTokens),
+            reasoningTokens: count(usage.thoughtTokens),
           }
         : undefined,
     },
@@ -75,11 +81,27 @@ export function processEnded(label: string): AgentEvent[] {
   ];
 }
 
-/** Build the initial `session.started` and optional `commands` events for an established session. */
+/**
+ * Build the initial events for an established session: `session.started`, the
+ * command catalogue, the generic config options (effort included, model and
+ * mode already carried by `session.started`), and — when a level was asked
+ * for but the current model advertises none — a notice saying so instead of
+ * silently running at the default.
+ */
 export function initialSessionEvents(established: EstablishedSession, cwd: string): AgentEvent[] {
   const events: AgentEvent[] = [sessionStartedEvent(established, cwd)];
   const commands = commandsFromAcp(established.result?.availableCommands);
   if (commands.length > 0) events.push({ type: 'commands', commands });
+  const configOptions = established.configOptions ?? [];
+  if (configOptions.length > 0) events.push({ type: 'config', options: configOptions });
+  if (established.effortUnsupported) {
+    events.push({
+      type: 'notice',
+      level: 'warning',
+      code: 'EFFORT_UNSUPPORTED',
+      message: 'this model does not offer thinking/effort levels, so the requested level was not applied',
+    });
+  }
   return events;
 }
 
@@ -111,7 +133,14 @@ export interface AcpProcessOptions {
   attention: () => RunOptions['attention'] | undefined;
   question?: AcpQuestion | null;
   permissionFields?: AcpPermissionFields;
-  compactionMarker?: CompactionMarker;
+  /** Vendor `session/update` vocabulary, applied on top of ACP's own handlers. */
+  markers?: UpdateMarker[];
+  /** How the harness reports child (subagent) sessions, when it runs any. */
+  subagents?: SubagentChannelSpec;
+  /** How the harness asks for a filled form mid-turn, when it does. */
+  elicitations?: Pick<ElicitationSpec, 'ask'>;
+  /** The spec's config-option mapper, for `config_options_update` frames. */
+  mapConfigOptions?: (source: unknown) => ConfigOption[];
 }
 
 export interface AcpProcess {
@@ -119,6 +148,14 @@ export interface AcpProcess {
   readonly rpc: RpcClient;
   readonly queue: EventQueue<AgentEvent>;
   exitCode(): number | undefined;
+  /** Child sessions the harness opened and has not closed yet. */
+  openSubagents(): string[];
+  /** Stop tracking children (a turn gave up waiting for them, so they must not hold the next turn open). */
+  forgetSubagents(agentIds: readonly string[]): void;
+  /** Background tasks (backgrounded shells) the harness opened and has not closed yet, oldest first. */
+  openTasks(): string[];
+  /** Stop tracking background tasks (a turn gave up waiting for them, so they must not hold the next turn open). */
+  forgetTasks(taskIds: readonly string[]): void;
 }
 
 /**
@@ -135,6 +172,8 @@ export function openAcpProcess(ctx: CoreCtx, opts: AcpProcessOptions): AcpProces
   const child = ctx.spawn(command, args, { cwd: opts.cwd, env });
   const rpc = createRpcClient((frame) => void child.write(frame));
   const queue = createEventQueue<AgentEvent>();
+  const openSubagents = new Set<string>();
+  const openTasks = new Set<string>();
 
   let exitCode: number | undefined;
   void child.exited.then((code) => {
@@ -149,10 +188,26 @@ export function openAcpProcess(ctx: CoreCtx, opts: AcpProcessOptions): AcpProces
       attention: opts.attention,
       question: opts.question,
       permissionFields: opts.permissionFields,
-      compactionMarker: opts.compactionMarker,
+      markers: opts.markers,
+      subagents: opts.subagents,
+      ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
+      ...(opts.mapConfigOptions ? { mapConfigOptions: opts.mapConfigOptions } : {}),
       log: ctx.log,
     },
-    (event) => queue.push(event),
+    (event) => {
+      // A marker that recognised a completion wake may not carry the task id
+      // in its frame (the harness's wake text names the output, not the
+      // shell). An id-less finish resolves to the oldest task still open;
+      // with none open it is dropped, never queued as an anonymous finish.
+      if (event.type === 'task.finished' && event.taskId === '') {
+        const oldest = openTasks.values().next().value as string | undefined;
+        if (oldest === undefined) return;
+        event = { ...event, taskId: oldest };
+      }
+      trackSubagent(openSubagents, event);
+      trackTask(openTasks, event);
+      queue.push(event);
+    },
   );
 
   void pump(ctx.lines(child.stdout), handle)
@@ -174,7 +229,50 @@ export function openAcpProcess(ctx: CoreCtx, opts: AcpProcessOptions): AcpProces
     rpc,
     queue,
     exitCode: () => exitCode,
+    openSubagents: () => [...openSubagents],
+    forgetSubagents: (agentIds) => {
+      for (const agentId of agentIds) openSubagents.delete(agentId);
+    },
+    openTasks: () => [...openTasks],
+    forgetTasks: (taskIds) => {
+      for (const taskId of taskIds) openTasks.delete(taskId);
+    },
   };
+}
+
+/**
+ * Keep the open-child set current from the events themselves.
+ *
+ * Tracking the EVENTS rather than the wire frames is what lets a child be
+ * recognised however the wrapper maps it: the transport only needs the two
+ * lifecycle events every mapping already produces.
+ */
+function trackSubagent(open: Set<string>, event: AgentEvent): void {
+  if (event.type === 'subagent.started') open.add(event.agentId);
+  else if (event.type === 'subagent.finished') open.delete(event.agentId);
+}
+
+/** The same event-driven tracking for background tasks, so a wrapper's mapping is all the transport needs. */
+function trackTask(open: Set<string>, event: AgentEvent): void {
+  if (event.type === 'task.started') open.add(event.taskId);
+  else if (event.type === 'task.finished' && event.taskId !== '') open.delete(event.taskId);
+}
+
+/**
+ * Forget still-open children/tasks and close them as cancelled in the
+ * transcript. Forgetting without a finish would strand their blocks at
+ * `running` (and let ghosts hold the NEXT turn open); a finish restored
+ * later by an explicit frame still lands as it arrives.
+ */
+async function* closeOpenLifetimes(
+  proc: AcpProcess,
+  children: readonly string[],
+  tasks: readonly string[],
+): AsyncIterable<AgentEvent> {
+  if (children.length > 0) proc.forgetSubagents(children);
+  if (tasks.length > 0) proc.forgetTasks(tasks);
+  for (const agentId of children) yield { type: 'subagent.finished', agentId, status: 'cancelled' };
+  for (const taskId of tasks) yield { type: 'task.finished', taskId, status: 'cancelled' };
 }
 
 export interface StreamPromptOptions {
@@ -185,11 +283,94 @@ export interface StreamPromptOptions {
   signal?: AbortSignal;
   onPromptPromise?: (promise: Promise<RpcMessage>) => void;
   onAbort?: () => Promise<void>;
+  /**
+   * Hold/tail durations, overridable so tests can exercise ceiling expiry
+   * and abort-during-hold without waiting out the production ceilings.
+   */
+  holds?: {
+    subagentMs?: number;
+    backgroundTaskMs?: number;
+    tailQuietMs?: number;
+    backgroundTailQuietMs?: number;
+  };
+}
+
+/**
+ * How long a settled turn keeps reading for the frames still in flight.
+ *
+ * Updates for one step are not guaranteed to share a tick with the reply that
+ * ends it. A short quiet period costs nothing a person can notice and stops the
+ * last frame or two from being handed to the NEXT turn, where they would land in
+ * the wrong conversation step.
+ */
+const TAIL_QUIET_MS = 150;
+
+/**
+ * How long a live subagent may hold a turn open, at most.
+ *
+ * `session/prompt` answers for the PARENT's execution, so a harness that runs
+ * subagents can answer while a child is still working — and the child's frames
+ * keep arriving after that reply. Ending the turn on the reply alone is what made
+ * a turn look finished in the middle of the run: the rest of the work was still
+ * in the queue, unrendered, and surfaced later out of context. The ceiling exists
+ * only so a child that never reports done cannot pin a session at `working`.
+ */
+const SUBAGENT_HOLD_MS = 10 * 60_000;
+
+/**
+ * How long a background task may hold a turn open, at most.
+ *
+ * A shell that outlives its tool timeout is moved to the background: the tool
+ * call completes, the agent ends its turn saying it will resume when the
+ * command finishes — and the harness does resume it, emitting frames after
+ * the prompt reply. Ending on the reply alone is the same false "finished"
+ * as the subagent case: the session idles while a build still runs, and the
+ * completion lands in the NEXT turn, out of context. Shell work (installs,
+ * builds, resolves) runs longer than a subagent step, so the ceiling is
+ * longer; an interrupt frees the turn immediately, ceiling or not.
+ */
+const BACKGROUND_TASK_HOLD_MS = 30 * 60_000;
+
+/**
+ * The final quiet after a background-held turn's tasks finish. The agent's
+ * continuation after the wake has no prompt reply to bound it, and a model
+ * pause between continuation frames is routine — the 150 ms tail that
+ * suffices after a reply would cut that continuation in half.
+ */
+const BACKGROUND_TAIL_QUIET_MS = 3_000;
+
+/**
+ * Wait for the next queued event, the caller's abort, or `ms` — whichever first.
+ *
+ * One hand-rolled signal, cleared on the way out: composing a fresh
+ * `AbortSignal.timeout` per wait would leave a pending (up to 10-minute)
+ * timer behind on every wake, one per child frame.
+ */
+async function waitForEvent(
+  queue: EventQueue<AgentEvent>,
+  signal: AbortSignal | undefined,
+  ms: number,
+): Promise<void> {
+  const controller = new AbortController();
+  const onAbort = (): void => controller.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(onAbort, Math.max(0, ms));
+  timer.unref();
+  try {
+    await queue.wait(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 /** Send `session/prompt` and yield events via the wake-based queue until the turn completes. */
 export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterable<AgentEvent> {
   const { proc, sessionId, content, label, signal, onPromptPromise, onAbort } = opts;
+  const subagentHoldMs = opts.holds?.subagentMs ?? SUBAGENT_HOLD_MS;
+  const backgroundTaskHoldMs = opts.holds?.backgroundTaskMs ?? BACKGROUND_TASK_HOLD_MS;
+  const tailQuietMs = opts.holds?.tailQuietMs ?? TAIL_QUIET_MS;
+  const backgroundTailQuietMs = opts.holds?.backgroundTailQuietMs ?? BACKGROUND_TAIL_QUIET_MS;
   const prompt = proc.rpc.request('session/prompt', { sessionId, prompt: content });
   onPromptPromise?.(prompt);
 
@@ -210,17 +391,116 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
     },
   );
 
+  // When the harness answered, so the hold and the tail can both be bounded.
+  let settledAt: number | undefined;
+  // A background task held this turn past the harness's reply: its tail gets
+  // the longer quiet period, because no reply bounds the continuation.
+  let heldForBackground = false;
+  // Settled-and-empty was observed, so the next agent text is a harness wake
+  // (a resumed continuation), not frames that were merely in flight.
+  let awaitingWake = false;
+  let inferredForWake = false;
+
   for (;;) {
     if (signal?.aborted) {
+      // An interrupted turn stops tracking its background tasks AND its
+      // subagents: either may outlive the turn in the harness, but neither
+      // must hold the NEXT turn open from beyond the grave. Both are closed
+      // as cancelled in the transcript (the ceiling path does the same);
+      // forgetting them without a finish would leave their blocks `running`.
+      const children = proc.openSubagents();
+      const tasks = proc.openTasks();
+      yield* closeOpenLifetimes(proc, children, tasks);
       await onAbort?.();
       signal.throwIfAborted();
     }
     const event = proc.queue.shift();
     if (event) {
+      // The harness woke the session because a background task finished, but
+      // sent no structured finish (its wake text names the output, not the
+      // shell) — unless a spec marker already queued an explicit finish
+      // right behind this chunk. Infer the oldest open task's end; an
+      // explicit finish still lands as it arrives.
+      if (
+        promptSettled &&
+        awaitingWake &&
+        !inferredForWake &&
+        event.type === 'text.delta' &&
+        event.agentId === undefined &&
+        proc.queue.peek()?.type !== 'task.finished'
+      ) {
+        const [oldest] = proc.openTasks();
+        if (oldest !== undefined) {
+          proc.forgetTasks([oldest]);
+          inferredForWake = true;
+          yield { type: 'task.finished', taskId: oldest, status: 'ok' };
+        }
+      }
+      // One inference per wake generation. The guard is re-armed by an
+      // EXPLICIT task lifecycle event (a structured finish, or a new task
+      // starting) — never by the queue draining: a generation gap between
+      // continuation chunks of the SAME wake also drains the queue, and
+      // re-arming there spuriously finishes the next-oldest task. A second
+      // marker-less completion in the same generation degrades to the
+      // ceiling close below instead of misattributing the finish.
+      if (event.type === 'task.started' || event.type === 'task.finished') inferredForWake = false;
       yield event;
       continue;
     }
     if (promptSettled) {
+      if (proc.exitCode() === undefined) {
+        settledAt ??= Date.now();
+        const held = Date.now() - settledAt;
+        const children = proc.openSubagents();
+        const tasks = proc.openTasks();
+        if (tasks.length > 0) heldForBackground = true;
+        // A live child or background shell is unfinished work, so the turn
+        // stays open for it — bounded by the longest applicable ceiling
+        // (shells run longer than a subagent step).
+        const ceiling = Math.max(
+          children.length > 0 ? subagentHoldMs : 0,
+          tasks.length > 0 ? backgroundTaskHoldMs : 0,
+        );
+        if ((children.length > 0 || tasks.length > 0) && held < ceiling) {
+          awaitingWake = true;
+          await waitForEvent(proc.queue, signal, ceiling - held);
+          continue;
+        }
+        if (children.length === 0 && tasks.length === 0) {
+          awaitingWake = true;
+          await waitForEvent(proc.queue, signal, heldForBackground ? backgroundTailQuietMs : tailQuietMs);
+          if (proc.queue.size > 0) continue;
+        } else {
+          // Forgotten, not just reported: work that outlives this turn must
+          // not hold every later turn open for another full hold. Closing via
+          // closeOpenLifetimes forgets AND finishes cancelled — forgetting a
+          // child without a finish would strand its block at `running` in
+          // the transcript until a late frame happened to land.
+          yield* closeOpenLifetimes(proc, children, tasks);
+          const parts: string[] = [];
+          if (children.length > 0) {
+            parts.push(
+              `${children.length} subagent${children.length === 1 ? ' was' : 's were'} still running`,
+            );
+          }
+          if (tasks.length > 0) {
+            parts.push(
+              `${tasks.length} background task${tasks.length === 1 ? ' was' : 's were'} still running`,
+            );
+          }
+          yield {
+            type: 'notice',
+            level: 'warning',
+            message: `the turn ended while ${parts.join(', ')}`,
+          };
+        }
+      }
+      if (proc.exitCode() !== undefined) {
+        // The process died with work still open — the hold above is gated on
+        // the process being alive, so this exit skipped it entirely. Close
+        // the lifetimes cancelled instead of stranding them at `running`.
+        yield* closeOpenLifetimes(proc, proc.openSubagents(), proc.openTasks());
+      }
       if (promptReply !== undefined) {
         for (const endEvent of turnEndEvents(promptReply)) yield endEvent;
       } else if (proc.exitCode() !== undefined || promptError !== undefined) {
@@ -229,6 +509,8 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
       return;
     }
     if (proc.exitCode() !== undefined) {
+      // Died before the prompt even settled: same stranded-lifetime hazard.
+      yield* closeOpenLifetimes(proc, proc.openSubagents(), proc.openTasks());
       for (const endEvent of processEnded(label)) yield endEvent;
       return;
     }
