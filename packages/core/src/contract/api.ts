@@ -9,10 +9,10 @@
  * `@dirijen/web` or write ~200 lines over this.
  */
 
-import type { AdapterInfo, Attachment, McpServerSpec, PermissionMode } from './adapter.ts';
+import type { AdapterInfo, Attachment, EffortLevel, McpServerSpec, PermissionMode } from './adapter.ts';
 import type { Acceptance, AttentionKind, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
-import type { ConfigOption, DirijenEvent, EventFilter, Usage } from './events.ts';
+import type { ConfigOption, DirijenEvent, EventFilter, QuotaWindow, Usage } from './events.ts';
 import type { McpServerStatus } from './mcp.ts';
 import type { Message, MessageOpts } from './message.ts';
 import type { HarnessState } from './state.ts';
@@ -74,6 +74,29 @@ export interface Session {
   /** The harness's current mode id, as it reported it. */
   modeCurrent?: string;
   /**
+   * The thinking/effort level selected for this session's FUTURE turns, in
+   * the harness's own vocabulary; absent = the harness's own default.
+   * Persists across turns like `model`. A level the CURRENT model does not
+   * offer is simply not sent (see `availableEfforts`) — it resumes if the
+   * user switches back to a model that offers it.
+   */
+  effort?: string;
+  /**
+   * The effort level the harness last REPORTED using (the thought config
+   * option's current value), which may differ from the selection above.
+   * `setEffort` clears it, because the report then describes the previous
+   * setting.
+   */
+  activeEffort?: string;
+  /**
+   * The thinking/effort levels the HARNESS currently offers, learned from
+   * the thought config option it advertises (a replacement list, like
+   * `availableModes`). Empty until a session setup reports one — or when
+   * the current model offers no adjustable levels at all, in which case a
+   * client shows no effort control rather than a disabled one.
+   */
+  availableEfforts: EffortLevel[];
+  /**
    * The newest usage the harness reported, merged from every `usage`,
    * `turn.completed.usage` and completed compaction.
    *
@@ -86,6 +109,16 @@ export interface Session {
    * history of the same numbers, never the source of the current reading.
    */
   usage?: Usage;
+  /**
+   * The newest billing/quota reading per window, merged from every
+   * `quota` event by composite window identity (`limitType` + `windowSeconds`).
+   *
+   * Like `usage`, this is live session state, not a transcript artifact: a
+   * client showing a limits display reads this field (plus the live
+   * `quota` events to keep it fresh), and it survives compaction and a
+   * pruned event log.
+   */
+  quota?: QuotaWindow[];
   createdAt: number;
   updatedAt: number;
   /** Highest event seq applied to this session. */
@@ -130,6 +163,12 @@ export interface CreateSession {
   cwd: string;
   model?: string;
   permissionMode?: string;
+  /**
+   * The thinking/effort level to run this session under, in the harness's
+   * own vocabulary. Gated by `capabilities.effort` and validated against
+   * the adapter's statically declared levels when it declares any.
+   */
+  effort?: string;
   addDirs?: string[];
   title?: string;
   /** A coordinator can set this today (ch. 7 §7.6). */
@@ -201,6 +240,8 @@ export interface Turn {
   text: string;
   /** The model this turn ran on (reported, else requested), when known. */
   model?: string;
+  /** The thinking/effort level this turn ran at, when one was in effect. */
+  effort?: string;
   /** The harness-validated object, when an output schema was supplied. */
   structured?: unknown;
 }
@@ -320,6 +361,11 @@ export interface Dirijen {
      */
     models(id: string, opts?: { refresh?: boolean }): Promise<import('./adapter.ts').Model[]>;
     /**
+     * Quota windows this adapter can report WITHOUT running a turn (its own
+     * `quota()` port). `[]` means "cannot / did not report", never a guess.
+     */
+    quota(id: string): Promise<QuotaWindow[]>;
+    /**
      * Run the harness's own login flow. Gated by `capabilities.login`; the caller
      * re-probes afterwards, because an exit code is not a credential.
      */
@@ -357,6 +403,17 @@ export interface Dirijen {
      * drive is one process per turn, so a switch can only apply to the next one.
      */
     setMode(id: string, permissionMode: string | null): Promise<Session>;
+    /**
+     * Select the thinking/effort level for this session's FUTURE turns
+     * (`null` = harness default). Gated by `capabilities.effort` and
+     * validated against the levels the harness currently offers when they
+     * are known (per-model levels are learned at session setup).
+     *
+     * A turn already running keeps its level; for a long-lived session the
+     * change is applied live, and for a process-per-turn harness it rides
+     * the next turn's launch.
+     */
+    setEffort(id: string, effort: string | null): Promise<Session>;
     /** The command catalogue this session's harness advertised. `[]` means none. */
     commands(id: string): Promise<Command[]>;
     /**
@@ -401,7 +458,10 @@ export interface Dirijen {
     importNative(
       adapterId: string,
       nativeId: string,
-      init: Pick<CreateSession, 'cwd' | 'title' | 'model' | 'permissionMode' | 'mcpServers' | 'onNoAnswer'>,
+      init: Pick<
+        CreateSession,
+        'cwd' | 'title' | 'model' | 'permissionMode' | 'effort' | 'mcpServers' | 'onNoAnswer'
+      >,
     ): Promise<Session>;
     /**
      * The harness's own transcript for this session, a page at a time, newest first.

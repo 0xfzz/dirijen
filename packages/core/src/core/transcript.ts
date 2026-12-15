@@ -41,7 +41,7 @@ interface Builder {
   current: Map<string | undefined, Message>;
   /** Indexed open/completed blocks by id so updates stay O(1) across long threads. */
   toolIndex: Map<string, OwnedBlock<ToolCallBlock>>;
-  taskIndex: Map<string, OwnedBlock<TaskBlock>>;
+  taskIndex: Map<string, OwnedBlock<TaskBlock>[]>;
   subagentIndex: Map<string, OwnedBlock<SubagentBlock>>;
   /** The model for the current turn: requested on `prompt.submitted`, then overridden by what the harness REPORTS. */
   model: string | undefined;
@@ -167,6 +167,14 @@ function pruneIndexFrom<B extends Block>(index: Map<string, OwnedBlock<B>>, cutS
   }
 }
 
+function pruneTaskIndexFrom(index: Map<string, OwnedBlock<TaskBlock>[]>, cutSeq: number): void {
+  for (const [id, entries] of index) {
+    const kept = entries.filter((entry) => entry.owner.seq < cutSeq);
+    if (kept.length === 0) index.delete(id);
+    else if (kept.length !== entries.length) index.set(id, kept);
+  }
+}
+
 /** Session bookkeeping does not appear in the thread, so most runtime events have no entry. */
 const RUNTIME: Handlers<RuntimeEvent> = {
   // A new lifecycle or deletion clears any prior messages under this sessionId
@@ -191,7 +199,7 @@ const RUNTIME: Handlers<RuntimeEvent> = {
     if (cut === undefined) return;
     builder.messages = builder.messages.filter((message) => message.seq < cut);
     pruneIndexFrom(builder.toolIndex, cut);
-    pruneIndexFrom(builder.taskIndex, cut);
+    pruneTaskIndexFrom(builder.taskIndex, cut);
     pruneIndexFrom(builder.subagentIndex, cut);
     builder.current.clear();
     for (const [turnId, seq] of builder.turnStart) if (seq >= cut) builder.turnStart.delete(turnId);
@@ -201,7 +209,7 @@ const RUNTIME: Handlers<RuntimeEvent> = {
 };
 
 /**
- * `raw`, `state`, `commands`, `session.info` and `rate_limit` are deliberately
+ * `raw`, `state`, `commands`, `session.info` and `quota` are deliberately
  * absent: they are not part of the conversation. They stay in the event log.
  */
 function hasMeaningfulInput(value: unknown): boolean {
@@ -322,6 +330,16 @@ const AGENT: Handlers<AgentEvent> = {
   },
 
   'subagent.started'(builder, event, where) {
+    // A harness may announce the same child more than once (a `created` frame
+    // and a `running` one, say). That is one lifetime, not two blocks: fold
+    // the repeat into the block it already opened instead of orphaning it.
+    const existing = builder.subagentIndex.get(event.agentId)?.block;
+    if (existing) {
+      if (event.title) existing.title = event.title;
+      if (event.parentToolId) existing.parentToolId = event.parentToolId;
+      existing.status = 'running';
+      return;
+    }
     // The lifetime block lives in the MAIN thread, where the spawning call is.
     const parent = assistantFor(builder, { ...where, agentId: undefined });
     const block: SubagentBlock = {
@@ -346,19 +364,37 @@ const AGENT: Handlers<AgentEvent> = {
       status: 'running',
     };
     owner.blocks.push(block);
-    builder.taskIndex.set(event.taskId, { owner, block });
+    const entries = builder.taskIndex.get(event.taskId);
+    if (entries) entries.push({ owner, block });
+    else builder.taskIndex.set(event.taskId, [{ owner, block }]);
   },
 
   'task.updated'(builder, event) {
-    const block = builder.taskIndex.get(event.taskId)?.block;
+    const entries = builder.taskIndex.get(event.taskId);
+    const block =
+      entries?.findLast((entry) => entry.block.status === 'running')?.block ?? entries?.at(-1)?.block;
     if (!block) return;
     if (event.title) block.title = event.title;
     if (event.output !== undefined) block.output = (block.output ?? '') + event.output;
   },
 
   'task.finished'(builder, event) {
-    const block = builder.taskIndex.get(event.taskId)?.block;
-    if (block) block.status = event.status;
+    const entries = builder.taskIndex.get(event.taskId);
+    if (!entries || entries.length === 0) return;
+    // Close every still-running block with this taskId so duplicate starts
+    // can never strand an earlier block at `running` while leaving earlier
+    // already-finished turns with a reused id untouched.
+    let closedRunning = false;
+    for (const entry of entries) {
+      if (entry.block.status === 'running') {
+        entry.block.status = event.status;
+        closedRunning = true;
+      }
+    }
+    if (!closedRunning) {
+      const last = entries[entries.length - 1];
+      if (last) last.block.status = event.status;
+    }
   },
 
   'subagent.finished'(builder, event) {

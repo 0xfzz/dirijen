@@ -41,6 +41,13 @@ interface AgentAdapter {
   models?(env?): Promise<Model[]>;
   /** The autonomy modes this harness offers; surfaces as AdapterInfo.permissions.modes. */
   permissionModes?(): PermissionMode[];
+  /**
+   * Statically declared thinking/effort levels; surfaces as AdapterInfo.effort.levels.
+   * Only for fixed sets (a launch flag's documented values) — per-model levels are
+   * learned per session from the thought config option and override this list.
+   * A long-lived handle may also implement `setEffort(effort)` for live switches.
+   */
+  effortLevels?(): EffortLevel[];
 }
 ```
 
@@ -111,9 +118,9 @@ call fails cleanly rather than silently dropping your value. Every one of them i
 | `rollback?` | `sessions.rollback()` can drop turns from the live conversation |
 | `config?` | `sessions.setConfig()` can update advertised `configOptions` |
 | `shell?` | `sessions.shell()` can run a turn-less shell command |
-| `tasks?` | `sessions.stopTask()` can stop background tasks |
+| `tasks?` | `sessions.stopTask()` can stop background tasks live (via the handle). Without it, a stranded task is only marked cancelled in the transcript — see the API doc. |
 | `structuredOutput?` | `PromptOpts.outputSchema` can be enforced |
-| `effort?` | `PromptOpts.effort` can be applied |
+| `effort?` | a thinking/effort level can be applied — per turn (`PromptOpts.effort`) and as a session selection (`sessions.setEffort()`, carried into `RunOptions.effort` / the launch) |
 | `login?` | `adapters.login()` exists |
 
 **Descriptive** flags describe the transport, not an action, so nothing in core
@@ -169,19 +176,19 @@ This is the whole vocabulary a harness speaks (`AGENT_EVENT_TYPES` in `src/contr
 | `task.finished` | `taskId`, `status` |
 | `compaction` | `status: 'started' \| 'completed' \| 'failed'`, `tokensBefore?`, `tokensAfter?` |
 | `permission.request` | `request: AttentionRequest` |
-| `usage` | `inputTokens?`, `outputTokens?`, `cachedInputTokens?`, `contextTokens?`, `contextWindow?`, `costUsd?` |
+| `usage` | `inputTokens?`, `outputTokens?`, `cachedInputTokens?`, `cacheWriteTokens?`, `reasoningTokens?`, `contextTokens?`, `contextWindow?`, `costUsd?` |
 | `state` | `state: HarnessState`, `reason?` |
 | `turn.completed` | `stopReason`, `usage?`, `structured?` |
 | `error` | `message`, `code?`, `fatal?`, `failureClass?` |
 | `notice` | `level: 'info' \| 'warning'`, `message` |
 | `retry` | `attempt`, `reason`, `willRetry` |
-| `rate_limit` | `resetsAt?`, `message?` |
+| `quota` | ONE billing window: `status`, `limitType?`, `windowSeconds?`, `usedPercent?` (0–100), `resetsAt?` (epoch ms) |
 | `raw` | `transport: string`, `payload` |
 
 `AGENT_EVENT_TYPES` is exported so a consumer (and the conformance suite) can
 check membership.
 
-Two of those events are **partial by design**, and both are folded rather than
+Three of those events are **partial by design**, and all are folded rather than
 appended:
 
 - `usage` is a reading, not a total. Send only the fields this report knows; core
@@ -190,6 +197,9 @@ appended:
   that only lands when the turn ends is a meter that never moves. A cancelled
   turn has no authoritative final reading: don't emit default/zero usage with its
   `turn.completed`, and core ignores that report even if an adapter does.
+- `quota` is ONE window per event, merged by identity (`limitType` + `windowSeconds`):
+  windows are independent facts, and within a window the same partial-report rule
+  as `usage` applies. The session carries the merged readings on `Session.quota`.
 - `compaction` is ONE story: a `started` frame, then a `completed` or `failed` one
   that lands on the same transcript block. A harness that never sends the closing
   frame leaves the block open, which is honest — the thread is still compacting.

@@ -135,6 +135,7 @@ export async function openExecSession(
         commands: spec.commands,
         mcp: spec.mcp,
         usage: spec.usage,
+        quota: spec.quota,
         control: spec.control,
       });
       process.write(JSON.stringify(frames.turnFrame(turn.prompt)));

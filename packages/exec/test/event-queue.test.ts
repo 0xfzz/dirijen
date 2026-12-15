@@ -46,6 +46,19 @@ test('createEventQueue — next drains buffered items before returning undefined
   assert.equal(await queue.next(), undefined);
 });
 
+test('createEventQueue — peek reads the next item without dequeueing it', () => {
+  const queue = createEventQueue<string>();
+  assert.equal(queue.peek(), undefined);
+  queue.push('a');
+  queue.push('b');
+  assert.equal(queue.peek(), 'a');
+  assert.equal(queue.size, 2);
+  assert.equal(queue.shift(), 'a');
+  assert.equal(queue.peek(), 'b');
+  assert.equal(queue.shift(), 'b');
+  assert.equal(queue.peek(), undefined);
+});
+
 test('createEventQueue — fail drains buffered items then rejects with the failure', async () => {
   const queue = createEventQueue<string>();
   queue.push('first');

@@ -7,7 +7,7 @@
  */
 
 import type { Session } from '../../contract/api.ts';
-import type { AgentEvent, Usage } from '../../contract/events.ts';
+import type { AgentEvent, QuotaWindow, Usage } from '../../contract/events.ts';
 import { mergeMcpStatus } from '../../contract/mcp.ts';
 import type { Bus } from '../bus.ts';
 import type { Lifecycle } from './lifecycle.ts';
@@ -32,20 +32,62 @@ export type EventReducer = (session: Session, event: AgentEvent) => void;
  * `contextWindow` on the very next frame and the context meter would lose its
  * denominator mid-turn.
  */
-function recordUsage(session: Session, usage: Usage | undefined): void {
-  if (usage === undefined) return;
+/** The fields a partial report actually carries, `undefined` ones dropped. */
+function definedFields<T extends object>(report: T): Partial<T> {
   const reported: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(usage)) {
+  for (const [field, value] of Object.entries(report)) {
     if (value !== undefined) reported[field] = value;
   }
+  return reported as Partial<T>;
+}
+
+function recordUsage(session: Session, usage: Usage | undefined): void {
+  if (usage === undefined) return;
+  const reported = definedFields(usage);
   if (Object.keys(reported).length === 0) return;
-  session.usage = { ...session.usage, ...(reported as Usage) };
+  session.usage = { ...session.usage, ...reported };
 }
 
 const usageFields = (event: { type: string } & Usage): Usage => {
   const { type: _type, ...fields } = event;
   return fields;
 };
+
+/**
+ * Which rolling window a reading belongs to.
+ *
+ * Both halves matter: two different model groups can each carry a weekly
+ * window, and one group can carry two windows under one label shape. An
+ * unlabelled, undurationed reading is the single anonymous window.
+ */
+const quotaWindowKey = (window: QuotaWindow): string =>
+  `${window.limitType ?? ''}|${window.windowSeconds ?? ''}`;
+
+/**
+ * Fold one `quota` report into the session's per-window readings.
+ *
+ * Windows are independent facts (a short window nearly spent says nothing
+ * about the weekly one), so the merge is per window, never wholesale. Within
+ * a window the report is partial like `usage`: fields it does not carry must
+ * not erase figures an earlier report established.
+ */
+function recordQuota(session: Session, incoming: QuotaWindow): void {
+  const reported = definedFields(incoming);
+  if (Object.keys(reported).length === 0) return;
+  // A new array, never an in-place edit: a snapshot already handed to a
+  // subscriber must not change under it when the next report lands.
+  const windows = [...(session.quota ?? [])];
+  const key = quotaWindowKey(incoming);
+  const index = windows.findIndex((window) => quotaWindowKey(window) === key);
+  const existing = index >= 0 ? windows[index] : undefined;
+  const merged: QuotaWindow = { ...existing, ...reported } as QuotaWindow;
+  // `reported` carries no `undefined`, so a report that omits `status` keeps
+  // the window's earlier status instead of wiping it to `undefined`.
+  merged.status = reported.status ?? existing?.status ?? 'allowed';
+  if (index >= 0) windows[index] = merged;
+  else windows.push(merged);
+  session.quota = windows;
+}
 
 type Handler<T extends AgentEvent['type']> = (
   session: Session,
@@ -99,6 +141,28 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     config(session, event) {
       // A REPLACEMENT list, like `commands`: the harness owns the set and its values.
       session.configOptions = event.options;
+      // The thought option doubles as the session's effort catalogue: its
+      // choices are the levels the current model offers right now, and its
+      // current value is what the harness reports running at. A list with
+      // no thought option (a model with no adjustable levels, or a harness
+      // whose config carries something else entirely) clears both — the
+      // selection in `session.effort` stays recorded but is not sent.
+      const thought = event.options.find((option) => option.category === 'thought');
+      if (thought?.type === 'select') {
+        session.availableEfforts = (thought.choices ?? []).map((choice) => ({
+          id: choice.value,
+          ...(choice.name !== choice.value ? { name: choice.name } : {}),
+        }));
+      } else if (thought !== undefined && typeof thought.current === 'string' && thought.current !== '') {
+        session.availableEfforts = [{ id: thought.current }];
+      } else {
+        session.availableEfforts = [];
+      }
+      if (thought !== undefined && typeof thought.current === 'string' && thought.current !== '') {
+        session.activeEffort = thought.current;
+      } else {
+        delete session.activeEffort;
+      }
       lifecycle.touch(session);
     },
 
@@ -131,6 +195,11 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
       recordUsage(session, usageFields(event));
     },
 
+    quota(session, event) {
+      const { type: _type, ...window } = event;
+      recordQuota(session, window);
+    },
+
     'turn.completed'(session, event) {
       // An aborted turn has no authoritative final reading: harnesses commonly
       // emit their zero/default usage on `agent_settled(aborted)`. Live `usage`
@@ -141,14 +210,21 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     },
 
     compaction(session, event) {
-      // A finished compaction is a fresh window reading: move the meter now
-      // rather than waiting for the next turn's usage report.
-      recordUsage(
-        session,
-        event.status === 'completed' && event.tokensAfter !== undefined
-          ? { contextTokens: event.tokensAfter }
-          : undefined,
-      );
+      if (event.status === 'completed') {
+        if (event.tokensAfter !== undefined) {
+          // A finished compaction is a fresh window reading: move the meter now
+          // rather than waiting for the next turn's usage report.
+          recordUsage(session, { contextTokens: event.tokensAfter });
+        } else if (session.usage?.contextTokens !== undefined) {
+          // No fresh reading arrived with it: the figure we hold measures the
+          // PRE-compaction context and is known-stale from this moment. Clear
+          // it (the window size survives — same model) until the next usage
+          // report measures the compacted context. Keeping it would show the
+          // old size climbing as the conversation continues.
+          const { contextTokens: _stale, ...rest } = session.usage;
+          session.usage = Object.keys(rest).length === 0 ? undefined : rest;
+        }
+      }
       lifecycle.touch(session);
     },
   };

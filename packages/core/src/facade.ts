@@ -7,7 +7,7 @@
  */
 import type { Decision, Dirijen, DirijenOptions, PolicyIntent, Turn } from './contract/api.ts';
 import type { AttentionOutcome } from './contract/attention.ts';
-import type { EventFilter } from './contract/events.ts';
+import type { EventFilter, QuotaWindow } from './contract/events.ts';
 import type { AttentionRouter } from './core/attention.ts';
 import type { Bus } from './core/bus.ts';
 import type { CoreCtx } from './core/ctx.ts';
@@ -28,9 +28,23 @@ export interface FacadeParts {
   env: DirijenOptions['env'];
 }
 
+/**
+ * How long a no-turn quota reading stays fresh. Reading one can spawn a
+ * harness process or call a provider endpoint, so a panel opened, closed and
+ * reopened in quick succession must not pay that cost (or spawn storm) per
+ * open. Register/unregister/refresh/login drop the entry.
+ */
+const QUOTA_CACHE_MS = 30_000;
+
 export function createFacade(parts: FacadeParts): Dirijen {
-  const { store, bus, router, registry, policy, sessions } = parts;
+  const { ctx, store, bus, router, registry, policy, sessions } = parts;
   const opts = { env: parts.env };
+  const quotaCache = new Map<string, { at: number; windows: Promise<QuotaWindow[]> }>();
+  const quotaGen = new Map<string, number>();
+  const invalidateQuota = (id: string): void => {
+    quotaCache.delete(id);
+    quotaGen.set(id, (quotaGen.get(id) ?? 0) + 1);
+  };
 
   return {
     adapters: {
@@ -43,6 +57,7 @@ export function createFacade(parts: FacadeParts): Dirijen {
       },
       async refresh(id) {
         const adapter = registry.get(id);
+        invalidateQuota(id);
         await sessions.detachAdapter(id, { force: false });
         sessions.invalidateModels(id);
         const probe = await adapter.probe(opts.env);
@@ -65,6 +80,7 @@ export function createFacade(parts: FacadeParts): Dirijen {
         }
         // An open handle still drives the OLD binary/argv/env; close the idle ones
         // so the next turn opens with the configuration just registered.
+        invalidateQuota(adapter.id);
         await sessions.detachAdapter(adapter.id, { force: false });
         registry.register(adapter, source);
         sessions.invalidateModels(adapter.id);
@@ -80,6 +96,7 @@ export function createFacade(parts: FacadeParts): Dirijen {
             'Interrupt or close active sessions before disabling or removing this harness.',
           );
         }
+        invalidateQuota(id);
         await sessions.detachAdapter(id, { force: true });
         sessions.invalidateModels(id);
         registry.unregister(id);
@@ -88,6 +105,32 @@ export function createFacade(parts: FacadeParts): Dirijen {
       },
       async models(id, modelOpts) {
         return sessions.models(id, modelOpts);
+      },
+      async quota(id) {
+        const adapter = registry.get(id);
+        const readQuota = adapter.quota;
+        if (!readQuota) return [];
+        const cached = quotaCache.get(id);
+        if (cached && ctx.clock.now() - cached.at < QUOTA_CACHE_MS) return cached.windows;
+        const gen = quotaGen.get(id) ?? 0;
+        let windows!: Promise<QuotaWindow[]>;
+        windows = (async (): Promise<QuotaWindow[]> => {
+          try {
+            const result = await readQuota(opts.env);
+            if ((quotaGen.get(id) ?? 0) !== gen && quotaCache.get(id)?.windows === windows) {
+              quotaCache.delete(id);
+            }
+            return result;
+          } catch (error) {
+            if (quotaCache.get(id)?.windows === windows) {
+              quotaCache.delete(id);
+            }
+            ctx.log.warn({ msg: 'reading quota failed', adapter: id, error: String(error) });
+            return [];
+          }
+        })();
+        quotaCache.set(id, { at: ctx.clock.now(), windows });
+        return windows;
       },
       async listNative(id, listOpts) {
         return sessions.listNative(id, listOpts);
@@ -109,6 +152,7 @@ export function createFacade(parts: FacadeParts): Dirijen {
         }
         const result = await adapter.login(loginOpts);
         if (result.ok) {
+          invalidateQuota(id);
           await sessions.detachAdapter(id, { force: false });
           sessions.invalidateModels(id);
           const probe = await adapter.probe(opts.env);
@@ -136,6 +180,9 @@ export function createFacade(parts: FacadeParts): Dirijen {
       },
       async setMode(id, permissionMode) {
         return sessions.setMode(id, permissionMode);
+      },
+      async setEffort(id, effort) {
+        return sessions.setEffort(id, effort);
       },
       async commands(id) {
         return sessions.commands(id);

@@ -39,6 +39,7 @@ interface Stats {
   closed: number;
   models: string[];
   modes: string[];
+  launchModes: Array<string | undefined>;
   compacts: number;
   rollbacks: Array<{ turnId: string; nativeTurnId?: string }>;
   /** Release ONE held turn (or, if none is held yet, let the next one pass). */
@@ -53,7 +54,7 @@ interface LiveOptions {
   /** The handle can steer / set model / set mode / interrupt / compact / rollback. */
   steer?: boolean;
   setModel?: boolean;
-  setMode?: boolean;
+  setMode?: boolean | ((mode: string, launchMode: string | undefined) => boolean | undefined);
   interrupt?: boolean;
   compact?: boolean;
   rollback?: boolean;
@@ -92,6 +93,7 @@ function liveAdapter(o: LiveOptions = {}) {
     closed: 0,
     models: [],
     modes: [],
+    launchModes: [],
     compacts: 0,
     rollbacks: [],
     configs: [],
@@ -123,6 +125,7 @@ function liveAdapter(o: LiveOptions = {}) {
   const openSession = async (launch: SessionLaunch): Promise<AgentSession> => {
     stats.opened += 1;
     stats.resumes.push(launch.resume);
+    stats.launchModes.push(launch.permissionMode);
     nativeSeq += 1;
     const nativeId = launch.resume ?? `nat-${nativeSeq}`;
     const handle: AgentSession = {
@@ -166,7 +169,15 @@ function liveAdapter(o: LiveOptions = {}) {
       };
     }
     if (o.setModel) handle.setModel = async (model) => void stats.models.push(model);
-    if (o.setMode) handle.setMode = async (mode) => void stats.modes.push(mode);
+    if (o.setMode) {
+      const modeHandler = o.setMode;
+      if (typeof modeHandler === 'function') {
+        handle.canSetMode = (mode) => modeHandler(mode, launch.permissionMode) !== false;
+      }
+      handle.setMode = async (mode) => {
+        stats.modes.push(mode);
+      };
+    }
     if (o.compact) {
       const failure = o.compactFails;
       handle.compact = async function* () {
@@ -283,7 +294,7 @@ async function* richTurn(n: number): AsyncIterable<AgentEvent> {
   yield { type: 'notice', level: 'warning', message: 'falling back to a smaller model' };
   yield { type: 'retry', attempt: 1, maxAttempts: 3, delayMs: 100, reason: 'overloaded', willRetry: true };
   yield { type: 'error', message: 'slow down', code: 'busy', failureClass: 'rate_limit' };
-  yield { type: 'rate_limit', status: 'warning', limitType: 'five_hour', usedPercent: 90 };
+  yield { type: 'quota', status: 'warning', limitType: 'five_hour', usedPercent: 90 };
   yield { type: 'usage', inputTokens: 10, outputTokens: 5, contextTokens: 40, contextWindow: 200000 };
 }
 
@@ -371,6 +382,29 @@ test('G1 — a model change the harness cannot apply reopens the SAME conversati
     assert.equal(s.opened, 2, 'reopened, because the change could not be applied in place');
     assert.deepEqual(s.resumes, [undefined, 'nat-1'], 'the second open continues the first conversation');
     assert.equal(s.closed, 1, 'the old process was closed first');
+  } finally {
+    await done();
+  }
+});
+
+test('G1 — canSetMode returning false closes the live handle and reopens with resume for the new mode', async () => {
+  const { d, s, cwd, done } = await world({
+    caps: { modes: true },
+    setMode: (mode, launchMode) => mode !== 'bypass' && launchMode !== 'bypass',
+  });
+  try {
+    const session = await d.sessions.create({ adapterId: 'live', cwd, onNoAnswer: 'deny' });
+    await d.sessions.prompt(session.id, 'one');
+    await d.sessions.setMode(session.id, 'plan');
+    await d.sessions.prompt(session.id, 'two');
+    assert.equal(s.opened, 1, 'same-flag mode stays on the live handle');
+
+    await d.sessions.setMode(session.id, 'bypass');
+    assert.equal(s.closed, 1, 'switching into bypass closes the live handle immediately');
+    await d.sessions.prompt(session.id, 'three');
+    assert.equal(s.opened, 2, 'next turn reopens with bypass launch options');
+    assert.deepEqual(s.resumes, [undefined, 'nat-1']);
+    assert.deepEqual(s.launchModes, [undefined, 'bypass']);
   } finally {
     await done();
   }
@@ -711,7 +745,7 @@ test('G10 — notices, retries and non-fatal errors are reported without ending 
     assert.ok(blocks.some((b) => b.type === 'retry' && b.willRetry === true));
     assert.ok(blocks.some((b) => b.type === 'error' && b.failureClass === 'rate_limit'));
 
-    const rate = await d.events.agentHistory({ sessionId: session.id, types: ['rate_limit'] });
+    const rate = await d.events.agentHistory({ sessionId: session.id, types: ['quota'] });
     assert.equal(rate.length, 1, 'rate limits stay in the event log, not the thread');
   } finally {
     await done();

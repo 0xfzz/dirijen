@@ -97,11 +97,113 @@ test('a completed compaction moves the numerator and keeps the denominator', () 
   assert.deepEqual(s.usage, { contextTokens: 18_500, contextWindow: 200_000 });
 });
 
-test('a completed compaction without counts keeps the reading it had', () => {
+test('a completed compaction without counts clears the stale reading, keeps the window', () => {
   const fold = reducer();
-  const s = session({ contextTokens: 64_000, contextWindow: 200_000 });
+  const s = session({ contextTokens: 64_000, contextWindow: 200_000, outputTokens: 9 });
   fold(s, { type: 'compaction', status: 'completed' } as AgentEvent);
-  assert.deepEqual(s.usage, { contextTokens: 64_000, contextWindow: 200_000 });
+  // The held figure measured the pre-compaction context; showing it would
+  // report the old size (and its growth) as if nothing had been freed.
+  assert.deepEqual(s.usage, { contextWindow: 200_000, outputTokens: 9 });
+});
+
+test('cache-write and reasoning figures merge like every other usage field', () => {
+  const fold = reducer();
+  const s = session();
+
+  fold(s, usageEvent({ cacheWriteTokens: 1_024, reasoningTokens: 72 }));
+  fold(s, usageEvent({ cacheWriteTokens: undefined, reasoningTokens: 80 }));
+
+  assert.deepEqual(s.usage, { cacheWriteTokens: 1_024, reasoningTokens: 80 });
+});
+
+test('rate-limit windows merge per window, and partial reports keep earlier figures', () => {
+  const fold = reducer();
+  const s = session();
+  const quota = (window: Record<string, unknown>): AgentEvent =>
+    ({ type: 'quota', status: 'allowed', ...window }) as unknown as AgentEvent;
+
+  fold(s, quota({ limitType: 'short', windowSeconds: 18_000, usedPercent: 40, resetsAt: 1_000_000 }));
+  fold(s, quota({ limitType: 'weekly', windowSeconds: 604_800, usedPercent: 32, resetsAt: 2_000_000 }));
+  // A partial report for the short window updates only what it carries.
+  fold(s, quota({ limitType: 'short', windowSeconds: 18_000, usedPercent: 55 }));
+
+  assert.deepEqual(s.quota, [
+    { status: 'allowed', limitType: 'short', windowSeconds: 18_000, usedPercent: 55, resetsAt: 1_000_000 },
+    { status: 'allowed', limitType: 'weekly', windowSeconds: 604_800, usedPercent: 32, resetsAt: 2_000_000 },
+  ]);
+});
+
+test('window identity is composite: same duration under another label is another window', () => {
+  const fold = reducer();
+  const s = session();
+  const quota = (window: Record<string, unknown>): AgentEvent =>
+    ({ type: 'quota', status: 'allowed', ...window }) as unknown as AgentEvent;
+
+  fold(s, quota({ limitType: 'group-a', windowSeconds: 604_800, usedPercent: 10 }));
+  fold(s, quota({ limitType: 'group-b', windowSeconds: 604_800, usedPercent: 90 }));
+
+  assert.equal(s.quota?.length, 2, 'two groups may each carry a weekly window');
+  assert.deepEqual(
+    s.quota?.map((w) => w.usedPercent),
+    [10, 90],
+  );
+});
+
+test('a not-in-effect window folds in without a percent, and re-enables when measured again', () => {
+  const fold = reducer();
+  const s = session();
+  const quota = (window: Record<string, unknown>): AgentEvent =>
+    ({ type: 'quota', status: 'allowed', ...window }) as unknown as AgentEvent;
+
+  fold(s, quota({ limitType: 'short', windowSeconds: 18_000, usedPercent: 40 }));
+  // The window stops applying: the report carries the fact and no percent.
+  fold(s, quota({ limitType: 'short', windowSeconds: 18_000, disabled: true }));
+  assert.deepEqual(s.quota, [
+    { status: 'allowed', limitType: 'short', windowSeconds: 18_000, usedPercent: 40, disabled: true },
+  ]);
+
+  // It applies again with a fresh measurement: the flag clears, the percent moves.
+  fold(s, quota({ limitType: 'short', windowSeconds: 18_000, disabled: false, usedPercent: 5 }));
+  assert.deepEqual(s.quota, [
+    { status: 'allowed', limitType: 'short', windowSeconds: 18_000, usedPercent: 5, disabled: false },
+  ]);
+});
+
+test('a quota report that omits status keeps the window status it had', () => {
+  const fold = reducer();
+  const s = session();
+
+  fold(s, {
+    type: 'quota',
+    status: 'warning',
+    limitType: 'short',
+    windowSeconds: 18_000,
+    usedPercent: 90,
+  } as AgentEvent);
+  // A malformed/partial runtime report with no status must not wipe it to undefined.
+  fold(s, {
+    type: 'quota',
+    limitType: 'short',
+    windowSeconds: 18_000,
+    usedPercent: 95,
+  } as unknown as AgentEvent);
+
+  assert.deepEqual(s.quota, [
+    { status: 'warning', limitType: 'short', windowSeconds: 18_000, usedPercent: 95 },
+  ]);
+});
+
+test('folding a quota report never edits the array a subscriber already holds', () => {
+  const fold = reducer();
+  const s = session();
+
+  fold(s, { type: 'quota', status: 'allowed', limitType: 'short', usedPercent: 10 } as AgentEvent);
+  const handedOut = s.quota;
+  fold(s, { type: 'quota', status: 'allowed', limitType: 'short', usedPercent: 20 } as AgentEvent);
+
+  assert.deepEqual(handedOut, [{ status: 'allowed', limitType: 'short', usedPercent: 10 }]);
+  assert.equal(s.quota?.[0]?.usedPercent, 20);
+  assert.notEqual(s.quota, handedOut);
 });
 
 test('turn.completed merges its own partial usage and persists the session', () => {

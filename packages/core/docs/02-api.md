@@ -175,6 +175,7 @@ prompt still rejects *this call*, before anything starts.
 | `get(id)` / `list(filter?)` | `list` sorts by recency (`updatedAt` descending). Filter supports `adapterId`, `state`, `parentSessionId`, `needingAttention`. |
 | `setModel(id, model \| null)` | Select the model for **future** turns; `null` = harness default. Validated. See [06](./06-models.md). |
 | `setMode(id, mode \| null)` | Change the autonomy mode for **future** turns; `null` = harness default. Gated by `capabilities.modes`. |
+| `setEffort(id, effort \| null)` | Select the thinking/effort level for **future** turns; `null` = harness default. Gated by `capabilities.effort`, validated against the levels the harness currently offers. |
 | `setConfig(id, optionId, value)` | Change a harness configuration option (`string \| boolean`). Gated by `capabilities.config`. |
 | `commands(id)` | The slash-command catalogue the harness advertised. A **replacement** list; `[]` means none (or not yet said). Gated by `capabilities.commands`. |
 | `fork(id, init?)` | Branch: a NEW session seeded with `id`'s conversation. The parent is untouched. Gated by `capabilities.fork`. |
@@ -185,7 +186,7 @@ prompt still rejects *this call*, before anything starts.
 | `compact(id)` | Summarise the context between turns. Gated by `capabilities.compact`. Progress arrives as `compaction` events, and it resolves with a `CompactionOutcome` (`status`, `tokensBefore?`, `tokensAfter?`, `message?`) so a caller can report "64k -> 18k" or the harness's reason for failing instead of guessing from the absence of an error. |
 | `rollback(id, turnId)` | Drop `turnId` and every later turn from the **transcript**. The log is append-only, so the events remain. Gated by `capabilities.rollback`; needs a live session. |
 | `shell(id, command)` | Run a turn-less user shell command in the session (output arrives as tool events). Gated by `capabilities.shell`. |
-| `stopTask(id, taskId)` | Stop a background task. Gated by `capabilities.tasks`. |
+| `stopTask(id, taskId)` | Stop a background task (gated by `capabilities.tasks`). When no live session can stop a still-`running` task and no turn is in flight, the task is instead marked cancelled in the transcript (with a notice) — its finish was lost, and core owns that reconciliation. |
 | `importNative(adapterId, nativeId, init)` | Adopt a harness session from `adapters.listNative(id, { cwd })` as a new session (`adopted: true`). Its next prompt resumes it. |
 | `nativeHistory(id, opts?)` | Page a session's native harness history newest-first (`{ cursor?, limit? }`). Any session with a `nativeId` may use it; an adopted session opens on it, and any session whose bounded core log has pruned its turns can fall back to it. Gated by `session.history`. |
 | `resume(id)` | Re-open the harness session from its persisted `nativeId`. |
@@ -206,6 +207,7 @@ prompt still rejects *this call*, before anything starts.
   model?: string,                         // SELECTED
   activeModel?: string,                   // what the harness REPORTED using
   permissionMode?, availableModes, modeCurrent?,
+  effort?, activeEffort?, availableEfforts, // SELECTED / REPORTED / LEARNED (per-model)
   usage?: Usage,                          // LIVE: newest reported window reading
   configOptions?, suggestions?,
   createdAt, updatedAt, lastSeq,
@@ -350,6 +352,7 @@ agent events, so their order is faithful):
 | `session.rolledBack` | conversation rolled back to before `turnId` |
 | `session.model` | `setModel` changed the selection (`{ model: string \| null }`) |
 | `session.mode` | `setMode` changed the autonomy mode (`{ permissionMode: string \| null }`) |
+| `session.effort` | `setEffort` changed the thinking/effort selection (`{ effort: string \| null }`) |
 | `session.commands` | the command catalogue was (re)advertised (`{ commands: Command[] }`) |
 | `session.config` | a configuration option changed (`{ key, value }`) |
 | `attention.answered` | a request was answered |

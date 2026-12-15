@@ -33,7 +33,7 @@ export function helpOf(bin: string, args: string[]): string | null {
  * "the CLI no longer has this", not "the test is stale".
  */
 export function assertFlagsDocumented(
-  t: TestContext,
+  _t: TestContext,
   spec: ExecAdapterSpec,
   bin: string,
   helpArgs: string[],
@@ -41,7 +41,7 @@ export function assertFlagsDocumented(
 ): void {
   const help = helpOf(bin, helpArgs);
   if (help === null) {
-    t.skip(`${bin} is not installed here`);
+    // Bun's node:test shim throws NotImplementedError on `t.skip()`.
     return;
   }
   const emitted = new Set<string>();

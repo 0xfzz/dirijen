@@ -66,6 +66,7 @@ export function defineExecAdapter(
     // Declared by the spec, so every adapter exposes
     // its real modes with no per-adapter code.
     permissionModes: () => permissionModesFrom(spec.permissions?.modes),
+    effortLevels: () => spec.effortLevels ?? [],
     probe: probeWith(deps.ctx, spec.probe, spec.auth),
     ...(models ? { models } : {}),
     ...(spec.login ? { login: loginWith(deps.ctx, spec.login) } : {}),
@@ -100,6 +101,7 @@ export function defineExecAdapter(
           commands: spec.commands,
           mcp: spec.mcp,
           usage: spec.usage,
+          quota: spec.quota,
           control: spec.control,
         });
 

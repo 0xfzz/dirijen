@@ -10,6 +10,8 @@ export interface EventQueue<T> {
   push(item: T): void;
   /** Synchronously dequeue the next buffered item, if any. */
   shift(): T | undefined;
+  /** The next buffered item, without dequeueing it — or `undefined` when empty. */
+  peek(): T | undefined;
   /**
    * Wait until at least one item is buffered, `wake()` / `close()` / `fail()` is
    * called, or `signal` aborts.
@@ -65,6 +67,10 @@ export function createEventQueue<T>(): EventQueue<T> {
 
     shift() {
       return items.shift();
+    },
+
+    peek() {
+      return items[0];
     },
 
     wait,

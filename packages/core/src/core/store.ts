@@ -255,6 +255,12 @@ export function createStore(ctx: CoreCtx, opts: StoreOptions): Store {
         try {
           const s = JSON.parse(row.data_json) as Session;
           // Fields added after older sessions were written. Normalised once here.
+          // Deliberately NOT normalised: `availableEfforts`. Its ABSENCE (as
+          // opposed to the `[]` a fresh session carries) is the legacy tell
+          // clients use to know a persisted session predates effort learning
+          // and still needs a warmup to learn its levels (see the web
+          // client's `sessionNeedsWarmup`). Backfilling `[]` here would make
+          // every legacy session look taught and hide its effort control.
           sessions.set(s.id, { ...s, commands: s.commands ?? [], forkFrom: s.forkFrom ?? null });
         } catch {
           ctx.log.warn({ msg: 'skipping malformed SQLite session row' });

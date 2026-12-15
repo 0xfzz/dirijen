@@ -6,7 +6,7 @@
  * without a runtime.
  */
 
-import type { AgentAdapter } from '../../contract/adapter.ts';
+import type { AgentAdapter, EffortLevel } from '../../contract/adapter.ts';
 import type { CreateSession, PromptOpts, Session } from '../../contract/api.ts';
 import { DirijenError, InvalidStateError, ModelError } from '../errors.ts';
 import { PROMPTABLE_STATES } from '../fsm.ts';
@@ -88,6 +88,32 @@ export function assertKnownMode(adapter: AgentAdapter, mode: string, session?: S
 }
 
 /**
+ * The thinking/effort levels this session can actually be put into.
+ *
+ * Prefers what the HARNESS reported for the current model (learned from its
+ * thought config option at session setup) over the adapter's statically
+ * declared list, because levels are a per-model fact for most harnesses:
+ * the learned list is the one the current model will accept. The declared
+ * list is the fallback for harnesses whose levels are fixed (a launch flag).
+ */
+export function knownEfforts(adapter: AgentAdapter, session?: Session): EffortLevel[] {
+  const learned = session?.availableEfforts ?? [];
+  if (learned.length > 0) return learned;
+  return adapter.effortLevels?.() ?? [];
+}
+
+/** An effort level neither list offers is refused here, not at the next turn. */
+export function assertKnownEffort(adapter: AgentAdapter, effort: string, session?: Session): void {
+  const known = knownEfforts(adapter, session).map((level) => level.id);
+  if (known.length === 0 || known.includes(effort)) return;
+  throw new DirijenError(
+    'INVALID_STATE',
+    `'${effort}' is not a thinking/effort level '${adapter.name}' offers${session ? ' for this model' : ''}`,
+    `Known levels: ${known.join(', ')}.`,
+  );
+}
+
+/**
  * Everything about a new session that is a launch-time fact, so a session that
  * cannot honour it never exists.
  */
@@ -100,6 +126,12 @@ export function assertLaunchable(adapter: AgentAdapter, init: CreateSession): vo
     requireCapability(adapter, 'modes', 'switch autonomy mode');
     assertKnownMode(adapter, init.permissionMode);
   }
+  if (init.effort !== undefined) {
+    requireCapability(adapter, 'effort', 'take a thinking/effort level');
+    // No session exists yet, so only the statically declared levels can be
+    // checked; per-model levels are learned at setup and checked there.
+    assertKnownEffort(adapter, init.effort);
+  }
 }
 
 /**
@@ -107,7 +139,7 @@ export function assertLaunchable(adapter: AgentAdapter, init: CreateSession): vo
  * adapter lacks is a clean rejection rather than a turn that runs while quietly
  * dropping the schema, the files or the effort level.
  */
-export function assertTurnOptions(adapter: AgentAdapter, opts: PromptOpts): void {
+export function assertTurnOptions(adapter: AgentAdapter, opts: PromptOpts, session?: Session): void {
   if (opts.attachments && opts.attachments.length > 0) {
     requireCapability(adapter, 'images', 'accept attachments');
   }
@@ -116,6 +148,11 @@ export function assertTurnOptions(adapter: AgentAdapter, opts: PromptOpts): void
   }
   if (opts.effort !== undefined) {
     requireCapability(adapter, 'effort', 'take an effort level');
+    // A per-turn level is explicit, so it is checked against the levels the
+    // current model is known to offer — the same refusal `setEffort` makes —
+    // instead of reaching the harness to be rejected mid-turn. An unknown
+    // catalogue (nothing learned or declared yet) stays permissive.
+    assertKnownEffort(adapter, opts.effort, session);
   }
 }
 

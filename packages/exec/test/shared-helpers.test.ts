@@ -4,9 +4,12 @@ import { createCtx } from '@dirijen/core/adapter';
 import {
   classifyFailureMessage,
   createCoreCliRunner,
+  epochMillis,
   extractTextBlocks,
   formatQuestionsDetail,
   probeWith,
+  quotaStatus,
+  quotaStatusForPercent,
   readJsonConfig,
   resolveHomeDir,
   stageJsonFile,
@@ -129,6 +132,28 @@ test('readJsonConfig reads through injected CoreCtx fs without touching host dis
   };
   assert.deepEqual(await readJsonConfig('/virtual/config.jsonc', { allowJsonc: true, ctx }), { a: 1 });
   assert.equal(await readJsonConfig('/virtual/missing.json', { ctx }), undefined);
+});
+
+test('epochMillis reads ISO strings and epoch seconds or milliseconds alike', () => {
+  assert.equal(epochMillis('2026-12-13T10:00:00.000Z'), Date.parse('2026-12-13T10:00:00.000Z'));
+  assert.equal(epochMillis(1_800_000_000), 1_800_000_000_000);
+  assert.equal(epochMillis(1_800_000_000_000), 1_800_000_000_000);
+  assert.equal(epochMillis(0), undefined);
+  assert.equal(epochMillis(-5), undefined);
+  assert.equal(epochMillis('not a date'), undefined);
+  assert.equal(epochMillis(undefined), undefined);
+});
+
+test('quota status helpers validate provider statuses and imply one from a percent', () => {
+  assert.equal(quotaStatus('warning'), 'warning');
+  assert.equal(quotaStatus('rejected'), 'rejected');
+  assert.equal(quotaStatus('paused'), undefined);
+  assert.equal(quotaStatus(undefined), undefined);
+  assert.equal(quotaStatusForPercent(undefined), 'allowed');
+  assert.equal(quotaStatusForPercent(89), 'allowed');
+  assert.equal(quotaStatusForPercent(90), 'warning');
+  assert.equal(quotaStatusForPercent(99), 'warning');
+  assert.equal(quotaStatusForPercent(100), 'rejected');
 });
 
 test('createCoreCliRunner honours AbortSignal cancellation', async () => {

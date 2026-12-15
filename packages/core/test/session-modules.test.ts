@@ -13,10 +13,12 @@ import { DirijenError, InvalidStateError, ModelError } from '../src/core/errors.
 import type { PolicyEngine } from '../src/core/policy.ts';
 import { createSessionFactory } from '../src/core/session/factory.ts';
 import {
+  assertKnownEffort,
   assertKnownMode,
   assertPromptable,
   assertSelectable,
   assertTurnOptions,
+  knownEfforts,
   requireCapability,
 } from '../src/core/session/guards.ts';
 import { endedState, mergeSignals } from '../src/core/session/turn.ts';
@@ -60,6 +62,21 @@ test('assertKnownMode — prefers what the harness reported over the declared ma
   assert.throws(() => assertKnownMode(declared, 'ask', learned), /not a mode/);
   // Nothing known at all must never block: "we could not list" is not "no".
   assert.doesNotThrow(() => assertKnownMode(adapter(), 'anything'));
+});
+
+test('knownEfforts/assertKnownEffort — learned (per-model) levels beat the declared list', () => {
+  const declared = adapter({ effortLevels: () => [{ id: 'low' }, { id: 'high' }] });
+  const learned = session({ availableEfforts: [{ id: 'medium', name: 'Medium' }] } as Partial<Session>);
+  assert.deepEqual(knownEfforts(declared, learned), [{ id: 'medium', name: 'Medium' }]);
+  assert.deepEqual(knownEfforts(declared), [{ id: 'low' }, { id: 'high' }]);
+  assert.deepEqual(knownEfforts(adapter()), []);
+  assert.doesNotThrow(() => assertKnownEffort(declared, 'medium', learned));
+  // A level only the DECLARED list offers is refused once learning narrows it:
+  // the current model will not accept it.
+  assert.throws(() => assertKnownEffort(declared, 'high', learned), /not a thinking\/effort level/);
+  assert.doesNotThrow(() => assertKnownEffort(declared, 'high'));
+  // Nothing known at all must never block, like modes.
+  assert.doesNotThrow(() => assertKnownEffort(adapter(), 'anything'));
 });
 
 test('assertTurnOptions — each extra is gated by its own capability', () => {

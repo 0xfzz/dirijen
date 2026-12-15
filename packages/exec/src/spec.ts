@@ -18,11 +18,13 @@ import type {
   AuthState,
   Capabilities,
   Command,
+  EffortLevel,
   McpServerStatus,
   Model,
   NativeHistoryPage,
   NativeHistoryRequest,
   NativeSessionInfo,
+  QuotaWindow,
   Usage,
 } from '@dirijen/core/adapter';
 
@@ -226,6 +228,14 @@ export interface BaseSpec {
   attention?: AttentionSpec;
   probe: ProbeSpec;
   permissions?: PermissionsSpec;
+  /**
+   * The thinking/effort levels this harness statically offers, in its own
+   * vocabulary. Declare them only when they are a fixed set (a launch flag's
+   * documented values): per-model levels are learned at session setup from
+   * the thought config option and override this list, so stating a guess
+   * here would be validated against — and would lie about — the wrong set.
+   */
+  effortLevels?: EffortLevel[];
   models?: ModelsSpec;
   /** How the harness authenticates itself, when it can. */
   login?: LoginSpec;
@@ -339,6 +349,17 @@ export interface ExecAdapterSpec extends BaseSpec {
    * "not reported", and core merges the latter as a no-op.
    */
   usage?: (line: Line) => Usage | undefined;
+  /**
+   * Billing/quota windows embedded in a line that already means something else
+   * (or in a line that means nothing else at all).
+   *
+   * Same side-band channel as `usage`: each returned window is emitted as its
+   * own `quota` event alongside the line's primary event, so a provider
+   * that reports several windows at once (a short rolling window and a weekly
+   * cap, say) needs no primary rule of its own. Return `undefined` for lines
+   * carrying no window reading. `resetsAt` is epoch milliseconds.
+   */
+  quota?: (line: Line) => QuotaWindow[] | undefined;
 }
 
 export type { AttentionKind, AttentionRequestDraft };

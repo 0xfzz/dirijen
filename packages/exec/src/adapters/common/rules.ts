@@ -8,6 +8,7 @@ import {
   type Command,
   type McpServerStatus,
   type Question,
+  type QuotaWindow,
   type RunOptions,
   toAttentionOptionKind,
   type Usage,
@@ -114,6 +115,17 @@ export function compileRules(
      */
     usage?: (line: Line) => Usage | undefined;
     /**
+     * Billing/quota windows riding on a line that already means something else
+     * (token context is `usage`; this is the provider's usage LIMITS — a short
+     * rolling window, a weekly cap, a monthly allowance).
+     *
+     * Same side-band channel as `usage`: each returned window is emitted as its
+     * own `quota` event. A provider reporting several windows at once needs
+     * no primary rule of its own, so the line keeps whatever primary (or `drop`)
+     * it had and the windows ride along.
+     */
+    quota?: (line: Line) => QuotaWindow[] | undefined;
+    /**
      * A harness-native ask channel (a control frame on stdout). The vendor
      * vocabulary lives in the spec; this layer only knows a frame may be an ask.
      */
@@ -146,6 +158,10 @@ export function compileRules(
     if (opts.usage) {
       const reading = opts.usage(payload);
       if (reading !== undefined) out.push({ type: 'usage', ...reading });
+    }
+    if (opts.quota) {
+      const windows = opts.quota(payload);
+      if (windows) for (const window of windows) out.push({ type: 'quota', ...window });
     }
     return out;
   };
@@ -210,7 +226,9 @@ export function compileRules(
 
     for (const rule of rules) {
       if (rule.when && !rule.when(payload)) continue;
-      if (rule.event === 'drop') return [];
+      // A dropped line has no primary event, but its side-band facts (a quota
+      // window, say) are not noise: emit them on their own.
+      if (rule.event === 'drop') return sidebandEvents(payload);
       if (rule.event === 'permission.request') {
         return opts.structured ? [] : [{ type: 'raw', transport: 'exec', payload }];
       }

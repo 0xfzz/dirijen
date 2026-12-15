@@ -147,6 +147,7 @@ const launchFromOptions = (options: RunOptions): SessionLaunch => ({
   cwd: options.cwd,
   model: options.model,
   permissionMode: options.permissionMode,
+  effort: options.effort,
   addDirs: options.addDirs,
   resume: options.resume,
   fork: options.fork,
@@ -271,6 +272,51 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     signal: AbortSignal,
   ): Promise<string> => {
     let stopReason = 'unknown';
+    // Lifetimes opened by this turn and not yet closed. A background task (or
+    // subagent) may legitimately outlive a NORMAL turn end — the harness
+    // resumes the agent when it finishes — so these are only reconciled when
+    // the turn ends ABNORMALLY (hard interrupt, crash, process death): then
+    // nothing will ever deliver their finish, and leaving them `running`
+    // strands a spinner in the transcript forever. Transports that track
+    // their own open lifetimes (the ACP hold) close theirs first; whatever
+    // is still open here is what they missed, and this is the backstop.
+    const openTasks = new Set<string>();
+    const openSubagents = new Set<string>();
+    const closeOpenLifetimes = (): void => {
+      if (openTasks.size === 0 && openSubagents.size === 0) return;
+      const publish = (event: AgentEvent): void => {
+        const item = bus.publishAgent({
+          sessionId: session.id,
+          adapterId: adapter.id,
+          parentSessionId: session.parentSessionId,
+          turnId: turn.id,
+          event,
+        });
+        session.lastSeq = item.seq;
+        deps.reduce(session, event);
+      };
+      for (const taskId of openTasks) publish({ type: 'task.finished', taskId, status: 'cancelled' });
+      for (const agentId of openSubagents)
+        publish({ type: 'subagent.finished', agentId, status: 'cancelled' });
+      const parts: string[] = [];
+      if (openTasks.size > 0) {
+        parts.push(
+          `${openTasks.size} background task${openTasks.size === 1 ? ' was' : 's were'} still running`,
+        );
+      }
+      if (openSubagents.size > 0) {
+        parts.push(
+          `${openSubagents.size} subagent${openSubagents.size === 1 ? ' was' : 's were'} still running`,
+        );
+      }
+      publish({
+        type: 'notice',
+        level: 'warning',
+        message: `the turn ended while ${parts.join(', ')} — marked cancelled in the transcript`,
+      });
+      openTasks.clear();
+      openSubagents.clear();
+    };
     try {
       for await (const event of await source()) {
         const item = bus.publishAgent({
@@ -282,6 +328,11 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         });
         session.lastSeq = item.seq;
         deps.reduce(session, event);
+
+        if (event.type === 'task.started') openTasks.add(event.taskId);
+        else if (event.type === 'task.finished') openTasks.delete(event.taskId);
+        else if (event.type === 'subagent.started') openSubagents.add(event.agentId);
+        else if (event.type === 'subagent.finished') openSubagents.delete(event.agentId);
 
         if (event.type === 'session.started' && event.model) turn.model = event.model;
         if (event.type === 'text.delta' && !event.agentId) turn.text += event.text;
@@ -304,11 +355,19 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           turnId: turn.id,
           event: { type: 'error', message, fatal: true },
         });
-        return 'error';
+        stopReason = 'error';
       }
     }
     // Caller-initiated aborts must win over any refusal reported by the harness.
-    return signal.aborted ? 'cancelled' : stopReason;
+    const finalReason = signal.aborted ? 'cancelled' : stopReason;
+    // Abnormal end: nothing will ever finish what this turn opened (the
+    // process is being torn down, grace-closed, or already gone), so close
+    // its lifetimes here rather than stranding them at `running`. A normal
+    // completion leaves them open for the harness's own later finish.
+    if (finalReason === 'cancelled' || finalReason === 'error' || finalReason === 'unknown') {
+      closeOpenLifetimes();
+    }
+    return finalReason;
   };
 
   /**
@@ -375,6 +434,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         stopReason: null,
         text: '',
         ...(model ? { model } : {}),
+        ...(opts.effort ? { effort: opts.effort } : {}),
       };
       let markSettled!: () => void;
       const settled = new Promise<void>((resolve) => {
@@ -389,6 +449,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           turnId: turn.id,
           text,
           ...(model ? { model } : {}),
+          ...(opts.effort ? { effort: opts.effort } : {}),
         },
         session.id,
       );

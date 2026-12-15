@@ -9,7 +9,7 @@
  */
 import type { Acceptance, AttentionCapabilities, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
-import type { AgentEvent } from './events.ts';
+import type { AgentEvent, QuotaWindow } from './events.ts';
 import type { McpServerStatus } from './mcp.ts';
 import type { Message } from './message.ts';
 import type { ContractVersion } from './version.ts';
@@ -66,7 +66,12 @@ export interface Capabilities {
   cancel?: boolean;
   /** Gating: `PromptOpts.outputSchema` can be enforced by the harness itself. */
   structuredOutput?: boolean;
-  /** Gating: a reasoning/effort level can be requested (`PromptOpts.effort`). */
+  /**
+   * Gating: a reasoning/effort (thinking) level can be requested — per turn
+   * (`PromptOpts.effort`, `RunOptions.effort`) and as a session selection
+   * (`sessions.setEffort()`). `false` makes either a typed refusal instead of
+   * a silently ignored value.
+   */
   effort?: boolean;
   /** Gating: `adapters.login()` exists — the harness can authenticate itself. */
   login?: boolean;
@@ -231,13 +236,28 @@ export interface RunOptions {
 }
 
 /**
+ * One thinking/effort level an adapter declares statically, in the harness's
+ * own vocabulary (e.g. `low`, `medium`, `high`). The session-level learned
+ * list (`Session.availableEfforts`, from the thought config option a harness
+ * advertises) wins over this declaration when both exist, because which
+ * levels a model offers can change with the model.
+ */
+export interface EffortLevel {
+  id: string;
+  name?: string;
+}
+
+/**
  * The launch facts a long-lived session is opened with: everything a harness
  * process needs before the first turn. Per-turn things (the prompt, attention,
- * attachments, a schema, an effort level) arrive with each `send`.
+ * attachments, a schema) arrive with each `send`; the effort level rides
+ * along because a session's SELECTED level is a launch fact (it is applied
+ * during setup, like the model), while a per-turn override still arrives
+ * with each `send` and wins for that turn.
  */
 export type SessionLaunch = Omit<
   RunOptions,
-  'prompt' | 'attention' | 'attachments' | 'outputSchema' | 'effort' | 'signal'
+  'prompt' | 'attention' | 'attachments' | 'outputSchema' | 'signal'
 >;
 
 /**
@@ -255,7 +275,7 @@ export type SessionLaunch = Omit<
  *   - `steer`        inject text into the running turn (not an answer)
  *   - `interrupt`    the harness's own cancel request; `send` should then end
  *                    with `turn.completed` stopReason `cancelled`
- *   - `setModel` / `setMode`  change for FUTURE turns without restarting
+ *   - `setModel` / `setMode` / `setEffort`  change for FUTURE turns without restarting
  *   - `compact`      summarise the context; yields `compaction` events
  *   - `rollback`     drop the conversation back to before a turn; the native
  *                    turn id is passed because a harness addresses its own turns
@@ -268,6 +288,14 @@ export interface AgentSession {
   interrupt?(): Promise<void>;
   setModel?(model: string): Promise<void>;
   setMode?(mode: string): Promise<void>;
+  /**
+   * Optional guard for mode switches that require restarting the live process
+   * (e.g. modes backed by a CLI launch flag). Return `false` so core closes
+   * and reopens the handle with the new mode instead of calling `setMode`.
+   */
+  canSetMode?(mode: string): boolean;
+  /** Change the thinking/effort level for FUTURE turns, in the harness's vocabulary. */
+  setEffort?(effort: string): Promise<void>;
   compact?(): AsyncIterable<AgentEvent>;
   rollback?(target: { turnId: string; nativeTurnId?: string }): Promise<void>;
   /** Change one configuration option, by its id, for future turns. */
@@ -399,7 +427,24 @@ export interface AgentAdapter {
    * still works, it just cannot validate a model id before a turn runs.
    */
   models?(env?: Record<string, string>): Promise<Model[]>;
+  /**
+   * The account's quota windows (percent used per billing window, with reset
+   * times), asked of the harness directly — NO turn is run to get them.
+   *
+   * Optional, like `models()`: a harness with no way to report quota outside a
+   * turn omits it, and a client must show an honest "not reported" rather than
+   * a guess. Windows a turn reports still arrive as `quota` events; this is
+   * the before-the-first-send reading of the same facts.
+   */
+  quota?(env?: Record<string, string>): Promise<QuotaWindow[]>;
   permissionModes?(): PermissionMode[];
+  /**
+   * The thinking/effort levels this adapter statically declares, in its own
+   * vocabulary. Optional: most harnesses' levels are per-model facts learned
+   * at session setup (the thought config option), which override this list.
+   * `[]` means "none declared", so a UI falls back to the learned list.
+   */
+  effortLevels?(): EffortLevel[];
   /** Configured MCP servers discoverable for `cwd` (pre-turn or config-backed harnesses). */
   listMcpServers?(opts: { cwd?: string; env?: Record<string, string> }): Promise<McpServerStatus[]>;
   /**
@@ -436,6 +481,8 @@ export interface AdapterInfo {
   source: AdapterSource;
   /** What model control this adapter offers. */
   models: { selectable: boolean; listable: boolean };
+  /** Whether this adapter can report quota windows without running a turn. */
+  quota: { reportable: boolean };
   /**
    * Session shape, derived by core from what the adapter implements (not declared):
    * `longLived` = one process across turns (steer, queue and live switches work);
@@ -455,4 +502,10 @@ export interface AdapterInfo {
    * fall back to free text rather than guess a vocabulary.
    */
   permissions: { modes: PermissionMode[] };
+  /**
+   * The thinking/effort levels this adapter statically declares. `[]` means
+   * none declared: levels are then learned per session (and per model) from
+   * what the harness advertises, landing on `Session.availableEfforts`.
+   */
+  effort: { levels: EffortLevel[] };
 }

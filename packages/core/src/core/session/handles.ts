@@ -12,9 +12,10 @@ export interface HandleEntry {
   handle: AgentSession;
   model?: string;
   mode?: string;
+  effort?: string;
 }
 
-export type LiveHandleField = 'model' | 'mode';
+export type LiveHandleField = 'model' | 'mode' | 'effort';
 
 const HANDLE_FIELD_OPS = {
   model: {
@@ -30,6 +31,13 @@ const HANDLE_FIELD_OPS = {
       entry.mode = value;
     },
     setter: (handle: AgentSession) => handle.setMode,
+  },
+  effort: {
+    read: (entry: HandleEntry) => entry.effort,
+    write: (entry: HandleEntry, value: string) => {
+      entry.effort = value;
+    },
+    setter: (handle: AgentSession) => handle.setEffort,
   },
 } as const;
 
@@ -55,6 +63,7 @@ export function launchFor(session: Session, env: Record<string, string> | undefi
     cwd: session.cwd,
     model: session.model,
     permissionMode: session.permissionMode,
+    effort: session.effort,
     addDirs: undefined,
     resume: session.nativeId ?? undefined,
     fork: session.forkFrom ?? undefined,
@@ -116,7 +125,12 @@ export function createHandlePool(ctx: CoreCtx, env: Record<string, string> | und
       );
     }
     const handle = await adapter.openSession(launch);
-    const entry: HandleEntry = { handle, model: launch.model, mode: launch.permissionMode };
+    const entry: HandleEntry = {
+      handle,
+      model: launch.model,
+      mode: launch.permissionMode,
+      effort: launch.effort,
+    };
     handles.set(session.id, entry);
     // A new harness conversation: its id is known now if the harness says so, else
     // on its first event (the reducer records it then).
@@ -149,10 +163,23 @@ export function createHandlePool(ctx: CoreCtx, env: Record<string, string> | und
           entry.model === launch.model || (launch.model !== undefined && entry.handle.setModel !== undefined);
         const modeCanApply =
           entry.mode === launch.permissionMode ||
-          (launch.permissionMode !== undefined && entry.handle.setMode !== undefined);
-        if (modelCanApply && modeCanApply) {
+          (launch.permissionMode !== undefined &&
+            entry.handle.setMode !== undefined &&
+            entry.handle.canSetMode?.(launch.permissionMode) !== false);
+        const effortCanApply =
+          entry.effort === launch.effort ||
+          (launch.effort !== undefined && entry.handle.setEffort !== undefined);
+        if (modelCanApply && modeCanApply && effortCanApply) {
+          const modelChanged = entry.model !== launch.model;
           await syncHandleField(entry, 'model', launch.model);
+          // A model switch resets what the harness is thinking at: the level
+          // applied under the previous model is gone on the new one, so drop
+          // the cached effort and let the sync below re-apply (or validate)
+          // the selection against the new model. Without a live setter the
+          // pre-check above already decided reopening was unnecessary.
+          if (modelChanged && entry.handle.setEffort) entry.effort = undefined;
           await syncHandleField(entry, 'mode', launch.permissionMode);
+          await syncHandleField(entry, 'effort', launch.effort);
         } else {
           await close(session.id);
           entry = undefined;
@@ -177,7 +204,19 @@ export function createHandlePool(ctx: CoreCtx, env: Record<string, string> | und
     async applyLive(sessionId, field, value) {
       const entry = handles.get(sessionId);
       if (!entry) return;
+      if (field === 'mode' && entry.handle.canSetMode?.(value) === false) {
+        // The live process cannot apply this mode change in-band (for example,
+        // a mode backed by a CLI launch flag); close it so the next turn reopens cleanly.
+        await close(sessionId);
+        return;
+      }
+      const before = HANDLE_FIELD_OPS[field].read(entry);
       await syncHandleField(entry, field, value);
+      // Switching the model live resets the harness's thinking level with it:
+      // forget what was applied so the next turn re-applies the selection
+      // (the adapter validates it against the new model) instead of
+      // believing the cached level is still in effect.
+      if (field === 'model' && before !== value && entry.handle.setEffort) entry.effort = undefined;
     },
 
     async closeAll() {

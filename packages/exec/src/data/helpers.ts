@@ -6,8 +6,14 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type CoreCtx, DirijenError, type FailureClass, type Question } from '@dirijen/core/adapter';
-import { isRecord } from './get.ts';
+import {
+  type CoreCtx,
+  DirijenError,
+  type FailureClass,
+  type Question,
+  type QuotaWindow,
+} from '@dirijen/core/adapter';
+import { isRecord, num } from './get.ts';
 
 /**
  * Merge runtime/process env with caller overrides so partial `settings.env`
@@ -88,6 +94,36 @@ export function truncateSessionTitle(text: string | undefined, maxLen = 80): str
   if (normalized.length <= maxLen) return normalized;
   if (maxLen <= 3) return normalized.slice(0, Math.max(0, maxLen));
   return `${normalized.slice(0, maxLen - 3)}...`;
+}
+
+/**
+ * A provider reset time -> epoch milliseconds.
+ *
+ * Providers spell the same instant three ways: an ISO string, epoch seconds,
+ * or epoch milliseconds. Anything else (or a non-positive number) is not a
+ * reading and yields `undefined` rather than a guessed instant.
+ */
+export function epochMillis(value: unknown): number | undefined {
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  const seconds = num(value);
+  return seconds === undefined || seconds <= 0 ? undefined : seconds > 1e11 ? seconds : seconds * 1000;
+}
+
+/** A provider-reported quota status, when it is one of the protocol's three. */
+export function quotaStatus(value: unknown): QuotaWindow['status'] | undefined {
+  return value === 'allowed' || value === 'warning' || value === 'rejected' ? value : undefined;
+}
+
+/** The quota status a used percent implies, when the provider reported none. */
+export function quotaStatusForPercent(usedPercent: number | undefined): QuotaWindow['status'] {
+  return usedPercent === undefined || usedPercent < 90
+    ? 'allowed'
+    : usedPercent >= 100
+      ? 'rejected'
+      : 'warning';
 }
 
 /** Classify a provider/CLI error message into a normalized `FailureClass`. */

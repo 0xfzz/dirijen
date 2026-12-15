@@ -90,6 +90,33 @@ test('mapper — drop removes recognised noise; first match wins', async () => {
   assert.deepEqual(await map('{"type":"other","text":"hi"}'), [{ type: 'text.delta', text: 'hi' }]);
 });
 
+test('mapper — rate-limit windows ride side-band, even on a dropped line', async () => {
+  const map = compileRules(
+    [
+      { event: 'drop', when: (l) => l.type === 'quota_notice' },
+      { event: 'text.delta', when: (l) => l.type === 'text', set: { text: (l) => str(l.text) } },
+    ],
+    {
+      format: 'ndjson',
+      structured: false,
+      attention: NO_ASK,
+      cwd: '/tmp/dj',
+      quota: (l) =>
+        l.type === 'quota_notice' || l.type === 'text'
+          ? [{ status: 'allowed', windowSeconds: 18_000, usedPercent: 40 }]
+          : undefined,
+    },
+  );
+  // The dropped line has no primary event, but its quota window is not noise.
+  assert.deepEqual(await map('{"type":"quota_notice"}'), [
+    { type: 'quota', status: 'allowed', windowSeconds: 18_000, usedPercent: 40 },
+  ]);
+  assert.deepEqual(await map('{"type":"text","text":"hi"}'), [
+    { type: 'text.delta', text: 'hi' },
+    { type: 'quota', status: 'allowed', windowSeconds: 18_000, usedPercent: 40 },
+  ]);
+});
+
 test('mapper — a dotted key builds a nested object (usage rides on turn.completed)', async () => {
   const map = mapper([
     {

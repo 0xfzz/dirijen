@@ -18,9 +18,12 @@ export { get, isRecord, num, obj, str } from './data/get.ts';
 export {
   classifyFailureMessage,
   classifyResumeError,
+  epochMillis,
   extractTextBlocks,
   formatQuestionsDetail,
   mergeRuntimeEnv,
+  quotaStatus,
+  quotaStatusForPercent,
   resolveConfigDir,
   resolveHomeDir,
   sanitizeAuthLabel,

@@ -36,6 +36,7 @@ export function replayMapLine(
     commands: spec.commands,
     mcp: spec.mcp,
     usage: spec.usage,
+    quota: spec.quota,
     control: spec.control,
   });
   return (line) => mapper(line, opts.onReply);

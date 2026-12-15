@@ -29,7 +29,12 @@ export interface PlanStep {
 export interface Usage {
   inputTokens?: number;
   outputTokens?: number;
+  /** Input tokens served from the prompt cache instead of recomputed. */
   cachedInputTokens?: number;
+  /** Input tokens written into the prompt cache on this request or turn. */
+  cacheWriteTokens?: number;
+  /** Tokens spent reasoning rather than answering visibly, when the harness separates them out. */
+  reasoningTokens?: number;
   costUsd?: number;
   /** Tokens currently in the context window, when the harness reports them. */
   contextTokens?: number;
@@ -37,7 +42,41 @@ export interface Usage {
   contextWindow?: number;
 }
 
-/** One thing a session can be configured with, beyond model and mode (ACP config options). */
+/**
+ * One rolling billing/quota window (a short window of hours, a weekly cap, a
+ * monthly allowance, …), as the provider reports it.
+ *
+ * `limitType` is the provider's own label for the window, kept verbatim so a
+ * client can show it without knowing any provider's vocabulary;
+ * `windowSeconds` is the same fact as a duration, so a client can sort and
+ * label windows ("5h", "7d", "30d") without parsing labels back.
+ *
+ * `resetsAt` is epoch milliseconds. `usedPercent` is 0–100.
+ */
+export interface QuotaWindow {
+  status: 'allowed' | 'warning' | 'rejected';
+  limitType?: string;
+  windowSeconds?: number;
+  usedPercent?: number;
+  resetsAt?: number;
+  /**
+   * The window does not currently apply (another window governs right now).
+   * Its percent, if any, is not a measurement and clients must not draw it
+   * as one; the window is still reported, so a dormant window stays
+   * distinguishable from one that was never reported at all.
+   */
+  disabled?: boolean;
+}
+
+/**
+ * One thing a session can be configured with, beyond model and mode (ACP config options).
+ *
+ * The `thought` category is load-bearing beyond display: core derives the
+ * session's thinking/effort state (`availableEfforts` / `activeEffort`) from
+ * the thought option in this list, so a harness that drives its effort level
+ * as a config option (the ACP shape) gets a first-class effort selection
+ * without a second channel.
+ */
 export interface ConfigOption {
   id: string;
   name: string;
@@ -259,14 +298,8 @@ export type AgentEvent =
       reason: string;
       willRetry: boolean;
     }
-  /** Rate-limit state, as the provider reports it. Informational unless `rejected`. */
-  | {
-      type: 'rate_limit';
-      status: 'allowed' | 'warning' | 'rejected';
-      limitType?: string;
-      usedPercent?: number;
-      resetsAt?: number;
-    }
+  /** Rate-limit state for ONE billing/quota window, as the provider reports it. */
+  | ({ type: 'quota' } & QuotaWindow)
   /**
    * Anything unmappable. NEVER dropped, NEVER crashes the mapper. `transport`
    * names whichever channel produced it: `exec` for core's builder, or whatever
@@ -314,7 +347,7 @@ export const AGENT_EVENT_TYPES = [
   'error',
   'notice',
   'retry',
-  'rate_limit',
+  'quota',
   'raw',
 ] as const satisfies readonly AgentEventType[];
 
@@ -335,8 +368,15 @@ export type RuntimeEvent =
     }
   | { type: 'session.state'; sessionId: string; state: HarnessState }
   | { type: 'session.closed'; sessionId: string }
-  /** `model` is what the caller asked for this turn; absent = harness default. */
-  | { type: 'prompt.submitted'; sessionId: string; turnId: string; text: string; model?: string }
+  /** `model`/`effort` are what the caller asked for this turn; absent = harness default. */
+  | {
+      type: 'prompt.submitted';
+      sessionId: string;
+      turnId: string;
+      text: string;
+      model?: string;
+      effort?: string;
+    }
   /** A prompt was accepted while a turn was running, and waits its turn in the queue. */
   | { type: 'prompt.queued'; sessionId: string; text: string; position: number }
   /** Text sent INTO a running turn (a steer). It is user input, so it is in the transcript. */
@@ -351,6 +391,8 @@ export type RuntimeEvent =
   | { type: 'session.model'; sessionId: string; model: string | null }
   /** The session's autonomy mode changed (ch. 9 §9.6). */
   | { type: 'session.mode'; sessionId: string; permissionMode: string | null }
+  /** The session's selected thinking/effort level changed; `null` = harness default. */
+  | { type: 'session.effort'; sessionId: string; effort: string | null }
   /** The command catalogue was (re)advertised. Replayable: a reconnect needs it. */
   | { type: 'session.commands'; sessionId: string; commands: Command[] }
   /** MCP server statuses were discovered or updated for this session. */

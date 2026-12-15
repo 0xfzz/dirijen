@@ -205,7 +205,7 @@ manifest beside the module:
   "id": "muse",
   "displayName": "Muse Code",
   "description": "Drives Muse over NDJSON.",
-  "contractVersion": 1,
+  "contractVersion": 2,
   "entry": "./src/index.ts",          // or ./dist/index.js
   "homepage": "https://example.com/muse",
   "icons": { "light": "./assets/icon-light.svg", "dark": "./assets/icon-dark.svg" },

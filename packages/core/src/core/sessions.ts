@@ -25,7 +25,7 @@ import type {
   Turn,
 } from '../contract/api.ts';
 import type { Command } from '../contract/commands.ts';
-import type { ConfigOption, DirijenEvent } from '../contract/events.ts';
+import type { AgentEvent, ConfigOption, DirijenEvent } from '../contract/events.ts';
 import type { McpServerStatus } from '../contract/mcp.ts';
 import type { Message } from '../contract/message.ts';
 import type { AttentionRouter } from './attention.ts';
@@ -36,6 +36,7 @@ import type { PolicyEngine } from './policy.ts';
 import type { Registry } from './registry.ts';
 import { createSessionFactory } from './session/factory.ts';
 import {
+  assertKnownEffort,
   assertKnownMode,
   assertLaunchable,
   assertPromptable,
@@ -43,6 +44,7 @@ import {
   assertTurnOptions,
   type DeclaredCapability,
   type GatingCapability,
+  knownEfforts,
   requireCapability,
   requireDeclared,
 } from './session/guards.ts';
@@ -82,6 +84,8 @@ export interface Sessions {
   setModel(id: string, model: string | null): Promise<Session>;
   /** Change the autonomy mode for FUTURE turns. Gated by `capabilities.modes`. */
   setMode(id: string, permissionMode: string | null): Promise<Session>;
+  /** Change the thinking/effort level for FUTURE turns. Gated by `capabilities.effort`. */
+  setEffort(id: string, effort: string | null): Promise<Session>;
   /** The command catalogue this session's harness advertised. */
   commands(id: string): Command[];
   /** Branch a session into a new one. Gated by `capabilities.fork`. */
@@ -115,7 +119,10 @@ export interface Sessions {
   importNative(
     adapterId: string,
     nativeId: string,
-    init: Pick<CreateSession, 'cwd' | 'title' | 'model' | 'permissionMode' | 'mcpServers' | 'onNoAnswer'>,
+    init: Pick<
+      CreateSession,
+      'cwd' | 'title' | 'model' | 'permissionMode' | 'effort' | 'mcpServers' | 'onNoAnswer'
+    >,
   ): Session;
   /** Sessions the harness already has. Gated by `session.importable`. */
   listNative(adapterId: string, opts?: { cwd?: string }): Promise<NativeSessionInfo[]>;
@@ -229,6 +236,14 @@ export function createSessions(opts: SessionsOptions): Sessions {
       queue.drain(sessionId, (text, promptOpts) => sessions.prompt(sessionId, text, promptOpts)),
   });
 
+  /** Is `taskId` still `running` in this session's projected transcript? */
+  const hasRunningTask = (id: string, taskId: string): boolean =>
+    project(bus.itemsFor(id)).some((message) =>
+      message.blocks.some(
+        (block) => block.type === 'task' && block.taskId === taskId && block.status === 'running',
+      ),
+    );
+
   /** Load a session and its adapter, optionally enforcing a capability gate. */
   const resolve = (id: string, gate?: CapabilityGate): { session: Session; adapter: AgentAdapter } => {
     const session = lifecycle.require(id);
@@ -238,16 +253,18 @@ export function createSessions(opts: SessionsOptions): Sessions {
     return { session, adapter };
   };
 
-  /** Shared flow for changing a persistent session setting (`model` or `permissionMode`). */
+  /** Shared flow for changing a persistent session setting (`model`, `permissionMode` or `effort`). */
   const updateSetting = async (input: {
     id: string;
     rawValue: string | null;
     gate?: CapabilityGate;
-    field: 'model' | 'permissionMode';
+    field: 'model' | 'permissionMode' | 'effort';
     /** What the harness reported on an EARLIER turn about this same setting. */
-    reportedField: 'activeModel' | 'modeCurrent';
+    reportedField: 'activeModel' | 'modeCurrent' | 'activeEffort';
     /** Telemetry derived from the old setting, also invalidated by the change. */
     clearUsageFields?: readonly (keyof NonNullable<Session['usage']>)[];
+    /** Runs when the value actually changes: facts learned about the OLD value stop being true. */
+    invalidate?: (session: Session) => void;
     liveField: LiveHandleField;
     validate: (adapter: AgentAdapter, session: Session, value: string) => Promise<void> | void;
     publish: (sessionId: string, next: string | null) => void;
@@ -259,6 +276,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       if (next !== null) await turns.applyLive(session.id, input.liveField, next);
       if (next === null) delete session[input.field];
       else session[input.field] = next;
+      input.invalidate?.(session);
     }
     // The report describes the turn that produced it. Once the selection changes
     // it is a claim about the OLD setting, so it must not be shown as active
@@ -360,9 +378,22 @@ export function createSessions(opts: SessionsOptions): Sessions {
         assertSelectable(adapter, promptOpts.model);
         await models.assertKnown(adapter.id, promptOpts.model);
       }
-      assertTurnOptions(adapter, promptOpts);
+      assertTurnOptions(adapter, promptOpts, session);
 
-      const started = turns.start(session, adapter, text, promptOpts);
+      // The session's selected effort rides every turn that does not override
+      // it — unless the harness has since told us the current model offers
+      // nothing (or not that level): some models simply have no adjustable
+      // thinking level, and a stale selection must never fail their turns.
+      // The selection stays recorded and resumes if the model changes back.
+      const knownLevels = knownEfforts(adapter, session);
+      const effortUsable =
+        session.effort !== undefined &&
+        (knownLevels.length === 0 || knownLevels.some((level) => level.id === session.effort));
+      const effectiveOpts: PromptOpts =
+        promptOpts.effort === undefined && effortUsable
+          ? { ...promptOpts, effort: session.effort }
+          : promptOpts;
+      const started = turns.start(session, adapter, text, effectiveOpts);
       if (promptOpts.await !== false) return started.run();
 
       void started.run().catch((error: unknown) => {
@@ -380,6 +411,15 @@ export function createSessions(opts: SessionsOptions): Sessions {
         // The window belongs to the model, not the conversation. Keeping the old
         // one after a switch makes the meter report the previous model's capacity.
         clearUsageFields: ['contextWindow'],
+        // The learned effort catalogue is a per-model fact too. Keeping the
+        // previous model's levels would validate (and send) the selection
+        // against a list this model may not offer; clearing it defers to the
+        // next setup report — or to the declared list — instead. The
+        // selection itself stays recorded and resumes if it applies again.
+        invalidate: (session) => {
+          session.availableEfforts = [];
+          delete session.activeEffort;
+        },
         liveField: 'model',
         validate: async (adapter, _session, next) => {
           assertSelectable(adapter, next);
@@ -403,6 +443,30 @@ export function createSessions(opts: SessionsOptions): Sessions {
         publish: (sessionId, next) =>
           bus.publishRuntime({ type: 'session.mode', sessionId, permissionMode: next }, sessionId),
       }),
+
+    async setEffort(id, effort) {
+      const updated = await updateSetting({
+        id,
+        rawValue: effort,
+        gate: { kind: 'capability', flag: 'effort', feature: 'take a thinking/effort level' },
+        field: 'effort',
+        reportedField: 'activeEffort',
+        liveField: 'effort',
+        validate: (adapter, session, next) => assertKnownEffort(adapter, next, session),
+        publish: (sessionId, next) =>
+          bus.publishRuntime({ type: 'session.effort', sessionId, effort: next }, sessionId),
+      });
+      // Keep the thought config option in step: it is the same fact wearing
+      // the harness's vocabulary, and a client reading either must not see
+      // the two disagree. Clearing (`null`) leaves the option's current
+      // value alone — that is the harness's own report, default included.
+      const next = normalise(effort);
+      if (next !== null) {
+        const thought = (updated.configOptions ?? []).find((option) => option.category === 'thought');
+        if (thought) thought.current = next;
+      }
+      return updated;
+    },
 
     commands: (id) => lifecycle.require(id).commands,
 
@@ -428,6 +492,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
         onNoAnswer: init.onNoAnswer ?? parent.onNoAnswer,
         model: init.model ?? parent.model,
         permissionMode: init.permissionMode ?? parent.permissionMode,
+        effort: init.effort ?? parent.effort,
         ...(mcpServers ? { mcpServers } : {}),
       });
       child.forkFrom = parent.nativeId;
@@ -613,6 +678,14 @@ export function createSessions(opts: SessionsOptions): Sessions {
       await turns.setConfig(session, adapter, optionId, value);
       option.current = value;
       bus.publishRuntime({ type: 'session.config', sessionId: id, key: optionId, value }, id);
+      // The thought option IS the effort selection in the harness's
+      // vocabulary: setting it generically must move the first-class field
+      // too, or the next turn would run at the old level.
+      if (option.category === 'thought' && typeof value === 'string') {
+        session.effort = value;
+        session.activeEffort = value;
+        bus.publishRuntime({ type: 'session.effort', sessionId: id, effort: value }, id);
+      }
       lifecycle.touch(session);
       return session;
     },
@@ -628,12 +701,45 @@ export function createSessions(opts: SessionsOptions): Sessions {
     },
 
     async stopTask(id, taskId) {
-      resolve(id, { kind: 'declared', flag: 'tasks', feature: 'stop a background task' });
+      const { session, adapter } = resolve(id);
       const handle = turns.handleOf(id);
-      if (!handle?.stopTask) {
-        throw new DirijenError('INVALID_STATE', `no live session can stop task '${taskId}'`);
+      if (handle?.stopTask) {
+        // A real stop goes through the harness, so the declaration still gates it.
+        requireDeclared(adapter, 'tasks', 'stop a background task');
+        await handle.stopTask(taskId);
+        return;
       }
-      await handle.stopTask(taskId);
+      // No live handle can stop it. If the transcript still shows the task
+      // running and no turn is in flight, the finish was lost (hard interrupt,
+      // crash, dead process) — reconcile the transcript locally instead of
+      // refusing forever: the block is closed as cancelled, with a notice
+      // saying why. This is transcript hygiene core owns, like `recover()`,
+      // not a harness capability, so it is not gated on `capabilities.tasks`.
+      // Anything else (no such running task, or a turn still running that
+      // could deliver the finish) keeps the refusals below.
+      if (!turns.isRunning(id) && hasRunningTask(id, taskId)) {
+        const finished = bus.publishAgent({
+          sessionId: session.id,
+          adapterId: adapter.id,
+          parentSessionId: session.parentSessionId,
+          event: { type: 'task.finished', taskId, status: 'cancelled' },
+        });
+        const noticed = bus.publishAgent({
+          sessionId: session.id,
+          adapterId: adapter.id,
+          parentSessionId: session.parentSessionId,
+          event: {
+            type: 'notice',
+            level: 'warning',
+            message: `background task '${taskId}' marked cancelled — no live session could stop it`,
+          },
+        });
+        session.lastSeq = noticed.seq ?? finished.seq;
+        store.putSession(session);
+        return;
+      }
+      requireDeclared(adapter, 'tasks', 'stop a background task');
+      throw new DirijenError('INVALID_STATE', `no live session can stop task '${taskId}'`);
     },
 
     async mcpServers(id, mcpOpts) {
@@ -769,6 +875,53 @@ export function createSessions(opts: SessionsOptions): Sessions {
         if (midTurn.includes(session.state)) {
           session.state = 'unknown';
           session.updatedAt = now();
+        }
+        // Lifetimes the previous process left at `running` in the transcript:
+        // their finish died with it (hard kill, crash) and no new process will
+        // ever deliver it — the queue that carried it is gone. Close them as
+        // cancelled in the log (idempotent: a second boot finds none open),
+        // with one notice saying so, instead of stranding a spinner that
+        // repaints on every load. Skipped while a turn is running (cannot
+        // happen at startup, but `recover()` must never rewrite under one).
+        if (!turns.isRunning(session.id)) {
+          const openTasks = new Set<string>();
+          const openSubagents = new Set<string>();
+          for (const message of project(bus.itemsFor(session.id))) {
+            for (const block of message.blocks) {
+              if (block.type === 'task' && block.status === 'running') openTasks.add(block.taskId);
+              else if (block.type === 'subagent' && block.status === 'running')
+                openSubagents.add(block.agentId);
+            }
+          }
+          if (openTasks.size > 0 || openSubagents.size > 0) {
+            const publish = (event: AgentEvent): void => {
+              const item = bus.publishAgent({
+                sessionId: session.id,
+                adapterId: session.adapterId,
+                parentSessionId: session.parentSessionId,
+                event,
+              });
+              session.lastSeq = item.seq;
+            };
+            for (const taskId of openTasks) publish({ type: 'task.finished', taskId, status: 'cancelled' });
+            for (const agentId of openSubagents) {
+              publish({ type: 'subagent.finished', agentId, status: 'cancelled' });
+            }
+            const parts: string[] = [];
+            if (openTasks.size > 0) {
+              parts.push(`${openTasks.size} background task${openTasks.size === 1 ? '' : 's'} still running`);
+            }
+            if (openSubagents.size > 0) {
+              parts.push(
+                `${openSubagents.size} subagent${openSubagents.size === 1 ? '' : 's'} still running`,
+              );
+            }
+            publish({
+              type: 'notice',
+              level: 'warning',
+              message: `marked ${parts.join(', ')} cancelled on startup — still running when the previous runtime stopped`,
+            });
+          }
         }
         store.putSession(session);
       }

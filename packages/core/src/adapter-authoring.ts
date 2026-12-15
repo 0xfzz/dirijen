@@ -182,7 +182,8 @@ export function withLaunchEnv(
     ...fixed,
   });
 
-  const { openSession, models, login, listNativeSessions, readNativeHistory, listMcpServers } = adapter;
+  const { openSession, models, quota, login, listNativeSessions, readNativeHistory, listMcpServers } =
+    adapter;
 
   return {
     ...adapter,
@@ -192,6 +193,7 @@ export function withLaunchEnv(
       ? { openSession: (launch) => openSession({ ...launch, env: mergeEnv(launch.env) }) }
       : {}),
     ...(models ? { models: (callerEnv) => models(mergeEnv(callerEnv)) } : {}),
+    ...(quota ? { quota: (callerEnv) => quota(mergeEnv(callerEnv)) } : {}),
     ...(login ? { login: (opts) => login({ ...opts, env: mergeEnv(opts?.env) }) } : {}),
     ...(listNativeSessions
       ? { listNativeSessions: (opts) => listNativeSessions({ ...opts, env: mergeEnv(opts.env) }) }

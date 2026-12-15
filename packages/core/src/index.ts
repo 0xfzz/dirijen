@@ -63,6 +63,7 @@ export type {
   DirijenEvent,
   EventFilter,
   PlanStep,
+  QuotaWindow,
   RuntimeEvent,
   StreamItem,
   Usage,

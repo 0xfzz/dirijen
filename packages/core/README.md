@@ -120,6 +120,8 @@ bun ../cli/src/cli.ts adapters --adapter @dirijen/adapter-claude   # load a wrap
 DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy bun ../cli/src/cli.ts adapters
 ```
 
+The `test/*.property.test.ts` files are executable invariants, not proofs: [fast-check](https://fast-check.dev/) (a **dev** dependency only — core stays zero-runtime-dependency) generates rule sets, state pairs, and event streams and asserts the claims the module headers make — most-restrictive-wins policy resolution in any order, wildcard allows never stretching over compound commands or escaping paths, FSM reachability, and transcript projection (delta concatenation, tool folding, rollback/session cuts, replay determinism). They complement, and do not replace, the example-based tests. On failure fast-check prints a shrunk counterexample with a `seed`; reproduce a found case by passing that seed to `fc.assert`.
+
 ## Documentation
 
 | Doc | What is in it |

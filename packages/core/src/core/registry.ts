@@ -87,7 +87,9 @@ export function toAdapterInfo(
       selectable: adapter.capabilities.selectModel !== false,
       listable: typeof adapter.models === 'function',
     },
+    quota: { reportable: typeof adapter.quota === 'function' },
     permissions: { modes: adapter.permissionModes?.() ?? [] },
+    effort: { levels: adapter.effortLevels?.() ?? [] },
     session: {
       longLived: typeof adapter.openSession === 'function',
       importable: typeof adapter.listNativeSessions === 'function',
