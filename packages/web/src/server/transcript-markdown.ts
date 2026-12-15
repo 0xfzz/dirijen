@@ -104,7 +104,14 @@ registerBlockFormatter('retry', (lines, block) => {
 });
 
 registerBlockFormatter('usage', (lines, block) => {
-  lines.push('', `_usage: ${JSON.stringify(block)}_`);
+  // Token figures for this reading, as structured key/value pairs — the export
+  // is a record, so exact numbers beat a raw JSON dump of the block shape.
+  const { type: _type, ...fields } = block;
+  const summary = Object.entries(fields)
+    .filter(([, value]) => value !== undefined)
+    .map(([field, value]) => `${field}: ${String(value)}`)
+    .join(' · ');
+  lines.push('', `_usage: ${summary === '' ? 'no figures reported' : summary}_`);
 });
 
 registerBlockFormatter('error', (lines, block) => {

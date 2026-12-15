@@ -6,6 +6,7 @@ import type {
   AdapterInstallResponse,
   AdapterModelsResponse,
   AdapterNativeResponse,
+  AdapterQuotaResponse,
   AdaptersListResponse,
   AdapterToggleResponse,
   CommandsResponse,
@@ -26,6 +27,8 @@ export interface AdapterApi {
   adapters(): Promise<AdaptersListResponse>;
   adapter(id: string): Promise<AdapterGetResponse>;
   adapterModels(id: string, opts?: { refresh?: boolean }): Promise<AdapterModelsResponse>;
+  /** Quota windows reported without running a turn (`[]` = not reported). */
+  adapterQuota(id: string): Promise<AdapterQuotaResponse>;
   adapterNative(id: string, opts?: { cwd?: string }): Promise<AdapterNativeResponse>;
   adapterCommands(id: string, opts?: { cwd?: string }): Promise<CommandsResponse>;
   adapterMcpServers(id: string, opts?: { cwd?: string }): Promise<McpStatusResponse>;
@@ -52,6 +55,7 @@ export function createAdapterApi(transport: HttpTransport): AdapterApi {
     adapter: (id) => transport.call('GET', `/api/adapters/${enc(id)}`),
     adapterModels: (id, opts = {}) =>
       transport.call('GET', `/api/adapters/${enc(id)}/models${query({ refresh: opts.refresh })}`),
+    adapterQuota: (id) => transport.call('GET', `/api/adapters/${enc(id)}/quota`),
     adapterNative: (id, opts = {}) =>
       transport.call('GET', `/api/adapters/${enc(id)}/native${query({ cwd: opts.cwd })}`),
     adapterCommands: (id, opts = {}) =>

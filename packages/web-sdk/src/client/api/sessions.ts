@@ -17,6 +17,7 @@ import type {
   SessionResponse,
   SessionsListResponse,
   SetConfigBody,
+  SetEffortBody,
   SetModeBody,
   SetModelBody,
   SetSessionWorkspaceBody,
@@ -38,6 +39,7 @@ export interface SessionApi {
   closeSession(id: string): Promise<void>;
   setModel(id: string, body: SetModelBody): Promise<SessionResponse>;
   setMode(id: string, body: SetModeBody): Promise<SessionResponse>;
+  setEffort(id: string, body: SetEffortBody): Promise<SessionResponse>;
   setConfig(id: string, body: SetConfigBody): Promise<SessionResponse>;
   commands(id: string): Promise<CommandsResponse>;
   mcpServers(id: string, opts?: { refresh?: boolean }): Promise<McpStatusResponse>;
@@ -105,6 +107,7 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
     closeSession: (id) => transport.call('POST', `/api/sessions/${enc(id)}/close`),
     setModel: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/model`, body),
     setMode: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/mode`, body),
+    setEffort: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/effort`, body),
     setConfig: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/config`, body),
     commands: (id) => transport.call('GET', `/api/sessions/${enc(id)}/commands`),
     mcpServers: (id, opts = {}) =>

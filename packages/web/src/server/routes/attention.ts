@@ -186,9 +186,28 @@ export const attentionRoutes: WireModule = {
             { sessionId, text: nextPrompt, source: 'attention' },
             { status: 409, code: 'INVALID_STATE', reason: 'prompt rejected by plugin hook' },
           );
-          const turn = await dirijen.sessions.prompt(sessionId, text, { await: false });
-          await clientState.onPromptSubmitted(sessionId);
-          await runAfterHook(hooks, 'session.afterPrompt', { sessionId, turn, source: 'attention' });
+          const liveSession = await dirijen.sessions.get(sessionId);
+          const isBusy = liveSession.state === 'working' || liveSession.state === 'starting';
+          const promptPromise = dirijen.sessions.prompt(sessionId, text, {
+            await: false,
+            onBusy: 'queue',
+          });
+          if (isBusy) {
+            void promptPromise
+              .then(async (turn) => {
+                await clientState.onPromptSubmitted(sessionId);
+                await runAfterHook(hooks, 'session.afterPrompt', {
+                  sessionId,
+                  turn,
+                  source: 'attention',
+                });
+              })
+              .catch(() => {});
+          } else {
+            const turn = await promptPromise;
+            await clientState.onPromptSubmitted(sessionId);
+            await runAfterHook(hooks, 'session.afterPrompt', { sessionId, turn, source: 'attention' });
+          }
         }
       }
       return c.json({ acceptance, requestId, sessionId }, 200);

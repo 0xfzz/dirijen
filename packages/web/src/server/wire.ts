@@ -268,6 +268,11 @@ export function createFetchWire(deps: WireDeps): FetchWire {
             headers: {
               ...SECURITY_RESPONSE_HEADERS,
               'content-type': 'text/plain; charset=utf-8',
+              // A missing asset is transient by nature (mid-rebuild race,
+              // just-deployed version skew): never let a proxy/edge cache
+              // pin this 404 — the same URL must recover the moment the
+              // asset exists, not hours later when the edge TTL expires.
+              'cache-control': 'no-store',
             },
           });
         }

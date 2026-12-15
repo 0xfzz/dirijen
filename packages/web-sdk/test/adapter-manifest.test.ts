@@ -23,7 +23,7 @@ test('validateAdapterManifest accepts a manifest and every field a host needs', 
     id: 'my-agent',
     displayName: 'My Agent',
     description: 'Drives my-agent over NDJSON.',
-    contractVersion: 1,
+    contractVersion: 2,
     entry: './src/index.ts',
     icons: { light: './assets/icon-light.svg', dark: './assets/icon-dark.svg' },
     settingsSchema: {
@@ -41,7 +41,7 @@ test('validateAdapterManifest reports every problem, not just the first', () => 
   const problems = validateAdapterManifest({
     id: 'My Agent',
     displayName: '',
-    contractVersion: 2,
+    contractVersion: 1, // stale on purpose: one of the six problems
     entry: '/abs/path/index.ts',
     icons: { light: '../escape.svg' },
     settingsSchema: { type: 'object', properties: { bad: { type: 'date' } } },
@@ -49,7 +49,7 @@ test('validateAdapterManifest reports every problem, not just the first', () => 
   assert.ok(problems.length >= 6, problems.join('\n'));
   assert.ok(problems.some((problem) => problem.includes('lowercase slug')));
   assert.ok(problems.some((problem) => problem.includes('displayName')));
-  assert.ok(problems.some((problem) => problem.includes('contractVersion must be 1')));
+  assert.ok(problems.some((problem) => problem.includes('contractVersion must be 2')));
   assert.ok(problems.some((problem) => problem.includes('entry must be relative')));
   assert.ok(problems.some((problem) => problem.includes('icons.light must not escape')));
   assert.ok(problems.some((problem) => problem.includes('not a supported setting type')));
@@ -58,12 +58,12 @@ test('validateAdapterManifest reports every problem, not just the first', () => 
 test('validateAdapterManifest rejects a non-object and an array-shaped schema', () => {
   assert.deepEqual(validateAdapterManifest(null), ['manifest must be an object']);
   assert.ok(
-    validateAdapterManifest({ id: 'ok', displayName: 'Ok', contractVersion: 1, entry: 'x.ts' }).length === 0,
+    validateAdapterManifest({ id: 'ok', displayName: 'Ok', contractVersion: 2, entry: 'x.ts' }).length === 0,
   );
   const problems = validateAdapterManifest({
     id: 'ok',
     displayName: 'Ok',
-    contractVersion: 1,
+    contractVersion: 2,
     entry: 'x.ts',
     settingsSchema: { type: 'array' as never },
   });

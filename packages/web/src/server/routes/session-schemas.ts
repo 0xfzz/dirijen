@@ -23,6 +23,7 @@ export const createSessionSchema = v.object({
   cwd: nonBlankString,
   model: v.optional(v.string()),
   permissionMode: v.optional(v.string()),
+  effort: v.optional(v.string()),
   title: v.optional(v.string()),
   workspaceId: nonBlankString,
   onNoAnswer: v.optional(onNoAnswerSchema),
@@ -57,6 +58,10 @@ export const setModeSchema = v.object({
   permissionMode: v.nullable(v.string()),
 });
 
+export const setEffortSchema = v.object({
+  effort: v.nullable(v.string()),
+});
+
 export const setConfigSchema = v.object({
   optionId: v.pipe(
     v.string(),
@@ -70,6 +75,7 @@ export const forkSchema = v.object({
   title: v.optional(v.string()),
   model: v.optional(v.string()),
   permissionMode: v.optional(v.string()),
+  effort: v.optional(v.string()),
   onNoAnswer: v.optional(onNoAnswerSchema),
 });
 

@@ -38,6 +38,7 @@ import type {
   Model,
   PolicyIntent,
   PromptOpts,
+  QuotaWindow,
   Turn,
   Usage,
 } from '@dirijen/core';
@@ -300,6 +301,7 @@ export type AdapterSummary = Pick<
   | 'source'
   | 'attention'
   | 'capabilities'
+  | 'effort'
   | 'auth'
   | 'session'
   | 'iconUrls'
@@ -308,6 +310,7 @@ export type AdapterSummary = Pick<
 export type AdaptersListResponse = DecoratedAdapterInfo[];
 export type AdapterGetResponse = DecoratedAdapterInfo;
 export type AdapterModelsResponse = Result<B['adapters']['models']>;
+export type AdapterQuotaResponse = Result<B['adapters']['quota']>;
 export type AdapterNativeResponse = Result<B['adapters']['listNative']>;
 export type LoginResponse = LoginResult;
 
@@ -424,6 +427,7 @@ export interface ForkBody {
   title?: string;
   model?: string;
   permissionMode?: string;
+  effort?: string;
   onNoAnswer?: ForkOptions['onNoAnswer'];
 }
 
@@ -462,6 +466,10 @@ export interface SetModelBody {
 
 export interface SetModeBody {
   permissionMode: string | null;
+}
+
+export interface SetEffortBody {
+  effort: string | null;
 }
 
 export interface SetConfigBody {
@@ -576,6 +584,7 @@ export type {
   Model,
   PolicyIntent,
   PromptOpts,
+  QuotaWindow,
   Turn,
   Usage,
 };

@@ -46,7 +46,7 @@ const manifest = {
   id,
   displayName,
   description: `${displayName} for Dirijen.`,
-  contractVersion: 1,
+  contractVersion: 2,
   entry: './src/index.ts',
   icons: { light: './assets/icon-light.svg', dark: './assets/icon-dark.svg' },
   settingsSchema: {

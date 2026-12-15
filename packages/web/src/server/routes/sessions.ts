@@ -75,6 +75,7 @@ export const sessionRoutes: WireModule = {
         cwd: createBody.cwd,
         ...(createBody.model !== undefined ? { model: createBody.model } : {}),
         ...(createBody.permissionMode !== undefined ? { permissionMode: createBody.permissionMode } : {}),
+        ...(createBody.effort !== undefined ? { effort: createBody.effort } : {}),
         ...(createBody.title !== undefined ? { title: createBody.title } : {}),
         ...(createBody.onNoAnswer !== undefined ? { onNoAnswer: createBody.onNoAnswer } : {}),
       });
@@ -202,6 +203,7 @@ export const sessionRoutes: WireModule = {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.model !== undefined ? { model: body.model } : {}),
         ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
+        ...(body.effort !== undefined ? { effort: body.effort } : {}),
         ...(body.onNoAnswer !== undefined ? { onNoAnswer: body.onNoAnswer } : {}),
       });
       const { session: forked } = await runAfterHook(hooks, 'session.afterCreate', {

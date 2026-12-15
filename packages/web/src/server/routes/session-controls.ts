@@ -11,6 +11,7 @@ import {
   renameSchema,
   rollbackSchema,
   setConfigSchema,
+  setEffortSchema,
   setModelSchema,
   setModeSchema,
   setWorkspaceSchema,
@@ -52,6 +53,24 @@ export const sessionControlsRoutes: WireModule = {
       const { session } = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'mode' as const,
+        session: clientState.decorateSession(updated),
+      });
+      return c.json(session, 200);
+    });
+
+    app.post('/api/sessions/:id/effort', async (c) => {
+      const id = c.req.param('id');
+      const body = await parseJsonBody(c, setEffortSchema);
+      const hooked = await runBeforeHook(
+        hooks,
+        'session.beforeUpdate',
+        { sessionId: id, action: 'effort' as const, effort: body.effort },
+        { status: 400, code: 'INVALID_BODY', reason: 'effort change rejected by plugin hook' },
+      );
+      const updated = await dirijen.sessions.setEffort(id, hooked.effort);
+      const { session } = await runAfterHook(hooks, 'session.afterUpdate', {
+        sessionId: id,
+        action: 'effort' as const,
         session: clientState.decorateSession(updated),
       });
       return c.json(session, 200);

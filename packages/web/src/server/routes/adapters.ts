@@ -97,6 +97,10 @@ export const adapterRoutes: WireModule = {
       return c.json(await dirijen.adapters.models(c.req.param('id'), { refresh }));
     });
 
+    app.get('/api/adapters/:id/quota', async (c) => {
+      return c.json(await dirijen.adapters.quota(c.req.param('id')));
+    });
+
     app.get('/api/adapters/:id/native', async (c) => {
       const q = parseQuery(c, nativeQuerySchema);
       return c.json(await dirijen.adapters.listNative(c.req.param('id'), q.cwd ? { cwd: q.cwd } : {}));

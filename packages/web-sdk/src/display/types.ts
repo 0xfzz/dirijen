@@ -64,6 +64,8 @@ export interface DisplayContext {
   readonly capabilities?: AttentionCapabilities;
   readonly compact: boolean;
   readonly plain?: boolean;
+  /** When the carrying message/block started (epoch ms); ages running blocks. */
+  readonly startedAt?: number;
 }
 
 /** A declarative, theme-token-aware UI primitive. */
