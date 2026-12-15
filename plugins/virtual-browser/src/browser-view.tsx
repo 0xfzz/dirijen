@@ -1,0 +1,669 @@
+import { usePluginSdk, usePluginSettings, usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  IconButton,
+  Input,
+  Select,
+  useToast,
+} from '@dirijen/web-sdk/ui';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowSquareOut,
+  ArrowsClockwise,
+  Browser,
+  Power,
+  SpinnerGap,
+  WarningCircle,
+} from '@phosphor-icons/react';
+import {
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  type BrowserFrameResponse,
+  type BrowserInputEvent,
+  type BrowserStatus,
+  mapClientPoint,
+  normalizeSettings,
+  normalizeTargetUrl,
+  PLUGIN_ID,
+  pushHistory,
+  VIEWPORT_PRESETS,
+  type VirtualBrowserSettings,
+} from './shared.ts';
+
+const API_BASE = `/api/plugins/${PLUGIN_ID}`;
+const QUICK_PICKS = [
+  'http://localhost:3000/',
+  'http://localhost:5173/',
+  'http://localhost:8080/',
+  'http://127.0.0.1:8788/',
+] as const;
+const FRAME_POLL_TIMEOUT_MS = 12_000;
+const MOVE_THROTTLE_MS = 40;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** SPA navigation to the plugin's overlay page through the host router. */
+export function openVirtualBrowserPage(): void {
+  if (window.location.pathname !== '/browser') {
+    window.history.pushState(null, '', '/browser');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
+}
+
+export interface BrowserViewProps {
+  readonly variant: 'page' | 'panel';
+  /** Panel surfaces only poll while the inspector panel is open. */
+  readonly active?: boolean;
+  /** Full-page surface launches Chromium on arrival; panels wait for Open. */
+  readonly autoOpen?: boolean;
+  readonly onBack?: (() => void) | undefined;
+  readonly onOpenFullPage?: (() => void) | undefined;
+}
+
+export function BrowserView({
+  variant,
+  active = true,
+  autoOpen = false,
+  onBack,
+  onOpenFullPage,
+}: BrowserViewProps) {
+  const sdk = usePluginSdk();
+  const toast = useToast();
+  const [rawSettings] = usePluginSettings<VirtualBrowserSettings>();
+  const settings = useMemo(() => normalizeSettings(rawSettings), [rawSettings]);
+  const [storedLastUrl, setStoredLastUrl, lastUrlState] = usePluginStorage<string>('last-url', {
+    scope: 'global',
+    defaultValue: settings.defaultUrl,
+    normalize: (raw) => (typeof raw === 'string' ? raw : undefined),
+  });
+  const [history, setHistory] = usePluginStorage<string[]>('history', {
+    scope: 'global',
+    defaultValue: [],
+    normalize: (raw) =>
+      Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === 'string') : undefined,
+  });
+
+  const [status, setStatus] = useState<BrowserStatus | null>(null);
+  const [frameSrc, setFrameSrc] = useState<string | null>(null);
+  const [address, setAddress] = useState(settings.defaultUrl);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const seqRef = useRef(0);
+  const addressFocusedRef = useRef(false);
+  const addressEditedRef = useRef(false);
+  const autoOpenAttemptedRef = useRef(false);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const lastMoveSentRef = useRef(0);
+  const inputChainRef = useRef<Promise<void>>(Promise.resolve());
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const apiCall = useCallback(
+    <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (sdk.api === undefined) {
+        return Promise.reject(new Error('Plugin API is unavailable in this host.'));
+      }
+      return sdk.api.call<T>(method, path, body);
+    },
+    [sdk],
+  );
+
+  const running = status?.state === 'running';
+  const currentViewport = status?.viewport ?? {
+    width: settings.viewportWidth,
+    height: settings.viewportHeight,
+  };
+  const presetValue =
+    VIEWPORT_PRESETS.find(
+      (preset) => preset.width === currentViewport.width && preset.height === currentViewport.height,
+    )?.id ?? 'custom';
+
+  // Address bar mirrors the live page URL unless the user is typing in it.
+  const statusUrl = status?.url;
+  useEffect(() => {
+    if (!addressFocusedRef.current && statusUrl !== undefined && statusUrl !== 'about:blank') {
+      setAddress(statusUrl);
+      addressEditedRef.current = false;
+    }
+  }, [statusUrl]);
+
+  // Before anything runs, seed the address bar from the last visited page.
+  useEffect(() => {
+    if (lastUrlState.loading || running || addressEditedRef.current) return;
+    const seeded = normalizeTargetUrl(storedLastUrl) ?? settings.defaultUrl;
+    setAddress((current) => (current === settings.defaultUrl ? seeded : current));
+  }, [lastUrlState.loading, storedLastUrl, running, settings.defaultUrl]);
+
+  // Initial status snapshot (do not overwrite a newer frame-loop snapshot).
+  useEffect(() => {
+    let cancelled = false;
+    void apiCall<BrowserStatus>('GET', `${API_BASE}/status`)
+      .then((next) => {
+        if (!cancelled && seqRef.current === 0) setStatus(next);
+      })
+      .catch((fetchError: unknown) => {
+        if (!cancelled)
+          setError(`Could not reach the virtual-browser plugin on the server: ${errorText(fetchError)}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiCall]);
+
+  // Long-poll screencast frames. When nothing is running the server answers
+  // immediately, so the loop backs off instead of spinning.
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void (async () => {
+      while (!cancelled) {
+        try {
+          const frame = await apiCall<BrowserFrameResponse>(
+            'GET',
+            `${API_BASE}/frame?after=${seqRef.current}&timeout=${FRAME_POLL_TIMEOUT_MS}`,
+          );
+          if (cancelled) return;
+          seqRef.current = frame.seq;
+          setStatus(frame);
+          if (frame.dataBase64 !== null && frame.dataBase64 !== '') {
+            setFrameSrc(`data:image/jpeg;base64,${frame.dataBase64}`);
+          }
+          await sleep(frame.state === 'running' ? 100 : 1500);
+        } catch {
+          if (cancelled) return;
+          await sleep(2000);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [active, apiCall]);
+
+  const rememberUrl = useCallback(
+    (url: string): void => {
+      void setStoredLastUrl(url).catch(() => undefined);
+      void setHistory((previous) => pushHistory(previous, url)).catch(() => undefined);
+    },
+    [setStoredLastUrl, setHistory],
+  );
+
+  const runAction = useCallback(
+    async (action: () => Promise<BrowserStatus>, failureMessage: string): Promise<void> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const next = await action();
+        setStatus(next);
+        if (next.url !== 'about:blank') rememberUrl(next.url);
+      } catch (actionError) {
+        const message = errorText(actionError);
+        setError(message);
+        toast.push(`${failureMessage}: ${message}`, 'destructive');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [rememberUrl, toast],
+  );
+
+  const openBrowser = useCallback(
+    (target: string): Promise<void> => {
+      const normalized = normalizeTargetUrl(target);
+      if (normalized === null) {
+        setError('Enter a valid http(s) address, e.g. http://localhost:5173');
+        return Promise.resolve();
+      }
+      addressEditedRef.current = false;
+      setAddress(normalized);
+      rememberUrl(normalized);
+      const { viewportWidth, viewportHeight } = settingsRef.current;
+      return runAction(
+        () =>
+          apiCall<BrowserStatus>('POST', `${API_BASE}/open`, {
+            url: normalized,
+            viewportWidth,
+            viewportHeight,
+          }),
+        'Could not start the virtual browser',
+      );
+    },
+    [apiCall, rememberUrl, runAction],
+  );
+
+  // The full page surface opens Chromium on arrival (using the last page);
+  // the compact panel stays cold until its own Open button is pressed.
+  useEffect(() => {
+    if (!autoOpen || autoOpenAttemptedRef.current || !active) return;
+    if (status === null || status.state !== 'stopped' || lastUrlState.loading) return;
+    autoOpenAttemptedRef.current = true;
+    void openBrowser(normalizeTargetUrl(storedLastUrl) ?? settings.defaultUrl);
+  }, [active, autoOpen, lastUrlState.loading, openBrowser, settings.defaultUrl, status, storedLastUrl]);
+
+  const submitAddress = (event: FormEvent): void => {
+    event.preventDefault();
+    const target = address.trim();
+    if (target === '') return;
+    if (running) {
+      const normalized = normalizeTargetUrl(target);
+      if (normalized === null) {
+        setError('Enter a valid http(s) address, e.g. http://localhost:5173');
+        return;
+      }
+      addressEditedRef.current = false;
+      rememberUrl(normalized);
+      void runAction(
+        () => apiCall<BrowserStatus>('POST', `${API_BASE}/navigate`, { url: normalized }),
+        'Navigation failed',
+      );
+    } else {
+      void openBrowser(target);
+    }
+  };
+
+  const reload = (): void => {
+    if (!running || busy) return;
+    void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/reload`, {}), 'Reload failed');
+  };
+
+  const stopBrowser = (): void => {
+    setFrameSrc(null);
+    void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/stop`, {}), 'Could not stop the browser')
+      .then(() => setFrameSrc(null))
+      .catch(() => undefined);
+  };
+
+  const applyPreset = (presetId: string): void => {
+    const preset = VIEWPORT_PRESETS.find((entry) => entry.id === presetId);
+    if (preset === undefined) return;
+    if (running) {
+      void runAction(
+        () =>
+          apiCall<BrowserStatus>('POST', `${API_BASE}/viewport`, {
+            width: preset.width,
+            height: preset.height,
+          }),
+        'Could not resize the virtual viewport',
+      );
+    }
+  };
+
+  const sendInput = useCallback(
+    (event: BrowserInputEvent): void => {
+      // Serialize so down/move/up and key sequences keep their order.
+      inputChainRef.current = inputChainRef.current
+        .then(() => apiCall('POST', `${API_BASE}/input`, event))
+        .then(() => undefined)
+        .catch(() => undefined);
+    },
+    [apiCall],
+  );
+
+  const pointFor = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } => {
+      const rect = viewportRef.current?.getBoundingClientRect();
+      const viewport = status?.viewport ?? {
+        width: settingsRef.current.viewportWidth,
+        height: settingsRef.current.viewportHeight,
+      };
+      if (rect === undefined) return { x: 0, y: 0 };
+      return mapClientPoint({
+        offsetX: clientX - rect.left,
+        offsetY: clientY - rect.top,
+        rectWidth: rect.width,
+        rectHeight: rect.height,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
+      });
+    },
+    [status?.viewport],
+  );
+
+  // Wheel needs a non-passive listener so page scroll does not chain to the host.
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (element === null || !running) return;
+    const onWheel = (event: WheelEvent): void => {
+      event.preventDefault();
+      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+      const point = pointFor(event.clientX, event.clientY);
+      sendInput({ type: 'wheel', ...point, deltaX: event.deltaX * factor, deltaY: event.deltaY * factor });
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [pointFor, running, sendInput]);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!running) return;
+    event.currentTarget.focus({ preventScroll: true });
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Capture is a nicety for drags that leave the frame.
+    }
+    const point = pointFor(event.clientX, event.clientY);
+    sendInput({
+      type: 'mouse',
+      action: 'down',
+      ...point,
+      button: event.button === 1 ? 'middle' : event.button === 2 ? 'right' : 'left',
+      clickCount: Math.max(1, event.detail),
+    });
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!running) return;
+    const now = Date.now();
+    if (now - lastMoveSentRef.current < MOVE_THROTTLE_MS) return;
+    lastMoveSentRef.current = now;
+    const point = pointFor(event.clientX, event.clientY);
+    sendInput({
+      type: 'mouse',
+      action: 'move',
+      ...point,
+      ...(event.buttons > 0
+        ? { button: (event.buttons & 4) !== 0 ? 'middle' : (event.buttons & 2) !== 0 ? 'right' : 'left' }
+        : {}),
+    });
+  };
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!running) return;
+    const point = pointFor(event.clientX, event.clientY);
+    sendInput({
+      type: 'mouse',
+      action: 'up',
+      ...point,
+      button: event.button === 1 ? 'middle' : event.button === 2 ? 'right' : 'left',
+      clickCount: Math.max(1, event.detail),
+    });
+  };
+
+  const onViewportKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (!running) return;
+    const key = event.key === 'Spacebar' ? ' ' : event.key;
+    const handled =
+      key.length === 1 ||
+      [
+        'Enter',
+        'Backspace',
+        'Tab',
+        'Escape',
+        'Delete',
+        'ArrowLeft',
+        'ArrowUp',
+        'ArrowRight',
+        'ArrowDown',
+        'Home',
+        'End',
+        'PageUp',
+        'PageDown',
+        ' ',
+      ].includes(key) ||
+      /^F\d{1,2}$/.test(key);
+    if (!handled) return;
+    event.preventDefault();
+    sendInput({
+      type: 'key',
+      key,
+      ...(event.ctrlKey ? { control: true } : {}),
+      ...(event.altKey ? { alt: true } : {}),
+      ...(event.metaKey ? { meta: true } : {}),
+      ...(event.shiftKey ? { shift: true } : {}),
+    });
+  };
+
+  const shownError = error ?? status?.error ?? null;
+  const stateBadge =
+    status === null
+      ? { label: 'Checking…', variant: 'outline' as const }
+      : status.state === 'running'
+        ? { label: 'Running', variant: 'success-subtle' as const }
+        : status.state === 'starting'
+          ? { label: 'Starting…', variant: 'info-subtle' as const }
+          : status.state === 'error'
+            ? { label: 'Error', variant: 'destructive-subtle' as const }
+            : { label: 'Stopped', variant: 'outline' as const };
+
+  const isPage = variant === 'page';
+
+  return (
+    <div data-slot="virtual-browser" className="flex h-full min-h-0 flex-col bg-background text-foreground">
+      {isPage ? (
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+          {onBack !== undefined ? (
+            <IconButton label="Back to Dirijen" variant="ghost" size="icon-sm" onClick={onBack}>
+              <ArrowLeft size={16} aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          <Browser size={18} aria-hidden="true" className="text-muted-foreground" />
+          <span className="text-ui-sm font-medium">Virtual Browser</span>
+          <Badge variant={stateBadge.variant} size="sm">
+            {stateBadge.label}
+          </Badge>
+          <span className="ml-auto hidden max-w-md truncate text-ui-xs text-muted-foreground lg:block">
+            Headless Chromium on this host — reaches the host&apos;s localhost even when Dirijen is opened
+            remotely.
+          </span>
+        </div>
+      ) : null}
+
+      <div className="flex items-center gap-1 border-b border-border bg-muted/30 px-2 py-1.5">
+        {!isPage ? (
+          <Badge variant={stateBadge.variant} size="sm" className="mr-1 shrink-0">
+            {stateBadge.label}
+          </Badge>
+        ) : null}
+        <IconButton
+          label="Back"
+          variant="ghost"
+          size="icon-sm"
+          disabled={status?.canGoBack !== true}
+          onClick={() =>
+            void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/back`, {}), 'Back failed')
+          }
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          label="Forward"
+          variant="ghost"
+          size="icon-sm"
+          disabled={status?.canGoForward !== true}
+          onClick={() =>
+            void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/forward`, {}), 'Forward failed')
+          }
+        >
+          <ArrowRight size={15} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          label="Reload"
+          variant="ghost"
+          size="icon-sm"
+          disabled={!running || busy}
+          onClick={reload}
+        >
+          {status?.loading === true ? (
+            <SpinnerGap size={15} aria-hidden="true" className="animate-spin" />
+          ) : (
+            <ArrowsClockwise size={15} aria-hidden="true" />
+          )}
+        </IconButton>
+
+        <form onSubmit={submitAddress} className="flex min-w-0 flex-1 items-center gap-1">
+          <Input
+            value={address}
+            onChange={(event) => {
+              addressEditedRef.current = true;
+              setAddress(event.target.value);
+            }}
+            onFocus={() => {
+              addressFocusedRef.current = true;
+            }}
+            onBlur={() => {
+              addressFocusedRef.current = false;
+            }}
+            placeholder="http://localhost:5173"
+            aria-label="Address"
+            className="h-8 text-ui-sm"
+            spellCheck={false}
+          />
+          <Button type="submit" size="xs" disabled={busy}>
+            {running ? 'Go' : 'Open'}
+          </Button>
+        </form>
+
+        {isPage ? (
+          <div className="hidden w-44 shrink-0 md:block">
+            <Select
+              value={presetValue}
+              onValueChange={applyPreset}
+              aria-label="Viewport size"
+              options={[
+                ...VIEWPORT_PRESETS.map((preset) => ({ value: preset.id, label: preset.label })),
+                ...(presetValue === 'custom'
+                  ? [
+                      {
+                        value: 'custom',
+                        label: `Custom · ${currentViewport.width}×${currentViewport.height}`,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </div>
+        ) : null}
+
+        {onOpenFullPage !== undefined ? (
+          <IconButton label="Open full page" variant="ghost" size="icon-sm" onClick={onOpenFullPage}>
+            <ArrowSquareOut size={15} aria-hidden="true" />
+          </IconButton>
+        ) : null}
+        {running ? (
+          <IconButton
+            label="Stop browser"
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy}
+            onClick={stopBrowser}
+          >
+            <Power size={15} aria-hidden="true" />
+          </IconButton>
+        ) : null}
+      </div>
+
+      {running ? (
+        <div className="truncate border-b border-border px-3 py-1 text-ui-xs text-muted-foreground">
+          {status.title !== '' ? (
+            <span className="font-medium text-foreground">{status.title} · </span>
+          ) : null}
+          <span>{status.url}</span>
+          <span className="float-right">
+            {currentViewport.width}×{currentViewport.height}
+          </span>
+        </div>
+      ) : null}
+
+      {shownError !== null ? (
+        <div className="p-2 pb-0">
+          <Alert variant="destructive">
+            <WarningCircle size={16} aria-hidden="true" />
+            <AlertDescription className="break-words">{shownError}</AlertDescription>
+            {status?.state === 'error' ? (
+              <Button type="button" variant="outline" size="xs" onClick={() => void openBrowser(address)}>
+                Retry
+              </Button>
+            ) : null}
+          </Alert>
+        </div>
+      ) : null}
+
+      <div
+        ref={viewportRef}
+        tabIndex={running ? 0 : -1}
+        role="application"
+        aria-label="Virtual browser viewport. Click the page to interact; keystrokes go to the page."
+        data-slot="virtual-browser-viewport"
+        className="virtual-browser-viewport relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden bg-muted/40 outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onKeyDown={onViewportKeyDown}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {status?.loading === true && running ? (
+          <div className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-primary" aria-hidden="true" />
+        ) : null}
+
+        {running && frameSrc !== null ? (
+          <img
+            src={frameSrc}
+            alt={status.title !== '' ? `Virtual browser showing ${status.title}` : 'Virtual browser viewport'}
+            draggable={false}
+            className="max-h-full max-w-full cursor-pointer object-contain"
+          />
+        ) : (
+          <div className="flex max-w-sm flex-col items-center gap-3 p-6 text-center">
+            <Browser size={40} aria-hidden="true" className="text-muted-foreground" />
+            <div>
+              <p className="text-ui-sm font-medium">{busy ? 'Starting Chromium…' : 'No browser running'}</p>
+              <p className="mt-1 text-ui-xs text-muted-foreground">
+                {busy
+                  ? 'Launching headless Chromium on the Dirijen host.'
+                  : 'Open a page from this host — including its localhost dev servers — right here. Chromium stops again when closed or idle, so it costs nothing while away.'}
+              </p>
+            </div>
+            {busy ? (
+              <SpinnerGap size={20} aria-hidden="true" className="animate-spin text-muted-foreground" />
+            ) : (
+              <>
+                <Button type="button" size="sm" onClick={() => void openBrowser(address)}>
+                  Open {address === '' ? 'browser' : address}
+                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-1">
+                  {(history.length > 0 ? history.slice(0, 5) : QUICK_PICKS).map((quickPick) => (
+                    <Button
+                      key={quickPick}
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => void openBrowser(quickPick)}
+                    >
+                      {quickPick.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {running && frameSrc !== null ? (
+          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2.5 py-1 text-ui-2xs text-muted-foreground shadow-elev-1">
+            Click to interact · type for the page · wheel scrolls
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

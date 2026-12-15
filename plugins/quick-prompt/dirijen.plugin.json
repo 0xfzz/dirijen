@@ -2,7 +2,7 @@
   "id": "quick-prompt",
   "displayName": "Quick Prompt",
   "description": "One-click customizable prompt chips rendered cleanly above the composer.",
-  "apiVersion": "^1.0.0",
+  "apiVersion": "^2.0.0",
   "layer": "user",
   "priority": 100,
   "client": "./dist/client.js",

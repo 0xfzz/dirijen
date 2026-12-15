@@ -115,7 +115,7 @@ await dirijen.close();
 - [`packages/core/docs/customization/00-index.md`](packages/core/docs/customization/00-index.md): how to write and share your own wrapper.
 - [`packages/web/README.md`](packages/web/README.md): the `@dirijen/web` server, UI and interface C wire.
 - [`packages/web-sdk/README.md`](packages/web-sdk/README.md): `@dirijen/web-sdk` plugin contracts, server/client SDKs, Display IR, and UI kit.
-- Workspace plugins live in [`plugins/`](plugins) (`example-stats`, `pickaxe-hammer`, `quick-prompt`); scaffold new ones with `bun run plugin:create -- <id>` and run live dev rebuilds with `bun run plugin:dev -- --root plugins/<id> --watch`.
+- Workspace plugins live in [`plugins/`](plugins) (`example-stats`, `pickaxe-hammer`, `quick-prompt`, [`virtual-browser`](plugins/virtual-browser/README.md) — a host-side headless Chromium for browsing the host's localhost); scaffold new ones with `bun run plugin:create -- <id>` and run live dev rebuilds with `bun run plugin:dev -- --root plugins/<id> --watch`.
 - Bring-your-own harnesses live wherever you point the host (`./adapters/<id>` is the convention); scaffold one with `bun run adapter:create -- "My Harness"` and iterate with `bun run adapter:dev -- ./adapters/my-harness --watch`.
 
 ## Status

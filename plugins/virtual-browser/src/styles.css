@@ -1,0 +1,9 @@
+.virtual-browser-viewport {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.virtual-browser-viewport img {
+  -webkit-user-drag: none;
+}

@@ -2,7 +2,7 @@
   "id": "aquarium",
   "displayName": "Composer Aquarium",
   "description": "Miniature living aquarium behind the composer where tropical fish, crabs, jellyfish, and seahorses roam among swaying kelp, seagrass, sea fans, coral, and anemones.",
-  "apiVersion": "^1.0.0",
+  "apiVersion": "^2.0.0",
   "layer": "user",
   "priority": 70,
   "client": "./dist/client.js",

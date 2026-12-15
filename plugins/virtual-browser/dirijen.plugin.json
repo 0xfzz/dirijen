@@ -1,0 +1,54 @@
+{
+  "id": "virtual-browser",
+  "displayName": "Virtual Browser",
+  "description": "A lightweight headless-Chromium virtual browser inside Dirijen: browse this host's localhost (and any http(s) page) from the /browser page or the Browser inspector panel, even when Dirijen itself is opened remotely.",
+  "apiVersion": "^2.0.0",
+  "layer": "user",
+  "priority": 100,
+  "server": "./dist/server.js",
+  "client": "./dist/client.js",
+  "styles": "./dist/styles.css",
+  "capabilities": ["ui:contribute", "commands:register", "wire:routes", "storage:kv"],
+  "settingsSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "defaultUrl": {
+        "type": "string",
+        "title": "Default page",
+        "description": "Page the virtual browser opens first (usually a localhost dev server).",
+        "default": "http://localhost:3000/"
+      },
+      "executablePath": {
+        "type": "string",
+        "title": "Chromium executable path",
+        "description": "Optional path to a chrome/chromium binary. Leave empty to autodetect (PATH, then Playwright/Puppeteer caches). Can also be set with DIRIJEN_VIRTUAL_BROWSER_EXECUTABLE.",
+        "default": ""
+      },
+      "viewportWidth": {
+        "type": "number",
+        "title": "Viewport width",
+        "description": "Virtual viewport width in CSS pixels (320–2560).",
+        "minimum": 320,
+        "maximum": 2560,
+        "default": 1280
+      },
+      "viewportHeight": {
+        "type": "number",
+        "title": "Viewport height",
+        "description": "Virtual viewport height in CSS pixels (240–1600).",
+        "minimum": 240,
+        "maximum": 1600,
+        "default": 800
+      },
+      "idleMinutes": {
+        "type": "number",
+        "title": "Idle stop (minutes)",
+        "description": "Stop Chromium after this many minutes without viewing or input (0 = never). Any open viewer polling the stream counts as activity.",
+        "minimum": 0,
+        "maximum": 1440,
+        "default": 10
+      }
+    }
+  }
+}
