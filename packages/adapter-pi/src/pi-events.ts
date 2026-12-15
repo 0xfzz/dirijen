@@ -94,6 +94,7 @@ export function usageFromPi(raw: unknown, contextWindow?: number): Usage | undef
     ...(input !== undefined ? { inputTokens: input } : {}),
     ...(output !== undefined ? { outputTokens: output } : {}),
     ...(cacheRead !== undefined ? { cachedInputTokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
     ...(cost !== undefined ? { costUsd: cost } : {}),
     ...(contextTokens !== undefined ? { contextTokens } : {}),
     ...(contextWindow !== undefined && contextWindow > 0 ? { contextWindow } : {}),
@@ -113,6 +114,19 @@ export function thinkingConfigOption(current: string, levels: readonly string[])
     current,
     choices,
   };
+}
+
+/**
+ * The config options a thinking state maps to: the thought option when the
+ * current model actually offers a choice, nothing when it does not.
+ *
+ * Pi reports `["off"]` as the level list of a model with no reasoning
+ * support (and a single level generally): there is no thinking level to
+ * pick, so the honest surface is no option at all — which, as a replacement
+ * list, also clears whatever a previous model advertised.
+ */
+export function thinkingOptions(current: string, levels: readonly string[]): ConfigOption[] {
+  return levels.length > 1 ? [thinkingConfigOption(current, levels)] : [];
 }
 
 function stopReasonFor(state: PiEventState, aborted: boolean): string {
@@ -290,7 +304,13 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
     const level = str(record.level);
     if (!level) return [];
     state.thinkingLevel = level;
-    return [{ type: 'config', options: [thinkingConfigOption(level, state.availableThinkingLevels)] }];
+    // Levels not fetched yet (this beat the setup re-read): announcing
+    // `thinkingOptions` now would emit an EMPTY replacement list, which the
+    // session fold reads as "this model offers nothing" and wipes the
+    // catalogue. Record the level silently; the setup announce follows.
+    // A KNOWN single-level list (`['off']`) still announces `[]` on purpose.
+    if (state.availableThinkingLevels.length === 0) return [];
+    return [{ type: 'config', options: thinkingOptions(level, state.availableThinkingLevels) }];
   },
 
   extension_error: (record) => {

@@ -9,7 +9,7 @@
  *   assistant        -> message.content[0] is ONE of text | thinking | tool_use
  *   user             -> message.content[0] is a tool_result carrying the output
  *   result           -> subtype, stop_reason, usage{}, total_cost_usd
- *   rate_limit_event -> informational; unmapped, becomes `raw`
+ *   rate_limit_event -> billing/quota windows ported via the `quota` side-band
  *
  * Two bugs this spec would still have if it had never met the real CLI:
  *   1. `usage` and `turn.completed` shared one predicate, and first-match-wins made
@@ -19,14 +19,17 @@
  *      the output was discarded.
  */
 import { join } from 'node:path';
-import type { AuthState } from '@dirijen/core/adapter';
+import type { AuthState, QuotaWindow } from '@dirijen/core/adapter';
 import {
   discoverCommandsFromSources,
   type ExecAdapterSpec,
+  epochMillis,
   get,
   type Line,
   num,
   obj,
+  quotaStatus,
+  quotaStatusForPercent,
   resolveConfigDir,
   resolveHomeDir,
   sanitizeAuthLabel,
@@ -90,6 +93,78 @@ const contextWindowOf = (line: Line): number | undefined => {
   }
   return best?.window;
 };
+
+/**
+ * Billing/quota windows — NOT context tokens. `rate_limit_event` carries the
+ * account's usage limits (a short rolling window and a weekly cap) as
+ * `unifiedWindows`: each entry has a utilization fraction, a reset time
+ * (epoch seconds) and a status. This is the harness's vocabulary, so the
+ * translation to core's neutral `QuotaWindow` happens here and nowhere
+ * else: fraction -> percent, seconds -> milliseconds, and the two known
+ * durations spelled out so a client can label them without parsing labels.
+ */
+export const CLAUDE_WINDOW_SECONDS: Readonly<Record<string, number>> = {
+  // The `limits[]` rows of the usage endpoint spell the same windows by
+  // their role rather than their duration.
+  session: 5 * 60 * 60,
+  weekly_all: 7 * 24 * 60 * 60,
+  five_hour: 5 * 60 * 60,
+  seven_day: 7 * 24 * 60 * 60,
+  seven_day_oauth_apps: 7 * 24 * 60 * 60,
+  seven_day_opus: 7 * 24 * 60 * 60,
+  seven_day_sonnet: 7 * 24 * 60 * 60,
+  seven_day_cowork: 7 * 24 * 60 * 60,
+};
+
+function claudeQuotaWindows(line: Line): QuotaWindow[] | undefined {
+  if (line.type !== 'rate_limit_event') return undefined;
+  const info = obj(get(line, 'rate_limit_info'));
+  if (info === undefined) return undefined;
+
+  const windows: QuotaWindow[] = [];
+  const unified = obj(info.unifiedWindows);
+  if (unified !== undefined) {
+    for (const [label, raw] of Object.entries(unified)) {
+      const entry = obj(raw);
+      if (entry === undefined) continue;
+      const utilization = num(entry.utilization);
+      const usedPercent =
+        utilization === undefined ? undefined : Math.round(Math.min(100, Math.max(0, utilization * 100)));
+      const resetsAt = epochMillis(entry.resetsAt);
+      const status = quotaStatus(entry.status);
+      // An entry carrying nothing is not a reading — inventing an "allowed"
+      // window for it would fabricate allowance that was never reported.
+      if (usedPercent === undefined && resetsAt === undefined && status === undefined) continue;
+      windows.push({
+        status: status ?? quotaStatusForPercent(usedPercent),
+        limitType: label,
+        ...(CLAUDE_WINDOW_SECONDS[label] !== undefined
+          ? { windowSeconds: CLAUDE_WINDOW_SECONDS[label] }
+          : {}),
+        ...(usedPercent !== undefined ? { usedPercent } : {}),
+        ...(resetsAt !== undefined ? { resetsAt } : {}),
+      });
+    }
+  }
+  if (windows.length > 0) return windows;
+
+  // No unified breakdown: the headline reading is still one real window.
+  // The wire spells its label `rateLimitType` (see the fixtures).
+  const label = str(info.rateLimitType) ?? str(info.quotaType);
+  const resetsAt = epochMillis(info.resetsAt);
+  const status = quotaStatus(info.status);
+  if (label === undefined && resetsAt === undefined && status === undefined) return undefined;
+  return [
+    {
+      status: status ?? 'allowed',
+      ...(label !== undefined ? { limitType: label } : {}),
+      ...(label !== undefined && CLAUDE_WINDOW_SECONDS[label] !== undefined
+        ? { windowSeconds: CLAUDE_WINDOW_SECONDS[label] }
+        : {}),
+      ...(resetsAt !== undefined ? { resetsAt } : {}),
+    },
+  ];
+}
 
 export function parseClaudeAuthStatus(result: {
   stdout: string;
@@ -161,6 +236,11 @@ export const claudeSpec: ExecAdapterSpec = {
   // Only the descriptive flags: mcp/fork/structuredOutput/commands are DERIVED
   // from the spec fields below, so they cannot claim more than the CLI accepts.
   capabilities: { streaming: true, resume: true },
+
+  // `--effort` takes a fixed documented set (`claude --help`): low, medium,
+  // high, xhigh, max. Stated here so a client can offer the levels before a
+  // session exists and validate a selection against them.
+  effortLevels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }, { id: 'xhigh' }, { id: 'max' }],
 
   launch: {
     argv: ['claude', '-p', '--output-format', 'stream-json', '--verbose'],
@@ -331,6 +411,8 @@ export const claudeSpec: ExecAdapterSpec = {
         'usage.inputTokens': (l) => num(get(l, 'usage', 'input_tokens')),
         'usage.outputTokens': (l) => num(get(l, 'usage', 'output_tokens')),
         'usage.cachedInputTokens': (l) => num(get(l, 'usage', 'cache_read_input_tokens')),
+        'usage.cacheWriteTokens': (l) => num(get(l, 'usage', 'cache_creation_input_tokens')),
+        'usage.reasoningTokens': (l) => num(get(l, 'usage', 'output_tokens_details', 'thinking_tokens')),
         'usage.costUsd': (l) => num(l.total_cost_usd),
         // Without these the UI could show tokens but never how full the window
         // was, and the composer meter had nothing to draw.
@@ -401,8 +483,16 @@ export const claudeSpec: ExecAdapterSpec = {
    */
   usage: (line) => {
     if (line.type === 'assistant') {
-      const tokens = promptTokensFrom(obj(get(line, 'message', 'usage')));
-      return tokens === undefined ? undefined : { contextTokens: tokens };
+      const messageUsage = obj(get(line, 'message', 'usage'));
+      const tokens = promptTokensFrom(messageUsage);
+      if (tokens === undefined) return undefined;
+      const cacheWriteTokens = num(messageUsage?.cache_creation_input_tokens);
+      const reasoningTokens = num(get(messageUsage, 'output_tokens_details', 'thinking_tokens'));
+      return {
+        contextTokens: tokens,
+        ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
+        ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
+      };
     }
     if (line.type === 'result') {
       const window = contextWindowOf(line);
@@ -410,6 +500,14 @@ export const claudeSpec: ExecAdapterSpec = {
     }
     return undefined;
   },
+
+  /**
+   * Usage LIMITS (billing/quota), a separate fact from the context tokens above:
+   * the `rate_limit_event` line is dropped as conversation, but its windows are
+   * emitted as `quota` side-band events so the meter can show how much of
+   * each allowance remains.
+   */
+  quota: claudeQuotaWindows,
 
   permissions: {
     flag: '--permission-mode',

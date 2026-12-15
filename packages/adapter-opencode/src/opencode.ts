@@ -116,6 +116,20 @@ export const OPENCODE_PROBE_AUTH: ProbeAuthSpec = opencodeProbeAuth(true);
 const part = (line: Line): unknown => get(line, 'part');
 const status = (line: Line): unknown => get(part(line), 'state', 'status');
 
+/**
+ * Tokens the model was HANDED on a step: input + cache read + cache write —
+ * the same sum the history reader reports for a replayed step, and the same
+ * meaning `contextTokens` carries for the other wrappers. Deliberately not
+ * `tokens.total`, which adds the model's own output.
+ */
+const stepContextTokens = (line: Line): number | undefined => {
+  const input = num(get(part(line), 'tokens', 'input'));
+  const read = num(get(part(line), 'tokens', 'cache', 'read'));
+  const write = num(get(part(line), 'tokens', 'cache', 'write'));
+  if (input === undefined && read === undefined && write === undefined) return undefined;
+  return (input ?? 0) + (read ?? 0) + (write ?? 0);
+};
+
 const toolResultOf = (line: Line): unknown => {
   const state = obj(get(part(line), 'state'));
   if (!state) return undefined;
@@ -220,6 +234,11 @@ export const opencodeSpec: ExecAdapterSpec = {
         stopReason: () => 'end_turn',
         'usage.inputTokens': (l) => num(get(part(l), 'tokens', 'input')),
         'usage.outputTokens': (l) => num(get(part(l), 'tokens', 'output')),
+        'usage.cachedInputTokens': (l) => num(get(part(l), 'tokens', 'cache', 'read')),
+        'usage.cacheWriteTokens': (l) => num(get(part(l), 'tokens', 'cache', 'write')),
+        'usage.reasoningTokens': (l) => num(get(part(l), 'tokens', 'reasoning')),
+        'usage.costUsd': (l) => num(get(part(l), 'cost')),
+        'usage.contextTokens': stepContextTokens,
       },
     },
 
@@ -237,12 +256,10 @@ export const opencodeSpec: ExecAdapterSpec = {
         inputTokens: (l) => num(get(part(l), 'tokens', 'input')),
         outputTokens: (l) => num(get(part(l), 'tokens', 'output')),
         cachedInputTokens: (l) => num(get(part(l), 'tokens', 'cache', 'read')),
-        contextTokens: (l) => {
-          const input = num(get(part(l), 'tokens', 'input'));
-          const read = num(get(part(l), 'tokens', 'cache', 'read'));
-          if (input === undefined && read === undefined) return undefined;
-          return (input ?? 0) + (read ?? 0);
-        },
+        cacheWriteTokens: (l) => num(get(part(l), 'tokens', 'cache', 'write')),
+        reasoningTokens: (l) => num(get(part(l), 'tokens', 'reasoning')),
+        costUsd: (l) => num(get(part(l), 'cost')),
+        contextTokens: stepContextTokens,
       },
     },
 

@@ -2,7 +2,7 @@
   "id": "example",
   "displayName": "Example Harness",
   "description": "A minimal reference wrapper that imports only @dirijen/core/adapter.",
-  "contractVersion": 1,
+  "contractVersion": 2,
   "entry": "./src/index.ts",
   "homepage": "https://example.com",
   "settingsSchema": {

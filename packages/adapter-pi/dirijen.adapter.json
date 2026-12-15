@@ -2,7 +2,7 @@
   "id": "pi",
   "displayName": "Pi",
   "description": "Drives Pi in RPC mode over a long-lived subprocess.",
-  "contractVersion": 1,
+  "contractVersion": 2,
   "entry": "./src/index.ts",
   "homepage": "https://github.com/earendil-works/pi",
   "icons": {

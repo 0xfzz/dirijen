@@ -30,6 +30,8 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-agy`.
   guarantee is covered by the fake-agent tests in `packages/acp/test/session.test.ts`.
 - Permission modes (`ask`, `accept-edits`, `plan`, `bypass`) mapped to `session/set_mode`,
   plus model listing via `agy models`.
+- The `thought_level` config option (low/medium/high/xhigh) is surfaced as the session's
+  thinking level and set via `session/set_config_option` (verified live against `agy acp`).
 - Native session listing (`src/agy-sessions.ts`, enriching `agy conversations list` with
   `cwd` from `conversation_summaries.db` / `conversation_metadata.json`) and native history
   paging (`src/agy-history.ts`, reading SQLite protobuf steps from

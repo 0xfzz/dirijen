@@ -2,7 +2,7 @@
   "id": "agy",
   "displayName": "Antigravity",
   "description": "Drives the Antigravity agent (agy) over ACP.",
-  "contractVersion": 1,
+  "contractVersion": 2,
   "entry": "./src/index.ts",
   "homepage": "https://antigravity.google",
   "icons": {

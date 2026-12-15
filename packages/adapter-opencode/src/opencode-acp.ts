@@ -22,8 +22,14 @@
  * is the same harness over a protocol that can. The exec spec (`opencodeSpec`) stays for
  * one-shot runs.
  */
-import { type AcpAdapterSpec, compactionEvents, defineAcpAdapter } from '@dirijen/acp';
-import type { AgentAdapter, AgentEvent, CoreCtx } from '@dirijen/core/adapter';
+import {
+  type AcpAdapterSpec,
+  compactionEvents,
+  defineAcpAdapter,
+  eventsFromUpdate,
+  type SubagentFrame,
+} from '@dirijen/acp';
+import type { AgentAdapter, AgentEvent, AttentionRequestDraft, CoreCtx } from '@dirijen/core/adapter';
 import { get, obj, str } from '@dirijen/exec';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
@@ -47,6 +53,209 @@ function modelConfigOption(result: unknown): unknown {
   return options.find((opt) => get(opt, 'id') === 'model' || get(opt, 'category') === 'model');
 }
 
+/**
+ * opencode's child-session channel: `opencode/session/child_update`.
+ *
+ * opencode runs subagents as CHILD sessions. It reports them on its own
+ * notification method, opted into with
+ * `initialize.clientCapabilities._meta['opencode/child-session-updates']` — the
+ * agent advertises the same key in `agentCapabilities._meta`. A frame is the
+ * child's id plus either a `status` lifecycle or a nested `session/update` that
+ * carries the child's own text and tool calls (its tool ids are already prefixed
+ * with the child session, so they never collide with the main thread's).
+ */
+export function opencodeChildFrame(params: unknown): SubagentFrame | null {
+  const frame = obj(params);
+  const agentId = str(frame?.childSessionId);
+  if (!frame || !agentId) return null;
+  const title = str(frame.title);
+
+  if (frame.type === 'status') {
+    const status = String(frame.status ?? '');
+    if (status === 'completed' || status === 'failed' || status === 'interrupted') {
+      return {
+        agentId,
+        events: [
+          {
+            type: 'subagent.finished',
+            agentId,
+            status: status === 'completed' ? 'ok' : status === 'interrupted' ? 'cancelled' : 'failed',
+          },
+        ],
+      };
+    }
+    // Only `created` opens the lifetime. `running` (and any status we do not
+    // know) is progress, not another start: mapping every non-terminal frame
+    // to `subagent.started` stacked a duplicate block per heartbeat.
+    if (status !== 'created') return { agentId, events: [] };
+    return { agentId, events: [{ type: 'subagent.started', agentId, ...(title ? { title } : {}) }] };
+  }
+
+  if (frame.type !== 'update') return null;
+  const update = obj(frame.update);
+  if (!update) return null;
+  return {
+    agentId,
+    // The nested update is an ordinary `session/update`, so it goes through the
+    // same handlers and vendor markers as a main-thread frame. The transport
+    // stamps `agentId` onto the events that carry one.
+    events: eventsFromUpdate(update, childSessionMarker),
+  };
+}
+
+/** Both vendor markers, for a child frame: compaction first, then retry, then background. */
+function childSessionMarker(update: Record<string, unknown>): AgentEvent[] | null {
+  return compactionFromMarker(update) ?? retryFromMarker(update) ?? backgroundFromMarker(update);
+}
+
+/**
+ * opencode's retry notice: `session_info_update._meta['opencode/retry']`.
+ *
+ * A provider that fails transiently is retried by opencode itself, and while it
+ * waits it sends nothing else — so without this a stalled turn looks identical to
+ * a dead one. The same frame with a `null` marker clears the notice.
+ */
+function retryFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
+  const meta = obj(update._meta);
+  if (!meta || !('opencode/retry' in meta)) return null;
+  const retry = obj(meta['opencode/retry']);
+  if (!retry) return [];
+  const error = obj(retry.error);
+  return [
+    {
+      type: 'retry',
+      attempt: typeof retry.attempt === 'number' ? retry.attempt : 1,
+      reason: str(error?.message) ?? str(error?.type) ?? 'the request failed',
+      willRetry: true,
+    },
+  ];
+}
+
+/**
+ * opencode's form ask: `elicitation/create` carrying a JSON Schema the client fills.
+ *
+ * This is the harness's own `question` tool: it BLOCKS the turn until the values
+ * come back, and when no client can show a form the harness cancels the tool and
+ * tells the model to guess instead (`The question couldn't be shown to the user in
+ * this client…`) — which is what a run looked like before this channel existed.
+ *
+ * The reply is a flat `{ field: value }` record, exactly the shape a `submitted`
+ * outcome holds, so the answer needs no reshaping on the way out.
+ */
+/** Every text a tool/message update carries, in ACP's wrapped and bare shapes. */
+function updateTexts(record: Record<string, unknown>): string[] {
+  const texts: string[] = [];
+  const push = (value: unknown): void => {
+    const text = str(value);
+    if (text) texts.push(text);
+    const rec = obj(value);
+    if (rec) {
+      const own = str(rec.text) ?? str(obj(rec.content)?.text) ?? str(rec.output);
+      if (own) texts.push(own);
+    }
+  };
+  if (Array.isArray(record.content)) {
+    for (const item of record.content) {
+      push(item);
+      push(obj(item)?.content);
+    }
+  } else {
+    push(record.content);
+  }
+  push(record.rawOutput);
+  return texts;
+}
+
+/**
+ * opencode's backgrounded shell (verified live, `opencode acp` 2.x).
+ *
+ * A shell call that outlives its timeout completes with metadata
+ * `{status: 'running', shellID, pid}` and content text "Command moved to the
+ * background (shell ID: …)" — the command keeps running, the agent ends its
+ * turn, and when the command finishes opencode resumes the agent, emitting
+ * an unsolicited chunk starting "Background command completed:" that names
+ * the output but not the shell. The start therefore carries the id; the
+ * finish deliberately carries none, and the transport resolves it to the
+ * oldest open task.
+ */
+export function backgroundFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
+  const kind = String(update.sessionUpdate ?? '');
+  if (kind === 'tool_call_update' && String(update.status ?? '') === 'completed') {
+    if (update.kind !== undefined && update.kind !== 'execute') return null;
+    const meta = obj(obj(update.rawOutput)?.metadata);
+    if (
+      meta !== undefined &&
+      ((meta.status !== undefined && meta.status !== 'running') || typeof meta.exit === 'number')
+    ) {
+      return null;
+    }
+    const texts = updateTexts(update);
+    const joined = texts.join('\n');
+    const shellIdFromMeta = str(meta?.status) === 'running' ? str(meta?.shellID) : undefined;
+    const shellId = shellIdFromMeta ?? /shell ID:\s*([A-Za-z0-9_-]+)/.exec(joined)?.[1];
+    if (shellId !== undefined && (shellIdFromMeta !== undefined || /moved to the background/i.test(joined))) {
+      const title = str(update.title);
+      return [{ type: 'task.started', taskId: shellId, kind: 'shell', ...(title ? { title } : {}) }];
+    }
+    return null;
+  }
+  if (kind === 'agent_message_chunk' || kind === 'user_message_chunk') {
+    const text = updateTexts(update).join('').trim();
+    const match = /^Background command (completed|failed|finished|exited)\b/.exec(text);
+    if (!match) return null;
+    return [{ type: 'task.finished', taskId: '', status: match[1] === 'failed' ? 'failed' : 'ok' }];
+  }
+  return null;
+}
+
+function opencodeFormAsk(params: unknown): AttentionRequestDraft | null {
+  const record = obj(params);
+  const schema = obj(record?.requestedSchema);
+  const properties = obj(schema?.properties);
+  if (!record || !schema || !properties) return null;
+
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((key): key is string => typeof key === 'string')
+    : [];
+
+  return {
+    kind: 'form',
+    title: str(record.message) ?? 'The agent needs a form',
+    // The agent's schema, with its choice arms read as `enum` — see `choiceAsEnum`.
+    schema: {
+      type: 'object',
+      properties: Object.fromEntries(
+        Object.entries(properties).map(([key, field]) => [key, choiceAsEnum(field)]),
+      ),
+      required,
+    },
+    behaviour: 'blocking',
+    canDefer: false,
+    native: params,
+  };
+}
+
+/**
+ * A choice field written as `oneOf`/`anyOf` of `{ const }` arms (the MCP shape),
+ * restated as `enum` of those consts — the vocabulary the client's form renders.
+ *
+ * A partial conversion would silently drop choices, so an arm without a string
+ * `const` leaves the field exactly as the agent sent it.
+ */
+function choiceAsEnum(field: unknown): unknown {
+  const record = obj(field);
+  if (record?.type !== 'string') return field;
+  const arms = ['oneOf', 'anyOf']
+    .map((key) => record[key])
+    .find((arm): arm is unknown[] => Array.isArray(arm) && arm.length > 0);
+  if (!arms) return field;
+  const values = arms.flatMap((arm) => {
+    const value = str(obj(arm)?.const);
+    return value === undefined ? [] : [value];
+  });
+  return values.length === arms.length ? { ...record, enum: values } : field;
+}
+
 export const opencodeAcpSpec: AcpAdapterSpec = {
   id: 'opencode',
   name: 'OpenCode',
@@ -59,7 +268,12 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
     auth: OPENCODE_PROBE_AUTH,
   },
 
-  capabilities: { streaming: true, resume: true, login: true },
+  // `effort`/`config`: opencode advertises an `effort` config option
+  // (category `thought_level`: low/medium/high/xhigh/max/default) whose
+  // levels are per-model variants, and accepts `session/set_config_option`
+  // for it (verified live, `opencode acp` 2.x). A model without variants
+  // advertises no thought option, and the level is then left unapplied.
+  capabilities: { streaming: true, resume: true, login: true, effort: true, config: true },
 
   // `opencode acp` always runs over stdio directly and rejects `--standalone`.
   argv: ['opencode', 'acp'],
@@ -69,9 +283,26 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   // compaction_update, which the ACP transport folds into a transcript divider.
   compact: { prompt: '/compact', marker: compactionFromMarker },
 
+  // opencode's own `session/update` vocabulary beyond ACP's: a provider retry is
+  // a `session_info_update` whose only payload is vendor metadata, and a shell
+  // moved to the background is a completed tool call still running.
+  markers: [retryFromMarker, backgroundFromMarker],
+
+  // Subagents run as child sessions on a channel of their own. Announcing it is
+  // what makes them visible AND what keeps a turn open while they work: opencode
+  // answers the parent's `session/prompt` as soon as the parent's own execution
+  // ends, which is exactly the moment a turn used to look finished mid-run.
+  clientMeta: { 'opencode/child-session-updates': true },
+  subagents: { method: 'opencode/session/child_update', frame: opencodeChildFrame },
+
+  // A form ask is a REQUEST, so the capability has to be announced for opencode to
+  // send one at all; without it the harness cancels its own question tool.
+  elicitations: { capabilities: { form: {} }, ask: opencodeFormAsk },
+
   attention: {
     structured: true,
-    kinds: ['permission'],
+    // `form` is a real kind here now: the client fills the schema and submits values.
+    kinds: ['permission', 'form'],
     persistence: 'none',
     policyBinding: false,
     onNoAnswer: 'deny',

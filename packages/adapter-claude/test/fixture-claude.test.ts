@@ -204,6 +204,10 @@ test('C9 — known noise drops, so `raw` stays meaningful', async () => {
       // A live context reading rides on each assistant frame, and the window
       // size on the closing result line.
       'usage',
+      // The rate_limit_event line drops as conversation, but its usage-limit
+      // windows are emitted as their own events (one per window).
+      'quota',
+      'quota',
       'tool.result',
       'text.delta',
       'usage',
@@ -211,6 +215,35 @@ test('C9 — known noise drops, so `raw` stays meaningful', async () => {
       'usage',
     ],
     'the normalized shape of a one-tool turn is exact',
+  );
+});
+
+test('C9 — usage LIMITS port as quota windows, separate from context tokens', async () => {
+  const { events } = await replay('claude-run');
+
+  const limits = events.filter((e) => e.type === 'quota');
+  assert.deepEqual(limits, [
+    {
+      type: 'quota',
+      status: 'allowed',
+      limitType: 'five_hour',
+      windowSeconds: 18_000,
+      usedPercent: 2,
+      resetsAt: 1_795_869_600_000,
+    },
+    {
+      type: 'quota',
+      status: 'allowed',
+      limitType: 'seven_day',
+      windowSeconds: 604_800,
+      usedPercent: 32,
+      resetsAt: 1_796_090_400_000,
+    },
+  ]);
+  assert.equal(
+    events.some((e) => e.type === 'raw' && JSON.stringify(e).includes('rate_limit_event')),
+    false,
+    'the notice is ported, not left as raw payload',
   );
 });
 

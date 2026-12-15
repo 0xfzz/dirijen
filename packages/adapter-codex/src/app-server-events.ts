@@ -1,8 +1,22 @@
 /**
  * Pure event and approval mapping for `codex app-server`.
  */
-import type { AgentEvent, AttentionOutcome, AttentionRequestDraft, ToolKind } from '@dirijen/core/adapter';
-import { classifyFailureMessage, get, num, obj, str } from '@dirijen/exec';
+import type {
+  AgentEvent,
+  AttentionOutcome,
+  AttentionRequestDraft,
+  QuotaWindow,
+  ToolKind,
+} from '@dirijen/core/adapter';
+import {
+  classifyFailureMessage,
+  epochMillis,
+  get,
+  num,
+  obj,
+  quotaStatusForPercent,
+  str,
+} from '@dirijen/exec';
 import type { RpcServerRequest } from './rpc.ts';
 
 /** The four answers a command or file approval accepts, in the server's own words. */
@@ -225,6 +239,57 @@ const warningNotice: NotificationHandler = (p) => {
   return message ? [{ type: 'notice', level: 'warning', message }] : [];
 };
 
+/**
+ * Quota usage — the account snapshot's primary and secondary windows.
+ *
+ * Each window carries its own used percent and reset time. Reset times are
+ * epoch seconds (an already-milliseconds value passes through), and durations
+ * arrive in minutes. Shared by the `account/rateLimits/updated` notification
+ * and the on-demand `account/rateLimits/read` request, which carry the same
+ * snapshot shape.
+ */
+export function quotaWindowsFromSnapshot(snapshotValue: unknown): QuotaWindow[] {
+  const snapshot = obj(snapshotValue);
+  if (snapshot === undefined) return [];
+  const windows: QuotaWindow[] = [];
+  for (const slot of ['primary', 'secondary'] as const) {
+    const raw = obj(snapshot[slot]);
+    if (raw === undefined) continue;
+    const usedPercent = num(raw.usedPercent);
+    const minutes = num(raw.windowDurationMins);
+    const windowSeconds = minutes === undefined ? undefined : minutes * 60;
+    const resetsAt = epochMillis(raw.resetsAt);
+    const label = str(raw.limitName) ?? str(raw.limitType) ?? str(raw.name);
+    if (
+      usedPercent === undefined &&
+      resetsAt === undefined &&
+      label === undefined &&
+      windowSeconds === undefined
+    ) {
+      continue;
+    }
+    const window: QuotaWindow = {
+      status: quotaStatusForPercent(usedPercent),
+      // The slot is the fallback identity: two windows sharing a duration
+      // (or neither) must not merge into one reading.
+      limitType: label ?? slot,
+      ...(windowSeconds !== undefined ? { windowSeconds } : {}),
+      ...(usedPercent !== undefined ? { usedPercent } : {}),
+      ...(resetsAt !== undefined ? { resetsAt } : {}),
+    };
+    windows.push(window);
+  }
+  return windows;
+}
+
+const quotaUpdated: NotificationHandler = (p) => {
+  // The wire field keeps the server's own name; only our event is `quota`.
+  return quotaWindowsFromSnapshot(get(p, 'rateLimits')).map((window) => ({
+    type: 'quota' as const,
+    ...window,
+  }));
+};
+
 const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
   'turn/started': (p) => [{ type: 'turn.started', turnId: str(obj(p.turn)?.id) }],
   'turn/completed': (p) => {
@@ -245,6 +310,7 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
     const input = num(last.inputTokens);
     const output = num(last.outputTokens);
     const cached = num(last.cachedInputTokens);
+    const reasoning = num(last.reasoningOutputTokens);
     /**
      * What the window HELD, which is this request's own total.
      *
@@ -265,6 +331,7 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
         ...(input === undefined ? {} : { inputTokens: input }),
         ...(output === undefined ? {} : { outputTokens: output }),
         ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+        ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
         ...(contextTokens === undefined ? {} : { contextTokens }),
         ...(num(usage.modelContextWindow) === undefined
           ? {}
@@ -288,17 +355,7 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
   warning: warningNotice,
   configWarning: warningNotice,
   deprecationNotice: warningNotice,
-  'account/rateLimits/updated': (p) => {
-    const used = num(get(p, 'rateLimits', 'primary', 'usedPercent'));
-    if (used === undefined) return [];
-    return [
-      {
-        type: 'rate_limit',
-        status: used >= 100 ? 'rejected' : used >= 90 ? 'warning' : 'allowed',
-        usedPercent: used,
-      },
-    ];
-  },
+  'account/rateLimits/updated': quotaUpdated,
 };
 
 /**

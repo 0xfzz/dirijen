@@ -31,19 +31,40 @@ From the CLI, the one-shot exec spec: `dirijen adapters --adapter @dirijen/adapt
 - memory across turns in one session (`session/new` / `session/resume` / `session/fork`), and a stable native id;
 - a live mode switch (`session/set_mode`) and a live model switch via ACP Config Options (`session/set_config_option` with `configId: 'model'`, replacing v1's removed `session/set_model`);
 - handshake `configOptions` parsing for `availableModels` + current model;
+- the `effort` config option (`thought_level`: low/medium/high/xhigh/max/default, per-model variants) is surfaced as the session's thinking level and set via `session/set_config_option` — a model without variants advertises none, and the level is left unapplied;
 - an unknown mode and an unknown model are both refused by the harness, as errors;
 - an interrupt ends a held turn as `cancelled`, and the session goes on;
 - `/compact` is sent as an ACP prompt, and the harness's `compaction_update` plus its
   following `usage_update` become one transcript divider and a fresh meter reading;
 - a permission ask raises a real `session/request_permission` with `allow_once`, `allow_always`, and `reject_once` options;
 - native session listing via `opencode acp` `session/list` (`opencode db` was removed in v2) and history export via `opencode session export`;
-- MCP config discovery (`src/opencode-mcp.ts`, merging user + project JSON/JSONC configs with secret stripping).
+- MCP config discovery (`src/opencode-mcp.ts`, merging user + project JSON/JSONC configs with secret stripping);
+- **subagents as child sessions**: opencode answers the parent's `session/prompt` while a child it
+  spawned is still working. With `initialize.clientCapabilities._meta['opencode/child-session-updates']`
+  announced, the child's frames arrive on `opencode/session/child_update`
+  (`status` created/running/completed, or a nested `session/update`), and the transport keeps the turn
+  open until the child reports done — so a turn no longer looks finished mid-run;
+- **provider retries**: `session_info_update._meta['opencode/retry']` becomes a `retry` block instead of
+  being dropped, so a stalled provider reads as "retrying" rather than as a dead turn;
+- **the `question` tool**: opencode asks the client for a form (`elicitation/create`) and BLOCKS on the
+  answer. The wrapper announces `clientCapabilities.elicitation.form`, maps the request's JSON-Schema
+  form onto a `form` attention card (its `oneOf: [{ const }]` choice arms read as `enum`, so the options
+  render as a select), and returns the filled values — the turn resumes in place. Without the
+  announcement opencode cancels its own question and tells the model to guess
+  (`The question couldn't be shown to the user in this client…`).
+
+Captured live: `test/fixtures/acp-opencode-child-session.ndjson` is one prompt that delegated to the
+`subagent` tool — the prompt replied at 9.7 s, the child's work continued to 12.1 s — and
+`test/fixtures/acp-opencode-form.ndjson` is the `question` tool's form request.
 
 The exec spec (`opencode run --format json`) handles v2's `part.id`, `part.state.title`, and `error.message` alongside v1 fixtures.
 
 The ACP path is replayed offline from `test/fixtures/acp-opencode-session.ndjson` (two turns and
 the permission ask) by `test/fixture-acp-session.test.ts`; compaction is replayed from
-`test/fixtures/acp-opencode-compact.ndjson` by `test/fixture-compact.test.ts`.
+`test/fixtures/acp-opencode-compact.ndjson` by `test/fixture-compact.test.ts`; the child-session
+channel is replayed from `test/fixtures/acp-opencode-child-session.ndjson` by
+`test/acp-subagents.test.ts`, and the form ask from `test/fixtures/acp-opencode-form.ndjson` by
+`test/acp-form.test.ts`.
 
 ## Tests
 

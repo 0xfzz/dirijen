@@ -109,6 +109,7 @@ test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles t
         inputTokens: 100,
         outputTokens: 25,
         cachedInputTokens: 40,
+        cacheWriteTokens: 10,
         costUsd: 0.012,
         contextTokens: 150,
         contextWindow: 200_000,
@@ -370,4 +371,29 @@ test('extension UI mapping — editor and unknown method fallback', () => {
     id: 'u1',
     cancelled: true,
   });
+});
+
+test('thinking_level_changed before levels are fetched records silently, never an empty config', () => {
+  // Empty catalogue means UNKNOWN (the setup re-read has not landed), not
+  // "offers nothing": emitting `config: []` would be read by the session
+  // fold as a replacement list that wipes the picker.
+  const early = createPiEventState({ thinkingLevel: 'medium' });
+  assert.deepEqual(eventsFromPiRecord({ type: 'thinking_level_changed', level: 'low' }, early), []);
+  assert.equal(early.thinkingLevel, 'low', 'the level is still recorded for the setup announce');
+
+  // A KNOWN multi-level catalogue announces the replacement option...
+  const known = createPiEventState({
+    thinkingLevel: 'medium',
+    availableThinkingLevels: ['low', 'medium', 'high'],
+  });
+  const announced = eventsFromPiRecord({ type: 'thinking_level_changed', level: 'high' }, known);
+  assert.equal(announced[0]?.type, 'config');
+  assert.equal(announced[0]?.type === 'config' ? announced[0].options[0]?.current : undefined, 'high');
+
+  // ...and a KNOWN single-level catalogue (`off` only) still announces the
+  // deliberate clear for a model with no adjustable level.
+  const single = createPiEventState({ thinkingLevel: 'off', availableThinkingLevels: ['off'] });
+  assert.deepEqual(eventsFromPiRecord({ type: 'thinking_level_changed', level: 'off' }, single), [
+    { type: 'config', options: [] },
+  ]);
 });

@@ -105,10 +105,11 @@ function usageBlockFromTokens(raw: unknown): Extract<Block, { type: 'usage' }> |
   const outputTokens = num(raw.output);
   const cache = isRecord(raw.cache) ? raw.cache : undefined;
   const cacheRead = num(cache?.read);
-  const cacheWrite = num(cache?.write) ?? 0;
+  const cacheWrite = num(cache?.write);
+  const reasoningTokens = num(raw.reasoning);
   const contextTokens =
-    inputTokens !== undefined || cacheRead !== undefined || cacheWrite > 0
-      ? (inputTokens ?? 0) + (cacheRead ?? 0) + cacheWrite
+    inputTokens !== undefined || cacheRead !== undefined || (cacheWrite !== undefined && cacheWrite > 0)
+      ? (inputTokens ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0)
       : undefined;
   if (inputTokens === undefined && outputTokens === undefined && contextTokens === undefined) {
     return undefined;
@@ -118,6 +119,8 @@ function usageBlockFromTokens(raw: unknown): Extract<Block, { type: 'usage' }> |
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(outputTokens !== undefined ? { outputTokens } : {}),
     ...(cacheRead !== undefined ? { cachedInputTokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
     ...(contextTokens !== undefined ? { contextTokens } : {}),
   };
 }

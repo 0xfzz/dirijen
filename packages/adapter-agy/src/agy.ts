@@ -10,7 +10,7 @@
  * assumed: the captured fixture contains a genuine request with
  * `options: [allow/allow_once, deny/reject_once]` for a `run_command` tool.
  *
- * Two harness facts that live HERE, not in the transport:
+ * Three harness facts that live HERE, not in the transport:
  *
  *   1. `ask_question` is NOT a permission request. agy emits an ordinary
  *      `tool_call` named `ask_question` and then ENDS the turn, so the answer is
@@ -18,6 +18,13 @@
  *      leave the turn waiting forever.
  *   2. Its permission fields are `args.CommandLine` / `args.Path`, not the
  *      ACP-standard shape.
+ *   3. A `run_command` that outlives `WaitMsBeforeAsync` keeps running as a
+ *      background task: its result text carries the task id
+ *      (`<conversation>/task-<n>`), and completion is injected back as a
+ *      system message naming that same id (`Task id "…" finished with
+ *      result:` — or `was canceled`). Both sentences are recognised in
+ *      `backgroundFromUpdate` below; a "stabilized" wake (the command is
+ *      waiting for input) deliberately does NOT close the task.
  */
 import { join } from 'node:path';
 import type { AcpAdapterSpec, CompactTurnResult } from '@dirijen/acp';
@@ -133,6 +140,102 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
   };
 }
 
+/** Every text a tool/message update carries, in agy's wrapped and bare shapes. */
+function updateTexts(record: Record<string, unknown>): string[] {
+  const texts: string[] = [];
+  const push = (value: unknown): void => {
+    const text = str(value);
+    if (text) texts.push(text);
+    const rec = obj(value);
+    if (rec) {
+      const own = str(rec.text) ?? str(obj(rec.content)?.text) ?? str(rec.output);
+      if (own) texts.push(own);
+    }
+  };
+  if (Array.isArray(record.content)) {
+    for (const item of record.content) {
+      push(item);
+      push(obj(item)?.content);
+    }
+  } else {
+    push(record.content);
+  }
+  push(record.rawOutput);
+  return texts;
+}
+
+/**
+ * An `agy` background task id (`<conversation>/task-<n>`).
+ *
+ * Pinning the shape keeps regex literals or quoted prose from being parsed as
+ * task ids when a tool reads or diffs this file.
+ */
+const AGY_TASK_ID_PATTERN = '[A-Za-z0-9._-]+\\/task-\\d+';
+const AGY_TASK_STARTED_RE = new RegExp(
+  `^Tool is running as a background task with task id:\\s*(${AGY_TASK_ID_PATTERN})\\s*$`,
+  'm',
+);
+const AGY_TASK_DESC_RE = /^Task Description:\s*([^\n]+)/m;
+const AGY_TASK_FINISHED_RE = new RegExp(
+  `Task id "(${AGY_TASK_ID_PATTERN})" (finished with result|was canceled|was cancelled)`,
+);
+const AGY_TASK_SENDER_RE = new RegExp(`sender=\\s*(${AGY_TASK_ID_PATTERN})\\b`);
+
+/**
+ * agy's background task lifecycle, from its own result and wake texts.
+ *
+ * Start (in the `run_command` result): standalone line "Tool is running as a
+ * background task with task id: <conversation>/task-<n>" plus an optional
+ * "Task Description:" line, with no exited-command header.
+ * Finish (in a later injected system message): `Task id "<id>" finished with
+ * result:` followed by "The command completed successfully." or "The command
+ * failed …", or `Task id "<id>" was canceled …`. The sender= form of the
+ * same message is recognised too. A "stabilized / waiting for input" wake
+ * matches neither and stays open.
+ */
+export function backgroundFromUpdate(update: unknown): AgentEvent[] | null {
+  const record = obj(update);
+  if (!record) return null;
+  // Kind-guarded, like every other marker: the start text only counts in a
+  // completed `run_command` / `execute` tool result that did not already exit,
+  // and the finish text only in a message chunk. Without these guards, reading
+  // or diffing files containing the marker text or regexes (including this
+  // file itself) opens a phantom background task that holds the turn open.
+  const kind = String(record.sessionUpdate ?? '');
+  const joined = updateTexts(record).join('\n');
+
+  if (kind === 'tool_call_update') {
+    if (record.status !== undefined && record.status !== 'completed') return null;
+    if (record.kind !== undefined && record.kind !== 'execute') return null;
+    if (record.name !== undefined && record.name !== 'run_command') return null;
+    const rawOut = obj(record.rawOutput);
+    if (rawOut && (typeof rawOut.exit_code === 'number' || typeof rawOut.exitCode === 'number')) {
+      return null;
+    }
+    if (/^Command exited with code\b/m.test(joined)) return null;
+    const started = AGY_TASK_STARTED_RE.exec(joined);
+    if (!started) return null;
+    const taskId = started[1] ?? '';
+    const title = AGY_TASK_DESC_RE.exec(joined)?.[1]?.trim();
+    return [{ type: 'task.started', taskId, kind: 'shell', ...(title ? { title } : {}) }];
+  }
+
+  if (kind !== 'agent_message_chunk' && kind !== 'user_message_chunk') return null;
+  const finished =
+    AGY_TASK_FINISHED_RE.exec(joined) ??
+    (() => {
+      const sender = AGY_TASK_SENDER_RE.exec(joined);
+      return sender && /finished with result/.test(joined)
+        ? [sender[0], sender[1], 'finished with result']
+        : null;
+    })();
+  if (!finished) return null;
+  const taskId = finished[1] ?? '';
+  const verb = finished[2] ?? '';
+  const status = verb.startsWith('was') ? 'cancelled' : /command failed/i.test(joined) ? 'failed' : 'ok';
+  return [{ type: 'task.finished', taskId, status }];
+}
+
 /**
  * agy runs `/compact` as a prompt without emitting ACP `compaction_update`, and
  * its mid-turn `usage_update` counts the summarization call (`input + output`)
@@ -228,13 +331,20 @@ export const agySpec: AcpAdapterSpec = {
 
   login: { argv: ['agy', 'login'] },
 
-  capabilities: { streaming: true, resume: true, mcp: true, login: true },
+  // `effort`/`config`: agy advertises config options at session setup —
+  // including `thought_level` (low/medium/high/xhigh) — and accepts
+  // `session/set_config_option` for them (verified live, `agy 1.5.19`).
+  capabilities: { streaming: true, resume: true, mcp: true, login: true, effort: true, config: true },
 
   compact: {
     prompt: '/compact',
     holdPromptUsage: true,
     fromTurn: agyCompactFromTurn,
   },
+
+  // agy's backgrounded `run_command`: still running under a task id in its
+  // result text, finished by an injected system message naming the same id.
+  markers: [backgroundFromUpdate],
 
   argv: ['agy', 'acp', '--process-per-session'],
 
@@ -269,13 +379,22 @@ export const agySpec: AcpAdapterSpec = {
 
   // agy's OWN mode ids. Our canonical ids are TRANSLATED through this map before
   // `session/set_mode`, so `ask` becomes agy's `default` instead of being sent
-  // raw and rejected. No launch flag: ACP delivers the change over the protocol.
+  // raw and rejected. `agy`'s own `auto` mode still asks before irreversible
+  // actions, so `bypass` additionally launches `agy acp` with
+  // `--dangerously-skip-permissions` (and toggles trigger a reopen with resume).
   permissions: {
     modes: {
       ask: 'default',
       'accept-edits': 'accept-edits',
       plan: 'plan',
       bypass: 'auto',
+    },
+  },
+  modeLaunchArgs: {
+    bypass: {
+      args: ['--dangerously-skip-permissions'],
+      name: 'Bypass',
+      detail: 'Auto-approve all tool permission requests (--dangerously-skip-permissions).',
     },
   },
 

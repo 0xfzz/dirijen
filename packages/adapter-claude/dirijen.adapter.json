@@ -2,7 +2,7 @@
   "id": "claude",
   "displayName": "Claude Code",
   "description": "Drives Claude Code (claude -p) over NDJSON, with a stdio control channel.",
-  "contractVersion": 1,
+  "contractVersion": 2,
   "entry": "./src/index.ts",
   "homepage": "https://claude.com/claude-code",
   "icons": {

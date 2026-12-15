@@ -20,7 +20,7 @@ import {
   str,
 } from '@dirijen/exec';
 import { preparePiPromptAttachments } from './pi-attachments.ts';
-import { createPiEventState, eventsFromPiRecord, resetTurnState, thinkingConfigOption } from './pi-events.ts';
+import { createPiEventState, eventsFromPiRecord, resetTurnState, thinkingOptions } from './pi-events.ts';
 import { formatModelRef, type PiModelRef, resolveModelTarget } from './pi-models.ts';
 import { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
 import { startPiRpc } from './rpc.ts';
@@ -205,6 +205,33 @@ export async function openPiSession(
     };
     // Always reassign: an unknown window is an honest absence, never the old one.
     eventState.contextWindow = contextWindow;
+    // Thinking levels are per-model: a model without reasoning reports only
+    // `off` (and Pi itself drops the level on the switch), so re-read both
+    // facts and publish the replacement option list — `[]` when the new
+    // model offers no adjustable level, which clears the picker instead of
+    // leaving the previous model's levels selectable.
+    try {
+      const [rawLevels, rawState] = await Promise.all([
+        rpc.request('get_available_thinking_levels'),
+        rpc.request('get_state'),
+      ]);
+      const levels =
+        isRecord(rawLevels) && Array.isArray(rawLevels.levels)
+          ? rawLevels.levels.filter((lvl): lvl is string => typeof lvl === 'string')
+          : eventState.availableThinkingLevels;
+      eventState.availableThinkingLevels = levels;
+      const reported = isRecord(rawState) ? str(rawState.thinkingLevel) : undefined;
+      if (reported) eventState.thinkingLevel = reported;
+      if (eventState.thinkingLevel) {
+        queue.push({
+          type: 'config',
+          options: thinkingOptions(eventState.thinkingLevel, eventState.availableThinkingLevels),
+        });
+      }
+    } catch {
+      // A failed re-read keeps the previous model's list; the next session
+      // setup (or switch) re-reads it. The switch itself already succeeded.
+    }
   };
 
   async function* runCompact(customInstructions?: string): AsyncIterable<AgentEvent> {
@@ -261,7 +288,7 @@ export async function openPiSession(
     if (eventState.thinkingLevel) {
       events.push({
         type: 'config',
-        options: [thinkingConfigOption(eventState.thinkingLevel, eventState.availableThinkingLevels)],
+        options: thinkingOptions(eventState.thinkingLevel, eventState.availableThinkingLevels),
       });
     }
     if (eventState.contextWindow !== undefined) {
@@ -293,7 +320,15 @@ export async function openPiSession(
         if (turn.model && turn.model !== currentModel?.id && turn.model !== currentModel?.rawId) {
           await applyModel(turn.model);
         }
-        if (turn.effort && turn.effort !== eventState.thinkingLevel) {
+        // A level the current model does not offer is left alone: Pi accepts
+        // `set_thinking_level` even for a non-reasoning model (it goes
+        // nowhere), so sending a stale selection would only pretend it ran.
+        if (
+          turn.effort &&
+          turn.effort !== eventState.thinkingLevel &&
+          (eventState.availableThinkingLevels.length === 0 ||
+            eventState.availableThinkingLevels.includes(turn.effort))
+        ) {
           await rpc.request('set_thinking_level', { level: turn.effort });
           eventState.thinkingLevel = turn.effort;
         }
@@ -352,6 +387,19 @@ export async function openPiSession(
 
     async setModel(model: string): Promise<void> {
       await applyModel(model);
+    },
+
+    async setEffort(effort: string): Promise<void> {
+      // Same leave-it rule as `send`: a level this model does not offer is
+      // not sent to Pi at all (Pi would accept it and go nowhere).
+      if (
+        eventState.availableThinkingLevels.length > 0 &&
+        !eventState.availableThinkingLevels.includes(effort)
+      ) {
+        return;
+      }
+      await rpc.request('set_thinking_level', { level: effort });
+      eventState.thinkingLevel = effort;
     },
 
     async setConfig(id: string, value: string | boolean): Promise<void> {

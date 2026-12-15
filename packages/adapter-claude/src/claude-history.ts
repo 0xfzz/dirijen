@@ -130,8 +130,12 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
       const u = message.usage;
       const inputTokens = num(u.input_tokens);
       const outputTokens = num(u.output_tokens);
-      const cacheCreation = num(u.cache_creation_input_tokens) ?? 0;
+      const cacheCreationRaw = num(u.cache_creation_input_tokens);
+      const cacheCreation = cacheCreationRaw ?? 0;
       const cacheRead = num(u.cache_read_input_tokens);
+      const reasoningTokens = isRecord(u.output_tokens_details)
+        ? num(u.output_tokens_details.thinking_tokens)
+        : undefined;
       const contextTokens =
         inputTokens !== undefined || cacheCreation > 0 || cacheRead !== undefined
           ? (inputTokens ?? 0) + cacheCreation + (cacheRead ?? 0)
@@ -142,6 +146,8 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
           ...(inputTokens !== undefined ? { inputTokens } : {}),
           ...(outputTokens !== undefined ? { outputTokens } : {}),
           ...(cacheRead !== undefined ? { cachedInputTokens: cacheRead } : {}),
+          ...(cacheCreationRaw !== undefined ? { cacheWriteTokens: cacheCreationRaw } : {}),
+          ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
           ...(contextTokens !== undefined ? { contextTokens } : {}),
         };
         const existingIndex = target.blocks.findIndex((b) => b.type === 'usage');

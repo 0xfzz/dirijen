@@ -10,14 +10,18 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
+  configOptionsFromAcp,
+  defineAcpAdapter,
   draftFromPermissionRequest,
   eventsFromUpdate,
   mcpServersToAcp,
   optionForOutcome,
   promptContentFrom,
+  thoughtConfigOption,
 } from '@dirijen/acp';
 import { project } from '@dirijen/core';
 import type { AgentEvent, StreamItem } from '@dirijen/core/adapter';
+import { agySpec } from '../src/agy.ts';
 
 const FRAMES = new URL('./fixtures/acp-agy-permission.ndjson', import.meta.url).pathname;
 
@@ -134,6 +138,38 @@ test('C9/ACP — every frame in the fixture is parseable JSON-RPC', async () => 
       `unclassifiable frame: ${JSON.stringify(frame).slice(0, 80)}`,
     );
   }
+});
+
+test('agy effort — the captured handshake thought_level maps to a thought option the adapter can set', async () => {
+  // The genuine capture advertises model + thought_level + mode config options.
+  const all = await frames();
+  const created = all.find(
+    (f) =>
+      f.result !== undefined &&
+      typeof f.result === 'object' &&
+      f.result !== null &&
+      'configOptions' in f.result,
+  );
+  assert.ok(created, 'the capture contains the session/new configOptions');
+
+  const options = configOptionsFromAcp(created.result, { excludeModel: true, excludeMode: true });
+  assert.deepEqual(
+    options.map((o) => o.id),
+    ['thought_level'],
+    'model and mode are driven by their own spec handling, not generic config',
+  );
+  const thought = thoughtConfigOption(options);
+  assert.equal(thought?.category, 'thought');
+  assert.equal(thought?.current, 'high');
+  assert.deepEqual(
+    thought?.choices?.map((c) => c.value),
+    ['low', 'medium', 'high', 'xhigh'],
+  );
+
+  // And the adapter built from this spec claims what the transport delivers.
+  const adapter = defineAcpAdapter(agySpec);
+  assert.equal(adapter.capabilities.effort, true);
+  assert.equal(adapter.capabilities.config, true);
 });
 
 test('ACP mapping — each sessionUpdate kind maps to the right event', async () => {

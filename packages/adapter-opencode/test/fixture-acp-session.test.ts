@@ -12,7 +12,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { defineAcpAdapter, modelsFromHandshakeSpec } from '@dirijen/acp';
+import {
+  configOptionsFromAcp,
+  defineAcpAdapter,
+  modelsFromHandshakeSpec,
+  thoughtConfigOption,
+} from '@dirijen/acp';
 import { createDirijen } from '@dirijen/core';
 import type { AgentEvent, AttentionRequest } from '@dirijen/core/adapter';
 import { opencodeAcpSpec } from '../src/opencode-acp.ts';
@@ -130,4 +135,49 @@ test('O-R3 — v2 ACP configOptions models, set_config_option model switch, and 
   const adapter = defineAcpAdapter(replaySpec);
   assert.equal(adapter.capabilities.fork, true);
   assert.equal(adapter.capabilities.modes, true);
+});
+
+test('O-R4 — v2 ACP effort option maps to a thought option; capabilities claim effort and config', () => {
+  const options = configOptionsFromAcp(
+    {
+      sessionId: 'ses_v2',
+      configOptions: [
+        {
+          id: 'effort',
+          name: 'Effort',
+          category: 'thought_level',
+          currentValue: 'default',
+          options: [
+            { value: 'low', name: 'Low' },
+            { value: 'high', name: 'High' },
+            { value: 'default', name: 'Default' },
+          ],
+        },
+        {
+          id: 'model',
+          category: 'model',
+          currentValue: 'opencode/big-pickle',
+          options: [{ value: 'opencode/big-pickle', name: 'OpenCode / Big Pickle' }],
+        },
+        {
+          id: 'mode',
+          category: 'mode',
+          currentValue: 'build',
+          options: [{ value: 'build', name: 'build' }],
+        },
+      ],
+    },
+    { excludeModel: true, excludeMode: true },
+  );
+  assert.deepEqual(
+    options.map((o) => o.id),
+    ['effort'],
+  );
+  const thought = thoughtConfigOption(options);
+  assert.equal(thought?.category, 'thought');
+  assert.equal(thought?.current, 'default');
+
+  const adapter = defineAcpAdapter(replaySpec);
+  assert.equal(adapter.capabilities.effort, true);
+  assert.equal(adapter.capabilities.config, true);
 });

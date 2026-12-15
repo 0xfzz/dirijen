@@ -56,6 +56,29 @@ test('capabilities — MCP, fork, schema, effort and commands; no images in `-p`
   assert.equal(caps.images, false);
 });
 
+test('effort — the declared levels are the documented `--effort` set', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-claude-effort-'));
+  const dirijen = await createDirijen({ adapters: [defineExecAdapter(claudeSpec)], stateDir: dir });
+  try {
+    const info = await dirijen.adapters.get('claude');
+    assert.deepEqual(
+      info.effort.levels.map((level) => level.id),
+      ['low', 'medium', 'high', 'xhigh', 'max'],
+      '`claude --help` documents exactly these five levels',
+    );
+    // And the adapter-level declaration the registry reads agrees.
+    assert.deepEqual(
+      defineExecAdapter(claudeSpec)
+        .effortLevels?.()
+        .map((level) => level.id),
+      ['low', 'medium', 'high', 'xhigh', 'max'],
+    );
+  } finally {
+    await dirijen.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("permissions — all four canonical modes map onto claude's own", async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-claude-'));
   const dirijen = await createDirijen({ adapters: [defineExecAdapter(claudeSpec)], stateDir: dir });

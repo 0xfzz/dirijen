@@ -48,9 +48,27 @@ const respond = (id, command, success, dataOrError) => {
 };
 
 const models = [
-  { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', provider: 'openai-codex', contextWindow: 500_000 },
-  { id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5', provider: 'anthropic', contextWindow: 200_000 },
+  {
+    id: 'gpt-6.1-sol',
+    name: 'GPT-6.1 Sol',
+    provider: 'openai-codex',
+    contextWindow: 500_000,
+    reasoning: true,
+  },
+  {
+    id: 'claude-sonnet-4-5',
+    name: 'Claude Sonnet 4.5',
+    provider: 'anthropic',
+    contextWindow: 200_000,
+    reasoning: true,
+  },
+  // A model with no reasoning support: Pi reports it both in the catalogue
+  // row and in its thinking-level list (`['off']` only).
+  { id: 'no-think-1', name: 'NoThink 1', provider: 'fake', contextWindow: 128_000, reasoning: false },
 ];
+
+/** Pi's per-model thinking levels: reasoning models offer a range, others only `off`. */
+const levelsFor = (model) => (model.reasoning === false ? ['off'] : ['off', 'low', 'medium', 'high']);
 
 if (flagValue('--model')) {
   const m = flagValue('--model');
@@ -84,7 +102,7 @@ function handleCommand(cmd) {
       break;
 
     case 'get_available_thinking_levels':
-      respond(id, type, true, { levels: ['off', 'low', 'medium', 'high'] });
+      respond(id, type, true, { levels: levelsFor(currentModel) });
       break;
 
     case 'get_commands':
@@ -105,6 +123,12 @@ function handleCommand(cmd) {
           ? { id: found.id, name: found.name, provider: found.provider }
           : found;
       respond(id, type, true, answer);
+      // Switching to a non-reasoning model drops Pi's own level to `off`,
+      // announced like any other level change.
+      if (found.reasoning === false && thinkingLevel !== 'off') {
+        thinkingLevel = 'off';
+        write({ type: 'thinking_level_changed', level: thinkingLevel });
+      }
       break;
     }
 

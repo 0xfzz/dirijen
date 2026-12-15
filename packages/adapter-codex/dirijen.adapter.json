@@ -2,7 +2,7 @@
   "id": "codex",
   "displayName": "Codex",
   "description": "Drives Codex through its long-lived app server.",
-  "contractVersion": 1,
+  "contractVersion": 2,
   "entry": "./src/index.ts",
   "homepage": "https://github.com/openai/codex",
   "icons": {

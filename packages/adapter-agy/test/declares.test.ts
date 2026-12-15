@@ -5,9 +5,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { acpCapabilities } from '@dirijen/acp';
+import { createCtx } from '@dirijen/core/adapter';
 import { permissionModesFrom } from '@dirijen/exec';
 import { agySpec } from '../src/agy.ts';
-import agy, { createAgyAdapter } from '../src/index.ts';
+import agy, { createAdapter, createAgyAdapter } from '../src/index.ts';
 
 test('agy declares its question vocabulary in its own spec, not the transport', () => {
   // If a wrapper declares `structured` and its harness can ask questions, the
@@ -45,6 +46,38 @@ test("permissions — our four modes translate into agy's own ids", () => {
     permissionModesFrom(agySpec.permissions?.modes).map((m) => m.id),
     ['ask', 'accept-edits', 'plan', 'bypass'],
   );
+  assert.deepEqual(agySpec.modeLaunchArgs?.bypass?.args, ['--dangerously-skip-permissions']);
+});
+
+test('permissions — bypass mode launches agy acp with --dangerously-skip-permissions', async () => {
+  const spawns: Array<{ command: string; args: string[] }> = [];
+  const base = createCtx();
+  const ctx = {
+    ...base,
+    spawn(command: string, args: string[]) {
+      spawns.push({ command, args });
+      return {
+        pid: 1,
+        stdout: new ReadableStream<Uint8Array>({ start: (c) => c.close() }),
+        stderr: new ReadableStream<Uint8Array>({ start: (c) => c.close() }),
+        exited: Promise.resolve(0),
+        write: () => true,
+        end: () => {},
+        kill: () => {},
+        stop: async () => 0,
+      };
+    },
+  };
+
+  const adapter = createAdapter({ ctx });
+  await assert.rejects(
+    adapter.openSession!({ sessionId: 's1', cwd: '/workspace', permissionMode: 'bypass' }),
+  );
+  await assert.rejects(adapter.openSession!({ sessionId: 's2', cwd: '/workspace', permissionMode: 'ask' }));
+
+  assert.equal(spawns.length, 2);
+  assert.equal(spawns[0]?.args.includes('--dangerously-skip-permissions'), true);
+  assert.equal(spawns[1]?.args.includes('--dangerously-skip-permissions'), false);
 });
 
 test('the default export is a ready adapter, refused for machine-generated OAuth use', () => {

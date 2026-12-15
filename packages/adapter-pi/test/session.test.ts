@@ -15,7 +15,7 @@ test('pi adapter — multi-turn session, models, thinking config, compact, shell
 
   try {
     const models = await d.adapters.models('pi');
-    assert.equal(models.length, 2);
+    assert.equal(models.length, 3);
     assert.equal(models[0]?.id, 'openai-codex/gpt-6.1-sol');
 
     const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
@@ -64,6 +64,58 @@ test('pi adapter — multi-turn session, models, thinking config, compact, shell
     // Extension-handled slash commands complete immediately without waiting for agent_settled.
     const t3 = await d.sessions.prompt(session.id, '/handled');
     assert.equal(t3.stopReason, 'end_turn');
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('pi adapter — effort selection rides turns and disappears for a non-reasoning model', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-effort-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const d = await createDirijen({ stateDir: join(dir, 'state'), adapters: [adapter] });
+
+  try {
+    const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
+    const t1 = await d.sessions.prompt(session.id, 'first');
+    assert.match(t1.text, /think:medium/);
+
+    const learned = await d.sessions.get(session.id);
+    assert.deepEqual(
+      learned.availableEfforts.map((level) => level.id),
+      ['off', 'low', 'medium', 'high'],
+    );
+    assert.equal(learned.activeEffort, 'medium');
+
+    await assert.rejects(
+      d.sessions.setEffort(session.id, 'extreme'),
+      (e: unknown) => (e as { code?: string }).code === 'INVALID_STATE',
+    );
+
+    await d.sessions.setEffort(session.id, 'high');
+    const selected = await d.sessions.get(session.id);
+    assert.equal(selected.effort, 'high');
+    assert.equal(selected.activeEffort, undefined, 'the previous report described the old setting');
+
+    const t2 = await d.sessions.prompt(session.id, 'second');
+    assert.match(t2.text, /think:high/, 'the selected level is applied to the turn');
+
+    // Switch to a model with no reasoning support: Pi drops to `off`, the
+    // learned levels clear, and the stale `high` selection is not sent.
+    await d.sessions.setModel(session.id, 'fake/no-think-1');
+    const t3 = await d.sessions.prompt(session.id, 'third');
+    assert.equal(t3.stopReason, 'end_turn');
+    assert.match(t3.text, /model:fake\/no-think-1\|think:off/);
+
+    const cleared = await d.sessions.get(session.id);
+    assert.deepEqual(cleared.availableEfforts, [], 'no thinking level offered, none advertised');
+    assert.equal(cleared.configOptions?.length ?? 0, 0, 'the thought option cleared with the levels');
+
+    // Selecting a level the model cannot offer is left alone by the wrapper,
+    // not sent to Pi — the next turn still runs at `off`.
+    await d.sessions.setEffort(session.id, 'high');
+    const t4 = await d.sessions.prompt(session.id, 'fourth');
+    assert.match(t4.text, /think:off/);
   } finally {
     await d.close();
     await rm(dir, { recursive: true, force: true });

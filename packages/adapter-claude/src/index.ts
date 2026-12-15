@@ -14,6 +14,7 @@ import {
 } from '@dirijen/core/adapter';
 import { defineExecAdapter, type ExecAdapterSpec } from '@dirijen/exec';
 import { claudeSpec } from './claude.ts';
+import { fetchClaudeQuota } from './claude-quota.ts';
 
 export { claudeSpec, parseClaudeAuthStatus } from './claude.ts';
 export { claudeControl, claudePromptFrame, claudeReply } from './claude-control.ts';
@@ -36,13 +37,24 @@ function claudeSpecFor(options: ClaudeAdapterOptions): ExecAdapterSpec {
   };
 }
 
+/**
+ * Add the no-turn quota read the exec spec cannot express: the exec builder
+ * maps LINES, this asks the account endpoint directly (see claude-quota.ts).
+ */
+function withQuota(adapter: AgentAdapter, ctx?: CoreCtx): AgentAdapter {
+  return { ...adapter, quota: (env) => fetchClaudeQuota(env, ctx) };
+}
+
 /** Build the Claude Code `AgentAdapter`. */
 export const createClaudeAdapter = (deps?: { ctx: CoreCtx }): AgentAdapter =>
-  defineExecAdapter(claudeSpec, deps);
+  withQuota(defineExecAdapter(claudeSpec, deps), deps?.ctx);
 
 /** BYOH factory: one adapter, configured by the host's launch settings. */
 export function createAdapter(options: ClaudeAdapterOptions = {}): AgentAdapter {
-  const adapter = defineExecAdapter(claudeSpecFor(options), options.ctx ? { ctx: options.ctx } : undefined);
+  const adapter = withQuota(
+    defineExecAdapter(claudeSpecFor(options), options.ctx ? { ctx: options.ctx } : undefined),
+    options.ctx,
+  );
   const baseEnv = normalizeLaunchEnv(options.env) ?? {};
   const configDir = options.configDir?.trim();
   const env = configDir ? { ...baseEnv, CLAUDE_CONFIG_DIR: configDir } : baseEnv;

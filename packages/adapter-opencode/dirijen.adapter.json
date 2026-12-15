@@ -2,7 +2,7 @@
   "id": "opencode",
   "displayName": "OpenCode",
   "description": "Drives OpenCode over ACP, with live model and mode changes.",
-  "contractVersion": 1,
+  "contractVersion": 2,
   "entry": "./src/index.ts",
   "homepage": "https://opencode.ai",
   "icons": {

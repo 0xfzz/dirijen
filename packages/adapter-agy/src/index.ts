@@ -20,6 +20,7 @@ import {
 import { agySpec, listAgyCommands } from './agy.ts';
 import { readAgyHistory } from './agy-history.ts';
 import { listAgyMcpServers } from './agy-mcp.ts';
+import { type AgyQuotaOptions, readAgyQuota } from './agy-quota.ts';
 import { listAgyConversations } from './agy-sessions.ts';
 
 export { agySpec, parseAgyLoginStatus, questionFromUpdate } from './agy.ts';
@@ -31,9 +32,17 @@ export interface AgyAdapterOptions extends AdapterLaunchOptions {
   appDataDir?: string;
 }
 
+/**
+ * Add the no-turn quota read (`agy usage`) the ACP spec cannot express: ACP
+ * maps session traffic, quota is an account question asked of the CLI itself.
+ */
+function withQuota(adapter: AgentAdapter, opts: AgyQuotaOptions): AgentAdapter {
+  return { ...adapter, quota: (env) => readAgyQuota({ ...opts, env }) };
+}
+
 /** The `agy` adapter. Pass a context to share the runtime's logging or fakes. */
 export const createAgyAdapter = (deps: { ctx?: CoreCtx } = {}): AgentAdapter =>
-  defineAcpAdapter(agySpec, deps);
+  withQuota(defineAcpAdapter(agySpec, deps), deps.ctx ? { ctx: deps.ctx } : {});
 
 /** The spec with the caller's launch settings folded in. */
 function agySpecFor(options: AgyAdapterOptions): AcpAdapterSpec {
@@ -75,7 +84,11 @@ function agySpecFor(options: AgyAdapterOptions): AcpAdapterSpec {
 
 /** BYOH factory: one adapter, configured by the host's launch settings. */
 export function createAdapter(options: AgyAdapterOptions = {}): AgentAdapter {
-  const adapter = defineAcpAdapter(agySpecFor(options), options.ctx ? { ctx: options.ctx } : {});
+  const adapter = withQuota(defineAcpAdapter(agySpecFor(options), options.ctx ? { ctx: options.ctx } : {}), {
+    binary: options.binary ?? 'agy',
+    ...(options.appDataDir?.trim() ? { appDataDir: options.appDataDir.trim() } : {}),
+    ...(options.ctx ? { ctx: options.ctx } : {}),
+  });
   return withLaunchEnv(adapter, options.env);
 }
 

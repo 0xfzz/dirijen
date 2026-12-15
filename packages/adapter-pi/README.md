@@ -21,7 +21,7 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-pi`.
 
 - **Long-lived sessions (`openSession`)**: keeps one `pi --mode rpc` process per session across turns, with `--session <id>` for resume and `--fork <id>` for branching.
 - **Steer & interrupt**: `steer` sends `{ type: 'steer' }` mid-turn; `interrupt` sends `{ type: 'abort' }`.
-- **Models & thinking level**: lists configured models via `get_available_models` (`provider/id`), switches models via `set_model`, and maps `thinkingLevel` to both `effort` and `configOptions` (`setConfig('thinkingLevel', ...)`).
+- **Models & thinking level**: lists configured models via `get_available_models` (`provider/id`), switches models via `set_model`, and maps `thinkingLevel` to both `effort` and `configOptions` (`setConfig('thinkingLevel', ...)`, plus a live `setEffort`). Levels are per-model (`get_available_thinking_levels`): a non-reasoning model reports only `off`, which clears the option entirely and leaves any stale selection unapplied; a model switch re-reads the levels and republishes.
 - **Compaction, shell & commands**: implements `compact`, `shell` (`bash` + `bash_execution_update`), and advertises slash commands from `get_commands`.
 - **Extension UI attention**: translates `extension_ui_request` dialogs (`confirm`, `select`, `input`, `editor`) into Dirijen `AttentionRequest`s and forwards fire-and-forget `notify` / `setTitle` events.
 - **Native sessions & history**: `listPiSessions` and `readPiHistory` read Pi's `~/.pi/agent/sessions/` JSONL store newest-first.

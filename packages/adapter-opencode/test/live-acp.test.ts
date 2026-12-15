@@ -4,13 +4,14 @@
  *
  *   DIRIJEN_LIVE_OPENCODE=1 bun test
  *
- * Verified 2026-11-30 against `opencode 2.4.3`: memory across turns in one session,
- * a stable native id, a live mode switch, a live model switch (`session/set_config_option`),
- * refusal of an unknown mode or model, and an interrupt that ends a held turn as `cancelled`.
+ * Verified against `opencode 2.4.3`: memory across turns in one session, a stable native
+ * id, a live mode switch, a live model switch (`session/set_config_option`), refusal of an
+ * unknown mode or model, an interrupt that ends a held turn as `cancelled`, and its
+ * `question` tool arriving as a form the turn resumes on.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentSession, RunOptions } from '@dirijen/core/adapter';
+import type { AgentSession, AttentionRequestDraft, RunOptions } from '@dirijen/core/adapter';
 import { createOpencodeAdapter } from '../src/index.ts';
 
 const LIVE = process.env.DIRIJEN_LIVE_OPENCODE === '1';
@@ -96,6 +97,53 @@ test('LIVE opencode — interrupt ends a held turn as cancelled, and the session
     assert.equal(held.stopReason, 'cancelled');
     const after = await turn(session, 'Reply with just OK.');
     assert.equal(after.stopReason, 'end_turn');
+  } finally {
+    await session.close();
+  }
+});
+
+test('LIVE opencode — its question tool reaches the client as a form, and the turn resumes', {
+  skip: !LIVE && 'set DIRIJEN_LIVE_OPENCODE=1 to run against the real harness',
+  timeout: LIVE_TIMEOUT_MS,
+}, async () => {
+  const session = await createOpencodeAdapter().openSession!({ sessionId: 'live-opencode', cwd: CWD });
+  const asked: AttentionRequestDraft[] = [];
+  /** Answer every ask with its first choice, the way a person picking one would. */
+  const answering: RunOptions['attention'] = {
+    canAsk: true,
+    interactive: true,
+    onNoAnswer: 'deny',
+    onRequest: async (draft) => {
+      asked.push(draft);
+      const properties = (draft.schema as { properties?: Record<string, { enum?: string[] }> }).properties;
+      const values: Record<string, string> = {};
+      for (const [key, field] of Object.entries(properties ?? {})) {
+        const first = field.enum?.[0];
+        if (first !== undefined) values[key] = first;
+      }
+      return { type: 'submitted', values };
+    },
+  };
+
+  try {
+    let text = '';
+    let stopReason: string | undefined;
+    for await (const event of session.send({
+      sessionId: 'live-opencode',
+      cwd: CWD,
+      prompt:
+        'Use the `question` tool to ask which color I prefer, with options red, green and blue. Wait for the answer, then state which color I picked.',
+      attention: answering,
+    })) {
+      if (event.type === 'text.delta') text += event.text;
+      if (event.type === 'turn.completed') stopReason = event.stopReason;
+    }
+
+    assert.equal(asked.length, 1, 'the question tool arrived as one form request');
+    assert.equal(asked[0]?.kind, 'form');
+    // The turn RESUMED on the answer instead of the harness cancelling its own question.
+    assert.equal(stopReason, 'end_turn');
+    assert.match(text, /red/i, 'the model reported the chosen value back');
   } finally {
     await session.close();
   }

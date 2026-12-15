@@ -19,15 +19,22 @@ import {
   defineAdapter,
   type Model,
   type NativeSessionInfo,
+  type QuotaWindow,
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/core/adapter';
 import { loginWith, num, obj, probeWith, str } from '@dirijen/exec';
+import { quotaWindowsFromSnapshot } from './app-server-events.ts';
 import { connect, openThread } from './app-server-session.ts';
 import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
 import { listCodexMcpServers } from './codex-mcp.ts';
 
-export { approvalDraft, decisionFor, eventsFromNotification } from './app-server-events.ts';
+export {
+  approvalDraft,
+  decisionFor,
+  eventsFromNotification,
+  quotaWindowsFromSnapshot,
+} from './app-server-events.ts';
 
 /** The command that starts the server. Overridable, so tests can run a stand-in. */
 export const APP_SERVER_ARGV = ['codex', 'app-server'];
@@ -64,6 +71,21 @@ async function listThreads(
         };
       })
       .filter((info) => info.nativeId !== '');
+  } finally {
+    await rpc.close();
+  }
+}
+
+/**
+ * Quota usage without a turn: a short-lived app server answers
+ * `account/rateLimits/read` from the account snapshot — the same windows a
+ * turn's `account/rateLimits/updated` notification carries.
+ */
+async function readQuota(ctx: CoreCtx, argv: string[], env?: Record<string, string>): Promise<QuotaWindow[]> {
+  const rpc = await connect(ctx, argv, undefined, env);
+  try {
+    const page = await rpc.request<{ rateLimits?: unknown }>('account/rateLimits/read', {});
+    return quotaWindowsFromSnapshot(page.rateLimits);
   } finally {
     await rpc.close();
   }
@@ -138,5 +160,6 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     listMcpServers: (listOpts) => listCodexMcpServers({ cwd: listOpts.cwd, env: listOpts.env }),
     listCommands: (cmdOpts) => listCodexCommands({ cwd: cmdOpts.cwd, env: cmdOpts.env }),
     models: (env) => listModels(ctx, argv, env),
+    quota: (env) => readQuota(ctx, argv, env),
   });
 }

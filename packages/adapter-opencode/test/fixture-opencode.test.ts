@@ -96,7 +96,19 @@ test('C9 — the opencode fixture normalizes to the expected event sequence', as
   assert.equal(done.stopReason, 'end_turn', 'step_finish reason=stop ends the turn');
   // One line yields one event, so the FINAL step's tokens ride on the turn end
   // instead of being dropped (a broad `usage` rule earlier would swallow it).
-  assert.deepEqual(done.usage, { inputTokens: 113, outputTokens: 6 }, 'final step usage is preserved');
+  assert.deepEqual(
+    done.usage,
+    {
+      inputTokens: 113,
+      outputTokens: 6,
+      cachedInputTokens: 89_216,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      costUsd: 0,
+      contextTokens: 89_329,
+    },
+    'final step usage is preserved whole, not just input/output',
+  );
 
   const started = events.find((e) => e.type === 'session.started');
   assert.ok(started && started.type === 'session.started');

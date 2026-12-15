@@ -105,7 +105,13 @@ test('usage — context occupancy is THIS request, not the session accumulator',
     eventsFromNotification('thread/tokenUsage/updated', {
       tokenUsage: {
         total: { totalTokens: 900_000 },
-        last: { inputTokens: 120, outputTokens: 30, cachedInputTokens: 10, totalTokens: 150 },
+        last: {
+          inputTokens: 120,
+          outputTokens: 30,
+          cachedInputTokens: 10,
+          reasoningOutputTokens: 12,
+          totalTokens: 150,
+        },
         modelContextWindow: 200_000,
       },
     }),
@@ -115,11 +121,71 @@ test('usage — context occupancy is THIS request, not the session accumulator',
         inputTokens: 120,
         outputTokens: 30,
         cachedInputTokens: 10,
+        reasoningTokens: 12,
         contextTokens: 150,
         contextWindow: 200_000,
       },
     ],
   );
+});
+
+test('usage limits — both account windows port as quota events', () => {
+  // Billing/quota windows, NOT context tokens: durations arrive in minutes and
+  // reset times in epoch seconds; both windows must survive (the weekly cap
+  // says nothing about the short window, and vice versa).
+  assert.deepEqual(
+    eventsFromNotification('account/rateLimits/updated', {
+      rateLimits: {
+        primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: 1_800_000_000 },
+        secondary: { usedPercent: 97, windowDurationMins: 10_080, resetsAt: 1_800_400_000 },
+      },
+    }),
+    [
+      {
+        type: 'quota',
+        status: 'allowed',
+        limitType: 'primary',
+        windowSeconds: 18_000,
+        usedPercent: 42,
+        resetsAt: 1_800_000_000_000,
+      },
+      {
+        type: 'quota',
+        status: 'warning',
+        limitType: 'secondary',
+        windowSeconds: 604_800,
+        usedPercent: 97,
+        resetsAt: 1_800_400_000_000,
+      },
+    ],
+  );
+
+  // A named window keeps the provider's label, and an exhausted one is rejected.
+  assert.deepEqual(
+    eventsFromNotification('account/rateLimits/updated', {
+      rateLimits: {
+        primary: {
+          usedPercent: 100,
+          windowDurationMins: 43_200,
+          resetsAt: 1_900_000_000_000,
+          limitName: 'monthly',
+        },
+      },
+    }),
+    [
+      {
+        type: 'quota',
+        status: 'rejected',
+        limitType: 'monthly',
+        windowSeconds: 2_592_000,
+        usedPercent: 100,
+        resetsAt: 1_900_000_000_000,
+      },
+    ],
+    'an already-milliseconds reset passes through untouched',
+  );
+
+  assert.deepEqual(eventsFromNotification('account/rateLimits/updated', { rateLimits: {} }), []);
 });
 
 test('usage — a request without its own total is not read as zero, and missing fields are omitted', () => {

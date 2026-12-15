@@ -112,3 +112,131 @@ test('O-C3 — defineAcpAdapter wires compact.marker end-to-end across long-live
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('O-C4 — real-shape replay: no usage frame around compaction clears the stale meter', async () => {
+  // The live harness sends NO usage_update during or after a /compact prompt —
+  // the post-compaction frame in the O-C1 fixture does not exist in real life.
+  // The pre-compaction reading must therefore be cleared, not kept (and then
+  // seen climbing again as the conversation continues), while the window size
+  // survives until the next turn measures the compacted context.
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-opencode-compact-real-'));
+  const line = (recorded: unknown): string => JSON.stringify(recorded);
+  const update = (recorded: Record<string, unknown>): string =>
+    line({
+      dir: 'a2c',
+      frame: {
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: 'ses_compact_2', update: recorded },
+      },
+    });
+  const lines = [
+    line({
+      dir: 'c2a',
+      frame: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: 1,
+          clientCapabilities: {
+            fs: { readTextFile: true, writeTextFile: true },
+            session: { compaction: {} },
+          },
+        },
+      },
+    }),
+    line({
+      dir: 'a2c',
+      frame: {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          protocolVersion: 1,
+          agentCapabilities: { promptCapabilities: { image: false } },
+          agentInfo: { name: 'OpenCode', version: '2.4.3' },
+        },
+      },
+    }),
+    line({
+      dir: 'c2a',
+      frame: { jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: '/workspace', mcpServers: [] } },
+    }),
+    line({
+      dir: 'a2c',
+      frame: {
+        jsonrpc: '2.0',
+        id: 2,
+        result: {
+          sessionId: 'ses_compact_2',
+          configOptions: [
+            {
+              id: 'model',
+              name: 'Model',
+              category: 'model',
+              type: 'select',
+              currentValue: 'hy4-flash',
+              options: [{ value: 'hy4-flash', name: 'hy4-flash' }],
+            },
+          ],
+        },
+      },
+    }),
+    // A normal turn whose end-of-turn usage establishes the pre-compaction meter.
+    line({
+      dir: 'c2a',
+      frame: {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'session/prompt',
+        params: { sessionId: 'ses_compact_2', prompt: [{ type: 'text', text: 'hello' }] },
+      },
+    }),
+    update({ sessionUpdate: 'usage_update', used: 90_000, size: 200_000 }),
+    update({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'hi' },
+    }),
+    line({ dir: 'a2c', frame: { jsonrpc: '2.0', id: 3, result: { stopReason: 'end_turn' } } }),
+    // The compaction prompt: lifecycle frames only — no usage_update anywhere.
+    line({
+      dir: 'c2a',
+      frame: {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'session/prompt',
+        params: { sessionId: 'ses_compact_2', prompt: [{ type: 'text', text: '/compact' }] },
+      },
+    }),
+    update({ sessionUpdate: 'compaction_update', compactionId: 'cmp_2', status: 'in_progress' }),
+    update({ sessionUpdate: 'compaction_update', compactionId: 'cmp_2', status: 'completed' }),
+    line({ dir: 'a2c', frame: { jsonrpc: '2.0', id: 4, result: { stopReason: 'end_turn' } } }),
+  ];
+  const fixturePath = join(dir, 'real-compact.ndjson');
+  await writeFile(fixturePath, `${lines.join('\n')}\n`, 'utf8');
+
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    adapters: [defineAcpAdapter(replaySpec)],
+    env: { ACP_FIXTURE: fixturePath },
+  });
+  try {
+    const s = await d.sessions.create({ adapterId: 'occompact', cwd: dir });
+    await d.sessions.prompt(s.id, 'hello');
+    assert.equal(
+      (await d.sessions.get(s.id)).usage?.contextTokens,
+      90_000,
+      'pre-compaction meter established',
+    );
+
+    const outcome = await d.sessions.compact(s.id);
+    assert.deepEqual(outcome, { status: 'completed' });
+
+    const usage = (await d.sessions.get(s.id)).usage;
+    assert.equal(usage?.contextTokens, undefined, 'the stale pre-compaction reading is cleared');
+    assert.equal(usage?.contextWindow, 200_000, 'the window size survives (same model)');
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

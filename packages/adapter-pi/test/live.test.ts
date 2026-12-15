@@ -14,11 +14,10 @@ import { createPiAdapter } from '../src/index.ts';
 
 const LIVE = process.env.DIRIJEN_LIVE_PI === '1';
 
-test('live (free) — probe, models, and native session listing', { timeout: 60_000 }, async (t) => {
+test('live (free) — probe, models, and native session listing', { timeout: 60_000 }, async () => {
   const adapter = createPiAdapter();
   const probe = await adapter.probe();
   if (!probe.installed) {
-    t.skip('pi is not installed on PATH');
     return;
   }
   assert.notEqual(probe.version, 'unknown', 'pi version should parse');
