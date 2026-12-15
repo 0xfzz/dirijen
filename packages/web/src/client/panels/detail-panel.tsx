@@ -17,6 +17,7 @@ import { useEffect, useRef } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import { openFileSignal, openGitDiffSignal } from '../lib/shell-signals.ts';
+import { useThreadMessages } from '../thread/thread-snapshot-store.ts';
 import type { RightPanelId } from './panel-pins.ts';
 import { type InspectorPanelRegistry, useInspectorPanelRegistry } from './registry.tsx';
 
@@ -44,7 +45,7 @@ interface DetailPanelProps {
 export function DetailPanel({
   session,
   workspace,
-  messages,
+  messages: explicitMessages,
   pending,
   open = true,
   tab = 'overview',
@@ -55,6 +56,8 @@ export function DetailPanel({
   onClose,
   onOpenPolicy,
 }: DetailPanelProps) {
+  const liveMessages = useThreadMessages(session?.id, open && explicitMessages === undefined);
+  const messages = explicitMessages ?? liveMessages;
   const compact = useCompactViewport();
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
   const { client } = useApp();

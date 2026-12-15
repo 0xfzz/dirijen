@@ -21,7 +21,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, watch } from 'node:fs';
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -44,7 +44,18 @@ function arg(name, fallback) {
 }
 
 const ENTRY = arg('entry', join(SRC, 'main.tsx'));
-const PUBLIC = arg('out', join(ROOT, 'public'));
+/**
+ * The live web root. It becomes the staging directory during a production
+ * build (see `publishStaged`): `public/` is NEVER cleaned or written in
+ * place, because a running server serves it throughout the build — deleting
+ * `app.js`/`index.html` first (the old `clean()` behaviour) opened a window
+ * where a reload got a 404/HTML instead of the bundle and the page died
+ * unstyled. Production builds emit into a sibling staging dir and swap it
+ * in wholesale; the previous shell stays servable until the swap lands.
+ */
+let PUBLIC = arg('out', join(ROOT, 'public'));
+/** Staging sibling while a production build runs; `null` in `--watch` (in-place dev builds). */
+let STAGED_PUBLIC = null;
 
 /** Assets the previous (vanilla) UI owned. They must not survive into the shell. */
 const STALE = ['ui', 'styles.css'];
@@ -156,6 +167,29 @@ function buildCss() {
     ['-i', join(SRC, 'styles', 'globals.css'), '-o', join(PUBLIC, 'globals.css'), '--minify'],
     { stdio: 'inherit', cwd: ROOT },
   );
+}
+
+/**
+ * Swap a finished staging directory into the live web root. The live shell
+ * is renamed aside first (rollback if the swap itself fails), the staging
+ * dir renamed into place, and the old shell deleted — at every instant the
+ * web root holds one COMPLETE shell, old or new, never a half-cleaned one.
+ */
+async function publishStaged(staged, live) {
+  const backup = `${live}.old-${process.pid}`;
+  await rm(backup, { recursive: true, force: true });
+  let movedAside = false;
+  try {
+    if (existsSync(live)) {
+      await rename(live, backup);
+      movedAside = true;
+    }
+    await rename(staged, live);
+  } catch (error) {
+    if (movedAside && !existsSync(live)) await rename(backup, live).catch(() => undefined);
+    throw error;
+  }
+  if (movedAside) await rm(backup, { recursive: true, force: true });
 }
 
 async function clean() {
@@ -343,6 +377,12 @@ export function devPrecache() {
 }
 
 async function main() {
+  const LIVE_PUBLIC = PUBLIC;
+  if (!WATCH) {
+    STAGED_PUBLIC = `${LIVE_PUBLIC}.staging-${process.pid}`;
+    await rm(STAGED_PUBLIC, { recursive: true, force: true });
+    PUBLIC = STAGED_PUBLIC;
+  }
   await clean();
 
   const started = Date.now();
@@ -440,6 +480,23 @@ async function main() {
   const css = await sizeOf(join(PUBLIC, 'globals.css'));
   const worker = await sizeOf(join(PUBLIC, 'sw.js'));
 
+  // Over the hard budget the build FAILS without publishing: the live shell
+  // keeps serving the previous complete build instead of being half-swapped.
+  if (bundle > BUDGET.fail) {
+    await rm(PUBLIC, { recursive: true, force: true });
+    STAGED_PUBLIC = null;
+    process.stderr.write(`\n  app.js exceeds the hard budget (${kb(BUDGET.fail)})\n\n`);
+    process.exit(1);
+  }
+
+  // Publish atomically, then point PUBLIC back at the live root for the
+  // verification reads below (all inside the freshly swapped shell).
+  if (STAGED_PUBLIC !== null) {
+    await publishStaged(STAGED_PUBLIC, LIVE_PUBLIC);
+    STAGED_PUBLIC = null;
+    PUBLIC = LIVE_PUBLIC;
+  }
+
   // A built shell must actually contain a mount point, or every page is blank.
   const html = await readFile(join(PUBLIC, 'index.html'), 'utf8');
   if (!html.includes('id="root"')) throw new Error('index.html has no #root mount node');
@@ -460,10 +517,6 @@ async function main() {
     `  public/sw.js        ${kb(worker)}`,
   ];
 
-  if (bundle > BUDGET.fail) {
-    process.stderr.write(`${lines.join('\n')}\n\n  app.js exceeds the hard budget (${kb(BUDGET.fail)})\n\n`);
-    process.exit(1);
-  }
   if (bundle > BUDGET.warn) {
     lines.push(`  warning: app.js is over the soft budget (${kb(BUDGET.warn)})`);
   }
@@ -472,7 +525,10 @@ async function main() {
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
+  main().catch(async (error) => {
+    // A failed production build leaves the live shell untouched; just drop
+    // the staging dir so reruns do not accumulate half-built siblings.
+    if (STAGED_PUBLIC !== null) await rm(STAGED_PUBLIC, { recursive: true, force: true }).catch(() => undefined);
     process.stderr.write(`\n  build failed: ${error instanceof Error ? error.message : String(error)}\n\n`);
     process.exit(1);
   });

@@ -22,7 +22,7 @@ test('host /api/plugins/:id/kv enforces storage:kv, validates scopes, and persis
     JSON.stringify({
       id: 'kv-demo',
       displayName: 'KV Demo',
-      apiVersion: '^1.0.0',
+      apiVersion: '^2.0.0',
       capabilities: ['storage:kv', 'display:translate'],
       server: './dist/server.js',
       client: './dist/client.js',
@@ -54,7 +54,7 @@ export function activate(_sdk: ClientPluginSdk) {}
     JSON.stringify({
       id: 'no-kv',
       displayName: 'No KV',
-      apiVersion: '^1.0.0',
+      apiVersion: '^2.0.0',
       capabilities: ['ui:slots'],
       client: './dist/client.js',
     }),

@@ -45,6 +45,8 @@ type BlockRendererMap = {
     block: Extract<Block, { type: K }>;
     plain?: boolean;
     linkedDiffs?: readonly DiffBlock[] | undefined;
+    /** The carrying message's timestamp; task blocks age themselves from it. */
+    startedAt?: number | undefined;
   }>;
 };
 
@@ -76,18 +78,25 @@ export function BuiltInBlockView({
   block,
   plain = false,
   linkedDiffs,
+  startedAt,
 }: {
   block: Block;
   plain?: boolean;
   linkedDiffs?: readonly DiffBlock[] | undefined;
+  startedAt?: number | undefined;
 }) {
   const Renderer = BLOCK_RENDERERS[block.type] as
-    | ComponentType<{ block: Block; plain?: boolean; linkedDiffs?: readonly DiffBlock[] | undefined }>
+    | ComponentType<{
+        block: Block;
+        plain?: boolean;
+        linkedDiffs?: readonly DiffBlock[] | undefined;
+        startedAt?: number | undefined;
+      }>
     | undefined;
   if (Renderer === undefined) {
     return <UnknownBlockView block={block} />;
   }
-  return <Renderer block={block} plain={plain} linkedDiffs={linkedDiffs} />;
+  return <Renderer block={block} plain={plain} linkedDiffs={linkedDiffs} startedAt={startedAt} />;
 }
 
 /**
@@ -99,27 +108,31 @@ export const BlockView = memo(function BlockView({
   block,
   plain = false,
   linkedDiffs,
+  startedAt,
 }: {
   block: Block;
   plain?: boolean;
   linkedDiffs?: readonly DiffBlock[] | undefined;
+  startedAt?: number | undefined;
 }) {
   // A block arrives off the wire, and the wire is not a type system: a malformed
   // payload (`null`, a bare string) must not take the whole thread down.
   if (typeof block !== 'object' || block === null) {
     return <UnknownBlockView block={block} />;
   }
-  return <TranslatedBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} />;
+  return <TranslatedBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} startedAt={startedAt} />;
 });
 
 function TranslatedBlockView({
   block,
   plain,
   linkedDiffs,
+  startedAt,
 }: {
   block: Block;
   plain: boolean;
   linkedDiffs?: readonly DiffBlock[] | undefined;
+  startedAt?: number | undefined;
 }) {
   const input = useMemo<DisplayInput>(
     () => ({
@@ -128,14 +141,16 @@ function TranslatedBlockView({
       kind: block.type,
       surface: 'transcript',
       payload: block,
-      context: { compact: false, plain },
+      context: { compact: false, plain, startedAt },
     }),
-    [block, plain],
+    [block, plain, startedAt],
   );
   return (
     <DisplayTarget
       input={input}
-      fallback={<BuiltInBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} />}
+      fallback={
+        <BuiltInBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} startedAt={startedAt} />
+      }
     />
   );
 }

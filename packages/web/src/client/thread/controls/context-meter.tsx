@@ -5,9 +5,14 @@ import type { ReactNode } from 'react';
 import { compactionInFlight, contextDisplay, liveContext } from '../../lib/context-usage.ts';
 
 /**
- * Quiet percentage / token indicator in the composer toolbar with full usage
- * breakdown inside a click popover so metrics stay 1 click away without crowding
- * the toolbar.
+ * Quiet percentage / token indicator in the composer toolbar with the full
+ * breakdown inside a click popover so metrics stay 1 click away without
+ * crowding the toolbar.
+ *
+ * This meter is the CONTEXT WINDOW only: tokens currently in context, against
+ * the model's window size. Quota usage (the provider's allowance windows) is
+ * a different fact and lives in the session-details (gear) panel — never
+ * conflated here.
  */
 export function ContextMeter({
   usage,
@@ -86,7 +91,7 @@ export function ContextMeter({
                     : view.compactLabel
                   : compact
                     ? view.maxLabel
-                    : `0% / ${view.maxLabel}`
+                    : view.compactLabel
               : 'Status'}
         </span>
         {hasIssue ? (
@@ -130,11 +135,16 @@ export function ContextMeter({
                 {view.hasPercent
                   ? `${view.tokensLabel} / ${view.maxLabel}`
                   : hasCapacity
-                    ? `0 / ${view.maxLabel}`
+                    ? `— / ${view.maxLabel}`
                     : view.tokensLabel}
               </span>
             </div>
-            {busy ? (
+            {!view.hasPercent && view.tokensLabel === '—' && hasCapacity ? (
+              <p className="text-ui-2xs text-muted-foreground">
+                No fresh token reading yet — usage is unknown, not zero, until the harness reports again after
+                the next turn.
+              </p>
+            ) : busy ? (
               <p className="text-ui-2xs text-muted-foreground">Includes an estimate for the live reply.</p>
             ) : null}
           </>

@@ -43,7 +43,7 @@ import { useTextBufferCapability } from './use-text-buffer-capability.ts';
 
 export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
   AttachmentsApi &
-  Pick<AdapterApi, 'adapter' | 'adapterModels'> &
+  Pick<AdapterApi, 'adapter' | 'adapterModels' | 'adapterQuota'> &
   Pick<
     SessionApi,
     | 'rename'
@@ -51,6 +51,7 @@ export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
     | 'interrupt'
     | 'setModel'
     | 'setMode'
+    | 'setEffort'
     | 'mcpServers'
     | 'getDraft'
     | 'saveDraft'
@@ -60,8 +61,8 @@ export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
 
 interface ComposerProps {
   client: ComposerClient;
-  /** The live transcript, for the context meter. */
-  messages: readonly Message[];
+  /** Optional explicit transcript override (defaults to the thread snapshot store). */
+  messages?: readonly Message[] | undefined;
   sessionId: string;
   session?: Session | undefined;
   /** A turn is running: Send becomes Queue / Steer / Stop. */
@@ -155,14 +156,21 @@ export function Composer({
 
   const commands = useMemo(() => session?.commands ?? [], [session?.commands]);
   const slashProvider = useMemo(() => createSlashCommandProvider(commands), [commands]);
+  const sessionCwd = session?.cwd;
+  const sessionWorkspaceId = session?.workspaceId;
   const fileProvider = useMemo(
     () =>
       createWorkspaceFileProvider(
         client,
-        session === undefined ? undefined : { cwd: session.cwd, workspaceId: session.workspaceId },
+        sessionCwd === undefined
+          ? undefined
+          : ({
+              cwd: sessionCwd,
+              ...(sessionWorkspaceId !== undefined ? { workspaceId: sessionWorkspaceId } : {}),
+            } as Pick<Session, 'cwd' | 'workspaceId'>),
         setMentionQuery,
       ),
-    [client, session],
+    [client, sessionCwd, sessionWorkspaceId],
   );
 
   const pluginCompletionContributions = useExtensionContributions(completionProviderExtensionPoint);
@@ -178,44 +186,51 @@ export function Composer({
       }
       return null;
     };
-    const activeForText = findMatchOwner(draftSync.text, draftSync.cursorPos);
-    const activeProvider = activeForText?.provider ?? entries[0]?.provider;
-    const activeContribution = activeForText?.contribution ?? entries[0]?.contribution;
+    let activeEntry = entries[0];
     return {
-      id: activeProvider?.id ?? 'plugin-completion',
-      label: activeProvider?.label ?? 'Suggestions',
-      ariaLabel: activeProvider?.ariaLabel ?? 'Suggestions',
-      shortcutHint: activeProvider?.shortcutHint ?? 'Tab · Enter',
-      ...(activeProvider?.maxHeightClass ? { maxHeightClass: activeProvider.maxHeightClass } : {}),
-      ...(activeProvider?.debounceMs !== undefined ? { debounceMs: activeProvider.debounceMs } : {}),
-      keyOf: (item) => (activeProvider ? activeProvider.keyOf(item) : String(item)),
+      id: activeEntry?.provider.id ?? 'plugin-completion',
+      label: activeEntry?.provider.label ?? 'Suggestions',
+      ariaLabel: activeEntry?.provider.ariaLabel ?? 'Suggestions',
+      shortcutHint: activeEntry?.provider.shortcutHint ?? 'Tab · Enter',
+      ...(activeEntry?.provider.maxHeightClass
+        ? { maxHeightClass: activeEntry.provider.maxHeightClass }
+        : {}),
+      ...(activeEntry?.provider.debounceMs !== undefined
+        ? { debounceMs: activeEntry.provider.debounceMs }
+        : {}),
+      keyOf: (item) => (activeEntry ? activeEntry.provider.keyOf(item) : String(item)),
       match: (text, cursor) => {
         if (entries.length === 0) return null;
-        return findMatchOwner(text, cursor)?.matched ?? null;
+        const owner = findMatchOwner(text, cursor);
+        if (owner !== null) {
+          activeEntry = { contribution: owner.contribution, provider: owner.provider };
+        }
+        return owner?.matched ?? null;
       },
-      loadItems: (match, signal) => (activeProvider ? activeProvider.loadItems(match, signal) : []),
-      emptyMessage: (loading) => (activeProvider ? activeProvider.emptyMessage(loading) : ''),
-      ...(activeProvider?.shouldAcceptTabOrEnter
+      loadItems: (match, signal) => (activeEntry ? activeEntry.provider.loadItems(match, signal) : []),
+      emptyMessage: (loading) => (activeEntry ? activeEntry.provider.emptyMessage(loading) : ''),
+      ...(activeEntry?.provider.shouldAcceptTabOrEnter
         ? {
             shouldAcceptTabOrEnter: (item: unknown, text: string) =>
-              activeProvider.shouldAcceptTabOrEnter?.(item, text) ?? true,
+              activeEntry?.provider.shouldAcceptTabOrEnter?.(item, text) ?? true,
           }
         : {}),
       apply: (item, match, text) =>
-        activeProvider ? activeProvider.apply(item, match, text) : { text, caret: match.end },
+        activeEntry ? activeEntry.provider.apply(item, match, text) : { text, caret: match.end },
       renderItem: (item) => {
-        if (!activeProvider || !activeContribution) return null;
+        if (!activeEntry) return null;
+        const { provider, contribution } = activeEntry;
         return (
           <PluginErrorBoundary
-            pluginId={activeContribution.pluginId}
-            resetKey={`${activeContribution.pluginId}:${activeProvider.id}`}
+            pluginId={contribution.pluginId}
+            resetKey={`${contribution.pluginId}:${provider.id}`}
           >
-            {renderWithPluginSdk(activeContribution.sdk, activeProvider.renderItem(item))}
+            {renderWithPluginSdk(contribution.sdk, provider.renderItem(item))}
           </PluginErrorBoundary>
         );
       },
     };
-  }, [draftSync.cursorPos, draftSync.text, pluginCompletionContributions, session]);
+  }, [pluginCompletionContributions, session]);
 
   const slashMenu = useProviderAutocomplete(slashProvider, {
     text: draftSync.text,

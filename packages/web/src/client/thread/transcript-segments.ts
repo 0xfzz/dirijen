@@ -6,13 +6,19 @@
  * without mounting the view.
  */
 import type { Block } from '@dirijen/web-sdk';
+import { resolvedKind, type ToolKind } from '../transcript/tool-call-summary.ts';
 
 export const ACTIVITY_TYPES = new Set<Block['type']>(['tool_call', 'thinking', 'task', 'subagent']);
 
 export type DiffBlock = Extract<Block, { type: 'diff' }>;
 
 export function isActivityBlock(block: Block): boolean {
-  return typeof block === 'object' && block !== null && ACTIVITY_TYPES.has(block.type);
+  if (typeof block !== 'object' || block === null) return false;
+  if (ACTIVITY_TYPES.has(block.type)) return true;
+  // Settled attention receipts (e.g. approved permissions) are audit history
+  // like completed tool calls and should collapse with adjacent activity;
+  // unsettled requests (outcome === undefined) stay standalone so they remain prominent.
+  return block.type === 'attention' && block.outcome !== undefined;
 }
 
 export function isActiveOrFailed(block: Block): boolean {
@@ -23,6 +29,86 @@ export function isActiveOrFailed(block: Block): boolean {
     return block.status === 'running' || block.status === 'failed';
   }
   return false;
+}
+
+export interface ActivitySummary {
+  label: string;
+  toolCount: number;
+  thinkingCount: number;
+  approvalCount: number;
+  failedCount: number;
+  running: boolean;
+  unsettled: boolean;
+}
+
+const TOOL_KIND_SUMMARY_LABEL: Readonly<Record<ToolKind, string>> = {
+  read: 'read',
+  edit: 'edit',
+  delete: 'delete',
+  move: 'move',
+  search: 'search',
+  execute: 'shell',
+  fetch: 'fetch',
+  think: 'plan',
+  other: 'other',
+};
+
+function formatToolBreakdown(tools: readonly Extract<Block, { type: 'tool_call' }>[]): string {
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    const label = TOOL_KIND_SUMMARY_LABEL[resolvedKind(tool.kind, tool.name)];
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const entries = [...counts.entries()].filter(([label]) => label !== 'other').sort((a, b) => b[1] - a[1]);
+  if (entries.length === 0) return '';
+  const shown = entries.slice(0, 3).map(([label, count]) => `${count} ${label}`);
+  return ` (${shown.join(', ')})`;
+}
+
+/** Build a concise, human-readable summary for a collapsed `ActivityGroup`. */
+export function summarizeActivityGroup(blocks: readonly Block[]): ActivitySummary {
+  const tools = blocks.filter((b): b is Extract<Block, { type: 'tool_call' }> => b.type === 'tool_call');
+  const thinkingCount = blocks.filter((b) => b.type === 'thinking').length;
+  const approvalCount = blocks.filter((b) => b.type === 'attention').length;
+  const failedCount = blocks.filter((b) => 'status' in b && b.status === 'failed').length;
+  const running = blocks.some(
+    (b) =>
+      (b.type === 'tool_call' && b.status === 'in_progress') ||
+      ((b.type === 'task' || b.type === 'subagent') && b.status === 'running'),
+  );
+  const unsettled = blocks.some(
+    (b) => b.type === 'tool_call' && (b.status === 'in_progress' || b.status === 'pending'),
+  );
+
+  const parts: string[] = [];
+  if (tools.length > 0) {
+    const breakdown = tools.length >= 3 ? formatToolBreakdown(tools) : '';
+    parts.push(`${tools.length} tool${tools.length === 1 ? '' : 's'}${breakdown}`);
+  }
+  if (thinkingCount > 0) {
+    parts.push(`${thinkingCount} thought${thinkingCount === 1 ? '' : 's'}`);
+  }
+  if (approvalCount > 0) {
+    parts.push(`${approvalCount} approval${approvalCount === 1 ? '' : 's'}`);
+  }
+  const other = blocks.length - tools.length - thinkingCount - approvalCount;
+  if (other > 0) {
+    parts.push(`${other} step${other === 1 ? '' : 's'}`);
+  }
+
+  return {
+    label: running
+      ? 'Running steps'
+      : unsettled
+        ? 'Waiting on approval'
+        : `Worked through ${parts.join(', ')}`,
+    toolCount: tools.length,
+    thinkingCount,
+    approvalCount,
+    failedCount,
+    running,
+    unsettled,
+  };
 }
 
 export type Segment =

@@ -2,7 +2,7 @@ import type { Message, StreamItem } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createFolder, type Folder, maxMessageSeq } from '../thread/fold.ts';
+import { createFolder, type Folder, maxMessageSeq, mergeOlderMessages } from '../thread/fold.ts';
 import type { EventHub } from './event-hub.ts';
 
 export type ThreadClient = Pick<SessionApi, 'messagesSnapshot' | 'nativeHistory'>;
@@ -125,6 +125,8 @@ export function useThread(
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  /** The first native-history page for this session has settled (hit or miss). */
+  const [olderReady, setOlderReady] = useState(false);
   const olderGenRef = useRef(0);
   const fallbackTriedRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -316,7 +318,10 @@ export function useThread(
           if (generation === olderGenRef.current) setError(describeError(caught));
         })
         .finally(() => {
-          if (generation === olderGenRef.current) setLoadingOlder(false);
+          if (generation === olderGenRef.current) {
+            setLoadingOlder(false);
+            setOlderReady(true);
+          }
         });
     },
     [client],
@@ -329,6 +334,7 @@ export function useThread(
     setCursor(undefined);
     setHasOlder(false);
     setLoadingOlder(false);
+    setOlderReady(false);
     if (sessionId !== null && adopted) fetchOlder(sessionId, undefined, true);
   }, [adopted, fetchOlder, sessionId]);
 
@@ -351,9 +357,22 @@ export function useThread(
     if (sessionId !== null) void load(sessionId);
   }, [load, sessionId]);
 
+  // While the core snapshot has settled empty but a native-history page is
+  // still owed (adopted session, or the pruned-log fallback about to fire),
+  // the thread is still loading — reporting idle here painted the empty
+  // canvas for a frame before the native history replaced it.
+  const awaitingNativeHistory =
+    sessionId !== null &&
+    isCurrentSession &&
+    !olderReady &&
+    messages.length === 0 &&
+    (adopted || nativeHistory);
+
   return {
-    messages: !isCurrentSession ? [] : older.length === 0 ? messages : [...older, ...messages],
-    loading: loading || (sessionId !== null && !isCurrentSession && error === null),
+    // Native `older` pages describe the same turns as the core fold; trim the
+    // overlap so the boundary prompt is never shown twice.
+    messages: !isCurrentSession ? [] : older.length === 0 ? messages : mergeOlderMessages(older, messages),
+    loading: loading || awaitingNativeHistory || (sessionId !== null && !isCurrentSession && error === null),
     error,
     refresh,
     hasOlder: isCurrentSession ? hasOlder : false,

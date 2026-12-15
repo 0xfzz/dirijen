@@ -162,4 +162,14 @@ test('an unknown page falls back to the app shell', async (t) => {
   // ...but a missing asset is honestly missing.
   const asset = await b.fetch('/missing.js');
   assert.equal(asset.status, 404);
+  assert.equal(
+    asset.headers.get('content-type'),
+    'text/plain; charset=utf-8',
+    'never answer a script with HTML',
+  );
+  assert.equal(
+    asset.headers.get('cache-control'),
+    'no-store',
+    'a transient missing-asset 404 must never be edge-cached — it has to recover the moment the asset exists',
+  );
 });

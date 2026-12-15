@@ -334,6 +334,37 @@ test('a turn-ending question is answered by the NEXT prompt', async (t) => {
   assert.notEqual(session.state, 'working', 'the turn ended; it did not hang on the question');
 });
 
+test('answering a turn-ending question while the turn is still running queues the follow-up turn', async (t) => {
+  const b = await boot({ spec: demoSpec({ ...quiet, askQuestion: true, askDelay: true }) });
+  t.after(() => b.dispose());
+  const id = await newSession(b);
+  const events = subscribe(b.server.url);
+  t.after(() => events.close());
+
+  await prompt(b, id, 'set up storage');
+  const raised = await events.waitFor((item) => item.event?.type === 'permission.request');
+
+  // Answer immediately while the first turn is still finishing (`session.state === 'working'`).
+  const reply = await b.call(
+    `/api/attention/${raised.event.request.id}/answer`,
+    post({ type: 'answers', values: { q1: 'sqlite' } }),
+  );
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  assert.equal(reply.body.acceptance, 'accepted');
+
+  // Wait for the queued follow-up turn to run (`SQLite` user message) and finish.
+  await events.waitFor((item) => item.event?.type === 'permission.request');
+  await waitForState(b, id, ['blocked', 'done', 'idle']);
+  const messages = await b.call(`/api/sessions/${id}/messages`);
+  assert.ok(
+    messages.body.some(
+      (m: { role: string; blocks: Array<{ type: string; text?: string }> }) =>
+        m.role === 'user' && m.blocks.some((bl) => bl.type === 'text' && bl.text === 'SQLite'),
+    ),
+    'queued answer was submitted as the follow-up user prompt',
+  );
+});
+
 test('rejecting a request is a real answer the harness acts on', async (t) => {
   const b = await boot({ spec: demoSpec({ fast: true }) });
   t.after(() => b.dispose());

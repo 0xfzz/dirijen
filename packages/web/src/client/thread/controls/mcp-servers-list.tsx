@@ -6,13 +6,10 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowsClockwise, CaretDown, CaretRight, PlugsConnected } from '@phosphor-icons/react';
+import { ArrowsClockwise, CaretDown, CaretRight } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
@@ -164,18 +161,31 @@ function serverDetailsAvailable(server: McpServerStatus): boolean {
   return Boolean(server.error || (server.tools && server.tools.length > 0));
 }
 
-function McpServerRow({ server }: { server: McpServerStatus }) {
+function McpServerRow({
+  server,
+  compact = false,
+}: {
+  server: McpServerStatus;
+  compact?: boolean | undefined;
+}) {
   const meta = MCP_STATUS_UI[server.status];
-  const hasDetails = serverDetailsAvailable(server);
-  const [open, setOpen] = useState(server.status === 'failed' || server.status === 'needs_auth');
   const subtitleParts = [
     server.transport,
     server.scope,
     server.tools && server.tools.length > 0 ? `${server.tools.length} tools` : undefined,
   ].filter(Boolean);
+  // In compact (popover) rows the subtitle/target lines move into the
+  // expandable detail, so a server with only those facts still gets a toggle.
+  const hasDetails =
+    serverDetailsAvailable(server) || (compact && (subtitleParts.length > 0 || server.target !== undefined));
+  const [open, setOpen] = useState(server.status === 'failed' || server.status === 'needs_auth');
 
   return (
-    <li className="min-w-0 px-3 py-2" data-mcp-server={server.name} data-mcp-status={server.status}>
+    <li
+      className={compact ? 'min-w-0 px-2.5 py-1.5' : 'min-w-0 px-3 py-2'}
+      data-mcp-server={server.name}
+      data-mcp-status={server.status}
+    >
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -193,14 +203,14 @@ function McpServerRow({ server }: { server: McpServerStatus }) {
             ) : null}
             <div className="min-w-0 flex-1">
               <div className="truncate font-mono text-ui-xs font-medium text-foreground">{server.name}</div>
-              {subtitleParts.length > 0 ? (
+              {compact ? null : subtitleParts.length > 0 ? (
                 <div className="truncate text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
               ) : null}
-              {server.target ? (
+              {compact || !server.target ? null : (
                 <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={server.target}>
                   {server.target}
                 </div>
-              ) : null}
+              )}
             </div>
           </div>
           <Badge variant={meta.variant} size="sm" className="shrink-0">
@@ -210,6 +220,14 @@ function McpServerRow({ server }: { server: McpServerStatus }) {
 
         {hasDetails ? (
           <CollapsibleContent className="mt-1.5 space-y-1.5 pl-4">
+            {compact && subtitleParts.length > 0 ? (
+              <div className="truncate text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
+            ) : null}
+            {compact && server.target ? (
+              <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={server.target}>
+                {server.target}
+              </div>
+            ) : null}
             {server.error ? (
               <p className="rounded bg-destructive-soft px-2 py-1 font-mono text-ui-2xs text-destructive">
                 {server.error}
@@ -248,6 +266,16 @@ export function McpServersList({
 }) {
   const { servers, loading, refreshing, refusal, refresh } = useSessionMcp(client, session);
   const [filter, setFilter] = useState('');
+  // In the popover the inventory starts folded to its summary row (name +
+  // count; the refresh action stays beside it) and opens on demand — except
+  // when a server needs attention, which opens it unasked: a failure the
+  // user must act on is never hidden behind a fold.
+  const isPopover = variant === 'popover';
+  const [sectionOpen, setSectionOpen] = useState(false);
+  const attentionCount = countMcpIssues(servers);
+  useEffect(() => {
+    if (isPopover && attentionCount > 0) setSectionOpen(true);
+  }, [isPopover, attentionCount]);
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -261,131 +289,106 @@ export function McpServersList({
     );
   }, [filter, servers]);
 
-  const listMaxHeight = variant === 'popover' ? 'max-h-60' : 'max-h-72';
+  const listMaxHeight = variant === 'popover' ? 'max-h-48' : 'max-h-72';
   const showsUnsupportedHint = adapter !== undefined && !adapter.capabilities.mcp && servers.length === 0;
 
   return (
     <div className="space-y-2" data-ui="mcp-servers-list">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <span className="text-ui-xs font-medium text-muted-foreground">MCP servers</span>
-          <Badge variant="secondary" size="sm" className="font-mono">
-            {servers.length}
-          </Badge>
-        </div>
-        {showsUnsupportedHint ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={refresh}
-            disabled={refreshing || loading}
-            aria-label="Refresh MCP servers"
-            title="Refresh MCP servers"
-            className="size-6 text-muted-foreground hover:text-foreground"
-          >
-            <ArrowsClockwise
-              size={13}
-              aria-hidden="true"
-              className={cn((refreshing || loading) && 'animate-spin')}
-            />
-          </Button>
-        )}
-      </div>
-
-      {refusal ? <RefusalNotice refusal={refusal} /> : null}
-
-      {servers.length > 6 ? (
-        <SearchInput
-          value={filter}
-          onValueChange={setFilter}
-          placeholder="Filter MCP servers…"
-          aria-label="Filter MCP servers"
-          clearLabel="Clear MCP filter"
-          className="h-7 compact:text-ui-xs touch-or-compact:h-9"
-        />
-      ) : null}
-
-      {loading && servers.length === 0 ? (
-        <p className="text-ui-xs text-muted-foreground">Discovering MCP servers…</p>
-      ) : servers.length === 0 ? (
-        <p className="text-ui-xs text-muted-foreground">
-          {showsUnsupportedHint
-            ? 'This harness does not advertise runtime MCP support.'
-            : 'No MCP servers configured or reported.'}
-        </p>
-      ) : visible.length === 0 ? (
-        <p className="text-ui-xs text-muted-foreground">No matching MCP servers.</p>
-      ) : (
-        <ul
-          className={cn(
-            listMaxHeight,
-            'divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50',
+      <Collapsible
+        open={isPopover ? sectionOpen : true}
+        onOpenChange={isPopover ? setSectionOpen : undefined}
+        className="space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {isPopover ? (
+              <CollapsibleTrigger
+                aria-label="Toggle MCP servers list"
+                className="flex items-center gap-1.5 rounded text-left text-muted-foreground hover:text-foreground"
+              >
+                {sectionOpen ? (
+                  <CaretDown size={11} aria-hidden="true" className="shrink-0" />
+                ) : (
+                  <CaretRight size={11} aria-hidden="true" className="shrink-0" />
+                )}
+                <span className="text-ui-xs font-medium">MCP servers</span>
+                <Badge variant="secondary" size="sm" className="font-mono">
+                  {servers.length}
+                </Badge>
+              </CollapsibleTrigger>
+            ) : (
+              <>
+                <span className="text-ui-xs font-medium text-muted-foreground">MCP servers</span>
+                <Badge variant="secondary" size="sm" className="font-mono">
+                  {servers.length}
+                </Badge>
+              </>
+            )}
+          </div>
+          {showsUnsupportedHint ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={refresh}
+              disabled={refreshing || loading}
+              aria-label="Refresh MCP servers"
+              title="Refresh MCP servers"
+              className="size-6 text-muted-foreground hover:text-foreground"
+            >
+              <ArrowsClockwise
+                size={13}
+                aria-hidden="true"
+                className={cn((refreshing || loading) && 'animate-spin')}
+              />
+            </Button>
           )}
-        >
-          {visible.map((server) => (
-            <McpServerRow key={server.name} server={server} />
-          ))}
-        </ul>
-      )}
+        </div>
+
+        {/* The refusal sits OUTSIDE the fold: a failed refresh is exactly the
+            state a collapsed section must not hide. */}
+        {refusal ? <RefusalNotice refusal={refusal} /> : null}
+
+        <CollapsibleContent className="space-y-2">
+          {servers.length > 6 ? (
+            <SearchInput
+              value={filter}
+              onValueChange={setFilter}
+              placeholder="Filter MCP servers…"
+              aria-label="Filter MCP servers"
+              clearLabel="Clear MCP filter"
+              className="h-7 compact:text-ui-xs touch-or-compact:h-9"
+            />
+          ) : null}
+
+          {loading && servers.length === 0 ? (
+            <p className="text-ui-xs text-muted-foreground">Discovering MCP servers…</p>
+          ) : servers.length === 0 ? (
+            <p className="text-ui-xs text-muted-foreground">
+              {showsUnsupportedHint
+                ? 'This harness does not advertise runtime MCP support.'
+                : 'No MCP servers configured or reported.'}
+            </p>
+          ) : visible.length === 0 ? (
+            <p className="text-ui-xs text-muted-foreground">No matching MCP servers.</p>
+          ) : (
+            <ul
+              className={cn(
+                listMaxHeight,
+                'divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50',
+              )}
+            >
+              {visible.map((server) => (
+                <McpServerRow key={server.name} server={server} compact={variant === 'popover'} />
+              ))}
+            </ul>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }
 
 export function countMcpIssues(servers: readonly McpServerStatus[]): number {
   return servers.filter((s) => MCP_STATUS_UI[s.status].attention).length;
-}
-
-/**
- * Compact composer chip + popover exposing the current session's MCP status at a glance.
- */
-export function McpChip({
-  client,
-  session,
-  adapter,
-  compact = false,
-  className,
-}: {
-  client: McpClient;
-  session: Session;
-  adapter: AdapterInfo | undefined;
-  compact?: boolean | undefined;
-  className?: string | undefined;
-}) {
-  const { servers, loading } = useSessionMcp(client, session);
-  const issueCount = countMcpIssues(servers);
-
-  return (
-    <Popover>
-      <PopoverTrigger
-        variant="ghost"
-        size="xs"
-        shape="pill"
-        data-ui="mcp-chip"
-        aria-label={`MCP servers (${loading && servers.length === 0 ? 'loading' : servers.length})`}
-        title="Inspect MCP servers for this session"
-        className={cn(
-          'gap-1 px-1.5 @[480px]/thread:gap-1.5 @[480px]/thread:px-2 text-ui-xs text-muted-foreground hover:text-foreground',
-          issueCount > 0 && 'text-warning',
-          className,
-        )}
-      >
-        <PlugsConnected size={13} aria-hidden="true" />
-        {!compact ? <span className="hidden @[480px]/thread:inline">MCP</span> : null}
-        <span
-          className={cn('font-mono text-ui-2xs', issueCount > 0 ? 'text-warning' : 'text-muted-foreground')}
-        >
-          {loading && servers.length === 0 ? '…' : servers.length}
-        </span>
-        {issueCount > 0 ? (
-          <Badge variant="warning-subtle" size="sm" className="px-1 font-mono">
-            {issueCount}!
-          </Badge>
-        ) : null}
-      </PopoverTrigger>
-      <PopoverContent align="start" side="top" className="w-[min(20rem,calc(100vw-16px))] p-3">
-        <McpServersList client={client} session={session} adapter={adapter} variant="popover" />
-      </PopoverContent>
-    </Popover>
-  );
 }

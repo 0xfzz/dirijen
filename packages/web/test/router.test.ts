@@ -64,6 +64,13 @@ test('canonicalHref rewrites legacy locations and is null once canonical', () =>
   assert.equal(preservedSearch(''), '');
   assert.equal(canonicalHref('/plugins', ''), null);
   assert.equal(canonicalHref('/', '', '#hash'), null);
+  // Unknown single segments are left alone: they may be plugin overlay
+  // pages that register asynchronously after boot (rewriting to `/` would
+  // destroy the deep link before the page registry can claim it). Deeper
+  // unknown paths can never be pages and still collapse home.
+  assert.equal(canonicalHref('/browser', ''), null);
+  assert.equal(canonicalHref('/nonsense', ''), null);
+  assert.equal(canonicalHref('/plugins/deep', ''), '/');
 });
 
 /** Minimal browser surface so the store can be driven without a renderer. */

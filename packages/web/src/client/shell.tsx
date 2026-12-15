@@ -168,9 +168,6 @@ export function Shell({
     [currentPaneState, sessionById],
   );
 
-  const activeMessages =
-    session !== undefined && activeSnapshot?.sessionId === session.id ? activeSnapshot.messages : [];
-
   const [sessionsOpen, setSessionsOpen] = useState(!compact);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<InspectorTab>('overview');
@@ -761,7 +758,6 @@ export function Shell({
         <DetailPanel
           session={session}
           workspace={workspace}
-          messages={activeMessages}
           pending={attention.pending}
           open={detailOpen}
           tab={effectiveDetailTab}

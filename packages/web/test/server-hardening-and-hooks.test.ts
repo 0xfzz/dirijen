@@ -309,6 +309,22 @@ test('createPaneEventBus and createPluginEventBus are isolated per instance', ()
   assert.deepEqual(pSeenB, []);
 });
 
+test('toMarkdown renders usage blocks as key: value pairs, undefined fields omitted', () => {
+  const messages = [
+    {
+      role: 'assistant',
+      blocks: [
+        { type: 'text', text: 'hi' },
+        { type: 'usage', inputTokens: 120, outputTokens: 30, cachedInputTokens: undefined },
+      ],
+    },
+  ] as unknown as readonly Message[];
+  const md = toMarkdown(messages);
+  assert.match(md, /_usage: inputTokens: 120 · outputTokens: 30_/);
+  assert.doesNotMatch(md, /cachedInputTokens/);
+  assert.doesNotMatch(md, /"usage"/, 'not a raw JSON dump of the block shape');
+});
+
 test('toMarkdown falls back safely on unknown block types without throwing', () => {
   const messages = [
     {

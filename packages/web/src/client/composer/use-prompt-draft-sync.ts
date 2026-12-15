@@ -16,6 +16,7 @@ import {
   subscribeComposerPromptLoad,
   writeCachedDraft,
 } from '../lib/prompt-drafts.ts';
+import { getThreadMessages } from '../thread/thread-snapshot-store.ts';
 
 export type PromptDraftClient = Pick<SessionApi, 'getDraft' | 'saveDraft' | 'promptHistory'>;
 
@@ -32,7 +33,7 @@ export function usePromptDraftSync({
 }: {
   client: PromptDraftClient;
   sessionId: string;
-  messages: readonly Message[];
+  messages?: readonly Message[] | undefined;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const initialDraft = useMemo(() => readCachedDraft(sessionId), [sessionId]);
@@ -200,10 +201,11 @@ export function usePromptDraftSync({
       }
       const caret = event.currentTarget.selectionStart ?? 0;
       const selEnd = event.currentTarget.selectionEnd ?? caret;
+      const sourceMessages = messagesRef.current ?? getThreadMessages(sessionId);
       const items =
         pastPrompts.length > 0
           ? pastPrompts
-          : messagesRef.current
+          : sourceMessages
               .filter((m) => m.role === 'user')
               .flatMap((m) =>
                 m.blocks

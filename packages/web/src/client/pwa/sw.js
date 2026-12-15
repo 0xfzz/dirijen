@@ -77,6 +77,24 @@ async function networkFirst(request) {
   }
 }
 
+function isImmutableAsset(request) {
+  const { pathname } = new URL(request.url);
+  return pathname.startsWith('/chunks/') || pathname.startsWith('/file-viewer/');
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached !== undefined) return cached;
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+  } catch {
+    return new Response('Offline', { status: 503, headers: { 'content-type': 'text/plain' } });
+  }
+}
+
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request);
@@ -95,5 +113,9 @@ async function staleWhileRevalidate(request) {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (!shouldHandle(request)) return;
-  event.respondWith(request.mode === 'navigate' ? networkFirst(request) : staleWhileRevalidate(request));
+  if (request.mode === 'navigate') {
+    event.respondWith(networkFirst(request));
+    return;
+  }
+  event.respondWith(isImmutableAsset(request) ? cacheFirst(request) : staleWhileRevalidate(request));
 });

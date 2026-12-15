@@ -20,7 +20,7 @@
  * It deliberately mirrors core's projector for the handful of event types a
  * transcript shows, because the browser may not import core (PLAN §5 boundary).
  * Event types core leaves out of the thread (`state`, `commands`, `raw`,
- * `rate_limit`, `session.info`) are left out here too.
+ * `quota`, `session.info`) are left out here too.
  */
 import type { Block, Message, MessageRole, StreamItem } from '@dirijen/web-sdk';
 import { getThreadEventFolders } from '@dirijen/web-sdk/client';
@@ -39,11 +39,11 @@ interface Where {
 
 type AnyBlock = Block | { type: string; [key: string]: unknown };
 
-function cloneMessage(message: Message): Message {
+function cloneMessageShell(message: Message): Message {
   return {
     ...message,
-    blocks: message.blocks.map((block) => ({ ...block })),
-    ...(message.attachments ? { attachments: message.attachments.map((att) => ({ ...att })) } : {}),
+    blocks: message.blocks.slice(),
+    ...(message.attachments ? { attachments: message.attachments.slice() } : {}),
   };
 }
 
@@ -71,15 +71,25 @@ export function createFolder(seed: readonly Message[]): Folder {
   }
   let model: string | undefined;
   let dirty = new Set<number>();
+  let dirtyBlocks = new WeakSet<object>();
 
   const authorKey = (turnId?: string, agentId?: string): string => `${turnId ?? ''}|${agentId ?? ''}`;
 
   function touchMessage(index: number): Message {
     const existing = messages[index] as Message;
     if (dirty.has(index)) return existing;
-    const cloned = cloneMessage(existing);
+    const cloned = cloneMessageShell(existing);
     messages[index] = cloned;
     dirty.add(index);
+    return cloned;
+  }
+
+  function touchBlockAt<T extends Block>(message: Message, blockIndex: number): T {
+    const existing = message.blocks[blockIndex] as T;
+    if (dirtyBlocks.has(existing)) return existing;
+    const cloned = { ...existing };
+    message.blocks[blockIndex] = cloned;
+    dirtyBlocks.add(cloned);
     return cloned;
   }
 
@@ -139,12 +149,16 @@ export function createFolder(seed: readonly Message[]): Folder {
   }
 
   function appendText(message: Message, kind: 'text' | 'thinking', text: string): void {
-    const last = message.blocks[message.blocks.length - 1] as AnyBlock | undefined;
+    const lastIndex = message.blocks.length - 1;
+    const last = lastIndex >= 0 ? (message.blocks[lastIndex] as AnyBlock) : undefined;
     if (last !== undefined && last.type === kind && typeof last.text === 'string') {
-      last.text += text;
+      const target = touchBlockAt<Extract<Block, { type: 'text' | 'thinking' }>>(message, lastIndex);
+      target.text += text;
       return;
     }
-    message.blocks.push(kind === 'text' ? { type: 'text', text } : { type: 'thinking', text });
+    const next: Block = kind === 'text' ? { type: 'text', text } : { type: 'thinking', text };
+    dirtyBlocks.add(next);
+    message.blocks.push(next);
   }
 
   function hasMeaningfulInput(value: unknown): boolean {
@@ -161,7 +175,7 @@ export function createFolder(seed: readonly Message[]): Folder {
       if (candidate === undefined) continue;
       const blockIndex = candidate.blocks.findIndex((block) => block.type === 'tool_call' && block.id === id);
       if (blockIndex >= 0) {
-        return touchMessage(index).blocks[blockIndex] as Extract<Block, { type: 'tool_call' }>;
+        return touchBlockAt<Extract<Block, { type: 'tool_call' }>>(touchMessage(index), blockIndex);
       }
     }
     return undefined;
@@ -183,7 +197,23 @@ export function createFolder(seed: readonly Message[]): Folder {
       for (let at = blocks.length - 1; at >= 0; at -= 1) {
         const block = blocks[at] as AnyBlock | undefined;
         if (block?.type !== 'compaction') continue;
-        return block.status === 'started' ? (touchMessage(index).blocks[at] as CompactionBlock) : undefined;
+        return block.status === 'started'
+          ? touchBlockAt<CompactionBlock>(touchMessage(index), at)
+          : undefined;
+      }
+    }
+    return undefined;
+  }
+
+  function findSubagentBlock(agentId: string): Extract<Block, { type: 'subagent' }> | undefined {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const candidate = messages[index];
+      if (candidate === undefined) continue;
+      const blockIndex = candidate.blocks.findIndex(
+        (block) => block.type === 'subagent' && block.agentId === agentId,
+      );
+      if (blockIndex >= 0) {
+        return touchBlockAt<Extract<Block, { type: 'subagent' }>>(touchMessage(index), blockIndex);
       }
     }
     return undefined;
@@ -197,7 +227,7 @@ export function createFolder(seed: readonly Message[]): Folder {
         (block) => block.type === 'task' && block.taskId === taskId,
       );
       if (blockIndex >= 0) {
-        return touchMessage(index).blocks[blockIndex] as Extract<Block, { type: 'task' }>;
+        return touchBlockAt<Extract<Block, { type: 'task' }>>(touchMessage(index), blockIndex);
       }
     }
     return undefined;
@@ -212,21 +242,34 @@ export function createFolder(seed: readonly Message[]): Folder {
       );
       if (!hasMatch) continue;
       const updated = touchMessage(index);
-      for (const block of updated.blocks) {
-        if (block.type === 'attention' && block.requestId === requestId) {
-          block.outcome = outcome as typeof block.outcome;
+      for (let bi = 0; bi < updated.blocks.length; bi += 1) {
+        const block = updated.blocks[bi];
+        if (block?.type === 'attention' && block.requestId === requestId) {
+          touchBlockAt<Extract<Block, { type: 'attention' }>>(updated, bi).outcome =
+            outcome as typeof block.outcome;
         }
       }
     }
   }
 
   function mergeUsage(message: Message, usage: Record<string, unknown>): void {
-    const last = message.blocks[message.blocks.length - 1] as AnyBlock | undefined;
+    // Same partial-report rule as core and `patchUsage`: an absent field is
+    // "not reported", never a reading of zero, so it must not erase a figure
+    // an earlier report established on this block.
+    const reported: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(usage)) {
+      if (value !== undefined) reported[field] = value;
+    }
+    if (Object.keys(reported).length === 0) return;
+    const lastIndex = message.blocks.length - 1;
+    const last = lastIndex >= 0 ? (message.blocks[lastIndex] as AnyBlock) : undefined;
     if (last !== undefined && last.type === 'usage') {
-      Object.assign(last, usage);
+      Object.assign(touchBlockAt<Extract<Block, { type: 'usage' }>>(message, lastIndex), reported);
       return;
     }
-    message.blocks.push({ type: 'usage', ...usage } as Block);
+    const next = { type: 'usage', ...reported } as Block;
+    dirtyBlocks.add(next);
+    message.blocks.push(next);
   }
 
   function applyRuntime(event: RuntimeEvent, where: Where): void {
@@ -242,6 +285,10 @@ export function createFolder(seed: readonly Message[]): Folder {
       }
       case 'prompt.submitted': {
         turnStart.set(event.turnId, where.seq);
+        // Idempotent by seq: the seed snapshot already carries this user
+        // message (seq = the prompt's own), so a replayed or double-applied
+        // submission must not stack a second bubble under it.
+        if (messages.some((candidate) => candidate.seq === where.seq)) return;
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
         const enriched = event as typeof event & {
@@ -259,6 +306,7 @@ export function createFolder(seed: readonly Message[]): Folder {
         return;
       }
       case 'steer.sent': {
+        if (messages.some((candidate) => candidate.seq === where.seq)) return;
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
         closeMain(event.turnId);
@@ -392,7 +440,16 @@ export function createFolder(seed: readonly Message[]): Folder {
           ...(event.unified !== undefined ? { unified: event.unified } : {}),
         });
         return;
-      case 'subagent.started':
+      case 'subagent.started': {
+        // One lifetime may be announced twice (mirrors core's projector):
+        // fold the repeat into its block instead of stacking a second one.
+        const existing = findSubagentBlock(event.agentId);
+        if (existing) {
+          if (event.parentToolId !== undefined) existing.parentToolId = event.parentToolId;
+          if (event.title !== undefined) existing.title = event.title;
+          existing.status = 'running';
+          return;
+        }
         assistantFor({ ...where, agentId: undefined }).blocks.push({
           type: 'subagent',
           agentId: event.agentId,
@@ -401,6 +458,7 @@ export function createFolder(seed: readonly Message[]): Folder {
           ...(event.title !== undefined ? { title: event.title } : {}),
         });
         return;
+      }
       case 'subagent.finished':
         for (let index = 0; index < messages.length; index += 1) {
           const candidate = messages[index];
@@ -410,8 +468,11 @@ export function createFolder(seed: readonly Message[]): Folder {
           );
           if (!hasMatch) continue;
           const updated = touchMessage(index);
-          for (const block of updated.blocks) {
-            if (block.type === 'subagent' && block.agentId === event.agentId) block.status = event.status;
+          for (let bi = 0; bi < updated.blocks.length; bi += 1) {
+            const block = updated.blocks[bi];
+            if (block?.type === 'subagent' && block.agentId === event.agentId) {
+              touchBlockAt<Extract<Block, { type: 'subagent' }>>(updated, bi).status = event.status;
+            }
           }
         }
         return;
@@ -432,8 +493,27 @@ export function createFolder(seed: readonly Message[]): Folder {
         return;
       }
       case 'task.finished': {
-        const block = findTaskBlock(event.taskId);
-        if (block !== undefined) block.status = event.status;
+        let closedRunning = false;
+        for (let index = 0; index < messages.length; index += 1) {
+          const candidate = messages[index];
+          if (candidate === undefined) continue;
+          const hasRunning = candidate.blocks.some(
+            (block) => block.type === 'task' && block.taskId === event.taskId && block.status === 'running',
+          );
+          if (!hasRunning) continue;
+          const updated = touchMessage(index);
+          for (let bi = 0; bi < updated.blocks.length; bi += 1) {
+            const block = updated.blocks[bi];
+            if (block?.type === 'task' && block.taskId === event.taskId && block.status === 'running') {
+              touchBlockAt<Extract<Block, { type: 'task' }>>(updated, bi).status = event.status;
+              closedRunning = true;
+            }
+          }
+        }
+        if (!closedRunning) {
+          const block = findTaskBlock(event.taskId);
+          if (block !== undefined) block.status = event.status;
+        }
         return;
       }
       case 'plan':
@@ -492,7 +572,11 @@ export function createFolder(seed: readonly Message[]): Folder {
         return;
       }
       case 'turn.completed': {
-        if (event.usage !== undefined) mergeUsage(assistantFor(where), { ...event.usage });
+        // A cancelled turn's final usage is not a new measurement (the harness
+        // often reports zeros with its abort) — mirror core/patchSessionFromEvent.
+        if (event.usage !== undefined && event.stopReason !== 'cancelled') {
+          mergeUsage(assistantFor(where), { ...event.usage });
+        }
         if (where.agentId === undefined) closeMain(where.turnId);
         return;
       }
@@ -505,7 +589,7 @@ export function createFolder(seed: readonly Message[]): Folder {
         });
         return;
       default:
-        // `raw`, `state`, `commands`, `config`, `suggestions`, `rate_limit`,
+        // `raw`, `state`, `commands`, `config`, `suggestions`, `quota`,
         // `session.info`: not part of the conversation.
         return;
     }
@@ -529,7 +613,10 @@ export function createFolder(seed: readonly Message[]): Folder {
 
   return {
     messages: () => {
-      if (dirty.size > 0) dirty = new Set<number>();
+      if (dirty.size > 0) {
+        dirty = new Set<number>();
+        dirtyBlocks = new WeakSet<object>();
+      }
       return messages.slice();
     },
     folderState: (folderId: string) => folderStates.get(folderId),
@@ -545,6 +632,90 @@ export function createFolder(seed: readonly Message[]): Folder {
       else applyAgent(item.event, where);
     },
   };
+}
+
+function userTextOf(message: Message): string {
+  const texts: string[] = [];
+  for (const block of message.blocks) {
+    if (block.type === 'text') texts.push(block.text);
+  }
+  return texts.join('\n');
+}
+
+/** Anchor comparison form: outer whitespace (a trailing newline is not a different prompt). */
+const anchorForm = (message: Message): string => userTextOf(message).trim();
+
+/**
+ * Prepend harness-native `older` messages to the core transcript without
+ * duplicating the overlap.
+ *
+ * The native page and the core log describe the same turns from two sources
+ * (the harness's own transcript vs the projected event log), so a naive
+ * concatenation shows the boundary prompt twice — the reported onboarding
+ * bug, where the first prompt arrived via native history and again via the
+ * core fold. Anchor on the core transcript's first user message: everything
+ * in `older` from its matching user message onward is the same turn the core
+ * log now carries, so only the genuinely older head is kept.
+ *
+ * The match is the LAST plausible one, corroborated where possible by the
+ * assistant reply that follows it: the same prompt text legitimately recurs
+ * in older history ("continue", sent twice), and anchoring on the first
+ * match would silently drop every turn in between. Exact text (modulo
+ * surrounding whitespace) wins; only when no exact match exists does a
+ * prefix match count — the native copy carrying a trailing-newline or
+ * attachment suffix the core log stripped — so a genuinely different,
+ * merely similar prompt is never mistaken for the boundary.
+ */
+export function mergeOlderMessages(older: readonly Message[], core: readonly Message[]): Message[] {
+  if (older.length === 0) return core.slice();
+  const firstCoreUserIndex = core.findIndex((message) => message.role === 'user');
+  if (firstCoreUserIndex < 0) return [...older, ...core];
+  const anchorText = anchorForm(core[firstCoreUserIndex] as Message);
+  if (anchorText === '') return [...older, ...core];
+  const firstCoreAssistant = core
+    .slice(firstCoreUserIndex + 1)
+    .find((message) => message.role === 'assistant' && message.agentId === undefined);
+  const corroboratingText =
+    firstCoreAssistant === undefined ? undefined : anchorForm(firstCoreAssistant) || undefined;
+
+  const userIndices: number[] = [];
+  for (let index = 0; index < older.length; index += 1) {
+    const message = older[index] as Message;
+    if (message.role === 'user' && anchorForm(message) !== '') userIndices.push(index);
+  }
+  const exact = userIndices.filter((index) => anchorForm(older[index] as Message) === anchorText);
+  const pool =
+    exact.length > 0
+      ? exact
+      : userIndices.filter((index) => {
+          const text = anchorForm(older[index] as Message);
+          if (!text.startsWith(anchorText) && !anchorText.startsWith(text)) return false;
+          const next = older[index + 1];
+          if (corroboratingText !== undefined && next !== undefined) {
+            return next.role === 'assistant' && anchorForm(next) === corroboratingText;
+          }
+          const longer = text.length >= anchorText.length ? text : anchorText;
+          const shorterLen = Math.min(text.length, anchorText.length);
+          const isAttachmentSuffix = longer.slice(shorterLen).startsWith('\n[');
+          return isAttachmentSuffix || shorterLen >= 24;
+        });
+  if (pool.length === 0) return [...older, ...core];
+
+  // Latest corroborated candidate (its following assistant reply is the
+  // core turn's reply); failing corroboration anywhere, the latest match —
+  // the boundary turn is by construction the tail of the older page.
+  let overlapAt = pool[pool.length - 1] as number;
+  if (corroboratingText !== undefined) {
+    for (let index = pool.length - 1; index >= 0; index -= 1) {
+      const candidate = pool[index] as number;
+      const next = older[candidate + 1];
+      if (next?.role === 'assistant' && anchorForm(next) === corroboratingText) {
+        overlapAt = candidate;
+        break;
+      }
+    }
+  }
+  return [...older.slice(0, overlapAt), ...core];
 }
 
 /** The highest `seq` a transcript has folded, used as the live-fold watermark. */

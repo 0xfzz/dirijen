@@ -1,4 +1,4 @@
-import type { AdapterSummary, Message, Session } from '@dirijen/web-sdk';
+import type { AdapterSummary, Session } from '@dirijen/web-sdk';
 import {
   resolveScopedCapability,
   TextBufferCapabilityToken,
@@ -12,6 +12,7 @@ import {
   Overridable,
   Slot,
   useProvideScopedCapability,
+  useToast,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { WarningCircle } from '@phosphor-icons/react';
@@ -23,12 +24,14 @@ import { useThread } from '../hooks/use-thread.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
 import { usePaneActions } from './pane-actions-context.tsx';
+import { RunningBackgroundStrip } from './running-background-strip.tsx';
+import { runningBackgroundTasks } from './running-tasks.ts';
 import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
+import { publishThreadMessages } from './thread-snapshot-store.ts';
 import { TranscriptView, type TranscriptViewportHandle } from './transcript-view.tsx';
 
 export interface PaneThreadSnapshot {
   readonly sessionId: string;
-  readonly messages: readonly Message[];
   readonly title: string;
   readonly busy: boolean;
 }
@@ -66,6 +69,7 @@ export function SessionPane({
   onSnapshotChange,
 }: SessionPaneProps) {
   const { compact, onFocusPane, onClosePane, onClearSlot, onToggleMaximizePane } = usePaneActions();
+  const toast = useToast();
   const { client, events } = useApp();
   const { upsertSession } = useSessionSync();
   const paneRef = useRef<HTMLElement>(null);
@@ -96,15 +100,20 @@ export function SessionPane({
     buffer.focus();
   };
 
-  // Sync resolved transcript/title up for DetailPanel, Composer context meter, and browser title.
+  // Publish folded transcript to the external store for DetailPanel / ContextMeter
+  // without triggering 60fps Shell / ThreadPane / Composer re-renders.
+  useEffect(() => {
+    publishThreadMessages(session.id, thread.messages);
+  }, [session.id, thread.messages]);
+
+  // Sync resolved title/busy up for DetailPanel, Composer target strip, and browser title.
   useEffect(() => {
     onSnapshotChange({
       sessionId: session.id,
-      messages: thread.messages,
       title,
       busy,
     });
-  }, [busy, onSnapshotChange, session.id, thread.messages, title]);
+  }, [busy, onSnapshotChange, session.id, title]);
 
   // Acknowledge finished turns (`done` -> `idle`) when this pane is focused.
   const seenStampRef = useRef<string | null>(null);
@@ -157,6 +166,31 @@ export function SessionPane({
 
   const handleToggleMaximizeThisPane =
     multiPane && onToggleMaximizePane !== undefined ? () => onToggleMaximizePane(session.id) : undefined;
+
+  // Background tasks still marked running: the strip below the transcript
+  // (same slot as the waiting/error strips) summarises them and carries the
+  // live-vs-stale diagnosis. Derived from the same fold the rows render.
+  const runningTasks = useMemo(() => runningBackgroundTasks(thread.messages), [thread.messages]);
+
+  const handleViewBackgroundTask = (task: { taskId: string }): void => {
+    transcriptViewportRef.current?.scrollToBackgroundTask(task.taskId);
+  };
+
+  const handleMarkBackgroundTasksCancelled = async (tasks: readonly { taskId: string }[]): Promise<void> => {
+    // Sequential: each reconciliation publishes its finish, which folds back
+    // and shrinks the strip; one failure is reported once, not per task.
+    for (const task of tasks) {
+      try {
+        await client.stopTask(session.id, task.taskId);
+      } catch (error) {
+        toast.push(
+          error instanceof Error ? error.message : `Could not mark task ${task.taskId} cancelled.`,
+          'destructive',
+        );
+        return;
+      }
+    }
+  };
 
   return (
     <section
@@ -230,6 +264,15 @@ export function SessionPane({
         />
         <Slot id="transcript.below" context={{ session, busy, messages: thread.messages }} />
       </DisplaySessionProvider>
+
+      {runningTasks.length > 0 ? (
+        <RunningBackgroundStrip
+          tasks={runningTasks}
+          busy={busy}
+          onView={handleViewBackgroundTask}
+          onMarkCancelled={handleMarkBackgroundTasksCancelled}
+        />
+      ) : null}
 
       {waitingCount > 0 ? (
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">

@@ -21,6 +21,7 @@ import {
   sessionTitle,
 } from '../src/client/sidebar/session-title.ts';
 import { groupSessionsByWorkspace } from '../src/client/sidebar/workspace-grouping.ts';
+import { effortLevelsOf } from '../src/client/thread/controls/effort-control.tsx';
 import {
   filterModels,
   matchesModelQuery,
@@ -37,6 +38,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     nativeId: null,
     forkFrom: null,
     availableModes: [],
+    availableEfforts: [],
     state: 'idle',
     archived: false,
     commands: [],
@@ -279,4 +281,36 @@ test('form-validation helpers validate required text, git branch names, JSON, an
     'Select at least one option.',
   );
   assert.equal(validateSchemaValue({ kind: 'multi-enum', required: true }, ['read']), null);
+});
+
+test('effortLevelsOf prefers the thought option, then learned, then declared — and tolerates legacy adapters', () => {
+  const adapter = {
+    effort: { levels: [{ id: 'declared' }] },
+  } as unknown as Parameters<typeof effortLevelsOf>[1];
+
+  const thoughtSession = makeSession({
+    availableEfforts: [{ id: 'learned' }],
+    configOptions: [
+      {
+        id: 'thinkingLevel',
+        name: 'Thinking level',
+        category: 'thought',
+        type: 'select',
+        current: 'high',
+        choices: [{ value: 'high', name: 'High' }],
+      },
+    ],
+  });
+  assert.deepEqual(effortLevelsOf(thoughtSession, adapter), [{ id: 'high', name: 'High' }]);
+  assert.deepEqual(effortLevelsOf(makeSession({ availableEfforts: [{ id: 'learned' }] }), adapter), [
+    { id: 'learned' },
+  ]);
+  assert.deepEqual(effortLevelsOf(makeSession(), adapter), [{ id: 'declared' }]);
+
+  // Legacy/plugin adapter payloads predating the effort field — and no
+  // adapter at all — must read as "no levels", never throw: this is the
+  // composer render path (`adapter?.effort.levels` used to TypeError).
+  const legacy = { id: 'legacy-host' } as unknown as Parameters<typeof effortLevelsOf>[1];
+  assert.deepEqual(effortLevelsOf(makeSession(), legacy), []);
+  assert.deepEqual(effortLevelsOf(makeSession(), undefined), []);
 });

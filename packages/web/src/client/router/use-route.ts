@@ -8,6 +8,7 @@
  * "what is open" — no parallel React state that can drift from it.
  */
 
+import { overlayPageExtensionPoint } from '@dirijen/web-sdk/client';
 import { useSyncExternalStore } from 'react';
 import { canonicalHref, parseRoute, preservedSearch, type Route, routeHref } from './route.ts';
 
@@ -20,6 +21,13 @@ export interface RouteSnapshot {
 
 const listeners = new Set<() => void>();
 let snapshot: RouteSnapshot | null = null;
+/**
+ * Registry version the cached snapshot was parsed against. Plugin overlay
+ * pages register asynchronously after boot, so a deep link like `/browser`
+ * first parses as home; without this check the cached snapshot would never
+ * reparse and the page would stay unreachable until the next navigation.
+ */
+let snapshotRegistryVersion = -1;
 
 function currentLocation(): { location: string; hash: string } {
   if (typeof window === 'undefined') return { location: '/', hash: '' };
@@ -28,7 +36,16 @@ function currentLocation(): { location: string; hash: string } {
 
 function readSnapshot(): RouteSnapshot {
   const { location, hash } = currentLocation();
-  if (snapshot !== null && snapshot.location === location && snapshot.hash === hash) return snapshot;
+  const registryVersion = overlayPageExtensionPoint.getSnapshot();
+  if (
+    snapshot !== null &&
+    snapshot.location === location &&
+    snapshot.hash === hash &&
+    registryVersion === snapshotRegistryVersion
+  ) {
+    return snapshot;
+  }
+  snapshotRegistryVersion = registryVersion;
   nextSnapshot({ location, hash });
   return snapshot as RouteSnapshot;
 }

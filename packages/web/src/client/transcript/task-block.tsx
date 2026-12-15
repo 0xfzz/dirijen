@@ -1,22 +1,49 @@
 import type { Block } from '@dirijen/web-sdk';
 import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
+import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, CircleNotch, WarningCircle } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
+import { formatElapsed } from '../thread/running-tasks.ts';
 import { lifecycleStatus } from './status.ts';
 
 type TaskBlock = Extract<Block, { type: 'task' }>;
 
-/** A background task with its output as it arrives. */
-export function TaskBlockView({ block }: { block: TaskBlock }) {
+/** Re-render once a second while a task runs, so its age stays honest. */
+function useNowWhileRunning(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  return now;
+}
+
+/**
+ * A background task with its output as it arrives.
+ *
+ * Expandable whenever there is anything to explain — a running or failed
+ * task always is, even before its first output byte: the expansion answers
+ * "what is this thing?" (command, ids, kind, age) instead of leaving a
+ * bare `running` badge the reader cannot inspect. `startedAt` is the
+ * carrying message's timestamp, threaded through `BlockView`.
+ */
+export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedAt?: number | undefined }) {
   const status = lifecycleStatus(block.status);
   const hasOutput = (block.output ?? '') !== '';
   const isRunning = block.status === 'running';
   const isFailed = block.status === 'failed';
   const showAsCard = isRunning || isFailed;
+  const command = block.title !== undefined && block.title !== block.taskId ? block.title : undefined;
+  const expandable = isRunning || isFailed || hasOutput || command !== undefined;
+  const now = useNowWhileRunning(isRunning);
+  const elapsedMs = startedAt !== undefined && startedAt > 0 ? now - startedAt : undefined;
   return (
     <Collapsible
       data-block="task"
       data-status={block.status}
+      data-task-id={block.taskId}
       defaultOpen={isFailed}
       className={cn(
         'group/root overflow-hidden transition-colors',
@@ -26,13 +53,13 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
       )}
     >
       <CollapsibleTrigger
-        disabled={!hasOutput}
+        disabled={!expandable}
         className={cn(
           'group/trig flex w-full items-center gap-2 text-left transition-colors',
           showAsCard
             ? 'px-3 py-2'
             : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
-          hasOutput ? (showAsCard ? 'hover:bg-accent/50' : 'hover:bg-muted/35') : 'cursor-default',
+          expandable ? (showAsCard ? 'hover:bg-accent/50' : 'hover:bg-muted/35') : 'cursor-default',
         )}
       >
         {isRunning ? (
@@ -45,6 +72,7 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
             'min-w-0 flex-1 truncate text-ui-sm font-medium',
             showAsCard ? 'text-foreground' : 'text-foreground/85',
           )}
+          title={command ?? block.taskId}
         >
           {block.title ?? block.taskId}
         </span>
@@ -54,7 +82,7 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
         <Badge variant={status.variant} size="sm" className="shrink-0">
           {status.label}
         </Badge>
-        {hasOutput ? (
+        {expandable ? (
           <CaretRight
             size={12}
             className="shrink-0 text-muted-foreground opacity-60 transition-transform group-data-[state=open]/trig:rotate-90 touch-or-compact:opacity-60"
@@ -62,14 +90,51 @@ export function TaskBlockView({ block }: { block: TaskBlock }) {
           />
         ) : null}
       </CollapsibleTrigger>
-      {hasOutput ? (
+      {expandable ? (
         <CollapsibleContent className="border-t border-border/60">
-          <pre
-            data-no-swipe="true"
-            className="max-h-64 overflow-auto overscroll-x-contain p-3 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
-          >
-            {block.output}
-          </pre>
+          <div className="space-y-2.5 p-3">
+            {command !== undefined ? (
+              <div className="space-y-1">
+                <div className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Command
+                </div>
+                <p className="font-mono text-ui-xs leading-relaxed break-all whitespace-pre-wrap">
+                  {command}
+                </p>
+              </div>
+            ) : null}
+            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
+              <span>
+                Task ID <span className="font-mono text-foreground">{block.taskId}</span>
+              </span>
+              <span>
+                Kind <span className="text-foreground">{block.kind ?? 'task'}</span>
+              </span>
+              <span>
+                Status <span className="text-foreground">{status.label}</span>
+              </span>
+              {startedAt !== undefined && startedAt > 0 ? (
+                <span>
+                  Started <span className="text-foreground">{formatRelativeTime(startedAt)}</span>
+                  {isRunning && elapsedMs !== undefined ? ` · running for ${formatElapsed(elapsedMs)}` : null}
+                </span>
+              ) : null}
+            </dl>
+            {hasOutput ? (
+              <pre
+                data-no-swipe="true"
+                className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+              >
+                {block.output}
+              </pre>
+            ) : (
+              <p className="text-ui-xs text-muted-foreground">
+                {isRunning
+                  ? 'No output reported yet — the harness has not streamed any for this task.'
+                  : 'No output reported for this task.'}
+              </p>
+            )}
+          </div>
         </CollapsibleContent>
       ) : null}
     </Collapsible>

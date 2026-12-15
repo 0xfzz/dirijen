@@ -9,16 +9,11 @@ import {
   Input,
   OptionListItem,
   Overridable,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   useToast,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretDown, ShieldCheck } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { Check } from '@phosphor-icons/react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import { declaredDefaultMode, liveModeLabel } from '../../lib/live-values.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -27,13 +22,25 @@ import { RefusalNotice } from './refusal.tsx';
 
 export interface ModePickerBodyProps extends ControlProps<Pick<SessionApi, 'setMode'>> {
   onApplied?: (() => void) | undefined;
+  /**
+   * Name-only rows, no per-mode descriptions. For dense popovers (the
+   * session-details panel) where the full text would double the panel's
+   * height; dialogs keep the descriptions.
+   */
+  compact?: boolean | undefined;
 }
 
 /**
- * Shared approval-mode selector body used both in `ModeChip` on wide screens
- * and in the combined mobile composer controls popover.
+ * The approval-mode selector body, shared by the session-details (gear)
+ * panel and the `+` menu's mode dialog.
  */
-export function ModePickerBody({ client, session, adapter, onApplied }: ModePickerBodyProps) {
+export function ModePickerBody({
+  client,
+  session,
+  adapter,
+  onApplied,
+  compact = false,
+}: ModePickerBodyProps) {
   const toast = useToast();
   const { upsertSession } = useSessionSync();
   const gate = availability(adapter, 'modes');
@@ -46,6 +53,8 @@ export function ModePickerBody({ client, session, adapter, onApplied }: ModePick
   const busy = blocked || action.pending;
 
   const current = session.permissionMode ?? null;
+  const currentMode = modes.find((mode) => mode.id === current);
+  const currentLabel = current === null ? 'Harness default' : (currentMode?.name ?? current);
   const reported = session.modeCurrent ?? null;
   const hasChoices = modes.length > 0;
   const freeTextValue = freeText.trim();
@@ -65,16 +74,48 @@ export function ModePickerBody({ client, session, adapter, onApplied }: ModePick
 
   return (
     <div className="space-y-2.5">
-      <div className="text-ui-xs font-medium text-foreground">Approval mode</div>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-ui-xs font-medium text-foreground">Approval mode</span>
+        {compact && hasChoices ? (
+          <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">{currentLabel}</span>
+        ) : null}
+      </div>
 
       {reported !== null && reported !== current ? (
         <div className="text-ui-2xs text-muted-foreground">
-          Active: <span className="font-mono text-foreground">{reported}</span>
+          Harness reports active: <span className="font-mono text-foreground">{reported}</span>
         </div>
       ) : null}
 
       {blocked ? (
         <DisabledReason reason={gate.reason} />
+      ) : hasChoices && compact ? (
+        // Dense-panel form: every choice as a chip in one wrapping row (plus
+        // the selected mode's own description as the caption below), instead
+        // of one tall list row per mode. Choosing still applies immediately.
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap gap-1">
+            <ModeChip
+              label="Harness default"
+              selected={current === null}
+              disabled={busy}
+              onClick={() => apply(null)}
+            />
+            {modes.map((mode) => (
+              <ModeChip
+                key={mode.id}
+                label={mode.name ?? mode.id}
+                detail={mode.detail}
+                selected={current === mode.id}
+                disabled={busy}
+                onClick={() => apply(mode.id)}
+              />
+            ))}
+          </div>
+          {currentMode?.detail ? (
+            <p className="text-ui-2xs text-muted-foreground">{currentMode.detail}</p>
+          ) : null}
+        </div>
       ) : hasChoices ? (
         <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
           <OptionListItem
@@ -87,7 +128,7 @@ export function ModePickerBody({ client, session, adapter, onApplied }: ModePick
             <OptionListItem
               key={mode.id}
               label={mode.name ?? mode.id}
-              description={mode.detail}
+              description={compact ? undefined : mode.detail}
               selected={current === mode.id}
               disabled={busy}
               onClick={() => apply(mode.id)}
@@ -133,50 +174,35 @@ export function ModePickerBody({ client, session, adapter, onApplied }: ModePick
   );
 }
 
-/**
- * Compact composer toolbar chip + popover for switching the autonomy mode.
- */
-export function ModeChip({
-  client,
-  session,
-  adapter,
-  className,
-}: ControlProps<Pick<SessionApi, 'setMode'>> & { className?: string | undefined }) {
-  const [open, setOpen] = useState(false);
-  const gate = availability(adapter, 'modes');
-  const blocked = !gate.available;
-  const modes =
-    session.availableModes.length > 0 ? session.availableModes : (adapter?.permissions.modes ?? []);
-  const displayLabel = liveModeLabel(session, declaredDefaultMode(modes));
-
+/** One approval-mode choice as a dense-panel chip; the detail rides as its title. */
+function ModeChip({
+  label,
+  detail,
+  selected,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  detail?: string | undefined;
+  selected: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        variant="ghost"
-        size="xs"
-        shape="pill"
-        aria-label={`Permission mode: ${displayLabel}`}
-        title={blocked && gate.reason !== null ? gate.reason : `Permission mode: ${displayLabel}`}
-        className={cn(
-          'h-7 min-w-0 max-w-36 gap-1 px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9',
-          blocked ? 'opacity-70' : '',
-          className,
-        )}
-      >
-        <ShieldCheck size={13} className="shrink-0" aria-hidden="true" />
-        <span className="hidden truncate text-foreground @[400px]/thread:inline">{displayLabel}</span>
-        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
-      </PopoverTrigger>
-
-      <PopoverContent side="top" align="start" className="w-[min(16rem,calc(100vw-16px))] p-3">
-        <ModePickerBody
-          client={client}
-          session={session}
-          adapter={adapter}
-          onApplied={() => setOpen(false)}
-        />
-      </PopoverContent>
-    </Popover>
+    <Button
+      type="button"
+      variant={selected ? 'secondary' : 'outline'}
+      size="xs"
+      shape="pill"
+      aria-pressed={selected}
+      disabled={disabled}
+      title={detail}
+      onClick={onClick}
+      className={cn('max-w-full touch-or-compact:h-9', selected && 'border-foreground/50 font-medium')}
+    >
+      <span className="truncate">{label}</span>
+      {selected ? <Check size={12} className="shrink-0 text-primary" aria-hidden="true" /> : null}
+    </Button>
   );
 }
 

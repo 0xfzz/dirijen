@@ -104,20 +104,20 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
   }, [commitSha, history.commits, history.loading, mode]);
 
   const scope = useMemo<GitPanelScope | null>(() => {
-    if (session === undefined) return null;
-    if (mode === 'uncommitted') return { sessionId: session.id, mode: 'uncommitted' };
+    if (sessionId === undefined) return null;
+    if (mode === 'uncommitted') return { sessionId, mode: 'uncommitted' };
     if (commitSha === null) return null;
-    return { sessionId: session.id, mode: 'commit', commit: commitSha };
-  }, [commitSha, mode, session]);
+    return { sessionId, mode: 'commit', commit: commitSha };
+  }, [commitSha, mode, sessionId]);
 
   const loadSnapshot = useCallback(async () => {
-    if (session === undefined || scope === null) return;
+    if (sessionId === undefined || scope === null) return;
     const seq = ++snapshotSeqRef.current;
     inFlightPatchRef.current.clear();
     setLoadingPatchKey(null);
     setSnapshot((prev) => ({ ...prev, loading: true, message: null }));
     try {
-      const status = await client.gitStatus(session.id, {
+      const status = await client.gitStatus(sessionId, {
         mode: scope.mode,
         ...(scope.commit !== undefined ? { commit: scope.commit } : {}),
       });
@@ -142,7 +142,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
       const patchRes =
         patchPaths.length === 0
           ? null
-          : await client.gitPatch(session.id, {
+          : await client.gitPatch(sessionId, {
               mode: scope.mode,
               ...(scope.commit !== undefined ? { commit: scope.commit } : {}),
               paths: patchPaths,
@@ -171,10 +171,10 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
         message: err instanceof Error ? err.message : 'Unable to load git status',
       });
     }
-  }, [client, scope, session]);
+  }, [client, scope, sessionId]);
 
   useEffect(() => {
-    if (!active || session === undefined) return;
+    if (!active || sessionId === undefined) return;
     if (scope === null) {
       setSnapshot({
         files: [],
@@ -197,7 +197,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [active, loadSnapshot, scope, session]);
+  }, [active, loadSnapshot, scope, sessionId]);
 
   const refreshAll = useCallback((): void => {
     void loadHistory();

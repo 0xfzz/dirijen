@@ -141,13 +141,13 @@ function readRouteModules(): {
 
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
-  // 79 built-in interface-C routes + 13 platform plugin-control routes
-  // (`routes/plugins.ts`) + 11 harness control-plane routes (`routes/adapters.ts`)
-  // = 103.
+  // 80 built-in interface-C routes + 13 platform plugin-control routes
+  // (`routes/plugins.ts`) + 12 harness control-plane routes (`routes/adapters.ts`)
+  // = 105.
   assert.equal(
     routes.length,
-    103,
-    `expected 103 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    105,
+    `expected 105 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

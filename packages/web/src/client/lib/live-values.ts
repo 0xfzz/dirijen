@@ -14,6 +14,7 @@ export const HARNESS_DEFAULT_LABEL = 'harness default';
 type ModeLike = Pick<Session, 'availableModes'>['availableModes'][number];
 type ModelSource = Pick<Session, 'model' | 'activeModel'>;
 type ModeSource = Pick<Session, 'permissionMode' | 'modeCurrent' | 'availableModes'>;
+type EffortSource = Pick<Session, 'effort' | 'activeEffort' | 'availableEfforts'>;
 
 /** The canonical id the protocol uses for "ask before edits" — harnesses map their own default onto it. */
 const DEFAULT_MODE_ID = 'ask';
@@ -36,6 +37,19 @@ export function liveModeLabel(session: ModeSource | null | undefined, fallback?:
   const id = session?.permissionMode || session?.modeCurrent;
   if (id) return session?.availableModes.find((mode) => mode.id === id)?.name ?? id;
   return fallback ?? declaredDefaultMode(session?.availableModes) ?? HARNESS_DEFAULT_LABEL;
+}
+
+/**
+ * The thinking/effort level in effect, resolved to the name the harness
+ * advertised for it. Selected beats reported, like the model and mode
+ * labels; with neither, the truthful phrase (the pill only renders when
+ * levels exist, so this is the "harness default" row, never a guess).
+ */
+export function liveEffortLabel(session: EffortSource | null | undefined): string {
+  const id = session?.effort || session?.activeEffort;
+  // `?.` on the list: sessions persisted before effort existed have none.
+  if (id) return session?.availableEfforts?.find((level) => level.id === id)?.name ?? id;
+  return HARNESS_DEFAULT_LABEL;
 }
 
 /** Pick the harness-declared default out of a mode list, never an invented one. */

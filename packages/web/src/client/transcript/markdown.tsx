@@ -1,7 +1,13 @@
 import { Button, CopyButton, Separator, useToast } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
-import { Fragment, memo, type ReactNode } from 'react';
-import { isFileUrl, isSafeHttpUrl, lexMarkdown, type MarkdownToken } from '@/lib/engines/markdown.ts';
+import { Fragment, memo, type ReactNode, useRef } from 'react';
+import {
+  isFileUrl,
+  isSafeHttpUrl,
+  lexMarkdown,
+  type MarkdownToken,
+  type MarkdownTokens,
+} from '@/lib/engines/markdown.ts';
 
 /**
  * Pure-React Markdown AST renderer powered by `lexMarkdown()`.
@@ -294,11 +300,50 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
   }
 }
 
+const LINK_REF_DEF_RE = /^ {0,3}\[[^\]]+\]:/m;
+
+const MemoBlockToken = memo(function MemoBlockToken({
+  token,
+  blockKey,
+}: {
+  token: MarkdownToken;
+  blockKey: string;
+}) {
+  return renderBlockToken(token, blockKey);
+});
+
+function incrementalLex(prev: { text: string; tokens: MarkdownTokens } | null, text: string): MarkdownTokens {
+  if (prev !== null) {
+    if (prev.text === text) return prev.tokens;
+    if (text.startsWith(prev.text) && prev.tokens.length >= 3) {
+      const stableCount = prev.tokens.length - 2;
+      let stableLen = 0;
+      for (let i = 0; i < stableCount; i += 1) {
+        stableLen += prev.tokens[i]?.raw.length ?? 0;
+      }
+      if (stableLen > 0 && stableLen < prev.text.length && text.startsWith(prev.text.slice(0, stableLen))) {
+        const tail = text.slice(stableLen);
+        if (!LINK_REF_DEF_RE.test(tail)) {
+          return [...prev.tokens.slice(0, stableCount), ...lexMarkdown(tail)];
+        }
+      }
+    }
+  }
+  return lexMarkdown(text);
+}
+
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  const tokens = lexMarkdown(text);
+  const cacheRef = useRef<{ text: string; tokens: MarkdownTokens } | null>(null);
+  const tokens = incrementalLex(cacheRef.current, text);
+  cacheRef.current = { text, tokens };
+  let offset = 0;
   return (
     <div data-block="text" className="min-w-0 max-w-full space-y-2 text-foreground">
-      {tokens.map((token, idx) => renderBlockToken(token, `b-${idx}`))}
+      {tokens.map((token) => {
+        const blockKey = `b-${offset}-${token.type}`;
+        offset += token.raw.length;
+        return <MemoBlockToken key={blockKey} token={token} blockKey={blockKey} />;
+      })}
     </div>
   );
 });

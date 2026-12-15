@@ -278,15 +278,22 @@ export function OnboardingState({
       if (trimmedTitle === '' && derivedTitle !== null) {
         rememberSessionTitle(created.id, derivedTitle);
       }
+      // Prompt BEFORE handing the session over, then hand over a FRESH
+      // snapshot: `created` predates the prompt, so its `idle` state would
+      // overwrite the live `working` patch and the first turn would never
+      // show as running until a full page refresh.
+      let opened = created;
       if (trimmedPrompt !== '') {
-        await sessionApi.prompt(created.id, { text: trimmedPrompt });
+        const accepted = await sessionApi.prompt(created.id, { text: trimmedPrompt });
+        const fresh = await sessionApi.session(created.id).catch(() => undefined);
+        opened = fresh ?? { ...created, state: accepted.state };
       }
 
       setPrompt('');
       setTitle('');
       setShowTitleInput(false);
       target.resetValidationAndDraftName();
-      onSessionCreated?.(created);
+      onSessionCreated?.(opened);
       toast.push(trimmedPrompt === '' ? 'Conversation created.' : 'Conversation started.', 'success');
     } catch (caught) {
       setSubmitRefusal(refusalOf(caught));

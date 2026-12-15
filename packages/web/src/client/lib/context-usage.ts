@@ -37,11 +37,15 @@ const isEmpty = (reading: ContextReading): boolean =>
  * never reported one. Blocks with neither field are skipped rather than treated
  * as "zero tokens", which would read as a comfortably empty window. A completed
  * compaction block with `tokensAfter` updates the token numerator while keeping
- * the window denominator from the newest usage block.
+ * the window denominator from the newest usage block. A completed compaction
+ * WITHOUT counts is a boundary: token readings older than it measure the
+ * pre-compaction context and must never be resurrected as the current one
+ * (the window size still survives — same model).
  */
 export function measuredContext(messages: readonly Message[]): ContextReading | null {
   let tokens: number | undefined;
   let contextWindow: number | undefined;
+  let pastCompaction = false;
 
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const blocks = messages[index]?.blocks ?? [];
@@ -49,17 +53,15 @@ export function measuredContext(messages: readonly Message[]): ContextReading | 
       const block = blocks[at];
       if (block === undefined) continue;
       if (block.type === 'usage') {
-        if (tokens === undefined && block.contextTokens !== undefined) tokens = block.contextTokens;
+        if (!pastCompaction && tokens === undefined && block.contextTokens !== undefined) {
+          tokens = block.contextTokens;
+        }
         if (contextWindow === undefined && block.contextWindow !== undefined) {
           contextWindow = block.contextWindow;
         }
-      } else if (
-        block.type === 'compaction' &&
-        block.status === 'completed' &&
-        tokens === undefined &&
-        block.tokensAfter !== undefined
-      ) {
-        tokens = block.tokensAfter;
+      } else if (block.type === 'compaction' && block.status === 'completed') {
+        if (tokens === undefined && block.tokensAfter !== undefined) tokens = block.tokensAfter;
+        pastCompaction = true;
       }
       if (tokens !== undefined && contextWindow !== undefined) break;
     }
@@ -182,6 +184,37 @@ export function formatTokens(tokens: number): string {
   return `${millions.endsWith('.0') ? millions.slice(0, -2) : millions}M`;
 }
 
+/**
+ * One-line token/cost summary of a usage reading: "input 120 · output 30 ·
+ * cached 10 · reasoning 12 · context 45k / 200k · $0.0123".
+ *
+ * Token fields only, labeled as tokens — never quota (that is `quota.ts`)
+ * and never presented as a cumulative bill: these are the latest reading's
+ * figures. Absent fields are omitted, not zeroed.
+ */
+export function formatUsageSummary(usage: Usage): string {
+  const parts: string[] = [];
+  const tokens = (label: string, value: number | undefined): void => {
+    if (value !== undefined && Number.isFinite(value)) parts.push(`${label} ${formatTokens(value)}`);
+  };
+  tokens('input', usage.inputTokens);
+  tokens('output', usage.outputTokens);
+  tokens('cached', usage.cachedInputTokens);
+  tokens('cache write', usage.cacheWriteTokens);
+  tokens('reasoning', usage.reasoningTokens);
+  if (usage.contextTokens !== undefined && Number.isFinite(usage.contextTokens)) {
+    const window =
+      usage.contextWindow !== undefined && Number.isFinite(usage.contextWindow) && usage.contextWindow > 0
+        ? ` / ${formatTokens(usage.contextWindow)}`
+        : '';
+    parts.push(`context ${formatTokens(usage.contextTokens)}${window}`);
+  }
+  if (usage.costUsd !== undefined && Number.isFinite(usage.costUsd)) {
+    parts.push(`$${Number(usage.costUsd.toFixed(4))}`);
+  }
+  return parts.join(' · ');
+}
+
 /** Ready-to-display parts, so the component holds no arithmetic. */
 export interface ContextDisplay {
   /** "4%", or "—" when either side of the ratio is unknown. */
@@ -226,12 +259,16 @@ export function contextDisplay(reading: ContextReading | null | undefined): Cont
     tokensLabel,
     maxLabel,
     // Without a denominator, show the count alone: "45k / —" would look like a bug.
+    // With a denominator but no fresh count — the state after a compaction that
+    // reported no reading, until the next turn measures the new context — usage
+    // is UNKNOWN, not zero: the compacted context (summary + system + tools) is
+    // real, and "0 / 1M" would claim an empty window that does not exist.
     compactLabel:
       percent === null
         ? hasTokens
           ? `${tokensLabel} used`
           : hasWindow
-            ? `0 / ${maxLabel}`
+            ? `— / ${maxLabel}`
             : '— / —'
         : `${percentLabel} / ${maxLabel}`,
     fillPercent: percent ?? 0,

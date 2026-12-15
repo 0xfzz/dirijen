@@ -1,8 +1,17 @@
-import type { AdapterSummary, Pane, Session, StreamItem, Usage, Workspace } from '@dirijen/web-sdk';
+import type {
+  AdapterSummary,
+  Pane,
+  QuotaWindow,
+  Session,
+  StreamItem,
+  Usage,
+  Workspace,
+} from '@dirijen/web-sdk';
 import type { AdapterApi, PaneApi, SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { adapterMetaRegistry } from '../lib/harness-meta.tsx';
+import { applyQuotaEvent } from '../lib/quota.ts';
 import { forgetSessionTitle } from '../sidebar/session-title.ts';
 import type { EventHub } from './event-hub.ts';
 
@@ -55,6 +64,46 @@ function patchUsage(session: Session, usage: Usage | null | undefined): Session 
   return { ...session, usage: { ...session.usage, ...(reported as Usage) } };
 }
 
+/**
+ * A `quota` event is ONE billing/quota window (the provider's usage
+ * limits, not the context window); merge it into that window's reading by the
+ * same identity and partial-merge rule core applies on the server.
+ */
+function patchQuota(session: Session, window: QuotaWindow): Session | null {
+  const quota = applyQuotaEvent(session.quota, window);
+  return quota === null ? null : { ...session, quota };
+}
+
+/**
+ * Whether opening this session should warm its harness process up to learn
+ * the facts a snapshot may not carry: the command catalogue, MCP status, the
+ * context window — and the thinking-level catalogue.
+ *
+ * `availableEfforts` ABSENT (as opposed to `[]`) is the tell for the last
+ * one: sessions persisted before effort existed have no such field at all,
+ * and `[]` means "learned — this model offers no levels". A fully-hydrated
+ * legacy session would otherwise never re-ask the harness, and its effort
+ * pill would stay hidden until the next turn happened to re-announce the
+ * config. `effortLearnable` is the caller's adapter check (effort declared,
+ * no statically declared levels — those render from the declaration and
+ * never need learning), so harnesses that cannot report levels are not
+ * warmed up pointlessly on every load. The parameter type is deliberately
+ * structural with the field optional: legacy snapshots really lack it.
+ */
+export function sessionNeedsWarmup(
+  session: Pick<Session, 'commands' | 'mcpStatus' | 'usage'> & {
+    availableEfforts?: Session['availableEfforts'];
+  },
+  effortLearnable: boolean,
+): boolean {
+  return (
+    session.commands.length === 0 ||
+    session.mcpStatus === undefined ||
+    session.usage?.contextWindow === undefined ||
+    (effortLearnable && session.availableEfforts === undefined)
+  );
+}
+
 /** Pure fold of one stream item into the cached session (null = no change). */
 export function patchSessionFromEvent(session: Session, item: StreamItem): Session | null {
   if (item.stream === 'runtime') {
@@ -69,6 +118,12 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
         // A report from the previous turn describes the OLD model. Keep the
         // selection, drop the stale claim until the harness reports again.
         delete next.activeModel;
+        // The learned effort catalogue is a per-model fact on the client
+        // too: levels learned under the old model must not be offered (or
+        // validated against) under the new one. The next config fold
+        // re-teaches them; `[]` (not absent) keeps the selection itself.
+        next.availableEfforts = [];
+        delete next.activeEffort;
         // The window size belongs to the model, not the conversation. This
         // frame may reach us before the setModel response, so clear it here too.
         if (next.usage?.contextWindow !== undefined) {
@@ -82,6 +137,14 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
         if (event.permissionMode === null) delete next.permissionMode;
         else next.permissionMode = event.permissionMode;
         delete next.modeCurrent;
+        return next;
+      }
+      case 'session.effort': {
+        const next: Session = { ...session, updatedAt: item.at };
+        if (event.effort === null) delete next.effort;
+        else next.effort = event.effort;
+        // Same rule as model/mode: the report describes the previous setting.
+        delete next.activeEffort;
         return next;
       }
       case 'session.commands':
@@ -129,8 +192,29 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
     }
     case 'commands':
       return { ...session, commands: event.commands, updatedAt: item.at };
-    case 'config':
-      return { ...session, configOptions: event.options, updatedAt: item.at };
+    case 'config': {
+      // Mirror core's derivation: the thought option is the effort catalogue
+      // for the current model, so the pill tracks model switches even before
+      // a snapshot catches up. No thought option clears both facts.
+      const thought = event.options.find((option) => option.category === 'thought');
+      const next: Session = { ...session, configOptions: event.options, updatedAt: item.at };
+      if (thought?.type === 'select') {
+        next.availableEfforts = (thought.choices ?? []).map((choice) => ({
+          id: choice.value,
+          ...(choice.name !== choice.value ? { name: choice.name } : {}),
+        }));
+      } else if (thought !== undefined && typeof thought.current === 'string' && thought.current !== '') {
+        next.availableEfforts = [{ id: thought.current }];
+      } else {
+        next.availableEfforts = [];
+      }
+      if (thought !== undefined && typeof thought.current === 'string' && thought.current !== '') {
+        next.activeEffort = thought.current;
+      } else {
+        delete next.activeEffort;
+      }
+      return next;
+    }
     case 'turn.completed': {
       const touched = { ...session, updatedAt: item.at };
       // Keep the client and core in step: a cancelled turn's final usage is not
@@ -142,10 +226,23 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
       const { type: _type, ...usage } = event;
       return patchUsage(session, usage);
     }
-    case 'compaction':
-      return event.status === 'completed' && event.tokensAfter !== undefined
-        ? patchUsage(session, { contextTokens: event.tokensAfter })
-        : null;
+    case 'quota': {
+      const { type: _type, ...window } = event;
+      return patchQuota(session, window);
+    }
+    case 'compaction': {
+      if (event.status !== 'completed') return null;
+      if (event.tokensAfter !== undefined) return patchUsage(session, { contextTokens: event.tokensAfter });
+      // Mirror core: no fresh reading means the held figure is the known-stale
+      // pre-compaction size. Clear it until the next usage report lands.
+      if (session.usage?.contextTokens === undefined) return null;
+      const { contextTokens: _stale, ...rest } = session.usage;
+      return {
+        ...session,
+        usage: Object.keys(rest).length === 0 ? undefined : rest,
+        updatedAt: item.at,
+      };
+    }
     default:
       return null;
   }
@@ -203,6 +300,10 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     setAllSessions((prev) => {
       const idx = prev.findIndex((s) => s.id === session.id);
       if (idx < 0) return [session, ...prev];
+      // A snapshot produced BEFORE a live patch already applied here must not
+      // regress it: create-then-prompt flows hand back the pre-prompt object
+      // (state `idle`) after the prompt already patched in `working`.
+      if ((prev[idx]?.updatedAt ?? 0) > (session.updatedAt ?? 0)) return prev;
       const next = prev.slice();
       next[idx] = session;
       return next;

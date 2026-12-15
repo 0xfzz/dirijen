@@ -21,17 +21,18 @@ export const transcriptBlockTranslator: DisplayTranslator = {
     if (typeof block !== 'object' || block === null || !('type' in block)) return null;
 
     const Renderer = BLOCK_RENDERERS[block.type] as
-      | ComponentType<{ block: Block; plain?: boolean }>
+      | ComponentType<{ block: Block; plain?: boolean; startedAt?: number | undefined }>
       | undefined;
     if (Renderer === undefined) return null;
 
     const plain = input.context.plain;
+    const startedAt = typeof input.context.startedAt === 'number' ? input.context.startedAt : undefined;
     return {
       id: input.id,
       sourcePluginId: 'builtin',
       body: {
         type: 'custom',
-        render: () => <Renderer block={block} plain={plain} />,
+        render: () => <Renderer block={block} plain={plain} startedAt={startedAt} />,
       },
     };
   },

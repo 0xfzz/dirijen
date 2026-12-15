@@ -186,6 +186,13 @@ export function preservedSearch(search: string): string {
  */
 export function canonicalHref(pathname: string, search: string, hash = ''): string | null {
   const route = parseRoute(pathname, search);
+  // An unknown single segment may be a plugin overlay page that has not
+  // registered yet (plugins load asynchronously after boot). Rewriting it
+  // to `/` here would destroy the deep link before the page registry ever
+  // gets a chance to claim it, so leave such paths untouched: they render
+  // as home until (unless) a plugin registers the segment. Deeper unknown
+  // paths can never be pages and still collapse home.
+  if (route.kind === 'home' && pathSegments(pathname).length === 1) return null;
   const next = `${routeHref(route)}${preservedSearch(search)}${hash}`;
   const current = `${pathname}${search}${hash}`;
   return next === current ? null : next;

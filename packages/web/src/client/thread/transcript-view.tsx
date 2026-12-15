@@ -2,6 +2,7 @@ import type { Message, Session } from '@dirijen/web-sdk';
 import { Button, Overridable, Skeleton, Slot } from '@dirijen/web-sdk/ui';
 import { ArrowDown, CircleNotch } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type RunningBackgroundTask, runningBackgroundTasks } from './running-tasks.ts';
 import { ThreadEmptyCanvas } from './thread-empty-canvas.tsx';
 import { MessageRow } from './transcript-message-row.tsx';
 
@@ -15,6 +16,8 @@ import { MessageRow } from './transcript-message-row.tsx';
 export interface TranscriptViewportHandle {
   scrollToBottom(): void;
   scrollToMessage(messageId: string): void;
+  /** Scroll a background task block into view, opening its folded activity group first. */
+  scrollToBackgroundTask(taskId: string): void;
 }
 
 interface TranscriptViewProps {
@@ -96,6 +99,33 @@ export function TranscriptView({
     }
   }
 
+  // Background tasks still marked running anywhere in the transcript: derived
+  // from the same fold the rows render, so the strip (in SessionPane) can
+  // never disagree with the blocks it points at.
+  const runningTasks = useMemo(() => runningBackgroundTasks(messages), [messages]);
+
+  const jumpToTask = useCallback((task: RunningBackgroundTask): void => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) return;
+    const taskSelector = `[data-block="task"][data-task-id="${CSS.escape(task.taskId)}"]`;
+    const reveal = (): void => {
+      const node =
+        scroller.querySelector(taskSelector) ??
+        scroller.querySelector(`[data-message-id="${CSS.escape(task.messageId)}"]`);
+      if (node instanceof HTMLElement) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    // The block may sit inside a folded activity group: open the group
+    // first (its header trigger is the group's first button), then scroll
+    // once the expansion has laid out.
+    const group = scroller.querySelector(taskSelector)?.closest('[data-block="activity_group"]');
+    if (group instanceof HTMLElement && group.dataset.state === 'closed') {
+      group.querySelector('button')?.click();
+      requestAnimationFrame(reveal);
+    } else {
+      reveal();
+    }
+  }, []);
+
   useEffect(() => {
     if (viewportRef === undefined) return;
     viewportRef.current = {
@@ -107,11 +137,15 @@ export function TranscriptView({
         const node = scrollerRef.current?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
         if (node instanceof HTMLElement) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
       },
+      scrollToBackgroundTask: (taskId: string) => {
+        const task = runningTasks.find((candidate) => candidate.taskId === taskId);
+        if (task !== undefined) jumpToTask(task);
+      },
     };
     return () => {
       viewportRef.current = null;
     };
-  }, [viewportRef]);
+  }, [jumpToTask, runningTasks, viewportRef]);
 
   const hiddenCount = Math.max(0, messages.length - visibleLimit);
   const visibleMessages = useMemo(
@@ -196,11 +230,7 @@ export function TranscriptView({
 
   const scheduleLayoutSnap = useCallback((): void => {
     layoutSettlingRef.current = true;
-    snapToBottom();
-    if (layoutRafRef.current !== null) {
-      cancelAnimationFrame(layoutRafRef.current);
-      layoutRafRef.current = null;
-    }
+    if (layoutRafRef.current !== null) return;
     if (typeof requestAnimationFrame === 'function') {
       layoutRafRef.current = requestAnimationFrame(() => {
         layoutRafRef.current = null;
@@ -208,6 +238,7 @@ export function TranscriptView({
         layoutSettlingRef.current = false;
       });
     } else {
+      snapToBottom();
       layoutSettlingRef.current = false;
     }
   }, [snapToBottom]);
@@ -297,8 +328,10 @@ export function TranscriptView({
     }
 
     const next = distance <= PIN_THRESHOLD;
-    pinnedRef.current = next;
-    setPinned(next);
+    if (pinnedRef.current !== next) {
+      pinnedRef.current = next;
+      setPinned(next);
+    }
 
     if (scrollTop < 140 && hiddenCount > 0) {
       showEarlier();
@@ -459,8 +492,12 @@ export function TranscriptView({
           ) : null}
         </div>
       </div>
+      {/* The only floating overlay: a transient scroll affordance, small enough
+          to sit over the transcript tail without covering content. Persistent
+          notices (running background tasks included) live in flow in
+          SessionPane, above the composer — never pinned over the text. */}
       {pinned ? null : (
-        <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-(--z-sticky) flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-(--z-sticky) flex justify-center px-3">
           <Button
             type="button"
             size="sm"

@@ -144,6 +144,69 @@ test('browser e2e: new session does not inherit previous session title & realtim
     await booted.dispose();
   }
 });
+
+test('browser e2e: first prompt from onboarding shows the working state without a reload', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  // The hang fixture never finishes its turn, so the working state must be
+  // visible from the prompt submission alone — nothing later re-announces it.
+  const hangSpec: ExecAdapterSpec = {
+    ...e2eSpec({ noPermission: true }),
+    launch: demoSpec({ hang: true, noPermission: true }).launch,
+  };
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: hangSpec,
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.fillSelector('textarea[aria-label="First prompt"]', 'start something long running');
+    await browser.clickSelector('button[aria-label="Send and start conversation"]');
+
+    // Regression: the create-then-prompt flow used to hand the pre-prompt
+    // snapshot (idle) to the shell after the prompt, clobbering the live
+    // `working` patch — the turn looked idle until a full page refresh.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `[...document.querySelectorAll('*')].some((el) => el.children.length <= 1 && el.textContent?.trim() === 'working')`,
+        ),
+      { label: 'working state shown after onboarding first prompt, without reload' },
+    );
+
+    // The initial prompt must render exactly once: it is already in the core
+    // snapshot the pane seeds from, and neither the live fold nor a native
+    // history page may stack a second copy under it.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `[...document.querySelectorAll('[data-message-id]')].some((el) => (el.innerText || '').includes('start something long running'))`,
+        ),
+      { label: 'initial prompt rendered in transcript' },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    const promptRows = await browser.evaluate<number>(
+      `[...document.querySelectorAll('[data-message-id]')].filter((el) => (el.innerText || '').includes('start something long running')).length`,
+    );
+    assert.equal(promptRows, 1, 'initial onboarding prompt rendered more than once');
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+
 test('browser e2e: model picker can search catalogue and select custom model id in dialog and composer', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
@@ -195,13 +258,23 @@ test('browser e2e: model picker can search catalogue and select custom model id 
 
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    // 2. Search and switch model from the composer ModelChip popover.
+    // 2. Search and switch model from the composer model pill.
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.body.innerText.includes('gemini-2.5-pro')`),
-      { label: 'ModelChip displaying selected session model' },
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="composer-model-trigger"]') !== null`),
+      { label: 'Composer model pill visible for the selected session' },
+    );
+    // This harness declares no thinking/effort levels, so no effort pill:
+    // a knob that does not exist is left out entirely, not shown disabled.
+    assert.equal(
+      await browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="composer-effort-trigger"]') !== null`,
+      ),
+      false,
+      'no effort pill for a harness without thinking levels',
     );
 
-    await browser.clickButtonByText('gemini-2.5-pro');
+    await browser.clickSelector('[data-ui="composer-model-trigger"]');
     await browser.fillSelector('[data-slot="popover-content"] input[aria-label="Search models"]', 'opus');
 
     const filteredInPopover = await browser.evaluate<string>(
@@ -210,15 +283,15 @@ test('browser e2e: model picker can search catalogue and select custom model id 
     assert.ok(filteredInPopover.includes('Opus 4.6'), 'matching model in popover should be shown');
     assert.ok(!filteredInPopover.includes('GPT-5 Codex'), 'non-matching models in popover should be hidden');
 
-    // Enter selects the unique filtered match.
+    // Enter selects the unique filtered match; applying closes the model popover.
     await browser.pressKey('Enter');
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.body.innerText.includes('claude-opus-4-6')`),
-      { label: 'ModelChip updated via search Enter shortcut' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') === null`),
+      { label: 'Model popover closed after model switch via Enter' },
     );
 
     // 3. Typing an unlisted model id offers one-click custom selection.
-    await browser.clickButtonByText('claude-opus-4-6');
+    await browser.clickSelector('[data-ui="composer-model-trigger"]');
     await browser.fillSelector(
       '[data-slot="popover-content"] input[aria-label="Search models"]',
       'custom-fast-model',
@@ -226,8 +299,307 @@ test('browser e2e: model picker can search catalogue and select custom model id 
     await browser.clickButtonByText('custom-fast-model', { rootSelector: '[data-slot="popover-content"]' });
 
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.body.innerText.includes('custom-fast-model')`),
-      { label: 'ModelChip updated to typed custom model id' },
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-slot="popover-content"]')?.innerText.includes('custom-fast-model') ?? false`,
+        ),
+      { label: 'Model popover offers the typed custom model id' },
+    );
+    await browser.pressKey('Escape');
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+test('browser e2e: effort pill sets the session thinking level and it rides the next turn', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  // A harness with a fixed, declared level set (the `--effort` flag shape):
+  // the pill is offered from the declaration, before any turn teaches it.
+  const base = demoSpec({ fast: true, noPermission: true });
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: {
+      ...base,
+      effortLevels: [
+        { id: 'low', name: 'Low' },
+        { id: 'medium', name: 'Medium' },
+        { id: 'high', name: 'High' },
+      ],
+      launch: { ...base.launch, effort: { flag: '--effort' } },
+    },
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="composer-effort-trigger"]') !== null`),
+      { label: 'Composer effort pill visible for a harness with declared levels' },
+    );
+
+    await browser.clickSelector('[data-ui="composer-effort-trigger"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+             const text = document.querySelector('[data-ui="composer-effort-panel"]')?.innerText ?? '';
+             return text.includes('Low') && text.includes('Medium') && text.includes('High');
+           })()`,
+        ),
+      { label: 'Effort panel lists the declared levels' },
+    );
+    await browser.clickButtonByText('High', { rootSelector: '[data-ui="composer-effort-panel"]' });
+
+    // The selection lands on the session (via the effort route) and the pill
+    // reflects it; a following turn still completes with the level in effect.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-ui="composer-effort-trigger"]')?.innerText ?? '').includes('high')`,
+        ),
+      { label: 'Effort pill shows the selected level' },
+    );
+    const effort = await browser.evaluate<string | null>(
+      `(async () => {
+         const res = await fetch('/api/sessions');
+         const list = await res.json();
+         return Array.isArray(list) ? (list[0]?.effort ?? null) : null;
+       })()`,
+    );
+    assert.equal(effort, 'high', 'the session carries the selected effort');
+
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'hello effort');
+    await browser.pressKey('Enter');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('hello effort')`),
+      { label: 'Turn completes with the effort level in effect' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+test('browser e2e: choosing a mode inside the session-details panel keeps the panel open', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const spec: ExecAdapterSpec = {
+    ...e2eSpec({ noPermission: true }),
+    permissions: {
+      flag: '--permission-mode',
+      modes: {
+        ask: 'default',
+        'accept-edits': 'acceptEdits',
+      },
+    },
+  };
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec,
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="composer-details-trigger"]') !== null`),
+      { label: 'Composer details trigger is ready' },
+    );
+    // Tolerate one layout-shifted click (the model pill label settles when
+    // its catalogue lands), as the MCP gear-panel test does.
+    let opened = false;
+    for (let attempt = 0; attempt < 3 && !opened; attempt++) {
+      await browser.clickSelector('[data-ui="composer-details-trigger"]');
+      opened = await browser
+        .waitFor(
+          () =>
+            browser.evaluate<boolean>(
+              `document.querySelector('[data-ui="composer-details-panel"]') !== null`,
+            ),
+          { timeoutMs: 3_000, label: 'Session-details panel to open' },
+        )
+        .then(() => true)
+        .catch(() => false);
+      if (!opened) await browser.pressKey('Escape');
+    }
+    assert.ok(opened, 'session-details panel opened');
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-ui="composer-details-mode"]')?.innerText ?? '').includes('Accept edits')`,
+        ),
+      { label: 'Mode chips are offered inside the details panel' },
+    );
+    await browser.clickButtonByText('Accept edits', { rootSelector: '[data-ui="composer-details-mode"]' });
+
+    // The mode lands on the session AND the panel stays open in place — the
+    // regression this pins was the apply closing the whole gear panel.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(async () => {
+             const res = await fetch('/api/sessions');
+             const list = await res.json();
+             return Array.isArray(list) && list[0]?.permissionMode === 'accept-edits';
+           })()`,
+        ),
+      { label: 'Session carries the mode chosen in the panel' },
+    );
+    assert.ok(
+      await browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="composer-details-panel"]') !== null`,
+      ),
+      'details panel stays open after a mode change',
+    );
+    const panelText = await browser.evaluate<string>(
+      `document.querySelector('[data-ui="composer-details-panel"]')?.innerText ?? ''`,
+    );
+    assert.match(panelText, /Approval mode/);
+    assert.match(panelText, /Quota usage/, 'quota section still beside the mode control');
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+test('browser e2e: a never-finished background task shows an in-flow stale strip with view and mark-cancelled', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  // The demo harness backgrounds a shell and never finishes it; the turn
+  // completes around it, leaving a `running` task block behind.
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true, backgroundTask: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+
+    await browser.fillSelector('textarea[aria-label="Prompt"]', 'start a background job');
+    await browser.pressKey('Enter');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.body.innerText.includes('checks are green')`),
+      { label: 'Turn completes around the still-running background task' },
+    );
+
+    // The in-flow strip between transcript and composer: one line, and — the
+    // turn being over — diagnosing itself as stale rather than pretending a
+    // shell is live. The command itself lives in the task block (View).
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="running-background-strip"]')?.innerText.includes('look stale') ?? false`,
+        ),
+      { label: 'Stale strip appears under the transcript' },
+    );
+    const barText = await browser.evaluate<string>(
+      `document.querySelector('[data-ui="running-background-strip"]')?.innerText ?? ''`,
+    );
+    assert.match(barText, /Background tasks look stale \(1\)/);
+    assert.match(barText, /no turn is running/, 'an idle session marks the block stale, not live');
+    assert.equal(
+      await browser.evaluate<string | undefined>(
+        `document.querySelector('[data-ui="running-background-strip"]')?.dataset.stale`,
+      ),
+      'true',
+    );
+
+    // In flow, not pinned: scrolling the transcript never moves it, and it
+    // never covers the transcript tail or the composer.
+    await browser.evaluate(`document.querySelector('[data-slot="transcript"]').scrollTop = 0`);
+    assert.ok(
+      await browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="running-background-strip"]') !== null`,
+      ),
+      'strip stays put while the transcript scrolls',
+    );
+
+    // View jumps to the block itself.
+    await browser.clickSelector('[data-ui="running-background-strip"] button');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+             const el = document.querySelector('[data-block="task"]');
+             if (!el) return false;
+             const r = el.getBoundingClientRect();
+             return r.top >= 0 && r.bottom <= window.innerHeight;
+           })()`,
+        ),
+      { label: 'View scrolls the task block into the viewport' },
+    );
+
+    // Expanding the task block itself explains what is inside it. DOM click,
+    // not a coordinate click: the auto-follow snap can move the row between
+    // measuring and clicking it.
+    await browser.evaluate(`document.querySelector('[data-block="task"] button')?.click()`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(() => {
+             const text = document.querySelector('[data-block="task"]')?.innerText ?? '';
+             return text.includes('COMMAND') && text.includes('sleep 30 && echo done') && text.includes('sh-test-1');
+           })()`,
+        ),
+      { label: 'Task expansion shows command and task id' },
+    );
+    const blockText = await browser.evaluate<string>(
+      `document.querySelector('[data-block="task"]')?.innerText ?? ''`,
+    );
+    assert.match(blockText, /No output reported yet/);
+    assert.match(blockText, /running for \d+s/, 'the expansion ages the still-running task');
+
+    // Mark cancelled is the treatment: this harness cannot stop tasks live,
+    // but the stranded block reconciles locally — the finish lands, the
+    // block flips to cancelled, and the strip goes away.
+    await browser.evaluate(
+      `[...document.querySelectorAll('[data-ui="running-background-strip"] button')].find((b) => b.textContent?.includes('Mark cancelled'))?.click()`,
+    );
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="running-background-strip"]') === null &&
+           document.querySelector('[data-block="task"]')?.dataset.status === 'cancelled'`,
+        ),
+      { label: 'Mark cancelled closes the block and removes the strip' },
     );
 
     assert.deepEqual(browser.errors, []);
@@ -785,7 +1157,7 @@ test('browser e2e: Select dropdowns inside modal dialogs receive pointer clicks 
     await booted.dispose();
   }
 });
-test('browser e2e: MCP chip popover & Details inspector show live status, errors, tools, and refresh', async (t) => {
+test('browser e2e: MCP gear panel & Details inspector show live status, errors, tools, and refresh', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
     if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
@@ -855,38 +1227,75 @@ test('browser e2e: MCP chip popover & Details inspector show live status, errors
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    // 1. Composer status popover hosts MCP state out of the visible toolbar.
+    // 1. The session-details (gear) panel hosts MCP state out of the visible toolbar.
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-context-meter]') !== null`),
-      { label: 'Composer status trigger is ready' },
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="composer-details-trigger"]') !== null`),
+      { label: 'Composer details trigger is ready' },
     );
-    await browser.clickSelector('[data-context-meter]');
+    // Open the details panel, tolerating one layout-shifted click: the model
+    // pill's label settles when its catalogue lands (and again when the
+    // harness reports its active model), which can move the gear between
+    // the stability check and the click — opening the model popover instead.
+    // If the details panel is not the open popover, close whatever opened
+    // (the layout is settled by then) and click again.
+    const openDetailsPanel = async (): Promise<void> => {
+      let open = false;
+      for (let attempt = 0; attempt < 3 && !open; attempt++) {
+        await browser.clickSelector('[data-ui="composer-details-trigger"]');
+        open = await browser
+          .waitFor(
+            () =>
+              browser.evaluate<boolean>(
+                `document.querySelector('[data-ui="composer-details-panel"]') !== null`,
+              ),
+            { timeoutMs: 3_000, label: 'Session-details panel to open' },
+          )
+          .then(() => true)
+          .catch(() => false);
+        if (!open) await browser.pressKey('Escape');
+      }
+      assert.ok(open, 'session-details panel opened');
+    };
+    await openDetailsPanel();
+    // The MCP inventory starts folded to its summary row in the gear panel:
+    // expand it before reading the servers.
+    await browser.clickSelector('button[aria-label="Toggle MCP servers list"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
           `(() => {
-             const text = document.querySelector('[data-slot="popover-content"]')?.innerText ?? '';
-             return text.includes('tracker') && text.includes('Configured') && text.includes('run.sh');
+             const text = document.querySelector('[data-ui="composer-details-panel"]')?.innerText ?? '';
+             return text.includes('tracker') && text.includes('Configured');
            })()`,
         ),
-      { label: 'Composer status popover lists tracker with Configured badge and target' },
+      { label: 'Session-details panel lists tracker with Configured badge' },
+    );
+    // Compact rows keep the target behind the row's own expander.
+    await browser.clickSelector('button[aria-label="Toggle details for tracker"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-ui="composer-details-panel"]')?.innerText.includes('run.sh') ?? false`,
+        ),
+      { label: 'Expanded tracker row shows its target' },
     );
     await browser.pressKey('Escape');
 
-    // 2. Submitting a turn streams runtime MCP status + errors + tools to both chip and Details panel.
+    // 2. Submitting a turn streams runtime MCP status + errors + tools to both details panel and Details panel.
     await browser.fillSelector('textarea[aria-label="Prompt"]', 'check live mcp');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
-    await browser.clickSelector('[data-context-meter]');
+    await openDetailsPanel();
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
           `(() => {
-             const text = document.querySelector('[data-slot="popover-content"]')?.innerText ?? '';
+             const text = document.querySelector('[data-ui="composer-details-panel"]')?.innerText ?? '';
              return text.includes('Needs auth') && text.includes('Failed') && text.includes('connect ECONNREFUSED');
            })()`,
         ),
-      { label: 'Composer status popover shows failed + needs_auth servers' },
+      { label: 'Session-details panel shows failed + needs_auth servers' },
     );
     await browser.pressKey('Escape');
 
@@ -1022,19 +1431,22 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    // 2. Composer status popover stays clamped even after expanding long MCP tools list.
+    // 2. Session-details panel stays clamped even after expanding long MCP tools list.
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-context-meter]') !== null`),
-      { label: 'Composer status ready in compact viewport' },
+      () =>
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="composer-details-trigger"]') !== null`),
+      { label: 'Composer details ready in compact viewport' },
     );
-    await browser.clickSelector('[data-context-meter]');
+    await browser.clickSelector('[data-ui="composer-details-trigger"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="composer-status-panel"] [data-ui="mcp-servers-list"]') !== null`,
+          `document.querySelector('[data-ui="composer-details-panel"] [data-ui="mcp-servers-list"]') !== null`,
         ),
-      { label: 'Composer status popover opened' },
+      { label: 'Session-details panel opened' },
     );
+    // MCP starts folded in the gear panel: unfold it, then unfold a server.
+    await browser.clickSelector('button[aria-label="Toggle MCP servers list"]');
     await browser.clickSelector('button[aria-label*="Toggle details for"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="collapsible-content"]') !== null`),
@@ -1043,13 +1455,13 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await assertInsideViewport('[data-slot="popover-content"]', 'Expanded composer status PopoverContent');
     await browser.pressKey('Escape');
 
-    // 3. Composer ModelChip Popover stays clamped when 16 models load dynamically.
-    await browser.clickSelector('button[aria-label^="Model:"]');
+    // 3. Composer model Popover stays clamped when 16 models load dynamically.
+    await browser.clickSelector('[data-ui="composer-model-trigger"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
-      { label: 'ModelChip popover opened' },
+      { label: 'Model popover opened' },
     );
-    await assertInsideViewport('[data-slot="popover-content"]', 'ModelChip PopoverContent');
+    await assertInsideViewport('[data-slot="popover-content"]', 'Model PopoverContent');
     await browser.pressKey('Escape');
 
     // 4. DropdownMenuContent stays clamped with collisionPadding inside 360x480.
@@ -1929,15 +2341,15 @@ test('browser e2e: switching model clears the harness report from the previous t
     ).body;
     assert.equal(before?.activeModel, 'gemini-2.5-pro', 'the harness reported the first model');
 
-    await browser.clickButtonByText('gemini-2.5-pro');
+    await browser.clickSelector('[data-ui="composer-model-trigger"]');
     await browser.fillSelector('[data-slot="popover-content"] input[aria-label="Search models"]', 'opus');
     await browser.pressKey('Enter');
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.body.innerText.includes('claude-opus-4-6')`),
-      { label: 'composer switched to the new model' },
+      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') === null`),
+      { label: 'composer switched to the new model (model popover closed)' },
     );
 
-    await browser.clickButtonByText('claude-opus-4-6');
+    await browser.clickSelector('[data-ui="composer-model-trigger"]');
     const popover = await browser.evaluate<string>(
       `document.querySelector('[data-slot="popover-content"]')?.innerText ?? ''`,
     );

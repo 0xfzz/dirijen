@@ -5,11 +5,13 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 interface ShellAsset {
   readonly name: string;
@@ -105,5 +107,80 @@ test('every emitted asset URL is versioned and matches the service-worker precac
   assert.throws(
     () => assertShellVersioning(html.replace(/\?v=[0-9a-f]{12}/g, ''), precache),
     /not build-versioned/,
+  );
+});
+
+// --- atomic publish ----------------------------------------------------------
+//
+// The server serves `public/` WHILE `bun build.mjs` runs (that is the normal
+// redeploy: rebuild, reload). Cleaning the live directory first opened a
+// window where every asset 404'd and a reload died unstyled. Production
+// builds now emit into a staging sibling and swap it in wholesale; a failed
+// build must leave the previous complete shell byte-for-byte intact.
+
+const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+async function liveShellWithSentinel(): Promise<{ dir: string; out: string; cleanup(): Promise<void> }> {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-build-atomic-'));
+  const out = join(dir, 'public');
+  await mkdir(out, { recursive: true });
+  await writeFile(join(out, 'app.js'), 'OLD-LIVE-SHELL');
+  await writeFile(join(out, 'index.html'), 'OLD-LIVE-INDEX');
+  return {
+    dir,
+    out,
+    cleanup: () => rm(dir, { recursive: true, force: true }),
+  };
+}
+
+function runBuild(entry: string, out: string) {
+  return spawnSync('bun', ['build.mjs', '--entry', entry, '--out', out], {
+    cwd: PACKAGE_DIR,
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+}
+
+test('a production build publishes atomically: new shell in place, no staging leftovers', async (t) => {
+  const { dir, out, cleanup } = await liveShellWithSentinel();
+  t.after(cleanup);
+  const entry = join(dir, 'entry.mjs');
+  await writeFile(entry, 'export const marker = 41 + 1;\n');
+
+  const result = runBuild(entry, out);
+  assert.equal(result.status, 0, `build failed:\n${result.stdout}\n${result.stderr}`);
+
+  const app = await readFile(join(out, 'app.js'), 'utf8');
+  assert.notEqual(app, 'OLD-LIVE-SHELL', 'the new bundle replaced the live one');
+  const html = await readFile(join(out, 'index.html'), 'utf8');
+  assert.match(html, /\/app\.js\?v=[0-9a-f]{12}/, 'the new index versions the new bundle');
+  const siblings = await readdir(dir);
+  assert.deepEqual(
+    siblings.filter((name) => name.includes('.staging-') || name.includes('.old-')),
+    [],
+    'no staging/backup siblings survive a successful publish',
+  );
+});
+
+test('a failed production build leaves the live shell untouched and cleans its staging dir', async (t) => {
+  const { dir, out, cleanup } = await liveShellWithSentinel();
+  t.after(cleanup);
+  const entry = join(dir, 'entry.mjs');
+  await writeFile(entry, 'export const = ;\n');
+
+  const result = runBuild(entry, out);
+  assert.notEqual(result.status, 0, 'a syntax-broken entry must fail the build');
+
+  assert.equal(
+    await readFile(join(out, 'app.js'), 'utf8'),
+    'OLD-LIVE-SHELL',
+    'the live bundle survived the failed build',
+  );
+  assert.equal(await readFile(join(out, 'index.html'), 'utf8'), 'OLD-LIVE-INDEX');
+  const siblings = await readdir(dir);
+  assert.deepEqual(
+    siblings.filter((name) => name.includes('.staging-') || name.includes('.old-')),
+    [],
+    'the failed build dropped its staging dir instead of leaking it',
   );
 });

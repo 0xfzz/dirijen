@@ -189,6 +189,39 @@ test('extractReadableResult unwraps Claude, ACP, Codex, and Agy tool result enve
   );
   assert.equal(extractReadableResult({ exitCode: 2, output: 'boom' }), 'boom\n[exit code 2]');
   assert.deepEqual(extractReadableResult({ hits: 3 }), { hits: 3 });
+
+  // Metadata-only wrapper merged with ACP content: the text lives in
+  // `content`, and the nested exit code still annotates a failure.
+  assert.equal(
+    extractReadableResult({
+      metadata: { truncated: false },
+      content: [{ type: 'content', content: { type: 'text', text: '1: hello from a.txt' } }],
+    }),
+    '1: hello from a.txt',
+  );
+  assert.equal(
+    extractReadableResult({
+      metadata: { status: 'completed', truncated: false, exit: 0 },
+      content: [{ type: 'content', content: { type: 'text', text: 'listing done\n' } }],
+    }),
+    'listing done\n',
+  );
+  assert.equal(
+    extractReadableResult({
+      metadata: { exit: 3 },
+      content: [{ type: 'content', content: { type: 'text', text: 'boom' } }],
+    }),
+    'boom\n[exit code 3]',
+  );
+  // Diff content is not plain text: leave the envelope for the diff surface.
+  const diffResult = {
+    metadata: { files: [{ file: 'a.ts', status: 'modified' }] },
+    content: [
+      { type: 'content', content: { type: 'text', text: 'Edited a.ts' } },
+      { type: 'diff', path: '/w/a.ts', oldText: 'a', newText: 'b' },
+    ],
+  };
+  assert.deepEqual(extractReadableResult(diffResult), diffResult);
 });
 
 test('extractFileChangesFromToolCall includes linked Codex diff blocks and converts creates to writes', () => {

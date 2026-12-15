@@ -30,6 +30,7 @@
  *   --huge            emit one very large delta (backpressure / frame size)
  *   --unicode         emit multi-byte text split awkwardly across chunks
  *   --context-window  report a context window (and its occupancy) with the result
+ *   --background-task start a shell task (`sh-test-1`) and never finish it
  */
 import { createInterface } from 'node:readline';
 
@@ -50,6 +51,7 @@ const wantsQuestion = has('--ask');
 const wantsFailure = has('--fail');
 const stay = has('--stay');
 const hang = has('--hang');
+const backgroundTask = has('--background-task');
 const crash = has('--crash');
 const garbage = has('--garbage');
 const huge = has('--huge');
@@ -119,6 +121,12 @@ async function turn(text) {
     cwd: process.cwd(),
     model: val('--model') ?? 'demo-1',
   });
+
+  if (backgroundTask) {
+    // A backgrounded shell: started, never finished. The turn still completes
+    // around it, leaving a `running` task block the UI must surface honestly.
+    out({ type: 'task_start', task_id: 'sh-test-1', kind: 'shell', title: 'sleep 30 && echo done' });
+  }
 
   if (hang) {
     // Alive, silent, and never finishing: only an interrupt or a timeout ends it.
@@ -192,6 +200,7 @@ async function turn(text) {
         },
       ],
     });
+    if (has('--ask-delay')) await sleep(150);
     out({ type: 'result', subtype: 'success', stop_reason: 'end_turn', session_id: sessionId });
     busy = false;
     if (!stay) process.exit(0);

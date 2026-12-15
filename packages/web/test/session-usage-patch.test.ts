@@ -61,6 +61,24 @@ test('a usage frame with absent fields keeps the earlier window', () => {
   });
 });
 
+test('a completed compaction with counts moves the meter', () => {
+  const patched = patchSessionFromEvent(
+    session(),
+    agent({ type: 'compaction', status: 'completed', tokensBefore: 44_000, tokensAfter: 12_000 }),
+  );
+  assert.deepEqual(patched?.usage, { contextTokens: 12_000, contextWindow: 200_000, outputTokens: 9 });
+});
+
+test('a completed compaction without counts clears the stale numerator', () => {
+  const patched = patchSessionFromEvent(session(), agent({ type: 'compaction', status: 'completed' }));
+  assert.deepEqual(patched?.usage, { contextWindow: 200_000, outputTokens: 9 });
+});
+
+test('a started compaction changes nothing', () => {
+  const patched = patchSessionFromEvent(session(), agent({ type: 'compaction', status: 'started' }));
+  assert.equal(patched, null);
+});
+
 test('a cancelled turn.completed does not replace the meter with its zero usage', () => {
   const patched = patchSessionFromEvent(
     session(),

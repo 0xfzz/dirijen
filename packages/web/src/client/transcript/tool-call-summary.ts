@@ -366,35 +366,90 @@ const WRAPPER_RESULT_KEYS = new Set([
   'stderr',
 ]);
 
+/**
+ * Join the text of an ACP-style content list (`[{type:'text',text}]` or
+ * `[{type:'content',content:{type:'text',text}}]`), or return `undefined`
+ * when any entry is not plain text (a diff, a resource, …).
+ */
+function readableTextFromContent(value: unknown): string | undefined {
+  if (typeof value === 'string') return value === '' ? undefined : value;
+  if (!Array.isArray(value)) return undefined;
+  const lines: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
+    const rec = item as Record<string, unknown>;
+    if (rec.type === 'text' && typeof rec.text === 'string') {
+      lines.push(rec.text);
+      continue;
+    }
+    if (rec.type === 'content' && typeof rec.content === 'object' && rec.content !== null) {
+      const inner = rec.content as Record<string, unknown>;
+      if (inner.type === 'text' && typeof inner.text === 'string') {
+        lines.push(inner.text);
+        continue;
+      }
+    }
+    return undefined;
+  }
+  return lines.join('\n');
+}
+
+function withExitCode(text: string, exitCode: number | undefined): string {
+  if (exitCode !== undefined && exitCode !== 0 && !text.includes(`code ${exitCode}`)) {
+    return `${text}\n[exit code ${exitCode}]`;
+  }
+  return text;
+}
+
 /** Extract human-readable text from common harness tool_result wrappers (Claude, ACP, Codex, Agy, OpenCode). */
 export function extractReadableResult(result: unknown): unknown {
   if (result === undefined) return undefined;
   if (typeof result === 'string') return result;
 
   if (Array.isArray(result)) {
-    const lines: string[] = [];
-    for (const item of result) {
-      if (typeof item !== 'object' || item === null || Array.isArray(item)) return result;
-      const rec = item as Record<string, unknown>;
-      if (rec.type === 'text' && typeof rec.text === 'string') {
-        lines.push(rec.text);
-        continue;
-      }
-      if (rec.type === 'content' && typeof rec.content === 'object' && rec.content !== null) {
-        const inner = rec.content as Record<string, unknown>;
-        if (inner.type === 'text' && typeof inner.text === 'string') {
-          lines.push(inner.text);
-          continue;
-        }
-      }
-      return result;
-    }
-    return lines.join('\n');
+    return readableTextFromContent(result) ?? result;
   }
 
   if (typeof result === 'object' && result !== null) {
     const rec = result as Record<string, unknown>;
     const keys = Object.keys(rec);
+    const metaRec =
+      typeof rec.metadata === 'object' && rec.metadata !== null && !Array.isArray(rec.metadata)
+        ? (rec.metadata as Record<string, unknown>)
+        : undefined;
+    const exitCode =
+      typeof rec.exitCode === 'number'
+        ? rec.exitCode
+        : typeof rec.exit_code === 'number'
+          ? rec.exit_code
+          : typeof rec.exit === 'number'
+            ? rec.exit
+            : typeof metaRec?.exitCode === 'number'
+              ? metaRec.exitCode
+              : typeof metaRec?.exit_code === 'number'
+                ? metaRec.exit_code
+                : typeof metaRec?.exit === 'number'
+                  ? metaRec.exit
+                  : undefined;
+    const directOutput =
+      typeof rec.output === 'string' && rec.output !== ''
+        ? rec.output
+        : typeof rec.stdout === 'string' && rec.stdout !== ''
+          ? rec.stdout
+          : typeof rec.error === 'string' && rec.error !== ''
+            ? rec.error
+            : undefined;
+
+    // The wrapper carries no text of its own, but its `content` does: some
+    // agents ship metadata-only `rawOutput` merged with ACP `content`, so the
+    // result text lives there. Show it instead of the metadata blob.
+    if (directOutput === undefined) {
+      const contentText = readableTextFromContent(rec.content);
+      if (contentText !== undefined && contentText !== '') {
+        return withExitCode(contentText, exitCode);
+      }
+    }
+
     if (keys.length > 0 && keys.every((key) => WRAPPER_RESULT_KEYS.has(key))) {
       const output =
         typeof rec.output === 'string'
@@ -404,18 +459,9 @@ export function extractReadableResult(result: unknown): unknown {
             : typeof rec.error === 'string'
               ? rec.error
               : undefined;
-      const exitCode =
-        typeof rec.exitCode === 'number'
-          ? rec.exitCode
-          : typeof rec.exit_code === 'number'
-            ? rec.exit_code
-            : undefined;
       if (output !== undefined) {
         if (output === '' && exitCode !== undefined) return `Exit code: ${exitCode}`;
-        if (exitCode !== undefined && exitCode !== 0 && !output.includes(`code ${exitCode}`)) {
-          return `${output}\n[exit code ${exitCode}]`;
-        }
-        return output;
+        return withExitCode(output, exitCode);
       }
     }
   }

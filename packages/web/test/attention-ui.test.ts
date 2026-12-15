@@ -28,6 +28,7 @@ import { QuestionCard } from '../src/client/attention/question-card.tsx';
 import { TrustCard } from '../src/client/attention/trust-card.tsx';
 import { validateSchemaValue } from '../src/client/lib/form-validation.ts';
 import { AttentionInline } from '../src/client/thread/attention-inline.tsx';
+import { segmentBlocks, summarizeActivityGroup } from '../src/client/thread/transcript-segments.ts';
 
 const h = createElement;
 const noop = (): void => {};
@@ -500,4 +501,61 @@ test('gallery generic card previews an unknown kind and both feedback states', (
   assert.ok(!sections.includes("<GenericCard request={requestOf('permission')}"));
   assert.ok(sections.includes("describeAcceptance('accepted')"));
   assert.ok(sections.includes("describeAcceptance('stale_generation')"));
+});
+
+test('segmentBlocks collapses settled attention receipts into activity_group while keeping unsettled requests standalone', () => {
+  const settled = (id: string) => ({
+    type: 'attention' as const,
+    requestId: id,
+    kind: 'permission' as const,
+    title: `Run ${id}`,
+    at: 1_700_000_000_000,
+    options: [{ id: 'allow_once', label: 'Allow', kind: 'allow_once' as const }],
+    outcome: { type: 'selected' as const, optionId: 'allow_once' },
+  });
+  const live = {
+    type: 'attention' as const,
+    requestId: 'att_live',
+    kind: 'permission' as const,
+    title: 'Run live command',
+    at: 1_700_000_000_000,
+  };
+
+  const segments = segmentBlocks([settled('1'), settled('2'), settled('3'), live]);
+  assert.equal(segments.length, 2);
+  assert.equal(segments[0]?.kind, 'activity_group');
+  if (segments[0]?.kind === 'activity_group') {
+    assert.equal(segments[0].blocks.length, 3);
+  }
+  assert.equal(segments[1]?.kind, 'single');
+  if (segments[1]?.kind === 'single') {
+    assert.equal(segments[1].block.type, 'attention');
+    if (segments[1].block.type === 'attention') {
+      assert.equal(segments[1].block.requestId, 'att_live');
+    }
+  }
+});
+
+test('summarizeActivityGroup includes tool kind breakdown and natural thought/approval counts', () => {
+  const summary = summarizeActivityGroup([
+    { type: 'tool_call', id: 't1', name: 'read_file', status: 'ok' },
+    { type: 'tool_call', id: 't2', name: 'read', status: 'ok' },
+    { type: 'tool_call', id: 't3', name: 'edit_file', status: 'ok' },
+    { type: 'tool_call', id: 't4', name: 'bash', status: 'ok' },
+    { type: 'thinking', text: 'first' },
+    { type: 'thinking', text: 'second' },
+    {
+      type: 'attention',
+      requestId: 'att_1',
+      kind: 'permission',
+      title: 'Run bash',
+      at: 1_700_000_000_000,
+      outcome: { type: 'approved' },
+    },
+  ]);
+
+  assert.equal(summary.label, 'Worked through 4 tools (2 read, 1 edit, 1 shell), 2 thoughts, 1 approval');
+  assert.equal(summary.toolCount, 4);
+  assert.equal(summary.thinkingCount, 2);
+  assert.equal(summary.approvalCount, 1);
 });

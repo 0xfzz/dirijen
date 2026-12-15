@@ -20,41 +20,44 @@ import { displayModelName } from '../lib/live-values.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { BlockView } from '../transcript/block-view.tsx';
 import { usageNumber } from '../transcript/status.ts';
-import { type DiffBlock, foldLinkedDiffs, isActiveOrFailed, segmentBlocks } from './transcript-segments.ts';
+import {
+  type DiffBlock,
+  foldLinkedDiffs,
+  isActiveOrFailed,
+  segmentBlocks,
+  summarizeActivityGroup,
+} from './transcript-segments.ts';
+
+const ACTIVITY_WINDOW_SIZE = 40;
 
 const MESSAGE_ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: 'auto 96px' } as const;
 
 function ActivityGroup({
   blocks,
   diffsByToolId,
+  startedAt,
 }: {
   blocks: readonly Block[];
   diffsByToolId: ReadonlyMap<string, readonly DiffBlock[]>;
+  /** The carrying message's timestamp, for ageing its running tasks. */
+  startedAt?: number | undefined;
 }) {
   const hasAttention = blocks.some(isActiveOrFailed);
   const [open, setOpen] = useState(hasAttention);
+  const [showThoughts, setShowThoughts] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(ACTIVITY_WINDOW_SIZE);
 
   useEffect(() => {
     if (hasAttention) setOpen(true);
   }, [hasAttention]);
 
-  const tools = blocks.filter((b) => b.type === 'tool_call');
-  const thinking = blocks.filter((b) => b.type === 'thinking').length;
-  const failed = blocks.filter((b) => 'status' in b && b.status === 'failed').length;
-  const running = blocks.some(
-    (b) =>
-      (b.type === 'tool_call' && b.status === 'in_progress') ||
-      ((b.type === 'task' || b.type === 'subagent') && b.status === 'running'),
-  );
-  const unsettled = blocks.some(
-    (b) => b.type === 'tool_call' && (b.status === 'in_progress' || b.status === 'pending'),
-  );
-
-  const summaryParts: string[] = [];
-  if (tools.length > 0) summaryParts.push(`${tools.length} tool${tools.length === 1 ? '' : 's'}`);
-  if (thinking > 0) summaryParts.push(`${thinking} thinking`);
-  const other = blocks.length - tools.length - thinking;
-  if (other > 0) summaryParts.push(`${other} step${other === 1 ? '' : 's'}`);
+  const summary = summarizeActivityGroup(blocks);
+  const { failedCount: failed, running, unsettled, thinkingCount, toolCount } = summary;
+  const canFilterThoughts = thinkingCount >= 3 && toolCount > 0;
+  const filteredBlocks =
+    open && canFilterThoughts && !showThoughts ? blocks.filter((b) => b.type !== 'thinking') : blocks;
+  const renderedBlocks = open ? filteredBlocks.slice(0, visibleLimit) : [];
+  const remainingCount = open ? Math.max(0, filteredBlocks.length - visibleLimit) : 0;
 
   return (
     <Collapsible
@@ -91,11 +94,7 @@ function ActivityGroup({
             running || failed > 0 || unsettled ? 'font-medium text-foreground' : 'font-normal',
           )}
         >
-          {running
-            ? 'Running steps'
-            : unsettled
-              ? 'Waiting on approval'
-              : `Worked through ${summaryParts.join(', ')}`}
+          {summary.label}
         </span>
         {failed > 0 ? (
           <Badge variant="destructive-subtle" size="sm">
@@ -110,14 +109,55 @@ function ActivityGroup({
             : 'mt-1 ml-2 space-y-1 border-l border-border/70 py-0.5 pl-3',
         )}
       >
-        {blocks.map((block, offset) => (
+        {canFilterThoughts ? (
+          <div className="flex items-center justify-between pb-1 text-ui-2xs text-subtle-foreground">
+            <span>
+              {showThoughts ? `Showing ${thinkingCount} thoughts` : `${thinkingCount} thoughts hidden`}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => setShowThoughts((prev) => !prev)}
+              className="h-auto rounded px-1.5 py-0.5 text-ui-2xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            >
+              {showThoughts ? 'Hide thoughts' : 'Show thoughts'}
+            </Button>
+          </div>
+        ) : null}
+        {renderedBlocks.map((block, offset) => (
           <BlockView
             // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
             key={offset}
             block={block}
             linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
+            startedAt={startedAt}
           />
         ))}
+        {remainingCount > 0 ? (
+          <div className="flex items-center gap-2 pt-1 text-ui-2xs">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => setVisibleLimit((prev) => prev + ACTIVITY_WINDOW_SIZE)}
+              className="h-auto rounded px-1.5 py-0.5 text-ui-2xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            >
+              Show {Math.min(remainingCount, ACTIVITY_WINDOW_SIZE)} more ({remainingCount} remaining)
+            </Button>
+            {remainingCount > ACTIVITY_WINDOW_SIZE ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setVisibleLimit(filteredBlocks.length)}
+                className="h-auto rounded px-1.5 py-0.5 text-ui-2xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
+              >
+                Show all
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -236,8 +276,10 @@ export const MessageRow = memo(function MessageRow({
                 {message.blocks.length === 0 ? (
                   <div className="text-ui-sm text-muted-foreground">(empty message)</div>
                 ) : isUser || segments === null ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
-                  message.blocks.map((block, index) => <BlockView key={index} block={block} plain />)
+                  message.blocks.map((block, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
+                    <BlockView key={index} block={block} plain startedAt={message.at} />
+                  ))
                 ) : (
                   segments.map((seg) =>
                     seg.kind === 'activity_group' ? (
@@ -245,6 +287,7 @@ export const MessageRow = memo(function MessageRow({
                         key={`grp-${seg.startIndex}`}
                         blocks={seg.blocks}
                         diffsByToolId={diffsByToolId}
+                        startedAt={message.at}
                       />
                     ) : (
                       <BlockView
@@ -253,6 +296,7 @@ export const MessageRow = memo(function MessageRow({
                         linkedDiffs={
                           seg.block.type === 'tool_call' ? diffsByToolId.get(seg.block.id) : undefined
                         }
+                        startedAt={message.at}
                       />
                     ),
                   )

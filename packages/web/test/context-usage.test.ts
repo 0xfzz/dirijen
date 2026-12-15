@@ -4,8 +4,10 @@
  * Three properties matter here, and each is a bug that would be invisible in a
  * screenshot:
  *
- *   1. a missing window must NOT render as a confident "0%" — a percentage with
- *      no denominator is invented;
+ *   1. a missing window — or a known window with no fresh token count, the
+ *      post-compaction state — must NOT render as a confident "0%": a
+ *      percentage with no denominator, or a zero numerator nobody reported,
+ *      is invented;
  *   2. the streaming estimate must never be added to a MEASURED figure for the
  *      same turn, or the same text is counted twice;
  *   3. the warning thresholds must fire where the UI claims they do (80 / 95).
@@ -21,6 +23,7 @@ import {
   contextLevel,
   estimateTokens,
   formatTokens,
+  formatUsageSummary,
   inFlightTokens,
   liveContext,
   measuredContext,
@@ -46,6 +49,24 @@ test('formatTokens is compact and tabular', () => {
   assert.equal(formatTokens(1_200_000), '1.2M');
 });
 
+test('formatUsageSummary lists token figures, omits absent ones, never invents zeros', () => {
+  assert.equal(
+    formatUsageSummary({
+      inputTokens: 120,
+      outputTokens: 30,
+      cachedInputTokens: 10,
+      cacheWriteTokens: 4,
+      reasoningTokens: 12,
+      contextTokens: 45_000,
+      contextWindow: 200_000,
+      costUsd: 0.0123,
+    }),
+    'input 120 · output 30 · cached 10 · cache write 4 · reasoning 12 · context 45k / 200k · $0.0123',
+  );
+  assert.equal(formatUsageSummary({}), '');
+  assert.equal(formatUsageSummary({ contextTokens: 1000 }), 'context 1.0k');
+});
+
 test('the thresholds fire at 80 and 95, and the percentage is clamped', () => {
   assert.equal(contextLevel(0), 'normal');
   assert.equal(contextLevel(79.9), 'normal');
@@ -69,6 +90,22 @@ test('a missing window renders em-dashes, never a confident 0%', () => {
   const nothing = contextDisplay(null);
   assert.equal(nothing.compactLabel, '— / —');
   assert.equal(nothing.hasPercent, false);
+});
+
+test('a window without a token count renders unknown usage, never a fabricated 0%', () => {
+  // The post-compaction state: the token figure was cleared because it measured
+  // the pre-compaction context, but the window size survives until the next
+  // turn reports. Rendering "0% / 1M" there claims an empty window — the
+  // compacted context (summary + system + tools) is real and non-zero; it is
+  // simply unmeasured until then.
+  const view = contextDisplay({ contextWindow: 200_000 });
+  assert.equal(view.hasPercent, false);
+  assert.equal(view.hasWindow, true);
+  assert.equal(view.percentLabel, '—');
+  assert.equal(view.tokensLabel, '—');
+  assert.equal(view.maxLabel, '200k');
+  assert.equal(view.compactLabel, '— / 200k');
+  assert.equal(view.fillPercent, 0);
 });
 
 test('a full reading becomes percent / window', () => {
@@ -205,4 +242,33 @@ test('measuredContext uses tokensAfter from a completed compaction while keeping
     ),
   ];
   assert.deepEqual(measuredContext(messages), { tokens: 18_500, contextWindow: 200_000 });
+});
+
+test('a completed compaction without counts masks older usage tokens but keeps the window', () => {
+  // The harness reported no fresh reading with the compaction, so every token
+  // figure before it describes the pre-compaction context: resurrecting the
+  // newest usage block would show the old size as the current one.
+  const messages = [
+    msg('assistant', [{ type: 'usage', contextTokens: 64_000, contextWindow: 200_000 }], 1),
+    msg('assistant', [{ type: 'compaction', status: 'completed' }], 2),
+  ];
+  assert.deepEqual(measuredContext(messages), { contextWindow: 200_000 });
+  assert.deepEqual(liveContext(messages, false, { contextWindow: 200_000 }), { contextWindow: 200_000 });
+
+  // …and that state renders as unknown usage in the meter, not "0%": the
+  // reading only becomes a percentage again when the next turn reports one.
+  assert.equal(
+    contextDisplay(liveContext(messages, false, { contextWindow: 200_000 })).compactLabel,
+    '— / 200k',
+  );
+  const refilled = liveContext(messages, false, { contextTokens: 34_000, contextWindow: 200_000 });
+  assert.equal(contextDisplay(refilled).compactLabel, '17% / 200k');
+});
+
+test('a failed compaction does not mask the last reading', () => {
+  const messages = [
+    msg('assistant', [{ type: 'usage', contextTokens: 64_000, contextWindow: 200_000 }], 1),
+    msg('assistant', [{ type: 'compaction', status: 'failed' }], 2),
+  ];
+  assert.deepEqual(measuredContext(messages), { tokens: 64_000, contextWindow: 200_000 });
 });

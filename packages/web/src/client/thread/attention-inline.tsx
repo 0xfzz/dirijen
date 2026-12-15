@@ -13,7 +13,7 @@
 
 import type { Acceptance, AttentionAnswerBody, Block } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Badge, Overridable } from '@dirijen/web-sdk/ui';
+import { Overridable } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CheckCircle, CircleNotch, Clock, XCircle } from '@phosphor-icons/react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
@@ -78,20 +78,20 @@ function SettledReceipt({ block }: { block: AttentionBlock }) {
       data-block="attention"
       data-settled="true"
       data-attention-id={block.requestId}
-      className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-1.5 text-ui-xs"
+      className="flex items-center gap-2 rounded-md px-1.5 py-1 text-ui-xs text-muted-foreground"
     >
       {settledIcon(block.outcome)}
-      <span data-untrusted="text" className="min-w-0 flex-1 truncate text-muted-foreground">
+      <span data-untrusted="text" className="min-w-0 flex-1 truncate">
         {block.title}
       </span>
       {summary === '' ? null : (
-        <span data-untrusted="text" className="shrink-0 font-medium text-foreground">
+        <span data-untrusted="text" className="shrink-0 font-medium text-foreground/80">
           {summary}
         </span>
       )}
-      <Badge variant="outline" size="sm" className="shrink-0">
-        {kindLabel(block.kind)}
-      </Badge>
+      {block.kind === 'permission' ? null : (
+        <span className="shrink-0 text-ui-2xs text-subtle-foreground">{kindLabel(block.kind)}</span>
+      )}
     </div>
   );
 }
@@ -110,16 +110,13 @@ function GoneCard({ block, note }: { block: AttentionBlock; note: string }) {
       data-block="attention"
       data-live="false"
       data-attention-id={block.requestId}
-      className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-1.5 text-ui-xs"
+      className="flex items-center gap-2 rounded-md px-1.5 py-1 text-ui-xs text-muted-foreground"
     >
       <Clock size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span data-untrusted="text" className="min-w-0 flex-1 truncate text-muted-foreground">
+      <span data-untrusted="text" className="min-w-0 flex-1 truncate">
         {block.title}
       </span>
-      <span className="shrink-0 text-muted-foreground">{note}</span>
-      <Badge variant="outline" size="sm" className="shrink-0">
-        {kindLabel(block.kind)}
-      </Badge>
+      <span className="shrink-0 text-subtle-foreground">{note}</span>
     </div>
   );
 }

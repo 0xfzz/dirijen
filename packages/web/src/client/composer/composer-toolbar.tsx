@@ -31,13 +31,16 @@ import {
   Stop,
   X,
 } from '@phosphor-icons/react';
-import { type RefObject, useState } from 'react';
+import { type ReactNode, type RefObject, useState } from 'react';
 import { declaredDefaultMode, liveModeLabel } from '../lib/live-values.ts';
 import type { Availability } from '../thread/controls/capability.ts';
 import { ContextMeter } from '../thread/controls/context-meter.tsx';
-import { McpChip, McpServersList, useMcpIssueCount } from '../thread/controls/mcp-servers-list.tsx';
-import { ModeChip, ModeDialog } from '../thread/controls/mode-control.tsx';
+import { EffortChip } from '../thread/controls/effort-control.tsx';
+import { useMcpIssueCount } from '../thread/controls/mcp-servers-list.tsx';
+import { ModeDialog } from '../thread/controls/mode-control.tsx';
 import { ModelChip } from '../thread/controls/model-control.tsx';
+import { SessionDetailsPopover } from '../thread/controls/session-details-popover.tsx';
+import { useThreadMessages } from '../thread/thread-snapshot-store.ts';
 import { PastPromptsDialog } from './past-prompts-popover.tsx';
 
 export type BusyBehaviour = 'queue' | 'steer';
@@ -119,11 +122,11 @@ export function ComposerReferencesBar({
 }
 
 export interface ComposerToolbarSessionContext {
-  readonly client: Pick<AdapterApi, 'adapter' | 'adapterModels'> &
-    Pick<SessionApi, 'setModel' | 'setMode' | 'mcpServers' | 'promptHistory'>;
+  readonly client: Pick<AdapterApi, 'adapter' | 'adapterModels' | 'adapterQuota'> &
+    Pick<SessionApi, 'setModel' | 'setMode' | 'setEffort' | 'mcpServers' | 'promptHistory'>;
   readonly session: Session | undefined;
   readonly adapter: AdapterInfo | undefined;
-  readonly messages: readonly Message[];
+  readonly messages?: readonly Message[] | undefined;
   readonly commands: readonly Command[];
 }
 
@@ -156,6 +159,34 @@ interface ComposerToolbarProps {
   readonly sessionContext: ComposerToolbarSessionContext;
   readonly submission: ComposerToolbarSubmission;
   readonly draftControls: ComposerToolbarDraftControls;
+}
+
+function ComposerContextMeter({
+  session,
+  messages: explicitMessages,
+  busy,
+  compact,
+  hasIssue,
+  status,
+}: {
+  readonly session: Session | undefined;
+  readonly messages?: readonly Message[] | undefined;
+  readonly busy: boolean;
+  readonly compact: boolean;
+  readonly hasIssue: boolean;
+  readonly status: ReactNode;
+}) {
+  const liveMessages = useThreadMessages(session?.id, explicitMessages === undefined);
+  return (
+    <ContextMeter
+      usage={session?.usage}
+      messages={explicitMessages ?? liveMessages}
+      busy={busy}
+      compact={compact}
+      hasIssue={hasIssue}
+      status={status}
+    />
+  );
 }
 
 export function ComposerToolbar({ sessionContext, submission, draftControls }: ComposerToolbarProps) {
@@ -224,7 +255,6 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
             ) : null}
           </div>
         ) : null}
-        <McpServersList client={client} session={session} adapter={adapter} variant="popover" />
         <ActionBar location="composer.toolbar.right" scope={statusScope} />
         <Slot
           id="composer.actions.right"
@@ -390,9 +420,14 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
               session={session}
               adapter={adapter}
             />
-            <ModelChip client={client} session={session} adapter={adapter} compact={busy} />
-            <ModeChip client={client} session={session} adapter={adapter} />
-            <McpChip client={client} session={session} adapter={adapter} compact={busy} />
+            <ModelChip client={client} session={session} adapter={adapter} />
+            <EffortChip client={client} session={session} adapter={adapter} />
+            <SessionDetailsPopover
+              client={client}
+              session={session}
+              adapter={adapter}
+              hasIssue={mcpIssueCount > 0}
+            />
           </>
         )}
         <ActionBar
@@ -411,8 +446,8 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
       </div>
 
       <div className="flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1.5">
-        <ContextMeter
-          usage={session?.usage}
+        <ComposerContextMeter
+          session={session}
           messages={messages}
           busy={busy}
           compact={busy && showFollowUpActions}

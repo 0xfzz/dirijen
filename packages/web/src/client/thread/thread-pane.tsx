@@ -13,6 +13,7 @@ import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState }
 import { Composer } from '../composer/composer.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
+import { sessionNeedsWarmup } from '../hooks/use-sessions.ts';
 import { paneSwipeModeSignal } from '../lib/shell-signals.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
@@ -132,14 +133,22 @@ export function ThreadPane({
   useEffect(() => {
     if (!activeSession) return;
     if (activeSession.state !== 'idle' && activeSession.state !== 'unknown') return;
-    const needsHydration =
-      activeSession.commands.length === 0 ||
-      activeSession.mcpStatus === undefined ||
-      activeSession.usage?.contextWindow === undefined;
-    if (!needsHydration || preparedIdsRef.current.has(activeSession.id)) return;
+    // Levels are learnable only when the harness declares effort but no
+    // static set: a declared set renders from the declaration, and a harness
+    // without configurable effort has nothing to teach. While the adapter
+    // list is still loading this reads false and the effect simply re-runs
+    // when it lands (the prepared-set guard below is only marked on a warm).
+    const adapter = adapters.find((candidate) => candidate.id === activeSession.adapterId);
+    const effortLearnable =
+      adapter !== undefined &&
+      adapter.capabilities.effort !== false &&
+      (adapter.effort?.levels.length ?? 0) === 0;
+    if (!sessionNeedsWarmup(activeSession, effortLearnable) || preparedIdsRef.current.has(activeSession.id)) {
+      return;
+    }
     preparedIdsRef.current.add(activeSession.id);
     void client.prepareSession(activeSession.id, { warmup: true }).catch(() => {});
-  }, [activeSession, client]);
+  }, [activeSession, adapters, client]);
 
   useEffect(() => {
     const snap = activeSession?.authSnapshot;
@@ -240,12 +249,7 @@ export function ThreadPane({
     (snapshot: PaneThreadSnapshot) => {
       setSnapshotsBySession((prev) => {
         const current = prev[snapshot.sessionId];
-        if (
-          current !== undefined &&
-          current.messages === snapshot.messages &&
-          current.title === snapshot.title &&
-          current.busy === snapshot.busy
-        ) {
+        if (current !== undefined && current.title === snapshot.title && current.busy === snapshot.busy) {
           return prev;
         }
         return { ...prev, [snapshot.sessionId]: snapshot };
@@ -380,8 +384,6 @@ export function ThreadPane({
           ? visibleMobileSlice(normalizedCells, safeMobilePage)
           : normalizedCells;
 
-  const activeSnapshot = activeSession ? snapshotsBySession[activeSession.id] : undefined;
-  const activeMessages = activeSnapshot?.messages ?? [];
   const activeWaitingCount = activeSession
     ? countPendingForSession(attentionPending, activeSession.id, now)
     : 0;
@@ -579,7 +581,6 @@ export function ThreadPane({
                 client={client}
                 sessionId={activeSession.id}
                 session={activeSession}
-                messages={activeMessages}
                 busy={sessionIsBusy(activeSession.state)}
                 topTray={
                   paneSummaries.length > 1 && (!compact || keyboardFocusedPane) ? (

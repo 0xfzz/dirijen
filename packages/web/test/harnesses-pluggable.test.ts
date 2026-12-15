@@ -29,7 +29,7 @@ const harnessModule = (id: string) => `export function createAdapter(options = {
   const binary = options.binary ?? 'byo-agent';
   const extra = options.extraArgs ?? [];
   return {
-    contract: 1,
+    contract: 2,
     id: '${id}',
     name: 'Bring Your Own Harness',
     description: 'A harness the host has never heard of.',
@@ -65,7 +65,7 @@ const MANIFEST = {
   id: 'byo',
   displayName: 'Bring Your Own Harness',
   description: 'A harness the host has never heard of.',
-  contractVersion: 1,
+  contractVersion: 2,
   entry: './harness.mjs',
   icons: { light: './assets/icon-light.svg', dark: './assets/icon-dark.svg' },
   settingsSchema: {
@@ -149,7 +149,7 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
     assert.ok(entry, 'the BYO harness is discovered from the workspace tier');
     assert.equal(entry.status, 'active');
     assert.equal(entry.displayName, 'Bring Your Own Harness');
-    assert.equal(entry.contractVersion, 1);
+    assert.equal(entry.contractVersion, 2);
     assert.equal(entry.source, 'workspace');
     assert.ok(entry.iconUrls?.light?.startsWith('/api/adapters/byo/assets/assets/icon-light.svg?rev='));
     assert.deepEqual(
@@ -488,7 +488,7 @@ export function onStart(ctx) {
       async createAdapters() {
         return [
           {
-            contract: 1,
+            contract: 2,
             id: 'byo',
             name: 'Shadowed Plugin BYO',
             tier: 'T2',
@@ -536,7 +536,7 @@ export function onStart(ctx) {
         await new Promise((r) => setTimeout(r, 25));
         return [
           {
-            contract: 1,
+            contract: 2,
             id: 'late-plugin',
             name: 'Late Plugin',
             tier: 'T2',

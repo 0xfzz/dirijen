@@ -36,6 +36,7 @@ function get(root: unknown, ...path: string[]): unknown {
 /** Behaviours of the fixture harness, each one a flag on `agent.mjs`. */
 export interface DemoOptions {
   askQuestion?: boolean;
+  askDelay?: boolean;
   fast?: boolean;
   noPermission?: boolean;
   /** Fail the turn with a fatal error event. */
@@ -52,6 +53,8 @@ export interface DemoOptions {
   unicode?: boolean;
   /** Report a context window (and its occupancy) so the composer meter has a reading. */
   contextWindow?: number;
+  /** Start a background shell task that never finishes (sticky-bar tests). */
+  backgroundTask?: boolean;
   /** Override the adapter id, so two specs can coexist. */
   id?: string;
 }
@@ -65,6 +68,7 @@ export interface DemoOptions {
 export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
   const extra = [
     ...(opts.askQuestion ? ['--ask'] : []),
+    ...(opts.askDelay ? ['--ask-delay'] : []),
     ...(opts.fast ? ['--fast'] : []),
     ...(opts.noPermission ? ['--no-perm'] : []),
     ...(opts.fail ? ['--fail'] : []),
@@ -74,6 +78,7 @@ export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
     ...(opts.huge ? ['--huge'] : []),
     ...(opts.unicode ? ['--unicode'] : []),
     ...(opts.contextWindow === undefined ? [] : ['--context-window', String(opts.contextWindow)]),
+    ...(opts.backgroundTask ? ['--background-task'] : []),
   ];
 
   return {
@@ -111,6 +116,15 @@ export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
           sessionId: (line) => str(line.session_id),
           cwd: (line) => str(line.cwd),
           model: (line) => str(line.model),
+        },
+      },
+      {
+        event: 'task.started',
+        when: (line) => line.type === 'task_start',
+        set: {
+          taskId: (line) => str(line.task_id),
+          kind: (line) => str(line.kind),
+          title: (line) => str(line.title),
         },
       },
       {

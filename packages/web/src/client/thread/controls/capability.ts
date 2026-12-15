@@ -21,6 +21,7 @@ export type GatedFlag =
   | 'fork'
   | 'modes'
   | 'selectModel'
+  | 'effort'
   | 'images'
   | 'compact'
   | 'rollback'
@@ -40,6 +41,7 @@ const DECLARATIONS: Record<GatedFlag, Declaration> = {
   fork: { gate: 'refuses-when-false', feature: 'branch this conversation into a new session' },
   modes: { gate: 'refuses-when-false', feature: 'switch its autonomy mode' },
   selectModel: { gate: 'refuses-when-false', feature: 'be told which model to use' },
+  effort: { gate: 'refuses-when-false', feature: 'take a thinking/effort level' },
   images: { gate: 'needs-true', feature: 'accept image and file attachments' },
   compact: { gate: 'needs-true', feature: 'summarise its own context' },
   rollback: { gate: 'needs-true', feature: 'drop turns from the conversation' },

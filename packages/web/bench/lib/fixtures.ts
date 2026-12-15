@@ -191,8 +191,10 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
         fork: true,
       },
       models: { selectable: true, listable: true },
+      quota: { reportable: true },
       session: { longLived: true, importable: false, history: false },
       permissions: { modes: [{ id: 'ask', name: 'Ask' }, { id: 'bypass', name: 'Bypass' }] },
+      effort: { levels: [] },
     },
   ];
 
@@ -261,6 +263,7 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
         { id: 'bypass', name: 'Bypass' },
       ],
       modeCurrent: 'ask',
+      availableEfforts: [],
       createdAt: now,
       updatedAt: now,
       lastSeq,
@@ -293,6 +296,7 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       },
       unregister: async () => false,
       models: async () => [{ id: 'synthetic-fast', name: 'Synthetic Fast' }],
+      quota: async () => [],
       login: async () => ({ ok: true, detail: 'ok' }),
       listNative: async () => [],
       commands: async () => [],
@@ -363,6 +367,13 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
         const s = sessions.get(id);
         if (!s) throw Object.assign(new Error(`Session not found: ${id}`), { code: 'NOT_FOUND' });
         s.permissionMode = mode ?? undefined;
+        return s;
+      },
+      setEffort: async (id, effort) => {
+        const s = sessions.get(id);
+        if (!s) throw Object.assign(new Error(`Session not found: ${id}`), { code: 'NOT_FOUND' });
+        if (effort === null) delete s.effort;
+        else s.effort = effort;
         return s;
       },
       commands: async () => [],

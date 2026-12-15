@@ -44,6 +44,7 @@ function fakeSession(id: string, workspaceId: string, title = id): Session {
     forkFrom: null,
     commands: [],
     availableModes: [],
+    availableEfforts: [],
     createdAt: 1000,
     updatedAt: 1000,
     lastSeq: 0,
