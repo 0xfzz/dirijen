@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.strict.json",
+  "compilerOptions": {
+    "noUncheckedSideEffectImports": true,
+    "moduleDetection": "force",
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+    "strictBuiltinIteratorReturn": true
+  }
+}

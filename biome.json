@@ -10,10 +10,10 @@
       "packages/web/scripts/**",
       "plugins/*/src/**",
       "plugins/*/build.mjs",
-      "!packages/web-sdk/src/ui/components/ui/**",
-      "!packages/web-sdk/src/ui/styles/**",
-      "!packages/web/src/client/styles/**",
-      "!plugins/*/dist/**"
+      "!packages/web-sdk/src/ui/components/ui",
+      "!packages/web-sdk/src/ui/styles",
+      "!packages/web/src/client/styles",
+      "!plugins/*/dist"
     ]
   },
   "formatter": {
@@ -30,10 +30,47 @@
   },
   "linter": {
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "error"
+      }
     }
   },
   "overrides": [
+    {
+      "includes": [
+        "packages/protocol/**",
+        "packages/platform/**",
+        "packages/runtime/**",
+        "packages/cli/**",
+        "packages/adapter-example/**",
+        "packages/adapter-utils/**",
+        "packages/adapter-codex/**",
+        "packages/adapter-pi/**",
+        "packages/adapter-claude/**",
+        "packages/adapter-agy/**",
+        "packages/adapter-opencode/**",
+        "packages/web-sdk/src/**",
+        "plugins/example-stats/**",
+        "plugins/pickaxe-hammer/**",
+        "plugins/quick-prompt/**",
+        "plugins/aquarium/**",
+        "plugins/virtual-browser/**",
+        "packages/exec/**",
+        "packages/acp/**",
+        "packages/web/**"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "useLiteralKeys": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["packages/*/test/**", "packages/*/examples/**"],
       "linter": {
