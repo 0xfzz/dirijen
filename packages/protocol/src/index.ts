@@ -1,0 +1,165 @@
+/**
+ * `@dirijen/protocol` — the pure contract entrypoint.
+ *
+ * This is the ONLY path a client should import (a web UI, an IDE, your scripts,
+ * an orchestrator). Wrapper authors import `@dirijen/protocol/adapter` instead.
+ *
+ * > One contract, one event stream, one session model, one transcript — whatever
+ * > harness is underneath. The protocol knows no harness; wrappers do.
+ *
+ * Zero I/O, zero state, zero dependencies: types, constants, branded-id guards,
+ * typed errors, and pure helpers only. Concrete OS/SQLite bindings live in
+ * `@dirijen/platform`, and the execution engine lives in `@dirijen/runtime`.
+ */
+
+export type {
+  AdapterInfo,
+  AdapterSource,
+  AgentAdapter,
+  AgentSession,
+  Attachment,
+  AttentionBinding,
+  AttentionRequestDraft,
+  AuthMode,
+  AuthProfile,
+  AuthState,
+  Capabilities,
+  EffortLevel,
+  McpServerSpec,
+  Model,
+  NativeHistoryPage,
+  NativeHistoryRequest,
+  NativeSessionInfo,
+  PermissionMode,
+  ProbeResult,
+  RunOptions,
+  SessionLaunch,
+} from './contract/adapter.ts';
+
+// The consumer-facing types. Deliberately re-exported so a consumer never needs
+// a deep import (rule R1, ch. 7 §7.4).
+export type {
+  AdapterId,
+  AgentId,
+  AttentionFilter,
+  CompactionOutcome,
+  CreateSession,
+  Decision,
+  Dirijen,
+  DirijenOptions,
+  DirijenReadOnly,
+  ForkOptions,
+  LoginResult,
+  Message,
+  MessageOpts,
+  PolicyIntent,
+  Prompt,
+  PromptOpts,
+  RequestId,
+  Session,
+  SessionDigest,
+  SessionDigestOpts,
+  SessionFilter,
+  SessionId,
+  SessionSearchHit,
+  SessionSearchQuery,
+  SessionSnippet,
+  TaskId,
+  Turn,
+  TurnId,
+} from './contract/api.ts';
+export type {
+  Acceptance,
+  AttentionCapabilities,
+  AttentionKind,
+  AttentionOption,
+  AttentionOptionKind,
+  AttentionOutcome,
+  AttentionOutcomeType,
+  AttentionPolicy,
+  AttentionRequest,
+  PendingAttention,
+  Question,
+} from './contract/attention.ts';
+export {
+  ATTENTION_KINDS,
+  ATTENTION_OPTION_KINDS,
+  ATTENTION_OUTCOMES,
+  toAttentionOptionKind,
+} from './contract/attention.ts';
+export type { Command, CommandInput } from './contract/commands.ts';
+export { isCommandName, validCommands } from './contract/commands.ts';
+export type {
+  AdapterCtx,
+  ByteStream,
+  Child,
+  CtxOptions,
+  ProcessSignal,
+  SpawnOpts,
+} from './contract/ctx.ts';
+export type {
+  AgentEvent,
+  AgentEventType,
+  ConfigOption,
+  DirijenEvent,
+  EventFilter,
+  FailureClass,
+  PlanStep,
+  QuotaWindow,
+  RuntimeEvent,
+  RuntimeEventType,
+  StreamItem,
+  ToolKind,
+  ToolLocation,
+  ToolStatus,
+  Usage,
+} from './contract/events.ts';
+export { AGENT_EVENT_TYPES, TOOL_KINDS, toDirijenEvent } from './contract/events.ts';
+export type {
+  McpServerConnectionState,
+  McpServerSource,
+  McpServerStatus,
+} from './contract/mcp.ts';
+export { mergeMcpStatus } from './contract/mcp.ts';
+export type { Block, MessageRole } from './contract/message.ts';
+export type { HarnessState, ReportedState } from './contract/state.ts';
+export {
+  HARNESS_STATES,
+  isHarnessState,
+  isReportedState,
+  REPORTED_STATES,
+} from './contract/state.ts';
+export type { ContractVersion } from './contract/version.ts';
+export { CONTRACT_VERSION } from './contract/version.ts';
+export {
+  AdapterInvalidError,
+  AdapterNotFoundError,
+  AttentionInvalidError,
+  assert,
+  assertNever,
+  ContractMismatchError,
+  DirijenError,
+  type DirijenErrorCode,
+  InvalidStateError,
+  ModelError,
+  never,
+  PolicyRequiredError,
+  SessionNotFoundError,
+  StateLockedError,
+} from './errors.ts';
+export {
+  asAdapterId,
+  asAgentId,
+  asRequestId,
+  asSessionId,
+  asTaskId,
+  asTurnId,
+  isAdapterId,
+  isAgentId,
+  isRecord,
+  isRequestId,
+  isSessionId,
+  isTaskId,
+  isTurnId,
+} from './ids.ts';
+export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './permissions.ts';

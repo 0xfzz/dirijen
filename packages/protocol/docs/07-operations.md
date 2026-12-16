@@ -1,0 +1,189 @@
+# 07 — Operations
+
+What the runtime guarantees, how it stores state, how it kills processes, and what
+is honestly not finished.
+
+---
+
+## 1. Running it
+
+Zero build step, zero runtime dependencies. Bun **1.3+** (and Node **22.18+**)
+runs TypeScript directly; `typescript` is a dev dependency used only to
+typecheck, and `bun run test` runs the typecheck first.
+
+```bash
+bun ../runtime/examples/demo.ts       # the whole loop via @dirijen/runtime, no CLI installed
+bun ../runtime/examples/demo.ts --attention      # + the attention round-trip
+bun run test                          # this package: tsc (strict) + the protocol's tests (3 files)
+bun run --cwd ../runtime test         # engine tests (34 files, table below)
+export DIRIJEN_ADAPTERS=@dirijen/adapter-opencode,@dirijen/adapter-agy   # the protocol ships none
+bun ../cli/src/cli.ts adapters        # probes the loaded wrappers' harnesses
+bun ../cli/src/cli.ts run opencode "hello"  # one turn against a real CLI
+bun ../cli/src/cli.ts models agy      # the models a harness offers
+```
+
+Test layout (engine tests in `packages/runtime/test/`, 34 files; protocol purity
+tests in `packages/protocol/test/`;
+process-tree, spec/data, and agnosticism AST tests live in `packages/exec/test/`,
+and harness fixture tests live in `packages/adapter-*/test/`):
+
+| File | Covers |
+|---|---|
+| `smoke.test.ts` | end-to-end loop against a fake harness |
+| `baseline.test.ts` | baseline protocol operations & lifecycle |
+| `features.test.ts` | config options, shell, background tasks, suggestions, fork, compact, rollback |
+| `attention.test.ts` | router: idempotency, generation, outcomes, policy integration |
+| `prompt-await.test.ts` | `await: false` hands back a running turn; guards still reject |
+| `question.test.ts` | decision questions, blocking vs turn-ending |
+| `models.test.ts` | listing, selecting, validating, recording |
+| `mcp.test.ts` | MCP status discovery (`mcpServers`), adapter metadata, and redaction |
+| `permissions.test.ts` | canonical mode catalog and `AdapterInfo.permissions` |
+| `policy.test.ts` | matching, restrictiveness, chaining guard |
+| `store.test.ts` | persistence, lock, append-only bounded log |
+| `history.test.ts` | replay half: `history` vs `subscribe`, backfill joins, `nativeHistory` |
+| `session-modules.test.ts` | session helper modules (queue, reducer, models, guards, turn) |
+| `ctx-modules.test.ts` | `AdapterCtx` env, fs, process helpers (in `packages/runtime/test/`) |
+| `exit-and-prompt.test.ts` | exit handling & prompt submission guards |
+| `boundaries.test.ts` | package dependency DAG and the runtime's boundary rules |
+| `public-surface.test.ts` | `@dirijen/protocol` and `@dirijen/protocol/adapter` export invariants |
+| `third-party-adapter.test.ts` | an adapter in its own package using `@dirijen/protocol/adapter` |
+
+---
+
+## 2. Persistence and locking
+
+State lives in `stateDir` (default `<cwd>/.dirijen`, or `DIRIJEN_STATE_DIR` resolved against `cwd`).
+It is **not a database**: no multi-writer, no query.
+
+| Store | Shape |
+|---|---|
+| `sessions.json` | a JSON snapshot of all sessions |
+| `attention.json` | a JSON snapshot of pending requests |
+| `events.ndjson` | the **append-only** event log — the source of truth |
+
+Three guarantees:
+
+1. **Atomic writes.** Every snapshot is written to a unique temp file, `fsync`ed,
+   then `rename`d over the target. Two writes of one file in the same millisecond
+   get different temp names (uniqueness is per-call, not per-millisecond), and
+   overlapping flushes are **serialised** so an older snapshot can never land on
+   disk after a newer one.
+2. **Owner-only permissions.** Files are `0600`, directories `0700`.
+3. **One runtime per `stateDir`.** A lock file (`dirijen.lock`, holding the pid)
+   enforces it; a second runtime raises **`STATE_LOCKED`**. A lock left by a
+   **dead** pid is stale and is taken over. Locks held by *this* process are
+   tracked in memory, because a pid alone cannot distinguish two runtimes in one
+   process.
+
+### A bounded log
+
+The log is **streamed** at startup rather than read whole, and only the newest
+**20 000** items are kept in memory. Once the file passes **64 MiB** it is
+compacted. This is what keeps a long-lived runtime from growing without bound.
+
+### Transcript reconstruction
+
+`messages()` is a projection of the log *in memory*. `history()` replays the
+persisted log — runtime and agent items alike, so a client can rebuild the session
+state as well as the thread; `project(log)` reproduces the transcript exactly — so a
+UI reopens a thread without re-running the harness and the two cannot drift.
+
+---
+
+## 3. Process guarantees (no orphans)
+
+Every harness runs in **its own process group** (`detached`). Stopping a turn
+sends `SIGTERM` to the **whole group**, waits a **2 s** grace period, then sends
+`SIGKILL`, and **waits for the process to exit**.
+
+- `interrupt(id)`, `sessions.close(id)` and `dirijen.close()` all go through the
+  same `stop()`.
+- A **process-exit hook** `SIGKILL`s any tree still alive, so even a hard crash of
+  the runtime does not leave a harness running.
+- `dispose()` waits for running turns to finish unwinding before returning.
+
+Why a process *group* matters: the harness is usually a wrapper that spawns its
+own children (a shell, a language server). Signalling only the direct child
+orphans the grandchildren. `packages/exec/test/process-tree.test.ts` spawns a grandchild
+`sleep` and asserts it is **actually dead** afterwards.
+
+---
+
+## 4. The boundary and agnosticism guarantees
+
+Support for a harness lives in **its wrapper package**, and nowhere in the
+protocol, platform, runtime, or `@dirijen/exec`. Enforced by
+`packages/exec/test/agnostic.test.ts` (walking the TypeScript AST **and**
+scanning comments under `packages/protocol/src/`, `packages/runtime/src/`,
+`packages/runtime/src/`, and `packages/exec/src/`, so `'cla' + 'ude'` and vendor
+comments are caught), `packages/protocol/test/purity.test.ts`,
+`packages/runtime/test/boundaries.test.ts`, and
+`packages/runtime/test/third-party-adapter.test.ts`. Full detail:
+[03 §7](./03-adapter-contract.md#7-the-harness-agnosticism-guarantee).
+
+```
+harness names in generic code:        (none)
+hardcoded CLI flags in generic code:  (none)
+```
+
+---
+
+## 5. Compliance footer
+
+Every adapter declares `orchestratorConsumerOAuth`: `allowed`, `discouraged` or
+`prohibited`. Core records the footer and exposes it (`AdapterInfo.auth`, surfaced by
+`@dirijen/cli` and `@dirijen/web`), but core **does not refuse anything** because of it. Core does not
+know whether a prompt is machine-generated. Whether a prompt may be used on a
+harness's consumer OAuth is the caller's responsibility.
+
+The agy wrapper declares `prohibited`, because agy refuses machine-generated prompts
+on consumer OAuth. A program that drives agy that way is outside what core supports,
+and the choice to do so belongs to the caller. The terms background is in the design
+PRD `prds/06-terms-and-compliance.md`, which is kept outside this repository.
+
+---
+
+## 6. Testing: fixtures and replay
+
+The design rule is **C9**: *record the harness's real output once, replay it
+forever.* Recordings belong to the harness, so they live **with its wrapper**:
+
+| Fixtures | Package | From |
+|---|---|---|
+| `claude-run`, `claude-thinking`, `claude-multitool`, `claude-control-question` | `adapter-claude` | `claude 2.1.332` |
+| `opencode-run`, `opencode-read`, `opencode-multistep`, `acp-opencode-session`, `opencode-acp-permission`, `opencode-server-question` | `adapter-opencode` | `opencode 1.18.35` & `2.4.3` |
+| `acp-agy-permission`, `acp-agy-question` | `adapter-agy` | `agy 1.5.19` (ACP) |
+
+Exec fixtures replay through `@dirijen/exec`'s `replayMapLine`, the **same `compileRules` the
+live transport uses**, against the **unmodified wrapper spec**, so a fixture is
+not a parallel implementation that can drift from the real path. Core's own tests
+use only synthetic harnesses.
+
+`@dirijen/cli`'s `dirijen conformance --adapter <module>` runs the offline C1/C8/C11
+checks (and reports live checks as honest `skip`s): [03 §6](./03-adapter-contract.md#6-conformance-dirijencli).
+
+---
+
+## 7. Honest limitations
+
+| Area | Status |
+|---|---|
+| **Wrappers** | Core ships none. Of the wrapper packages, `agy` (ACP), `opencode` (ACP v2.4.3 & exec), `claude` (long-lived stdio), and `codex` (`codex app-server`) have live/fixture or pure mapping suites in their own packages; only legacy `codexSpec` (`codex exec --json`) is **not fixture-verified**. |
+| **ACP transport** (`@dirijen/acp`, outside core) | **Implemented and verified** against `agy 1.5.19` and `opencode 2.4.3`: `initialize` → `session/new` → `session/prompt`, `session/update` notifications, `session/set_mode`, `session/fork`, and `session/request_permission`. Unknown updates become `raw`. |
+| **Attention over exec vs long-lived** | Non-structured exec mode declares `structured = false` and resolves via policy / `onNoAnswer`. Long-lived adapters (`agy` ACP, `opencode` ACP, `claude` stdio control, `codex` app-server) declare `structured = true` and ask mid-turn. |
+| **Long-lived sessions** | A wrapper that implements `openSession` keeps one harness process across turns. Core reuses it, reopens with `resume` when needed, and closes it on `close()` or shutdown. `claude` (stream-json), `codex` (app-server), `opencode` (`opencode acp`) and `agy` (`agy acp`) implement it; `opencodeSpec` and `codexSpec` remain per-turn. |
+| **`steer`** | Works through a live session's `steer` (`codex` app-server implements it). Wrappers without `steer` refuse with `INVALID_STATE` and suggest `onBusy: 'queue'`. |
+| **One-shot resume** | Session ids from a one-shot run are checked against the store so colliding ids do not adopt an unrelated session. |
+| **Model lists** | Cached in memory per adapter; first list after a restart re-runs `models()`. A model change does not affect an already-running turn. |
+| **`codexSpec` models** | Legacy `codexSpec` passes any model id unvalidated; `createCodexAppServer()` (`model/list`), `claudeSpec` (`models.known`), `agy`, and `opencode` provide known lists. |
+| **Conformance** | `@dirijen/cli` verifies **C1**, **C8**, **C11** offline and skips live checks unless exercised by wrapper suites (`C2–C5, C9` in wrapper fixtures; `C12–C17` in `packages/runtime/test/attention.test.ts`). |
+| **Clients** | [`@dirijen/web`](../../web/README.md) (React + Vite-free esbuild/Tailwind UI, HTTP/SSE server, and Chromium E2E) builds directly on `@dirijen/protocol` and `@dirijen/exec`. |
+| **No server, by design** | Core opens no listeners. `@dirijen/web` owns HTTP/SSE; `@dirijen/cli` owns the CLI. |
+
+### Design-only notes
+
+- **Lineage** (`parentSessionId`) is recorded but unused: it exists so a v2
+  orchestrator is *policy*, not a migration.
+- **`rules` is first-match-wins**, so a broad rule can shadow a narrow one.
+  The loader refuses an unreachable rule at load time, but ordering remains the
+  author's responsibility.

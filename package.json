@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The Dirijen Protocol (@dirijen/core), the wrappers that translate each harness into it, and a sample client.",
+  "description": "The Dirijen Protocol (@dirijen/protocol), the harness-agnostic runtime (@dirijen/runtime), the wrappers that translate each harness into it, and a sample client.",
   "workspaces": [
     "packages/*",
     "plugins/*"
@@ -16,14 +16,25 @@
     "typecheck": "bun run --filter '*' --if-present typecheck",
     "lint": "biome lint packages plugins",
     "format": "biome format --write packages plugins",
-    "check": "biome check packages plugins",
+    "check": "biome check packages plugins && bun scripts/check-strict.ts",
     "plugin:create": "bun packages/web-sdk/scripts/create-plugin.mjs",
     "plugin:dev": "bun packages/web-sdk/scripts/dev-plugin.mjs",
     "adapter:create": "bun packages/web-sdk/scripts/create-adapter.mjs",
-    "adapter:dev": "bun packages/web-sdk/scripts/dev-adapter.mjs"
+    "adapter:dev": "bun packages/web-sdk/scripts/dev-adapter.mjs",
+    "test:coverage:strict": "bun scripts/coverage-strict.mjs",
+    "check:strict": "bun scripts/check-strict.ts",
+    "bench": "bun run --cwd packages/web bench",
+    "bench:bundle": "bun run --cwd packages/web bench:bundle",
+    "bench:server": "bun run --cwd packages/web bench:server",
+    "bench:client": "bun run --cwd packages/web bench:browser && bun run --cwd packages/web bench:memory",
+    "bench:remote": "bun run --cwd packages/web bench:remote",
+    "bench:runtime": "bun run --cwd packages/runtime bench",
+    "bench:compare": "bun run --cwd packages/web bench:compare"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
-    "@types/bun": "^1.4.5"
+    "@types/bun": "^1.4.5",
+    "fast-check": "^4.11.0",
+    "happy-dom": "^21.0.4"
   }
 }
