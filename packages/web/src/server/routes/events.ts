@@ -43,23 +43,23 @@ function parseLogFilters(query: Record<string, string | undefined>): {
   source?: LogSource;
   limit?: number;
 } {
-  const afterId = parseOptionalIntQuery(query.afterId, 'afterId');
-  const limit = parseOptionalIntQuery(query.limit, 'limit');
+  const afterId = parseOptionalIntQuery(query['afterId'], 'afterId');
+  const limit = parseOptionalIntQuery(query['limit'], 'limit');
 
   let level: LogLevel | undefined;
-  if (query.level !== undefined && query.level !== '') {
-    if (!VALID_LOG_LEVELS.has(query.level as LogLevel)) {
-      throw new HttpError(400, 'INVALID_QUERY', `invalid log level '${query.level}'`);
+  if (query['level'] !== undefined && query['level'] !== '') {
+    if (!VALID_LOG_LEVELS.has(query['level'] as LogLevel)) {
+      throw new HttpError(400, 'INVALID_QUERY', `invalid log level '${query['level']}'`);
     }
-    level = query.level as LogLevel;
+    level = query['level'] as LogLevel;
   }
 
   let source: LogSource | undefined;
-  if (query.source !== undefined && query.source !== '') {
-    if (!isValidLogSource(query.source)) {
-      throw new HttpError(400, 'INVALID_QUERY', `invalid log source '${query.source}'`);
+  if (query['source'] !== undefined && query['source'] !== '') {
+    if (!isValidLogSource(query['source'])) {
+      throw new HttpError(400, 'INVALID_QUERY', `invalid log source '${query['source']}'`);
     }
-    source = query.source as LogSource;
+    source = query['source'] as LogSource;
   }
 
   return {
@@ -125,6 +125,225 @@ interface SharedSubscriber {
   onItem(item: StreamItem, encodedBytes: Uint8Array): void;
 }
 
+/** One not-yet-published SSE frame (already seq-deduped by the caller). */
+export interface PendingSseFrame {
+  readonly item: StreamItem;
+  readonly eventId: string;
+  readonly bytes?: Uint8Array | undefined;
+}
+
+export interface SseDeltaCoalescerOptions {
+  /** Micro-window in ms. Default 8. */
+  readonly windowMs?: number;
+  /** Whether burst deltas may be buffered right now (checked per delta). */
+  readonly shouldCoalesce: () => boolean;
+  /** Publish one flushed batch (single frame, or one session's window). */
+  readonly sink: (frames: readonly PendingSseFrame[]) => void;
+  /** Timer injection for tests. Default: unref'd `setTimeout`. */
+  readonly schedule?: (run: () => void, delayMs: number) => unknown;
+  readonly unschedule?: (handle: unknown) => void;
+}
+
+export const SSE_DELTA_COALESCE_WINDOW_MS = 8;
+
+/** Only streaming text/thinking deltas are ever buffered; everything else is immediate. */
+export function isCoalescableDelta(item: StreamItem): boolean {
+  return (
+    item.stream === 'agent' && (item.event.type === 'text.delta' || item.event.type === 'thinking.delta')
+  );
+}
+
+type DeltaEvent = {
+  readonly type: 'text.delta' | 'thinking.delta';
+  readonly text: string;
+  readonly agentId?: string;
+};
+
+function deltaEventOf(item: StreamItem): DeltaEvent | null {
+  if (item.stream !== 'agent') return null;
+  const event = item.event;
+  if (event.type === 'text.delta' || event.type === 'thinking.delta') return event;
+  return null;
+}
+
+function deltaTextOf(item: StreamItem): string | null {
+  return deltaEventOf(item)?.text ?? null;
+}
+
+function compatibleDeltas(a: StreamItem, b: StreamItem): boolean {
+  const eventA = deltaEventOf(a);
+  const eventB = deltaEventOf(b);
+  if (eventA === null || eventB === null) return false;
+  if (a.stream !== 'agent' || b.stream !== 'agent') return false;
+  if (eventA.type !== eventB.type) return false;
+  if (a.sessionId !== b.sessionId) return false;
+  if (a.adapterId !== b.adapterId) return false;
+  if (a.parentSessionId !== b.parentSessionId) return false;
+  if (a.turnId !== b.turnId) return false;
+  return eventA.agentId === eventB.agentId;
+}
+
+/**
+ * Merge consecutive same-turn text/thinking deltas into a single frame with
+ * concatenated text and the LAST delta's `seq`/`at` (so the client's resume
+ * cursor stays at the highest sequence number). Wire-level semantic
+ * coalescing: a burst of N deltas costs one frame's JSON overhead instead of
+ * N (~50-200 bytes per delta → ~1 byte per token). Non-delta items and deltas
+ * for different turns/agents are left untouched and order is preserved.
+ */
+export function mergeCoalescedDeltaFrames(frames: readonly PendingSseFrame[]): PendingSseFrame[] {
+  if (frames.length <= 1) return [...frames];
+  const out: PendingSseFrame[] = [];
+  let pending: PendingSseFrame | null = null;
+  let lastFrame: PendingSseFrame | null = null;
+  let text = '';
+  const flush = (): void => {
+    if (pending === null || lastFrame === null) return;
+    if (pending === lastFrame) {
+      out.push(pending);
+    } else {
+      const item = lastFrame.item;
+      const event = deltaEventOf(item);
+      if (item.stream === 'agent' && event !== null) {
+        const mergedItem: StreamItem = {
+          ...item,
+          event: { ...event, text },
+        };
+        out.push({
+          item: mergedItem,
+          eventId: lastFrame.eventId,
+          bytes: encodeSseFrame(mergedItem, lastFrame.eventId),
+        });
+      } else {
+        out.push(pending, lastFrame);
+      }
+    }
+    pending = null;
+    lastFrame = null;
+    text = '';
+  };
+  for (const frame of frames) {
+    const textPart = deltaTextOf(frame.item);
+    if (textPart === null) {
+      flush();
+      out.push(frame);
+      continue;
+    }
+    if (pending !== null && lastFrame !== null && compatibleDeltas(pending.item, frame.item)) {
+      lastFrame = frame;
+      text += textPart;
+    } else {
+      flush();
+      pending = frame;
+      lastFrame = frame;
+      text = textPart;
+    }
+  }
+  flush();
+  return out;
+}
+
+/**
+ * Per-connection micro-coalescer for burst `text.delta`/`thinking.delta`
+ * frames. When `shouldCoalesce()` allows it, deltas are buffered per session
+ * for one short window and handed to the sink as a batch (the sink preserves
+ * the exact wire bytes). Any non-delta frame flushes that session's pending
+ * batch first, then publishes immediately, so terminal/state/attention
+ * frames never wait behind deltas and per-session order is preserved.
+ * `clear()` drops pending frames on disconnect (a reconnect replays from
+ * the last received seq) and cancels the timer.
+ */
+export class SseDeltaCoalescer {
+  readonly #windowMs: number;
+  readonly #shouldCoalesce: () => boolean;
+  readonly #sink: (frames: readonly PendingSseFrame[]) => void;
+  readonly #schedule: (run: () => void, delayMs: number) => unknown;
+  readonly #unschedule: (handle: unknown) => void;
+  readonly #pending = new Map<string, PendingSseFrame[]>();
+  #timer: unknown = null;
+  #timerArmed = false;
+
+  constructor(options: SseDeltaCoalescerOptions) {
+    this.#windowMs = options.windowMs ?? SSE_DELTA_COALESCE_WINDOW_MS;
+    this.#shouldCoalesce = options.shouldCoalesce;
+    this.#sink = options.sink;
+    this.#schedule =
+      options.schedule ??
+      ((run, delayMs) => {
+        const timer = setTimeout(run, delayMs);
+        if (
+          typeof timer === 'object' &&
+          timer !== null &&
+          'unref' in timer &&
+          typeof timer.unref === 'function'
+        ) {
+          timer.unref();
+        }
+        return timer;
+      });
+    this.#unschedule =
+      options.unschedule ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+  }
+
+  push(frame: PendingSseFrame): void {
+    if (isCoalescableDelta(frame.item)) {
+      if (this.#shouldCoalesce()) {
+        const key = frame.item.sessionId ?? '';
+        const bucket = this.#pending.get(key) ?? [];
+        bucket.push(frame);
+        this.#pending.set(key, bucket);
+        this.#armTimer();
+        return;
+      }
+    } else {
+      this.flushSession(frame.item.sessionId ?? '');
+    }
+    this.#sink([frame]);
+  }
+
+  flushSession(sessionId: string): void {
+    const bucket = this.#pending.get(sessionId);
+    if (bucket === undefined) return;
+    this.#pending.delete(sessionId);
+    if (this.#pending.size === 0) this.#disarmTimer();
+    this.#sink(bucket);
+  }
+
+  flushAll(): void {
+    for (const key of [...this.#pending.keys()]) {
+      this.flushSession(key);
+    }
+  }
+
+  clear(): void {
+    this.#pending.clear();
+    this.#disarmTimer();
+  }
+
+  get pendingCount(): number {
+    let count = 0;
+    for (const bucket of this.#pending.values()) count += bucket.length;
+    return count;
+  }
+
+  #armTimer(): void {
+    if (this.#timerArmed) return;
+    this.#timerArmed = true;
+    this.#timer = this.#schedule(() => {
+      this.#timerArmed = false;
+      this.#timer = null;
+      this.flushAll();
+    }, this.#windowMs);
+  }
+
+  #disarmTimer(): void {
+    if (!this.#timerArmed) return;
+    this.#timerArmed = false;
+    this.#unschedule(this.#timer);
+    this.#timer = null;
+  }
+}
+
 function createSharedEventBroadcaster(
   subscribeEvents: () => ReturnType<WireServices['dirijen']['events']['subscribe']>,
   clientState: WireServices['clientState'],
@@ -178,6 +397,9 @@ function createSharedEventBroadcaster(
         stopIfEmpty();
       };
     },
+    subscriberCount(): number {
+      return subscribers.size;
+    },
   };
 }
 
@@ -203,6 +425,22 @@ export const eventRoutes: WireModule = {
         const buffered: Array<{ readonly item: StreamItem; readonly bytes: Uint8Array }> = [];
         let aborted = false;
         let pluginSeq = Date.now();
+        // Delta coalescing state (assigned once `publishFrame` exists below).
+        // Coalescing only engages once live (`ready`) and only under burst
+        // pressure: more than one connected client, or >50 deltas/s here.
+        let deltaCoalescer: SseDeltaCoalescer | undefined;
+        const deltaArrivalTimes: number[] = [];
+        const noteDeltaArrival = (item: StreamItem): void => {
+          if (!isCoalescableDelta(item)) return;
+          const now = Date.now();
+          deltaArrivalTimes.push(now);
+          const cutoff = now - 1_000;
+          for (;;) {
+            const first = deltaArrivalTimes[0];
+            if (first === undefined || first > cutoff) break;
+            deltaArrivalTimes.shift();
+          }
+        };
         const activePluginEvents = pluginEvents;
         const unsubscribePlugins = activePluginEvents
           ? activePluginEvents.subscribe((event) => {
@@ -217,6 +455,8 @@ export const eventRoutes: WireModule = {
               }
               // Plugin frames already passed `events.onPublish` inside the plugin
               // manager (with the plugin-shaped payload), so they go straight out.
+              // Flush any buffered deltas first to preserve stream order.
+              deltaCoalescer?.flushAll();
               pluginSeq += 1;
               const frame = {
                 stream: 'plugin',
@@ -265,12 +505,48 @@ export const eventRoutes: WireModule = {
             });
         };
 
+        deltaCoalescer = new SseDeltaCoalescer({
+          shouldCoalesce: () =>
+            ready && (activeBroadcaster.subscriberCount() > 1 || deltaArrivalTimes.length >= 25),
+          sink: (frames) => {
+            if (aborted) return;
+            // Fast path (no publish hooks): semantic merge of consecutive
+            // same-turn deltas into one frame (fewer bytes + frames), written
+            // as one concatenated write. With hooks, publish per frame so
+            // plugins still see (and may veto/rewrite) every individual item.
+            if (!hasPublishHooks && frames.length > 1) {
+              const merged = mergeCoalescedDeltaFrames(frames);
+              let total = 0;
+              for (const frame of merged) {
+                if (frame.bytes !== undefined) {
+                  total += frame.bytes.byteLength;
+                } else {
+                  total += encodeSseFrame(frame.item, frame.eventId).byteLength;
+                }
+              }
+              const joined = new Uint8Array(total);
+              let offset = 0;
+              for (const frame of merged) {
+                const bytes = frame.bytes ?? encodeSseFrame(frame.item, frame.eventId);
+                joined.set(bytes, offset);
+                offset += bytes.byteLength;
+              }
+              sendRaw(joined);
+              return;
+            }
+            for (const frame of frames) {
+              publishFrame(frame.item, frame.eventId, frame.bytes);
+            }
+          },
+        });
+
         // Pane state is live-only too: same frame rules as plugin frames, so the
         // client keeps its replayable cursor in the core sequence space.
         let paneSeq = Date.now();
         const activePaneEvents = paneEvents ?? clientState.paneEvents;
         const unsubscribePanes = activePaneEvents.subscribe((delivered) => {
           if (aborted) return;
+          deltaCoalescer?.flushAll();
           paneSeq += 1;
           publishFrame(
             {
@@ -288,7 +564,12 @@ export const eventRoutes: WireModule = {
         const emitEncoded = (item: StreamItem, bytes: Uint8Array): void => {
           if (item.seq <= lastSeq) return;
           lastSeq = item.seq;
-          publishFrame(item, String(item.seq), bytes);
+          noteDeltaArrival(item);
+          if (deltaCoalescer !== undefined) {
+            deltaCoalescer.push({ item, eventId: String(item.seq), bytes });
+          } else {
+            publishFrame(item, String(item.seq), bytes);
+          }
         };
 
         const emitRawHistory = (rawItem: Parameters<typeof clientState.decorateStreamItem>[0]): void => {
@@ -317,6 +598,9 @@ export const eventRoutes: WireModule = {
         const abortCleanup = (): void => {
           aborted = true;
           buffered.length = 0;
+          // Drop (do not flush) buffered deltas: the client is gone and a
+          // reconnect replays from its last received seq.
+          deltaCoalescer?.clear();
           unsubscribeCore();
           unsubscribePlugins();
           unsubscribePanes();

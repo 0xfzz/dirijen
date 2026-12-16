@@ -14,6 +14,7 @@ import { Composer } from '../composer/composer.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import { sessionNeedsWarmup } from '../hooks/use-sessions.ts';
+import { appendOptimisticUserMessage } from '../hooks/use-thread.ts';
 import { paneSwipeModeSignal } from '../lib/shell-signals.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
@@ -26,6 +27,7 @@ import {
   clampMobilePage,
   mobilePageCount,
   mobilePageForIndex,
+  mobileVisiblePaneLimit,
   resolveEffectiveTemplate,
   visibleMobileSlice,
 } from './panes.ts';
@@ -116,7 +118,7 @@ export function ThreadPane({
   } = shellState;
   const { onAssignSlotSession, onChangeSizes, onResetSizes, onFocusPane } = actions;
 
-  const { client } = useApp();
+  const { client, events } = useApp();
   const toast = useToast();
   const [snapshotsBySession, setSnapshotsBySession] = useState<Readonly<Record<string, PaneThreadSnapshot>>>(
     {},
@@ -222,7 +224,8 @@ export function ThreadPane({
   }, [gridSlots, paneSessions]);
 
   const isGridView = normalizedCells.length > 1 || savedPaneName !== undefined;
-  const effectiveTemplate = resolveEffectiveTemplate(normalizedCells.length, template);
+  const effectiveTemplate = resolveEffectiveTemplate(normalizedCells.length, template, compact);
+  const mobilePerPage = mobileVisiblePaneLimit(effectiveTemplate);
   const maximizedSession =
     isGridView && maximizedSessionId
       ? paneSessions.find((candidate) => candidate.id === maximizedSessionId)
@@ -241,9 +244,9 @@ export function ThreadPane({
     if (!compact || nextId === undefined) return;
     const idx = normalizedCells.findIndex((c) => c.session?.id === nextId);
     if (idx !== -1) {
-      setMobilePage(mobilePageForIndex(idx));
+      setMobilePage(mobilePageForIndex(idx, mobilePerPage));
     }
-  }, [activeSession?.id, compact, normalizedCells]);
+  }, [activeSession?.id, compact, mobilePerPage, normalizedCells]);
 
   const handleSnapshotChange = useCallback(
     (snapshot: PaneThreadSnapshot) => {
@@ -286,8 +289,8 @@ export function ThreadPane({
     });
   }, []);
 
-  const mobilePagesForHooks = mobilePageCount(normalizedCells.length);
-  const safeMobilePageForHooks = clampMobilePage(mobilePage, normalizedCells.length);
+  const mobilePagesForHooks = mobilePageCount(normalizedCells.length, mobilePerPage);
+  const safeMobilePageForHooks = clampMobilePage(mobilePage, normalizedCells.length, mobilePerPage);
   const canSwipeMobile =
     compact &&
     mobilePagesForHooks > 1 &&
@@ -365,8 +368,8 @@ export function ThreadPane({
   }
 
   const now = Date.now();
-  const mobilePages = mobilePageCount(normalizedCells.length);
-  const safeMobilePage = clampMobilePage(mobilePage, normalizedCells.length);
+  const mobilePages = mobilePageCount(normalizedCells.length, mobilePerPage);
+  const safeMobilePage = clampMobilePage(mobilePage, normalizedCells.length, mobilePerPage);
   const keyboardFocusedPane = keyboardCollapsed && activeSession !== undefined;
   const activeSlotIndex =
     activeSession !== undefined
@@ -381,7 +384,7 @@ export function ThreadPane({
       : keyboardFocusedPane && activeSession !== undefined
         ? [{ slotIndex: activeSlotIndex, session: activeSession }]
         : compact && isGridView
-          ? visibleMobileSlice(normalizedCells, safeMobilePage)
+          ? visibleMobileSlice(normalizedCells, safeMobilePage, mobilePerPage)
           : normalizedCells;
 
   const activeWaitingCount = activeSession
@@ -493,7 +496,9 @@ export function ThreadPane({
               : keyboardFocusedPane
                 ? 'mobile-keyboard'
                 : compact && isGridView
-                  ? 'mobile-1'
+                  ? effectiveTemplate === 'rows-2'
+                    ? 'rows-2'
+                    : 'mobile-1'
                   : effectiveTemplate
           }
           data-pane-count={normalizedCells.length}
@@ -582,6 +587,16 @@ export function ThreadPane({
                 sessionId={activeSession.id}
                 session={activeSession}
                 busy={sessionIsBusy(activeSession.state)}
+                onOptimisticSubmit={(sid, text, attachments, clientRequestId) => {
+                  const optimistic = appendOptimisticUserMessage(
+                    events,
+                    sid,
+                    text,
+                    attachments.map((a) => ({ id: a.id, name: a.name, mediaType: a.mediaType })),
+                    clientRequestId,
+                  );
+                  return optimistic === null ? null : () => optimistic.discard();
+                }}
                 topTray={
                   paneSummaries.length > 1 && (!compact || keyboardFocusedPane) ? (
                     <ComposerTargetStrip

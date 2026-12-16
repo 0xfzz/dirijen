@@ -70,11 +70,11 @@ export function ensureHostGlobals(): void {
     '@dirijen/web-sdk/client/plugins/react': WebSdkClientPluginsReact,
   };
 
-  (window as unknown as { __DIRIJEN_HOST__?: unknown }).__DIRIJEN_HOST__ = {
+  Reflect.set(window, '__DIRIJEN_HOST__', {
     version: '0.1.0',
     modules: hostModules,
     resolve(specifier: string) {
       return hostModules[specifier] ?? null;
     },
-  };
+  });
 }

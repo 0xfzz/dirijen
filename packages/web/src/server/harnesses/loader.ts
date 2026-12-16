@@ -15,8 +15,8 @@
  * it, re-importing an edited wrapper returns the module the process already has.
  */
 
-import type { AgentAdapter } from '@dirijen/core';
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
+import type { AgentAdapter } from '@dirijen/protocol';
 import { importContainedModule, resolveContainedEntry } from '../shared/module-loader.ts';
 import type { DiscoveredHarness } from './discovery.ts';
 

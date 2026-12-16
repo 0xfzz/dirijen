@@ -321,91 +321,81 @@ export async function openFileDownload(options: {
   if (!opened.ok) return failure(opened.code, opened.message);
   const { handle, size } = opened;
 
-  try {
-    if (size > DOWNLOAD_MAX_BYTES) {
-      await handle.close();
-      return failure('too_large', 'file is too large to preview or download');
-    }
-
-    const range = parseSingleByteRange(options.range, size);
-    const mime = mimeTypeFor(options.path);
-    const disposition = options.attachment || forcesAttachment(mime) ? 'attachment' : 'inline';
-    const headers: Record<string, string> = {
-      'content-type': mime ?? 'application/octet-stream',
-      'accept-ranges': 'bytes',
-      'content-disposition': `${disposition}; filename="${attachmentName(options.path)}"`,
-      'x-content-type-options': 'nosniff',
-      'cache-control': 'private, no-store',
-    };
-    if (range === null) {
-      headers['content-length'] = String(size);
-    } else {
-      headers['content-range'] = `bytes ${range.start}-${range.end}/${size}`;
-      headers['content-length'] = String(range.end - range.start + 1);
-    }
-
-    let closing: Promise<void> | undefined;
-    const close = (): Promise<void> => {
-      closing ??= handle.close();
-      return closing;
-    };
-
-    const STREAM_CHUNK_BYTES = 64 * 1024;
-    let position = range?.start ?? 0;
-    const endOffset = range?.end ?? size - 1;
-
-    const stream =
-      size === 0
-        ? new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.close();
-              void close().catch(() => {});
-            },
-          })
-        : new ReadableStream<Uint8Array>({
-            async pull(controller) {
-              try {
-                const remaining = endOffset - position + 1;
-                if (remaining <= 0) {
-                  controller.close();
-                  await close();
-                  return;
-                }
-                const toRead = Math.min(STREAM_CHUNK_BYTES, remaining);
-                const chunk = new Uint8Array(toRead);
-                const { bytesRead } = await handle.read(chunk, 0, toRead, position);
-                if (bytesRead <= 0) {
-                  controller.close();
-                  await close();
-                  return;
-                }
-                position += bytesRead;
-                controller.enqueue(bytesRead === toRead ? chunk : chunk.subarray(0, bytesRead));
-                if (position > endOffset) {
-                  controller.close();
-                  await close();
-                }
-              } catch (error) {
-                await close().catch(() => {});
-                controller.error(error);
-              }
-            },
-            async cancel() {
-              await close().catch(() => {});
-            },
-          });
-
-    return {
-      ok: true,
-      download: {
-        status: range === null ? 200 : 206,
-        headers,
-        stream,
-        close,
-      },
-    };
-  } catch (error) {
+  if (size > DOWNLOAD_MAX_BYTES) {
     await handle.close();
-    throw error;
+    return failure('too_large', 'file is too large to preview or download');
   }
+
+  const range = parseSingleByteRange(options.range, size);
+  const mime = mimeTypeFor(options.path);
+  const disposition = options.attachment || forcesAttachment(mime) ? 'attachment' : 'inline';
+  const headers: Record<string, string> = {
+    'content-type': mime ?? 'application/octet-stream',
+    'accept-ranges': 'bytes',
+    'content-disposition': `${disposition}; filename="${attachmentName(options.path)}"`,
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'private, no-store',
+  };
+  if (range === null) {
+    headers['content-length'] = String(size);
+  } else {
+    headers['content-range'] = `bytes ${range.start}-${range.end}/${size}`;
+    headers['content-length'] = String(range.end - range.start + 1);
+  }
+
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closing ??= handle.close();
+    return closing;
+  };
+
+  const STREAM_CHUNK_BYTES = 64 * 1024;
+  let position = range?.start ?? 0;
+  const endOffset = range?.end ?? size - 1;
+
+  const stream =
+    size === 0
+      ? new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.close();
+            void close().catch(() => {});
+          },
+        })
+      : new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              const remaining = endOffset - position + 1;
+              const toRead = Math.min(STREAM_CHUNK_BYTES, remaining);
+              const chunk = new Uint8Array(toRead);
+              const { bytesRead } = await handle.read(chunk, 0, toRead, position);
+              if (bytesRead <= 0) {
+                controller.close();
+                await close();
+                return;
+              }
+              position += bytesRead;
+              controller.enqueue(bytesRead === toRead ? chunk : chunk.subarray(0, bytesRead));
+              if (position > endOffset) {
+                controller.close();
+                await close();
+              }
+            } catch (error) {
+              await close().catch(() => {});
+              controller.error(error);
+            }
+          },
+          async cancel() {
+            await close().catch(() => {});
+          },
+        });
+
+  return {
+    ok: true,
+    download: {
+      status: range === null ? 200 : 206,
+      headers,
+      stream,
+      close,
+    },
+  };
 }

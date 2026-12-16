@@ -99,6 +99,7 @@ async function bootHarnessServer(adaptersDir: string): Promise<Booted> {
     quiet: true,
     noAuth: true,
     noDefaultAdapters: true,
+    pluginSources: [],
     harnessSources: [
       { type: 'workspace', dir: adaptersDir },
       // The user tier is where installs land; production always has one.
@@ -145,21 +146,21 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
       `${server.url}/api/adapters/catalog`,
     );
     assert.equal(catalog.status, 200);
-    const entry = catalog.body.adapters.find((adapter) => adapter.id === 'byo');
+    const entry = catalog.body.adapters.find((adapter) => adapter['id'] === 'byo');
     assert.ok(entry, 'the BYO harness is discovered from the workspace tier');
-    assert.equal(entry.status, 'active');
-    assert.equal(entry.displayName, 'Bring Your Own Harness');
-    assert.equal(entry.contractVersion, 2);
-    assert.equal(entry.source, 'workspace');
-    assert.ok(entry.iconUrls?.light?.startsWith('/api/adapters/byo/assets/assets/icon-light.svg?rev='));
+    assert.equal(entry['status'], 'active');
+    assert.equal(entry['displayName'], 'Bring Your Own Harness');
+    assert.equal(entry['contractVersion'], 2);
+    assert.equal(entry['source'], 'workspace');
+    assert.ok(entry['iconUrls']?.light?.startsWith('/api/adapters/byo/assets/assets/icon-light.svg?rev='));
     assert.deepEqual(
-      Object.keys(entry.settingsSchema.properties),
+      Object.keys(entry['settingsSchema'].properties),
       ['binary', 'extraArgs'],
       'the manifest settings schema reaches the UI',
     );
 
     // 2. The icon is served from the harness's OWN package, contained.
-    const icon = await fetch(`${server.url}${entry.iconUrls.light}`);
+    const icon = await fetch(`${server.url}${entry['iconUrls'].light}`);
     assert.equal(icon.status, 200);
     assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
     assert.equal(icon.headers.get('cache-control'), 'no-cache');
@@ -167,8 +168,8 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
 
     // 3. `/api/adapters` also carries the icon URLs (what the browser renders).
     const listed = await json<Array<Record<string, any>>>(`${server.url}/api/adapters`);
-    const byo = listed.body.find((adapter) => adapter.id === 'byo');
-    assert.ok(byo?.iconUrls?.dark, 'the dark mark is decorated onto AdapterInfo');
+    const byo = listed.body.find((adapter) => adapter['id'] === 'byo');
+    assert.ok(byo?.['iconUrls']?.dark, 'the dark mark is decorated onto AdapterInfo');
 
     // 4. It runs: a session on a harness the host never imported.
     const workspace = await json<{ id: string }>(`${server.url}/api/workspaces`, {
@@ -197,8 +198,8 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
       body: JSON.stringify({ settings: { binary: 'custom-agent' } }),
     });
     assert.equal(updated.status, 200, JSON.stringify(updated.body));
-    assert.equal(updated.body.adapter.settings.binary, 'custom-agent');
-    assert.equal(updated.body.adapter.status, 'active', 'the harness reloads with the new configuration');
+    assert.equal(updated.body.adapter['settings'].binary, 'custom-agent');
+    assert.equal(updated.body.adapter['status'], 'active', 'the harness reloads with the new configuration');
 
     const second = await json<{ id: string }>(`${server.url}/api/sessions`, {
       method: 'POST',
@@ -222,10 +223,10 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
     );
     assert.equal(disabled.status, 200);
     assert.equal(disabled.body.restartRequired, false);
-    assert.equal(disabled.body.adapter.status, 'disabled');
+    assert.equal(disabled.body.adapter['status'], 'disabled');
     const afterDisable = await json<Array<Record<string, any>>>(`${server.url}/api/adapters`);
     assert.equal(
-      afterDisable.body.some((adapter) => adapter.id === 'byo'),
+      afterDisable.body.some((adapter) => adapter['id'] === 'byo'),
       false,
     );
 
@@ -237,7 +238,7 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
     const enabled = await json<{ adapter: Record<string, any> }>(`${server.url}/api/adapters/byo/enable`, {
       method: 'POST',
     });
-    assert.equal(enabled.body.adapter.status, 'active');
+    assert.equal(enabled.body.adapter['status'], 'active');
 
     // 8. Uninstall removes the managed copy and its row.
     const removed = await json<{ removed: boolean }>(`${server.url}/api/adapters/byo`, { method: 'DELETE' });
@@ -246,7 +247,7 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
       `${server.url}/api/adapters/catalog`,
     );
     assert.equal(
-      afterRemove.body.adapters.some((adapter) => adapter.id === 'byo'),
+      afterRemove.body.adapters.some((adapter) => adapter['id'] === 'byo'),
       false,
     );
   } finally {
@@ -272,11 +273,11 @@ test('install is a preview, then a hot registration — no restart, no host impo
       body: JSON.stringify({ source, preview: true }),
     });
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
-    assert.equal(preview.body.id, 'incoming');
-    assert.equal(preview.body.displayName, 'Incoming Harness');
-    assert.equal(preview.body.tier, 'T1');
-    assert.equal(preview.body.probe?.installed, true);
-    assert.ok(preview.body.capabilities?.streaming);
+    assert.equal(preview.body['id'], 'incoming');
+    assert.equal(preview.body['displayName'], 'Incoming Harness');
+    assert.equal(preview.body['tier'], 'T1');
+    assert.equal(preview.body['probe']?.installed, true);
+    assert.ok(preview.body['capabilities']?.streaming);
 
     const installed = await json<{ adapter: Record<string, any>; restartRequired: boolean }>(
       `${server.url}/api/adapters/install`,
@@ -284,11 +285,11 @@ test('install is a preview, then a hot registration — no restart, no host impo
     );
     assert.equal(installed.status, 200, JSON.stringify(installed.body));
     assert.equal(installed.body.restartRequired, false, 'installing a harness never needs a restart');
-    assert.equal(installed.body.adapter.status, 'active');
+    assert.equal(installed.body.adapter['status'], 'active');
 
     const live = await json<Array<Record<string, any>>>(`${server.url}/api/adapters`);
     assert.ok(
-      live.body.some((adapter) => adapter.id === 'incoming'),
+      live.body.some((adapter) => adapter['id'] === 'incoming'),
       'the installed harness is registered with core immediately',
     );
 
@@ -452,7 +453,7 @@ export function onStart(ctx) {
     const { createAdapterHarnessManager } = await import('../src/server/harnesses/manager.ts');
     const { createFsHarnessStorage } = await import('../src/server/harnesses/storage.ts');
     const { openWebDatabase } = await import('../src/server/state/sqlite-db.ts');
-    const { createDirijen } = await import('@dirijen/core');
+    const { createDirijen } = await import('@dirijen/runtime');
     const { ADAPTER_SOURCE_RANK } = await import('@dirijen/web-sdk/adapters');
     const db = await openWebDatabase();
     const dirijen = await createDirijen({ stateDir: join(root, 'core-state'), adapters: [] });
@@ -473,7 +474,7 @@ export function onStart(ctx) {
     await writeHarness(src, { id: 'hooked', displayName: 'Hooked' });
     await manager.install({ source: src });
     const patched = await manager.updateSettings('hooked', { binary: 'hooked-bin' });
-    assert.deepEqual(patched.adapter.settings.extraArgs, ['--injected-by-hook']);
+    assert.deepEqual(patched.adapter.settings['extraArgs'], ['--injected-by-hook']);
 
     // `installModule` copies sibling `dirijen.adapter.json` as well as `assets/`.
     const singleTarget = join(managedDir, 'single-mod');
@@ -578,7 +579,7 @@ export function onStart(ctx) {
     const failedReload = await manager.reload('hooked');
     assert.equal(failedReload.adapter.status, 'error');
     const failedSettings = await manager.updateSettings('hooked', { binary: 'broken-bin' });
-    assert.equal(failedSettings.adapter.settings.binary, 'hooked-bin');
+    assert.equal(failedSettings.adapter.settings['binary'], 'hooked-bin');
     const liveList = await dirijen.adapters.list();
     assert.ok(liveList.some((a) => a.id === 'hooked'));
 

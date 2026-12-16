@@ -21,11 +21,16 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, watch } from 'node:fs';
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
 import { createDefaultBundler } from '@dirijen/web-sdk/dev';
+
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SRC = join(ROOT, 'src', 'client');
@@ -56,6 +61,15 @@ const ENTRY = arg('entry', join(SRC, 'main.tsx'));
 let PUBLIC = arg('out', join(ROOT, 'public'));
 /** Staging sibling while a production build runs; `null` in `--watch` (in-place dev builds). */
 let STAGED_PUBLIC = null;
+
+/**
+ * Only the bare production invocation may write repo-level build artifacts
+ * (`.artifact/benchmarks/metafile-latest.json`): `--entry`/`--out` smoke
+ * builds (as the tests spawn) and `--watch` must never clobber the artifact
+ * the benchmark gate reads with a throwaway temp metafile.
+ */
+const isProductionBuild =
+  !WATCH && !process.argv.includes('--entry') && !process.argv.includes('--out');
 
 /** Assets the previous (vanilla) UI owned. They must not survive into the shell. */
 const STALE = ['ui', 'styles.css'];
@@ -95,7 +109,9 @@ export const ICON_ASSETS = [
  */
 export const SHELL_ASSETS = [
   { name: 'app.js', versioned: true, hashed: true },
-  { name: 'app.js.map', versioned: false, hashed: false },
+  // No production source maps in the served root: they are build artifacts for
+  // local debugging only and previously shipped ~79 MB of `.map` files under
+  // `public/` where every remote user could download them.
   { name: 'globals.css', versioned: true, hashed: true },
   { name: 'index.html', versioned: false, hashed: true },
   { name: 'theme-init.js', versioned: true, hashed: true },
@@ -135,8 +151,96 @@ const aliasAt = {
   },
 };
 
-/** Fail the build rather than ship a bundle nobody noticed was enormous. */
-const BUDGET = { warn: 700 * 1024, fail: 1400 * 1024 };
+/**
+ * Fail the build rather than ship a bundle nobody noticed was enormous.
+ * These are regression guards around the current measured shell (app.js
+ * ≈124 KB raw with React 19, which sets a hard floor); the bundle bench
+ * enforces the same numbers as hard gates.
+ */
+const BUDGET = { warn: 130 * 1024, fail: 160 * 1024 };
+const PUBLIC_TOTAL_MAX_BYTES = 5 * 1024 * 1024;
+
+const PHOSPHOR_WEIGHTS = ['bold', 'duotone', 'fill', 'light', 'regular', 'thin'];
+
+/**
+ * Scan client + web-sdk sources for explicit non-regular Phosphor icon weights
+ * so `phosphorWeightsPlugin` strips unused SVG paths from `@phosphor-icons/react/dist/defs/*.es.js`
+ * (~215 KB raw / ~60 KB Brotli cold-boot savings).
+ */
+async function collectAllowedWeightsByIcon() {
+  const perIcon = new Map();
+  const wildcardWeights = new Set(['regular']);
+  const scanDirs = [SRC, join(ROOT, '..', 'web-sdk', 'src')];
+
+  async function walk(dir) {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full);
+      } else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name)) {
+        const text = await readFile(full, 'utf8');
+        if (!text.includes('weight=') && !text.includes('phosphor-icons')) continue;
+        const fileWeights = new Set();
+        for (const w of PHOSPHOR_WEIGHTS) {
+          if (w !== 'regular' && new RegExp(`weight\\s*=[^\\n]*['"]${w}['"]`).test(text)) {
+            fileWeights.add(w);
+          }
+        }
+        if (fileWeights.size === 0) continue;
+        if (/<Icon\b/.test(text) || full.includes('/attention/')) {
+          for (const w of fileWeights) wildcardWeights.add(w);
+        }
+        const importMatch = text.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]@phosphor-icons\/react['"]/g);
+        for (const m of importMatch) {
+          for (const spec of m[1].split(',')) {
+            const name = spec.trim().split(/\s+as\s+/)[0]?.trim();
+            if (!name) continue;
+            const set = perIcon.get(name) ?? new Set(['regular']);
+            for (const w of fileWeights) set.add(w);
+            perIcon.set(name, set);
+          }
+        }
+      }
+    }
+  }
+
+  await Promise.all(scanDirs.map((d) => walk(d)));
+  return { perIcon, wildcardWeights };
+}
+
+function createPhosphorWeightsPlugin(allowed) {
+  return {
+    name: 'phosphor-weights',
+    setup(builder) {
+      builder.onLoad({ filter: /@phosphor-icons\/react\/dist\/defs\/[^/]+\.es\.js$/ }, async (args) => {
+        const iconName = args.path.split('/').pop()?.replace(/\.es\.js$/, '') ?? '';
+        const keep = new Set(allowed.wildcardWeights);
+        const iconSpecific = allowed.perIcon.get(iconName);
+        if (iconSpecific) {
+          for (const w of iconSpecific) keep.add(w);
+        }
+        let code = await readFile(args.path, 'utf8');
+        for (const w of PHOSPHOR_WEIGHTS) {
+          if (keep.has(w)) continue;
+          const entryRe = new RegExp(`\\n\\s*\\[\\s*"${w}",[\\s\\S]*?\\n\\s*\\],?`, 'g');
+          code = code.replace(entryRe, '');
+        }
+        return { contents: code, loader: 'js' };
+      });
+      builder.onLoad({ filter: /@phosphor-icons\/react\/dist\/lib\/(?:IconBase|SSRBase)\.es\.js$/ }, async (args) => {
+        let code = await readFile(args.path, 'utf8');
+        code = code.replace(/(\w+\.get\([^)]+\))/g, '($1 ?? m.get("regular"))');
+        return { contents: code, loader: 'js' };
+      });
+    },
+  };
+}
 
 async function sizeOf(path) {
   try {
@@ -203,33 +307,151 @@ async function clean() {
   await rm(join(PUBLIC, 'icons'), { recursive: true, force: true });
   await rm(join(PUBLIC, 'chunks'), { recursive: true, force: true });
   await rm(join(PUBLIC, 'assets'), { recursive: true, force: true });
+  await rm(join(PUBLIC, 'file-viewer'), { recursive: true, force: true });
+  await removeSourceMaps(PUBLIC);
 }
 
-/** Stage self-hosted @file-viewer worker/WASM/font runtime assets into `public/file-viewer/`. */
-async function stageFileViewerAssets() {
-  if (process.argv.includes('--entry')) return;
-  const require = createRequire(import.meta.url);
-  let copyVersion = '';
+/** Delete every `*.map` under `dir` — production maps must never reach the web root. */
+async function removeSourceMaps(dir) {
+  let entries;
   try {
-    const manifest = JSON.parse(readFileSync(require.resolve('file-viewer-copy-assets/package.json'), 'utf8'));
-    copyVersion = typeof manifest.version === 'string' ? manifest.version : '';
+    entries = await readdir(dir, { withFileTypes: true });
   } catch {
     return;
   }
-  const targetDir = join(PUBLIC, 'file-viewer');
-  const receiptPath = join(targetDir, 'file-viewer-copy-assets.receipt.json');
-  if (copyVersion && existsSync(receiptPath)) {
-    try {
-      const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
-      if (receipt?.packageVersion === copyVersion && existsSync(join(targetDir, 'flyfish-viewer-assets.json'))) {
-        return;
-      }
-    } catch {
-      // Re-copy if receipt cannot be parsed.
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) await removeSourceMaps(full);
+    else if (entry.isFile() && entry.name.endsWith('.map')) await rm(full, { force: true });
+  }
+}
+
+/** Sum raw (non-.br/.gz) asset bytes under `dir` to enforce the < 5 MB public/ budget. */
+export async function measurePublicRawBytes(dir = PUBLIC) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let total = 0;
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      total += await measurePublicRawBytes(full);
+    } else if (entry.isFile() && !entry.name.endsWith('.br') && !entry.name.endsWith('.gz')) {
+      total += (await stat(full)).size;
     }
   }
-  const { copyFileViewerAssets } = await import('file-viewer-copy-assets');
-  await copyFileViewerAssets({ targetDir });
+  return total;
+}
+
+const PRECOMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|wasm|webmanifest)$/i;
+const PRECOMPRESS_SKIP = new Set(['sw.js']);
+/**
+ * Largest asset read whole into memory for compression. 32 MB covers the
+ * biggest staged viewer WASM (the ~27 MB Typst compiler) while bounding the
+ * `PRECOMPRESS_CONCURRENCY` in-flight buffers; anything larger still ships
+ * identity from `static.ts` rather than being compressed at runtime.
+ */
+const PRECOMPRESS_MAX_BYTES = 32 * 1024 * 1024;
+const PRECOMPRESS_CONCURRENCY = 8;
+
+/** Collect precompressible files under `dir` (with sizes, for scheduling). */
+async function collectPrecompressibleAssets(dir, relative, queue) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const rel = relative === '' ? entry.name : `${relative}/${entry.name}`;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await collectPrecompressibleAssets(full, rel, queue);
+    } else if (
+      entry.isFile() &&
+      PRECOMPRESSIBLE.test(entry.name) &&
+      !PRECOMPRESS_SKIP.has(rel) &&
+      !entry.name.endsWith('.br') &&
+      !entry.name.endsWith('.gz')
+    ) {
+      const info = await stat(full).catch(() => null);
+      if (info !== null && info.size >= 512 && info.size <= PRECOMPRESS_MAX_BYTES) {
+        queue.push({ path: full, name: entry.name, size: info.size });
+      }
+    }
+  }
+}
+
+/**
+ * Precompress the hot shell/chunk assets at build time (`.br` + `.gz`
+ * siblings) so the server streams ready-made bytes instead of burning CPU
+ * and an 8 MB in-memory cache on runtime `zlib` per worker. The `file-viewer`
+ * tree is included: its JS/JSON/SVG text assets and WASM modules
+ * (`application/wasm` is compressible, and `static.ts` treats it as such)
+ * are exactly the large payloads a remote link must not send identity.
+ *
+ * Scheduling is a flat worker queue, largest-first: the previous
+ * per-directory batching processed sibling directories serially and let a
+ * batch's slowest (multi-MB WASM) job idle the other slots, which cost
+ * ~15 s on the viewer tree alone. Largest-first starts the long brotli
+ * jobs immediately and keeps every worker busy down to the last small SVG.
+ */
+export async function precompressAssets(dir) {
+  const queue = [];
+  await collectPrecompressibleAssets(dir, '', queue);
+  queue.sort((a, b) => b.size - a.size);
+  let files = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < queue.length) {
+      const item = queue[next];
+      next += 1;
+      if (item === undefined) return;
+      const { path, name } = item;
+      try {
+        const raw = await readFile(path);
+        // Brotli quality by payload: CSS/HTML (small, boot-critical) stay 6.
+        // JS/text use 4, and WASM uses 3 — brotli at 5 costs ~2.2 s on the
+        // 27 MB Typst compiler WASM vs ~0.7 s at 3 (9.9 MB vs 8.8 MB out,
+        // still ~63% below identity), and the viewer tree would otherwise
+        // push the whole build past the bench wall-time gate.
+        const quality = /\.wasm$/i.test(name) ? 3 : /\.(?:css|html)$/i.test(name) ? 6 : 4;
+        const [br, gz] = await Promise.all([
+          brotliCompressAsync(raw, {
+            params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality },
+          }),
+          gzipAsync(raw, { level: 6 }),
+        ]);
+        await writeFile(`${path}.br`, br);
+        await writeFile(`${path}.gz`, gz);
+        files += 1;
+      } catch {
+        // Best-effort optimization layer over a freshly staged tree: a file
+        // that vanished or failed to compress simply ships without a sibling
+        // (`static.ts` falls back to bounded runtime/identity serving).
+      }
+    }
+  };
+  const workers = Math.min(PRECOMPRESS_CONCURRENCY, queue.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return files;
+}
+
+/** Copy the minified `pdfjs-dist` worker once into `public/chunks/pdf.worker.mjs`. */
+async function stagePdfWorker() {
+  if (process.argv.includes('--entry')) return;
+  const require = createRequire(import.meta.url);
+  let workerPath;
+  try {
+    workerPath = require.resolve('pdfjs-dist/build/pdf.worker.min.mjs');
+  } catch {
+    return;
+  }
+  await mkdir(join(PUBLIC, 'chunks'), { recursive: true });
+  await copyFile(workerPath, join(PUBLIC, 'chunks', 'pdf.worker.mjs'));
 }
 
 /**
@@ -343,12 +565,40 @@ export function assertShellVersioning(html, precache) {
   }
 }
 
+/**
+ * Static JS chunks imported eagerly by `app.js` (relative `./chunks/...`
+ * import statements emitted by Bun's splitter; dynamic `import(...)` lazy
+ * chunks are excluded because they must NOT be preloaded at boot).
+ */
+async function eagerStaticChunkUrls() {
+  let appSource;
+  try {
+    appSource = await readFile(join(PUBLIC, 'app.js'), 'utf8');
+  } catch {
+    return [];
+  }
+  const urls = new Set();
+  for (const match of appSource.matchAll(/(?:from|import)\s*["']\.\/(chunks\/[^"']+\.js)["']/g)) {
+    if (match[1] !== undefined) urls.add(`/${match[1]}`);
+  }
+  // Chunks are content-hashed filenames (`main-<hash>.js`) so URLs are stable
+  // and immutable; preloading lets the browser fetch them in parallel with
+  // app.js instead of discovering each chunk only after app.js parses.
+  return [...urls].sort();
+}
+
 /** Rewrite the HTML template so every bundle URL carries its build version. */
 async function emitIndex(versions) {
   const { html, seen } = versionShellUrls(await readFile(join(ROOT, 'index.html'), 'utf8'), versions);
   const missing = VERSIONED_ASSETS.filter((asset) => !seen.has(asset.name)).map((asset) => asset.name);
   if (missing.length > 0) throw new Error(`index.html does not reference shell assets: ${missing.join(', ')}`);
-  await writeFile(join(PUBLIC, 'index.html'), html);
+  const chunkUrls = await eagerStaticChunkUrls();
+  const preloadTags = chunkUrls
+    .map((url) => `  <link rel="modulepreload" href="${url}" />\n`)
+    .join('');
+  const withPreloads =
+    preloadTags === '' ? html : html.replace('</head>', `${preloadTags}</head>`);
+  await writeFile(join(PUBLIC, 'index.html'), withPreloads);
 }
 
 function precacheUrls(versionOf) {
@@ -387,6 +637,7 @@ async function main() {
 
   const started = Date.now();
   const bundler = await createDefaultBundler();
+  const phosphorWeights = createPhosphorWeightsPlugin(await collectAllowedWeightsByIcon());
   if (WATCH) {
     const buildDevOnce = async () => {
       await bundler.build({
@@ -396,11 +647,11 @@ async function main() {
         minify: false,
         sourcemap: 'inline',
         splitting: true,
-        plugins: [aliasAt],
+        plugins: [aliasAt, phosphorWeights],
         define: { 'process.env.NODE_ENV': JSON.stringify('development') },
       });
       buildCss();
-      await stageFileViewerAssets();
+      await stagePdfWorker();
       await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
       await copyFile(join(ROOT, 'index.html'), join(PUBLIC, 'index.html'));
       // Registration is disabled in development, but keeping `public/` complete
@@ -449,18 +700,34 @@ async function main() {
     return;
   }
 
+  let metafileSummary = null;
   await bundler.build({
     entry: ENTRY,
     outfile: join(PUBLIC, 'app.js'),
     target: 'browser',
     minify: true,
-    sourcemap: true,
+    sourcemap: false,
     splitting: true,
-    plugins: [aliasAt],
+    plugins: [aliasAt, phosphorWeights],
     define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    metafile: true,
+    onMetafile: (summary) => {
+      metafileSummary = summary;
+    },
   });
+  // Repo-level benchmark artifact: production builds only. A smoke/test
+  // build (`--entry`/`--out`) writes its metafile nowhere rather than
+  // clobbering `metafile-latest.json` with a throwaway temp entry.
+  if (metafileSummary !== null && isProductionBuild) {
+    const artifactDir = join(ROOT, '..', '..', '.artifact', 'benchmarks');
+    await mkdir(artifactDir, { recursive: true });
+    await writeFile(
+      join(artifactDir, 'metafile-latest.json'),
+      `${JSON.stringify({ generatedAt: new Date().toISOString(), outputs: metafileSummary.outputs }, null, 2)}\n`,
+    );
+  }
   buildCss();
-  await stageFileViewerAssets();
+  await stagePdfWorker();
 
   // The HTML entry and pre-paint theme helper are served statically (strict CSP: no inline scripts).
   await copyFile(join(SRC, 'theme', 'prepaint.js'), join(PUBLIC, 'theme-init.js'));
@@ -475,10 +742,13 @@ async function main() {
   await emitIndex(versions);
   const precache = shellPrecache(versions);
   await emitPwa(await shellVersion(), precache);
+  await removeSourceMaps(PUBLIC);
+  const precompressedCount = await precompressAssets(PUBLIC);
 
   const bundle = await sizeOf(join(PUBLIC, 'app.js'));
   const css = await sizeOf(join(PUBLIC, 'globals.css'));
   const worker = await sizeOf(join(PUBLIC, 'sw.js'));
+  const totalRawBytes = await measurePublicRawBytes(PUBLIC);
 
   // Over the hard budget the build FAILS without publishing: the live shell
   // keeps serving the previous complete build instead of being half-swapped.
@@ -486,6 +756,14 @@ async function main() {
     await rm(PUBLIC, { recursive: true, force: true });
     STAGED_PUBLIC = null;
     process.stderr.write(`\n  app.js exceeds the hard budget (${kb(BUDGET.fail)})\n\n`);
+    process.exit(1);
+  }
+  if (isProductionBuild && totalRawBytes > PUBLIC_TOTAL_MAX_BYTES) {
+    await rm(PUBLIC, { recursive: true, force: true });
+    STAGED_PUBLIC = null;
+    process.stderr.write(
+      `\n  public/ raw footprint (${(totalRawBytes / (1024 * 1024)).toFixed(2)} MB) exceeds hard 5.00 MB limit\n\n`,
+    );
     process.exit(1);
   }
 
@@ -515,7 +793,14 @@ async function main() {
     `  public/globals.css  ${kb(css)}`,
     `  public/index.html   ${kb(html.length)}`,
     `  public/sw.js        ${kb(worker)}`,
+    `  public/ total (raw) ${(totalRawBytes / (1024 * 1024)).toFixed(2)} MB`,
+    `  precompressed       ${precompressedCount} assets (.br/.gz siblings)`,
   ];
+  const entryOutput = metafileSummary?.outputs.find((output) => output.path.endsWith('app.js'));
+  const topInput = entryOutput?.topInputs[0];
+  if (topInput !== undefined) {
+    lines.push(`  metafile top input  ${topInput.path} (${kb(topInput.bytesInOutput)} of app.js)`);
+  }
 
   if (bundle > BUDGET.warn) {
     lines.push(`  warning: app.js is over the soft budget (${kb(BUDGET.warn)})`);

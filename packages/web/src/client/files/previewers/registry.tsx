@@ -5,7 +5,6 @@ import { PluginErrorBoundary } from '@dirijen/web-sdk/ui';
 import { type ReactNode, useMemo } from 'react';
 import { CodePreview } from '../code-preview.tsx';
 import { CsvPreview } from './csv-preview.tsx';
-import { FlyfishPreview } from './flyfish-preview.tsx';
 import { MarkdownPreview } from './markdown-preview.tsx';
 import { MediaPreview } from './media-preview.tsx';
 import {
@@ -15,6 +14,7 @@ import {
   type FilePreviewRegistry,
   unsupportedFilePreviewSpec,
 } from './types.tsx';
+import { UniversalPreview } from './universal-preview.tsx';
 import { UnsupportedPreview } from './unsupported-preview.tsx';
 import { VisualOrSourcePreview } from './visual-source-preview.tsx';
 
@@ -34,7 +34,7 @@ function renderWithTruncationBanner(truncated: boolean, children: ReactNode): Re
 export const universalFilePreviewAdapter: FilePreviewAdapter = {
   ...unsupportedFilePreviewSpec,
   render: ({ sessionId, file, inlineUrl, downloadUrl, mentionLabel }) => (
-    <FlyfishPreview
+    <UniversalPreview
       key={file.path}
       sessionId={sessionId}
       file={file}
@@ -51,7 +51,7 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
   {
     ...defaultFilePreviewSpecs.image,
     render: ({ sessionId, file, inlineUrl, downloadUrl, mentionLabel }) => (
-      <FlyfishPreview
+      <UniversalPreview
         key={file.path}
         sessionId={sessionId}
         file={file}
@@ -78,7 +78,7 @@ export const defaultFilePreviewAdapters: readonly FilePreviewAdapter[] = [
   {
     ...defaultFilePreviewSpecs.pdf,
     render: ({ sessionId, file, inlineUrl, downloadUrl, mentionLabel }) => (
-      <FlyfishPreview
+      <UniversalPreview
         key={file.path}
         sessionId={sessionId}
         file={file}

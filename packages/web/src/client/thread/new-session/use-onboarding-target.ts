@@ -113,9 +113,17 @@ export function useOnboardingTarget({
   }, [creatingWorkspace, newWorkspaceName, workspaceId, workspaceTouched, workspaces]);
 
   // Fill working folder from serverCwd if still blank once server info arrives.
+  // Never fight a user edit: once the user types/picks a folder (even to
+  // clear the field), the blank-fill must not resurrect serverCwd — under
+  // load that race appended typed text to the refilled path.
   useEffect(() => {
-    if (cwd.trim() === '' && serverCwd !== '') setCwd(serverCwd);
-  }, [cwd, serverCwd]);
+    if (!cwdTouched && cwd.trim() === '' && serverCwd !== '') setCwd(serverCwd);
+  }, [cwd, cwdTouched, serverCwd]);
+
+  const handleCwdChange = useCallback((next: string) => {
+    setCwdTouched(true);
+    setCwd(next);
+  }, []);
 
   // Apply explicit incoming draft requests (from sidebar "+ New chat", workspace "+", or worktree creation).
   useEffect(() => {
@@ -337,7 +345,7 @@ export function useOnboardingTarget({
       createDir,
       onPopoverOpenChange: setFolderPopoverOpen,
       onBrowserOpenChange: setBrowserOpen,
-      onCwdChange: setCwd,
+      onCwdChange: handleCwdChange,
       onBlur: () => setCwdTouched(true),
     },
   };

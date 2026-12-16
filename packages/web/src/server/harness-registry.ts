@@ -7,8 +7,8 @@
  * providers never pulls the concrete wrapper packages into the module graph.
  */
 
-import type { AgentAdapter } from '@dirijen/core';
 import type { AdapterSpec } from '@dirijen/exec';
+import type { AgentAdapter } from '@dirijen/protocol';
 
 export interface HarnessBundle {
   readonly adapters: AgentAdapter[];

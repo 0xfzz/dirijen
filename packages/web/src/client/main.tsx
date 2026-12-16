@@ -6,7 +6,12 @@
  * the workspace shell once signed in.
  */
 
-import { createClient, createClientPluginSdk, overlayPageExtensionPoint } from '@dirijen/web-sdk/client';
+import {
+  createClient,
+  createClientPluginSdk,
+  overlayPageExtensionPoint,
+  type WireClient,
+} from '@dirijen/web-sdk/client';
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import type { PluginBootstrapEntry } from '@dirijen/web-sdk/contracts';
@@ -18,6 +23,15 @@ import { LoginScreen } from './auth/login-screen.tsx';
 import { defaultDisplayAdapter } from './display/adapter.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub, type EventHub } from './hooks/event-hub.ts';
+import {
+  clearShellOfflineCache,
+  clearShellOfflineCaches,
+  currentShellOfflineCacheScope,
+  rotateShellOfflineCacheScope,
+  setShellOfflineCacheScope,
+  setShellOfflineCacheScopeForSession,
+  shellOfflineCacheScopes,
+} from './lib/offline-cache.ts';
 import { bootstrapPlugins, startPluginLifecycleSync } from './plugins/bootstrap.ts';
 import { registerServiceWorker } from './pwa/register.ts';
 import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
@@ -103,6 +117,39 @@ function renderOverlayPage(pageId: string, onBack: () => void): ReactNode {
   );
 }
 
+/**
+ * Point the shell offline cache at the authenticated session before the
+ * workspace mounts, so boot snapshots are only ever read/written under that
+ * identity's scope. The scope derives from the server-issued session id
+ * (`sid` refresh family) when the access token carries one; otherwise a
+ * fresh opaque generation is rotated in (cold but never shared). The
+ * previous scope's rows are dropped best-effort — the clear is bounded and
+ * fail-closed, and scope isolation alone already hides them.
+ */
+function activateOfflineCacheScope(client: WireClient): void {
+  const previousScope = currentShellOfflineCacheScope();
+  const sessionId = client.sessionId?.() ?? null;
+  const nextScope =
+    sessionId !== null ? setShellOfflineCacheScopeForSession(sessionId) : rotateShellOfflineCacheScope();
+  if (nextScope !== previousScope) {
+    void clearShellOfflineCache(previousScope);
+  }
+}
+
+/**
+ * Detach the shell offline cache from the current identity (logout/expiry):
+ * snapshot the scopes to drop, rotate synchronously to a never-reused
+ * generation so nothing can paint under the old identity, then clear the
+ * snapshot best-effort. The snapshot is frozen here — a fast next sign-in
+ * selects its own scope afterwards and is never swept into this clear. A
+ * clear that times out tombstones its epoch instead of leaking rows.
+ */
+function deactivateOfflineCacheScope(): void {
+  const scopes = shellOfflineCacheScopes();
+  rotateShellOfflineCacheScope();
+  void clearShellOfflineCaches(scopes);
+}
+
 function App() {
   const onExpireRef = useRef<() => void>(() => {});
 
@@ -120,7 +167,6 @@ function App() {
   const [authEnabled, setAuthEnabled] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [events, setEvents] = useState<EventHub | null>(null);
-  const [pluginsReady, setPluginsReady] = useState(false);
 
   const overlayPageContributions = useExtensionContributions(overlayPageExtensionPoint);
   void overlayPageContributions;
@@ -143,6 +189,10 @@ function App() {
 
   useEffect(() => {
     onExpireRef.current = () => {
+      // Cached boot rows belong to the expired identity: rotate the scope
+      // synchronously and clear scope-wide (every identity instantiated
+      // this session), fail-closed if storage stalls.
+      deactivateOfflineCacheScope();
       setSessionExpired(true);
       setAuthPhase('login');
     };
@@ -156,6 +206,8 @@ function App() {
         if (!active) return;
         setAuthEnabled(status.authEnabled);
         if (!status.authEnabled) {
+          // No-auth local server: one stable identity, legacy scope.
+          setShellOfflineCacheScope(null);
           setSessionExpired(false);
           setAuthPhase('ready');
           return;
@@ -165,14 +217,18 @@ function App() {
         const refreshed = await client.refreshSession({ silent: true });
         if (!active) return;
         if (refreshed || status.authenticated) {
+          // Scope the cache to this login's server session before mounting.
+          activateOfflineCacheScope(client);
           setSessionExpired(false);
           setAuthPhase('ready');
         } else {
+          deactivateOfflineCacheScope();
           setSessionExpired(false);
           setAuthPhase('login');
         }
       } catch {
         if (!active) return;
+        deactivateOfflineCacheScope();
         setAuthPhase('login');
       }
     })();
@@ -194,11 +250,7 @@ function App() {
   }, [authPhase, client]);
 
   useEffect(() => {
-    if (authPhase !== 'ready' || events === null) {
-      setPluginsReady(false);
-      return;
-    }
-    let active = true;
+    if (authPhase !== 'ready' || events === null) return;
     const sdkFactory = (pluginId: string, entry?: PluginBootstrapEntry) =>
       createClientPluginSdk({
         displayAdapter: defaultDisplayAdapter,
@@ -208,27 +260,29 @@ function App() {
         events,
       });
     const stopSync = startPluginLifecycleSync({ client, events, sdkFactory });
+    // Plugins bootstrap concurrently with the shell's own boot data fetch
+    // (not gated in front of first paint): plugin contributions appear as
+    // soon as they register, saving a serial boot RTT.
     void bootstrapPlugins({
       client,
       sdkFactory,
-    })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setPluginsReady(true);
-      });
+    }).catch(() => {});
     return () => {
-      active = false;
       stopSync();
     };
   }, [authPhase, client, events]);
 
   const handleAuthenticated = useCallback(() => {
+    // Login just stored a fresh access token: scope the cache to the new
+    // session synchronously, before the workspace can read any boot rows.
+    activateOfflineCacheScope(client);
     setSessionExpired(false);
     setAuthEnabled(true);
     setAuthPhase('ready');
-  }, []);
+  }, [client]);
 
   const handleLogout = useCallback(() => {
+    deactivateOfflineCacheScope();
     void client.logout().finally(() => {
       setSessionExpired(false);
       setAuthPhase('login');
@@ -274,7 +328,7 @@ function App() {
                 />
               )}
             />
-          ) : authPhase === 'checking' || events === null || !pluginsReady ? (
+          ) : authPhase === 'checking' || events === null ? (
             <div
               data-slot="auth-booting"
               className="min-h-dvh bg-background pt-[env(safe-area-inset-top)] text-foreground"

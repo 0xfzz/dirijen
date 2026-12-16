@@ -102,5 +102,12 @@ export function DisplayTarget({
   );
   const unit = adapter.translate(resolvedInput);
   if (unit === null) return <>{fallback}</>;
-  return <DisplayRenderer unit={unit} input={resolvedInput} compact={compact} className={className} />;
+  return (
+    <DisplayRenderer
+      unit={unit}
+      input={resolvedInput}
+      compact={compact}
+      {...(className !== undefined ? { className } : {})}
+    />
+  );
 }

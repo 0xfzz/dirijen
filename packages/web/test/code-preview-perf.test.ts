@@ -5,6 +5,7 @@ import {
   clampMentionSnippet,
   computeVirtualWindow,
   findMatchingLines,
+  findMatchingLinesChunked,
   isJsonFilename,
   LINE_HEIGHT_PX,
   MAX_DISPLAY_LINE_CHARS,
@@ -99,6 +100,16 @@ test('findMatchingLines scans case-insensitively and enforces match cap', () => 
   assert.equal(result.lineNumbers.length, MAX_FIND_MATCHES);
   assert.equal(result.capped, true);
   assert.equal(result.lineNumbers[0], 1);
+});
+
+test('findMatchingLinesChunked matches the sync scan and honors abort', async () => {
+  const lines = Array.from({ length: 20_000 }, (_, i) => (i % 1000 === 0 ? 'has NEEDLE here' : `row ${i}`));
+  const chunked = await findMatchingLinesChunked(lines, 'needle');
+  assert.deepEqual(chunked, findMatchingLines(lines, 'needle'));
+
+  const controller = new AbortController();
+  controller.abort();
+  assert.equal(await findMatchingLinesChunked(lines, 'needle', { signal: controller.signal }), null);
 });
 
 test('isJsonFilename, tryFormatJson, and clampMentionSnippet handle normal and edge inputs safely', () => {

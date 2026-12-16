@@ -606,7 +606,7 @@ export function OnboardingState({
                 </Popover>
               ) : null}
               <ContextMeter
-                usage={selectedModelWindow ? { contextWindow: selectedModelWindow } : undefined}
+                {...(selectedModelWindow ? { usage: { contextWindow: selectedModelWindow } } : {})}
                 messages={[]}
                 busy={false}
                 compact

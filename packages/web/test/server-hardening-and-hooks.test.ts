@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import type { Message } from '@dirijen/core';
+import type { Message } from '@dirijen/protocol';
 import { readGitBlob } from '../src/server/git/git-panel.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 import { createPluginEventBus } from '../src/server/plugins/events.ts';

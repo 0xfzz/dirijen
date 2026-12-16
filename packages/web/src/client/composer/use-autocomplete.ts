@@ -104,6 +104,9 @@ export function useProviderAutocomplete<TItem>(
     (item: TItem): void => {
       if (match === null) return;
       const applied = provider.apply(item, match, text);
+      // Providers that must register side state on accept (session chips)
+      // hook here so click and Enter/Tab take the same path.
+      provider.onAccept?.(item, match);
       setActiveIndex(0);
       setDismissed(true);
       onApply(applied.text, applied.caret);

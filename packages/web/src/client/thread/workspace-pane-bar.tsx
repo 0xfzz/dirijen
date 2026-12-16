@@ -8,9 +8,6 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   IconButton,
   Overridable,
@@ -41,11 +38,12 @@ import { usePaneActions } from './pane-actions-context.tsx';
 import type { PaneSwipeMode } from './pane-swipe-intent.ts';
 import { PaneTemplatePreview } from './pane-template-preview.tsx';
 import {
+  defaultTemplateForCount,
   findPaneTemplate,
   MAX_OPEN_PANES,
-  MOBILE_MAX_VISIBLE_PANES,
+  mobileVisiblePaneLimit,
   resolveEffectiveTemplate,
-  templateOptionsForCount,
+  setupTemplateOptions,
 } from './panes.ts';
 import { SplitCandidateMenuItems } from './split-candidate-items.tsx';
 import type { SplitCandidate } from './thread-header.tsx';
@@ -118,10 +116,37 @@ export function WorkspacePaneBar({
   useSyncExternalStore(subscribePaneTemplates, getPaneTemplatesSnapshot, getPaneTemplatesSnapshot);
   const effectiveSlotCount = Math.max(panes.length, slotCount);
   const canAddMore = panes.length < MAX_OPEN_PANES && addableSessions.length > 0;
-  const effectiveTemplate = resolveEffectiveTemplate(effectiveSlotCount, template);
-  const templateChoices = templateOptionsForCount(effectiveSlotCount);
+  const effectiveTemplate = resolveEffectiveTemplate(effectiveSlotCount, template, compact);
+  const mobilePerPage = mobileVisiblePaneLimit(effectiveTemplate);
+  const rowsTemplate = findPaneTemplate('rows-2');
+  const singleSwipeTarget = defaultTemplateForCount(Math.max(2, effectiveSlotCount));
+  const templateChoices = compact
+    ? [
+        {
+          id: singleSwipeTarget,
+          previewId: 'single' as PaneTemplateId,
+          label: 'Single (swipe)',
+          active: effectiveTemplate !== 'rows-2',
+        },
+        ...(rowsTemplate
+          ? [
+              {
+                id: rowsTemplate.id,
+                previewId: rowsTemplate.id,
+                label: rowsTemplate.label,
+                active: effectiveTemplate === 'rows-2',
+              },
+            ]
+          : []),
+      ]
+    : setupTemplateOptions().map((choice) => ({
+        id: choice.id,
+        previewId: choice.id,
+        label: choice.label,
+        active: choice.id === effectiveTemplate,
+      }));
   const effectiveTemplateMeta = findPaneTemplate(effectiveTemplate);
-  const showTemplateMenu = !compact && maximizedSessionId === null;
+  const showTemplateMenu = maximizedSessionId === null;
 
   const activePane = panes.find((pane) => pane.session.id === activeId) ?? panes[0];
   const activeIndex = Math.max(
@@ -129,9 +154,10 @@ export function WorkspacePaneBar({
     panes.findIndex((pane) => pane.session.id === activeId),
   );
   const [renameOpen, setRenameOpen] = useState(false);
+  const [mobileAddOpen, setMobileAddOpen] = useState(false);
 
-  const pageStart = mobilePage * MOBILE_MAX_VISIBLE_PANES + 1;
-  const pageEnd = Math.min(effectiveSlotCount, pageStart + MOBILE_MAX_VISIBLE_PANES - 1);
+  const pageStart = mobilePage * mobilePerPage + 1;
+  const pageEnd = Math.min(effectiveSlotCount, pageStart + mobilePerPage - 1);
   const pageLabel =
     pageStart === pageEnd
       ? `${pageStart}/${effectiveSlotCount}`
@@ -165,7 +191,7 @@ export function WorkspacePaneBar({
                 aria-pressed={sessionsOpen}
                 onClick={() => onToggleSessions?.()}
                 className={cn(
-                  'size-7 shrink-0 rounded-md touch-or-compact:size-9',
+                  'size-7 shrink-0 rounded-md @[360px]/workspace:touch-or-compact:size-9',
                   sessionsOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -192,7 +218,7 @@ export function WorkspacePaneBar({
                     size="xs"
                     aria-label="Switch or manage split panes"
                     data-ui="mobile-pane-switcher"
-                    className="h-8 w-full min-w-0 max-w-full flex-1 gap-1 rounded-md px-2 text-ui-xs font-medium text-foreground touch-or-compact:h-9 hover:bg-muted/60 @[420px]/workspace:gap-1.5"
+                    className="h-8 w-full min-w-0 max-w-full flex-1 gap-1 rounded-md px-1.5 text-ui-xs font-medium text-foreground touch-or-compact:h-9 hover:bg-muted/60 @[360px]/workspace:px-2 @[420px]/workspace:gap-1.5"
                   >
                     <Columns
                       size={13}
@@ -256,15 +282,35 @@ export function WorkspacePaneBar({
                   {canAddMore ? (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                          <Plus size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span>{`Add session (${panes.length}/${MAX_OPEN_PANES})`}</span>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent className="max-h-64 w-[min(16rem,calc(100vw-32px))] overflow-y-auto">
-                          <SplitCandidateMenuItems candidates={addableSessions} onSelect={onAddPane} />
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
+                      <DropdownMenuItem
+                        data-ui="mobile-add-pane-toggle"
+                        onSelect={(event) => {
+                          event.preventDefault();
+                          setMobileAddOpen((prev) => !prev);
+                        }}
+                      >
+                        <Plus size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="flex-1">{`Add session (${panes.length}/${MAX_OPEN_PANES})`}</span>
+                        <CaretDown
+                          size={11}
+                          className={cn(
+                            'shrink-0 text-muted-foreground transition-transform',
+                            mobileAddOpen ? 'rotate-180' : '',
+                          )}
+                          aria-hidden="true"
+                        />
+                      </DropdownMenuItem>
+                      {mobileAddOpen ? (
+                        <div className="max-h-48 overflow-y-auto border-t border-border/60 pl-2">
+                          <SplitCandidateMenuItems
+                            candidates={addableSessions}
+                            onSelect={(sid) => {
+                              setMobileAddOpen(false);
+                              onAddPane(sid);
+                            }}
+                          />
+                        </div>
+                      ) : null}
                     </>
                   ) : null}
 
@@ -362,7 +408,7 @@ export function WorkspacePaneBar({
             </div>
           )}
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5 @[360px]/workspace:gap-1">
             {compact &&
             !keyboardFocusMode &&
             mobilePages > 1 &&
@@ -378,7 +424,7 @@ export function WorkspacePaneBar({
                   data-ui="mobile-pane-prev"
                   disabled={mobilePage <= 0}
                   onClick={() => onMobilePageChange(Math.max(0, mobilePage - 1))}
-                  className="size-7 rounded-md coarse:before:inset-x-0 coarse:before:-inset-y-1 @[420px]/workspace:touch-or-compact:size-9"
+                  className="size-6 rounded-md coarse:before:inset-x-0 coarse:before:-inset-y-1 @[360px]/workspace:size-7 @[420px]/workspace:touch-or-compact:size-9"
                 >
                   <CaretLeft size={12} aria-hidden="true" />
                 </IconButton>
@@ -426,7 +472,7 @@ export function WorkspacePaneBar({
                   data-ui="mobile-pane-next"
                   disabled={mobilePage >= mobilePages - 1}
                   onClick={() => onMobilePageChange(Math.min(mobilePages - 1, mobilePage + 1))}
-                  className="size-7 rounded-md coarse:before:inset-x-0 coarse:before:-inset-y-1 @[420px]/workspace:touch-or-compact:size-9"
+                  className="size-6 rounded-md coarse:before:inset-x-0 coarse:before:-inset-y-1 @[360px]/workspace:size-7 @[420px]/workspace:touch-or-compact:size-9"
                 >
                   <CaretRight size={12} aria-hidden="true" />
                 </IconButton>
@@ -447,7 +493,7 @@ export function WorkspacePaneBar({
                         size="icon-sm"
                         aria-label="Pane grid template"
                         data-ui="pane-template-trigger"
-                        className="size-7 rounded-md text-muted-foreground hover:text-foreground"
+                        className="size-6 rounded-md text-muted-foreground hover:text-foreground @[360px]/workspace:size-7"
                       >
                         <PaneTemplatePreview template={effectiveTemplate} size="sm" />
                       </Button>
@@ -457,28 +503,25 @@ export function WorkspacePaneBar({
                     {`Layout: ${effectiveTemplateMeta?.label ?? effectiveTemplate}`}
                   </TooltipContent>
                 </Tooltip>
-                <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuContent align="end" className="max-h-72 w-56 overflow-y-auto">
                   {templateChoices.length > 0 ? (
                     <>
                       <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
                         Grid template
                       </DropdownMenuLabel>
-                      {templateChoices.map((choice) => {
-                        const active = choice.id === effectiveTemplate;
-                        return (
-                          <DropdownMenuItem
-                            key={choice.id}
-                            data-template-id={choice.id}
-                            onSelect={() => onChangeTemplate?.(choice.id)}
-                          >
-                            <PaneTemplatePreview template={choice.id} size="sm" className="shrink-0" />
-                            <span className="flex-1 truncate text-ui-sm">{choice.label}</span>
-                            {active ? (
-                              <Check size={13} className="shrink-0 text-primary" aria-hidden="true" />
-                            ) : null}
-                          </DropdownMenuItem>
-                        );
-                      })}
+                      {templateChoices.map((choice) => (
+                        <DropdownMenuItem
+                          key={choice.id}
+                          data-template-id={choice.id}
+                          onSelect={() => onChangeTemplate?.(choice.id)}
+                        >
+                          <PaneTemplatePreview template={choice.previewId} size="sm" className="shrink-0" />
+                          <span className="flex-1 truncate text-ui-sm">{choice.label}</span>
+                          {choice.active ? (
+                            <Check size={13} className="shrink-0 text-primary" aria-hidden="true" />
+                          ) : null}
+                        </DropdownMenuItem>
+                      ))}
                     </>
                   ) : null}
                   {hasCustomSizes && onResetSizes !== undefined ? (

@@ -194,11 +194,11 @@ const CHECK_LAYOUT_EXPR = `(() => {
 })()`;
 
 test('browser e2e: UI stays overflow-free and legible across phones, landscape, tablet, and tight splits', {
-  timeout: 30_000,
+  timeout: 90_000,
 }, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');

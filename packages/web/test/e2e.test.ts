@@ -39,7 +39,7 @@ const headerTitleExpr = `(document.querySelector('[data-ui="thread-header"] h1 b
 test('browser e2e: new session does not inherit previous session title & realtime turn completes cleanly', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -148,7 +148,7 @@ test('browser e2e: new session does not inherit previous session title & realtim
 test('browser e2e: first prompt from onboarding shows the working state without a reload', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -210,7 +210,7 @@ test('browser e2e: first prompt from onboarding shows the working state without 
 test('browser e2e: model picker can search catalogue and select custom model id in dialog and composer', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -316,7 +316,7 @@ test('browser e2e: model picker can search catalogue and select custom model id 
 test('browser e2e: effort pill sets the session thinking level and it rides the next turn', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -398,7 +398,7 @@ test('browser e2e: effort pill sets the session thinking level and it rides the 
 test('browser e2e: choosing a mode inside the session-details panel keeps the panel open', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -493,7 +493,7 @@ test('browser e2e: choosing a mode inside the session-details panel keeps the pa
 test('browser e2e: a never-finished background task shows an in-flow stale strip with view and mark-cancelled', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -611,7 +611,7 @@ test('browser e2e: a never-finished background task shows an in-flow stale strip
 test('browser e2e: inspector right panel Logs tab streams live core runtime logs and core events', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -681,7 +681,7 @@ test('browser e2e: inspector right panel Logs tab streams live core runtime logs
 test('browser e2e: component gallery covers all primitives and accessibility landmarks are present', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -759,7 +759,7 @@ test('browser e2e: component gallery covers all primitives and accessibility lan
 test('browser e2e: folderless workspaces own sessions across arbitrary folders and cascade delete cleanly', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -856,7 +856,7 @@ test('browser e2e: folderless workspaces own sessions across arbitrary folders a
 test('browser e2e: attach image in composer, preview card, send, view lightbox & persist across reload', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -981,7 +981,7 @@ test('browser e2e: attach image in composer, preview card, send, view lightbox &
 test('browser e2e: @ mention picker searches workspace files, inserts mention, and styles badge in transcript', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1083,7 +1083,7 @@ test('browser e2e: @ mention picker searches workspace files, inserts mention, a
 test('browser e2e: Select dropdowns inside modal dialogs receive pointer clicks and commit selections', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1160,7 +1160,7 @@ test('browser e2e: Select dropdowns inside modal dialogs receive pointer clicks 
 test('browser e2e: MCP gear panel & Details inspector show live status, errors, tools, and refresh', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1197,7 +1197,7 @@ test('browser e2e: MCP gear panel & Details inspector show live status, errors, 
         : base;
     },
     mcp(line) {
-      if (line.type !== 'system' || line.subtype !== 'init') return undefined;
+      if (line['type'] !== 'system' || line['subtype'] !== 'init') return undefined;
       return [
         {
           name: 'tracker',
@@ -1344,7 +1344,7 @@ test('browser e2e: MCP gear panel & Details inspector show live status, errors, 
 test('browser e2e: popovers, dropdown menus, and selects stay clamped inside compact 360x480 viewport', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1385,21 +1385,6 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     ],
   });
   const browser = await BrowserPage.launch(binary, { width: 360, height: 480 });
-
-  const _boundsCheckExpr = (selector: string) => `(() => {
-    const el = document.querySelector('${selector}');
-    if (!el) return { found: false };
-    const r = el.getBoundingClientRect();
-    return {
-      found: true,
-      left: r.left,
-      top: r.top,
-      right: r.right,
-      bottom: r.bottom,
-      vw: window.innerWidth,
-      vh: window.innerHeight,
-    };
-  })()`;
 
   const assertInsideViewport = async (selector: string, label: string) => {
     await browser.waitFor(
@@ -1486,7 +1471,7 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
 test('browser e2e: drag-and-drop and menu move sessions across workspaces and persist across reload', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1583,7 +1568,11 @@ test('browser e2e: drag-and-drop and menu move sessions across workspaces and pe
 
     // 3. Fallback "Move to…" menu moves the session back to Alpha cleanly on touch/compact too.
     await browser.clickSelector(`button[aria-label="Actions for Cross-workspace chat"]`);
-    await browser.clickSelector('[data-slot="dropdown-menu-sub-trigger"]');
+    // Radix submenus open on hover (pointermove dwell), not on click. Hovering
+    // the settled sub-trigger mirrors the real pointer path; clicking it
+    // mid-enter-animation dispatched press/release at stale coordinates and
+    // Radix dismissed the whole menu as an outside click (root-caused).
+    await browser.hoverSelector('[data-slot="dropdown-menu-sub-trigger"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
@@ -1591,40 +1580,7 @@ test('browser e2e: drag-and-drop and menu move sessions across workspaces and pe
         ),
       { label: 'Move to workspace submenu opened' },
     );
-    const alphaPoint = await browser.waitFor(
-      () =>
-        browser.evaluate<{ x: number; y: number } | null>(`(() => {
-          const items = document.querySelectorAll('[data-slot="dropdown-menu-sub-content"] [data-slot="dropdown-menu-item"]');
-          for (const el of items) {
-            if (!(el instanceof HTMLElement) || !(el.textContent ?? '').includes('Alpha')) continue;
-            const r = el.getBoundingClientRect();
-            if (r.width === 0 || r.height === 0) continue;
-            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-          }
-          return null;
-        })()`),
-      { label: 'Alpha workspace item visible in Move to submenu' },
-    );
-    await browser.send('Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      x: alphaPoint.x,
-      y: alphaPoint.y,
-    });
-    await browser.send('Input.dispatchMouseEvent', {
-      type: 'mousePressed',
-      button: 'left',
-      clickCount: 1,
-      x: alphaPoint.x,
-      y: alphaPoint.y,
-    });
-    await browser.send('Input.dispatchMouseEvent', {
-      type: 'mouseReleased',
-      button: 'left',
-      clickCount: 1,
-      x: alphaPoint.x,
-      y: alphaPoint.y,
-    });
-
+    await browser.clickTextInScope('[data-slot="dropdown-menu-sub-content"]', 'Alpha');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
@@ -1643,7 +1599,7 @@ test('browser e2e: drag-and-drop and menu move sessions across workspaces and pe
 test('browser e2e: login gate guards workspace, survives reload via refresh cookie, and revokes on sign out', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1717,7 +1673,7 @@ test('browser e2e: login gate guards workspace, survives reload via refresh cook
 test('browser e2e: prompt draft persists across session switches and reload, and past prompts can be recalled', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1814,7 +1770,7 @@ test('browser e2e: prompt draft persists across session switches and reload, and
 test('browser e2e: turn-ending question card choices are selectable and Send answer starts the next turn', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -1870,11 +1826,11 @@ test('browser e2e: turn-ending question card choices are selectable and Send ans
 });
 
 test('browser e2e: built multi-file TSX plugins compose wrappers, slots, DisplayTarget, composer interceptors, error boundary, manager UI, and safeMode', {
-  timeout: 30_000,
+  timeout: 90_000,
 }, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -2038,15 +1994,26 @@ export function activate(sdk: ClientPluginSdk) {
       () => browser.evaluate<boolean>(`document.querySelector('[data-context-meter]') !== null`),
       { label: 'Composer status trigger ready' },
     );
-    await browser.clickSelector('[data-context-meter]');
+    // Plugins bootstrap concurrently with the shell (not gated before first
+    // paint), and registering a composer wrapper remounts the composer
+    // subtree. Wait for both wrappers and the crashing slot's recovery card
+    // before opening the status popover that hosts ExtBadge — otherwise the
+    // open popover can be closed by the late wrapper registration.
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
           `document.querySelector('[data-testid="ext-a-wrap"] [data-testid="ext-b-wrap"]') !== null &&
-           (document.querySelector('[data-testid="ext-a-slot"]')?.textContent ?? '').includes('Ext A Slot') &&
            (document.querySelector('[data-slot-target="composer.below"] [data-display-recovery="true"]')?.textContent ?? '').includes('e2e-ext-b')`,
         ),
-      { label: 'Chained plugin wrappers, status slot badge, and isolated error recovery card render' },
+      { label: 'Chained plugin wrappers and isolated error recovery card render' },
+    );
+    await browser.clickSelector('[data-context-meter]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `(document.querySelector('[data-testid="ext-a-slot"]')?.textContent ?? '').includes('Ext A Slot')`,
+        ),
+      { label: 'Plugin status slot badge renders inside the composer status popover' },
     );
     await browser.pressKey('Escape');
 
@@ -2154,7 +2121,7 @@ export function activate(sdk: ClientPluginSdk) {
 test('browser e2e: the context meter follows the harness-reported window in realtime', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -2202,7 +2169,7 @@ test('browser e2e: the context meter follows the harness-reported window in real
 test('browser e2e: browse New folder selects it without creating a chat; onboarding New workspace opens its input', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -2306,7 +2273,7 @@ test('browser e2e: browse New folder selects it without creating a chat; onboard
 test('browser e2e: switching model clears the harness report from the previous turn', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -2382,7 +2349,7 @@ test('browser e2e: switching model clears the harness report from the previous t
 test('browser e2e: context meter updates every turn even when a report omits the window size', async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -2412,7 +2379,7 @@ test('browser e2e: context meter updates every turn even when a report omits the
   const num = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   const reported = (line: Record<string, unknown>): Record<string, unknown> =>
-    (line.usage ?? {}) as Record<string, unknown>;
+    (line['usage'] ?? {}) as Record<string, unknown>;
 
   const spec: ExecAdapterSpec = {
     id: 'usage-harness',
@@ -2425,8 +2392,8 @@ test('browser e2e: context meter updates every turn even when a report omits the
     launch: { argv: ['node', agent], prompt: { flag: '--prompt' }, resume: { flag: '--resume' } },
     usage: (line) => {
       const usage = reported(line);
-      const tokens = num(usage.context_tokens);
-      const window = num(usage.context_window);
+      const tokens = num(usage['context_tokens']);
+      const window = num(usage['context_window']);
       return tokens === undefined
         ? undefined
         : { contextTokens: tokens, ...(window === undefined ? {} : { contextWindow: window }) };
@@ -2434,18 +2401,18 @@ test('browser e2e: context meter updates every turn even when a report omits the
     rules: [
       {
         event: 'session.started',
-        when: (line) => line.type === 'system' && line.subtype === 'init',
-        set: { sessionId: (line) => String(line.session_id), cwd: (line) => String(line.cwd) },
+        when: (line) => line['type'] === 'system' && line['subtype'] === 'init',
+        set: { sessionId: (line) => String(line['session_id']), cwd: (line) => String(line['cwd']) },
       },
       {
         event: 'text.delta',
-        when: (line) => line.type === 'delta',
-        set: { text: (line) => String(line.text) },
+        when: (line) => line['type'] === 'delta',
+        set: { text: (line) => String(line['text']) },
       },
       {
         event: 'turn.completed',
-        when: (line) => line.type === 'result',
-        set: { stopReason: (line) => String(line.stop_reason) },
+        when: (line) => line['type'] === 'result',
+        set: { stopReason: (line) => String(line['stop_reason']) },
       },
     ],
   };

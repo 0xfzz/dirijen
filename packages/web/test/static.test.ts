@@ -41,7 +41,10 @@ test('serves the built UI shell and its two assets', async (t) => {
   assert.ok(versioned, 'index.html must version app.js');
   const pinned = await b.fetch(`/app.js?v=${versioned}`);
   assert.equal(pinned.status, 200);
-  assert.equal(pinned.headers.get('cache-control'), 'no-cache');
+  // `?v=<hash>` makes the URL content-addressed: the browser caches per full
+  // URL so a new build changes the URL; serving it immutable avoids a warm
+  // reload revalidation RTT. The unversioned path above stays `no-cache`.
+  assert.equal(pinned.headers.get('cache-control'), 'public, max-age=31536000, immutable');
 
   const bundle = await app.text();
   assert.ok(bundle.length > 10_000, 'the bundle is a real build, not a stub');

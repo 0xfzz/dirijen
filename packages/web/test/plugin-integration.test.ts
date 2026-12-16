@@ -17,7 +17,7 @@ async function createTempPlugin(
   manifest: Record<string, unknown>,
   serverCode: string,
 ): Promise<string> {
-  const dir = join(rootDir, String(manifest.id));
+  const dir = join(rootDir, String(manifest['id']));
   await mkdir(join(dir, 'dist'), { recursive: true });
   await writeFile(join(dir, 'dirijen.plugin.json'), JSON.stringify(manifest));
   await writeFile(join(dir, 'dist/server.mjs'), serverCode);

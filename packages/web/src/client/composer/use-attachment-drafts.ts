@@ -138,6 +138,28 @@ export function useAttachmentDrafts(
     );
   }, []);
 
+  /**
+   * Undo {@link consumeSubmittedDrafts} after a failed submit: re-register the
+   * consumed keys as active and put the drafts back at the head (they were
+   * staged before anything typed during the flight). The local preview URL
+   * was revoked on consume, so it is dropped — the strip falls back to the
+   * uploaded attachment's server preview. Keys already present are kept as-is.
+   */
+  const restoreSubmittedDrafts = useCallback(
+    (restored: readonly (DraftAttachment & { readonly uploaded: UploadedAttachment })[]): void => {
+      if (restored.length === 0) return;
+      for (const item of restored) activeDraftKeysRef.current.add(item.key);
+      setDrafts((current) => {
+        const existingKeys = new Set(current.map((item) => item.key));
+        const additions = restored
+          .filter((item) => !existingKeys.has(item.key))
+          .map((item) => ({ ...item, localPreviewUrl: undefined }));
+        return additions.length > 0 ? [...additions, ...current] : current;
+      });
+    },
+    [],
+  );
+
   const handlePaste = useCallback(
     (event: ClipboardEvent<HTMLTextAreaElement>): void => {
       const items = event.clipboardData?.items;
@@ -208,6 +230,7 @@ export function useAttachmentDrafts(
     stageFiles,
     removeDraft,
     consumeSubmittedDrafts,
+    restoreSubmittedDrafts,
     handlePaste,
     handleDragEnter,
     handleDragOver,

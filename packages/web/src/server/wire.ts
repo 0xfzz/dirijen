@@ -1,5 +1,5 @@
 /**
- * Modular Hono HTTP + SSE wire layer over `@dirijen/core` (`Interface B` -> `Interface C`).
+ * Modular Hono HTTP + SSE wire layer over `@dirijen/protocol` (`Interface B` -> `Interface C`).
  *
  * Route implementations live under `src/server/routes/*.ts` as cohesive `WireModule`
  * plugins composed onto a single Hono app here, keeping transport concerns
@@ -8,7 +8,10 @@
  */
 
 import { extname } from 'node:path';
-import type { Dirijen } from '@dirijen/core';
+import { promisify } from 'node:util';
+import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
+import type { Dirijen } from '@dirijen/protocol';
+import type { Context } from 'hono';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { type AuthService, createDisabledAuthService } from './auth.ts';
@@ -22,6 +25,7 @@ import { adapterRoutes } from './routes/adapters.ts';
 import { attachmentRoutes } from './routes/attachments.ts';
 import { attentionRoutes } from './routes/attention.ts';
 import { authRoutes } from './routes/auth.ts';
+import { bootstrapRoutes } from './routes/bootstrap.ts';
 import { attachEventLogBridge, eventRoutes } from './routes/events.ts';
 import { paneRoutes } from './routes/panes.ts';
 import { policyRoutes } from './routes/policy.ts';
@@ -65,6 +69,7 @@ export interface WireDeps {
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   authRoutes,
   systemRoutes,
+  bootstrapRoutes,
   adapterRoutes,
   workspaceRoutes,
   paneRoutes,
@@ -82,6 +87,58 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
 /** Opaque body for any error whose details must never reach a client. */
 const INTERNAL_ERROR_MESSAGE = 'internal server error';
 const SECURITY_HEADER_ENTRIES = Object.entries(SECURITY_RESPONSE_HEADERS);
+
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+/** JSON smaller than this is cheaper uncompressed (wire + CPU). */
+const API_COMPRESS_MIN_BYTES = 1024;
+
+/**
+ * Remote-wire compression for JSON API responses: session lists, message
+ * snapshots and the bootstrap payload dominated boot/session-open bytes on
+ * 150–300 ms RTT links when sent identity. Negotiates Brotli then Gzip from
+ * `Accept-Encoding`, only for `application/json` bodies ≥ 1 KB that are not
+ * already encoded. SSE (`text/event-stream`) and every non-JSON surface are
+ * untouched — streams must never be buffered or compressed. Compression is
+ * async zlib so large snapshots never block the event loop synchronously.
+ */
+async function compressApiJsonResponse(c: Context): Promise<void> {
+  if (c.req.method === 'HEAD' || c.req.method === 'OPTIONS') return;
+  const res = c.res;
+  if (res.body === null) return;
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) return;
+  if (res.headers.get('content-encoding') !== null) return;
+  const accept = (c.req.header('accept-encoding') ?? '').toLowerCase();
+  const encoding = accept.includes('br') ? 'br' : accept.includes('gzip') ? 'gzip' : null;
+  if (encoding === null) return;
+
+  // Clone before reading: the untouched response must survive when the
+  // body turns out too small (or incompressible) to ship compressed.
+  const raw = Buffer.from(await res.clone().arrayBuffer());
+  if (raw.byteLength < API_COMPRESS_MIN_BYTES) return;
+  const compressed =
+    encoding === 'br'
+      ? await brotliCompressAsync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+      : await gzipAsync(raw, { level: 6 });
+  // Only ship the compressed form when it actually saves wire bytes.
+  if (compressed.byteLength >= raw.byteLength) return;
+
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  headers.set('content-encoding', encoding);
+  headers.set('content-length', String(compressed.byteLength));
+  const vary = headers.get('vary');
+  headers.set(
+    'vary',
+    vary === null || vary.includes('*') ? (vary ?? 'Accept-Encoding') : `${vary}, Accept-Encoding`,
+  );
+  const bytes: Uint8Array<ArrayBuffer> =
+    compressed.buffer instanceof ArrayBuffer
+      ? new Uint8Array(compressed.buffer, compressed.byteOffset, compressed.byteLength)
+      : Uint8Array.from(compressed);
+  c.res = new Response(bytes, { status: res.status, statusText: res.statusText, headers });
+}
 
 interface ErrorShape {
   status: ContentfulStatusCode;
@@ -186,6 +243,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
     if (c.req.path.startsWith('/api/') && c.res.headers.get('cache-control') === null) {
       c.header('cache-control', 'no-store');
     }
+    await compressApiJsonResponse(c);
   });
 
   app.use('/api/*', auth.middleware());

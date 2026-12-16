@@ -141,7 +141,7 @@ function TranslatedBlockView({
       kind: block.type,
       surface: 'transcript',
       payload: block,
-      context: { compact: false, plain, startedAt },
+      context: { compact: false, plain, ...(startedAt !== undefined ? { startedAt } : {}) },
     }),
     [block, plain, startedAt],
   );

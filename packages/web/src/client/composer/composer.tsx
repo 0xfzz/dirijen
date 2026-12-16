@@ -8,6 +8,7 @@ import {
   shouldSubmitPromptOnEnter,
   subscribeComposerPromptDispatch,
   TextBufferCapabilityToken,
+  type WireClient,
 } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
@@ -26,6 +27,7 @@ import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { availability, steerAvailability } from '../thread/controls/capability.ts';
 import { RefusalNotice } from '../thread/controls/refusal.tsx';
 import { AutocompletePopover } from './autocomplete-popover.tsx';
+import { buildSessionPromptReference, type SessionSearchHit } from './completion-logic.ts';
 import {
   type CompletionProvider,
   createSlashCommandProvider,
@@ -34,6 +36,7 @@ import {
 } from './completion-providers.tsx';
 import { ComposerShell } from './composer-shell.tsx';
 import { ComposerReferencesBar, ComposerToolbar } from './composer-toolbar.tsx';
+import { createCallSessionSearch, createSessionMentionProvider } from './session-mention-provider.tsx';
 import { useAttachmentDrafts } from './use-attachment-drafts.ts';
 import { useProviderAutocomplete } from './use-autocomplete.ts';
 import { useComposerMentions } from './use-composer-mentions.ts';
@@ -57,7 +60,10 @@ export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
     | 'saveDraft'
     | 'deleteDraft'
     | 'promptHistory'
-  >;
+  > & {
+    /** Wire transport for endpoints without a typed domain method yet (session search). */
+    readonly call?: WireClient['call'];
+  };
 
 interface ComposerProps {
   client: ComposerClient;
@@ -71,6 +77,18 @@ interface ComposerProps {
   adapter?: AdapterInfo | undefined;
   /** Optional host content (such as active split-pane selector) rendered inside the top tray lip. */
   topTray?: ReactNode | undefined;
+  /**
+   * Optimistic submit hook (remote-first): append the user bubble locally
+   * before the prompt request; returns a rollback discard or null.
+   */
+  onOptimisticSubmit?:
+    | ((
+        sessionId: string,
+        text: string,
+        attachments: Array<{ id: string; name: string; mediaType: string }>,
+        clientRequestId: string,
+      ) => (() => void) | null)
+    | undefined;
 }
 
 /**
@@ -85,6 +103,7 @@ export function Composer({
   busy,
   adapter: injectedAdapter,
   topTray,
+  onOptimisticSubmit,
 }: ComposerProps) {
   const touchOrCompact = useTouchOrCompact();
   const initialTouchOrCompactRef = useRef(touchOrCompact);
@@ -121,6 +140,7 @@ export function Composer({
     stageFiles,
     removeDraft,
     consumeSubmittedDrafts,
+    restoreSubmittedDrafts,
     handlePaste,
     handleDragEnter,
     handleDragOver,
@@ -144,7 +164,14 @@ export function Composer({
     [draftSync.commitDraftReferences],
   );
 
-  const { references, removePromptReference, clearReferences, replaceReferences } = useComposerMentions(
+  const {
+    references,
+    registerPromptReference,
+    removePromptReference,
+    clearReferences,
+    restoreReferences,
+    replaceReferences,
+  } = useComposerMentions(
     sessionId,
     draftSync.text,
     textareaRef,
@@ -171,6 +198,22 @@ export function Composer({
         setMentionQuery,
       ),
     [client, sessionCwd, sessionWorkspaceId],
+  );
+
+  const sessionSearch = useMemo(() => createCallSessionSearch(client.call), [client.call]);
+  const registerSessionHit = useCallback(
+    (hit: SessionSearchHit): void => {
+      const reference = buildSessionPromptReference(hit);
+      if (reference === null) return;
+      // The provider's `apply` already replaced the trigger text with the
+      // `@session:` token; register the chip without inserting a second one.
+      registerPromptReference(reference);
+    },
+    [registerPromptReference],
+  );
+  const sessionProvider = useMemo(
+    () => createSessionMentionProvider(sessionSearch, { onSelect: registerSessionHit }),
+    [registerSessionHit, sessionSearch],
   );
 
   const pluginCompletionContributions = useExtensionContributions(completionProviderExtensionPoint);
@@ -246,10 +289,18 @@ export function Composer({
     onApply: draftSync.focusWithCaret,
   });
 
+  const sessionMenu = useProviderAutocomplete(sessionProvider, {
+    text: draftSync.text,
+    cursorPos: draftSync.cursorPos,
+    disabled: slashMenu.open || mentionMenu.open,
+    onApply: draftSync.focusWithCaret,
+  });
+
   const customMenu = useProviderAutocomplete(customCompletionProvider, {
     text: draftSync.text,
     cursorPos: draftSync.cursorPos,
-    disabled: slashMenu.open || mentionMenu.open || pluginCompletionContributions.length === 0,
+    disabled:
+      slashMenu.open || mentionMenu.open || sessionMenu.open || pluginCompletionContributions.length === 0,
     onApply: draftSync.focusWithCaret,
   });
 
@@ -268,6 +319,14 @@ export function Composer({
     onClearAfterSubmit: draftSync.clearAfterSubmit,
     onClearReferences: clearReferences,
     onConsumeSubmittedDrafts: consumeSubmittedDrafts,
+    ...(onOptimisticSubmit !== undefined ? { onOptimisticSubmit } : {}),
+    // Failed submit: restore the complete pre-submit draft — raw text,
+    // reference chips, and the consumed attachment drafts — not just text.
+    onRestoreDraft: (snapshot) => {
+      draftSync.focusWithCaret(snapshot.text, snapshot.text.length);
+      restoreReferences(snapshot.references);
+      restoreSubmittedDrafts(snapshot.attachments);
+    },
   });
   clearRefusalRef.current = clearRefusal;
 
@@ -375,6 +434,17 @@ export function Composer({
           />
         ) : null}
 
+        {sessionMenu.open ? (
+          <AutocompletePopover
+            provider={sessionMenu.provider}
+            items={sessionMenu.items}
+            activeIndex={sessionMenu.activeIndex}
+            loading={sessionMenu.loading}
+            onHoverIndex={sessionMenu.setActiveIndex}
+            onSelect={sessionMenu.accept}
+          />
+        ) : null}
+
         {customMenu.open ? (
           <AutocompletePopover
             provider={customMenu.provider}
@@ -466,11 +536,13 @@ export function Composer({
                     draftSync.setCursorPos(event.target.selectionStart ?? event.target.value.length);
                     slashMenu.reset();
                     mentionMenu.reset();
+                    sessionMenu.reset();
                     resetCustomMenu();
                   }}
                   onKeyDown={(event) => {
                     if (slashMenu.handleKeyDown(event)) return;
                     if (mentionMenu.handleKeyDown(event)) return;
+                    if (sessionMenu.handleKeyDown(event)) return;
                     if (customMenu.handleKeyDown(event)) return;
                     if (draftSync.handleHistoryKeyDown(event)) return;
 
@@ -514,7 +586,7 @@ export function Composer({
                 }}
                 draftControls={{
                   draftCount: drafts.length,
-                  mentionMenuOpen: mentionMenu.open,
+                  mentionMenuOpen: mentionMenu.open || sessionMenu.open,
                   imagesAvail,
                   fileInputRef,
                   textareaRef,

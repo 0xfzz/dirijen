@@ -601,7 +601,7 @@ export function AttentionActionFooter({
       answer={answer}
       busy={busy}
       leading={leading}
-      className={className}
+      {...(className !== undefined ? { className } : {})}
     />
   );
 }

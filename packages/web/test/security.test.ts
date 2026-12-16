@@ -21,7 +21,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openSqlDatabase } from '@dirijen/core';
+import { stripJsonc } from '@dirijen/exec';
+import { openSqlDatabase } from '@dirijen/runtime';
 import { sign } from 'hono/jwt';
 import { loadCliEnvFiles, resolveCliStartOptions, startServer } from '../server.ts';
 import { demoSpec } from './fixtures/spec.ts';
@@ -30,6 +31,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const fixtureArgs = {
   wrappers: { adapters: [], adapterSpecs: [] },
   adapterSpecs: [demoSpec({ fast: true, noPermission: true })],
+  pluginSources: [],
 };
 
 function cookieMapFromHeaders(headers: Headers): Map<string, { value: string; attrs: string }> {
@@ -310,7 +312,7 @@ test('cookie mode separates tokens, enforces CSRF origin checks, and sets Secure
   });
   assert.equal(loginRes.status, 200);
   const body = (await loginRes.json()) as Record<string, unknown>;
-  assert.equal(body.refreshToken, undefined, 'cookie login must never expose refreshToken in JSON body');
+  assert.equal(body['refreshToken'], undefined, 'cookie login must never expose refreshToken in JSON body');
 
   const cookies = cookieMapFromHeaders(loginRes.headers);
   const atCookie = cookies.get('dirijen_at');
@@ -438,16 +440,16 @@ test('login rate limiter blocks brute force and ignores spoofed X-Forwarded-For 
  */
 test('tsconfig keeps the module resolution the vendored icon imports require', async () => {
   const raw = await readFile(join(HERE, '..', 'tsconfig.json'), 'utf8');
-  const config = JSON.parse(raw) as { compilerOptions?: Record<string, unknown> };
+  const config = JSON.parse(stripJsonc(raw)) as { compilerOptions?: Record<string, unknown> };
   const options = config.compilerOptions ?? {};
 
   assert.equal(
-    options.moduleResolution,
+    options['moduleResolution'],
     'bundler',
     'moduleResolution must stay "bundler": "nodenext" silently degrades @phosphor-icons/react to `any`',
   );
   assert.ok(
-    options.module === 'preserve' || options.module === 'esnext',
+    options['module'] === 'preserve' || options['module'] === 'esnext',
     'module must be "preserve" or "esnext" for bundler resolution to be legal',
   );
 });
@@ -492,11 +494,11 @@ test('CLI loads .env files cleanly without overriding existing env or CLI flags'
   });
   for (const key of mutatedKeys) delete process.env[key];
 
-  process.env.DIRIJEN_WEB_PORT = '9999';
+  process.env['DIRIJEN_WEB_PORT'] = '9999';
   loadCliEnvFiles(envPath);
 
-  assert.equal(process.env.DIRIJEN_WEB_HOST, '0.0.0.0');
-  assert.equal(process.env.DIRIJEN_WEB_PORT, '9999', 'existing env var must win over .env');
+  assert.equal(process.env['DIRIJEN_WEB_HOST'], '0.0.0.0');
+  assert.equal(process.env['DIRIJEN_WEB_PORT'], '9999', 'existing env var must win over .env');
 
   const resolved = resolveCliStartOptions(['--port', '7777', '--password', 'cli-secret'], process.env);
   assert.equal(resolved.host, '0.0.0.0');
@@ -514,13 +516,13 @@ test('startServer stores global .dirijen runtime state under HOME rather than se
   t.after(() => rm(fakeHome, { recursive: true, force: true }));
   t.after(() => rm(callerCwd, { recursive: true, force: true }));
 
-  const prevEnvState = process.env.DIRIJEN_STATE_DIR;
-  const prevHome = process.env.HOME;
-  delete process.env.DIRIJEN_STATE_DIR;
-  process.env.HOME = fakeHome;
+  const prevEnvState = process.env['DIRIJEN_STATE_DIR'];
+  const prevHome = process.env['HOME'];
+  delete process.env['DIRIJEN_STATE_DIR'];
+  process.env['HOME'] = fakeHome;
   t.after(() => {
-    if (prevEnvState !== undefined) process.env.DIRIJEN_STATE_DIR = prevEnvState;
-    if (prevHome !== undefined) process.env.HOME = prevHome;
+    if (prevEnvState !== undefined) process.env['DIRIJEN_STATE_DIR'] = prevEnvState;
+    if (prevHome !== undefined) process.env['HOME'] = prevHome;
   });
 
   const server = await startServer({

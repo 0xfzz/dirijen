@@ -47,13 +47,14 @@ export function splitSafeSubpath(
  */
 export async function openSafeRegularFile(
   absPath: string,
+  openFn: typeof open = open,
 ): Promise<
   | { readonly ok: true; readonly handle: FileHandle; readonly size: number; readonly mtimeMs: number }
   | { readonly ok: false; readonly code: SafeOpenErrorCode; readonly message: string }
 > {
   let handle: FileHandle;
   try {
-    handle = await open(absPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await openFn(absPath, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ELOOP') return { ok: false, code: 'symlink', message: 'symbolic links are not supported' };

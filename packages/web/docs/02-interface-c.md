@@ -1,14 +1,14 @@
 # 02 — Interface C (HTTP + SSE)
 
-Interface C maps `@dirijen/core` (`Dirijen`) and client-owned ergonomics onto HTTP + SSE routes under `/api/*` using Hono modules in `src/server/routes/*.ts` assembled by `src/server/wire.ts`.
+Interface C maps `@dirijen/protocol` (`Dirijen`) and client-owned ergonomics onto HTTP + SSE routes under `/api/*` using Hono modules in `src/server/routes/*.ts` assembled by `src/server/wire.ts`.
 
 ## Wire Parity Contract
 
 `test/wire-parity.test.ts` statically inspects `src/server/routes/*.ts` and asserts:
 
-1. **91 routes total** (no duplicates): 78 application routes + 13 platform plugin-control routes (`routes/plugins.ts`).
+1. **108 routes total** (no duplicates): 83 built-in routes (including the single-request boot snapshot `GET /api/bootstrap`) + 13 platform plugin-control routes (`routes/plugins.ts`) + 12 harness control-plane routes (`routes/adapters.ts`).
 2. **Mechanical mapping:** Core-backed routes delegate directly to `dirijen.<ns>.<method>`, except explicitly exempted client-owned routes (`/api/health`, `/api/auth/*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`, `/api/logs*`, `/api/sessions/:id/draft`, `/api/prompts/history`) and `/api/plugins/*`.
-3. **Zero deep core imports:** Route and wire modules import only from `@dirijen/core`.
+3. **Zero deep core imports:** Route and wire modules import only from `@dirijen/protocol`.
 
 `POST /api/sessions/:id/prompt` returns **`202 Accepted`** as soon as the turn begins; turn deltas and completion arrive asynchronously on `/api/events`.
 
@@ -20,6 +20,7 @@ Interface C maps `@dirijen/core` (`Dirijen`) and client-owned ergonomics onto HT
 | `attachments.ts` (3) | `POST /api/attachments`, `GET /api/attachments/:id`, `DELETE /api/attachments/:id` |
 | `attention.ts` (2) | `GET /api/attention`, `POST /api/attention/:requestId/answer` |
 | `auth.ts` (4) | `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout` |
+| `bootstrap.ts` (1) | `GET /api/bootstrap` (one-response boot snapshot: `info` + `sessions` + `workspaces` + `panes`, each part identical to its own endpoint) |
 | `events.ts` (3) | `GET /api/events`, `GET /api/logs`, `GET /api/logs/stream` |
 | `panes.ts` (5) | `GET /api/panes`, `GET /api/panes/:id`, `POST /api/panes`, `PATCH /api/panes/:id`, `DELETE /api/panes/:id` |
 | `plugins.ts` (13) | `GET /api/plugins`, `GET /api/plugins/bootstrap`, `POST /api/plugins/install`, `POST /api/plugins/reorder`, `POST /api/plugins/:id/enable`, `POST /api/plugins/:id/disable`, `POST /api/plugins/:id/reload`, `PATCH /api/plugins/:id/settings`, `GET /api/plugins/:id/kv`, `PUT /api/plugins/:id/kv`, `DELETE /api/plugins/:id/kv`, `DELETE /api/plugins/:id`, `GET /api/plugins/:id/assets/:file{.+} ` |

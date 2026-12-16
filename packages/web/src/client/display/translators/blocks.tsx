@@ -32,7 +32,13 @@ export const transcriptBlockTranslator: DisplayTranslator = {
       sourcePluginId: 'builtin',
       body: {
         type: 'custom',
-        render: () => <Renderer block={block} plain={plain} startedAt={startedAt} />,
+        render: () => (
+          <Renderer
+            block={block}
+            {...(plain !== undefined ? { plain } : {})}
+            {...(startedAt !== undefined ? { startedAt } : {})}
+          />
+        ),
       },
     };
   },

@@ -7,6 +7,20 @@ import type { DiffLine, FileChangeEntry } from './file-change-parser.ts';
 /** Skip per-token regex syntax highlighting on ultra-long lines (e.g. minified JSON). */
 export const MAX_HIGHLIGHT_LINE_CHARS = 2_000;
 
+/**
+ * Cap synchronously rendered rows in a code/diff surface. Beyond this the
+ * main thread would tokenize and lay out thousands of DOM rows in one frame;
+ * the tail is summarized in a single affordance row instead (full content
+ * remains available via the surface's copy button).
+ */
+export const MAX_RENDERED_CODE_LINES = 1_500;
+
+function MoreLinesRow({ hidden }: { hidden: number }) {
+  return (
+    <div className="py-0.5 pr-16 pl-2.5 text-ui-2xs text-muted-foreground select-none">{`…${hidden} more lines`}</div>
+  );
+}
+
 /** Tokenize a single line of source code into pure React spans using theme tokens. */
 export function tokenizeCodeLine(line: string, language: string): ReactNode[] {
   if (line === '') return [' '];
@@ -46,8 +60,10 @@ export function DiffLinesView({
   language: string;
   maxHeightClass?: string | undefined;
 }) {
-  const rows = lines.map((line, seq) => ({ ...line, rowKey: `${line.kind}-${seq + 1}` }));
-  const hasLineNumbers = rows.some((line) => line.oldLine !== undefined || line.newLine !== undefined);
+  const allRows = lines.map((line, seq) => ({ ...line, rowKey: `${line.kind}-${seq + 1}` }));
+  const hasLineNumbers = allRows.some((line) => line.oldLine !== undefined || line.newLine !== undefined);
+  const rows = allRows.slice(0, MAX_RENDERED_CODE_LINES);
+  const hiddenLines = Math.max(0, allRows.length - rows.length);
   return (
     <div
       data-scrollable-x="true"
@@ -116,6 +132,7 @@ export function DiffLinesView({
             </div>
           );
         })}
+        {hiddenLines > 0 ? <MoreLinesRow hidden={hiddenLines} /> : null}
       </div>
     </div>
   );
@@ -133,7 +150,8 @@ export function CodeWriteView({
 }) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-  const rows = lines.map((text, pos) => ({ lineNumber: pos + 1, text }));
+  const hiddenLines = Math.max(0, lines.length - MAX_RENDERED_CODE_LINES);
+  const rows = lines.slice(0, MAX_RENDERED_CODE_LINES).map((text, pos) => ({ lineNumber: pos + 1, text }));
 
   return (
     <div
@@ -156,6 +174,7 @@ export function CodeWriteView({
             </span>
           </div>
         ))}
+        {hiddenLines > 0 ? <MoreLinesRow hidden={hiddenLines} /> : null}
       </div>
     </div>
   );

@@ -44,7 +44,9 @@ test('when levels cannot be learned, the missing field alone does not warm up', 
 
 test('the older hydration facts still trigger a warm-up regardless', () => {
   assert.equal(sessionNeedsWarmup({ ...legacy(), commands: [] }, false), true);
-  assert.equal(sessionNeedsWarmup({ ...legacy(), mcpStatus: undefined, availableEfforts: [] }, false), true);
+  const withoutMcpStatus = legacy();
+  delete withoutMcpStatus.mcpStatus;
+  assert.equal(sessionNeedsWarmup({ ...withoutMcpStatus, availableEfforts: [] }, false), true);
   assert.equal(
     sessionNeedsWarmup({ ...legacy(), usage: { contextTokens: 5 }, availableEfforts: [] }, false),
     true,

@@ -37,9 +37,6 @@ export function createPapaCsvParser(): CsvParser {
       ) {
         rows.pop();
       }
-      if (options.maxRows !== undefined && rows.length > options.maxRows) {
-        return rows.slice(0, options.maxRows);
-      }
       return rows;
     },
   };

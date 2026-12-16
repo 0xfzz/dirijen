@@ -141,7 +141,7 @@ export function SessionDetailsPopover({
                   ) : null}
                 </>
               ) : (
-                <QuotaUsage quota={undefined} emptyNote={emptyQuotaNote} />
+                <QuotaUsage emptyNote={emptyQuotaNote} />
               )}
             </section>
 

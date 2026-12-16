@@ -107,8 +107,8 @@ export function isEditOrWriteTool(block: ToolCallBlock): boolean {
   if (!rec) return false;
   return (
     (pickRawString(rec, OLD_TEXT_KEYS) !== undefined && pickRawString(rec, NEW_TEXT_KEYS) !== undefined) ||
-    Array.isArray(rec.edits) ||
-    Array.isArray(rec.ReplacementChunks)
+    Array.isArray(rec['edits']) ||
+    Array.isArray(rec['ReplacementChunks'])
   );
 }
 
@@ -119,15 +119,15 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
     extract: ({ block, resultRec, fallbackPath }) => {
       const resultList = Array.isArray(block.result)
         ? block.result
-        : Array.isArray(resultRec?.content)
-          ? (resultRec.content as unknown[])
+        : Array.isArray(resultRec?.['content'])
+          ? (resultRec['content'] as unknown[])
           : undefined;
       if (!resultList) return [];
 
       const entries = [];
       for (const item of resultList) {
         const rec = asRecord(item);
-        if (rec?.type !== 'diff') continue;
+        if (rec?.['type'] !== 'diff') continue;
         const itemPath = pickString(rec, PATH_KEYS) ?? fallbackPath ?? 'file';
         const unified = pickString(rec, DIFF_TEXT_KEYS);
         if (unified) {
@@ -147,10 +147,10 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
     id: 'multi-chunk-edit',
     extract: ({ inputRec, fallbackPath }) => {
       if (!inputRec) return [];
-      const chunks = Array.isArray(inputRec.edits)
-        ? inputRec.edits
-        : Array.isArray(inputRec.ReplacementChunks)
-          ? inputRec.ReplacementChunks
+      const chunks = Array.isArray(inputRec['edits'])
+        ? inputRec['edits']
+        : Array.isArray(inputRec['ReplacementChunks'])
+          ? inputRec['ReplacementChunks']
           : undefined;
       if (!chunks || chunks.length === 0) return [];
 
@@ -162,11 +162,11 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
         const newText = pickRawString(chunkRec, NEW_TEXT_KEYS);
         if (oldText === undefined && newText === undefined) continue;
         const startLine =
-          typeof chunkRec.StartLine === 'number' && chunkRec.StartLine > 0 ? chunkRec.StartLine : 1;
+          typeof chunkRec['StartLine'] === 'number' && chunkRec['StartLine'] > 0 ? chunkRec['StartLine'] : 1;
         if (idx > 0) {
           combinedLines.push({ kind: 'hunk', text: `@@ chunk ${idx + 1} @@` });
-        } else if (typeof chunkRec.StartLine === 'number') {
-          const end = typeof chunkRec.EndLine === 'number' ? chunkRec.EndLine : startLine;
+        } else if (typeof chunkRec['StartLine'] === 'number') {
+          const end = typeof chunkRec['EndLine'] === 'number' ? chunkRec['EndLine'] : startLine;
           combinedLines.push({ kind: 'hunk', text: `@@ lines ${startLine}-${end} @@` });
         }
         combinedLines.push(...computeLineDiff(oldText ?? '', newText ?? '', startLine));
@@ -189,8 +189,8 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
     extract: ({ resultRec, fallbackPath }) => {
       if (!resultRec) return [];
 
-      const metadataRec = asRecord(resultRec.metadata);
-      const filediffRec = asRecord(metadataRec?.filediff) ?? asRecord(resultRec.filediff);
+      const metadataRec = asRecord(resultRec['metadata']);
+      const filediffRec = asRecord(metadataRec?.['filediff']) ?? asRecord(resultRec['filediff']);
       if (filediffRec) {
         const before = pickRawString(filediffRec, ['before', ...OLD_TEXT_KEYS]);
         const after = pickRawString(filediffRec, ['after', ...NEW_TEXT_KEYS]);
@@ -200,18 +200,18 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
         }
       }
 
-      if (Array.isArray(resultRec.structuredPatch) && resultRec.structuredPatch.length > 0) {
+      if (Array.isArray(resultRec['structuredPatch']) && resultRec['structuredPatch'].length > 0) {
         const path = pickString(resultRec, PATH_KEYS) ?? fallbackPath ?? 'file';
         const rawPatchChunks: string[] = [];
-        for (const hunk of resultRec.structuredPatch) {
+        for (const hunk of resultRec['structuredPatch']) {
           const hRec = asRecord(hunk);
-          if (!hRec || !Array.isArray(hRec.lines)) continue;
-          const oldStart = typeof hRec.oldStart === 'number' ? hRec.oldStart : 1;
-          const oldLines = typeof hRec.oldLines === 'number' ? hRec.oldLines : 1;
-          const newStart = typeof hRec.newStart === 'number' ? hRec.newStart : 1;
-          const newLines = typeof hRec.newLines === 'number' ? hRec.newLines : 1;
+          if (!hRec || !Array.isArray(hRec['lines'])) continue;
+          const oldStart = typeof hRec['oldStart'] === 'number' ? hRec['oldStart'] : 1;
+          const oldLines = typeof hRec['oldLines'] === 'number' ? hRec['oldLines'] : 1;
+          const newStart = typeof hRec['newStart'] === 'number' ? hRec['newStart'] : 1;
+          const newLines = typeof hRec['newLines'] === 'number' ? hRec['newLines'] : 1;
           rawPatchChunks.push(`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`);
-          for (const line of hRec.lines) {
+          for (const line of hRec['lines']) {
             if (typeof line === 'string') rawPatchChunks.push(line);
           }
         }

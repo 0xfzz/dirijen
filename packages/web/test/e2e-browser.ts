@@ -21,7 +21,7 @@ function firstExisting(paths: string[]): string | null {
 
 /** Locate an installed Chromium / Chrome binary without downloading anything. */
 export function findChromiumBinary(): string | null {
-  const fromEnv = [process.env.CHROME_PATH, process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH].filter(
+  const fromEnv = [process.env['CHROME_PATH'], process.env['PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH']].filter(
     (value): value is string => typeof value === 'string' && value.trim() !== '',
   );
   const envHit = firstExisting(fromEnv);
@@ -76,6 +76,7 @@ export class BrowserPage {
     number,
     { resolve: (value: Record<string, unknown>) => void; reject: (err: Error) => void }
   >();
+  private readonly eventListeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
   readonly errors: string[] = [];
 
   private constructor(
@@ -101,11 +102,18 @@ export class BrowserPage {
         return;
       }
       if (msg.method === 'Runtime.exceptionThrown') {
-        const details = msg.params?.exceptionDetails as
+        const details = msg.params?.['exceptionDetails'] as
           | { text?: string; exception?: { description?: string } }
           | undefined;
         const text = details?.exception?.description ?? details?.text ?? 'Uncaught page exception';
         this.errors.push(text);
+      }
+      if (msg.method !== undefined) {
+        const listeners = this.eventListeners.get(msg.method);
+        if (listeners !== undefined) {
+          const params = msg.params ?? {};
+          for (const listener of [...listeners]) listener(params);
+        }
       }
     });
   }
@@ -185,6 +193,19 @@ export class BrowserPage {
     return page;
   }
 
+  /** Subscribe to a CDP event (e.g. `Network.requestWillBeSent`). Returns an unsubscribe function. */
+  on(method: string, listener: (params: Record<string, unknown>) => void): () => void {
+    let set = this.eventListeners.get(method);
+    if (set === undefined) {
+      set = new Set();
+      this.eventListeners.set(method, set);
+    }
+    set.add(listener);
+    return () => {
+      set?.delete(listener);
+    };
+  }
+
   async send(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -199,13 +220,13 @@ export class BrowserPage {
       awaitPromise: true,
       returnByValue: true,
     });
-    const details = res.exceptionDetails as
+    const details = res['exceptionDetails'] as
       | { text?: string; exception?: { description?: string } }
       | undefined;
     if (details !== undefined) {
       throw new Error(details.exception?.description ?? details.text ?? 'Page evaluation threw');
     }
-    const result = res.result as { value?: T } | undefined;
+    const result = res['result'] as { value?: T } | undefined;
     return result?.value as T;
   }
 
@@ -245,46 +266,155 @@ export class BrowserPage {
   }
 
   /**
-   * The UI animates dialogs/popovers into place (an opening `<dialog>` starts
-   * scaled and translated), so a box measured on the first frame can move before
-   * the synthetic mouse click lands. Wait for the rect to be identical across
-   * two polls, then click the settled coordinates.
+   * The UI animates dialogs/popovers/menus into place (Radix overlays use a
+   * 180ms enter animation), so a box measured on an early frame moves before
+   * the synthetic mouse click/hover lands — clicking or hovering mid-animation
+   * at stale coordinates misses the trigger entirely. "Settled" means:
+   *  - inside an open overlay (menu/popover/select/dialog/sheet), no finite
+   *    geometry animation is running on an ancestor AND two consecutive polls
+   *    agree within 2px;
+   *  - everywhere else, two consecutive polls agree within 2px (regular app
+   *    chrome has entrance animations like the sidebar disclosure that do not
+   *    affect hit-testing and must not delay clicks or pollute timed benches).
    */
-  private async clickStable(expression: string, label: string, timeoutMs: number): Promise<void> {
+  private async measureStable(
+    expression: string,
+    label: string,
+    timeoutMs: number,
+  ): Promise<{ x: number; y: number }> {
+    const probe = `(() => {
+      const p = (${expression});
+      if (!p) return null;
+      let animating = false;
+      const overlaySelector = '[role="menu"],[data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="popover-content"],[data-slot="select-content"],[role="dialog"],[data-slot="dialog"],[data-slot="sheet"]';
+      const geometryProps = new Set([
+        'transform', 'translate', 'scale', 'rotate', 'perspective',
+        'top', 'left', 'right', 'bottom', 'inset', 'width', 'height',
+        'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
+      ]);
+      const affectsGeometry = (a) => {
+        const frames = a.effect?.getKeyframes?.() ?? [];
+        for (const frame of frames) {
+          for (const key of Object.keys(frame)) {
+            if (geometryProps.has(key)) return true;
+          }
+        }
+        return false;
+      };
+      const consider = (el) => {
+        for (let n = el; n instanceof Element; n = n.parentElement) {
+          for (const a of n.getAnimations()) {
+            if (a.playState !== 'running') continue;
+            const iterations = a.effect?.getTiming?.().iterations;
+            if (iterations === Infinity) continue;
+            if (affectsGeometry(a)) animating = true;
+          }
+        }
+      };
+      // If the target is still off-screen mid-animation, elementFromPoint is
+      // null — so check the open overlay elements themselves as well as the
+      // hit element. (Sheets slide in from off-screen; a null hit must not
+      // skip the in-flight transform wait.)
+      const hit = document.elementFromPoint(p.x, p.y);
+      if (hit instanceof Element) consider(hit);
+      for (const overlay of document.querySelectorAll(overlaySelector)) consider(overlay);
+      return { x: p.x, y: p.y, animating };
+    })()`;
     let previous: { x: number; y: number } | null = null;
-    const box = await this.waitFor(
-      async () => {
-        const current = await this.evaluate<{ x: number; y: number } | null>(expression);
-        if (current === null) {
+    let streakStart: number | null = null;
+    const deadline = Date.now() + timeoutMs;
+    let lastError: unknown;
+    // Tight poll (4ms) instead of waitFor's 30ms: every bench scenario that
+    // times a click would otherwise carry ~30-40ms of harness settle latency
+    // in the measured "open ms" metric.
+    while (Date.now() < deadline) {
+      if (this.errors.length > 0) {
+        throw new Error(
+          `Uncaught browser error while waiting (${label} to settle):\n${this.errors.join('\n')}`,
+        );
+      }
+      try {
+        const probed = await this.evaluate<{ x: number; y: number; animating: boolean } | null>(probe);
+        if (probed === null) {
           previous = null;
-          return null;
+          streakStart = null;
+        } else {
+          const current = { x: probed.x, y: probed.y };
+          const now = Date.now();
+          const stableFromPrevious =
+            previous !== null &&
+            Math.abs(current.x - previous.x) <= 2 &&
+            Math.abs(current.y - previous.y) <= 2;
+          if (!probed.animating && stableFromPrevious) return current;
+          if (stableFromPrevious) {
+            streakStart ??= now;
+            if (now - streakStart >= 600) return current;
+          } else {
+            streakStart = null;
+          }
+          previous = current;
         }
-        if (
-          previous !== null &&
-          Math.abs(current.x - previous.x) < 1 &&
-          Math.abs(current.y - previous.y) < 1
-        ) {
-          return current;
-        }
-        previous = current;
-        return null;
-      },
-      { timeoutMs, label: `${label} to settle` },
-    );
+      } catch (err) {
+        lastError = err;
+      }
+      await new Promise((r) => setTimeout(r, 4));
+    }
+    const suffix = lastError instanceof Error ? ` (last error: ${lastError.message})` : '';
+    throw new Error(`Timed out waiting for ${label} to settle${suffix}`);
+  }
+
+  private async clickStable(expression: string, label: string, timeoutMs: number): Promise<void> {
+    const box = await this.measureStable(expression, label, timeoutMs);
     await this.mouseClick(box.x, box.y);
+  }
+
+  private selectorPointExpression(selector: string): string {
+    return `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!(el instanceof HTMLElement) || el.disabled) return null;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return null;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`;
   }
 
   async clickSelector(selector: string, timeoutMs = 20_000): Promise<void> {
     await this.clickStable(
-      `(() => {
-        const el = document.querySelector(${JSON.stringify(selector)});
-        if (!(el instanceof HTMLElement) || el.disabled) return null;
-        el.scrollIntoView({ block: 'center', inline: 'center' });
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) return null;
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      })()`,
+      this.selectorPointExpression(selector),
       `clickable selector ${selector}`,
+      timeoutMs,
+    );
+  }
+
+  /** Hover (mouseMoved only) the settled element — e.g. Radix sub-triggers, which open on hover dwell, not click. */
+  async hoverSelector(selector: string, timeoutMs = 20_000): Promise<void> {
+    const box = await this.measureStable(
+      this.selectorPointExpression(selector),
+      `hoverable selector ${selector}`,
+      timeoutMs,
+    );
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+  }
+
+  /** Click the settled element inside `rootSelector` whose text contains `text` (menu items are divs, not buttons). */
+  async clickTextInScope(rootSelector: string, text: string, timeoutMs = 20_000): Promise<void> {
+    await this.clickStable(
+      `(() => {
+        const root = document.querySelector(${JSON.stringify(rootSelector)});
+        if (!root) return null;
+        const wanted = ${JSON.stringify(text)};
+        const items = root.querySelectorAll('[data-slot="dropdown-menu-item"]');
+        for (const el of items) {
+          if (!(el instanceof HTMLElement) || !(el.textContent ?? '').includes(wanted)) continue;
+          el.scrollIntoView({ block: 'center', inline: 'center' });
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
+        return null;
+      })()`,
+      `item "${text}" in ${rootSelector}`,
       timeoutMs,
     );
   }

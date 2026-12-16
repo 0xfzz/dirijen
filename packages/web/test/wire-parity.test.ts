@@ -8,7 +8,7 @@
  *   2. Non-client-owned routes delegate to `dirijen.<ns>.<method>` (or, for the
  *      harness control plane, to the host's `harnesses.<method>` manager).
  *   3. `GET /api/events` uses both `dirijen.events.history(` and `dirijen.events.subscribe(`.
- *   4. No wire/route module reaches past `@dirijen/core` into deep core subpaths.
+ *   4. No wire/route module reaches past `@dirijen/protocol`/`@dirijen/runtime` into deep subpaths.
  */
 
 import assert from 'node:assert/strict';
@@ -141,13 +141,14 @@ function readRouteModules(): {
 
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
-  // 80 built-in interface-C routes + 13 platform plugin-control routes
-  // (`routes/plugins.ts`) + 12 harness control-plane routes (`routes/adapters.ts`)
-  // = 105.
+  // 83 built-in interface-C routes (incl. session search/recall and the
+  // single-request boot snapshot `GET /api/bootstrap`) + 13 platform
+  // plugin-control routes (`routes/plugins.ts`) + 12 harness control-plane
+  // routes (`routes/adapters.ts`) = 108.
   assert.equal(
     routes.length,
-    105,
-    `expected 105 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    108,
+    `expected 108 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );
@@ -192,14 +193,14 @@ test('the SSE route backfills and follows through events.history + events.subscr
   assert.match(sse.body, /dirijen\.events\s*\.subscribe\(/);
 });
 
-test('no wire or route module reaches past interface B into a deep core import', () => {
+test('no wire or route module reaches past interface B into a deep protocol/runtime import', () => {
   const { files } = readRouteModules();
   const targets = [WIRE, ROUTER, ...files.map((f) => f.path)];
   const deepImports: string[] = [];
 
   for (const filePath of targets) {
     const source = readFileSync(filePath, 'utf8');
-    const matches = source.matchAll(/from\s+['"]@dirijen\/core\/[^'"]+['"]/g);
+    const matches = source.matchAll(/from\s+['"]@dirijen\/(?:protocol|runtime|core)\/[^'"]+['"]/g);
     for (const m of matches) {
       deepImports.push(`${filePath}: ${m[0]}`);
     }
@@ -208,7 +209,7 @@ test('no wire or route module reaches past interface B into a deep core import',
   assert.deepEqual(
     deepImports,
     [],
-    `wire layer must import only the @dirijen/core entrypoint (rule R1); found: ${deepImports.join(', ')}`,
+    `wire layer must import only the @dirijen/protocol and @dirijen/runtime entrypoints (rule R1); found: ${deepImports.join(', ')}`,
   );
 });
 

@@ -1,6 +1,6 @@
 /**
  * Correlates optimistic UI prompt attachments with sequenced user message
- * events returned from `@dirijen/core`.
+ * events returned from `@dirijen/protocol`.
  */
 
 import type { MessageAttachment } from '@dirijen/web-sdk';

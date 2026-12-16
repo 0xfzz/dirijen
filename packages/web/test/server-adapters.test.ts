@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import type { Dirijen } from '@dirijen/core';
+import type { Dirijen } from '@dirijen/protocol';
 import { createClientState } from '../src/server/client-state.ts';
 import { isPathInside, readBoundedFile, splitSafeSubpath } from '../src/server/files/fs-safety.ts';
 import { createCliGitRunner } from '../src/server/git/git-runner.ts';

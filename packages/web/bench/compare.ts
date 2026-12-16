@@ -35,7 +35,7 @@ export async function compareReports(baseName: string, afterName: string): Promi
   for (const baseMetric of baseline.metrics) {
     const nextMetric = afterMap.get(baseMetric.id);
     if (!nextMetric) continue;
-    const status = nextMetric.status === 'slow' ? 'SLOW' : 'ok';
+    const status = nextMetric.status === 'slow' ? 'SLOW' : nextMetric.status === 'telemetry' ? 'telemetry' : 'ok';
     lines.push(
       `| ${baseMetric.suite} | ${baseMetric.name} | ${baseMetric.value} | ${nextMetric.value} | ${deltaPct(baseMetric, nextMetric)} | ${baseMetric.unit} | ${status} |`,
     );

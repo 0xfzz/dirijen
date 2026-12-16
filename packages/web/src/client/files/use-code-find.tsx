@@ -1,7 +1,11 @@
 import { Button, Input } from '@dirijen/web-sdk/ui';
 import { ArrowDown, ArrowUp, X } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { findMatchingLines } from './code-preview-perf.ts';
+import { type FindLinesResult, findMatchingLines, findMatchingLinesChunked } from './code-preview-perf.ts';
+
+/** Above this many lines the find scan runs chunked (yielding) instead of sync. */
+const CHUNKED_FIND_MIN_LINES = 5_000;
+const EMPTY_FIND_RESULT: FindLinesResult = { lineNumbers: [], capped: false };
 
 /**
  * In-file find state, deferred match computation, and scroll-to-match synchronization.
@@ -20,7 +24,20 @@ export function useCodeFind({
   const findInputRef = useRef<HTMLInputElement>(null);
   const pendingFocusFindRef = useRef(false);
 
-  const matchResult = useMemo(() => findMatchingLines(lines, deferredFindQuery), [deferredFindQuery, lines]);
+  const syncResult = useMemo(
+    () => (lines.length <= CHUNKED_FIND_MIN_LINES ? findMatchingLines(lines, deferredFindQuery) : null),
+    [deferredFindQuery, lines],
+  );
+  const [chunkedResult, setChunkedResult] = useState<FindLinesResult>(EMPTY_FIND_RESULT);
+  useEffect(() => {
+    if (lines.length <= CHUNKED_FIND_MIN_LINES) return;
+    const controller = new AbortController();
+    void findMatchingLinesChunked(lines, deferredFindQuery, { signal: controller.signal }).then((result) => {
+      if (result !== null && !controller.signal.aborted) setChunkedResult(result);
+    });
+    return () => controller.abort();
+  }, [deferredFindQuery, lines]);
+  const matchResult = syncResult ?? chunkedResult;
   const matchLineNumbers = matchResult.lineNumbers;
   const matchLineSet = useMemo(() => new Set(matchLineNumbers), [matchLineNumbers]);
   const safeMatchIdx =

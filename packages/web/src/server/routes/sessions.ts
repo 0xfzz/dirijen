@@ -2,8 +2,15 @@
  * Session lifecycle CRUD routes (`list`, `create`, `resume`, `fork`, `delete`, `close`).
  */
 
+import { MetadataCache } from '../caches.ts';
 import { HttpError } from '../http.ts';
-import { parseJsonBody, parseQuery, requireDirectory, type WireModule } from '../router.ts';
+import {
+  parseJsonBody,
+  parseOptionalIntQuery,
+  parseQuery,
+  requireDirectory,
+  type WireModule,
+} from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 import {
   createSessionSchema,
@@ -12,23 +19,63 @@ import {
   parseOptionalBoolQuery,
   resumeLatestSchema,
   resumeNativeSchema,
+  sessionRecallQuerySchema,
+  sessionSearchQuerySchema,
 } from './session-schemas.ts';
-
-async function hydrateSession(
-  dirijen: Parameters<WireModule['register']>[1]['dirijen'],
-  sessionId: string,
-  warmup = true,
-) {
-  const prepared = await dirijen.sessions.prepare(sessionId, { warmup: false }).catch(() => null);
-  if (warmup) {
-    void dirijen.sessions.prepare(sessionId, { warmup: true }).catch(() => {});
-  }
-  return prepared;
-}
 
 export const sessionRoutes: WireModule = {
   name: 'sessions',
   register(app, { dirijen, clientState, hooks }) {
+    // Offline adapter metadata (commands/MCP) learned per adapter+cwd for 30s
+    // with in-flight coalescing, so rapid session creates do not re-scan the
+    // adapter config on the awaited path. No adapter register/unregister seam
+    // is reachable from this module, so invalidation is TTL-only here
+    // (`MetadataCache.invalidateAdapter` is ready for such a seam); caching
+    // inside core `prepare` remains the better long-term home.
+    const metadataCache = new MetadataCache();
+
+    const hydrateSession = async (sessionId: string, warmup = true) => {
+      const fireWarmup = (): void => {
+        if (warmup) {
+          void dirijen.sessions.prepare(sessionId, { warmup: true }).catch(() => {});
+        }
+      };
+      const base = await dirijen.sessions.get(sessionId).catch(() => null);
+      if (base === null) {
+        const prepared = await dirijen.sessions.prepare(sessionId, { warmup: false }).catch(() => null);
+        fireWarmup();
+        return prepared;
+      }
+      // Already hydrated by core: `prepare` is then a cheap seed/no-op.
+      if (base.commands.length > 0 || base.mcpStatus !== undefined) {
+        const prepared = await dirijen.sessions.prepare(sessionId, { warmup: false }).catch(() => null);
+        fireWarmup();
+        return prepared;
+      }
+      // Unhydrated (fresh, forked, imported): share metadata learned for this
+      // adapter+cwd. The loader runs core `prepare` once on the leader
+      // session; concurrent followers merge the same metadata onto their own
+      // snapshot instead of scanning again on the awaited path.
+      const key = MetadataCache.keyFor(base.adapterId, base.cwd);
+      try {
+        const metadata = await metadataCache.getOrLoad(key, async () => {
+          const prepared = await dirijen.sessions.prepare(sessionId, { warmup: false });
+          return { commands: prepared.commands, mcpServers: prepared.mcpStatus ?? [] };
+        });
+        fireWarmup();
+        // The leader's live session object was reduced by its own `prepare`.
+        if (base.commands.length > 0 || base.mcpStatus !== undefined) return base;
+        return {
+          ...base,
+          commands: [...metadata.commands],
+          mcpStatus: [...metadata.mcpServers],
+        };
+      } catch {
+        fireWarmup();
+        return null;
+      }
+    };
+
     app.get('/api/sessions', async (c) => {
       const q = parseQuery(c, listSessionsQuerySchema);
       const needingAttention = parseOptionalBoolQuery(q.needingAttention, 'needingAttention');
@@ -89,7 +136,7 @@ export const sessionRoutes: WireModule = {
         }
       }
       const decorated = await clientState.onSessionCreated(session, workspace.id);
-      const hydrated = (await hydrateSession(dirijen, decorated.id)) ?? session;
+      const hydrated = (await hydrateSession(decorated.id)) ?? session;
       return c.json(clientState.decorateSession(hydrated), 201);
     });
 
@@ -113,7 +160,7 @@ export const sessionRoutes: WireModule = {
         { status: 409, code: 'INVALID_STATE', reason: 'session resume blocked by plugin hook' },
       );
       const resumed = await dirijen.sessions.resume(newest.id);
-      const hydrated = (await hydrateSession(dirijen, resumed.id)) ?? resumed;
+      const hydrated = (await hydrateSession(resumed.id)) ?? resumed;
       const decorated = await clientState.onResumed(hydrated);
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: newest.id,
@@ -144,8 +191,102 @@ export const sessionRoutes: WireModule = {
         source: 'resume-native',
       });
       const decorated = await clientState.onSessionCreated(hookedImported, workspace.id);
-      const hydrated = (await hydrateSession(dirijen, decorated.id)) ?? hookedImported;
+      const hydrated = (await hydrateSession(decorated.id)) ?? hookedImported;
       return c.json(clientState.decorateSession(hydrated), 201);
+    });
+
+    // Registered before `GET /api/sessions/:id` so `search` is not read as an id.
+    app.get('/api/sessions/search', async (c) => {
+      const q = parseQuery(c, sessionSearchQuerySchema);
+      const queryText = q.q?.trim() ?? '';
+      if (queryText === '') {
+        throw new HttpError(400, 'INVALID_QUERY', "query parameter 'q' is required");
+      }
+      const limit = parseOptionalIntQuery(q.limit, 'limit');
+      const adapterId = q.adapterId?.trim() || undefined;
+      let cwd = q.cwd?.trim() || undefined;
+      const workspaceId = q.workspaceId?.trim() || undefined;
+
+      let workspaceSessionIds: ReadonlySet<string> | undefined;
+      if (workspaceId !== undefined) {
+        clientState.getWorkspace(workspaceId);
+        workspaceSessionIds = new Set(clientState.sessionIdsInWorkspace(workspaceId));
+        if (cwd === undefined && workspaceSessionIds.size > 0) {
+          // Workspaces are folderless and may span cwds; push a cwd filter
+          // down only when every member session shares one directory. The
+          // exact workspace filter below applies either way.
+          const cwds = new Set<string>();
+          for (const memberId of workspaceSessionIds) {
+            const member = await dirijen.sessions.get(memberId).catch(() => null);
+            if (member !== null) cwds.add(member.cwd);
+          }
+          if (cwds.size === 1) cwd = [...cwds][0];
+        }
+      }
+
+      const query = {
+        q: queryText,
+        ...(adapterId !== undefined ? { adapterId } : {}),
+        ...(cwd !== undefined ? { cwd } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      };
+      const before = await runBeforeHook(
+        hooks,
+        'sessions.beforeSearch',
+        { query: { ...query, ...(workspaceId !== undefined ? { workspaceId } : {}) } },
+        { status: 400, code: 'INVALID_QUERY', reason: 'session search blocked by plugin hook' },
+      );
+      const hookedQuery = before.query;
+      const effectiveQuery = {
+        q: typeof hookedQuery.q === 'string' && hookedQuery.q.trim() !== '' ? hookedQuery.q : query.q,
+        ...(typeof hookedQuery.adapterId === 'string' && hookedQuery.adapterId.trim() !== ''
+          ? { adapterId: hookedQuery.adapterId }
+          : adapterId !== undefined
+            ? { adapterId }
+            : {}),
+        ...(typeof hookedQuery.cwd === 'string' && hookedQuery.cwd !== ''
+          ? { cwd: hookedQuery.cwd }
+          : cwd !== undefined
+            ? { cwd }
+            : {}),
+        ...(typeof hookedQuery.limit === 'number' && Number.isFinite(hookedQuery.limit)
+          ? { limit: hookedQuery.limit }
+          : limit !== undefined
+            ? { limit }
+            : {}),
+      };
+      let hits = await dirijen.sessions.search(effectiveQuery);
+      if (workspaceSessionIds !== undefined) {
+        hits = hits.filter((hit: { readonly sessionId: string }) => workspaceSessionIds.has(hit.sessionId));
+      }
+      const after = await runAfterHook(hooks, 'sessions.afterSearch', {
+        query: effectiveQuery,
+        hits,
+      });
+      return c.json(after.hits, 200);
+    });
+
+    app.get('/api/sessions/:id/recall', async (c) => {
+      const id = c.req.param('id');
+      const q = parseQuery(c, sessionRecallQuerySchema);
+      const aroundSeq = parseOptionalIntQuery(q.aroundSeq, 'aroundSeq');
+      const maxChars = parseOptionalIntQuery(q.maxChars, 'maxChars');
+      const lastTurns = parseOptionalIntQuery(q.lastTurns, 'lastTurns');
+      const opts = {
+        ...(q.q !== undefined && q.q.trim() !== '' ? { query: q.q } : {}),
+        ...(aroundSeq !== undefined ? { aroundSeq } : {}),
+        ...(maxChars !== undefined ? { maxChars } : {}),
+        ...(lastTurns !== undefined ? { lastTurns } : {}),
+      };
+      const before = await runBeforeHook(
+        hooks,
+        'sessions.beforeRecall',
+        { sessionId: id, opts },
+        { status: 409, code: 'INVALID_STATE', reason: 'session recall blocked by plugin hook' },
+      );
+      const digest = await dirijen.sessions.recall(id, before.opts);
+      const after = await runAfterHook(hooks, 'sessions.afterRecall', { sessionId: id, digest });
+      return c.json(after.digest, 200);
     });
 
     app.get('/api/sessions/:id', async (c) => {
@@ -213,7 +354,7 @@ export const sessionRoutes: WireModule = {
         parentId,
       });
       const forkedDecorated = await clientState.onSessionCreated(forked, parentDecorated.workspaceId);
-      const hydrated = (await hydrateSession(dirijen, forkedDecorated.id)) ?? forked;
+      const hydrated = (await hydrateSession(forkedDecorated.id)) ?? forked;
       return c.json(clientState.decorateSession(hydrated), 201);
     });
 
@@ -234,7 +375,7 @@ export const sessionRoutes: WireModule = {
         { status: 409, code: 'INVALID_STATE', reason: 'session resume blocked by plugin hook' },
       );
       const resumed = await dirijen.sessions.resume(id);
-      const hydrated = (await hydrateSession(dirijen, resumed.id)) ?? resumed;
+      const hydrated = (await hydrateSession(resumed.id)) ?? resumed;
       const decorated = await clientState.onResumed(hydrated);
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: id,

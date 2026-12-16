@@ -63,6 +63,19 @@ export function useComposerMentions(
     [onApplyText, textareaRef, updateReferences],
   );
 
+  /**
+   * Register a reference whose token is already in the text (a completion
+   * provider's `apply` replaced its trigger with the token), so no second
+   * token is inserted at the caret.
+   */
+  const registerPromptReference = useCallback(
+    (incoming: PromptReference): void => {
+      const nextRef = uniqueReference(referencesRef.current, incoming);
+      updateReferences([...referencesRef.current, nextRef]);
+    },
+    [updateReferences],
+  );
+
   const removePromptReference = useCallback(
     (id: string): void => {
       const target = referencesRef.current.find((item) => item.id === id);
@@ -81,6 +94,19 @@ export function useComposerMentions(
     updateReferences([]);
   }, [updateReferences]);
 
+  /**
+   * Restore a pre-submit snapshot after a failed submission. Unlike
+   * `replaceReferences` (hydration, which writes the draft cache itself),
+   * this goes through `updateReferences` so the restored set is persisted
+   * to the server draft like any other edit.
+   */
+  const restoreReferences = useCallback(
+    (snapshot: readonly PromptReference[]): void => {
+      updateReferences([...snapshot]);
+    },
+    [updateReferences],
+  );
+
   useEffect(() => {
     const flushPending = (): void => {
       const items = takePendingMentions();
@@ -95,8 +121,10 @@ export function useComposerMentions(
   return {
     references,
     addPromptReference,
+    registerPromptReference,
     removePromptReference,
     clearReferences,
+    restoreReferences,
     replaceReferences,
   };
 }

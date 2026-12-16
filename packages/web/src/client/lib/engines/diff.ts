@@ -240,9 +240,41 @@ function extractHunkContexts(patchesText: string): string[] {
   return contexts;
 }
 
+export const DIFF_RESULT_CACHE_MAX_ENTRIES = 32;
+
+/**
+ * Bounded LRU for parse/diff results, keyed by the exact input text (the
+ * `Map` hashes the key itself, and full-text keys can never collide).
+ * Results are shared by reference — callers treat them as read-only.
+ */
+function createBoundedResultCache<V>(maxEntries: number): {
+  get(key: string): V | undefined;
+  set(key: string, value: V): void;
+} {
+  const map = new Map<string, V>();
+  return {
+    get(key: string): V | undefined {
+      const hit = map.get(key);
+      if (hit === undefined) return undefined;
+      map.delete(key);
+      map.set(key, hit);
+      return hit;
+    },
+    set(key: string, value: V): void {
+      if (map.has(key)) map.delete(key);
+      while (map.size >= maxEntries) {
+        const oldest = map.keys().next().value;
+        if (oldest === undefined) break;
+        map.delete(oldest);
+      }
+      map.set(key, value);
+    },
+  };
+}
+
 /** Create the default `DiffEngine` powered by `diff` (`jsdiff`). */
 export function createJsDiffEngine(): DiffEngine {
-  return {
+  const uncached: DiffEngine = {
     parseGitPatches(patchesText: string): ParsedPatchFile[] {
       if (patchesText.trim() === '') return [];
       const structured = safeParsePatch(patchesText);
@@ -388,6 +420,42 @@ export function createJsDiffEngine(): DiffEngine {
       if (prefix === 0 && suffix === 0) return null;
       if (prefix >= aEnd && prefix >= bEnd) return null;
       return { aStart: prefix, aEnd, bStart: prefix, bEnd };
+    },
+  };
+
+  // Parsing/diffing identical patch text repeatedly (every re-render,
+  // pane switch, or git-panel refresh) is pure waste; memoize the three
+  // text-keyed results in bounded LRUs. `changedSpanBetween` is a cheap
+  // linear scan and stays uncached.
+  const patchCache = createBoundedResultCache<ParsedPatchFile[]>(DIFF_RESULT_CACHE_MAX_ENTRIES);
+  const unifiedCache = createBoundedResultCache<UnifiedDiffLine[]>(DIFF_RESULT_CACHE_MAX_ENTRIES);
+  const lineDiffCache = createBoundedResultCache<UnifiedDiffLine[]>(DIFF_RESULT_CACHE_MAX_ENTRIES);
+
+  return {
+    parseGitPatches(patchesText: string): ParsedPatchFile[] {
+      const hit = patchCache.get(patchesText);
+      if (hit !== undefined) return hit;
+      const result = uncached.parseGitPatches(patchesText);
+      patchCache.set(patchesText, result);
+      return result;
+    },
+    parseUnifiedDiff(unified: string): UnifiedDiffLine[] {
+      const hit = unifiedCache.get(unified);
+      if (hit !== undefined) return hit;
+      const result = uncached.parseUnifiedDiff(unified);
+      unifiedCache.set(unified, result);
+      return result;
+    },
+    computeLineDiff(oldText: string, newText: string, startLine = 1): UnifiedDiffLine[] {
+      const key = `${startLine}\u0000${oldText}\u0000${newText}`;
+      const hit = lineDiffCache.get(key);
+      if (hit !== undefined) return hit;
+      const result = uncached.computeLineDiff(oldText, newText, startLine);
+      lineDiffCache.set(key, result);
+      return result;
+    },
+    changedSpanBetween(a: string, b: string): TextSpanChange | null {
+      return uncached.changedSpanBetween(a, b);
     },
   };
 }

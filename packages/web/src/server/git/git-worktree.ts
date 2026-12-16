@@ -215,6 +215,7 @@ function sanitizeWorktreeSlug(branch: string): string {
 export async function createGitWorktree(
   repoDir: string,
   opts: { branch: string; baseBranch?: string },
+  inspectFn: typeof inspectGitWorktrees = inspectGitWorktrees,
 ): Promise<DiscoveredWorktree> {
   const branch = opts.branch.trim();
   if (!branch) {
@@ -255,7 +256,7 @@ export async function createGitWorktree(
   }
 
   const resolvedTarget = resolve(targetPath);
-  const refreshed = await inspectGitWorktrees(resolvedTarget);
+  const refreshed = await inspectFn(resolvedTarget);
   const created = refreshed.find((entry) => entry.cwd === resolvedTarget);
   if (created) return created;
 

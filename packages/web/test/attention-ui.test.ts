@@ -204,8 +204,8 @@ test('auth card leads with the provider host and a real button, never the brand 
   assert.ok(html.includes('signed in'));
   assert.ok(html.includes('bg-button-primary'), "I've signed in is primary");
   assert.ok(!html.includes('text-brand'), 'brand token is reserved for active-pane focus');
-  assert.ok(!html.includes('text-info'), 'header and handoff glyphs stay on the neutral ladder');
-  assert.ok(html.includes('opacity="0.2"'), 'header and handoff glyphs render duotone');
+  assert.ok(!html.includes('text-info'), 'header glyphs stay on the neutral ladder');
+  assert.ok(html.includes('opacity="0.2"'), 'header glyphs render duotone');
   assert.ok(html.includes('rel="noopener noreferrer nofollow"'));
 });
 

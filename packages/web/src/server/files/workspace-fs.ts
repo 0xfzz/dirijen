@@ -125,14 +125,39 @@ const SKIP_WALK_DIRS = new Set([
 ]);
 
 const FILE_INDEX_TTL_MS = 5000;
-const FILE_INDEX_CACHE = new Map<string, { at: number; files: string[] }>();
+const FILE_INDEX_MAX_ROOTS = 24;
 
-async function collectRootRelFiles(rootDir: string): Promise<string[]> {
-  const now = Date.now();
-  const cached = FILE_INDEX_CACHE.get(rootDir);
-  if (cached && now - cached.at < FILE_INDEX_TTL_MS) {
-    return cached.files;
+interface FileIndexEntry {
+  readonly files: string[];
+  readonly at: number;
+  /** Root directory `mtimeMs` captured before the load; a change forces a refresh. */
+  readonly mtimeSig: number | null;
+}
+
+const FILE_INDEX_CACHE = new Map<string, FileIndexEntry>();
+const FILE_INDEX_INFLIGHT = new Map<string, Promise<string[]>>();
+
+async function rootMtimeSig(rootDir: string): Promise<number | null> {
+  const info = await stat(rootDir).catch(() => null);
+  return info?.mtimeMs ?? null;
+}
+
+function storeFileIndexEntry(rootDir: string, entry: FileIndexEntry): void {
+  // Re-insert so the entry becomes most-recently-used, then evict LRU overflow.
+  FILE_INDEX_CACHE.delete(rootDir);
+  FILE_INDEX_CACHE.set(rootDir, entry);
+  while (FILE_INDEX_CACHE.size > FILE_INDEX_MAX_ROOTS) {
+    const oldest = FILE_INDEX_CACHE.keys().next().value;
+    if (oldest === undefined) break;
+    FILE_INDEX_CACHE.delete(oldest);
   }
+}
+
+async function loadRootRelFiles(rootDir: string): Promise<string[]> {
+  // Capture the signature BEFORE loading: a change mid-load then mismatches on
+  // the next check and simply triggers one more refresh, never a stale pin.
+  const mtimeSig = await rootMtimeSig(rootDir);
+  const now = Date.now();
 
   let files: string[] | null = null;
   try {
@@ -171,12 +196,46 @@ async function collectRootRelFiles(rootDir: string): Promise<string[]> {
     files = walked;
   }
 
-  if (FILE_INDEX_CACHE.size >= 24) {
-    const oldest = FILE_INDEX_CACHE.keys().next().value;
-    if (oldest !== undefined) FILE_INDEX_CACHE.delete(oldest);
-  }
-  FILE_INDEX_CACHE.set(rootDir, { at: now, files });
+  storeFileIndexEntry(rootDir, { at: now, files, mtimeSig });
   return files;
+}
+
+/** Coalesced load: concurrent cold misses (and background refreshes) share one walk. */
+function refreshRootRelFiles(rootDir: string): Promise<string[]> {
+  const pending = FILE_INDEX_INFLIGHT.get(rootDir);
+  if (pending !== undefined) return pending;
+  const load = loadRootRelFiles(rootDir);
+  FILE_INDEX_INFLIGHT.set(rootDir, load);
+  const forget = (): void => {
+    if (FILE_INDEX_INFLIGHT.get(rootDir) === load) FILE_INDEX_INFLIGHT.delete(rootDir);
+  };
+  void load.then(forget, forget);
+  return load;
+}
+
+async function collectRootRelFiles(rootDir: string): Promise<string[]> {
+  const cached = FILE_INDEX_CACHE.get(rootDir);
+  if (cached === undefined) {
+    return refreshRootRelFiles(rootDir);
+  }
+
+  // LRU: a hit makes this root most-recently-used.
+  FILE_INDEX_CACHE.delete(rootDir);
+  FILE_INDEX_CACHE.set(rootDir, cached);
+
+  if (Date.now() - cached.at < FILE_INDEX_TTL_MS) {
+    const sig = await rootMtimeSig(rootDir);
+    // Unknown signatures (stat raced a delete) fall through to the TTL result;
+    // a known change invalidates immediately but serves stale while refreshing.
+    if (sig === null || cached.mtimeSig === null || sig === cached.mtimeSig) {
+      return cached.files;
+    }
+  }
+
+  // Stale-while-revalidate: serve the last good list now, refresh in the
+  // background (coalesced). The next caller after the refresh sees fresh data.
+  void refreshRootRelFiles(rootDir).catch(() => {});
+  return cached.files;
 }
 
 function isSubsequence(haystack: string, needle: string): boolean {

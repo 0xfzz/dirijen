@@ -52,9 +52,11 @@ export interface GitRunner {
 export function createCliGitRunner(defaults?: {
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
+  readonly spawnFn?: typeof spawn;
 }): GitRunner {
   const defaultTimeoutMs = defaults?.timeoutMs ?? GIT_DEFAULT_TIMEOUT_MS;
   const defaultMaxBytes = defaults?.maxBytes ?? GIT_DEFAULT_MAX_BYTES;
+  const spawnImpl = defaults?.spawnFn ?? spawn;
 
   return {
     exec(cwd: string | undefined, args: readonly string[], opts?: GitExecOptions): Promise<GitExecResult> {
@@ -70,7 +72,7 @@ export function createCliGitRunner(defaults?: {
       return new Promise((resolvePromise) => {
         let child: ReturnType<typeof spawn>;
         try {
-          child = spawn('git', fullArgs, {
+          child = spawnImpl('git', fullArgs, {
             cwd: cwd !== undefined && cwd !== '' ? cwd : undefined,
             env: {
               ...process.env,

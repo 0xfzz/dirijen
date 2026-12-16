@@ -122,7 +122,7 @@ export function ResizableSplitPane({
       const api = groupRef.current;
       if (!api) return false;
       const current = api.getLayout();
-      const curPrimary = current.primary ?? activePrimaryPct;
+      const curPrimary = current['primary'] ?? activePrimaryPct;
       const nextPrimary = clampPct(curPrimary + deltaPct, minPrimaryPct, effectiveMaxPrimary);
       if (Math.abs(nextPrimary - curPrimary) < 0.01) return true;
       const updated: Layout = {
@@ -160,7 +160,7 @@ export function ResizableSplitPane({
       onLayoutChanged={(next, meta) => {
         if (!meta.isUserInteraction) return;
         const layout = meta.requestedLayout ?? next;
-        const pct = layout.primary;
+        const pct = layout['primary'];
         if (typeof pct === 'number' && Number.isFinite(pct)) {
           persistPrimary(pct);
         }

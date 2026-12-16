@@ -2,7 +2,7 @@
  * The sample's harness, as a **typed spec** — the same T1 surface a real CLI
  * uses, and the only thing this sample adds to core.
  *
- * Note what is imported: `@dirijen/core/adapter` only. A spec is a plain object
+ * Note what is imported: `@dirijen/protocol/adapter` only. A spec is a plain object
  * of functions; core builds it with its own context
  * (`createDirijen({ adapterSpecs: [...] })`). There is no builder to import and
  * no manifest to compile — reading a field is just `(line) => line.usage.input_tokens`.
@@ -111,67 +111,67 @@ export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
     rules: [
       {
         event: 'session.started',
-        when: (line) => line.type === 'system' && line.subtype === 'init',
+        when: (line) => line['type'] === 'system' && line['subtype'] === 'init',
         set: {
-          sessionId: (line) => str(line.session_id),
-          cwd: (line) => str(line.cwd),
-          model: (line) => str(line.model),
+          sessionId: (line) => str(line['session_id']),
+          cwd: (line) => str(line['cwd']),
+          model: (line) => str(line['model']),
         },
       },
       {
         event: 'task.started',
-        when: (line) => line.type === 'task_start',
+        when: (line) => line['type'] === 'task_start',
         set: {
-          taskId: (line) => str(line.task_id),
-          kind: (line) => str(line.kind),
-          title: (line) => str(line.title),
+          taskId: (line) => str(line['task_id']),
+          kind: (line) => str(line['kind']),
+          title: (line) => str(line['title']),
         },
       },
       {
         event: 'thinking.delta',
-        when: (line) => line.type === 'thinking',
-        set: { text: (line) => str(line.text) },
+        when: (line) => line['type'] === 'thinking',
+        set: { text: (line) => str(line['text']) },
       },
       {
         event: 'text.delta',
-        when: (line) => line.type === 'delta',
-        set: { text: (line) => str(line.text) },
+        when: (line) => line['type'] === 'delta',
+        set: { text: (line) => str(line['text']) },
       },
       {
         event: 'plan',
-        when: (line) => line.type === 'plan',
-        set: { title: (line) => str(line.title), steps: (line) => line.steps },
+        when: (line) => line['type'] === 'plan',
+        set: { title: (line) => str(line['title']), steps: (line) => line['steps'] },
       },
       {
         event: 'tool.call',
-        when: (line) => line.type === 'tool_use',
+        when: (line) => line['type'] === 'tool_use',
         set: {
-          id: (line) => str(line.id),
-          name: (line) => str(line.name),
-          input: (line) => line.input,
+          id: (line) => str(line['id']),
+          name: (line) => str(line['name']),
+          input: (line) => line['input'],
         },
       },
       {
         event: 'tool.result',
-        when: (line) => line.type === 'tool_result',
+        when: (line) => line['type'] === 'tool_result',
         set: {
-          id: (line) => str(line.id),
-          status: (line) => str(line.status) ?? 'ok',
-          result: (line) => line.result,
-          title: (line) => str(line.title),
+          id: (line) => str(line['id']),
+          status: (line) => str(line['status']) ?? 'ok',
+          result: (line) => line['result'],
+          title: (line) => str(line['title']),
         },
       },
       {
         event: 'error',
-        when: (line) => line.type === 'error',
+        when: (line) => line['type'] === 'error',
         set: {
-          message: (line) => str(line.message) ?? 'the harness reported an error',
-          fatal: (line) => line.fatal === true,
+          message: (line) => str(line['message']) ?? 'the harness reported an error',
+          fatal: (line) => line['fatal'] === true,
         },
       },
       {
         event: 'usage',
-        when: (line) => line.type === 'result' && get(line, 'usage') !== undefined,
+        when: (line) => line['type'] === 'result' && get(line, 'usage') !== undefined,
         set: {
           inputTokens: (line) => num(get(line, 'usage', 'input_tokens')),
           outputTokens: (line) => num(get(line, 'usage', 'output_tokens')),
@@ -181,8 +181,8 @@ export function demoSpec(opts: DemoOptions = {}): ExecAdapterSpec {
       },
       {
         event: 'turn.completed',
-        when: (line) => line.type === 'result',
-        set: { stopReason: (line) => str(line.stop_reason) ?? 'end_turn' },
+        when: (line) => line['type'] === 'result',
+        set: { stopReason: (line) => str(line['stop_reason']) ?? 'end_turn' },
       },
     ],
 

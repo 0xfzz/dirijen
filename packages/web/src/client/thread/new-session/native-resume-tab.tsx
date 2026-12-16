@@ -85,36 +85,43 @@ export function NativeResumeTab({
                 ? 'No past conversations in this folder'
                 : 'No past conversations'
           }
-          hint={
-            resumeQuery.trim() !== ''
-              ? undefined
-              : resumeScope === 'folder'
-                ? `No past conversations found in ${shortPath(cwd.trim() || '.', 2)}.`
-                : 'No past conversations found.'
-          }
-          action={
-            resumeQuery.trim() !== '' ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => onResumeQueryChange('')}
-                className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
-              >
-                Clear search
-              </Button>
-            ) : resumeScope === 'folder' ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onResumeScopeChange('all')}
-                className="min-h-9 touch-or-compact:min-h-11"
-              >
-                Search all folders
-              </Button>
-            ) : undefined
-          }
+          {...(resumeQuery.trim() !== ''
+            ? {}
+            : {
+                hint:
+                  resumeScope === 'folder'
+                    ? `No past conversations found in ${shortPath(cwd.trim() || '.', 2)}.`
+                    : 'No past conversations found.',
+              })}
+          {...(resumeQuery.trim() !== ''
+            ? {
+                action: (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onResumeQueryChange('')}
+                    className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+                  >
+                    Clear search
+                  </Button>
+                ),
+              }
+            : resumeScope === 'folder'
+              ? {
+                  action: (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onResumeScopeChange('all')}
+                      className="min-h-9 touch-or-compact:min-h-11"
+                    >
+                      Search all folders
+                    </Button>
+                  ),
+                }
+              : {})}
         />
       ) : (
         <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">

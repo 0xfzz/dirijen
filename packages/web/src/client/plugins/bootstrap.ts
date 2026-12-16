@@ -89,7 +89,7 @@ async function activatePluginEntry(
       const link = document.createElement('link');
       link.rel = 'stylesheet';
       link.href = withRevision(plugin.stylesUrl, effectiveRev);
-      link.dataset.plugin = plugin.id;
+      link.dataset['plugin'] = plugin.id;
       document.head.appendChild(link);
     }
     if (plugin.clientUrl !== undefined) {

@@ -19,8 +19,8 @@ export interface UniversalViewerRenderProps {
 
 /**
  * Port interface isolating the universal rich-document viewer from any concrete
- * third-party rendering engine (currently `@file-viewer/react`). Swap implementations
- * behind this port without modifying `FlyfishPreview` or `FilePreviewRegistry`.
+ * rendering engine. Swap implementations behind this port without modifying
+ * `UniversalPreview` or `FilePreviewRegistry`.
  */
 export interface UniversalViewerEngine {
   readonly id: string;

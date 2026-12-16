@@ -7,7 +7,7 @@ import {
   type AttentionKind,
   type AttentionOutcome,
   type AttentionRequest,
-} from '@dirijen/core';
+} from '@dirijen/protocol';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseQuery, statusForErrorCode, type WireModule } from '../router.ts';

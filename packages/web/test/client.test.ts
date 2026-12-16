@@ -304,7 +304,7 @@ test('answering attention yields an acceptance value, never an exception', async
 });
 
 test('the default fixture answers a permission ask end to end', async (t) => {
-  const b = await boot({ spec: undefined, specs: undefined });
+  const b = await boot({});
   t.after(() => b.dispose());
   const client = createClient({ baseUrl: b.server.url });
 

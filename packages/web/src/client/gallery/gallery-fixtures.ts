@@ -13,6 +13,7 @@ import type {
   DecoratedAdapterInfo,
   ManagedAdapterSnapshot,
   Message,
+  PluginBootstrapResponse,
   PluginInstallPreview,
   PluginSnapshot,
   Session,
@@ -20,7 +21,7 @@ import type {
   SessionGitContext,
   Workspace,
 } from '@dirijen/web-sdk';
-import type { EventStream, WireClient } from '@dirijen/web-sdk/client';
+import type { BootstrapResponse, EventStream, WireClient } from '@dirijen/web-sdk/client';
 import type { EventHub, EventHubStatus } from '../hooks/event-hub.ts';
 
 export const GALLERY_SESSION_ID = 'ses_gallery_main';
@@ -113,12 +114,19 @@ function session({
   title,
   ...overrides
 }: Partial<Session> & Pick<Session, 'id' | 'state' | 'title'>): Session {
+  // Exact-optional fixtures: an explicit `undefined` override must omit the
+  // key, not set it (Session's optional props do not admit undefined).
+  const definedOverrides: Partial<Session> = {};
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) (definedOverrides as Record<string, unknown>)[key] = value;
+  }
+  const { id: _id, state: _state, title: _title, ...restOverrides } = definedOverrides;
   return {
     id,
     adapterId: 'alpha',
     parentSessionId: null,
     cwd: GALLERY_CWD,
-    title,
+    title: title ?? id,
     state,
     nativeId: `native_${id}`,
     forkFrom: null,
@@ -142,7 +150,7 @@ function session({
     preAuthorize: null,
     workspaceId: GALLERY_WORKSPACE_ID,
     seen: true,
-    ...overrides,
+    ...restOverrides,
   };
 }
 
@@ -321,6 +329,35 @@ const GALLERY_PLUGIN_PREVIEW: PluginInstallPreview = {
   settingsSchema: null,
   sourcePath: '/workspace/plugins/sample',
 };
+
+/**
+ * Overloaded `bootstrap` for the gallery mock: no-arg returns the shell boot
+ * snapshot (`GET /api/bootstrap`), options return the plugin bootstrap —
+ * mirroring the aggregate `WireClient` dispatch.
+ */
+async function galleryBootstrap(): Promise<BootstrapResponse>;
+async function galleryBootstrap(opts: { safeMode?: boolean }): Promise<PluginBootstrapResponse>;
+async function galleryBootstrap(opts?: {
+  safeMode?: boolean;
+}): Promise<BootstrapResponse | PluginBootstrapResponse> {
+  if (opts === undefined) {
+    return {
+      info: {
+        name: '@dirijen/web',
+        version: '0.0.0-gallery',
+        contractVersion: 2,
+        startedAt: CREATED_AT,
+        cwd: GALLERY_CWD,
+        turnTimeoutMs: 0,
+        adapters: [],
+      },
+      sessions: [],
+      workspaces: [],
+      panes: [],
+    };
+  }
+  return { plugins: [], safeMode: false };
+}
 
 /** A complete, in-memory implementation of the `WireClient` interface for the gallery. */
 export function createGalleryMockClient(): WireClient {
@@ -567,7 +604,7 @@ export function createGalleryMockClient(): WireClient {
     logStream: () => noopStream(),
     events: () => noopStream(),
     list: async () => ({ plugins: [], safeMode: false }),
-    bootstrap: async () => ({ plugins: [], safeMode: false }),
+    bootstrap: galleryBootstrap,
     enable: async () => ({ plugin: GALLERY_PLUGIN_SNAPSHOT, restartRequired: false }),
     disable: async () => ({
       plugin: { ...GALLERY_PLUGIN_SNAPSHOT, enabled: false, status: 'disabled' },

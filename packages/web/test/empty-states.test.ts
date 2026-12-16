@@ -69,7 +69,7 @@ test('no host empty surface uses the retired card slab', () => {
     'harnesses/harnesses-manager-page.tsx',
     'files/previewers/unsupported-preview.tsx',
     'files/previewers/image-preview.tsx',
-    'files/previewers/flyfish-preview.tsx',
+    'files/previewers/universal-preview.tsx',
     'gallery/gallery-workspace.tsx',
     'gallery/gallery-components.tsx',
   ];

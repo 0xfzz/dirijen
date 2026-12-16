@@ -33,7 +33,7 @@ export function registerServiceWorker(): void {
   if (!('serviceWorker' in navigator)) return;
   // The watch bundle has no stable build version; registering would only cache
   // a half-built shell. Production builds always opt in.
-  if (process.env.NODE_ENV !== 'production') return;
+  if (process.env['NODE_ENV'] !== 'production') return;
   if (teardown !== null) return;
 
   // A tab that loaded without a controller must adopt the first one silently

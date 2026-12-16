@@ -32,7 +32,13 @@ import toml from '@speed-highlight/core/languages/toml.js';
 import ts from '@speed-highlight/core/languages/ts.js';
 import xml from '@speed-highlight/core/languages/xml.js';
 import yaml from '@speed-highlight/core/languages/yaml.js';
-import { type ShjLanguageData, type ShjToken, tokenizeWith } from '@speed-highlight/core/tokenize';
+import {
+  type ShjGrammar,
+  type ShjLanguageData,
+  type ShjRule,
+  type ShjToken,
+  tokenizeWith,
+} from '@speed-highlight/core/tokenize';
 
 export type HighlightTokenKind = ShjToken;
 
@@ -47,33 +53,97 @@ export interface HighlightEngine {
   classNameFor(kind: HighlightTokenKind | undefined, language?: string): string;
 }
 
+/**
+ * Boundary normalizer for `@speed-highlight/core` language modules.
+ *
+ * The library's declarations predate `exactOptionalPropertyTypes`: inferred
+ * rule unions carry explicit `expand?: undefined` / `sub?: undefined`
+ * members that are not assignable to `ShjRule` under exact-optional rules.
+ * Rebuilding each rule without undefined-valued keys yields values that are
+ * exactly `ShjLanguageData` — no assertions — and is behavior-identical for
+ * the tokenizer, which reads those keys by value.
+ */
+type RawRule = {
+  expand?: string | undefined;
+  match?: { lastIndex: number; exec: (str: string) => { index: number; 0: string } | null } | undefined;
+  type?: ShjToken | undefined;
+  sub?: string | readonly RawRule[] | ((code: string) => unknown) | undefined;
+};
+
+function normalizeRule(rule: RawRule): ShjRule {
+  if (rule.expand !== undefined) {
+    switch (rule.expand) {
+      case 'num':
+      case 'str':
+      case 'strDouble':
+        return { expand: rule.expand };
+      default:
+        throw new Error(`unknown speed-highlight expand rule: ${rule.expand}`);
+    }
+  }
+  const match = rule.match;
+  if (match === undefined) {
+    throw new Error('speed-highlight rule has neither expand nor match');
+  }
+  const sub = rule.sub;
+  return {
+    match,
+    ...(rule.type !== undefined ? { type: rule.type } : {}),
+    ...(sub === undefined
+      ? {}
+      : typeof sub === 'string'
+        ? { sub }
+        : typeof sub === 'function'
+          ? {
+              sub: (code: string): string | ShjLanguageData => {
+                const produced: unknown = sub(code);
+                return typeof produced === 'string' ? produced : normalizeLanguageData(produced);
+              },
+            }
+          : { sub: normalizeGrammar(sub) }),
+  };
+}
+
+function normalizeGrammar(rules: readonly RawRule[]): ShjGrammar {
+  return rules.map(normalizeRule);
+}
+
+function normalizeLanguageData(data: unknown): ShjLanguageData {
+  if (Array.isArray(data)) return normalizeGrammar(data as RawRule[]);
+  const record = data as { type?: ShjToken | undefined; sub?: readonly RawRule[] | undefined };
+  return {
+    ...(record.type !== undefined ? { type: record.type } : {}),
+    sub: normalizeGrammar(record.sub ?? []),
+  };
+}
+
 const SHJ_LANGUAGES: Readonly<Record<string, ShjLanguageData>> = {
-  bash,
-  c,
-  css,
-  diff: diffLang,
-  docker,
-  git,
-  go,
-  html,
-  ini,
-  java,
-  js,
-  jsdoc,
-  json,
-  log,
-  make,
-  md,
-  plain,
-  py,
-  regex,
-  rs,
-  sql,
-  todo,
-  toml,
-  ts,
-  xml,
-  yaml,
+  bash: normalizeLanguageData(bash),
+  c: normalizeLanguageData(c),
+  css: normalizeLanguageData(css),
+  diff: normalizeLanguageData(diffLang),
+  docker: normalizeLanguageData(docker),
+  git: normalizeLanguageData(git),
+  go: normalizeLanguageData(go),
+  html: normalizeLanguageData(html),
+  ini: normalizeLanguageData(ini),
+  java: normalizeLanguageData(java),
+  js: normalizeLanguageData(js),
+  jsdoc: normalizeLanguageData(jsdoc),
+  json: normalizeLanguageData(json),
+  log: normalizeLanguageData(log),
+  make: normalizeLanguageData(make),
+  md: normalizeLanguageData(md),
+  plain: normalizeLanguageData(plain),
+  py: normalizeLanguageData(py),
+  regex: normalizeLanguageData(regex),
+  rs: normalizeLanguageData(rs),
+  sql: normalizeLanguageData(sql),
+  todo: normalizeLanguageData(todo),
+  toml: normalizeLanguageData(toml),
+  ts: normalizeLanguageData(ts),
+  xml: normalizeLanguageData(xml),
+  yaml: normalizeLanguageData(yaml),
 };
 
 const LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
@@ -157,14 +227,13 @@ export function createSpeedHighlightEngine(
   };
 
   const evictOldest = (): void => {
+    // Empty per-language maps are deleted eagerly, so the first map always has an entry.
     for (const [lang, perLang] of lineCacheByLang) {
-      const oldestKey = perLang.keys().next().value;
-      if (oldestKey !== undefined) {
-        perLang.delete(oldestKey);
-        totalCachedLines -= 1;
-        if (perLang.size === 0) lineCacheByLang.delete(lang);
-        return;
-      }
+      const oldestKey = perLang.keys().next().value as string;
+      perLang.delete(oldestKey);
+      totalCachedLines -= 1;
+      if (perLang.size === 0) lineCacheByLang.delete(lang);
+      return;
     }
   };
 

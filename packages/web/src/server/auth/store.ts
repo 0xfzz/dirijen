@@ -31,15 +31,15 @@ export function isValidFamilyRecord(item: unknown): item is RefreshFamilyRecord 
   if (typeof item !== 'object' || item === null) return false;
   const r = item as Record<string, unknown>;
   return (
-    typeof r.id === 'string' &&
-    (r.transport === 'cookie' || r.transport === 'json') &&
-    typeof r.currentTokenHash === 'string' &&
-    Array.isArray(r.previousTokenHashes) &&
-    r.previousTokenHashes.every((entry) => typeof entry === 'string') &&
-    typeof r.createdAt === 'number' &&
-    typeof r.absoluteExpiresAt === 'number' &&
-    typeof r.expiresAt === 'number' &&
-    typeof r.lastUsedAt === 'number'
+    typeof r['id'] === 'string' &&
+    (r['transport'] === 'cookie' || r['transport'] === 'json') &&
+    typeof r['currentTokenHash'] === 'string' &&
+    Array.isArray(r['previousTokenHashes']) &&
+    r['previousTokenHashes'].every((entry) => typeof entry === 'string') &&
+    typeof r['createdAt'] === 'number' &&
+    typeof r['absoluteExpiresAt'] === 'number' &&
+    typeof r['expiresAt'] === 'number' &&
+    typeof r['lastUsedAt'] === 'number'
   );
 }
 

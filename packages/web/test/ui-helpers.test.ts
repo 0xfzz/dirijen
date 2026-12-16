@@ -28,7 +28,13 @@ import {
   modelDisplayName,
 } from '../src/client/thread/controls/model-filter.ts';
 
-function makeSession(overrides: Partial<Session> = {}): Session {
+type SessionOverrides = { [K in keyof Session]?: Session[K] | undefined };
+
+function makeSession(overrides: SessionOverrides = {}): Session {
+  const defined: Partial<Session> = {};
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) (defined as Record<string, unknown>)[key] = value;
+  }
   return {
     id: 'ses_test',
     adapterId: 'claude',
@@ -51,7 +57,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     preAuthorized: false,
     onNoAnswer: 'deny',
     preAuthorize: null,
-    ...overrides,
+    ...defined,
   };
 }
 

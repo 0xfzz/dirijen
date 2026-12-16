@@ -3,8 +3,30 @@ import { useSyncExternalStore } from 'react';
 
 const EMPTY_MESSAGES: readonly Message[] = [];
 
+/**
+ * Retained snapshots are capped: a long-lived shell that visits many
+ * sessions must not retain every transcript forever (plan §4.3: every cache
+ * has an explicit max). Eviction is LRU and never evicts a session with
+ * live subscribers — those are in open panes whose next publish re-adds
+ * the entry if it was stale.
+ */
+export const MAX_SNAPSHOT_SESSIONS = 16;
+
 const messagesBySession = new Map<string, readonly Message[]>();
 const listenersBySession = new Map<string, Set<() => void>>();
+
+function evictOverflowSnapshots(): void {
+  while (messagesBySession.size > MAX_SNAPSHOT_SESSIONS) {
+    let evicted = false;
+    for (const sessionId of messagesBySession.keys()) {
+      if ((listenersBySession.get(sessionId)?.size ?? 0) > 0) continue;
+      messagesBySession.delete(sessionId);
+      evicted = true;
+      break;
+    }
+    if (!evicted) return;
+  }
+}
 
 function emit(sessionId: string): void {
   const listeners = listenersBySession.get(sessionId);
@@ -16,7 +38,10 @@ function emit(sessionId: string): void {
 
 export function publishThreadMessages(sessionId: string, messages: readonly Message[]): void {
   if (messagesBySession.get(sessionId) === messages) return;
+  // delete+set refreshes LRU recency for the eviction pass below.
+  messagesBySession.delete(sessionId);
   messagesBySession.set(sessionId, messages);
+  evictOverflowSnapshots();
   emit(sessionId);
 }
 

@@ -109,6 +109,7 @@ export async function runEnginesBench(): Promise<BenchMetric[]> {
       name: 'fold.apply() 10,000 mixed deltas burst',
       unit: 'ms',
       value: round2(fold10kMs),
+      budget: { max: 50, label: '<= 50 ms amended regression guard (no §4 numeric target)' },
     }),
   );
 
@@ -125,6 +126,7 @@ export async function runEnginesBench(): Promise<BenchMetric[]> {
         name: 'lexMarkdown(1 KB doc)',
         warmup: 20,
         iterations: 400,
+        budget: { max: 5, label: '<= 5 ms p95 amended regression guard (no §4 numeric target)' },
       },
       () => {
         lexMarkdown(md1);
@@ -150,6 +152,7 @@ export async function runEnginesBench(): Promise<BenchMetric[]> {
         name: 'lexMarkdown(100 KB doc)',
         warmup: 5,
         iterations: 30,
+        budget: { max: 20, label: '<= 20 ms p95 amended regression guard (no §4 numeric target)' },
       },
       () => {
         lexMarkdown(md100);
@@ -169,6 +172,7 @@ export async function runEnginesBench(): Promise<BenchMetric[]> {
         name: 'tokenizeHighlightLine × 200 TS lines',
         warmup: 5,
         iterations: 60,
+        budget: { max: 20, label: '<= 20 ms p95 amended regression guard (no §4 numeric target)' },
       },
       () => {
         for (const line of code200) tokenizeHighlightLine(line, 'ts');
@@ -218,6 +222,7 @@ export async function runEnginesBench(): Promise<BenchMetric[]> {
         name: 'diffEngine.computeLineDiff(500 lines)',
         warmup: 5,
         iterations: 50,
+        budget: { max: 20, label: '<= 20 ms p95 amended regression guard (no §4 numeric target)' },
       },
       () => {
         diffEngine.computeLineDiff(old500, new500, 1);
@@ -245,6 +250,7 @@ export async function runEnginesBench(): Promise<BenchMetric[]> {
         name: 'Partial JSON + extractFileChangesFromToolCall (2,000 chunks)',
         warmup: 3,
         iterations: 20,
+        budget: { max: 100, label: '<= 100 ms p95 amended regression guard (no §4 numeric target)' },
       },
       () => {
         for (let i = 0; i < 2000; i += 1) {
@@ -276,6 +282,7 @@ export async function runEnginesBench(): Promise<BenchMetric[]> {
         name: 'parseCsvRows(50,000 rows)',
         warmup: 1,
         iterations: 8,
+        budget: { max: 200, label: '<= 200 ms p95 amended regression guard (no §4 numeric target)' },
       },
       () => {
         parseCsvRows(csv50k);

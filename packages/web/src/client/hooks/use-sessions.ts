@@ -7,19 +7,40 @@ import type {
   Usage,
   Workspace,
 } from '@dirijen/web-sdk';
-import type { AdapterApi, PaneApi, SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
+import type {
+  AdapterApi,
+  BootstrapResponse,
+  PaneApi,
+  SessionApi,
+  SystemApi,
+  WorkspaceApi,
+} from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { adapterMetaRegistry } from '../lib/harness-meta.tsx';
+import { shellOfflineCache } from '../lib/offline-cache.ts';
 import { applyQuotaEvent } from '../lib/quota.ts';
+import { SessionsStore } from '../lib/sessions-store.ts';
 import { forgetSessionTitle } from '../sidebar/session-title.ts';
 import type { EventHub } from './event-hub.ts';
 
-export type SessionsClient = Pick<SystemApi, 'info'> &
+export { SessionsStore, useSession, useSessionIds, useSessionList } from '../lib/sessions-store.ts';
+
+export type SessionsClient = Pick<SystemApi, 'info' | 'bootstrap'> &
   Pick<SessionApi, 'sessions' | 'session'> &
   Pick<WorkspaceApi, 'workspaces'> &
   Pick<PaneApi, 'panes'> &
   Pick<AdapterApi, 'adapters'>;
+
+/** The wire may decorate an adapter row with icon URLs the protocol type omits; read them structurally. */
+function readIconUrls(row: unknown): { light: string; dark: string } | null {
+  if (typeof row !== 'object' || row === null || !('iconUrls' in row)) return null;
+  const candidate: unknown = row.iconUrls;
+  if (typeof candidate !== 'object' || candidate === null) return null;
+  if (!('light' in candidate) || !('dark' in candidate)) return null;
+  const { light, dark } = candidate;
+  return typeof light === 'string' && typeof dark === 'string' ? { light, dark } : null;
+}
 
 export interface SessionsState {
   /** Active (non-archived) conversations, newest updated first. */
@@ -40,10 +61,6 @@ export interface SessionsState {
   removeWorkspace: (workspaceId: string) => void;
   upsertPane: (pane: Pane) => void;
   removePane: (paneId: string) => void;
-}
-
-function byNewest(a: Session, b: Session): number {
-  return (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0);
 }
 
 /**
@@ -128,7 +145,8 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
         // frame may reach us before the setModel response, so clear it here too.
         if (next.usage?.contextWindow !== undefined) {
           const { contextWindow: _old, ...rest } = next.usage;
-          next.usage = Object.keys(rest).length === 0 ? undefined : rest;
+          if (Object.keys(rest).length === 0) delete next.usage;
+          else next.usage = rest;
         }
         return next;
       }
@@ -237,11 +255,10 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
       // pre-compaction size. Clear it until the next usage report lands.
       if (session.usage?.contextTokens === undefined) return null;
       const { contextTokens: _stale, ...rest } = session.usage;
-      return {
-        ...session,
-        usage: Object.keys(rest).length === 0 ? undefined : rest,
-        updatedAt: item.at,
-      };
+      const cleared: Session = { ...session, updatedAt: item.at };
+      if (Object.keys(rest).length === 0) delete cleared.usage;
+      else cleared.usage = rest;
+      return cleared;
     }
     default:
       return null;
@@ -257,7 +274,16 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
  * debounce or polling roundtrips.
  */
 export function useSessions(client: SessionsClient, events: EventHub): SessionsState {
-  const [allSessions, setAllSessions] = useState<Session[]>([]);
+  // Normalized collection (roadmap 1.4.2): SSE patches mutate one map entry
+  // instead of cloning the whole list. This root hook subscribes through the
+  // store's any-session bridge because its return shape embeds whole derived
+  // arrays; per-row consumers can bypass it with `useSession(store, id)`.
+  const [sessionsStore] = useState(() => new SessionsStore());
+  const partitions = useSyncExternalStore(
+    (listener) => sessionsStore.subscribeAnySession(listener),
+    () => sessionsStore.getPartitionsSnapshot(),
+    () => sessionsStore.getPartitionsSnapshot(),
+  );
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [panes, setPanes] = useState<Pane[]>([]);
   const [adapters, setAdapters] = useState<AdapterSummary[]>([]);
@@ -266,11 +292,22 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
   const [error, setError] = useState<string | null>(null);
 
   const generationRef = useRef(0);
+  // Panes reconcile from snapshots (boot load + SSE-reconnect refresh) and
+  // live frames; sequence stamps keep a slow snapshot response from
+  // overwriting a fresher frame/refresh that landed while it was in flight.
+  const panesFetchSeqRef = useRef(0);
+  const appliedPanesSeqRef = useRef(0);
+  const applyPanesSnapshot = useCallback((seq: number, next: Pane[]): void => {
+    if (seq < appliedPanesSeqRef.current) return;
+    appliedPanesSeqRef.current = seq;
+    setPanes(next);
+  }, []);
+  const invalidatePanesSnapshots = useCallback((): void => {
+    appliedPanesSeqRef.current = ++panesFetchSeqRef.current;
+  }, []);
   const loadingRef = useRef(false);
   const bufferedRef = useRef<StreamItem[]>([]);
-  const sessionsRef = useRef<Session[]>([]);
   const workspacesRef = useRef<Workspace[]>([]);
-  sessionsRef.current = allSessions;
   workspacesRef.current = workspaces;
 
   /**
@@ -288,7 +325,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
           label: row.name,
           // The wire decorates each adapter with icon URLs; the protocol type does
           // not carry them, so read the additive field defensively.
-          iconUrls: (row as { iconUrls?: { light: string; dark: string } | null }).iconUrls ?? null,
+          iconUrls: readIconUrls(row),
         })),
       );
     } catch {
@@ -296,46 +333,44 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     }
   }, [client]);
 
-  const upsertSession = useCallback((session: Session): void => {
-    setAllSessions((prev) => {
-      const idx = prev.findIndex((s) => s.id === session.id);
-      if (idx < 0) return [session, ...prev];
-      // A snapshot produced BEFORE a live patch already applied here must not
-      // regress it: create-then-prompt flows hand back the pre-prompt object
-      // (state `idle`) after the prompt already patched in `working`.
-      if ((prev[idx]?.updatedAt ?? 0) > (session.updatedAt ?? 0)) return prev;
-      const next = prev.slice();
-      next[idx] = session;
-      return next;
-    });
-  }, []);
+  const upsertSession = useCallback(
+    (session: Session): void => {
+      // The store keeps the stale-snapshot guard: a snapshot produced BEFORE
+      // a live patch already applied must not regress it (create-then-prompt
+      // flows hand back the pre-prompt object after `working` patched in).
+      sessionsStore.upsert(session);
+    },
+    [sessionsStore],
+  );
 
-  const removeSession = useCallback((sessionId: string): void => {
-    setAllSessions((prev) => prev.filter((s) => s.id !== sessionId));
-    setPanes((prev) =>
-      prev.map((p) =>
-        p.sessionIds.includes(sessionId) || p.settings?.slots?.includes(sessionId)
-          ? {
-              ...p,
-              sessionIds: p.sessionIds.filter((id) => id !== sessionId),
-              ...(p.settings
-                ? {
-                    settings: {
-                      ...p.settings,
-                      ...(p.settings.slots
-                        ? { slots: p.settings.slots.map((id) => (id === sessionId ? null : id)) }
-                        : {}),
-                      ...(p.settings.maximizedSessionId === sessionId
-                        ? { maximizedSessionId: undefined }
-                        : {}),
-                    },
-                  }
+  const removeSession = useCallback(
+    (sessionId: string): void => {
+      sessionsStore.remove(sessionId);
+      setPanes((prev) =>
+        prev.map((p) => {
+          if (!p.sessionIds.includes(sessionId) && !p.settings?.slots?.includes(sessionId)) return p;
+          const next: Pane = {
+            ...p,
+            sessionIds: p.sessionIds.filter((id) => id !== sessionId),
+          };
+          if (p.settings !== undefined) {
+            const { maximizedSessionId, ...restSettings } = p.settings;
+            next.settings = {
+              ...restSettings,
+              ...(p.settings.slots
+                ? { slots: p.settings.slots.map((id) => (id === sessionId ? null : id)) }
                 : {}),
-            }
-          : p,
-      ),
-    );
-  }, []);
+              ...(maximizedSessionId !== undefined && maximizedSessionId !== sessionId
+                ? { maximizedSessionId }
+                : {}),
+            };
+          }
+          return next;
+        }),
+      );
+    },
+    [sessionsStore],
+  );
 
   const upsertWorkspace = useCallback((workspace: Workspace): void => {
     setWorkspaces((prev) => {
@@ -347,43 +382,58 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     });
   }, []);
 
-  const upsertPane = useCallback((pane: Pane): void => {
-    setPanes((prev) => {
-      const idx = prev.findIndex((p) => p.id === pane.id);
-      if (idx < 0) return [...prev, pane];
-      const next = prev.slice();
-      next[idx] = pane;
-      return next;
-    });
-  }, []);
+  const upsertPane = useCallback(
+    (pane: Pane): void => {
+      invalidatePanesSnapshots();
+      setPanes((prev) => {
+        const idx = prev.findIndex((p) => p.id === pane.id);
+        if (idx < 0) return [...prev, pane];
+        const next = prev.slice();
+        next[idx] = pane;
+        return next;
+      });
+    },
+    [invalidatePanesSnapshots],
+  );
 
-  const removePane = useCallback((paneId: string): void => {
-    setPanes((prev) => prev.filter((p) => p.id !== paneId));
-  }, []);
+  const removePane = useCallback(
+    (paneId: string): void => {
+      invalidatePanesSnapshots();
+      setPanes((prev) => prev.filter((p) => p.id !== paneId));
+    },
+    [invalidatePanesSnapshots],
+  );
 
-  const removeWorkspace = useCallback((workspaceId: string): void => {
-    setWorkspaces((prev) => prev.filter((w) => w.id !== workspaceId));
-    const removedIds = new Set(
-      sessionsRef.current.filter((s) => s.workspaceId === workspaceId).map((s) => s.id),
-    );
-    setAllSessions((prev) => prev.filter((s) => s.workspaceId !== workspaceId));
-    if (removedIds.size > 0) {
-      setPanes((prev) =>
-        prev.map((p) => ({
-          ...p,
-          sessionIds: p.sessionIds.filter((id) => !removedIds.has(id)),
-          ...(p.settings?.slots
-            ? {
-                settings: {
-                  ...p.settings,
-                  slots: p.settings.slots.map((id) => (id && removedIds.has(id) ? null : id)),
-                },
-              }
-            : {}),
-        })),
+  const removeWorkspace = useCallback(
+    (workspaceId: string): void => {
+      setWorkspaces((prev) => prev.filter((w) => w.id !== workspaceId));
+      const removedIds = new Set(
+        sessionsStore
+          .getSnapshot()
+          .filter((s) => s.workspaceId === workspaceId)
+          .map((s) => s.id),
       );
-    }
-  }, []);
+      sessionsStore.removeWhere((s) => s.workspaceId === workspaceId);
+      if (removedIds.size > 0) {
+        invalidatePanesSnapshots();
+        setPanes((prev) =>
+          prev.map((p) => ({
+            ...p,
+            sessionIds: p.sessionIds.filter((id) => !removedIds.has(id)),
+            ...(p.settings?.slots
+              ? {
+                  settings: {
+                    ...p.settings,
+                    slots: p.settings.slots.map((id) => (id && removedIds.has(id) ? null : id)),
+                  },
+                }
+              : {}),
+          })),
+        );
+      }
+    },
+    [invalidatePanesSnapshots, sessionsStore],
+  );
 
   const fetchCreated = useCallback(
     (sessionId: string): void => {
@@ -403,32 +453,33 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     [client, upsertSession],
   );
 
+  /**
+   * Fold one stream item into the store. A session-targeted patch is a single
+   * `Map` entry swap (no list clone); `usage`/`quota` patches additionally
+   * skip list listeners inside the store (their ordering keys are unchanged).
+   */
   const applyEvent = useCallback(
-    (item: StreamItem, list: Session[]): { next: Session[]; changed: boolean } => {
+    (item: StreamItem): boolean => {
       if (item.stream === 'runtime' && item.event.type === 'session.deleted') {
-        const deletedId = item.event.sessionId;
-        const filtered = list.filter((s) => s.id !== deletedId);
-        return { next: filtered, changed: filtered.length !== list.length };
+        return sessionsStore.remove(item.event.sessionId);
       }
 
       if (item.stream === 'runtime' && item.event.type === 'session.created') {
         const createdId = item.event.sessionId;
-        if (!list.some((s) => s.id === createdId)) fetchCreated(createdId);
-        return { next: list, changed: false };
+        if (!sessionsStore.has(createdId)) fetchCreated(createdId);
+        return false;
       }
 
       const targetId = item.sessionId;
-      if (!targetId) return { next: list, changed: false };
-      const idx = list.findIndex((s) => s.id === targetId);
-      if (idx < 0) return { next: list, changed: false };
+      if (!targetId) return false;
+      const current = sessionsStore.get(targetId);
+      if (current === undefined) return false;
 
-      const patched = patchSessionFromEvent(list[idx] as Session, item);
-      if (patched === null) return { next: list, changed: false };
-      const next = list.slice();
-      next[idx] = patched;
-      return { next, changed: true };
+      const patched = patchSessionFromEvent(current, item);
+      if (patched === null) return false;
+      return sessionsStore.patch(targetId, patched);
     },
-    [fetchCreated],
+    [fetchCreated, sessionsStore],
   );
 
   const load = useCallback(async (): Promise<void> => {
@@ -437,24 +488,70 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     loadingRef.current = true;
     bufferedRef.current = [];
     try {
-      const [info, all, spaces, topPanes] = await Promise.all([
-        client.info(),
-        client.sessions(),
-        client.workspaces(),
-        client.panes(),
-      ]);
+      // Start the network FIRST so IndexedDB latency never serializes ahead
+      // of bootstrap. The cache seed below only paints if it lands while the
+      // network request is still in flight (its storage timeout bounds a
+      // blocked IndexedDB); the network snapshot always wins, via the
+      // generation guard and the panes sequence stamps below.
+      const panesSeq = ++panesFetchSeqRef.current;
+      const fetchBoot = async () => {
+        try {
+          const boot = await client.bootstrap();
+          return { info: boot.info, all: boot.sessions, spaces: boot.workspaces, topPanes: boot.panes };
+        } catch {
+          const [info, all, spaces, topPanes] = await Promise.all([
+            client.info(),
+            client.sessions(),
+            client.workspaces(),
+            client.panes(),
+          ]);
+          return { info, all, spaces, topPanes };
+        }
+      };
+      const networkBootPromise = fetchBoot();
+      let networkSettled = false;
+      void networkBootPromise.then(
+        () => {
+          networkSettled = true;
+        },
+        () => {
+          networkSettled = true;
+        },
+      );
+      // Local-first seed: paint the last boot snapshot immediately (zero
+      // network on the paint path), then revalidate below. A superseded
+      // generation (or a network result that already landed) bails.
+      const cachedBoot = await shellOfflineCache().get<BootstrapResponse>('boot');
+      if (!networkSettled && cachedBoot !== undefined && generation === generationRef.current) {
+        sessionsStore.setAll(cachedBoot.sessions);
+        setAdapters(cachedBoot.info.adapters);
+        adapterMetaRegistry.hydrate(
+          cachedBoot.info.adapters.map((adapter) => ({ id: adapter.id, label: adapter.name })),
+        );
+        setServerCwd(cachedBoot.info.cwd);
+        setWorkspaces(cachedBoot.workspaces);
+        applyPanesSnapshot(0, cachedBoot.panes);
+      }
+      const { info, all, spaces, topPanes } = await networkBootPromise;
       if (generation !== generationRef.current) return;
 
-      let merged = all;
-      for (const item of bufferedRef.current) {
-        if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
-          bufferedRef.current = [];
-          void load();
-          return;
-        }
-        const applied = applyEvent(item, merged);
-        if (applied.changed) merged = applied.next;
+      // A lagged gap anywhere in the buffer invalidates the fetched snapshot
+      // (same rule as before): drop it and reload instead of merging onto it.
+      if (
+        bufferedRef.current.some((item) => item.stream === 'runtime' && item.event.type === 'stream.lagged')
+      ) {
+        bufferedRef.current = [];
+        void load();
+        return;
       }
+      // One notification round for the snapshot + buffered replay, however
+      // many frames buffered while the fetch was in flight.
+      sessionsStore.batch(() => {
+        sessionsStore.setAll(all);
+        for (const item of bufferedRef.current) {
+          applyEvent(item);
+        }
+      });
       bufferedRef.current = [];
       loadingRef.current = false;
 
@@ -463,10 +560,11 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       adapterMetaRegistry.hydrate(info.adapters.map((adapter) => ({ id: adapter.id, label: adapter.name })));
       void refreshAdapters();
       setServerCwd(info.cwd);
-      setAllSessions(merged);
       setWorkspaces(spaces);
-      setPanes(topPanes);
+      applyPanesSnapshot(panesSeq, topPanes);
       setError(null);
+      // Write-through: the next cold load seeds from this snapshot instantly.
+      void shellOfflineCache().set('boot', { info, sessions: all, workspaces: spaces, panes: topPanes });
     } catch (caught) {
       if (generation !== generationRef.current) return;
       loadingRef.current = false;
@@ -478,11 +576,31 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
         setLoading(false);
       }
     }
-  }, [applyEvent, client, refreshAdapters]);
+  }, [applyEvent, applyPanesSnapshot, client, refreshAdapters, sessionsStore]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Pane frames are live-only and never replayed: anything published while
+  // this tab's SSE was down — or had not yet connected (fast local-first
+  // paints can render panes before the stream opens) — would strand an open
+  // pane view on stale membership. Reconcile panes on every (re)connect;
+  // sequence stamps keep the refresh from overwriting fresher live frames.
+  useEffect(() => {
+    let wasConnected = events.status().connected;
+    return events.observeStatus(() => {
+      const connected = events.status().connected;
+      const reconnected = connected && !wasConnected;
+      wasConnected = connected;
+      if (!reconnected) return;
+      const seq = ++panesFetchSeqRef.current;
+      void client
+        .panes()
+        .then((fresh) => applyPanesSnapshot(seq, fresh))
+        .catch(() => undefined);
+    });
+  }, [applyPanesSnapshot, client, events]);
 
   useEffect(() => {
     return events.subscribe((item: StreamItem) => {
@@ -516,7 +634,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       }
       if (item.stream === 'runtime' && item.event.type === 'session.created') {
         const createdId = item.event.sessionId;
-        if (!sessionsRef.current.some((s) => s.id === createdId)) {
+        if (!sessionsStore.has(createdId)) {
           forgetSessionTitle(createdId);
           fetchCreated(createdId);
         }
@@ -525,24 +643,15 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       if (item.stream === 'runtime' && item.event.type === 'session.deleted') {
         forgetSessionTitle(item.event.sessionId);
       }
-      setAllSessions((prev) => {
-        const applied = applyEvent(item, prev);
-        return applied.changed ? applied.next : prev;
-      });
+      applyEvent(item);
     });
-  }, [applyEvent, events, fetchCreated, load, refreshAdapters, removePane, upsertPane]);
+  }, [applyEvent, events, fetchCreated, load, refreshAdapters, removePane, sessionsStore, upsertPane]);
 
-  const { sessions, archivedSessions } = useMemo(() => {
-    const live: Session[] = [];
-    const archived: Session[] = [];
-    for (const item of allSessions) {
-      if (item.archived === true) archived.push(item);
-      else live.push(item);
-    }
-    live.sort(byNewest);
-    archived.sort(byNewest);
-    return { sessions: live, archivedSessions: archived };
-  }, [allSessions]);
+  // Same derived shape as the old `useMemo` over the cloned array: live and
+  // archived partitions, newest first (the arrays are the store's cached
+  // snapshots, rebuilt lazily after a change and then ref-stable).
+  const sessions = partitions.sessions as Session[];
+  const archivedSessions = partitions.archivedSessions as Session[];
 
   const refresh = useCallback((): void => {
     void load();

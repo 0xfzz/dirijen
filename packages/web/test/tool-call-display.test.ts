@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type StreamItem as CoreStreamItem, project } from '@dirijen/core';
+import type { StreamItem as CoreStreamItem } from '@dirijen/protocol';
+import { project } from '@dirijen/runtime';
 import type { Block, StreamItem } from '@dirijen/web-sdk';
 import { createFolder } from '../src/client/thread/fold.ts';
 import { extractFileChangesFromToolCall } from '../src/client/transcript/file-change-parser.ts';

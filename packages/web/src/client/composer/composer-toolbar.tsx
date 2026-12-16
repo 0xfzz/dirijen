@@ -22,6 +22,7 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowUp,
   At,
+  ChatCircle,
   ClockCounterClockwise,
   FileCode,
   GitDiff,
@@ -41,6 +42,7 @@ import { ModeDialog } from '../thread/controls/mode-control.tsx';
 import { ModelChip } from '../thread/controls/model-control.tsx';
 import { SessionDetailsPopover } from '../thread/controls/session-details-popover.tsx';
 import { useThreadMessages } from '../thread/thread-snapshot-store.ts';
+import { isSessionPromptReference, sessionReferenceOf } from './completion-logic.ts';
 import { PastPromptsDialog } from './past-prompts-popover.tsx';
 
 export type BusyBehaviour = 'queue' | 'steer';
@@ -73,7 +75,9 @@ export function ComposerReferencesBar({
                 className="h-auto min-h-0 gap-1.5 px-0.5 py-0.5 font-normal hover:bg-transparent"
                 title={ref.detail}
               >
-                {ref.kind === 'git-diff' ? (
+                {isSessionPromptReference(ref) ? (
+                  <ChatCircle size={13} className="shrink-0 text-info" aria-hidden="true" />
+                ) : ref.kind === 'git-diff' ? (
                   <GitDiff size={13} className="shrink-0 text-info" aria-hidden="true" />
                 ) : (
                   <FileCode size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -97,6 +101,11 @@ export function ComposerReferencesBar({
                   <pre className="max-h-56 overflow-auto rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground">
                     {ref.snippet}
                   </pre>
+                ) : sessionReferenceOf(ref) !== null ? (
+                  <div className="text-ui-xs text-muted-foreground">
+                    Session context is attached on send as a compact digest; the prompt text itself stays
+                    unchanged.
+                  </div>
                 ) : (
                   <div className="text-ui-xs text-muted-foreground">
                     Whole-file reference attached to prompt.
@@ -179,7 +188,7 @@ function ComposerContextMeter({
   const liveMessages = useThreadMessages(session?.id, explicitMessages === undefined);
   return (
     <ContextMeter
-      usage={session?.usage}
+      {...(session?.usage !== undefined ? { usage: session.usage } : {})}
       messages={explicitMessages ?? liveMessages}
       busy={busy}
       compact={compact}

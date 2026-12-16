@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,28 +120,25 @@ test('classifyFile and isVisualSourceFilename recognize extended formats and arc
   assert.equal(mimeTypeFor('photo.tiff'), 'image/tiff');
 });
 
-test('static server serves staged @file-viewer assets, WASM MIME type, and compatible CSP', async (t) => {
+test('static server serves pdf worker chunk with immutable cache and compatible CSP, without file-viewer/', async (t) => {
   const b = await boot();
   t.after(() => b.dispose());
 
-  const manifestRes = await b.fetch('/file-viewer/flyfish-viewer-assets.json');
-  assert.equal(manifestRes.status, 200);
-  assert.match(manifestRes.headers.get('content-type') ?? '', /application\/json/);
+  const missingViewerRes = await b.fetch('/file-viewer/flyfish-viewer-assets.json');
+  assert.notEqual(missingViewerRes.status, 200, 'obsolete file-viewer/ directory must not be served');
 
-  const csp = manifestRes.headers.get('content-security-policy') ?? '';
-  assert.match(csp, /script-src 'self' 'wasm-unsafe-eval'/);
+  const workerRes = await b.fetch('/chunks/pdf.worker.mjs', { method: 'HEAD' });
+  assert.equal(workerRes.status, 200);
+  assert.match(workerRes.headers.get('content-type') ?? '', /javascript/);
+  assert.equal(workerRes.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+
+  const csp = workerRes.headers.get('content-security-policy') ?? '';
+  assert.match(csp, /script-src 'self'/);
   assert.match(csp, /worker-src 'self' blob:/);
-
-  const sampleWasmRel = 'public/file-viewer/wasm/pdf/openjpeg.wasm';
-  if (existsSync(sampleWasmRel)) {
-    const wasmRes = await b.fetch('/file-viewer/wasm/pdf/openjpeg.wasm', { method: 'HEAD' });
-    assert.equal(wasmRes.status, 200);
-    assert.equal(wasmRes.headers.get('content-type'), 'application/wasm');
-  }
 });
 
 test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown text/binary, zooms, and preserves mentions on desktop and 320px mobile', {
-  timeout: 45_000,
+  timeout: 150_000,
 }, async (t) => {
   const bin = findChromiumBinary();
   if (bin === null) {
@@ -216,44 +212,29 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
     label: 'Files folder displays all fixtures',
   });
 
-  // 1. PDF preview renders in @file-viewer shadow DOM, supports zoom in/out, and whole-file mention
+  // 1. PDF preview renders in light DOM via lazy pdfjs-dist, supports zoom in/out, and whole-file mention
   await browser.clickButtonByText('sample.pdf', { rootSelector: '[data-ui="files-browser"]' });
   await browser.waitFor(
     () =>
-      browser.evaluate<boolean>(`(() => {
-          const surface = document.querySelector('[data-ui="flyfish-preview-surface"]');
-          if (!surface) return false;
-          const host = [...surface.children].find((el) => el.shadowRoot !== null);
-          const sr = host?.shadowRoot;
-          if (!sr) return false;
-          return Boolean(
-            sr.querySelector('[data-viewer-toolbar-key="zoom-in"]:not([disabled])') ||
-              sr.querySelector('.pdf-toolbar-group--zoom button[aria-label="Zoom in"]:not([disabled])'),
-          );
-        })()`),
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="pdf-preview"] [data-ui="file-preview-zoom"]'))`,
+      ),
     { timeoutMs: 15_000, label: 'PDF viewer mounts with zoom controls' },
   );
   const pdfZoomBefore = await browser.evaluate<string>(
-    `(() => {
-        const sr = [...(document.querySelector('[data-ui="flyfish-preview-surface"]')?.children ?? [])].find((el) => el.shadowRoot !== null)?.shadowRoot;
-        const meter = sr?.querySelector('[data-viewer-toolbar-key="zoom-meter"]') ?? sr?.querySelector('.pdf-toolbar-group--zoom .pdf-scale-button');
-        return meter?.textContent ?? '';
-      })()`,
+    `document.querySelector('[data-ui="pdf-preview"] [data-ui="file-preview-zoom-reset"]')?.textContent ?? ''`,
   );
-  await browser.evaluate(
-    `(() => {
-        const sr = [...(document.querySelector('[data-ui="flyfish-preview-surface"]')?.children ?? [])].find((el) => el.shadowRoot !== null)?.shadowRoot;
-        const btn = sr?.querySelector('[data-viewer-toolbar-key="zoom-in"]') ?? sr?.querySelector('.pdf-toolbar-group--zoom button[aria-label="Zoom in"]');
-        btn?.click();
-      })()`,
+  await browser.clickSelector('[data-ui="pdf-preview"] [data-ui="file-preview-zoom"]');
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="file-preview-zoom-in"]'))`),
+    { label: 'PDF zoom-in menu opens' },
   );
+  await browser.clickSelector('[data-ui="file-preview-zoom-in"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
         `(() => {
-            const sr = [...(document.querySelector('[data-ui="flyfish-preview-surface"]')?.children ?? [])].find((el) => el.shadowRoot !== null)?.shadowRoot;
-            const meter = sr?.querySelector('[data-viewer-toolbar-key="zoom-meter"]') ?? sr?.querySelector('.pdf-toolbar-group--zoom .pdf-scale-button');
-            const after = meter?.textContent ?? '';
+            const after = document.querySelector('[data-ui="pdf-preview"] [data-ui="file-preview-zoom-reset"]')?.textContent ?? '';
             return after !== '' && after !== ${JSON.stringify(pdfZoomBefore)};
           })()`,
       ),
@@ -275,101 +256,64 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
     { label: 'Header Mention button adds PDF reference chip' },
   );
 
-  // 1b. Image preview (.png) supports zoom, never opens .image-lightbox on click, and aligns toolbar colors with design system
+  // 1b. Image preview (.png) supports zoom, never opens .image-lightbox on click, and uses design system tokens
   await browser.clickButtonByText('sample.png', { rootSelector: '[data-ui="files-browser"]' });
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(`(() => {
-          const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-          const img = sr?.querySelector('.image-stage img');
+          const img = document.querySelector('[data-ui="image-preview"] img');
           return Boolean(
             img &&
               img.complete &&
               img.naturalWidth > 0 &&
-              sr?.querySelector('[data-viewer-toolbar-key="zoom-in"]:not([disabled])'),
+              document.querySelector('[data-ui="image-preview"] [data-ui="file-preview-zoom"]'),
           );
         })()`),
-    { timeoutMs: 15_000, label: 'Image viewer mounts .image-stage img with enabled zoom controls' },
+    { timeoutMs: 15_000, label: 'Image viewer mounts img with enabled zoom controls' },
   );
   const imageZoomBefore = await browser.evaluate<string>(
-    `(() => {
-        const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-        return sr?.querySelector('[data-viewer-toolbar-key="zoom-meter"]')?.textContent ?? '';
-      })()`,
+    `document.querySelector('[data-ui="image-preview"] [data-ui="file-preview-zoom-reset"]')?.textContent ?? ''`,
   );
-  await browser.evaluate(
-    `(() => {
-        const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-        sr?.querySelector('[data-viewer-toolbar-key="zoom-in"]')?.click();
-      })()`,
+  await browser.clickSelector('[data-ui="image-preview"] [data-ui="file-preview-zoom"]');
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="file-preview-zoom-in"]'))`),
+    { label: 'Image zoom-in menu opens' },
   );
+  await browser.clickSelector('[data-ui="file-preview-zoom-in"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
         `(() => {
-            const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-            const after = sr?.querySelector('[data-viewer-toolbar-key="zoom-meter"]')?.textContent ?? '';
+            const after = document.querySelector('[data-ui="image-preview"] [data-ui="file-preview-zoom-reset"]')?.textContent ?? '';
             return after !== '' && after !== ${JSON.stringify(imageZoomBefore)};
           })()`,
       ),
     { label: 'Image zoom-in updates zoom meter' },
   );
-  const imageUiState = await browser.evaluate<{
-    lightboxCount: number;
-    toolbarBg: string;
-    expectedBg: string;
-    hoverColorToken: string;
-  }>(`(() => {
-      const surface = document.querySelector('[data-ui="flyfish-preview-surface"]');
-      const sr = surface?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-      const img = sr?.querySelector('.image-stage img');
-      const toolbar = sr?.querySelector('.file-viewer-web-toolbar');
-      const shell = sr?.querySelector('.file-viewer-web-shell');
+  const lightboxCount = await browser.evaluate<number>(`(() => {
+      const img = document.querySelector('[data-ui="image-preview"] img');
       img?.click();
-      img?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      const lightboxCount = sr?.querySelectorAll('.image-lightbox').length ?? -1;
-
-      const probe = document.createElement('div');
-      probe.style.backgroundColor = 'color-mix(in oklab, var(--muted) 30%, var(--background))';
-      probe.style.color = 'var(--foreground)';
-      document.body.append(probe);
-      const expectedBg = getComputedStyle(probe).backgroundColor;
-      const expectedFg = getComputedStyle(probe).color;
-      probe.remove();
-
-      const toolbarBg = toolbar ? getComputedStyle(toolbar).backgroundColor : '';
-      const hoverColorToken = shell ? getComputedStyle(shell).getPropertyValue('--file-viewer-button-hover-color').trim() : '';
-      return {
-        lightboxCount,
-        toolbarBg,
-        expectedBg,
-        hoverColorToken: hoverColorToken === 'var(--foreground)' ? expectedFg : hoverColorToken,
-      };
+      return document.querySelectorAll('.image-lightbox').length;
     })()`);
-  assert.equal(imageUiState.lightboxCount, 0, 'Image viewer must remove .image-lightbox overlay');
-  assert.equal(
-    imageUiState.toolbarBg,
-    imageUiState.expectedBg,
-    `Expected viewer toolbar background (${imageUiState.toolbarBg}) to match design system (${imageUiState.expectedBg})`,
-  );
-  assert.notEqual(imageUiState.hoverColorToken, '#5eead4', 'Viewer hover color must not use hardcoded teal');
-  assert.notEqual(imageUiState.hoverColorToken, '#16774c', 'Viewer hover color must not use hardcoded green');
+  assert.equal(lightboxCount, 0, 'Image viewer must not render a .image-lightbox overlay');
 
-  // 2. Archive (.zip) preview renders entries + fallback zoom controls
+  // 2. Archive (.zip) preview renders entries + zoom controls
   await browser.clickButtonByText('bundle.zip', { rootSelector: '[data-ui="files-browser"]' });
   await browser.waitFor(
     () =>
-      browser.evaluate<boolean>(`(() => {
-          const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-          return Boolean(sr?.textContent?.includes('inside-zip.txt'));
-        })()`),
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="archive-preview"]')?.textContent?.includes('inside-zip.txt'))`,
+      ),
     { timeoutMs: 15_000, label: 'ZIP viewer lists archived entry inside-zip.txt' },
   );
   await browser.waitFor(
-    () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="file-preview-zoom"]'))`),
-    { label: 'Fallback zoom dropdown activates for archive preview' },
+    () =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="archive-preview"] [data-ui="file-preview-zoom"]'))`,
+      ),
+    { label: 'Zoom dropdown activates for archive preview' },
   );
-  await browser.clickSelector('[data-ui="file-preview-zoom"]');
+  await browser.clickSelector('[data-ui="archive-preview"] [data-ui="file-preview-zoom"]');
   await browser.waitFor(
     () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="file-preview-zoom-in"]'))`),
     { label: 'Zoom in item opens inside zoom dropdown' },
@@ -378,25 +322,24 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="file-preview-zoom-reset"]')?.textContent === '125%'`,
+        `document.querySelector('[data-ui="archive-preview"] [data-ui="file-preview-zoom-reset"]')?.textContent === '125%'`,
       ),
-    { label: 'Archive fallback zoom increments to 125%' },
+    { label: 'Archive zoom increments to 125%' },
   );
 
-  // 3. Email (.eml) preview + Shadow DOM text-selection Mention pill
+  // 3. Email (.eml) preview + light-DOM text-selection Mention pill
   await browser.clickButtonByText('message.eml', { rootSelector: '[data-ui="files-browser"]' });
   await browser.waitFor(
     () =>
-      browser.evaluate<boolean>(`(() => {
-          const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-          return Boolean(sr?.textContent?.includes('Selectable email body text'));
-        })()`),
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="email-body"]')?.textContent?.includes('Selectable email body text'))`,
+      ),
     { timeoutMs: 15_000, label: 'EML viewer renders email body text' },
   );
   await browser.evaluate(`(() => {
-      const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-      if (!sr) return;
-      const walker = document.createTreeWalker(sr, NodeFilter.SHOW_TEXT);
+      const root = document.querySelector('[data-ui="email-body"]');
+      if (!root) return;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       let hit = null;
       while (walker.nextNode()) {
         const node = walker.currentNode;
@@ -409,7 +352,7 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
       const range = document.createRange();
       range.setStart(hit, 0);
       range.setEnd(hit, Math.min(20, (hit.textContent ?? '').length));
-      const sel = typeof sr.getSelection === 'function' ? sr.getSelection() : document.getSelection();
+      const sel = document.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
@@ -431,10 +374,9 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.clickButtonByText('diagram.svg', { rootSelector: '[data-ui="files-browser"]' });
   await browser.waitFor(
     () =>
-      browser.evaluate<boolean>(`(() => {
-          const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-          return Boolean(sr?.querySelector('svg, img'));
-        })()`),
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="visual-source-preview"] [data-ui="image-preview"] img'))`,
+      ),
     { timeoutMs: 15_000, label: 'SVG renders visually in Rendered mode' },
   );
   await browser.evaluate(`(() => {
@@ -491,14 +433,10 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
     { label: 'CodePreview zoom increments to 125%' },
   );
 
-  // 6. Unrecognized binary extension auto-sniffs to Binary Inspector
+  // 6. Unrecognized binary extension auto-sniffs to BinaryHexPreview
   await browser.clickButtonByText('payload.weirdbin', { rootSelector: '[data-ui="files-browser"]' });
   await browser.waitFor(
-    () =>
-      browser.evaluate<boolean>(`(() => {
-          const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-          return Boolean(sr?.querySelector('.file-render'));
-        })()`),
+    () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="binary-preview"]'))`),
     { timeoutMs: 15_000, label: 'Unrecognized binary extension renders via binary inspector' },
   );
 
@@ -572,10 +510,9 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   });
   await browser.waitFor(
     () =>
-      browser.evaluate<boolean>(`(() => {
-          const sr = document.querySelector('[data-ui="flyfish-preview-surface"]')?.querySelector('[style*="width: 100%"]')?.shadowRoot;
-          return Boolean(sr?.textContent?.includes('Selectable email body text'));
-        })()`),
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="email-body"]')?.textContent?.includes('Selectable email body text'))`,
+      ),
     { timeoutMs: 15_000, label: 'EML viewer loads inside 320px mobile sheet' },
   );
   await browser.waitFor(

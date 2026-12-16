@@ -1,0 +1,166 @@
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { Input } from '@dirijen/web-sdk/ui';
+import { FileArchive, File as FileIcon, Folder, SpinnerGap } from '@phosphor-icons/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MAX_ARCHIVE_FETCH_BYTES, type ParsedArchive, readArchiveEntries } from './archive-reader.ts';
+import { formatBytes } from './registry-types.ts';
+import type { FileRef } from './types.tsx';
+import { QuickLookPedestal } from './unsupported-preview.tsx';
+import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
+
+export interface ArchivePreviewProps {
+  readonly file: FileRef;
+  readonly url: string;
+  readonly downloadUrl: string;
+  readonly mentionLabel: string;
+}
+
+/**
+ * Lightweight, light-DOM archive contents viewer for `.zip`, `.tar`, `.tar.gz`, `.tgz`, and `.gz`.
+ */
+export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: ArchivePreviewProps) {
+  const [archive, setArchive] = useState<ParsedArchive | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const zoom = useZoomScale({ containerRef });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setArchive(null);
+    setError(null);
+
+    if (file.size !== undefined && file.size > MAX_ARCHIVE_FETCH_BYTES) {
+      setError(`Archive exceeds ${formatBytes(MAX_ARCHIVE_FETCH_BYTES)} inline inspection limit.`);
+      return () => controller.abort();
+    }
+
+    void fetch(url, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        const parsed = await readArchiveEntries(file.name, new Uint8Array(buf));
+        if (!controller.signal.aborted) {
+          setArchive(parsed);
+        }
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : 'Failed to inspect archive.');
+      });
+
+    return () => controller.abort();
+  }, [file.name, file.size, url]);
+
+  const filteredEntries = useMemo(() => {
+    if (!archive) return [];
+    const trimmed = query.trim().toLowerCase();
+    if (trimmed === '') return archive.entries;
+    return archive.entries.filter((entry) => entry.path.toLowerCase().includes(trimmed));
+  }, [archive, query]);
+
+  if (error !== null) {
+    return (
+      <QuickLookPedestal file={file} downloadUrl={downloadUrl} mentionLabel={mentionLabel} note={error} />
+    );
+  }
+
+  if (archive === null) {
+    return (
+      <div
+        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-ui-sm text-muted-foreground"
+        data-ui="archive-preview-loading"
+      >
+        <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
+        <span>Inspecting archive contents…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+      data-ui="archive-preview"
+      {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card/80 px-3 py-1.5">
+        <FileArchive size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="text-ui-2xs font-medium uppercase tracking-wider text-muted-foreground">
+          {archive.format}
+        </span>
+        <span className="text-ui-2xs text-muted-foreground">
+          {filteredEntries.length}
+          {filteredEntries.length !== archive.entries.length ? ` / ${archive.entries.length}` : ''} entries
+        </span>
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filter entries…"
+          aria-label="Filter archive entries"
+          className="h-7 w-40 max-w-full text-ui-xs sm:w-52"
+        />
+        <ZoomToolbarControls zoom={zoom} className="ml-auto" />
+      </div>
+
+      {archive.truncated ? (
+        <div className="shrink-0 border-b border-border bg-warning-soft px-3 py-1 text-ui-2xs text-foreground">
+          Archive listing truncated for safety (showing initial entries).
+        </div>
+      ) : null}
+
+      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3">
+        <div style={zoomStyleForScale(zoom.scale)} className="min-w-0">
+          {filteredEntries.length === 0 ? (
+            <div className="py-8 text-center text-ui-sm text-muted-foreground">
+              No matching archive entries.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-border bg-card">
+              <table className="w-full border-collapse text-left text-ui-xs">
+                <thead className="border-b border-border bg-muted/40 text-ui-2xs uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Entry</th>
+                    <th className="px-3 py-2 text-right font-medium">Size</th>
+                    <th className="hidden px-3 py-2 text-right font-medium sm:table-cell">Compressed</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {filteredEntries.map((entry) => (
+                    <tr
+                      key={`${entry.path}:${entry.size}:${entry.isDirectory ? 'd' : 'f'}`}
+                      className="hover:bg-muted/30"
+                    >
+                      <td className="max-w-[200px] px-3 py-1.5 font-mono text-ui-xs text-foreground sm:max-w-none">
+                        <div className="flex items-center gap-2 truncate">
+                          {entry.isDirectory ? (
+                            <Folder size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                          ) : (
+                            <FileIcon
+                              size={13}
+                              className="shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="truncate">{entry.path}</span>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground">
+                        {entry.isDirectory ? '—' : formatBytes(entry.size)}
+                      </td>
+                      <td className="hidden whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground sm:table-cell">
+                        {entry.compressedSize !== null && !entry.isDirectory
+                          ? formatBytes(entry.compressedSize)
+                          : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

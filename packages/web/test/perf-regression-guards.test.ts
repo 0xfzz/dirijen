@@ -5,7 +5,9 @@
 
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
@@ -57,6 +59,49 @@ test('static server serves ETag/304, br/gzip compression, and no-cache for app.j
   assert.ok(iconRes !== null);
   assert.equal(iconRes.status, 200);
   assert.match(iconRes.headers.get('cache-control') ?? '', /no-cache/);
+});
+
+test('chunk asset over the 2MB identity threshold serves a precompressed sibling (shared weak ETag)', async (t) => {
+  const { precompressAssets } = createRequire(import.meta.url)('../build.mjs') as {
+    precompressAssets(dir: string): Promise<number>;
+  };
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-perf-static-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'chunks'), { recursive: true });
+  const pathname = '/chunks/large-test.wasm';
+  await writeFile(join(dir, pathname), Buffer.alloc(3 * 1024 * 1024, 0x5a));
+  await precompressAssets(dir);
+
+  const serve = createStaticFetch(dir);
+  assert.ok(existsSync(join(dir, pathname)), 'large asset must exist');
+  assert.ok(existsSync(`${join(dir, pathname)}.br`), 'large asset must have a .br sibling');
+
+  const brRes = await serve(
+    new Request(`http://example.com${pathname}`, { headers: { 'accept-encoding': 'br' } }),
+    pathname,
+  );
+  assert.ok(brRes !== null);
+  assert.equal(brRes.status, 200);
+  assert.equal(brRes.headers.get('content-encoding'), 'br');
+  assert.equal(brRes.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  const etag = brRes.headers.get('etag');
+  assert.ok(etag?.startsWith('W/"'), 'viewer WASM must return a weak ETag');
+  if (etag === null) assert.fail('missing ETag');
+
+  const gzRes = await serve(
+    new Request(`http://example.com${pathname}`, { headers: { 'accept-encoding': 'gzip' } }),
+    pathname,
+  );
+  assert.ok(gzRes !== null);
+  assert.equal(gzRes.headers.get('content-encoding'), 'gzip');
+  assert.equal(gzRes.headers.get('etag'), etag, 'one weak ETag is shared across encoding variants');
+
+  const notModified = await serve(
+    new Request(`http://example.com${pathname}`, { headers: { 'if-none-match': etag } }),
+    pathname,
+  );
+  assert.ok(notModified !== null);
+  assert.equal(notModified.status, 304);
 });
 
 test('fold preserves structural identity for untouched seeded messages and batches frame clones', () => {

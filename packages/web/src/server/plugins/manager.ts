@@ -10,8 +10,8 @@
  * plugin that throws is quarantined (`error`) without aborting the rest.
  */
 
-import type { Dirijen } from '@dirijen/core';
-import { CONTRACT_VERSION } from '@dirijen/core';
+import type { Dirijen } from '@dirijen/protocol';
+import { CONTRACT_VERSION } from '@dirijen/protocol';
 import type { PluginCapability } from '@dirijen/web-sdk';
 import type {
   PluginFilesService,
@@ -118,7 +118,7 @@ async function loadServerModule(plugin: ResolvedPlugin): Promise<PluginServerMod
   const entryPath = resolveContainedEntry(plugin.root, entry);
   if (!entryPath) return null;
   const imported = await importContainedModule<Record<string, unknown>>(entryPath);
-  const candidate = imported.default ?? imported;
+  const candidate = imported['default'] ?? imported;
   if (typeof candidate !== 'object' || candidate === null) return null;
   return candidate as PluginServerModule;
 }
@@ -373,11 +373,12 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
                 sessionId?: string | null;
               };
               if (payload?.cancel === true) return;
+              const publishSessionId = payload?.sessionId ?? eventOpts?.sessionId;
               pluginEvents.publish(
                 pluginId,
                 payload?.event?.type ?? type,
                 payload?.event?.data !== undefined ? payload.event.data : data,
-                { sessionId: payload?.sessionId ?? eventOpts?.sessionId },
+                ...(publishSessionId !== undefined ? [{ sessionId: publishSessionId }] : []),
               );
             })
             .catch((error) => {
@@ -513,6 +514,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
           if (res !== undefined) return res;
         }
         await next();
+        return undefined;
       });
     },
     mountRoutes(app) {
@@ -525,6 +527,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
           }
         }
         await next();
+        return undefined;
       });
     },
     mountMiddleware(app) {

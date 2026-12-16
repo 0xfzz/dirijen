@@ -69,7 +69,7 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     ...(options.auth ? { auth: options.auth } : {}),
     ...(options.trustProxy ? { trustProxy: true } : {}),
     ...(noAuth ? { noAuth: true } : {}),
-    ...(options.pluginSources !== undefined ? { pluginSources: options.pluginSources } : {}),
+    pluginSources: options.pluginSources ?? [],
     ...(options.safeMode !== undefined ? { safeMode: options.safeMode } : {}),
   });
 
@@ -154,7 +154,7 @@ export async function createTestSession(
   body: Record<string, unknown> = {},
 ): Promise<Reply<any>> {
   const workspaceId =
-    typeof body.workspaceId === 'string' ? body.workspaceId : await ensureTestWorkspace(booted);
+    typeof body['workspaceId'] === 'string' ? body['workspaceId'] : await ensureTestWorkspace(booted);
   return booted.call('/api/sessions', post({ adapterId: 'demo', cwd: process.cwd(), ...body, workspaceId }));
 }
 

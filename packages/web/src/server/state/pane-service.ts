@@ -65,6 +65,30 @@ export function normalizePaneSettings(
   };
 }
 
+/** Valibot route output carries explicit `| undefined` on optional fields. */
+export interface PaneSettingsRouteInput {
+  template?: string | undefined;
+  slots?: readonly (string | null)[] | undefined;
+  sizes?: Record<string, number> | undefined;
+  maximizedSessionId?: string | undefined;
+}
+
+/**
+ * Convert a route-parsed settings object to the exact-optional
+ * {@link WorkspacePaneSettings} shape (undefined-valued keys omitted).
+ */
+export function toWorkspacePaneSettings(
+  input: PaneSettingsRouteInput | undefined,
+): WorkspacePaneSettings | undefined {
+  if (input === undefined) return undefined;
+  return {
+    ...(input.template !== undefined ? { template: input.template } : {}),
+    ...(input.slots !== undefined ? { slots: [...input.slots] } : {}),
+    ...(input.sizes !== undefined ? { sizes: input.sizes } : {}),
+    ...(input.maximizedSessionId !== undefined ? { maximizedSessionId: input.maximizedSessionId } : {}),
+  };
+}
+
 export function normalizePaneRecord(raw: Pane, allowedSessionIds?: ReadonlySet<string>): Pane {
   const id = typeof raw.id === 'string' ? raw.id.trim() : '';
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
@@ -211,13 +235,14 @@ export function createPaneRegistry(hooks: {
 
     async updatePane(id, input, validSessionIds) {
       const current = requirePane(id);
+      const nextSettings = input.settings !== undefined ? input.settings : current.settings;
       const next = normalizePaneRecord(
         {
           id: current.id,
           name: input.name ?? current.name,
           sessionIds: input.sessionIds ?? current.sessionIds,
           createdAt: current.createdAt,
-          settings: input.settings !== undefined ? input.settings : current.settings,
+          ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
         },
         validSessionIds,
       );

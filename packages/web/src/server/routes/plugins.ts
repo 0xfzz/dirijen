@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { assetMimeTypeFor, type DirijenPluginManifest, hasGrantedCapability } from '@dirijen/web-sdk';
 import { type PluginKvScope, resolvePluginOrder } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
-import { isPathInside, readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
+import { readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
 import { HttpError } from '../http.ts';
 import { layerForSource, readPluginManifest } from '../plugins/discovery.ts';
 import type { PluginManager } from '../plugins/manager.ts';
@@ -181,10 +181,8 @@ export function createPluginRoutesModule(
         if (userDir === null) {
           throw new HttpError(409, 'CONFLICT', 'no user plugin directory is configured');
         }
-        if (await storage.exists(userDir)) {
-          if (!before.overwrite) {
-            throw new HttpError(409, 'CONFLICT', `plugin '${manifest.id}' is already installed`);
-          }
+        if ((await storage.exists(userDir)) && !before.overwrite) {
+          throw new HttpError(409, 'CONFLICT', `plugin '${manifest.id}' is already installed`);
         }
         await storage.install(before.sourcePath, userDir);
 
@@ -421,9 +419,6 @@ export function createPluginRoutesModule(
 
         const distRoot = resolve(plugin.sourcePath, 'dist');
         const target = join(distRoot, ...segments);
-        if (!isPathInside(distRoot, target)) {
-          throw new HttpError(404, 'NOT_FOUND', 'asset path is not allowed');
-        }
 
         const read = await readBoundedFile(target, MAX_ASSET_BYTES);
         if (!read.ok) throw new HttpError(404, 'NOT_FOUND', 'asset not found');

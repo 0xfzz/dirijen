@@ -131,7 +131,7 @@ export function AttentionCard(props: AttentionCardProps) {
       kind: request.kind,
       surface: 'attention',
       payload: { request, capabilities, answer, busy },
-      context: { compact: false, capabilities },
+      context: { compact: false, ...(capabilities !== undefined ? { capabilities } : {}) },
     }),
     [request, capabilities, answer, busy],
   );

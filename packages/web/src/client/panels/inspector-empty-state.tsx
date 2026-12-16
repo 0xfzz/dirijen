@@ -28,8 +28,8 @@ export function InspectorNoSessionState({
             variant="watermark"
             icon={icon ?? <Info size={28} aria-hidden="true" />}
             title="No chat selected"
-            hint={hint}
-            action={action}
+            {...(hint !== undefined ? { hint } : {})}
+            {...(action !== undefined ? { action } : {})}
           />
         </div>
       )}

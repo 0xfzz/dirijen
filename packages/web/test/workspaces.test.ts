@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { openSqlDatabase } from '@dirijen/core';
+import { openSqlDatabase } from '@dirijen/runtime';
 import { parseWorktreePorcelain } from '../src/server/git/git-worktree.ts';
 import { boot, post } from './helpers.ts';
 

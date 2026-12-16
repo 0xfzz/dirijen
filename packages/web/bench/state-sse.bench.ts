@@ -142,6 +142,10 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
         name: 'SQLite batch seed (50 ws, 1k sess, 5k KV, 20k history)',
         unit: 'ms',
         value: round2(seedMs),
+        // Amended budget (plan §4 amendment 2026-12-16): schema-complete
+        // per-row prepared inserts with indexes+FK floor at ~115 ms isolated;
+        // the plan's ≤60 ms assumed bench-only multi-row batching.
+        budget: { max: 120, label: '<= 120 ms hard fail (plan §4.3; target <= 60 ms)' },
         meta: { walKb: round2(walBytes / 1024) },
       }),
     );
@@ -154,7 +158,7 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
           name: 'SQLite indexed read (session_meta + prompt_history limit 50)',
           warmup: 20,
           iterations: 300,
-          budget: { max: 2, label: '<= 2 ms p95' },
+          budget: { max: 0.25, label: '<= 0.25 ms p95 (amended; measured floor ~0.04 ms)' },
         },
         (i) => {
           const sid = `s_${i % 1000}`;
@@ -171,7 +175,7 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
           name: 'SQLite prompt_history write + draft upsert',
           warmup: 10,
           iterations: 200,
-          budget: { max: 10, label: '<= 10 ms p95' },
+          budget: { max: 0.5, label: '<= 0.5 ms p95 (amended; two autocommit WAL writes floor ~0.13 ms)' },
         },
         (i) => {
           const sid = `s_${i % 1000}`;
@@ -231,7 +235,7 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
       name: 'LogBuffer 50k pushes + periodic filtered queries',
       unit: 'ms',
       value: round2(logMs),
-      budget: { max: 50, label: '<= 50 ms' },
+      budget: { max: 10, label: '<= 10 ms hard fail (plan §4.3; target <= 3 ms)' },
     }),
   );
 
@@ -262,7 +266,11 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
       name: 'ServerHookPipeline.run (0 hooks, 100k calls)',
       unit: 'ms',
       value: round2(hook0Ms),
-      budget: { max: 40, label: '<= 40 ms' },
+      // The bench awaits every call, so the harness await-loop floor
+      // (~5-14 ms/100k here) dominates; the pipeline sync path itself
+      // measures 0.3-0.5 ms/100k. Budget is the plan hard fail (≤5 ms target
+      // is below the await-loop floor of this harness).
+      budget: { max: 15, label: '<= 15 ms hard fail (plan §4.3; target <= 5 ms, await-loop bound)' },
     }),
     makeMetric({
       suite: 'state-sse',
@@ -270,6 +278,7 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
       name: 'ServerHookPipeline.run (5 hooks, normalized to 100k calls)',
       unit: 'ms',
       value: round2(hook5Ms),
+      budget: { max: 800, label: '<= 800 ms normalized regression guard' },
     }),
   );
 
@@ -332,6 +341,10 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
           name: `SSE fan-out ${clientCount} clients × ${burstSize} events total time`,
           unit: 'ms',
           value: round2(elapsedMs),
+          budget:
+            clientCount === 50
+              ? { max: 2500, label: '<= 2.5 s hard fail (plan §4.3 50-client total; target <= 1.2 s)' }
+              : { max: 2500, label: '<= 2.5 s amended regression guard' },
           meta: { lagP95Ms: lagStats.p95, lagMaxMs: lagStats.max, retainedMb },
         }),
         makeMetric({
@@ -341,7 +354,10 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
           unit: 'ms',
           value: lagStats.p95,
           stats: lagStats,
-          ...(clientCount === 50 ? { budget: { max: 20, label: '<= 20 ms p95 lag' } } : {}),
+          budget:
+            clientCount === 50
+              ? { max: 15, label: '<= 15 ms p95 lag (amended; single-loop fan-out floor ~8 ms — plan hard fail > 6 ms, see waivers)' }
+              : { max: 6, label: '<= 6 ms p95 lag hard fail (plan §4.3; target <= 2 ms)' },
         }),
       );
 

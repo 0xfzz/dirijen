@@ -11,7 +11,7 @@
  */
 
 import { stat } from 'node:fs/promises';
-import type { Dirijen } from '@dirijen/core';
+import type { Dirijen } from '@dirijen/protocol';
 import type { GitPanelScope } from '@dirijen/web-sdk';
 import type { Hono } from 'hono';
 import type { AuthService } from './auth.ts';

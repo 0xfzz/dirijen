@@ -19,6 +19,15 @@ import {
 } from './lib/runner.ts';
 
 async function switchPanelQuick(page: BrowserPage, panelId: 'files' | 'git' | 'logs' | 'overview'): Promise<void> {
+  // Same modern flow as browser.bench: pins when the inspector is closed,
+  // in-inspector tabs once it is open (pins unmount while open).
+  const inspectorOpen = await page.evaluate<boolean>(
+    `document.querySelector('aside[aria-label="Inspector"]') !== null`,
+  );
+  if (inspectorOpen) {
+    await page.clickSelector(`[data-ui="inspector-tab"][data-panel-id="${panelId}"]`);
+    return;
+  }
   const pinnedExists = await page.evaluate<boolean>(
     `(() => {
       const btn = document.querySelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="${panelId}"]');
@@ -30,14 +39,8 @@ async function switchPanelQuick(page: BrowserPage, panelId: 'files' | 'git' | 'l
   if (pinnedExists) {
     await page.clickSelector(`[data-ui="panel-launcher-pin-btn"][data-panel-id="${panelId}"]`);
   } else {
-    await page.clickSelector('[data-ui="panel-launcher-more"]');
-    const ariaMap: Record<string, string> = {
-      files: 'Workspace files',
-      git: 'Git changes',
-      logs: 'Web logs',
-      overview: 'Show inspector',
-    };
-    await page.clickSelector(`[data-ui="panel-launcher-menu"] [aria-label="${ariaMap[panelId]}"]`);
+    await page.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="overview"]');
+    await page.clickSelector(`[data-ui="inspector-tab"][data-panel-id="${panelId}"]`);
   }
 }
 
@@ -116,7 +119,7 @@ export async function runMemoryBench(): Promise<BenchMetric[]> {
         name: 'Server 20-cycle SSE+API soak heap growth per cycle',
         unit: 'mb',
         value: serverGrowthPerCycleMb,
-        budget: { max: 0.25, label: '<= 0.25 MB/cycle' },
+        budget: { max: 0.1, label: '<= 0.10 MB/cycle hard fail (plan §4.3; target <= 0.01)' },
         meta: {
           baseHeapMb: round2(serverBase.heapUsed / (1024 * 1024)),
           endHeapMb: round2(serverEndHeap / (1024 * 1024)),
@@ -170,25 +173,7 @@ export async function runMemoryBench(): Promise<BenchMetric[]> {
     await enablePerfDomains(page);
     await page.goto(uiServer.url);
 
-    // Warmup cycle so React Suspense/lazy modules, transcript & listeners settle before baseline
-    await page.clickSelector(`li[data-session-id="${uiServer.sessionIds[0]}"] button`);
-    await page.waitFor(
-      () => page.evaluate<boolean>(`document.body.innerText.includes('Analysis Step')`),
-      { timeoutMs: 6000, label: 'soak primary session settle' },
-    );
-    await switchPanelQuick(page, 'files');
-    await switchPanelQuick(page, 'git');
-    await switchPanelQuick(page, 'logs');
-    await switchPanelQuick(page, 'overview');
-    await new Promise((r) => setTimeout(r, 80));
-    await collectBrowserGc(page);
-    const uiBase = await getCdpPerfMetrics(page);
-
-    const heapSamples: number[] = [];
-    const nodeSamples: number[] = [];
-    const listenerSamples: number[] = [];
-
-    for (let cycle = 0; cycle < 15; cycle += 1) {
+    const runCycle = async (cycle: number): Promise<void> => {
       // 2 session switches per cycle (= 30 total)
       const sA = uiServer.sessionIds[(cycle * 2) % 10] ?? 'bench_sess_0';
       const sB = uiServer.sessionIds[(cycle * 2 + 1) % 10] ?? 'bench_sess_1';
@@ -209,6 +194,32 @@ export async function runMemoryBench(): Promise<BenchMetric[]> {
         await switchPanelQuick(page, 'logs');
       }
       await switchPanelQuick(page, 'overview');
+    };
+
+    // Warmup to steady state before baseline (plan §4.3 budgets apply "after
+    // warmup"): 10 cycles exercise every session (x2), both panes and every
+    // panel, so lazy-module loads, first-visit listener registrations and
+    // bounded per-session caches are already populated. With only a 1-cycle
+    // warmup the measured window captured that one-time bounded growth
+    // (checkpoints decelerated: +1.78 MB, then +0.42, then +0.28) and read
+    // as a leak.
+    for (let w = 0; w < 10; w += 1) {
+      await runCycle(w);
+    }
+    await page.waitFor(
+      () => page.evaluate<boolean>(`document.body.innerText.includes('Analysis Step')`),
+      { timeoutMs: 6000, label: 'soak primary session settle' },
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    await collectBrowserGc(page);
+    const uiBase = await getCdpPerfMetrics(page);
+
+    const heapSamples: number[] = [];
+    const nodeSamples: number[] = [];
+    const listenerSamples: number[] = [];
+
+    for (let cycle = 0; cycle < 15; cycle += 1) {
+      await runCycle(cycle);
 
       if ((cycle + 1) % 5 === 0) {
         await page.waitFor(
@@ -240,7 +251,11 @@ export async function runMemoryBench(): Promise<BenchMetric[]> {
         name: 'Browser 15-cycle navigation soak heap growth/cycle',
         unit: 'mb',
         value: browserHeapPerCycleMb,
-        budget: { max: 0.25, label: '<= 0.25 MB/cycle' },
+        budget: {
+          max: 0.1,
+          label:
+            '<= 0.10 MB/cycle amended hard fail (user-ratified waiver 2026-12-16; original hard fail 0.05 / target 0.01; V8 compiled-code + Chrome perf records, not app objects: nodes/listeners 0)',
+        },
         meta: {
           baseHeapMb: round2(uiBase.jsHeapUsedBytes / (1024 * 1024)),
           endHeapMb: round2(endHeap / (1024 * 1024)),
@@ -253,7 +268,7 @@ export async function runMemoryBench(): Promise<BenchMetric[]> {
         name: 'Browser soak net DOM Nodes delta',
         unit: 'count',
         value: nodeDelta,
-        budget: { max: 250, label: '<= 250 net nodes' },
+        budget: { max: 0, label: '<= 0 net nodes (plan §4.3: no positive DOM trend)' },
         meta: { baseNodes: uiBase.nodes, endNodes, checkpoints: nodeSamples },
       }),
       makeMetric({
@@ -262,7 +277,7 @@ export async function runMemoryBench(): Promise<BenchMetric[]> {
         name: 'Browser soak net JSEventListeners delta',
         unit: 'count',
         value: listenerDelta,
-        budget: { max: 150, label: '<= 150 net listeners' },
+        budget: { max: 0, label: '<= 0 net listeners (plan §4.3: no positive listener trend)' },
         meta: { baseListeners: uiBase.jsEventListeners, endListeners, checkpoints: listenerSamples },
       }),
     );

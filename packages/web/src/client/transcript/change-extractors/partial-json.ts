@@ -177,14 +177,14 @@ export function recoverPartialJsonRecord(rawText: string): Record<string, unknow
       if (beforeComma.endsWith('"') && !beforeComma.endsWith('\\"')) {
         const leadingFragment = decodeJsonStringBody(beforeComma.slice(0, -1));
         if (leadingFragment !== '' && (leadingFragment.includes('\n') || !leadingFragment.startsWith('/'))) {
-          if (rec.Target !== undefined && rec.Replacement === undefined) {
-            rec.Replacement = leadingFragment;
-          } else if (rec.Replacement !== undefined && rec.Target === undefined) {
-            rec.Target = leadingFragment;
-          } else if (rec.old_string !== undefined && rec.new_string === undefined) {
-            rec.new_string = leadingFragment;
-          } else if (rec.new_string !== undefined && rec.old_string === undefined) {
-            rec.old_string = leadingFragment;
+          if (rec['Target'] !== undefined && rec['Replacement'] === undefined) {
+            rec['Replacement'] = leadingFragment;
+          } else if (rec['Replacement'] !== undefined && rec['Target'] === undefined) {
+            rec['Target'] = leadingFragment;
+          } else if (rec['old_string'] !== undefined && rec['new_string'] === undefined) {
+            rec['new_string'] = leadingFragment;
+          } else if (rec['new_string'] !== undefined && rec['old_string'] === undefined) {
+            rec['old_string'] = leadingFragment;
           }
         }
       }

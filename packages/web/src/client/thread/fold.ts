@@ -33,8 +33,8 @@ interface Where {
   seq: number;
   at: number;
   sessionId: string;
-  turnId?: string;
-  agentId?: string;
+  turnId?: string | undefined;
+  agentId?: string | undefined;
 }
 
 type AnyBlock = Block | { type: string; [key: string]: unknown };
@@ -54,6 +54,36 @@ export interface Folder {
   folderState(folderId: string): unknown;
   /** Fold one stream item. Items at or below the seed watermark must not be passed. */
   apply(item: StreamItem): void;
+  /**
+   * Fold a batch of stream items in order, as one frame.
+   *
+   * Equivalent to calling `apply` on each item in sequence, except the
+   * copy-on-write shell clone is taken at most once per message per batch:
+   * the shared `dirty` set is only reset by `messages()`, so every item in
+   * the batch mutates the same cloned shell instead of re-cloning it.
+   * Items at or below the seed watermark must not be passed (the caller
+   * filters by its watermark, exactly as for `apply`).
+   */
+  applyBatch(items: readonly StreamItem[]): void;
+  /**
+   * Append a locally-echoed user message for an optimistic prompt submit
+   * (remote-first: the bubble paints next frame, zero RTT). Returns its
+   * local id (`local_<n>`). Reconciled away by the matching
+   * `prompt.submitted`/`steer.sent` fold; discarded explicitly on failure.
+   *
+   * `clientRequestId` is the correlation id sent with the prompt: the fold
+   * drops this bubble when the server echoes the same id, regardless of any
+   * server text transform (attachment-only synthetic text, session-reference
+   * digests, hook rewrites) that makes the submitted text differ.
+   */
+  appendLocalUserMessage(
+    sessionId: string,
+    text: string,
+    attachments?: Message['attachments'],
+    clientRequestId?: string,
+  ): string;
+  /** Remove a message appended by {@link appendLocalUserMessage}. */
+  discardLocalMessage(id: string): boolean;
 }
 
 export function createFolder(seed: readonly Message[]): Folder {
@@ -72,6 +102,71 @@ export function createFolder(seed: readonly Message[]): Folder {
   let model: string | undefined;
   let dirty = new Set<number>();
   let dirtyBlocks = new WeakSet<object>();
+  let localCounter = 0;
+
+  function localTextOf(message: Message): string {
+    let text = '';
+    for (const block of message.blocks) {
+      if (block.type === 'text') text += block.text;
+    }
+    return text;
+  }
+
+  /** Stable identity for a local bubble's attachments (ids, not order). */
+  function attachmentFingerprint(list: Message['attachments']): string {
+    if (list === undefined || list.length === 0) return '';
+    return list
+      .map((item) => `${item.id ?? ''}\u0000${item.name}\u0000${item.mediaType ?? ''}`)
+      .sort()
+      .join('\u0001');
+  }
+
+  /**
+   * Drop the optimistic local echo the server's `prompt.submitted` /
+   * `steer.sent` corresponds to — the authoritative bubble replaces it in
+   * place at the tail, so the user sees one message, never a duplicate flash.
+   *
+   * Primary key is the echoed `clientRequestId`: server transforms change
+   * the visible text (attachment-only prompts become `See attached.`,
+   * session references gain a digest prefix, `session.beforePrompt` hooks
+   * rewrite prose), so text equality alone duplicates those prompts. When
+   * the event carries an id, ONLY that id reconciles — identical prompts
+   * legitimately recur ("continue", sent twice) and a text guess could drop
+   * the wrong bubble. Legacy events without an id fall back to trimmed-text
+   * equality, a non-empty attachment fingerprint match, or the
+   * attachment-only synthetic-text shape.
+   */
+  function removeLocalMatching(
+    text: string,
+    clientRequestId?: string,
+    serverAttachments?: Message['attachments'],
+  ): void {
+    const serverFingerprint = attachmentFingerprint(serverAttachments);
+    for (let i = 0; i < messages.length; i += 1) {
+      const candidate = messages[i] as Message;
+      if (!candidate.id.startsWith('local_')) continue;
+      if (candidate.role !== 'user') continue;
+      if (clientRequestId !== undefined) {
+        if (candidate.clientRequestId !== clientRequestId) continue;
+      } else {
+        const localText = localTextOf(candidate);
+        const textMatches = localText === text || localText.trim() === text.trim();
+        const localFingerprint = attachmentFingerprint(candidate.attachments);
+        const attachmentsMatch = serverFingerprint !== '' && localFingerprint === serverFingerprint;
+        const syntheticMatches =
+          text.trim() === 'See attached.' &&
+          localText.trim() === '' &&
+          (localFingerprint !== '' || serverFingerprint !== '');
+        if (!textMatches && !attachmentsMatch && !syntheticMatches) continue;
+      }
+      messages.splice(i, 1);
+      // Indexes shifted: pending clone bookkeeping is no longer valid.
+      // Clearing only costs a re-clone on next touch (correctness-safe).
+      dirty = new Set<number>();
+      dirtyBlocks = new WeakSet<object>();
+      return;
+    }
+  }
 
   const authorKey = (turnId?: string, agentId?: string): string => `${turnId ?? ''}|${agentId ?? ''}`;
 
@@ -245,8 +340,9 @@ export function createFolder(seed: readonly Message[]): Folder {
       for (let bi = 0; bi < updated.blocks.length; bi += 1) {
         const block = updated.blocks[bi];
         if (block?.type === 'attention' && block.requestId === requestId) {
-          touchBlockAt<Extract<Block, { type: 'attention' }>>(updated, bi).outcome =
-            outcome as typeof block.outcome;
+          const target = touchBlockAt<Extract<Block, { type: 'attention' }>>(updated, bi);
+          if (outcome === undefined) delete target.outcome;
+          else target.outcome = outcome as NonNullable<typeof block.outcome>;
         }
       }
     }
@@ -284,6 +380,11 @@ export function createFolder(seed: readonly Message[]): Folder {
         return;
       }
       case 'prompt.submitted': {
+        const enriched = event as typeof event & {
+          attachments?: Message['attachments'];
+          syntheticText?: boolean;
+        };
+        removeLocalMatching(event.text, event.clientRequestId, enriched.attachments);
         turnStart.set(event.turnId, where.seq);
         // Idempotent by seq: the seed snapshot already carries this user
         // message (seq = the prompt's own), so a replayed or double-applied
@@ -291,10 +392,6 @@ export function createFolder(seed: readonly Message[]): Folder {
         if (messages.some((candidate) => candidate.seq === where.seq)) return;
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
-        const enriched = event as typeof event & {
-          attachments?: Message['attachments'];
-          syntheticText?: boolean;
-        };
         if (Array.isArray(enriched.attachments) && enriched.attachments.length > 0) {
           message.attachments = enriched.attachments;
         }
@@ -306,6 +403,8 @@ export function createFolder(seed: readonly Message[]): Folder {
         return;
       }
       case 'steer.sent': {
+        const enrichedSteer = event as typeof event & { attachments?: Message['attachments'] };
+        removeLocalMatching(event.text, event.clientRequestId, enrichedSteer.attachments);
         if (messages.some((candidate) => candidate.seq === where.seq)) return;
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
@@ -611,6 +710,23 @@ export function createFolder(seed: readonly Message[]): Folder {
 
   const folderStates = new Map<string, unknown>();
 
+  function applyBatchItems(items: readonly StreamItem[]): void {
+    // No `messages()` call happens inside the loop, so the `dirty` set
+    // survives the whole batch: `touchMessage` clones a touched message's
+    // shell exactly once no matter how many items in the batch hit it.
+    for (const item of items) {
+      const where = whereFor(item);
+      for (const folder of getThreadEventFolders()) {
+        const current = folderStates.has(folder.id) ? folderStates.get(folder.id) : folder.initial;
+        const nextState = folder.reduce(current, item);
+        if (nextState !== undefined) folderStates.set(folder.id, nextState);
+      }
+      if (item.stream === 'plugin' || item.stream === 'pane') continue;
+      if (item.stream === 'runtime') applyRuntime(item.event, where);
+      else applyAgent(item.event, where);
+    }
+  }
+
   return {
     messages: () => {
       if (dirty.size > 0) {
@@ -621,15 +737,42 @@ export function createFolder(seed: readonly Message[]): Folder {
     },
     folderState: (folderId: string) => folderStates.get(folderId),
     apply(item: StreamItem): void {
-      const where = whereFor(item);
-      for (const folder of getThreadEventFolders()) {
-        const current = folderStates.has(folder.id) ? folderStates.get(folder.id) : folder.initial;
-        const nextState = folder.reduce(current, item);
-        if (nextState !== undefined) folderStates.set(folder.id, nextState);
+      applyBatchItems([item]);
+    },
+    applyBatch: applyBatchItems,
+    appendLocalUserMessage(
+      sessionId: string,
+      text: string,
+      attachments?: Message['attachments'],
+      clientRequestId?: string,
+    ): string {
+      localCounter += 1;
+      const id = `local_${localCounter}`;
+      let maxSeq = 0;
+      for (const message of messages) {
+        if (message.seq > maxSeq) maxSeq = message.seq;
       }
-      if (item.stream === 'plugin' || item.stream === 'pane') return;
-      if (item.stream === 'runtime') applyRuntime(item.event, where);
-      else applyAgent(item.event, where);
+      const message: Message = {
+        id,
+        sessionId,
+        seq: maxSeq + 1,
+        at: Date.now(),
+        role: 'user',
+        blocks: [{ type: 'text', text }],
+        ...(attachments !== undefined && attachments.length > 0 ? { attachments: attachments.slice() } : {}),
+        ...(clientRequestId !== undefined && clientRequestId !== '' ? { clientRequestId } : {}),
+      };
+      messages.push(message);
+      dirty.add(messages.length - 1);
+      return id;
+    },
+    discardLocalMessage(id: string): boolean {
+      const index = messages.findIndex((message) => message.id === id);
+      if (index < 0) return false;
+      messages.splice(index, 1);
+      dirty = new Set<number>();
+      dirtyBlocks = new WeakSet<object>();
+      return true;
     },
   };
 }

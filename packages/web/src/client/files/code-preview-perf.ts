@@ -3,6 +3,8 @@
  * safeguards for viewing large text and JSON files without freezing the UI.
  */
 
+import { runChunked } from '../lib/yield.ts';
+
 export const LINE_HEIGHT_PX = 20;
 export const FALLBACK_VIEWPORT_HEIGHT_PX = 600;
 export const VIRTUAL_OVERSCAN = 15;
@@ -202,6 +204,42 @@ export function findMatchingLines(
     }
   }
   return { lineNumbers: hits, capped: false };
+}
+
+/**
+ * Chunked variant of `findMatchingLines` for very large files: yields to the
+ * main thread between budgeted slices so typing stays responsive while a
+ * 100k-line scan runs. Returns `null` when aborted (stale query/unmount);
+ * the caller keeps its previous result.
+ */
+export async function findMatchingLinesChunked(
+  lines: readonly string[],
+  query: string,
+  options: { readonly signal?: AbortSignal; readonly maxMatches?: number } = {},
+): Promise<FindLinesResult | null> {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return { lineNumbers: [], capped: false };
+  const maxMatches = options.maxMatches ?? MAX_FIND_MATCHES;
+  const hits: number[] = [];
+  let capped = false;
+  const completed = await runChunked({
+    length: lines.length,
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+    shouldStop: () => capped,
+    step: (start, end) => {
+      for (let i = start; i < end; i += 1) {
+        if ((lines[i] ?? '').toLowerCase().includes(needle)) {
+          hits.push(i + 1);
+          if (hits.length >= maxMatches) {
+            capped = true;
+            return;
+          }
+        }
+      }
+    },
+  });
+  if (!completed) return null;
+  return { lineNumbers: hits, capped };
 }
 
 /** Check whether a filename is strict JSON (eligible for JSON pretty-printing). */

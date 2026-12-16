@@ -1,64 +1,84 @@
-import { Button, EmptyState } from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowsInSimple, ArrowsOutSimple, FileImage, SpinnerGap } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { Button } from '@dirijen/web-sdk/ui';
+import { useRef, useState } from 'react';
+import type { FileRef } from './types.tsx';
+import { QuickLookPedestal } from './unsupported-preview.tsx';
+import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
 
-export function ImagePreview({ url, name }: { url: string; name: string }) {
+export interface ImagePreviewProps {
+  readonly url: string;
+  readonly name: string;
+  readonly file?: FileRef | undefined;
+  readonly downloadUrl?: string | undefined;
+  readonly mentionLabel?: string | undefined;
+}
+
+/**
+ * Lightweight, light-DOM image preview with fit/actual-size toggle,
+ * wheel/pinch/button zoom, and QuickLook fallback on decode error.
+ */
+export function ImagePreview({ url, name, file, downloadUrl, mentionLabel }: ImagePreviewProps) {
   const [errored, setErrored] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [actualSize, setActualSize] = useState(false);
+  const [fitToFrame, setFitToFrame] = useState(true);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const zoom = useZoomScale({ containerRef });
 
   if (errored) {
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <EmptyState
-          variant="sheet"
-          icon={<FileImage size={32} aria-hidden="true" />}
-          title={name}
-          hint="This image could not be displayed inline. Use Download in the file actions above."
+    if (file) {
+      return (
+        <QuickLookPedestal
+          file={file}
+          downloadUrl={downloadUrl ?? url}
+          mentionLabel={mentionLabel}
+          note="Unable to decode this image in the browser."
         />
+      );
+    }
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-ui-sm text-muted-foreground">
+        Unable to display image preview.
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-muted/20">
-      <div className="flex shrink-0 items-center justify-end gap-1.5 border-b border-border/60 bg-muted/30 px-3 py-1">
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+      data-ui="image-preview"
+      {...(mentionLabel ? { [MENTION_LABEL_ATTRIBUTE]: mentionLabel } : {})}
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card/80 px-3 py-1.5">
+        <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">{name}</span>
         <Button
           type="button"
-          variant={actualSize ? 'secondary' : 'ghost'}
+          variant={fitToFrame ? 'secondary' : 'ghost'}
           size="xs"
-          onClick={() => setActualSize((prev) => !prev)}
-          className="gap-1"
-        >
-          {actualSize ? (
-            <ArrowsInSimple size={12} aria-hidden="true" />
-          ) : (
-            <ArrowsOutSimple size={12} aria-hidden="true" />
-          )}
-          <span>{actualSize ? 'Fit to view' : 'Actual size'}</span>
-        </Button>
-      </div>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-        {loading ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <SpinnerGap size={20} className="animate-spin text-muted-foreground" aria-hidden="true" />
-          </div>
-        ) : null}
-        <img
-          src={url}
-          alt={name}
-          onLoad={() => setLoading(false)}
-          onError={() => {
-            setLoading(false);
-            setErrored(true);
+          onClick={() => {
+            setFitToFrame((prev) => !prev);
+            zoom.resetZoom();
           }}
-          className={cn(
-            'rounded-lg border border-border/70 bg-background shadow-elev-1',
-            loading ? 'invisible' : '',
-            actualSize ? 'max-w-none' : 'max-h-full max-w-full object-contain',
-          )}
-        />
+        >
+          {fitToFrame ? 'Fit' : '1:1'}
+        </Button>
+        <ZoomToolbarControls zoom={zoom} className="ml-auto" />
+      </div>
+
+      <div
+        ref={containerRef}
+        className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/20 p-4 compact:p-6"
+      >
+        <div style={zoomStyleForScale(zoom.scale)} className="flex items-center justify-center">
+          <img
+            src={url}
+            alt={name}
+            onError={() => setErrored(true)}
+            className={
+              fitToFrame
+                ? 'max-h-[75vh] max-w-full rounded-lg border border-border bg-background object-contain shadow-elev-1'
+                : 'max-w-none rounded-lg border border-border bg-background shadow-elev-1'
+            }
+          />
+        </div>
       </div>
     </div>
   );

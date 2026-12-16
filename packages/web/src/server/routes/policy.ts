@@ -2,7 +2,7 @@
  * Attention policy evaluation and rule loading routes.
  */
 
-import type { PolicyIntent } from '@dirijen/core';
+import type { AttentionKind, PolicyIntent } from '@dirijen/protocol';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { readPolicyRulesFile } from '../policy-file.ts';
@@ -39,7 +39,15 @@ export const policyRoutes: WireModule = {
   register(app, { dirijen, hooks }) {
     app.post('/api/policy/explain', async (c) => {
       const body = await parseJsonBody(c, explainSchema);
-      return c.json(await dirijen.policy.explain(body as unknown as PolicyIntent), 200);
+      const intent: PolicyIntent = {
+        ...(body.agent !== undefined ? { agent: body.agent } : {}),
+        // Wire `kind` is a free-form string today; runtime matching is by value.
+        ...(body.kind !== undefined ? { kind: body.kind as AttentionKind } : {}),
+        ...(body.command !== undefined ? { command: body.command } : {}),
+        ...(body.path !== undefined ? { path: body.path } : {}),
+        ...(body.tool !== undefined ? { tool: body.tool } : {}),
+      };
+      return c.json(await dirijen.policy.explain(intent), 200);
     });
 
     app.post('/api/policy', async (c) => {
@@ -52,7 +60,7 @@ export const policyRoutes: WireModule = {
         { status: 400, code: 'INVALID_BODY', reason: 'policy update rejected by plugin hook' },
       );
       try {
-        dirijen.policy.add(rules as unknown as Parameters<typeof dirijen.policy.add>[0]);
+        dirijen.policy.add(rules);
       } catch (error) {
         if (error instanceof HttpError) throw error;
         throw new HttpError(
@@ -74,7 +82,7 @@ export const policyRoutes: WireModule = {
         { source: 'file' as const, file: body.file, rules: loadedRules },
         { status: 400, code: 'INVALID_BODY', reason: 'policy load rejected by plugin hook' },
       );
-      dirijen.policy.add(rules as unknown as Parameters<typeof dirijen.policy.add>[0]);
+      dirijen.policy.add(rules);
       await runAfterHook(hooks, 'policy.afterUpdate', { source: 'file' as const, file: body.file, rules });
       return c.body(null, 204);
     });

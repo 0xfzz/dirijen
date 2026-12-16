@@ -63,12 +63,12 @@ function loadSessionMcp(client: McpClient, sessionId: string, refresh: boolean):
     .mcpServers(sessionId, refresh ? { refresh: true } : undefined)
     .then((servers) => {
       entry.value = servers;
-      entry.inflight = undefined;
+      delete entry.inflight;
       for (const listener of entry.listeners) listener(servers);
       return servers;
     })
     .catch((error: unknown) => {
-      if (entry.inflight === promise) entry.inflight = undefined;
+      if (entry.inflight === promise) delete entry.inflight;
       throw error;
     });
 

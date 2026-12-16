@@ -22,10 +22,10 @@ export async function readPolicyRulesFile(file: string): Promise<unknown[]> {
   const obj = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
   const rules = Array.isArray(parsed)
     ? parsed
-    : Array.isArray(obj?.policy)
-      ? obj.policy
-      : Array.isArray(obj?.rules)
-        ? obj.rules
+    : Array.isArray(obj?.['policy'])
+      ? obj['policy']
+      : Array.isArray(obj?.['rules'])
+        ? obj['rules']
         : undefined;
   if (!rules || rules.length === 0) {
     throw new HttpError(400, 'INVALID_BODY', `${file}: expected a JSON array of rules`);

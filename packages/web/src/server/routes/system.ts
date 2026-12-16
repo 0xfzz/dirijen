@@ -2,7 +2,7 @@
  * Health, server info, and workspace filesystem browsing routes.
  */
 
-import { CONTRACT_VERSION } from '@dirijen/core';
+import { CONTRACT_VERSION } from '@dirijen/protocol';
 import * as v from 'valibot';
 import { decorateAdapterInfo } from '../client-state.ts';
 import { createDirectory, listDirectoryFolders, listWorkspaceFiles } from '../files/workspace-fs.ts';

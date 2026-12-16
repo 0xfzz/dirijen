@@ -5,6 +5,15 @@ import { type Refusal, refusalOf } from './refusal.tsx';
 
 export type AdapterInfoClient = Pick<AdapterApi, 'adapter'>;
 
+/** One-line probe/quota status for an adapter. */
+export function adapterStatusText(adapter: Pick<AdapterInfo, 'probe' | 'quota'>): string {
+  const quotaText = adapter.quota?.reportable ? 'quota reported live' : 'quota not reported';
+  if (adapter.probe === null) return `probe unknown · ${quotaText}`;
+  return adapter.probe.installed
+    ? `installed · ${quotaText}`
+    : `not installed${adapter.probe.reason !== '' ? ` — ${adapter.probe.reason}` : ''} · ${quotaText}`;
+}
+
 export interface AdapterInfoState {
   adapter: AdapterInfo | undefined;
   loading: boolean;

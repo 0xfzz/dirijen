@@ -8,6 +8,7 @@ import * as v from 'valibot';
 import { createGitWorktree, inspectGitWorktrees, removeGitWorktree } from '../git/git-worktree.ts';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, requireDirectory, type WireModule } from '../router.ts';
+import { toWorkspacePaneSettings } from '../state/pane-service.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const createWorkspaceSchema = v.object({
@@ -104,7 +105,20 @@ export const workspaceRoutes: WireModule = {
           workspaceId: id,
           body: {
             ...(body.name !== undefined ? { name: body.name } : {}),
-            ...(body.panes !== undefined ? { panes: body.panes } : {}),
+            ...(body.panes !== undefined
+              ? {
+                  panes: body.panes.map((p) => {
+                    const settings = toWorkspacePaneSettings(p.settings);
+                    return {
+                      id: p.id,
+                      name: p.name,
+                      sessionIds: p.sessionIds,
+                      createdAt: p.createdAt,
+                      ...(settings !== undefined ? { settings } : {}),
+                    };
+                  }),
+                }
+              : {}),
           },
         },
         { status: 400, code: 'INVALID_BODY', reason: 'workspace update rejected by plugin hook' },
@@ -175,9 +189,8 @@ export const workspaceRoutes: WireModule = {
           .sort((a, b) => b.updatedAt - a.updatedAt);
         for (const session of wsSessions) {
           const inspected = await inspectGitWorktrees(session.cwd);
-          if (inspected.length > 0) {
+          if (inspected.length > 0 && repoCwd === undefined) {
             repoCwd = inspected[0]?.repoRoot ?? session.cwd;
-            break;
           }
         }
       }

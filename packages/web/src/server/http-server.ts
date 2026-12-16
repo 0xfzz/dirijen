@@ -45,10 +45,11 @@ function formatHttpUrl(host: string, port: number): string {
 }
 
 /** Create an `HttpServerAdapter` backed by `Bun.serve` (`idleTimeout: 0` for SSE streams). */
-export function createBunHttpServer(): HttpServerAdapter {
+export function createBunHttpServer(
+  bun: BunServeGlobal | undefined = (globalThis as { Bun?: BunServeGlobal }).Bun,
+): HttpServerAdapter {
   return {
     async listen({ host, port }, handler): Promise<HttpServerHandle> {
-      const bun = (globalThis as { Bun?: BunServeGlobal }).Bun;
       if (!bun || typeof bun.serve !== 'function') {
         throw new Error('Bun.serve is unavailable in the current runtime');
       }
@@ -124,7 +125,7 @@ export function createNodeHttpServer(): HttpServerAdapter {
             method,
             headers,
             signal: ac.signal,
-            ...(hasBody ? { body: Readable.toWeb(req) as unknown as BodyInit, duplex: 'half' } : {}),
+            ...(hasBody ? { body: Readable.toWeb(req) as BodyInit, duplex: 'half' } : {}),
           };
           const webReq = new Request(url, requestInit);
           const remoteAddress = req.socket?.remoteAddress;
@@ -211,7 +212,8 @@ export function createNodeHttpServer(): HttpServerAdapter {
 }
 
 /** Pick the active runtime's default `HttpServerAdapter` (`Bun.serve` on Bun, `node:http` on Node). */
-export function createDefaultHttpServerAdapter(): HttpServerAdapter {
-  const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
+export function createDefaultHttpServerAdapter(
+  isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined',
+): HttpServerAdapter {
   return isBun ? createBunHttpServer() : createNodeHttpServer();
 }

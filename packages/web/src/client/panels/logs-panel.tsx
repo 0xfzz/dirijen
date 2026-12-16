@@ -41,8 +41,8 @@ function levelVariant(level: LogLevel): 'default' | 'secondary' | 'warning-subtl
 }
 
 function formatEventSummary(item: StreamItem): string {
-  const evt = item.event as unknown as Record<string, unknown>;
-  const type = typeof evt.type === 'string' ? evt.type : item.stream;
+  const evt: Record<string, unknown> = { ...item.event };
+  const type = typeof evt['type'] === 'string' ? evt['type'] : item.stream;
   const { type: _ignored, ...rest } = evt;
   const keys = Object.keys(rest);
   if (keys.length === 0) return type;

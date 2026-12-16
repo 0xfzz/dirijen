@@ -32,12 +32,13 @@ export function QuickLookPedestal({ file, downloadUrl, mentionLabel, note }: Qui
     toast.push(`Added ${file.name} to prompt`, 'info');
   };
 
+  const hintText = [metadata, note].filter((part) => part !== undefined && part !== '').join(' — ');
   return (
     <EmptyState
       variant="sheet"
       icon={fileKindIcon(file.fileKind, 32)}
       title={file.name}
-      hint={[metadata, note].filter((part) => part !== undefined && part !== '').join(' — ') || undefined}
+      {...(hintText !== '' ? { hint: hintText } : {})}
       action={
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Button asChild variant="secondary" size="sm" className="min-h-9 gap-1.5 touch-or-compact:min-h-11">

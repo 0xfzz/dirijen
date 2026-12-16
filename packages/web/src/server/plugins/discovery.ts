@@ -18,10 +18,10 @@ import { join, resolve } from 'node:path';
 import {
   type DirijenPluginManifest,
   type DiscoveredPlugin,
+  isPluginManifest,
   PLUGIN_SOURCE_RANK,
   type PluginLayer,
   type PluginSourceType,
-  validatePluginManifest,
 } from '@dirijen/web-sdk';
 
 export type { PluginSourceType };
@@ -60,7 +60,7 @@ async function packageVersion(dir: string): Promise<string | undefined> {
   if (!existsSync(pkgPath)) return undefined;
   try {
     const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as unknown;
-    return isRecord(pkg) && typeof pkg.version === 'string' ? pkg.version : undefined;
+    return isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : undefined;
   } catch {
     return undefined;
   }
@@ -72,9 +72,9 @@ export async function readPluginManifest(dir: string): Promise<DirijenPluginMani
   if (existsSync(manifestPath)) {
     try {
       const parsed = JSON.parse(await readFile(manifestPath, 'utf8')) as unknown;
-      const candidate = isRecord(parsed) && isRecord(parsed.manifest) ? parsed.manifest : parsed;
-      if (isRecord(candidate) && validatePluginManifest(candidate).length === 0) {
-        const manifest = candidate as unknown as DirijenPluginManifest;
+      const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
+      if (isRecord(candidate) && isPluginManifest(candidate)) {
+        const manifest: DirijenPluginManifest = candidate;
         const version = manifest.version ?? (await packageVersion(dir));
         return version === undefined ? manifest : { ...manifest, version };
       }
@@ -88,11 +88,11 @@ export async function readPluginManifest(dir: string): Promise<DirijenPluginMani
   if (!existsSync(pkgPath)) return null;
   try {
     const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as unknown;
-    if (!isRecord(pkg) || !isRecord(pkg.dirijen)) return null;
-    const candidate = pkg.dirijen;
-    if (validatePluginManifest(candidate).length !== 0) return null;
-    const manifest = candidate as unknown as DirijenPluginManifest;
-    const version = manifest.version ?? (typeof pkg.version === 'string' ? pkg.version : undefined);
+    if (!isRecord(pkg) || !isRecord(pkg['dirijen'])) return null;
+    const candidate = pkg['dirijen'];
+    if (!isPluginManifest(candidate)) return null;
+    const manifest: DirijenPluginManifest = candidate;
+    const version = manifest.version ?? (typeof pkg['version'] === 'string' ? pkg['version'] : undefined);
     return version === undefined ? manifest : { ...manifest, version };
   } catch {
     return null;

@@ -271,22 +271,22 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
         iat: true,
       });
       if (
-        payload.sub !== 'owner' ||
-        payload.tokenType !== 'access' ||
-        typeof payload.sid !== 'string' ||
-        typeof payload.jti !== 'string' ||
+        payload['sub'] !== 'owner' ||
+        payload['tokenType'] !== 'access' ||
+        typeof payload['sid'] !== 'string' ||
+        typeof payload['jti'] !== 'string' ||
         typeof payload.exp !== 'number'
       ) {
         return null;
       }
-      const family = families.get(payload.sid);
+      const family = families.get(payload['sid']);
       const now = Date.now();
       if (!family || family.expiresAt <= now || family.absoluteExpiresAt <= now) {
         return null;
       }
       return {
-        familyId: payload.sid,
-        jti: payload.jti,
+        familyId: payload['sid'],
+        jti: payload['jti'],
         expiresAt: payload.exp * 1000,
       };
     } catch {

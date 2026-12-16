@@ -15,7 +15,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defineAdapter } from '@dirijen/core/adapter';
+import { defineAdapter } from '@dirijen/protocol/adapter';
 import { compactionNote } from '../src/client/thread/controls/compaction-note.ts';
 import { boot, createTestSession, post } from './helpers.ts';
 

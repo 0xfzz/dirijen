@@ -20,8 +20,9 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONTRACT_VERSION, createDirijen, type Dirijen } from '@dirijen/core';
-import type { AgentAdapter } from '@dirijen/core/adapter';
+import { CONTRACT_VERSION, type Dirijen } from '@dirijen/protocol';
+import { createDirijen } from '@dirijen/runtime';
+import type { AgentAdapter } from '@dirijen/protocol/adapter';
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
 import { type AuthOptions, createAuthService } from './src/server/auth.ts';
 import { createClientState } from './src/server/client-state.ts';
@@ -31,11 +32,7 @@ import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { openWebDatabase } from './src/server/state/sqlite-db.ts';
 import { createServerHookPipeline } from '@dirijen/web-sdk/server';
 import { createFetchWire, type WireModule } from './src/server/wire.ts';
-import {
-  createPluginManager,
-  discoverPluginHarnessProviders,
-  type PluginManager,
-} from './src/server/plugins/manager.ts';
+import { createPluginManager, type PluginManager } from './src/server/plugins/manager.ts';
 import { defaultPluginSources, type PluginSource } from './src/server/plugins/discovery.ts';
 import {
   type AdapterHarnessManager,
@@ -137,12 +134,12 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   const host = opts.host ?? '127.0.0.1';
   const port = opts.port ?? 8788;
   const cwd = resolve(opts.cwd ?? process.cwd());
-  const configuredStateDir = opts.stateDir ?? envNonEmpty(process.env.DIRIJEN_STATE_DIR);
-  const homeDir = envNonEmpty(process.env.HOME) ?? envNonEmpty(process.env.USERPROFILE) ?? homedir();
+  const configuredStateDir = opts.stateDir ?? envNonEmpty(process.env['DIRIJEN_STATE_DIR']);
+  const homeDir = envNonEmpty(process.env['HOME']) ?? envNonEmpty(process.env['USERPROFILE']) ?? homedir();
   const stateDir =
     configuredStateDir !== undefined ? resolve(cwd, configuredStateDir) : join(homeDir, '.dirijen');
   const turnTimeoutMs =
-    opts.turnTimeoutMs ?? Number(process.env.DIRIJEN_WEB_TURN_TIMEOUT_MS ?? 5 * 60 * 1000);
+    opts.turnTimeoutMs ?? Number(process.env['DIRIJEN_WEB_TURN_TIMEOUT_MS'] ?? 5 * 60 * 1000);
   const isLoopback = LOOPBACK.has(host);
   const explicitNoAuth = opts.noAuth === true;
 
@@ -446,51 +443,51 @@ export function resolveCliStartOptions(
   argv: string[],
   env: NodeJS.ProcessEnv = process.env,
 ): StartOptions {
-  const portRaw = argValue(argv, '--port') ?? envNonEmpty(env.DIRIJEN_WEB_PORT);
-  const turnRaw = argValue(argv, '--turn-timeout') ?? envNonEmpty(env.DIRIJEN_WEB_TURN_TIMEOUT_MS);
-  const hostArg = argValue(argv, '--host') ?? envNonEmpty(env.DIRIJEN_WEB_HOST);
-  const stateDirArg = argValue(argv, '--state-dir') ?? envNonEmpty(env.DIRIJEN_STATE_DIR);
-  const passwordArg = argValue(argv, '--password') ?? envNonEmpty(env.DIRIJEN_WEB_PASSWORD);
+  const portRaw = argValue(argv, '--port') ?? envNonEmpty(env['DIRIJEN_WEB_PORT']);
+  const turnRaw = argValue(argv, '--turn-timeout') ?? envNonEmpty(env['DIRIJEN_WEB_TURN_TIMEOUT_MS']);
+  const hostArg = argValue(argv, '--host') ?? envNonEmpty(env['DIRIJEN_WEB_HOST']);
+  const stateDirArg = argValue(argv, '--state-dir') ?? envNonEmpty(env['DIRIJEN_STATE_DIR']);
+  const passwordArg = argValue(argv, '--password') ?? envNonEmpty(env['DIRIJEN_WEB_PASSWORD']);
   const passwordFileArg =
-    argValue(argv, '--password-file') ?? envNonEmpty(env.DIRIJEN_WEB_PASSWORD_FILE);
-  const tokenArg = argValue(argv, '--token') ?? envNonEmpty(env.DIRIJEN_WEB_TOKEN);
-  const noAuth = argv.includes('--no-auth') || envTruthy(env.DIRIJEN_WEB_NO_AUTH);
-  const trustProxy = argv.includes('--trust-proxy') || envTruthy(env.DIRIJEN_WEB_TRUST_PROXY);
-  const safeMode = argv.includes('--safe-mode') || envTruthy(env.DIRIJEN_WEB_SAFE_MODE);
+    argValue(argv, '--password-file') ?? envNonEmpty(env['DIRIJEN_WEB_PASSWORD_FILE']);
+  const tokenArg = argValue(argv, '--token') ?? envNonEmpty(env['DIRIJEN_WEB_TOKEN']);
+  const noAuth = argv.includes('--no-auth') || envTruthy(env['DIRIJEN_WEB_NO_AUTH']);
+  const trustProxy = argv.includes('--trust-proxy') || envTruthy(env['DIRIJEN_WEB_TRUST_PROXY']);
+  const safeMode = argv.includes('--safe-mode') || envTruthy(env['DIRIJEN_WEB_SAFE_MODE']);
   const pluginDirs = [
     ...argValues(argv, '--plugin'),
-    ...(envNonEmpty(env.DIRIJEN_WEB_PLUGIN_DIRS)?.split(',').map((value) => value.trim()).filter(Boolean) ??
+    ...(envNonEmpty(env['DIRIJEN_WEB_PLUGIN_DIRS'])?.split(',').map((value) => value.trim()).filter(Boolean) ??
       []),
   ];
   // Harness selection mirrors `@dirijen/cli` exactly: `--adapter` repeatable +
   // `DIRIJEN_ADAPTERS`, so one harness list works in both clients.
   const adapters = [
     ...argValues(argv, '--adapter'),
-    ...(envNonEmpty(env.DIRIJEN_ADAPTERS)?.split(',').map((value) => value.trim()).filter(Boolean) ?? []),
+    ...(envNonEmpty(env['DIRIJEN_ADAPTERS'])?.split(',').map((value) => value.trim()).filter(Boolean) ?? []),
   ];
   const adapterDirs = [
     ...argValues(argv, '--adapter-dir'),
-    ...(envNonEmpty(env.DIRIJEN_WEB_ADAPTER_DIRS)?.split(',').map((value) => value.trim()).filter(Boolean) ?? []),
+    ...(envNonEmpty(env['DIRIJEN_WEB_ADAPTER_DIRS'])?.split(',').map((value) => value.trim()).filter(Boolean) ?? []),
   ];
   const noDefaultAdapters =
-    argv.includes('--no-default-adapters') || envTruthy(env.DIRIJEN_WEB_NO_DEFAULT_ADAPTERS);
+    argv.includes('--no-default-adapters') || envTruthy(env['DIRIJEN_WEB_NO_DEFAULT_ADAPTERS']);
 
   const port = optionalInt(portRaw, 'DIRIJEN_WEB_PORT');
   const turnTimeoutMs = optionalInt(turnRaw, 'DIRIJEN_WEB_TURN_TIMEOUT_MS');
 
-  const accessTtlSeconds = optionalInt(env.DIRIJEN_WEB_ACCESS_TTL_SECONDS, 'DIRIJEN_WEB_ACCESS_TTL_SECONDS');
-  const refreshTtlSeconds = optionalInt(env.DIRIJEN_WEB_REFRESH_TTL_SECONDS, 'DIRIJEN_WEB_REFRESH_TTL_SECONDS');
-  const maxSessionSeconds = optionalInt(env.DIRIJEN_WEB_MAX_SESSION_SECONDS, 'DIRIJEN_WEB_MAX_SESSION_SECONDS');
+  const accessTtlSeconds = optionalInt(env['DIRIJEN_WEB_ACCESS_TTL_SECONDS'], 'DIRIJEN_WEB_ACCESS_TTL_SECONDS');
+  const refreshTtlSeconds = optionalInt(env['DIRIJEN_WEB_REFRESH_TTL_SECONDS'], 'DIRIJEN_WEB_REFRESH_TTL_SECONDS');
+  const maxSessionSeconds = optionalInt(env['DIRIJEN_WEB_MAX_SESSION_SECONDS'], 'DIRIJEN_WEB_MAX_SESSION_SECONDS');
   const maxFailedAttemptsPerIp = optionalInt(
-    env.DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP,
+    env['DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP'],
     'DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP',
   );
   const maxFailedAttemptsGlobal = optionalInt(
-    env.DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL,
+    env['DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL'],
     'DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL',
   );
-  const rateLimitWindowMs = optionalInt(env.DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS, 'DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS');
-  const lockoutMs = optionalInt(env.DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS, 'DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS');
+  const rateLimitWindowMs = optionalInt(env['DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS'], 'DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS');
+  const lockoutMs = optionalInt(env['DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS'], 'DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS');
 
   const authOverrides: StartOptions['auth'] = {
     ...(accessTtlSeconds !== undefined ? { accessTtlSeconds } : {}),

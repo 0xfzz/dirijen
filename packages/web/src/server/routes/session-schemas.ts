@@ -135,7 +135,13 @@ export const promptSchema = v.object({
   timeoutMs: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
   effort: v.optional(v.string()),
   onBusy: v.optional(v.picklist(['reject', 'queue', 'steer'])),
+  // Opaque correlation id echoed on prompt.submitted/steer.sent for optimistic
+  // reconciliation; bounded so a client cannot smuggle unbounded payload here.
+  clientRequestId: v.optional(v.pipe(nonNulString, v.maxLength(128))),
   attachments: v.optional(v.array(attachmentInputSchema)),
+  // Composer references (files, selections, git diffs, sessions). Records, not
+  // a closed schema: plugin-registered reference kinds must keep flowing.
+  references: v.optional(v.array(v.record(v.string(), v.unknown()))),
 });
 
 export const listSessionsQuerySchema = v.object({
@@ -156,6 +162,21 @@ export const messagesQuerySchema = v.object({
 export const nativeHistoryQuerySchema = v.object({
   cursor: v.optional(v.string()),
   limit: v.optional(v.string()),
+});
+
+export const sessionSearchQuerySchema = v.object({
+  q: v.optional(v.string()),
+  workspaceId: v.optional(v.string()),
+  adapterId: v.optional(v.string()),
+  cwd: v.optional(v.string()),
+  limit: v.optional(v.string()),
+});
+
+export const sessionRecallQuerySchema = v.object({
+  q: v.optional(v.string()),
+  aroundSeq: v.optional(v.string()),
+  maxChars: v.optional(v.string()),
+  lastTurns: v.optional(v.string()),
 });
 
 export const mcpQuerySchema = v.object({

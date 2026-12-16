@@ -16,12 +16,25 @@ function ensureLoaded(): void {
   }
 }
 
+/** Persisted *and* in-memory title caches keep only the most recent entries. */
+const MAX_CACHED_TITLES = 200;
+
+function trimTitleCache(): void {
+  while (memoryCache.size > MAX_CACHED_TITLES) {
+    const oldest = memoryCache.keys().next().value;
+    if (oldest === undefined) break;
+    memoryCache.delete(oldest);
+  }
+}
+
 export function rememberSessionTitle(sessionId: string, title: string): void {
   ensureLoaded();
   const trimmed = title.trim();
   if (trimmed === '' || memoryCache.get(sessionId) === trimmed) return;
+  memoryCache.delete(sessionId);
   memoryCache.set(sessionId, trimmed);
-  const entries = [...memoryCache.entries()].slice(-200);
+  trimTitleCache();
+  const entries = [...memoryCache.entries()].slice(-MAX_CACHED_TITLES);
   writeJsonStorage(createBrowserStorage(), TITLE_CACHE_KEY, Object.fromEntries(entries));
 }
 

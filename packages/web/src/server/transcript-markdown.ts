@@ -2,7 +2,7 @@
  * Markdown rendering for projected transcripts (`GET /api/sessions/:id/export?format=markdown`).
  */
 
-import type { Message } from '@dirijen/core';
+import type { Message } from '@dirijen/protocol';
 import { createExtensionPoint, type PluginLayer } from '@dirijen/web-sdk';
 
 type Block = Message['blocks'][number];

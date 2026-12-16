@@ -294,8 +294,10 @@ export function paneBlueprintLabel(spec: PaneTemplateSpec): string {
 export function resolveEffectiveTemplate(
   slotOrSessionCount: number,
   requested: PaneTemplateId | undefined,
+  compact = false,
 ): PaneTemplateId {
   if (slotOrSessionCount <= 1) return 'single';
+  if (compact && requested === 'rows-2') return 'rows-2';
   const valid = templateOptionsForCount(slotOrSessionCount);
   if (requested !== undefined && valid.some((item) => item.id === requested)) {
     return requested;

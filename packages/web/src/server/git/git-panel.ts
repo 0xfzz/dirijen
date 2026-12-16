@@ -22,6 +22,7 @@ import {
   isRepoPath,
   type SessionGitContext,
 } from '@dirijen/web-sdk';
+import { TtlCoalescingCache } from '../caches.ts';
 import { isPathInside, readBoundedFile } from '../files/fs-safety.ts';
 import { defaultGitRunner, type GitExecResult, type GitRunner } from './git-runner.ts';
 
@@ -314,7 +315,7 @@ async function readNumstat(
   return undefined;
 }
 
-export async function readGitHistory(
+async function readGitHistoryUncached(
   root: string,
   runner: GitRunner = defaultGitRunner,
 ): Promise<GitPanelHistoryOutcome> {
@@ -346,7 +347,7 @@ export async function readGitHistory(
   return { state: 'ok', commits: parseHistoryZ(res.stdout) };
 }
 
-export async function readGitStatus(
+async function readGitStatusUncached(
   root: string,
   scope: GitPanelScope,
   runner: GitRunner = defaultGitRunner,
@@ -528,7 +529,7 @@ async function readSinglePatch(
     : { state: 'ok', patch: capped.text };
 }
 
-export async function readGitPatches(
+async function readGitPatchesUncached(
   root: string,
   scope: GitPanelScope,
   paths: readonly string[],
@@ -584,7 +585,7 @@ export async function readGitPatches(
   return { state: 'ok', patches: patches.join('\n'), fragments };
 }
 
-export async function readGitBlob(
+async function readGitBlobUncached(
   root: string,
   side: GitPanelSide,
   path: string,
@@ -697,7 +698,7 @@ export function parsePorcelainBranchHeadersZ(output: string): ParsedBranchHeader
   };
 }
 
-export async function readGitContext(
+async function readGitContextUncached(
   cwd: string,
   runner: GitRunner = defaultGitRunner,
 ): Promise<SessionGitContext> {
@@ -772,4 +773,104 @@ export async function readGitContext(
     changedCount,
     ...(isLinkedWorktree !== undefined ? { isLinkedWorktree } : {}),
   };
+}
+
+// --- Result cache: 1s TTL + in-flight coalescing at the export surface -------
+//
+// Concurrent panes asking for the same root+operation share one git spawn.
+// There is no file-write seam in this module to invalidate on, so freshness
+// is TTL-only (1s): a write landing inside the window is picked up by the
+// next call after expiry. Only `state: 'ok'` outcomes are cached (transient
+// git failures must retry immediately); `SessionGitContext` has no state
+// discriminant and is always cacheable. Caches are keyed per runner so test
+// fakes never observe the production runner's entries.
+const GIT_PANEL_CACHE_TTL_MS = 1_000;
+
+const gitCachesByRunner = new WeakMap<object, TtlCoalescingCache<unknown>>();
+const liveGitCaches = new Set<TtlCoalescingCache<unknown>>();
+
+function gitCacheFor(runner: GitRunner): TtlCoalescingCache<unknown> {
+  let cache = gitCachesByRunner.get(runner);
+  if (cache === undefined) {
+    cache = new TtlCoalescingCache<unknown>({ ttlMs: GIT_PANEL_CACHE_TTL_MS, maxEntries: 256 });
+    gitCachesByRunner.set(runner, cache);
+    liveGitCaches.add(cache);
+  }
+  return cache;
+}
+
+/** Drop every cached git-panel outcome (tests, and any future write seam). */
+export function clearGitPanelCache(): void {
+  for (const cache of liveGitCaches) cache.clear();
+}
+
+function isCacheableGitOutcome(value: unknown): boolean {
+  if (value !== null && typeof value === 'object' && 'state' in value) {
+    return (value as { readonly state: unknown }).state === 'ok';
+  }
+  return true;
+}
+
+function gitScopeKey(scope: GitPanelScope): string {
+  return scope.mode === 'commit' ? `commit:${scope.commit ?? ''}` : 'uncommitted';
+}
+
+export async function readGitHistory(
+  root: string,
+  runner: GitRunner = defaultGitRunner,
+): Promise<GitPanelHistoryOutcome> {
+  return gitCacheFor(runner).getOrLoad(`history\0${root}`, () => readGitHistoryUncached(root, runner), {
+    cacheResult: isCacheableGitOutcome,
+  }) as Promise<GitPanelHistoryOutcome>;
+}
+
+export async function readGitStatus(
+  root: string,
+  scope: GitPanelScope,
+  runner: GitRunner = defaultGitRunner,
+): Promise<GitPanelStatusOutcome> {
+  return gitCacheFor(runner).getOrLoad(
+    `status\0${root}\0${gitScopeKey(scope)}`,
+    () => readGitStatusUncached(root, scope, runner),
+    { cacheResult: isCacheableGitOutcome },
+  ) as Promise<GitPanelStatusOutcome>;
+}
+
+export async function readGitPatches(
+  root: string,
+  scope: GitPanelScope,
+  paths: readonly string[],
+  runner: GitRunner = defaultGitRunner,
+): Promise<GitPanelPatchesOutcome> {
+  const effectivePaths = paths.slice(0, GIT_PANEL_MAX_PATCH_PATHS);
+  return gitCacheFor(runner).getOrLoad(
+    `patch\0${root}\0${gitScopeKey(scope)}\0${effectivePaths.join('\0')}`,
+    () => readGitPatchesUncached(root, scope, paths, runner),
+    { cacheResult: isCacheableGitOutcome },
+  ) as Promise<GitPanelPatchesOutcome>;
+}
+
+export async function readGitBlob(
+  root: string,
+  side: GitPanelSide,
+  path: string,
+  scope: GitPanelScope,
+  runner: GitRunner = defaultGitRunner,
+): Promise<GitPanelBlobOutcome> {
+  return gitCacheFor(runner).getOrLoad(
+    `blob\0${root}\0${side}\0${gitScopeKey(scope)}\0${path}`,
+    () => readGitBlobUncached(root, side, path, scope, runner),
+    { cacheResult: isCacheableGitOutcome },
+  ) as Promise<GitPanelBlobOutcome>;
+}
+
+export async function readGitContext(
+  cwd: string,
+  runner: GitRunner = defaultGitRunner,
+): Promise<SessionGitContext> {
+  return gitCacheFor(runner).getOrLoad(
+    `context\0${resolve(cwd)}`,
+    () => readGitContextUncached(cwd, runner),
+    { cacheResult: isCacheableGitOutcome },
+  ) as Promise<SessionGitContext>;
 }

@@ -5,6 +5,18 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { type RunningBackgroundTask, runningBackgroundTasks } from './running-tasks.ts';
 import { ThreadEmptyCanvas } from './thread-empty-canvas.tsx';
 import { MessageRow } from './transcript-message-row.tsx';
+import {
+  createVirtualTranscriptAdapter,
+  createWindowComputer,
+  estimateMessageHeight,
+  offsetForIndex,
+  ROW_GAP_PX,
+  VIRTUAL_TRANSCRIPT_OVERSCAN,
+  VIRTUAL_TRANSCRIPT_THRESHOLD,
+  type VirtualTranscriptAdapter,
+  type VirtualWindow,
+  type WindowComputer,
+} from './virtual-transcript.ts';
 
 /**
  * What a caller outside the transcript may ask of it.
@@ -47,6 +59,18 @@ const AUTO_FOLLOW_THRESHOLD = 8;
 const PIN_THRESHOLD = 72;
 const INITIAL_VISIBLE_MESSAGES = 60;
 const VISIBLE_WINDOW_STEP = 60;
+/**
+ * Safety valve (roadmap 1.4.1): true bidirectional windowing only engages
+ * beyond this many messages (50, so both the 100-message remote session-open
+ * scenario and the 250-message benchmark are windowed — rendering 100 rich
+ * rows unvirtualized costs ~500 ms under 4× CPU slowdown). Lists at/below it
+ * keep the `visibleLimit` behaviour above
+ * verbatim; above it the virtual branches below (bottom-pinning,
+ * scroll-to-message, show-earlier, older-page prepend compensation) are
+ * size-independent and already battle-tested on longer lists.
+ */
+const VIRTUALIZE_MESSAGE_THRESHOLD = VIRTUAL_TRANSCRIPT_THRESHOLD;
+const FALLBACK_VIEWPORT_HEIGHT_PX = 600;
 
 function distanceFromBottom(node: HTMLElement): number {
   return node.scrollHeight - node.scrollTop - node.clientHeight;
@@ -90,6 +114,129 @@ export function TranscriptView({
   const prevFirstMsgIdRef = useRef<string | null>(null);
   const pendingExpandHeightRef = useRef<number | null>(null);
 
+  // --- Bidirectional windowing state (engaged only above the threshold) ---
+  const isVirtual = messages.length > VIRTUALIZE_MESSAGE_THRESHOLD;
+  const isVirtualRef = useRef(false);
+  isVirtualRef.current = isVirtual;
+  const measuredHeightsRef = useRef(new Map<string, number>());
+  const virtualAdapterRef = useRef<VirtualTranscriptAdapter | null>(null);
+  if (virtualAdapterRef.current === null) {
+    virtualAdapterRef.current = createVirtualTranscriptAdapter(measuredHeightsRef.current);
+  }
+  // Reused prefix offsets for window math: the effective-heights array below
+  // is rebuilt (`useMemo`) whenever messages/measurements change and is
+  // never mutated in place, so its identity is a sound cache key — scroll
+  // events within one render cycle reuse offsets instead of rebuilding an
+  // O(n) array per event (see `createWindowComputer`).
+  const windowComputerRef = useRef<WindowComputer | null>(null);
+  if (windowComputerRef.current === null) {
+    windowComputerRef.current = createWindowComputer();
+  }
+  const windowComputer = windowComputerRef.current;
+  const virtualBodyRef = useRef<HTMLDivElement>(null);
+  const [virtualScroll, setVirtualScroll] = useState({
+    scrollTop: 0,
+    viewportHeight: FALLBACK_VIEWPORT_HEIGHT_PX,
+  });
+  const virtualScrollRef = useRef({ scrollTop: 0, viewportHeight: FALLBACK_VIEWPORT_HEIGHT_PX });
+  const [virtualFocus, setVirtualFocus] = useState<{ index: number; nonce: number } | null>(null);
+  const virtualFocusRef = useRef<{ index: number; nonce: number } | null>(null);
+  const [virtualStartFloor, setVirtualStartFloor] = useState<number | null>(null);
+  const virtualStartFloorRef = useRef<number | null>(null);
+  const [measuredVersion, setMeasuredVersion] = useState(0);
+  const effectiveHeightsRef = useRef<readonly number[]>([]);
+  const virtualWindowRef = useRef<VirtualWindow | null>(null);
+  const pendingFocusMessageIdRef = useRef<string | null>(null);
+  const pendingTaskJumpRef = useRef<RunningBackgroundTask | null>(null);
+  const prevVirtualTrackRef = useRef<{ firstId: string | null; wasVirtual: boolean }>({
+    firstId: null,
+    wasVirtual: false,
+  });
+
+  const updateVirtualScroll = useCallback((next: { scrollTop: number; viewportHeight: number }): void => {
+    virtualScrollRef.current = next;
+    setVirtualScroll(next);
+  }, []);
+  const updateVirtualStartFloor = useCallback((next: number | null): void => {
+    virtualStartFloorRef.current = next;
+    setVirtualStartFloor(next);
+  }, []);
+  const updateVirtualFocus = useCallback((next: { index: number; nonce: number } | null): void => {
+    virtualFocusRef.current = next;
+    setVirtualFocus(next);
+  }, []);
+
+  /**
+   * Recompute the mounted slice from the live scroll position (relative to
+   * the virtual body, whose rect accounts for the buttons/slots above it).
+   * The ref mirror updates on every scroll event; state only changes when
+   * the window itself changes, so steady scrolling does not re-render.
+   * Approaching the mounted window's top expands the start floor upward
+   * ("show earlier" while scrolling), bounded by clearing the floor once
+   * the scroll window has moved well past it.
+   */
+  const syncVirtualWindowFromScroll = useCallback((node: HTMLElement): void => {
+    const body = virtualBodyRef.current;
+    let relativeTop = node.scrollTop;
+    if (body !== null) {
+      relativeTop = node.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    }
+    const viewportHeight =
+      node.clientHeight > 0 ? node.clientHeight : virtualScrollRef.current.viewportHeight;
+    const scrollTop = Math.max(0, relativeTop);
+    virtualScrollRef.current = { scrollTop, viewportHeight };
+    const heights = effectiveHeightsRef.current;
+    if (heights.length === 0) return;
+    const computer = windowComputerRef.current;
+    if (computer === null) return;
+
+    const rendered = virtualWindowRef.current;
+    let probe: VirtualWindow | undefined;
+    if (
+      rendered !== null &&
+      rendered.startIndex > 0 &&
+      scrollTop - rendered.topSpacerPx < 240 &&
+      !autoFollowRef.current
+    ) {
+      virtualStartFloorRef.current = Math.max(0, rendered.startIndex - VISIBLE_WINDOW_STEP);
+    } else if (virtualStartFloorRef.current !== null) {
+      // Probe without the floor (cached offsets: a binary search, no O(n)
+      // rebuild). If the floor clears, this probe *is* the desired window.
+      probe = computer.compute({
+        count: heights.length,
+        heights,
+        scrollTop,
+        viewportHeight,
+        overscan: VIRTUAL_TRANSCRIPT_OVERSCAN,
+      });
+      if (probe.startIndex > virtualStartFloorRef.current + VISIBLE_WINDOW_STEP * 2) {
+        virtualStartFloorRef.current = null;
+      }
+    }
+
+    const desired =
+      probe !== undefined && virtualStartFloorRef.current === null
+        ? probe
+        : computer.compute({
+            count: heights.length,
+            heights,
+            scrollTop,
+            viewportHeight,
+            overscan: VIRTUAL_TRANSCRIPT_OVERSCAN,
+            ...(virtualStartFloorRef.current !== null ? { startFloor: virtualStartFloorRef.current } : {}),
+          });
+    if (
+      rendered === null ||
+      desired.startIndex !== rendered.startIndex ||
+      desired.endIndex !== rendered.endIndex ||
+      desired.topSpacerPx !== rendered.topSpacerPx ||
+      desired.bottomSpacerPx !== rendered.bottomSpacerPx
+    ) {
+      setVirtualStartFloor(virtualStartFloorRef.current);
+      setVirtualScroll({ scrollTop, viewportHeight });
+    }
+  }, []);
+
   const firstMsgId = messages[0]?.id ?? null;
   if (firstMsgId !== prevFirstMsgIdRef.current) {
     prevFirstMsgIdRef.current = firstMsgId;
@@ -118,7 +265,7 @@ export function TranscriptView({
     // first (its header trigger is the group's first button), then scroll
     // once the expansion has laid out.
     const group = scroller.querySelector(taskSelector)?.closest('[data-block="activity_group"]');
-    if (group instanceof HTMLElement && group.dataset.state === 'closed') {
+    if (group instanceof HTMLElement && group.dataset['state'] === 'closed') {
       group.querySelector('button')?.click();
       requestAnimationFrame(reveal);
     } else {
@@ -131,21 +278,80 @@ export function TranscriptView({
     viewportRef.current = {
       scrollToBottom: () => {
         const node = scrollerRef.current;
-        if (node !== null) node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
+        if (node === null) return;
+        if (isVirtual) {
+          // Mount the tail first (bottom anchor), then glide to it; scrolling
+          // to the spacer-estimated height alone would land on blank space.
+          autoFollowRef.current = true;
+          pinnedRef.current = true;
+          setPinned(true);
+          updateVirtualFocus(null);
+          updateVirtualStartFloor(null);
+          updateVirtualScroll({
+            scrollTop: Number.POSITIVE_INFINITY,
+            viewportHeight: virtualScrollRef.current.viewportHeight,
+          });
+          requestAnimationFrame(() => {
+            const current = scrollerRef.current;
+            if (current !== null) current.scrollTo({ top: current.scrollHeight, behavior: 'smooth' });
+          });
+          return;
+        }
+        node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
       },
       scrollToMessage: (messageId: string) => {
-        const node = scrollerRef.current?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
-        if (node instanceof HTMLElement) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const scroller = scrollerRef.current;
+        if (scroller === null) return;
+        const existing = scroller.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+        if (existing instanceof HTMLElement) {
+          existing.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        if (!isVirtual) return;
+        const index = messages.findIndex((message) => message.id === messageId);
+        if (index < 0) return;
+        // Expand/position the window on the target BEFORE the DOM query
+        // (layout effect scrolls once mounted); never a silent no-op.
+        autoFollowRef.current = false;
+        pinnedRef.current = false;
+        setPinned(false);
+        pendingTaskJumpRef.current = null;
+        pendingFocusMessageIdRef.current = messageId;
+        updateVirtualFocus({ index, nonce: Date.now() });
       },
       scrollToBackgroundTask: (taskId: string) => {
         const task = runningTasks.find((candidate) => candidate.taskId === taskId);
-        if (task !== undefined) jumpToTask(task);
+        if (task === undefined) return;
+        if (isVirtual) {
+          const index = messages.findIndex((message) => message.id === task.messageId);
+          const win = virtualWindowRef.current;
+          const mounted = index >= 0 && win !== null && index >= win.startIndex && index < win.endIndex;
+          if (index >= 0 && !mounted) {
+            autoFollowRef.current = false;
+            pinnedRef.current = false;
+            setPinned(false);
+            pendingFocusMessageIdRef.current = null;
+            pendingTaskJumpRef.current = task;
+            updateVirtualFocus({ index, nonce: Date.now() });
+            return;
+          }
+        }
+        jumpToTask(task);
       },
     };
     return () => {
       viewportRef.current = null;
     };
-  }, [jumpToTask, runningTasks, viewportRef]);
+  }, [
+    isVirtual,
+    jumpToTask,
+    messages,
+    runningTasks,
+    updateVirtualFocus,
+    updateVirtualScroll,
+    updateVirtualStartFloor,
+    viewportRef,
+  ]);
 
   const hiddenCount = Math.max(0, messages.length - visibleLimit);
   const visibleMessages = useMemo(
@@ -153,13 +359,67 @@ export function TranscriptView({
     [hiddenCount, messages],
   );
 
+  // Effective (gap-included) heights while virtualized: measured cache first,
+  // blocks-based estimate for never-mounted rows. Rebuilt when measurements
+  // land (`measuredVersion`) or the message list changes.
+  const effectiveHeights = useMemo(() => {
+    void measuredVersion; // measurement-arrival trigger: the cache is a ref
+    if (!isVirtual) return [];
+    const adapter = virtualAdapterRef.current;
+    if (adapter === null) return messages.map((message) => estimateMessageHeight(message) + ROW_GAP_PX);
+    return messages.map((message) => adapter.heightFor(message));
+  }, [isVirtual, measuredVersion, messages]);
+  effectiveHeightsRef.current = effectiveHeights;
+
+  const virtualWindow = useMemo((): VirtualWindow | null => {
+    void virtualScroll; // scroll-arrival trigger: the anchor itself lives in a ref
+    if (!isVirtual) return null;
+    const focusIndex = virtualFocus?.index;
+    const scrollTop =
+      focusIndex !== undefined
+        ? offsetForIndex(effectiveHeights, focusIndex)
+        : autoFollowRef.current
+          ? Number.POSITIVE_INFINITY
+          : virtualScrollRef.current.scrollTop;
+    return windowComputer.compute({
+      count: messages.length,
+      heights: effectiveHeights,
+      scrollTop,
+      viewportHeight: virtualScrollRef.current.viewportHeight,
+      overscan: VIRTUAL_TRANSCRIPT_OVERSCAN,
+      ...(focusIndex !== undefined ? { focusIndex } : {}),
+      ...(virtualStartFloor !== null ? { startFloor: virtualStartFloor } : {}),
+    });
+  }, [
+    effectiveHeights,
+    isVirtual,
+    messages.length,
+    virtualFocus,
+    virtualScroll,
+    virtualStartFloor,
+    windowComputer,
+  ]);
+  if (virtualWindow !== null) virtualWindowRef.current = virtualWindow;
+  const virtualHiddenAbove = virtualWindow?.startIndex ?? 0;
+
   const showEarlier = useCallback((): void => {
     const node = scrollerRef.current;
     if (node !== null && pendingExpandHeightRef.current === null) {
       pendingExpandHeightRef.current = node.scrollHeight;
     }
+    if (isVirtualRef.current) {
+      // Convert spacer height into mounted rows above the window; absolute
+      // scrollTop is unchanged, so the viewport anchor stays put (the
+      // pending-expand layout effect absorbs estimate-vs-measured delta).
+      const win = virtualWindowRef.current;
+      if (win !== null && win.startIndex > 0) {
+        updateVirtualStartFloor(Math.max(0, win.startIndex - VISIBLE_WINDOW_STEP));
+        updateVirtualScroll({ ...virtualScrollRef.current });
+      }
+      return;
+    }
     setVisibleLimit((prev) => prev + VISIBLE_WINDOW_STEP);
-  }, []);
+  }, [updateVirtualScroll, updateVirtualStartFloor]);
 
   const snapToBottom = useCallback((stopMomentum = false): void => {
     const node = scrollerRef.current;
@@ -296,6 +556,11 @@ export function TranscriptView({
     metricsRef.current = { scrollTop, clientHeight, scrollHeight };
     scrollBoxRef.current = { clientHeight, scrollHeight };
 
+    // Virtual window follows the scroll position (also during programmatic
+    // jumps); done before the pin logic below flips `autoFollowRef`, so the
+    // numeric anchor is already correct when rendering switches off bottom.
+    if (isVirtualRef.current) syncVirtualWindowFromScroll(node);
+
     if (jumpingRef.current) {
       if (distance > 2) snapToBottom(true);
       return;
@@ -333,10 +598,12 @@ export function TranscriptView({
       setPinned(next);
     }
 
-    if (scrollTop < 140 && hiddenCount > 0) {
+    // Virtual lists keep real scrollTop (spacers preserve geometry), so the
+    // near-top expansion lives in the virtual sync above, not here.
+    if (!isVirtualRef.current && scrollTop < 140 && hiddenCount > 0) {
       showEarlier();
     }
-  }, [hiddenCount, showEarlier, snapToBottom]);
+  }, [hiddenCount, showEarlier, snapToBottom, syncVirtualWindowFromScroll]);
 
   // Preserve viewport position when prepending earlier windowed messages; otherwise stay pinned.
   useLayoutEffect(() => {
@@ -356,8 +623,9 @@ export function TranscriptView({
       return;
     }
     void visibleMessages;
+    void virtualWindow;
     if (autoFollowRef.current) snapToBottom();
-  }, [snapToBottom, visibleMessages]);
+  }, [snapToBottom, visibleMessages, virtualWindow]);
 
   // Keep pinned when async blocks, pane switches, or viewport/keyboard resizes change transcript height.
   useEffect(() => {
@@ -367,6 +635,7 @@ export function TranscriptView({
     const observer = new ResizeObserver(() => {
       const node = scrollerRef.current;
       if (node === null) return;
+      if (isVirtualRef.current) syncVirtualWindowFromScroll(node);
       if (autoFollowRef.current) {
         scheduleLayoutSnap();
         return;
@@ -386,7 +655,7 @@ export function TranscriptView({
     if (inner !== null) observer.observe(inner);
     if (scroller !== null) observer.observe(scroller);
     return () => observer.disconnect();
-  }, [scheduleLayoutSnap]);
+  }, [scheduleLayoutSnap, syncVirtualWindowFromScroll]);
 
   // The first paint of a loaded thread should start at the bottom.
   useEffect(() => {
@@ -415,6 +684,160 @@ export function TranscriptView({
     };
   }, [cancelJump, cancelUserScroll, handleTouchMove, handleTouchStart, handleWheel]);
 
+  // Measure mounted virtual rows into the height cache (ResizeObserver), so
+  // spacer geometry uses real heights once a row has been seen — including
+  // the streaming tail growing and activity groups expanding/collapsing.
+  const virtualRenderedKey =
+    virtualWindow === null
+      ? ''
+      : `${virtualWindow.startIndex}:${virtualWindow.endIndex}:${messages[virtualWindow.startIndex]?.id ?? ''}:${messages[virtualWindow.endIndex - 1]?.id ?? ''}`;
+  useLayoutEffect(() => {
+    void virtualRenderedKey; // rendered-slice trigger for re-measuring new rows
+    if (!isVirtual) return;
+    const body = virtualBodyRef.current;
+    const adapter = virtualAdapterRef.current;
+    if (body === null || adapter === null) return;
+    const rows = Array.from(body.querySelectorAll<HTMLElement>('[data-virtual-row-id]'));
+    let changed = false;
+    for (const row of rows) {
+      const id = row.dataset['virtualRowId'];
+      if (id !== undefined && adapter.recordMeasured(id, row.offsetHeight)) changed = true;
+    }
+    let rafId: number | null = null;
+    const schedule = (): void => {
+      if (rafId !== null || typeof requestAnimationFrame !== 'function') return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        setMeasuredVersion((value) => value + 1);
+      });
+    };
+    if (changed) schedule();
+    const cleanupTimers = (): void => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      rafId = null;
+    };
+    if (typeof ResizeObserver === 'undefined') return cleanupTimers;
+    const observer = new ResizeObserver((entries) => {
+      let any = false;
+      for (const entry of entries) {
+        const target = entry.target;
+        if (target instanceof HTMLElement) {
+          const id = target.dataset['virtualRowId'];
+          if (id !== undefined && adapter.recordMeasured(id, target.offsetHeight)) any = true;
+        }
+      }
+      if (any) schedule();
+    });
+    for (const row of rows) observer.observe(row);
+    return () => {
+      observer.disconnect();
+      cleanupTimers();
+    };
+  }, [isVirtual, virtualRenderedKey]);
+
+  // Pending programmatic jumps (scroll-to-message / background task) whose
+  // target was unmounted: the focus window has now mounted it, so scroll
+  // exactly, then hand the anchor back to plain scroll position.
+  useLayoutEffect(() => {
+    if (!isVirtual || virtualWindow === null) return;
+    const scroller = scrollerRef.current;
+    if (scroller === null) return;
+    const settleFocusAnchor = (messageId: string): void => {
+      const index = messages.findIndex((message) => message.id === messageId);
+      updateVirtualFocus(null);
+      if (index >= 0) {
+        const viewportHeight = virtualScrollRef.current.viewportHeight;
+        updateVirtualScroll({
+          scrollTop: Math.max(0, offsetForIndex(effectiveHeightsRef.current, index) - viewportHeight / 2),
+          viewportHeight,
+        });
+      }
+    };
+    if (pendingTaskJumpRef.current !== null) {
+      const task = pendingTaskJumpRef.current;
+      const row = scroller.querySelector(`[data-message-id="${CSS.escape(task.messageId)}"]`);
+      if (row instanceof HTMLElement) {
+        pendingTaskJumpRef.current = null;
+        jumpToTask(task);
+        settleFocusAnchor(task.messageId);
+      }
+      return;
+    }
+    const pendingId = pendingFocusMessageIdRef.current;
+    if (pendingId !== null) {
+      const row = scroller.querySelector(`[data-message-id="${CSS.escape(pendingId)}"]`);
+      if (row instanceof HTMLElement) {
+        pendingFocusMessageIdRef.current = null;
+        autoFollowRef.current = false;
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        settleFocusAnchor(pendingId);
+      }
+    }
+  }, [isVirtual, jumpToTask, messages, updateVirtualFocus, updateVirtualScroll, virtualWindow]);
+
+  // Thread identity changes while virtualized: prepended older pages shift
+  // every index (compensate scrollTop + anchors by the prepended height so
+  // the reading position is stable); a different first message is a thread
+  // switch (restart pinned to the tail). Crossing the threshold upward
+  // adopts the current DOM scroll position as the anchor instead of jumping.
+  useLayoutEffect(() => {
+    const track = prevVirtualTrackRef.current;
+    const firstId = messages[0]?.id ?? null;
+    const becameVirtual = isVirtual && !track.wasVirtual;
+    if (becameVirtual && !autoFollowRef.current) {
+      const node = scrollerRef.current;
+      const body = virtualBodyRef.current;
+      if (node !== null && body !== null) {
+        const relativeTop = node.getBoundingClientRect().top - body.getBoundingClientRect().top;
+        updateVirtualScroll({
+          scrollTop: Math.max(0, relativeTop),
+          viewportHeight: node.clientHeight > 0 ? node.clientHeight : virtualScrollRef.current.viewportHeight,
+        });
+      }
+      track.firstId = firstId;
+      track.wasVirtual = true;
+      return;
+    }
+    track.wasVirtual = isVirtual;
+    if (!isVirtual) {
+      track.firstId = firstId;
+      return;
+    }
+    if (track.firstId === null || track.firstId === firstId) {
+      track.firstId = firstId;
+      return;
+    }
+    const prepended = messages.findIndex((message) => message.id === track.firstId);
+    if (prepended > 0) {
+      let delta = 0;
+      const heights = effectiveHeightsRef.current;
+      for (let i = 0; i < prepended && i < heights.length; i += 1) delta += heights[i] ?? 0;
+      const node = scrollerRef.current;
+      if (node !== null && delta > 0) node.scrollTop += delta;
+      updateVirtualScroll({
+        scrollTop: virtualScrollRef.current.scrollTop + delta,
+        viewportHeight: virtualScrollRef.current.viewportHeight,
+      });
+      if (virtualStartFloorRef.current !== null) {
+        updateVirtualStartFloor(virtualStartFloorRef.current + prepended);
+      }
+      if (virtualFocusRef.current !== null) {
+        updateVirtualFocus({
+          index: virtualFocusRef.current.index + prepended,
+          nonce: virtualFocusRef.current.nonce,
+        });
+      }
+    } else {
+      autoFollowRef.current = true;
+      pendingFocusMessageIdRef.current = null;
+      pendingTaskJumpRef.current = null;
+      updateVirtualFocus(null);
+      updateVirtualStartFloor(null);
+      updateVirtualScroll({ scrollTop: 0, viewportHeight: virtualScrollRef.current.viewportHeight });
+    }
+    track.firstId = firstId;
+  }, [isVirtual, messages, updateVirtualFocus, updateVirtualScroll, updateVirtualStartFloor]);
+
   return (
     <div className="relative min-h-0 flex-1">
       <div
@@ -426,13 +849,13 @@ export function TranscriptView({
         <div
           ref={innerRef}
           className={`mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-6 pb-16 max-compact:px-3 ${
-            messages.length === 0 && !loading ? 'flex min-h-full flex-col' : 'space-y-6'
+            messages.length === 0 && !loading ? 'flex min-h-full flex-col' : isVirtual ? '' : 'space-y-6'
           }`}
         >
-          {hiddenCount > 0 ? (
+          {(isVirtual ? virtualHiddenAbove > 0 : hiddenCount > 0) ? (
             <div className="flex justify-center">
               <Button type="button" variant="outline" size="sm" onClick={showEarlier}>
-                {`Show earlier messages (${hiddenCount} older)`}
+                {`Show earlier messages (${isVirtual ? virtualHiddenAbove : hiddenCount} older)`}
               </Button>
             </div>
           ) : null}
@@ -478,6 +901,32 @@ export function TranscriptView({
                 </div>
               )}
             />
+          ) : isVirtual && virtualWindow !== null ? (
+            // Virtual body: spacers carry the unmounted rows' estimated /
+            // measured heights; each mounted row wrapper carries the fixed
+            // gap (ROW_GAP_PX margin) the spacer math assumes. Rows keep
+            // memo + content-visibility inside MessageRow itself.
+            <div ref={virtualBodyRef}>
+              {virtualWindow.topSpacerPx > 0 ? (
+                <div
+                  aria-hidden="true"
+                  data-virtual-spacer="top"
+                  style={{ height: virtualWindow.topSpacerPx }}
+                />
+              ) : null}
+              {messages.slice(virtualWindow.startIndex, virtualWindow.endIndex).map((message) => (
+                <div key={message.id} data-virtual-row-id={message.id} style={{ marginBottom: ROW_GAP_PX }}>
+                  <MessageRow message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
+                </div>
+              ))}
+              {virtualWindow.bottomSpacerPx > 0 ? (
+                <div
+                  aria-hidden="true"
+                  data-virtual-spacer="bottom"
+                  style={{ height: virtualWindow.bottomSpacerPx }}
+                />
+              ) : null}
+            </div>
           ) : (
             visibleMessages.map((message) => (
               <MessageRow key={message.id} message={message} resolveAttachmentUrl={resolveAttachmentUrl} />

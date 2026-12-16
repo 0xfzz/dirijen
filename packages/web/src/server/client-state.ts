@@ -1,7 +1,7 @@
 /**
  * Client-owned UI & workspace state for `@dirijen/web`.
  *
- * `@dirijen/core` owns only protocol lifecycle (`idle`, `working`, `blocked`,
+ * `@dirijen/protocol` owns only protocol lifecycle (`idle`, `working`, `blocked`,
  * `cancelled`, `errored`, `exited`, `unknown`) and raw session `cwd`. Strict
  * folderless workspace ownership (`workspaces`), unread indicators (`seen` /
  * `done`), custom user labels (`rename` / `titleSource`), sidebar visibility
@@ -15,7 +15,7 @@ import type {
   Session as CoreSession,
   PermissionMode,
   StreamItem,
-} from '@dirijen/core';
+} from '@dirijen/protocol';
 import type {
   CreatePaneBody,
   MessageAttachment,
@@ -90,7 +90,7 @@ const ATTENTION_RANK: Readonly<Record<WebSession['state'], number>> = {
 };
 
 export function decorateMode(mode: PermissionMode): PermissionMode {
-  const copy = CANONICAL_MODE_COPY[mode.id];
+  const copy = Object.hasOwn(CANONICAL_MODE_COPY, mode.id) ? CANONICAL_MODE_COPY[mode.id] : undefined;
   if (!copy) return { ...mode, name: mode.name ?? mode.id };
   return {
     id: mode.id,

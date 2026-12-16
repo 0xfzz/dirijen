@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { FlyfishPreview } from './flyfish-preview.tsx';
 import type { FileRef } from './types.tsx';
+import { UniversalPreview } from './universal-preview.tsx';
 
 const FLYFISH_FIRST_MEDIA_EXTS = new Set(['.m3u8', '.mid', '.midi', '.avi', '.mkv', '.opus', '.weba']);
 
@@ -27,11 +27,11 @@ export function MediaPreview({
 }) {
   const [errored, setErrored] = useState(false);
 
-  // Streamable formats like HLS/MIDI/MKV/AVI or codecs rejected by native <audio>/<video>
-  // automatically delegate to @file-viewer's media/HLS/MIDI renderer.
+  // Unsupported streaming formats or codecs rejected by native <audio>/<video>
+  // fall back to UniversalPreview (QuickLookPedestal / hex fallback).
   if (errored || isFlyfishFirstMedia(file.name)) {
     return (
-      <FlyfishPreview
+      <UniversalPreview
         sessionId={sessionId}
         file={file}
         url={url}

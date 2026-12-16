@@ -11,7 +11,7 @@ import { runAfterHook, runBeforeHook } from '../src/server/routes/hook-seams.ts'
 import { demoSpec } from './fixtures/spec.ts';
 
 async function writePlugin(root: string, manifest: Record<string, unknown>, code: string): Promise<void> {
-  const dir = join(root, String(manifest.id));
+  const dir = join(root, String(manifest['id']));
   await mkdir(join(dir, 'dist'), { recursive: true });
   await writeFile(join(dir, 'dirijen.plugin.json'), JSON.stringify(manifest));
   await writeFile(join(dir, 'dist/server.mjs'), code);

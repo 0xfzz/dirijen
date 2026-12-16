@@ -601,7 +601,7 @@ test('GET /api/sessions/:id/mcp discovers config, validates ?refresh=, and merge
         : base;
     },
     mcp(line: Record<string, unknown>) {
-      if (line.type !== 'system' || line.subtype !== 'init') return undefined;
+      if (line['type'] !== 'system' || line['subtype'] !== 'init') return undefined;
       return [
         {
           name: 'tracker',
@@ -653,8 +653,8 @@ test('GET /api/sessions/:id/mcp discovers config, validates ?refresh=, and merge
 
   const afterTurn = await b.call(`/api/sessions/${sessionId}/mcp`);
   assert.equal(afterTurn.status, 200);
-  const tracker = (afterTurn.body as Array<Record<string, unknown>>).find((s) => s.name === 'tracker');
-  assert.equal(tracker?.status, 'connected');
-  assert.equal(tracker?.target, 'run.sh');
-  assert.deepEqual(tracker?.tools, ['list_projects']);
+  const tracker = (afterTurn.body as Array<Record<string, unknown>>).find((s) => s['name'] === 'tracker');
+  assert.equal(tracker?.['status'], 'connected');
+  assert.equal(tracker?.['target'], 'run.sh');
+  assert.deepEqual(tracker?.['tools'], ['list_projects']);
 });

@@ -2,7 +2,7 @@
  * SQLite-backed persistence adapter for `@dirijen/web` workspaces, strict
  * non-orphan session metadata, per-session composer drafts, and prompt history.
  *
- * Uses `@dirijen/core`'s portable `SqlDriver` (`bun:sqlite` on Bun, `node:sqlite` on Node, WAL + foreign keys) with
+ * Uses `@dirijen/protocol`'s portable `SqlDriver` (`bun:sqlite` on Bun, `node:sqlite` on Node, WAL + foreign keys) with
  * one-time automatic migration from legacy `workspaces.json` / `ui-sessions.json`
  * files when first opened on an existing state directory.
  */
@@ -158,7 +158,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
       const wsRows = db
         .prepare('SELECT id, name, created_at, panes_json FROM workspaces ORDER BY created_at ASC, rowid ASC')
         .all() as Array<{ id: string; name: string; created_at: number; panes_json: string | null }>;
-      const workspaces = wsRows.map((row) => {
+      const workspaces: SqliteWorkspaceLike[] = wsRows.map((row): SqliteWorkspaceLike => {
         let parsedPanes: unknown[] | undefined;
         if (row.panes_json) {
           try {
@@ -178,7 +178,8 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
           createdAt: row.created_at,
           ...(parsedPanes !== undefined ? { panes: parsedPanes } : {}),
         };
-      }) as W[];
+      });
+      const typedWorkspaces = workspaces as W[];
 
       const metaRows = db.prepare('SELECT * FROM session_meta').all() as Array<{
         session_id: string;
@@ -264,7 +265,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
         });
       }
 
-      return { workspaces, meta, ...(panes.length > 0 ? { panes } : {}) };
+      return { workspaces: typedWorkspaces, meta, ...(panes.length > 0 ? { panes } : {}) };
     },
 
     async save(snapshot) {

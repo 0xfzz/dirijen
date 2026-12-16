@@ -341,10 +341,10 @@ export function validateComponentsConfig(rootDir: string): LintViolation[] {
     ];
   }
 
-  if (parsed.style !== 'new-york') {
+  if (parsed['style'] !== 'new-york') {
     violations.push({ file, line: 1, rule: 'shadcn/components-json', message: 'style must be "new-york".' });
   }
-  if (parsed.iconLibrary !== 'phosphor') {
+  if (parsed['iconLibrary'] !== 'phosphor') {
     violations.push({
       file,
       line: 1,
@@ -352,8 +352,8 @@ export function validateComponentsConfig(rootDir: string): LintViolation[] {
       message: 'iconLibrary must be "phosphor".',
     });
   }
-  const tailwind = (parsed.tailwind ?? {}) as Record<string, unknown>;
-  if (tailwind.cssVariables !== true || tailwind.baseColor !== 'neutral' || tailwind.prefix !== '') {
+  const tailwind = (parsed['tailwind'] ?? {}) as Record<string, unknown>;
+  if (tailwind['cssVariables'] !== true || tailwind['baseColor'] !== 'neutral' || tailwind['prefix'] !== '') {
     violations.push({
       file,
       line: 1,
@@ -361,11 +361,11 @@ export function validateComponentsConfig(rootDir: string): LintViolation[] {
       message: 'tailwind config must use neutral baseColor, cssVariables: true, and prefix: "".',
     });
   }
-  const aliases = (parsed.aliases ?? {}) as Record<string, unknown>;
+  const aliases = (parsed['aliases'] ?? {}) as Record<string, unknown>;
   if (
-    aliases.components !== '@/components' ||
-    aliases.ui !== '@/components/ui' ||
-    aliases.utils !== '@/lib/utils'
+    aliases['components'] !== '@/components' ||
+    aliases['ui'] !== '@/components/ui' ||
+    aliases['utils'] !== '@/lib/utils'
   ) {
     violations.push({
       file,

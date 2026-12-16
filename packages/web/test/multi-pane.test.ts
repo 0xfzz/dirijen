@@ -17,9 +17,11 @@ import {
   MOBILE_MAX_VISIBLE_PANES,
   mobilePageCount,
   mobilePageForIndex,
+  mobileVisiblePaneLimit,
   openWorkspacePaneState,
   paneWithMember,
   pruneStalePanes,
+  resolveEffectiveTemplate,
   setPaneSizes,
   setPaneTemplate,
   toggleMaximizePane,
@@ -105,6 +107,20 @@ test('pane layout helpers derive splits from saved panes and never invent one', 
     null,
     'a pane holds at most MAX_OPEN_PANES sessions',
   );
+  const upgraded = paneWithMember({ ...pair, settings: { template: 'cols-2', slots: ['s1', 's2'] } }, 's3');
+  assert.equal(
+    upgraded?.settings.template,
+    'top-2-bottom-1',
+    'adding a 3rd session upgrades 2-slot template',
+  );
+  assert.deepEqual(
+    openWorkspacePaneState(
+      { ...pair, sessionIds: upgraded?.sessionIds ?? [], settings: upgraded?.settings },
+      new Set(['s1', 's2', 's3']),
+      's3',
+    ).paneIds,
+    ['s1', 's2', 's3'],
+  );
 
   // Closing a member promotes an adjacent pane and prunes unknown ids.
   assert.deepEqual(closePane(state, 's2').paneIds, ['s1']);
@@ -158,20 +174,33 @@ test('pane layout helpers derive splits from saved panes and never invent one', 
   assert.deepEqual(clearedSlot2.slots, [null, null, null]);
   assert.deepEqual(clearedSlot2.paneIds, []);
 
-  // Mobile responsive paging shows 1 focused pane per page (e.g. 4 panes -> pages 0..3).
+  // Mobile responsive paging shows 1 focused pane per page (e.g. 4 panes -> pages 0..3),
+  // or 2 stacked panes per page when `rows-2` is selected.
   assert.equal(MOBILE_MAX_VISIBLE_PANES, 1);
+  assert.equal(mobileVisiblePaneLimit('cols-2'), 1);
+  assert.equal(mobileVisiblePaneLimit('rows-2'), 2);
   assert.equal(mobilePageCount(4), 4);
+  assert.equal(mobilePageCount(3, 2), 2);
   assert.equal(clampMobilePage(5, 4), 3);
   assert.equal(mobilePageForIndex(2), 2);
+  assert.equal(mobilePageForIndex(2, 2), 1);
   assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 0), ['p1']);
   assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 1), ['p2']);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3'], 0, 2), ['p1', 'p2']);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3'], 1, 2), ['p3']);
+  assert.equal(resolveEffectiveTemplate(3, 'rows-2', true), 'rows-2');
+  assert.equal(resolveEffectiveTemplate(3, 'rows-2', false), 'top-2-bottom-1');
 });
 
 test('open-conversation candidates prioritize Dirijen-created, Dirijen-named sessions over adopted history', () => {
-  const make = (id: string, patch: Partial<Session>): Session => ({
-    ...fakeSession(id, 'ws_a', id),
-    ...patch,
-  });
+  const make = (id: string, patch: { [K in keyof Session]?: Session[K] | undefined }): Session => {
+    const session = fakeSession(id, 'ws_a', id);
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) Reflect.deleteProperty(session, key);
+      else Reflect.set(session, key, value);
+    }
+    return session;
+  };
   const sessions: Session[] = [
     make('native-new', { adopted: true, title: 'Imported chat', updatedAt: 9000 }),
     make('derived-new', { title: undefined, updatedAt: 8000 }),
@@ -334,7 +363,7 @@ test('pane mutations stream live over /api/events for every open view', async (t
 });
 
 test('browser e2e: deep links address sessions and saved panes by path, and a pane follows live edits', {
-  timeout: 45_000,
+  timeout: 150_000,
 }, async (t) => {
   const bin = findChromiumBinary();
   if (bin === null) {
@@ -397,7 +426,7 @@ test('browser e2e: deep links address sessions and saved panes by path, and a pa
 });
 
 test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 shared composer', {
-  timeout: 45_000,
+  timeout: 150_000,
 }, async (t) => {
   const bin = findChromiumBinary();
   if (bin === null) {
@@ -771,7 +800,7 @@ test('ServerHookPipeline intercepts pane create, update, delete and allows plugi
 });
 
 test('browser e2e: named pane setup supports grid templates, drag-drop/select, fullscreen, resize, independent session switching & settings restore', {
-  timeout: 45_000,
+  timeout: 150_000,
 }, async (t) => {
   const bin = findChromiumBinary();
   if (bin === null) {
@@ -1048,7 +1077,7 @@ async function dispatchTouchSwipe(
 }
 
 test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swipe regions, and obeys swipe mode setting', {
-  timeout: 45_000,
+  timeout: 150_000,
 }, async (t) => {
   const bin = findChromiumBinary();
   if (bin === null) {

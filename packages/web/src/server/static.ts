@@ -16,7 +16,7 @@ import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
 type AcceptedEncoding = 'br' | 'gzip' | 'identity';
 
 interface CachedAsset {
-  readonly bytes: Uint8Array;
+  readonly bytes: Uint8Array<ArrayBuffer>;
   readonly encoding: AcceptedEncoding;
 }
 
@@ -25,7 +25,15 @@ const CACHE_MAX_ASSET_BYTES = 2 * 1024 * 1024;
 const CACHE_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 const CACHE_MAX_ENTRIES = 64;
 
-const IMMUTABLE_PREFIXES = ['/chunks/', '/file-viewer/'] as const;
+// Only content-addressed surfaces are immutable: icons live at stable URLs
+// and must revalidate (`no-cache` + ETag) so an icon-only change is seen.
+const IMMUTABLE_PREFIXES = ['/chunks/'] as const;
+
+/** Suffix of the precompressed build artifact for an encoding variant. */
+const PRECOMPRESSED_SUFFIX: Record<Exclude<AcceptedEncoding, 'identity'>, string> = {
+  br: '.br',
+  gzip: '.gz',
+};
 
 function isCompressibleMime(mime: string): boolean {
   return (
@@ -39,7 +47,7 @@ function isCompressibleMime(mime: string): boolean {
 }
 
 function negotiateEncoding(req: Request, mime: string, size: number): AcceptedEncoding {
-  if (size < COMPRESS_MIN_BYTES || size > CACHE_MAX_ASSET_BYTES || !isCompressibleMime(mime)) {
+  if (size < COMPRESS_MIN_BYTES || !isCompressibleMime(mime)) {
     return 'identity';
   }
   const accept = req.headers.get('accept-encoding')?.toLowerCase() ?? '';
@@ -48,7 +56,23 @@ function negotiateEncoding(req: Request, mime: string, size: number): AcceptedEn
   return 'identity';
 }
 
-function cacheControlFor(decodedPath: string): string {
+/**
+ * ETag for a file, shared across its encoding variants: the validator is
+ * weak, and br/gzip/identity bytes of the same file are semantically
+ * equivalent representations (RFC 9110 §8.8.3), so one ETag is correct and
+ * keeps revalidation working when Accept-Encoding varies between requests.
+ */
+function variantEtagFor(info: Stats, _encoding: AcceptedEncoding): string {
+  return weakEtagFor(info);
+}
+
+function cacheControlFor(decodedPath: string, versioned = false): string {
+  // `?v=<content-hash>` (added by build.mjs to the shell HTML and its direct
+  // assets, e.g. `/app.js?v=…`) makes the full URL content-addressed: the
+  // browser caches per URL including the query, so a new build changes the
+  // URL and old responses are never reused. Serving those immutable removes a
+  // revalidation RTT from every warm reload.
+  if (versioned) return 'public, max-age=31536000, immutable';
   for (const prefix of IMMUTABLE_PREFIXES) {
     if (decodedPath.startsWith(prefix)) {
       return 'public, max-age=31536000, immutable';
@@ -74,6 +98,18 @@ function matchesIfNoneMatch(header: string | null, etag: string): boolean {
   return false;
 }
 
+/**
+ * View `bytes` over a plain `ArrayBuffer` (what `Response` bodies require)
+ * without copying: `Buffer` results from zlib/`readFile` already have one,
+ * this only re-types the view. Falls back to a copy for exotic backings.
+ */
+function bodyBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (bytes.buffer instanceof ArrayBuffer) {
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  return Uint8Array.from(bytes);
+}
+
 function compressAsset(raw: Buffer, encoding: AcceptedEncoding): Uint8Array {
   if (encoding === 'br') {
     return brotliCompressSync(raw, {
@@ -96,7 +132,7 @@ interface BunFileGlobal {
  * @param root absolute path of the directory to serve
  * @returns a handler returning `Response` when matched, or `null` otherwise
  */
-export function createStaticFetch(root: string) {
+export function createStaticFetch(root: string, options: { readonly bun?: BunFileGlobal | null } = {}) {
   const base = resolve(root);
   const cache = new Map<string, CachedAsset>();
   let cachedBytesTotal = 0;
@@ -150,8 +186,25 @@ export function createStaticFetch(root: string) {
 
     const mime = assetMimeTypeFor(filePath);
     const canonicalRelPath = `/${relative(base, filePath).replaceAll('\\', '/')}`;
-    const cacheControl = cacheControlFor(canonicalRelPath);
-    const etag = weakEtagFor(info);
+    const versioned = new URL(req.url, 'http://localhost').searchParams.has('v');
+    const cacheControl = cacheControlFor(canonicalRelPath, versioned);
+    const compressible = isCompressibleMime(mime);
+
+    // Encoding resolution: a precompressed build sibling (`.br`/`.gz` written
+    // by `build.mjs`) wins and is streamed zero-copy at ANY size — the build
+    // precompresses the shell and `/chunks/` JS/worker assets up
+    // to its 32 MB cap, so the large viewer payloads have siblings and never
+    // reach the identity path below. Without a sibling, small assets fall
+    // back to the bounded runtime compression cache, and the remaining large
+    // assets are served as identity (deliberately no runtime compression of
+    // multi-MB bodies on the request path).
+    const preferred = negotiateEncoding(req, mime, info.size);
+    const siblingPath = preferred === 'identity' ? null : `${filePath}${PRECOMPRESSED_SUFFIX[preferred]}`;
+    const siblingInfo = siblingPath === null ? null : await stat(siblingPath).catch(() => null);
+    const hasSibling = siblingInfo?.isFile() === true;
+    const encoding: AcceptedEncoding =
+      preferred === 'identity' || (!hasSibling && info.size > CACHE_MAX_ASSET_BYTES) ? 'identity' : preferred;
+    const etag = variantEtagFor(info, encoding);
 
     if (matchesIfNoneMatch(req.headers.get('if-none-match'), etag)) {
       return new Response(null, {
@@ -165,8 +218,28 @@ export function createStaticFetch(root: string) {
       });
     }
 
-    const encoding = negotiateEncoding(req, mime, info.size);
-    const compressible = isCompressibleMime(mime);
+    if (hasSibling && siblingPath !== null && siblingInfo !== null) {
+      const headers: Record<string, string> = {
+        ...SECURITY_RESPONSE_HEADERS,
+        'content-type': mime,
+        'content-length': String(siblingInfo.size),
+        'content-encoding': encoding,
+        'cache-control': cacheControl,
+        etag,
+        vary: 'Accept-Encoding',
+      };
+      if (req.method === 'HEAD') return new Response(null, { status: 200, headers });
+      const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
+      if (bun && typeof bun.file === 'function') {
+        return new Response(bun.file(siblingPath), { status: 200, headers });
+      }
+      try {
+        const data = await readFile(siblingPath);
+        return new Response(bodyBytes(data), { status: 200, headers });
+      } catch {
+        return null;
+      }
+    }
 
     if (info.size <= CACHE_MAX_ASSET_BYTES) {
       const cacheKey = `${filePath}|${info.size}|${Math.trunc(info.mtimeMs)}|${encoding}`;
@@ -182,7 +255,7 @@ export function createStaticFetch(root: string) {
           return null;
         }
         entry = {
-          bytes: compressAsset(raw, encoding),
+          bytes: bodyBytes(compressAsset(raw, encoding)),
           encoding,
         };
         setCached(cacheKey, entry);
@@ -197,7 +270,7 @@ export function createStaticFetch(root: string) {
         ...(compressible ? { vary: 'Accept-Encoding' } : {}),
         ...(entry.encoding !== 'identity' ? { 'content-encoding': entry.encoding } : {}),
       };
-      return new Response(req.method === 'HEAD' ? null : (entry.bytes as unknown as BodyInit), {
+      return new Response(req.method === 'HEAD' ? null : entry.bytes, {
         status: 200,
         headers,
       });
@@ -216,14 +289,14 @@ export function createStaticFetch(root: string) {
       return new Response(null, { status: 200, headers });
     }
 
-    const bun = (globalThis as { Bun?: BunFileGlobal }).Bun;
+    const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
     if (bun && typeof bun.file === 'function') {
       return new Response(bun.file(filePath), { status: 200, headers });
     }
 
     try {
       const data = await readFile(filePath);
-      return new Response(data as unknown as BodyInit, { status: 200, headers });
+      return new Response(bodyBytes(data), { status: 200, headers });
     } catch {
       return null;
     }

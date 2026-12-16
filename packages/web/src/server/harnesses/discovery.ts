@@ -20,11 +20,11 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AdapterSource } from '@dirijen/core';
+import type { AdapterSource } from '@dirijen/protocol';
 import {
   ADAPTER_SOURCE_RANK,
   type DirijenAdapterManifest,
-  validateAdapterManifest,
+  isAdapterManifest,
 } from '@dirijen/web-sdk/adapters';
 import { isPathInside } from '../files/fs-safety.ts';
 import { isModuleFile } from './storage.ts';
@@ -98,7 +98,7 @@ export function toAdapterId(raw: string): string {
 /** `package.json#version`, or a placeholder when there is none. */
 function versionOf(pkg: Record<string, unknown> | null, manifest: DirijenAdapterManifest | null): string {
   if (manifest?.version !== undefined) return manifest.version;
-  const declared = pkg?.version;
+  const declared = pkg?.['version'];
   return typeof declared === 'string' && declared.trim() !== '' ? declared : '0.0.0';
 }
 
@@ -107,7 +107,7 @@ async function resolvePackageEntry(
   root: string,
   pkg: Record<string, unknown> | null,
 ): Promise<string | null> {
-  const exported = pkg?.exports;
+  const exported = pkg?.['exports'];
   const candidates: string[] = [];
   if (typeof exported === 'string') candidates.push(exported);
   if (isRecord(exported)) {
@@ -120,7 +120,7 @@ async function resolvePackageEntry(
       }
     }
   }
-  const main = pkg?.main;
+  const main = pkg?.['main'];
   if (typeof main === 'string') candidates.push(main);
   candidates.push(...DEFAULT_ENTRIES);
 
@@ -145,16 +145,16 @@ export async function readAdapterManifest(
     .catch(() => false);
   if (hasManifestFile) {
     const parsed = await readJson(manifestPath);
-    const candidate = isRecord(parsed) && isRecord(parsed.manifest) ? parsed.manifest : parsed;
-    if (isRecord(candidate) && validateAdapterManifest(candidate).length === 0) {
-      return { manifest: candidate as unknown as DirijenAdapterManifest, pkg };
+    const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
+    if (isRecord(candidate) && isAdapterManifest(candidate)) {
+      return { manifest: candidate, pkg };
     }
     return { manifest: null, pkg };
   }
 
   const declared = pkg?.[PACKAGE_MANIFEST_KEY];
-  if (isRecord(declared) && validateAdapterManifest(declared).length === 0) {
-    return { manifest: declared as unknown as DirijenAdapterManifest, pkg };
+  if (isRecord(declared) && isAdapterManifest(declared)) {
+    return { manifest: declared, pkg };
   }
   return { manifest: null, pkg };
 }
@@ -194,7 +194,8 @@ export async function describeHarnessPath(
   if (entryPath === null) return null;
   if ((await stat(entryPath).catch(() => null)) === null) return null;
 
-  const id = manifest?.id ?? (typeof pkg?.name === 'string' ? toAdapterId(pkg.name) : toAdapterId(path));
+  const id =
+    manifest?.id ?? (typeof pkg?.['name'] === 'string' ? toAdapterId(pkg['name']) : toAdapterId(path));
   return { id, root: path, source, manifest, entryPath, version: versionOf(pkg, manifest) };
 }
 
@@ -227,7 +228,7 @@ function isWrapperPackageName(name: string): boolean {
 /** A package that ships as documentation/sample, never as a registerable wrapper. */
 async function isExamplePackage(dir: string): Promise<boolean> {
   const pkg = await readJson(join(dir, 'package.json'));
-  return isRecord(pkg) && pkg.dirijenExample === true;
+  return isRecord(pkg) && pkg['dirijenExample'] === true;
 }
 
 /**
@@ -266,7 +267,7 @@ async function builtinCandidates(root: string): Promise<string[]> {
  */
 const HOST_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-async function findBuiltinRoot(start: string, hostRoot = HOST_PACKAGE_ROOT): Promise<string> {
+export async function findBuiltinRoot(start: string, hostRoot = HOST_PACKAGE_ROOT): Promise<string> {
   // Check caller `cwd` ancestors first so an embedded/local workspace overrides,
   // then fall back to where `@dirijen/web` itself is installed.
   for (const seed of [start, hostRoot]) {

@@ -108,7 +108,7 @@ export function seedPinnedPanels<TId extends string = RightPanelId>(
 ): TId[] {
   if (saved === null) {
     const valid = new Set<string>(panels.map((panel) => panel.id));
-    return DEFAULT_PINNED_PANELS.filter((id) => valid.has(id)) as unknown as TId[];
+    return DEFAULT_PINNED_PANELS.flatMap((id) => (valid.has(id) ? [id as TId] : []));
   }
   return dedupeKnownIds(saved, panels).slice(0, MAX_PINNED_PANELS);
 }
@@ -189,10 +189,10 @@ export function loadPinnedPanels<TId extends string = RightPanelId>(
     return seedPinnedPanels(null, panels);
   }
   const record = parsed as Record<string, unknown>;
-  if (record.version !== 1 || !Array.isArray(record.pinned)) {
+  if (record['version'] !== 1 || !Array.isArray(record['pinned'])) {
     return seedPinnedPanels(null, panels);
   }
-  const valid = record.pinned.filter((item): item is string => typeof item === 'string');
+  const valid = record['pinned'].filter((item): item is string => typeof item === 'string');
   return seedPinnedPanels(valid, panels);
 }
 

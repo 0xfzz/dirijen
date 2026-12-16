@@ -218,10 +218,22 @@ export function paneWithMember(
   const emptyIdx = slots.indexOf(null);
   if (emptyIdx !== -1) slots[emptyIdx] = id;
   else slots.push(id);
+  const cappedSlots = slots.slice(0, MAX_OPEN_PANES);
+  const currentTemplate = pane.settings?.template;
+  const currentSlotCap =
+    currentTemplate !== undefined && currentTemplate !== 'single'
+      ? getPaneTemplateSlotCount(currentTemplate, cappedSlots.length)
+      : 0;
+  const nextTemplate =
+    currentSlotCap < cappedSlots.length ? defaultTemplateForCount(cappedSlots.length) : currentTemplate;
 
   return {
     sessionIds,
-    settings: { ...pane.settings, slots: slots.slice(0, MAX_OPEN_PANES) },
+    settings: {
+      ...pane.settings,
+      ...(nextTemplate !== undefined ? { template: nextTemplate } : {}),
+      slots: cappedSlots,
+    },
   };
 }
 
@@ -541,27 +553,41 @@ export function extractWorkspacePaneSettings(state: PaneLayoutState): WorkspaceP
   };
 }
 
-// --- Mobile responsive paging (max 1 visible focused pane per page) ---
+// --- Mobile responsive paging (1 focused pane per page, or 2 stacked rows for `rows-2`) ---
 
-export function mobilePageCount(totalPanes: number): number {
-  if (totalPanes <= 0) return 1;
-  return Math.max(1, Math.ceil(totalPanes / MOBILE_MAX_VISIBLE_PANES));
+export function mobileVisiblePaneLimit(template?: PaneTemplateId): number {
+  return template === 'rows-2' ? 2 : MOBILE_MAX_VISIBLE_PANES;
 }
 
-export function clampMobilePage(page: number, totalPanes: number): number {
-  const maxPage = mobilePageCount(totalPanes) - 1;
+export function mobilePageCount(totalPanes: number, perPage = MOBILE_MAX_VISIBLE_PANES): number {
+  if (totalPanes <= 0) return 1;
+  const step = Math.max(1, perPage);
+  return Math.max(1, Math.ceil(totalPanes / step));
+}
+
+export function clampMobilePage(
+  page: number,
+  totalPanes: number,
+  perPage = MOBILE_MAX_VISIBLE_PANES,
+): number {
+  const maxPage = mobilePageCount(totalPanes, perPage) - 1;
   if (page <= 0) return 0;
   return Math.min(page, maxPage);
 }
 
-export function mobilePageForIndex(index: number): number {
+export function mobilePageForIndex(index: number, perPage = MOBILE_MAX_VISIBLE_PANES): number {
   if (index <= 0) return 0;
-  return Math.floor(index / MOBILE_MAX_VISIBLE_PANES);
+  return Math.floor(index / Math.max(1, perPage));
 }
 
-export function visibleMobileSlice<T>(items: readonly T[], page: number): readonly T[] {
-  if (items.length <= MOBILE_MAX_VISIBLE_PANES) return items;
-  const clamped = clampMobilePage(page, items.length);
-  const start = clamped * MOBILE_MAX_VISIBLE_PANES;
-  return items.slice(start, start + MOBILE_MAX_VISIBLE_PANES);
+export function visibleMobileSlice<T>(
+  items: readonly T[],
+  page: number,
+  perPage = MOBILE_MAX_VISIBLE_PANES,
+): readonly T[] {
+  const step = Math.max(1, perPage);
+  if (items.length <= step) return items;
+  const clamped = clampMobilePage(page, items.length, step);
+  const start = clamped * step;
+  return items.slice(start, start + step);
 }

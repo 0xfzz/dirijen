@@ -7,6 +7,7 @@ import { MAX_WORKSPACE_PANE_SESSIONS } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, type WireModule } from '../router.ts';
+import { toWorkspacePaneSettings } from '../state/pane-service.ts';
 import { runAfterHook } from './hook-seams.ts';
 
 const paneSettingsSchema = v.object({
@@ -61,11 +62,12 @@ export const paneRoutes: WireModule = {
 
     app.post('/api/panes', async (c) => {
       const body = await parseJsonBody(c, createPaneSchema);
+      const createSettings = toWorkspacePaneSettings(body.settings);
       let createBody = {
         ...(body.id !== undefined ? { id: body.id } : {}),
         name: body.name,
         ...(body.sessionIds !== undefined ? { sessionIds: body.sessionIds } : {}),
-        ...(body.settings !== undefined ? { settings: body.settings } : {}),
+        ...(createSettings !== undefined ? { settings: createSettings } : {}),
       };
       if (hooks !== undefined) {
         const hooked = (await hooks.run('pane.beforeCreate', { body: createBody })) as {
@@ -95,10 +97,11 @@ export const paneRoutes: WireModule = {
     app.patch('/api/panes/:id', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, updatePaneSchema);
+      const patchSettings = toWorkspacePaneSettings(body.settings);
       let patchBody = {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.sessionIds !== undefined ? { sessionIds: body.sessionIds } : {}),
-        ...(body.settings !== undefined ? { settings: body.settings } : {}),
+        ...(patchSettings !== undefined ? { settings: patchSettings } : {}),
       };
       if (hooks !== undefined) {
         const hooked = (await hooks.run('pane.beforeUpdate', { paneId: id, body: patchBody })) as {

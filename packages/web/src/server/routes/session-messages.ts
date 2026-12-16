@@ -2,8 +2,8 @@
  * Session prompt execution, message/history/export projection, drafts, and prompt history routes.
  */
 
-import type { Dirijen, PromptOpts, Turn } from '@dirijen/core';
-import type { SessionAuthSnapshot } from '@dirijen/web-sdk';
+import type { Dirijen, PromptOpts, Turn } from '@dirijen/protocol';
+import type { PromptReference, SessionAuthSnapshot } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
@@ -15,6 +15,37 @@ import {
   promptSchema,
   updateDraftSchema,
 } from './session-schemas.ts';
+
+const PROMPT_REFERENCE_KINDS: ReadonlySet<string> = new Set(['file', 'selection', 'git-diff', 'session']);
+
+/** Runtime guard for draft references arriving as untyped JSON records. */
+function isPromptReference(
+  value: Record<string, unknown>,
+): value is PromptReference & Record<string, unknown> {
+  if (
+    typeof value['id'] !== 'string' ||
+    typeof value['kind'] !== 'string' ||
+    !PROMPT_REFERENCE_KINDS.has(value['kind']) ||
+    typeof value['name'] !== 'string' ||
+    typeof value['detail'] !== 'string' ||
+    typeof value['token'] !== 'string' ||
+    typeof value['path'] !== 'string' ||
+    typeof value['serialized'] !== 'string'
+  ) {
+    return false;
+  }
+  const range = value['range'];
+  if (
+    range !== undefined &&
+    (typeof range !== 'object' ||
+      range === null ||
+      typeof Reflect.get(range, 'start') !== 'number' ||
+      typeof Reflect.get(range, 'end') !== 'number')
+  ) {
+    return false;
+  }
+  return true;
+}
 
 async function resolveSessionAuthSnapshot(
   dirijen: Dirijen,
@@ -37,7 +68,13 @@ export const sessionMessageRoutes: WireModule = {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, promptSchema);
       const rawText = body.text ?? '';
-      const attachmentInputs = body.attachments ?? [];
+      // Valibot output carries explicit `| undefined`; rebuild exact-optional inputs.
+      const attachmentInputs = (body.attachments ?? []).map((a) => ({
+        ...(a.id !== undefined ? { id: a.id } : {}),
+        ...(a.uri !== undefined ? { uri: a.uri } : {}),
+        ...(a.name !== undefined ? { name: a.name } : {}),
+        ...(a.mediaType !== undefined ? { mediaType: a.mediaType } : {}),
+      }));
       if (rawText.trim() === '' && attachmentInputs.length === 0) {
         throw new HttpError(400, 'INVALID_BODY', "prompt requires non-blank 'text' or 'attachments'");
       }
@@ -61,10 +98,66 @@ export const sessionMessageRoutes: WireModule = {
         if (typeof hooked?.text === 'string') promptText = hooked.text;
       }
 
+      // Session-kind references resolve server-side into a bounded recall
+      // digest prepended as structured context; the visible prompt only loses
+      // the standalone token/serialized lines the composer appended for them.
+      // A mention whose session vanished (or whose recall fails) never blocks
+      // the prompt — it simply contributes no digest block.
+      const sessionReferences = (body.references ?? []).filter(
+        (ref) =>
+          ref['kind'] === 'session' && typeof ref['sessionId'] === 'string' && ref['sessionId'].trim() !== '',
+      );
+      if (sessionReferences.length > 0) {
+        const tokensToStrip = new Set<string>();
+        for (const ref of sessionReferences) {
+          if (typeof ref['token'] === 'string' && ref['token'] !== '') tokensToStrip.add(ref['token']);
+          if (typeof ref['serialized'] === 'string' && ref['serialized'] !== '') {
+            tokensToStrip.add(ref['serialized']);
+          }
+        }
+        if (tokensToStrip.size > 0) {
+          promptText = promptText
+            .split('\n')
+            .filter((line) => !tokensToStrip.has(line.trim()))
+            .join('\n')
+            .trim();
+        }
+        const seenSessionIds = new Set<string>();
+        const digestBlocks: string[] = [];
+        for (const ref of sessionReferences) {
+          if (digestBlocks.length >= 5) break;
+          const refSessionId = (ref['sessionId'] as string).trim();
+          if (seenSessionIds.has(refSessionId)) continue;
+          seenSessionIds.add(refSessionId);
+          try {
+            const digest = await dirijen.sessions.recall(refSessionId);
+            if (digest.markdown.trim() !== '') {
+              const adapterId =
+                typeof ref['adapterId'] === 'string' && ref['adapterId'].trim() !== ''
+                  ? ref['adapterId'].trim()
+                  : digest.adapterId;
+              digestBlocks.push(
+                `[Referenced session ${refSessionId} (${adapterId})]\n${digest.markdown.trim()}`,
+              );
+            }
+          } catch {
+            // Stale mention: the prompt proceeds without this digest.
+          }
+        }
+        if (digestBlocks.length > 0) {
+          promptText = [...digestBlocks, ...(promptText !== '' ? [promptText] : [])].join('\n\n');
+        }
+      }
+
+      // Correlation id for optimistic reconciliation: trimmed here, echoed by
+      // the runtime on prompt.submitted/steer.sent regardless of the text
+      // transforms above (synthetic text, reference digest, hook rewrites).
+      const clientRequestId = body.clientRequestId?.trim() ? body.clientRequestId.trim() : undefined;
       const options: PromptOpts = {
         ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
         ...(body.effort !== undefined ? { effort: body.effort } : {}),
         ...(body.onBusy !== undefined ? { onBusy: body.onBusy } : {}),
+        ...(clientRequestId !== undefined ? { clientRequestId } : {}),
         timeoutMs: body.timeoutMs ?? defaultTurnTimeoutMs,
         ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
         await: false,
@@ -112,13 +205,26 @@ export const sessionMessageRoutes: WireModule = {
       }
 
       if (hasAttachmentPayload) {
+        // Keep this scan: binding needs the `prompt.submitted` item's seq (not
+        // just the head), and core's per-session index makes `history(since)`
+        // a cheap O(log K) seek rather than a global log scan.
         const recent = await dirijen.events.history({ sessionId: id, since: afterSeq });
-        const matched = recent.find(
-          (item) =>
-            item.stream === 'runtime' &&
-            item.event.type === 'prompt.submitted' &&
-            item.event.text === promptText,
-        );
+        // Prefer the correlation id: it identifies THIS submission, so
+        // identical repeated prompts ("continue") cannot bind to the wrong seq.
+        const matched =
+          recent.find(
+            (item) =>
+              clientRequestId !== undefined &&
+              item.stream === 'runtime' &&
+              item.event.type === 'prompt.submitted' &&
+              item.event.clientRequestId === clientRequestId,
+          ) ??
+          recent.find(
+            (item) =>
+              item.stream === 'runtime' &&
+              item.event.type === 'prompt.submitted' &&
+              item.event.text === promptText,
+          );
         if (matched) {
           await pendingPrompt.bindSeq(matched.seq);
         }
@@ -159,16 +265,14 @@ export const sessionMessageRoutes: WireModule = {
         .map((role) => role.trim())
         .filter((role) => role !== '') as Array<'user' | 'assistant' | 'system'> | undefined;
 
-      const [messages, history] = await Promise.all([
-        dirijen.sessions.messages(id, {
-          ...(limit !== undefined ? { limit } : {}),
-          ...(afterSeq !== undefined ? { afterSeq } : {}),
-          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
-          ...(roles && roles.length > 0 ? { roles } : {}),
-        }),
-        dirijen.events.history({ sessionId: id }),
-      ]);
-      const headSeq = history.at(-1)?.seq ?? 0;
+      // One core call: `snapshot` projects the messages and reports the head
+      // seq atomically, replacing the former messages+history double scan.
+      const { messages, headSeq } = await dirijen.sessions.snapshot(id, {
+        ...(limit !== undefined ? { limit } : {}),
+        ...(afterSeq !== undefined ? { afterSeq } : {}),
+        ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+        ...(roles && roles.length > 0 ? { roles } : {}),
+      });
       c.header('x-dirijen-seq', String(headSeq));
       let finalMessages = messages;
       if (hooks !== undefined) {
@@ -218,7 +322,7 @@ export const sessionMessageRoutes: WireModule = {
       const id = c.req.param('id');
       await dirijen.sessions.get(id);
       const body = await parseJsonBody(c, updateDraftSchema);
-      const refs = (body.references ?? []) as unknown as Parameters<typeof clientState.saveDraft>[2];
+      const refs = (body.references ?? []).filter(isPromptReference);
       let saveText = body.text;
       let saveRefs = refs;
       if (hooks !== undefined) {

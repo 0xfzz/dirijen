@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The Dirijen web chat UI: an HTTP + SSE server over @dirijen/core (interface B) and a browser client over its own wire (interface C).",
+  "description": "The Dirijen web chat UI: an HTTP + SSE server over @dirijen/protocol (interface B) and a browser client over its own wire (interface C).",
   "license": "MIT",
   "engines": {
     "bun": ">=1.3.0"
@@ -35,23 +35,23 @@
     "bench:engines": "bun bench/engines.bench.ts",
     "bench:browser": "bun bench/browser.bench.ts",
     "bench:memory": "bun bench/memory.bench.ts",
+    "bench:remote": "bun bench/remote.bench.ts",
+    "bench:chaos": "bun bench/chaos.bench.ts",
     "bench:compare": "bun bench/compare.ts"
   },
   "dependencies": {
-    "@dirijen/core": "*",
     "@dirijen/exec": "*",
+    "@dirijen/platform": "*",
+    "@dirijen/protocol": "*",
+    "@dirijen/runtime": "*",
     "@dirijen/web-sdk": "*",
-    "@file-viewer/core": "3.3.7",
-    "@file-viewer/preset-all": "3.3.7",
-    "@file-viewer/react": "3.3.7",
-    "@file-viewer/renderer-binary": "3.3.7",
     "@phosphor-icons/react": "^2.1.10",
     "@speed-highlight/core": "^2.2.3",
     "diff": "^9.0.0",
-    "file-viewer-copy-assets": "3.3.7",
     "hono": "^4.13.23",
     "marked": "^18.4.0",
     "papaparse": "^5.7.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-resizable-panels": "^4.21.0",
@@ -70,6 +70,8 @@
     "@types/papaparse": "^5.5.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "fast-check": "^4.11.0",
+    "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
   }

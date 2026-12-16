@@ -68,6 +68,44 @@ export async function getCdpPerfMetrics(page: BrowserPage): Promise<CdpMetricsSn
   };
 }
 
+/**
+ * In-page `#root` mount timestamp probe (performance.now at first child
+ * mount), installed before navigation via Page.addScriptToEvaluateOnNewDocument.
+ * Shared by browser and remote-browser suites so cold/warm boot means the same
+ * thing: navigation start -> #root mounted (not CDP poll / load-event wall time).
+ */
+export const ROOT_MOUNT_PROBE_SOURCE = `(() => {
+  try {
+    window.__benchBootId = Math.random().toString(36).slice(2);
+    window.__benchRootMountedAt = 0;
+    const mark = () => {
+      const root = document.getElementById('root');
+      if (root && root.childElementCount > 0 && window.__benchRootMountedAt === 0) {
+        window.__benchRootMountedAt = performance.now();
+      }
+    };
+    const obs = new MutationObserver(mark);
+    obs.observe(document, { childList: true, subtree: true });
+    const tick = () => {
+      mark();
+      if (window.__benchRootMountedAt === 0) requestAnimationFrame(tick);
+      else obs.disconnect();
+    };
+    requestAnimationFrame(tick);
+    mark();
+  } catch (error) {
+    window.__probeErr = String(error);
+  }
+})();`;
+
+export async function readRootMountedAt(page: BrowserPage): Promise<number> {
+  const mountedAt = await page.evaluate<number>('window.__benchRootMountedAt || 0');
+  if (typeof mountedAt !== 'number' || mountedAt <= 0) {
+    throw new Error('Root mount probe did not record a #root mount timestamp');
+  }
+  return mountedAt;
+}
+
 export async function installObservers(page: BrowserPage): Promise<void> {
   await page.evaluate<void>(`
     (() => {

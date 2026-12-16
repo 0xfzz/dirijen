@@ -400,11 +400,11 @@ test('parsePorcelainBranchHeadersZ reads branch, detached HEAD, upstream and ahe
 });
 
 test('browser e2e: Files and Git Changes panels preview content and mention selected lines into composer', {
-  timeout: 30_000,
+  timeout: 90_000,
 }, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -433,6 +433,13 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
+    // Session creation (fixture subprocess + handshake) can take seconds
+    // under full-suite parallel load; wait for the route before driving
+    // session-scoped panels instead of burning the click budget on it.
+    await browser.waitFor(() => browser.evaluate<boolean>(`location.pathname.startsWith('/session/')`), {
+      label: 'session creation routes to the new conversation',
+      timeoutMs: 60_000,
+    });
 
     // 1. Verify top bar launcher uses direct icon buttons, and right Inspector owns its own tab strip
     await browser.waitFor(
@@ -612,7 +619,9 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
   }
 });
 
-test('browser e2e: Files viewer virtualizes large text and formats minified JSON without lag', async (t) => {
+test('browser e2e: Files viewer virtualizes large text and formats minified JSON without lag', {
+  timeout: 90_000,
+}, async (t) => {
   const binary = await findChromiumBinary();
   if (binary === null) {
     t.skip('No Chromium binary installed locally');
@@ -649,6 +658,13 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
+    // Session creation (fixture subprocess + handshake) can take seconds
+    // under full-suite parallel load; wait for the route before driving
+    // session-scoped panels instead of burning the click budget on it.
+    await browser.waitFor(() => browser.evaluate<boolean>(`location.pathname.startsWith('/session/')`), {
+      label: 'session creation routes to the new conversation',
+      timeoutMs: 60_000,
+    });
 
     await browser.clickSelector('button[aria-label="Workspace files"]');
     await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('big.log')`), {
@@ -776,6 +792,13 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
+    // Session creation (fixture subprocess + handshake) can take seconds
+    // under full-suite parallel load; wait for the route before driving
+    // session-scoped panels instead of burning the click budget on it.
+    await browser.waitFor(() => browser.evaluate<boolean>(`location.pathname.startsWith('/session/')`), {
+      label: 'session creation routes to the new conversation',
+      timeoutMs: 60_000,
+    });
 
     await browser.clickSelector('button[aria-label="Git changes"]');
     await browser.waitFor(
@@ -843,11 +866,11 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
 });
 
 test('browser e2e: file preview and git diff viewers scroll inside the panel instead of growing it', {
-  timeout: 30_000,
+  timeout: 90_000,
 }, async (t) => {
   const binary = findChromiumBinary();
   if (binary === null) {
-    if (process.env.DIRIJEN_REQUIRE_E2E === '1') {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
       assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
     }
     t.skip('No Chromium binary installed locally');
@@ -886,6 +909,13 @@ test('browser e2e: file preview and git diff viewers scroll inside the panel ins
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
+    // Session creation (fixture subprocess + handshake) can take seconds
+    // under full-suite parallel load; wait for the route before driving
+    // session-scoped panels instead of burning the click budget on it.
+    await browser.waitFor(() => browser.evaluate<boolean>(`location.pathname.startsWith('/session/')`), {
+      label: 'session creation routes to the new conversation',
+      timeoutMs: 60_000,
+    });
     await browser.clickSelector('button[aria-label="Workspace files"]');
     await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('src')`));
     await browser.clickButtonByText('src', { rootSelector: '[data-ui="files-browser"]' });
@@ -999,6 +1029,13 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
+    // Session creation (fixture subprocess + handshake) can take seconds
+    // under full-suite parallel load; wait for the route before driving
+    // session-scoped panels instead of burning the click budget on it.
+    await browser.waitFor(() => browser.evaluate<boolean>(`location.pathname.startsWith('/session/')`), {
+      label: 'session creation routes to the new conversation',
+      timeoutMs: 60_000,
+    });
 
     // Desktop maximized inspector -> FilesPanel & GitPanel render internal resizable pane-separator.
     await browser.clickSelector('button[aria-label="Workspace files"]');

@@ -3,7 +3,7 @@
 The Dirijen **web chat UI**: a browser app for driving coding-agent harnesses (Claude
 Code, Codex, OpenCode, Antigravity, and Pi), plus the `Bun.serve` + `Hono` server that feeds it.
 
-It is a *consumer* of [`@dirijen/core`](../core), exactly as an orchestrator would be.
+It is a *consumer* of [`@dirijen/protocol`](../core), exactly as an orchestrator would be.
 It adds no harness knowledge of its own.
 
 ## The three jobs
@@ -89,12 +89,12 @@ packages/web/
 
 | Rule | Meaning |
 |---|---|
-| **R1** | Core domain code uses `@dirijen/core` (interface B). At the composition root (`server.ts`), wrapper installation imports `type { AgentAdapter } from '@dirijen/core/adapter'`, `defineExecAdapter` / `AdapterSpec` from `@dirijen/exec`, and the wrapper packages. |
+| **R1** | Core domain code uses `@dirijen/protocol` (interface B). At the composition root (`server.ts`), wrapper installation imports `type { AgentAdapter } from '@dirijen/protocol/adapter'`, `defineExecAdapter` / `AdapterSpec` from `@dirijen/exec`, and the wrapper packages. |
 | **R2** | Harness-agnostic protocol capabilities belong in core (B); UI-only ergonomics (`workspaces`, `panes`, `rename`, `archive`, `seen` / `'done'`, markdown export, policy-file loading, and stderr log streaming) live in `src/server/` (`client-state.ts`, `state/pane-service.ts`, `log-buffer.ts`, `transcript-markdown.ts`). |
 | **R3** | Core never imports `web`. Dependency direction is one-way: `web → core`. |
 | **R4** | Conversation logs and core snapshots survive server restarts in `<stateDir>/dirijen.db` (core's `core_*` tables); web keeps workspaces, saved panes, session ownership, drafts, prompt history, attachments, auth and plugin state in additional tables in that same SQLite file. Browser-derived session titles also cache in `localStorage`, and `LogBuffer` holds an in-memory 1,000-entry stderr ring buffer. |
 
-`src/server/**` may import `@dirijen/core`; `src/client/**` may not — the browser
+`src/server/**` may import `@dirijen/protocol`; `src/client/**` may not — the browser
 speaks interface C via `@dirijen/web-sdk` and `@dirijen/web-sdk/client`, whose
 shared contracts are `import type` over core so the browser bundle contains
 **zero core code**.
@@ -160,8 +160,8 @@ icons, and gallery coverage across `src/client/`.
 
 Build: **Bun.build + the Tailwind v4 CLI**, driven from CSS. No Vite,
 no PostCSS, no `tailwind.config.js` — the same zero-extra-tooling route the reference
-takes. `@dirijen/web` is the package in the repo with a frontend build step (`packages/core`
-has none).
+takes. `@dirijen/web` is the package in the repo with a frontend build step (`packages/protocol`
+and `packages/runtime` have none).
 
 ## Security
 
@@ -206,7 +206,7 @@ parity guard.
 |---|---|
 | [`docs/00-index.md`](./docs/00-index.md) | Documentation index for `@dirijen/web`. |
 | [`docs/01-architecture.md`](./docs/01-architecture.md) | Microkernel composition, boundaries (`R1`–`R4`), server modules, and client feature layout. |
-| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (91 routes across 15 modules), SSE framing, wire parity, and plugin routing. |
+| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (108 routes across 16 modules), SSE framing, wire parity, and plugin routing. |
 | [`docs/03-security-and-ops.md`](./docs/03-security-and-ops.md) | Auth (`scrypt`, HS256 JWT, rotating refresh), CSP/headers, SQLite schema, CLI/env flags, and testing. |
 | [`docs/04-ui-and-design-system.md`](./docs/04-ui-and-design-system.md) | Design system tokens, `@layer dirijen-plugins`, `lint-shadcn.ts`, `/__ui-gallery`, Display IR, and `/plugins`. |
 

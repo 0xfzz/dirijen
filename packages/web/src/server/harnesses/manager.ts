@@ -10,8 +10,8 @@
  */
 
 import { stat } from 'node:fs/promises';
-import type { AdapterInfo, AdapterSource, AgentAdapter, Dirijen, ProbeResult } from '@dirijen/core';
-import { CONTRACT_VERSION } from '@dirijen/core';
+import type { AdapterInfo, AdapterSource, AgentAdapter, Dirijen, ProbeResult } from '@dirijen/protocol';
+import { CONTRACT_VERSION } from '@dirijen/protocol';
 import type {
   AdapterIconUrls,
   AdapterInstallPreview,
@@ -505,7 +505,7 @@ export async function createAdapterHarnessManager(
           error: null,
         };
         entries.set(id, entry);
-        placed.set(id, { entry, displaced });
+        placed.set(id, displaced !== undefined ? { entry, displaced } : { entry });
         await instantiateAndSwap(entry);
         if (disposed && entries.get(id) === entry) {
           if (entry.adapter !== null) {
@@ -565,7 +565,7 @@ export async function createAdapterHarnessManager(
           error: null,
         };
         entries.set(provider.id, entry);
-        placed.set(provider.id, { entry, displaced });
+        placed.set(provider.id, displaced !== undefined ? { entry, displaced } : { entry });
       })().catch((error: unknown) => {
         log('warn', `plugin '${pluginId}' harness provider '${provider.id}' failed`, {
           error: error instanceof Error ? error.message : String(error),

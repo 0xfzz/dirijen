@@ -87,22 +87,22 @@ function finiteNumber(value: unknown): number | undefined {
 /** Read a JSON Schema defensively. Anything unrecognisable returns null → JSON mode. */
 function parseForm(schema: unknown): ParsedForm | null {
   if (!isRecord(schema)) return null;
-  if (schema.type !== undefined && schema.type !== 'object') return null;
-  const properties = schema.properties;
+  if (schema['type'] !== undefined && schema['type'] !== 'object') return null;
+  const properties = schema['properties'];
   if (!isRecord(properties)) return null;
 
-  const required = new Set(stringList(schema.required));
+  const required = new Set(stringList(schema['required']));
   const fields: SchemaField[] = [];
 
   for (const [key, raw] of Object.entries(properties)) {
     if (!isRecord(raw)) continue;
-    const label = typeof raw.title === 'string' && raw.title.trim() !== '' ? raw.title : key;
-    const description = typeof raw.description === 'string' ? raw.description : undefined;
-    const declaredType = typeof raw.type === 'string' ? raw.type : undefined;
-    const enumValues = stringList(raw.enum);
-    const items = isRecord(raw.items) ? raw.items : undefined;
-    const itemEnum = items === undefined ? [] : stringList(items.enum);
-    const examples = Array.isArray(raw.examples) ? raw.examples : undefined;
+    const label = typeof raw['title'] === 'string' && raw['title'].trim() !== '' ? raw['title'] : key;
+    const description = typeof raw['description'] === 'string' ? raw['description'] : undefined;
+    const declaredType = typeof raw['type'] === 'string' ? raw['type'] : undefined;
+    const enumValues = stringList(raw['enum']);
+    const items = isRecord(raw['items']) ? raw['items'] : undefined;
+    const itemEnum = items === undefined ? [] : stringList(items['enum']);
+    const examples = Array.isArray(raw['examples']) ? raw['examples'] : undefined;
     const firstExample =
       examples !== undefined && (typeof examples[0] === 'string' || typeof examples[0] === 'number')
         ? `e.g. ${String(examples[0])}`
@@ -135,14 +135,14 @@ function parseForm(schema: unknown): ParsedForm | null {
       required: required.has(key),
       kind,
       options,
-      defaultValue: raw.default,
+      defaultValue: raw['default'],
       placeholder: firstExample,
-      minLength: finiteNumber(raw.minLength),
-      maxLength: finiteNumber(raw.maxLength),
-      minimum: finiteNumber(raw.minimum),
-      maximum: finiteNumber(raw.maximum),
-      pattern: typeof raw.pattern === 'string' ? raw.pattern : undefined,
-      format: typeof raw.format === 'string' ? raw.format : undefined,
+      minLength: finiteNumber(raw['minLength']),
+      maxLength: finiteNumber(raw['maxLength']),
+      minimum: finiteNumber(raw['minimum']),
+      maximum: finiteNumber(raw['maximum']),
+      pattern: typeof raw['pattern'] === 'string' ? raw['pattern'] : undefined,
+      format: typeof raw['format'] === 'string' ? raw['format'] : undefined,
     });
   }
 
@@ -326,8 +326,8 @@ function FieldControl({
 /** A starting JSON document for the raw fallback: a schema example/default if the harness sent one, else `{}`. */
 export function initialRawJson(schema: unknown): string {
   if (isRecord(schema)) {
-    if (isRecord(schema.default)) return JSON.stringify(schema.default, null, 2);
-    const examples = schema.examples;
+    if (isRecord(schema['default'])) return JSON.stringify(schema['default'], null, 2);
+    const examples = schema['examples'];
     if (Array.isArray(examples) && isRecord(examples[0])) return JSON.stringify(examples[0], null, 2);
   }
   return '{\n  \n}';

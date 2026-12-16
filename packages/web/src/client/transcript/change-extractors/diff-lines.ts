@@ -202,17 +202,17 @@ export function findDiffStringInPayload(value: unknown): string | undefined {
   if (!rec) return undefined;
   const direct = pickString(rec, DIFF_TEXT_KEYS);
   if (direct && (looksLikeApplyPatch(direct) || looksLikeUnifiedDiff(direct))) return direct;
-  const details = asRecord(rec.details);
+  const details = asRecord(rec['details']);
   const fromDetails = pickString(details, DIFF_TEXT_KEYS);
   if (fromDetails && (looksLikeApplyPatch(fromDetails) || looksLikeUnifiedDiff(fromDetails))) {
     return fromDetails;
   }
-  const metadata = asRecord(rec.metadata);
+  const metadata = asRecord(rec['metadata']);
   const fromMetadata = pickString(metadata, DIFF_TEXT_KEYS);
   if (fromMetadata && (looksLikeApplyPatch(fromMetadata) || looksLikeUnifiedDiff(fromMetadata))) {
     return fromMetadata;
   }
-  const inputStr = typeof rec.input === 'string' ? rec.input : undefined;
+  const inputStr = typeof rec['input'] === 'string' ? rec['input'] : undefined;
   if (inputStr && (looksLikeApplyPatch(inputStr) || looksLikeUnifiedDiff(inputStr))) return inputStr;
   return undefined;
 }

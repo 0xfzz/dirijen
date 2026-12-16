@@ -1,6 +1,6 @@
 # 01 — Architecture
 
-`@dirijen/web` is a thin microkernel web host over [`@dirijen/core`](../../core/README.md) and [`@dirijen/web-sdk`](../../web-sdk/README.md).
+`@dirijen/web` is a thin microkernel web host over [`@dirijen/protocol`](../../protocol/README.md) and [`@dirijen/web-sdk`](../../web-sdk/README.md).
 
 ## Dependency Inversion (`web` &harr; `web-sdk` &larr; `plugins`)
 
@@ -16,10 +16,10 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 
 | Rule | Meaning |
 |---|---|
-| **R1** | Domain operations delegate to `@dirijen/core` (`Dirijen`). At the composition root (`server.ts`), built-in wrappers and `@dirijen/exec` specs are assembled via `HarnessProvider`. |
-| **R2** | Protocol capabilities belong in `@dirijen/core` (interface B). UI ergonomics (`workspaces`, `panes`, `rename`, `archive`, `seen`/`unread`, `prompt_drafts`, `prompt_history`, `attachments`, markdown export, policy loading, stderr `LogBuffer`) live in `src/server/`. |
-| **R3** | `@dirijen/core` never imports `@dirijen/web`. |
-| **R4** | `src/server/**` may import `@dirijen/core`; `src/client/**` never does. Browser code imports types and interface-C clients from `@dirijen/web-sdk` and `@dirijen/web-sdk/client`, so `public/app.js` contains zero `@dirijen/core` runtime code. |
+| **R1** | Domain operations delegate to `@dirijen/protocol` (`Dirijen`). At the composition root (`server.ts`), built-in wrappers and `@dirijen/exec` specs are assembled via `HarnessProvider`. |
+| **R2** | Protocol capabilities belong in `@dirijen/protocol` (interface B). UI ergonomics (`workspaces`, `panes`, `rename`, `archive`, `seen`/`unread`, `prompt_drafts`, `prompt_history`, `attachments`, markdown export, policy loading, stderr `LogBuffer`) live in `src/server/`. |
+| **R3** | `@dirijen/protocol` never imports `@dirijen/web`. |
+| **R4** | `src/server/**` may import `@dirijen/protocol`; `src/client/**` never does. Browser code imports types and interface-C clients from `@dirijen/web-sdk` and `@dirijen/web-sdk/client`, so `public/app.js` contains zero `@dirijen/protocol` runtime code. |
 
 ## Server Structure (`server.ts` + `src/server/`)
 
@@ -34,7 +34,7 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 | Path | Responsibility |
 |---|---|
 | `src/server/wire.ts`, `router.ts`, `http.ts` | Hono app composition, error serialization (`HttpError` re-exported from `@dirijen/web-sdk/server`), and route-module mounting (`WireModule`) |
-| `src/server/routes/*.ts` | 15 cohesive REST/SSE route modules (91 routes total) plus schema/hook helpers (`session-schemas.ts`, `hook-seams.ts`) |
+| `src/server/routes/*.ts` | 16 cohesive REST/SSE route modules (108 routes total) plus schema/hook helpers (`session-schemas.ts`, `hook-seams.ts`) |
 | `src/server/files/` | Session-scoped file access (`files.ts`, `files-policy.ts`), `fs-safety.ts` containment guards, and `attachments.ts` |
 | `src/server/git/` | Hardened git CLI runner (`git-runner.ts`), Changes panel service (`git-panel.ts`), and worktree management (`git-worktree.ts`) |
 | `src/server/plugins/` | Four-tier `discovery.ts`, `manager.ts`, `scoped-db.ts`, SQLite lifecycle `store.ts`, and `events.ts` SSE bridge |
@@ -54,7 +54,7 @@ The React application builds with `build.mjs` (`Bun.build` + `@tailwindcss/cli`)
 | `src/client/sidebar/` | Workspace-grouped session list with OKLab workspace surface accents (`workspace-tone.ts`), `Panes` (`sidebar.view` extension point), `<ActionMenuItems>` action/footer/session menus, drag-and-drop reassignment, workspace/worktree dialogs, session filter/sort plugin extensions |
 | `src/client/thread/` | `thread-pane.tsx` & `session-pane.tsx` (`<ScopeProvider>` + `HostStore` sync), `workspace-pane-bar.tsx`, `pane-grid.tsx`, `pane-slot-cell.tsx`, `split-candidates.ts`, `use-pane-swipe.ts`, `cwd-context-pill.tsx`, `panes.ts`, `pane-template-registry.ts`, `thread-header.tsx` (`<ActionMenuItems location="thread.header.menu" />`), `transcript-view.tsx`, inline attention strip, onboarding, event folding (`fold.ts`), `controls/`, `new-session/` |
 | `src/client/panels/` | Inspector shell (`detail-panel.tsx`) powered by `ExtensionPoints.inspectorPanel`, pinned rail (`panel-launcher.tsx`), `overview-panel.tsx`, `logs-panel.tsx`, `policy-panel.tsx` |
-| `src/client/files/`, `src/client/git/` | File tree & self-hosted `ExtensionPoints.filePreviewer` registry (`previewers/`: code/JSON, CSV, Markdown, media, plus Flyfish `@file-viewer/*` universal previewer behind `universal-viewer-port.ts`) and Git diff/history panels |
+| `src/client/files/`, `src/client/git/` | File tree & self-hosted `ExtensionPoints.filePreviewer` registry (`previewers/`: code/JSON, CSV, Markdown, media, image, archive, email, hex, lazy `pdfjs-dist` behind `universal-viewer-port.ts`) and Git diff/history panels |
 | `src/client/transcript/`, `src/client/attention/` | Transcript block renderers + tool file-change extractors, interactive attention cards |
 | `src/client/display/` | Built-in `DisplayTranslator` adapters across all `DisplayDomain`s, `DisplaySessionProvider` (`session` propagation into `DisplayTarget` context), and `DisplayRenderEnhancers` wiring (`renderer.tsx`) |
 | `src/client/plugins/` | Runtime client plugin loader (`bootstrap.ts` with `?rev=` cache-busting & SSE `plugin.lifecycle` hot-reload/enable/disable/reorder, lazy `host-globals.ts` `__DIRIJEN_HOST__` + `@phosphor-icons/react/lib/context` bridge, `builtin-extensions.tsx`, `?safeMode=1`, `?plugins=`) and self-hosted `/plugins` Manager overlay page (`manager-page.tsx`) |

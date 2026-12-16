@@ -17,7 +17,7 @@ import type {
   Session,
   StreamItem,
   Turn,
-} from '@dirijen/core';
+} from '@dirijen/protocol';
 import { createDisabledAuthService } from '../../src/server/auth.ts';
 import { createClientState, type ClientState } from '../../src/server/client-state.ts';
 import { createDefaultHttpServerAdapter } from '../../src/server/http-server.ts';
@@ -360,13 +360,15 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       setModel: async (id, model) => {
         const s = sessions.get(id);
         if (!s) throw Object.assign(new Error(`Session not found: ${id}`), { code: 'NOT_FOUND' });
-        s.model = model ?? undefined;
+        if (model == null) delete s.model;
+        else s.model = model;
         return s;
       },
       setMode: async (id, mode) => {
         const s = sessions.get(id);
         if (!s) throw Object.assign(new Error(`Session not found: ${id}`), { code: 'NOT_FOUND' });
-        s.permissionMode = mode ?? undefined;
+        if (mode == null) delete s.permissionMode;
+        else s.permissionMode = mode;
         return s;
       },
       setEffort: async (id, effort) => {
@@ -388,6 +390,44 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       },
       close: async () => {},
       messages: async (id) => messagesBySession.get(id) ?? [],
+      snapshot: async (id) => ({
+        messages: messagesBySession.get(id) ?? [],
+        headSeq: history.filter((item) => item.sessionId === id).at(-1)?.seq ?? 0,
+      }),
+      search: async (query) => {
+        const q = query.q.toLowerCase();
+        return Array.from(sessions.values())
+          .filter((s) => !query.adapterId || s.adapterId === query.adapterId)
+          .filter((s) => !query.cwd || s.cwd === query.cwd)
+          .filter((s) => q === '' || `${s.title ?? ''} ${s.cwd} ${s.id}`.toLowerCase().includes(q))
+          .slice(0, query.limit ?? 10)
+          .map((s) => ({
+            sessionId: s.id,
+            adapterId: s.adapterId,
+            title: s.title ?? null,
+            cwd: s.cwd,
+            updatedAt: s.updatedAt,
+            nativeId: s.nativeId,
+            score: 0,
+            snippets: [],
+          }));
+      },
+      recall: async (id) => {
+        const s = sessions.get(id);
+        const text = (messagesBySession.get(id) ?? [])
+          .flatMap((m) => m.blocks.flatMap((b) => ('text' in b && typeof b.text === 'string' ? [b.text] : [])))
+          .join('\n');
+        return {
+          sessionId: id,
+          ...(s?.title !== undefined ? { title: s.title } : {}),
+          adapterId: s?.adapterId ?? 'bench',
+          cwd: s?.cwd ?? '',
+          updatedAt: s?.updatedAt ?? 0,
+          markdown: text,
+          chars: text.length,
+          truncated: false,
+        };
+      },
       compact: async () => ({ status: 'completed' as const, tokensBefore: 40_000, tokensAfter: 12_000 }),
       rollback: async () => {},
       importNative: async () => seedSession(),
@@ -419,6 +459,10 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       explain: async () => ({ outcome: 'allow', reason: 'bench' }) as unknown as ReturnType<Dirijen['policy']['explain']>,
     },
     events: {
+      lastSeq: async (sessionId) =>
+        sessionId === undefined
+          ? (history.at(-1)?.seq ?? 0)
+          : (history.filter((item) => item.sessionId === sessionId).at(-1)?.seq ?? 0),
       history: async (filter) => {
         const since = filter?.since ?? 0;
         return history.filter((item) => {
@@ -430,7 +474,7 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       agentHistory: async () => [],
       subscribe(filter?: EventFilter): AsyncIterable<StreamItem> {
         const sub: SubscriberQueue = {
-          filter,
+          ...(filter !== undefined ? { filter } : {}),
           queue: [],
           queueHead: 0,
           wake: null,

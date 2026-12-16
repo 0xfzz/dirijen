@@ -56,7 +56,7 @@ async function main(): Promise<void> {
 
   const password = process.argv.includes('--password')
     ? arg('password', '')
-    : process.env.DIRIJEN_WEB_PASSWORD;
+    : process.env['DIRIJEN_WEB_PASSWORD'];
 
   const server = await startServer({
     port,

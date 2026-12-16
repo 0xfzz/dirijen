@@ -419,37 +419,44 @@ export function SessionsSidebar({
                                   ? 'No archived chats'
                                   : 'No conversations yet'
                             }
-                            hint={
-                              filter.trim() !== ''
-                                ? undefined
-                                : view === 'archived'
-                                  ? 'Archived conversations will appear here.'
-                                  : 'Start a new conversation to see it grouped by workspace.'
-                            }
-                            action={
-                              filter.trim() !== '' ? (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setFilter('')}
-                                  className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
-                                >
-                                  Clear search
-                                </Button>
-                              ) : view !== 'archived' && onCreate !== undefined ? (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={onCreate}
-                                  className="min-h-9 gap-1 touch-or-compact:min-h-11"
-                                >
-                                  <Plus size={13} aria-hidden="true" />
-                                  <span>New conversation</span>
-                                </Button>
-                              ) : undefined
-                            }
+                            {...(filter.trim() !== ''
+                              ? {}
+                              : {
+                                  hint:
+                                    view === 'archived'
+                                      ? 'Archived conversations will appear here.'
+                                      : 'Start a new conversation to see it grouped by workspace.',
+                                })}
+                            {...(filter.trim() !== ''
+                              ? {
+                                  action: (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setFilter('')}
+                                      className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+                                    >
+                                      Clear search
+                                    </Button>
+                                  ),
+                                }
+                              : view !== 'archived' && onCreate !== undefined
+                                ? {
+                                    action: (
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={onCreate}
+                                        className="min-h-9 gap-1 touch-or-compact:min-h-11"
+                                      >
+                                        <Plus size={13} aria-hidden="true" />
+                                        <span>New conversation</span>
+                                      </Button>
+                                    ),
+                                  }
+                                : {})}
                           />
                         )}
                       />

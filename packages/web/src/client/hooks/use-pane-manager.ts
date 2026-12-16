@@ -11,6 +11,7 @@ import {
   defaultTemplateForCount,
   extractWorkspacePaneSettings,
   focusPane,
+  getPaneTemplateSlotCount,
   MAX_OPEN_PANES,
   openWorkspacePaneState,
   type PaneLayoutState,
@@ -79,19 +80,27 @@ export function usePaneManager({
       const found = findPaneById(targetId);
       if (!found) return;
       const nextSettings = extractWorkspacePaneSettings(nextState);
+      const validIds = nextState.paneIds.filter((sid) => sessionById.has(sid));
+      const optimistic: Pane = {
+        ...found,
+        sessionIds: validIds,
+        ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
+      };
+      // Sync local `panes` immediately so route/session re-renders in `usePaneView`
+      // never snap back to stale pane settings while the PATCH is debounced or in flight.
+      upsertPane(optimistic);
       const flush = () => {
-        const latest = findPaneById(targetId);
-        if (!latest) return;
-        const validIds = nextState.paneIds.filter((sid) => sessionById.has(sid));
         void client
-          .updatePane(latest.id, {
+          .updatePane(found.id, {
             sessionIds: validIds,
             ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
           })
           .then((updated) => {
             upsertPane(updated);
           })
-          .catch(() => {});
+          .catch(() => {
+            upsertPane(found);
+          });
       };
       if (panePersistTimerRef.current !== null) {
         clearTimeout(panePersistTimerRef.current);
@@ -115,9 +124,11 @@ export function usePaneManager({
 
   const handleClosePane = useCallback(
     (sessionId: string) => {
-      commitPaneState(closePane(currentPaneState, sessionId));
+      const next = closePane(currentPaneState, sessionId);
+      commitPaneState(next);
+      persistActivePaneSettings(next, true);
     },
-    [commitPaneState, currentPaneState],
+    [commitPaneState, currentPaneState, persistActivePaneSettings],
   );
 
   const handleCollapsePanes = useCallback(() => {
@@ -293,12 +304,20 @@ export function usePaneManager({
       const emptyIdx = baseSlots.indexOf(null);
       if (emptyIdx !== -1) baseSlots[emptyIdx] = sessionId;
       else if (baseSlots.length < MAX_WORKSPACE_PANE_SESSIONS) baseSlots.push(sessionId);
+      const currentTemplate = targetPane.settings?.template;
+      const currentCap =
+        currentTemplate !== undefined && currentTemplate !== 'single'
+          ? getPaneTemplateSlotCount(currentTemplate, baseSlots.length)
+          : 0;
+      const nextTemplate =
+        currentCap < baseSlots.length ? defaultTemplateForCount(baseSlots.length) : currentTemplate;
 
       void client
         .updatePane(targetPane.id, {
           sessionIds: nextSessionIds,
           settings: {
             ...targetPane.settings,
+            ...(nextTemplate !== undefined ? { template: nextTemplate } : {}),
             slots: baseSlots,
           },
         })

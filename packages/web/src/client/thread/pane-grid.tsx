@@ -1,7 +1,7 @@
 import type { PaneLayoutNode, PaneLayoutSplitNode, PaneTemplateId } from '@dirijen/web-sdk';
 import { getPaneTemplatesSnapshot, subscribePaneTemplates } from '@dirijen/web-sdk/client';
 import { Fragment, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
-import { Group, type Layout, Panel, useGroupRef } from 'react-resizable-panels';
+import { Group, type Layout, type LayoutChangedMeta, Panel, useGroupRef } from 'react-resizable-panels';
 import { ResizeHandle } from '../components/resize-handle.tsx';
 import type { GridSlotEntry } from './pane-slot-cell.tsx';
 import { defaultTemplateForCount, findPaneTemplate } from './pane-template-registry.ts';
@@ -65,7 +65,12 @@ function resolveSplitLayoutNode(
   compact: boolean,
 ): PaneLayoutNode {
   if (compact) {
-    // Mobile renders a single full-height focused pane per page instead of vertical split slivers.
+    // Mobile supports vertical 2-row stacking (`rows-2`); multi-column templates fall back
+    // to a single full-height focused pane per page so narrow screens never get crushed columns.
+    if (template === 'rows-2' && cells.length > 1) {
+      const rows = findPaneTemplate('rows-2');
+      if (rows !== undefined) return rows.layout;
+    }
     return { type: 'slot', id: 'slot-0', slotIndex: 0 };
   }
   const resolved = findPaneTemplate(template);
@@ -116,7 +121,7 @@ function SplitGroup({
     }
   }, [defaults, groupRef, resetNonce]);
 
-  const handleChanged = (next: Layout, meta: { isUserInteraction?: boolean; requestedLayout?: Layout }) => {
+  const handleChanged = (next: Layout, meta: LayoutChangedMeta) => {
     if (meta.isUserInteraction) {
       onLayoutUserChange(meta.requestedLayout ?? next);
     }
@@ -206,7 +211,7 @@ export function PaneResizableGrid({
     );
   }
 
-  const topologyKeyPrefix = `${compact ? 'mobile' : template}:${count}`;
+  const topologyKeyPrefix = `${compact ? (template === 'rows-2' ? 'mobile-rows-2' : 'mobile') : template}:${count}`;
   const rootNode = resolveSplitLayoutNode(cells, template, compact);
 
   const renderSplit = (node: PaneLayoutSplitNode, depthKey: string, root: boolean): ReactNode => {

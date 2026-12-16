@@ -285,7 +285,7 @@ test('HttpTransport performs single-flight token refresh and retries concurrent 
         );
       }
       const headers = init?.headers as Record<string, string> | undefined;
-      if (headers?.authorization !== 'Bearer fresh-token') {
+      if (headers?.['authorization'] !== 'Bearer fresh-token') {
         return new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'expired' } }), {
           status: 401,
           headers: { 'content-type': 'application/json' },

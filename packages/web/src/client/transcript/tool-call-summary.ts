@@ -230,10 +230,10 @@ export function summarizeToolInput(input: unknown, kind?: ToolKind, name?: strin
     return clipPreview(formatted);
   }
 
-  if (Array.isArray(record.questions) && record.questions.length > 0) {
-    const firstQ = asRecord(record.questions[0]);
-    if (typeof firstQ?.question === 'string' && firstQ.question.trim() !== '') {
-      return clipPreview(firstQ.question.replace(/\s+/g, ' ').trim());
+  if (Array.isArray(record['questions']) && record['questions'].length > 0) {
+    const firstQ = asRecord(record['questions'][0]);
+    if (typeof firstQ?.['question'] === 'string' && firstQ['question'].trim() !== '') {
+      return clipPreview(firstQ['question'].replace(/\s+/g, ' ').trim());
     }
   }
   return null;
@@ -378,14 +378,14 @@ function readableTextFromContent(value: unknown): string | undefined {
   for (const item of value) {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
     const rec = item as Record<string, unknown>;
-    if (rec.type === 'text' && typeof rec.text === 'string') {
-      lines.push(rec.text);
+    if (rec['type'] === 'text' && typeof rec['text'] === 'string') {
+      lines.push(rec['text']);
       continue;
     }
-    if (rec.type === 'content' && typeof rec.content === 'object' && rec.content !== null) {
-      const inner = rec.content as Record<string, unknown>;
-      if (inner.type === 'text' && typeof inner.text === 'string') {
-        lines.push(inner.text);
+    if (rec['type'] === 'content' && typeof rec['content'] === 'object' && rec['content'] !== null) {
+      const inner = rec['content'] as Record<string, unknown>;
+      if (inner['type'] === 'text' && typeof inner['text'] === 'string') {
+        lines.push(inner['text']);
         continue;
       }
     }
@@ -414,37 +414,37 @@ export function extractReadableResult(result: unknown): unknown {
     const rec = result as Record<string, unknown>;
     const keys = Object.keys(rec);
     const metaRec =
-      typeof rec.metadata === 'object' && rec.metadata !== null && !Array.isArray(rec.metadata)
-        ? (rec.metadata as Record<string, unknown>)
+      typeof rec['metadata'] === 'object' && rec['metadata'] !== null && !Array.isArray(rec['metadata'])
+        ? (rec['metadata'] as Record<string, unknown>)
         : undefined;
     const exitCode =
-      typeof rec.exitCode === 'number'
-        ? rec.exitCode
-        : typeof rec.exit_code === 'number'
-          ? rec.exit_code
-          : typeof rec.exit === 'number'
-            ? rec.exit
-            : typeof metaRec?.exitCode === 'number'
-              ? metaRec.exitCode
-              : typeof metaRec?.exit_code === 'number'
-                ? metaRec.exit_code
-                : typeof metaRec?.exit === 'number'
-                  ? metaRec.exit
+      typeof rec['exitCode'] === 'number'
+        ? rec['exitCode']
+        : typeof rec['exit_code'] === 'number'
+          ? rec['exit_code']
+          : typeof rec['exit'] === 'number'
+            ? rec['exit']
+            : typeof metaRec?.['exitCode'] === 'number'
+              ? metaRec['exitCode']
+              : typeof metaRec?.['exit_code'] === 'number'
+                ? metaRec['exit_code']
+                : typeof metaRec?.['exit'] === 'number'
+                  ? metaRec['exit']
                   : undefined;
     const directOutput =
-      typeof rec.output === 'string' && rec.output !== ''
-        ? rec.output
-        : typeof rec.stdout === 'string' && rec.stdout !== ''
-          ? rec.stdout
-          : typeof rec.error === 'string' && rec.error !== ''
-            ? rec.error
+      typeof rec['output'] === 'string' && rec['output'] !== ''
+        ? rec['output']
+        : typeof rec['stdout'] === 'string' && rec['stdout'] !== ''
+          ? rec['stdout']
+          : typeof rec['error'] === 'string' && rec['error'] !== ''
+            ? rec['error']
             : undefined;
 
     // The wrapper carries no text of its own, but its `content` does: some
     // agents ship metadata-only `rawOutput` merged with ACP `content`, so the
     // result text lives there. Show it instead of the metadata blob.
     if (directOutput === undefined) {
-      const contentText = readableTextFromContent(rec.content);
+      const contentText = readableTextFromContent(rec['content']);
       if (contentText !== undefined && contentText !== '') {
         return withExitCode(contentText, exitCode);
       }
@@ -452,12 +452,12 @@ export function extractReadableResult(result: unknown): unknown {
 
     if (keys.length > 0 && keys.every((key) => WRAPPER_RESULT_KEYS.has(key))) {
       const output =
-        typeof rec.output === 'string'
-          ? rec.output
-          : typeof rec.stdout === 'string'
-            ? rec.stdout
-            : typeof rec.error === 'string'
-              ? rec.error
+        typeof rec['output'] === 'string'
+          ? rec['output']
+          : typeof rec['stdout'] === 'string'
+            ? rec['stdout']
+            : typeof rec['error'] === 'string'
+              ? rec['error']
               : undefined;
       if (output !== undefined) {
         if (output === '' && exitCode !== undefined) return `Exit code: ${exitCode}`;

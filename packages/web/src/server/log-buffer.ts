@@ -1,9 +1,9 @@
 /**
  * Bounded in-memory log ring buffer for `@dirijen/web`.
  *
- * Captures `@dirijen/core`'s `[dirijen:<level>]` diagnostic lines written to
+ * Captures `@dirijen/protocol`'s `[dirijen:<level>]` diagnostic lines written to
  * stderr alongside web-server events so operators and the UI can inspect live
- * server + core logs over HTTP and SSE without modifying `@dirijen/core`.
+ * server + core logs over HTTP and SSE without modifying `@dirijen/protocol`.
  */
 
 import type { LogEntry, LogLevel, LogSource } from '@dirijen/web-sdk';
@@ -92,18 +92,30 @@ export class LogBuffer {
   }
 
   list(query: LogQuery = {}): LogEntry[] {
+    // Walk physical slots with an increment/decrement + wrap check instead of
+    // `(head + i) % maxEntries` per entry: ids increase with age order, so the
+    // backward scan can stop at `afterId` exactly as before.
+    const ring = this.ring;
+    const maxEntries = this.maxEntries;
+    const count = this.count;
     const afterId = query.afterId ?? 0;
+    const level = query.level;
+    const source = query.source;
     const limit = query.limit;
     if (limit !== undefined && limit >= 0) {
-      if (limit === 0) return [];
+      if (limit === 0 || count === 0) return [];
       const reversed: LogEntry[] = [];
-      for (let i = this.count - 1; i >= 0; i -= 1) {
-        const entry = this.ring[(this.head + i) % this.maxEntries];
+      let idx = this.head + count - 1;
+      if (idx >= maxEntries) idx -= maxEntries;
+      for (let scanned = 0; scanned < count; scanned += 1) {
+        const entry = ring[idx];
+        idx -= 1;
+        if (idx < 0) idx += maxEntries;
         if (!entry) continue;
         if (entry.id <= afterId) break;
         if (
-          (query.level === undefined || entry.level === query.level) &&
-          (query.source === undefined || entry.source === query.source)
+          (level === undefined || entry.level === level) &&
+          (source === undefined || entry.source === source)
         ) {
           reversed.push(entry);
           if (reversed.length >= limit) break;
@@ -114,13 +126,16 @@ export class LogBuffer {
     }
 
     const matched: LogEntry[] = [];
-    for (let i = 0; i < this.count; i += 1) {
-      const entry = this.ring[(this.head + i) % this.maxEntries];
+    let idx = this.head;
+    for (let i = 0; i < count; i += 1) {
+      const entry = ring[idx];
+      idx += 1;
+      if (idx >= maxEntries) idx = 0;
       if (!entry) continue;
       if (
         entry.id > afterId &&
-        (query.level === undefined || entry.level === query.level) &&
-        (query.source === undefined || entry.source === query.source)
+        (level === undefined || entry.level === level) &&
+        (source === undefined || entry.source === source)
       ) {
         matched.push(entry);
       }
@@ -135,7 +150,7 @@ export class LogBuffer {
 }
 
 /**
- * Tap `process.stderr.write` in pass-through mode so `@dirijen/core` log lines
+ * Tap `process.stderr.write` in pass-through mode so `@dirijen/protocol` log lines
  * feed `buffer` in real time while still reaching stderr normally.
  */
 export function tapStderrLogs(buffer: LogBuffer): () => void {

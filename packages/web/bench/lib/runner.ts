@@ -17,7 +17,17 @@ export const WEB_ROOT = resolve(HERE, '../..');
 export const REPO_ROOT = resolve(WEB_ROOT, '../..');
 export const BENCH_ARTIFACT_DIR = resolve(REPO_ROOT, '.artifact/benchmarks');
 
-export type BenchSuiteId = 'bundle' | 'server' | 'state-sse' | 'engines' | 'browser' | 'memory';
+export type BenchSuiteId =
+  | 'bundle'
+  | 'server'
+  | 'state-sse'
+  | 'engines'
+  | 'browser'
+  | 'memory'
+  | 'remote'
+  | 'chaos'
+  | 'strictness'
+  | 'runtime';
 export type BenchUnit = 'ms' | 'bytes' | 'kb' | 'mb' | 'ops/s' | 'fps' | 'count' | 'ratio';
 export type BenchDirection = 'lower' | 'higher';
 
@@ -49,6 +59,8 @@ export interface BenchBudget {
   readonly label?: string;
 }
 
+export type BenchStatus = 'ok' | 'slow' | 'telemetry';
+
 export interface BenchMetric {
   readonly id: string;
   readonly suite: BenchSuiteId;
@@ -56,7 +68,8 @@ export interface BenchMetric {
   readonly unit: BenchUnit;
   readonly direction: BenchDirection;
   readonly value: number;
-  readonly status: 'ok' | 'slow';
+  /** `ok`/`slow` only when a numeric budget gates the metric; unbudgeted metrics are `telemetry` and never counted as passing gates. */
+  readonly status: BenchStatus;
   readonly budget?: BenchBudget;
   readonly stats?: LatencyStats;
   readonly memory?: MemoryDelta;
@@ -75,6 +88,8 @@ export interface BenchReport {
     readonly total: number;
     readonly ok: number;
     readonly slow: number;
+    /** Unbudgeted metrics reported for information only (excluded from the ok count). */
+    readonly telemetry: number;
   };
   readonly metrics: readonly BenchMetric[];
 }
@@ -139,8 +154,11 @@ export function evaluateBudget(
   value: number,
   direction: BenchDirection,
   budget?: BenchBudget,
-): 'ok' | 'slow' {
-  if (!budget) return 'ok';
+): BenchStatus {
+  // A metric with no numeric bound gates nothing: it is telemetry, reported
+  // for information and excluded from pass counts. (Previously returned
+  // 'ok', inflating headline pass claims with unbudgeted metrics.)
+  if (!budget || (budget.max === undefined && budget.min === undefined)) return 'telemetry';
   if (direction === 'lower' && budget.max !== undefined && value > budget.max) return 'slow';
   if (direction === 'higher' && budget.min !== undefined && value < budget.min) return 'slow';
   return 'ok';
@@ -233,10 +251,10 @@ export async function measureLatency(
     unit: opts.unit ?? 'ms',
     direction: 'lower',
     value: stats.p95,
-    budget: opts.budget,
+    ...(opts.budget !== undefined ? { budget: opts.budget } : {}),
     stats,
-    memory,
-    meta: opts.meta,
+    ...(memory !== undefined ? { memory } : {}),
+    ...(opts.meta !== undefined ? { meta: opts.meta } : {}),
   });
 }
 
@@ -272,8 +290,10 @@ export async function measureWithEventLoopLag<T>(
 export function buildReport(label: string, metrics: readonly BenchMetric[]): BenchReport {
   let ok = 0;
   let slow = 0;
+  let telemetry = 0;
   for (const metric of metrics) {
     if (metric.status === 'slow') slow += 1;
+    else if (metric.status === 'telemetry') telemetry += 1;
     else ok += 1;
   }
   const bunVersion = (globalThis as { Bun?: { version?: string } }).Bun?.version ?? 'unknown';
@@ -285,13 +305,13 @@ export function buildReport(label: string, metrics: readonly BenchMetric[]): Ben
       platform: process.platform,
       arch: process.arch,
     },
-    summary: { total: metrics.length, ok, slow },
+    summary: { total: metrics.length, ok, slow, telemetry },
     metrics,
   };
 }
 
 function formatBudget(metric: BenchMetric): string {
-  if (!metric.budget) return '-';
+  if (!metric.budget) return 'telemetry';
   if (metric.budget.max !== undefined) return `<= ${metric.budget.max} ${metric.unit}`;
   if (metric.budget.min !== undefined) return `>= ${metric.budget.min} ${metric.unit}`;
   return metric.budget.label ?? '-';
@@ -303,7 +323,7 @@ export function formatReportMarkdown(report: BenchReport): string {
     '',
     `- **Generated:** ${report.generatedAt}`,
     `- **Runtime:** Bun ${report.runtime.bunVersion} (${report.runtime.platform}/${report.runtime.arch})`,
-    `- **Summary:** ${report.summary.ok} ok, ${report.summary.slow} slow (${report.summary.total} total)`,
+    `- **Summary:** ${report.summary.ok} ok, ${report.summary.slow} slow, ${report.summary.telemetry} telemetry (${report.summary.total} total)`,
     '',
     '| Suite | Metric | Value | Unit | p50 | p95 | max | Budget | Status |',
     '|---|---|---:|---|---:|---:|---:|---|---|',
@@ -313,7 +333,7 @@ export function formatReportMarkdown(report: BenchReport): string {
     const p50 = m.stats ? String(m.stats.p50) : '-';
     const p95 = m.stats ? String(m.stats.p95) : '-';
     const max = m.stats ? String(m.stats.max) : '-';
-    const statusBadge = m.status === 'slow' ? 'SLOW' : 'ok';
+    const statusBadge = m.status === 'slow' ? 'SLOW' : m.status === 'telemetry' ? 'telemetry' : 'ok';
     lines.push(
       `| ${m.suite} | ${m.name} | ${m.value} | ${m.unit} | ${p50} | ${p95} | ${max} | ${formatBudget(m)} | ${statusBadge} |`,
     );
@@ -323,10 +343,20 @@ export function formatReportMarkdown(report: BenchReport): string {
   return lines.join('\n');
 }
 
+/** True when the argv asks for hard-gate semantics (`--gate`). */
+export function gateRequested(argv: readonly string[] = process.argv.slice(2)): boolean {
+  return argv.includes('--gate');
+}
+
+/** Exit-code gate: 1 when any metric breached its hard budget, else 0. */
+export function gateExitCode(metrics: readonly BenchMetric[]): 0 | 1 {
+  return metrics.some((metric) => metric.status === 'slow') ? 1 : 0;
+}
+
 export function printSuiteSummary(suite: string, metrics: readonly BenchMetric[]): void {
   process.stdout.write(`\n=== [${suite}] ===\n`);
   for (const m of metrics) {
-    const badge = m.status === 'slow' ? 'SLOW' : ' OK ';
+    const badge = m.status === 'slow' ? 'SLOW' : m.status === 'telemetry' ? ' TEL ' : ' OK ';
     const extra = m.stats ? ` (p50=${m.stats.p50} p95=${m.stats.p95} max=${m.stats.max})` : '';
     process.stdout.write(`  [${badge}] ${m.name}: ${m.value} ${m.unit}${extra}\n`);
   }
