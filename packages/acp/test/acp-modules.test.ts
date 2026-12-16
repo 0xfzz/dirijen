@@ -8,8 +8,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentEvent, AttentionOutcome } from '@dirijen/core/adapter';
-import { createEventQueue } from '@dirijen/exec';
+import { createEventQueue } from '@dirijen/adapter-utils';
+import type { AgentEvent, AttentionOutcome } from '@dirijen/protocol/adapter';
 import {
   establishSession,
   extraModesFromLaunchSpec,
@@ -193,9 +193,9 @@ test('handshake — effort is applied to the thought option after the model, and
     initialize: () => ({ agentCapabilities: {} }),
     'session/new': () => ({ sessionId: 's1', configOptions: opencodeConfigOptions() }),
     'session/set_config_option': (params) =>
-      params.configId === 'model'
+      params['configId'] === 'model'
         ? { configOptions: afterModel }
-        : { configOptions: opencodeConfigOptions(String(params.value)) },
+        : { configOptions: opencodeConfigOptions(String(params['value'])) },
   });
   const session = await establishSession(rpc, {
     cwd: '/w',
@@ -212,7 +212,7 @@ test('handshake — effort is applied to the thought option after the model, and
 
   const sets = seen.filter((s) => s.method === 'session/set_config_option');
   assert.deepEqual(
-    sets.map((s) => [s.params.configId, s.params.value]),
+    sets.map((s) => [s.params['configId'], s.params['value']]),
     [
       ['model', 'prov/a'],
       ['effort', 'high'],
@@ -294,7 +294,7 @@ test('handshake — a model switch whose reply carries no configOptions drops th
     'session/new': () => ({ sessionId: 's1', configOptions: opencodeConfigOptions() }),
     // The agy shape: `session/set_model` answers `{}` — no refreshed options.
     'session/set_config_option': (params) =>
-      params.configId === 'model' ? {} : { configOptions: opencodeConfigOptions(String(params.value)) },
+      params['configId'] === 'model' ? {} : { configOptions: opencodeConfigOptions(String(params['value'])) },
   });
   const session = await establishSession(rpc, {
     cwd: '/w',
@@ -316,7 +316,7 @@ test('handshake — a model switch whose reply carries no configOptions drops th
     'no stale thought option is advertised to the session fold either',
   );
   assert.deepEqual(
-    seen.filter((s) => s.method === 'session/set_config_option').map((s) => s.params.configId),
+    seen.filter((s) => s.method === 'session/set_config_option').map((s) => s.params['configId']),
     ['model'],
     'only the model switch was sent',
   );
@@ -631,13 +631,13 @@ function inbound(
 test('inbound — with nobody to ask, a permission request is REFUSED, never left hanging', async () => {
   const { handle, written } = inbound(undefined);
   await handle(permission(7));
-  assert.deepEqual(written[0]?.result, { outcome: { outcome: 'selected', optionId: 'no' } });
+  assert.deepEqual(written[0]?.['result'], { outcome: { outcome: 'selected', optionId: 'no' } });
 });
 
 test('inbound — an approval is answered with the matching native option', async () => {
   const { handle, written } = inbound(async () => ({ type: 'approved' }));
   await handle(permission(8));
-  assert.deepEqual(written[0]?.result, { outcome: { outcome: 'selected', optionId: 'yes' } });
+  assert.deepEqual(written[0]?.['result'], { outcome: { outcome: 'selected', optionId: 'yes' } });
 });
 
 test('inbound — a throwing attention hook still answers, with a refusal', async () => {
@@ -645,7 +645,7 @@ test('inbound — a throwing attention hook still answers, with a refusal', asyn
     throw new Error('router down');
   });
   await handle(permission(9));
-  assert.deepEqual(written[0]?.result, { outcome: { outcome: 'selected', optionId: 'no' } });
+  assert.deepEqual(written[0]?.['result'], { outcome: { outcome: 'selected', optionId: 'no' } });
 });
 
 test('inbound — a marker returning [] suppresses the raw fallback, even composed with others', async () => {
@@ -691,13 +691,13 @@ test('inbound — a form ask is cancelled when its mapping throws, never left ha
     },
   });
   await handle({ jsonrpc: '2.0', id: 11, method: 'elicitation/create', params: { message: 'Q' } });
-  assert.deepEqual(written[0]?.result, { action: 'cancel' });
+  assert.deepEqual(written[0]?.['result'], { action: 'cancel' });
 });
 
 test('inbound — a form ask to a wrapper with no form channel is still answered, as cancel', async () => {
   const { handle, written } = inbound(async () => ({ type: 'submitted', values: {} }));
   await handle({ jsonrpc: '2.0', id: 12, method: 'elicitation/create', params: { message: 'Q' } });
-  assert.deepEqual(written[0]?.result, { action: 'cancel' });
+  assert.deepEqual(written[0]?.['result'], { action: 'cancel' });
 });
 
 test('inbound — child frames are tagged with their agentId by the transport, not the wrapper', async () => {
@@ -985,11 +985,21 @@ test('eventsFromUpdate — ACP compaction updates and declared vendor markers be
     eventsFromUpdate(
       { sessionUpdate: 'session_info_update', _meta: { vendor: { status: 'completed' } } },
       (update) => {
-        const meta = update._meta;
+        const meta = update['_meta'];
         if (typeof meta !== 'object' || meta === null || !('vendor' in meta)) return null;
         return [{ type: 'compaction', status: 'completed' }] as AgentEvent[];
       },
     ),
     [{ type: 'compaction', status: 'completed' }],
   );
+});
+
+// Pinned regression: a harness-supplied kind naming an Object.prototype member
+// must take the generic raw fallback, not an inherited handler.
+test('eventsFromUpdate — Object.prototype kinds fall back to raw', () => {
+  for (const sessionUpdate of ['constructor', 'toString', '__proto__']) {
+    assert.deepEqual(eventsFromUpdate({ sessionUpdate }), [
+      { type: 'raw', transport: 'acp', payload: { sessionUpdate } },
+    ]);
+  }
 });

@@ -9,8 +9,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDirijen } from '@dirijen/core';
 import { buildLaunch, capabilitiesFor, defineExecAdapter } from '@dirijen/exec';
+import { createDirijen } from '@dirijen/runtime';
 import { claudeSpec } from '../src/claude.ts';
 import { assertFlagsDocumented, BASE } from './help.ts';
 

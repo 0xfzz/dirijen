@@ -8,8 +8,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDirijen, type Dirijen } from '@dirijen/core';
-import { createCtx, type DirijenError } from '@dirijen/core/adapter';
+import { createCtx } from '@dirijen/platform';
+import type { Dirijen } from '@dirijen/protocol';
+import type { DirijenError } from '@dirijen/protocol/adapter';
+import { createDirijen } from '@dirijen/runtime';
 import { openExecSession } from '../src/adapters/exec-session.ts';
 import { defineExecAdapter, type ExecAdapterSpec, type Line, str } from '../src/index.ts';
 
@@ -34,18 +36,18 @@ const persistentSpec = (opts: { nativeSessions?: boolean } = {}): ExecAdapterSpe
   rules: [
     {
       event: 'session.started',
-      when: (l) => l.type === 'init',
-      set: { sessionId: (l) => str(l.session_id), model: (l) => str(l.model) },
+      when: (l) => l['type'] === 'init',
+      set: { sessionId: (l) => str(l['session_id']), model: (l) => str(l['model']) },
     },
-    { event: 'text.delta', when: (l) => l.type === 'delta', set: { text: (l) => str(l.text) } },
+    { event: 'text.delta', when: (l) => l['type'] === 'delta', set: { text: (l) => str(l['text']) } },
     {
       event: 'turn.completed',
-      when: (l) => l.type === 'result' && l.subtype === 'success',
-      set: { stopReason: (l) => str(l.stop_reason) ?? 'end_turn' },
+      when: (l) => l['type'] === 'result' && l['subtype'] === 'success',
+      set: { stopReason: (l) => str(l['stop_reason']) ?? 'end_turn' },
     },
     {
       event: 'error',
-      when: (l) => l.type === 'result' && l.subtype !== 'success',
+      when: (l) => l['type'] === 'result' && l['subtype'] !== 'success',
       set: { message: () => 'turn failed', fatal: () => true },
     },
   ],
@@ -67,8 +69,8 @@ const persistentSpec = (opts: { nativeSessions?: boolean } = {}): ExecAdapterSpe
       request: { subtype: 'set_mode', mode },
     }),
     response: (line: Line, requestId) => {
-      if (line.type !== 'control_response') return null;
-      const body = line.response as { request_id?: string; subtype?: string } | undefined;
+      if (line['type'] !== 'control_response') return null;
+      const body = line['response'] as { request_id?: string; subtype?: string } | undefined;
       if (body?.request_id !== requestId) return null;
       return body.subtype === 'success';
     },

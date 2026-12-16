@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AdapterInvalidError } from '@dirijen/core/adapter';
+import { AdapterInvalidError } from '@dirijen/protocol/adapter';
 import { capabilitiesFor, validateSpec } from '../src/index.ts';
 
 test('capabilities — a spec cannot declare what it cannot deliver', () => {

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { AgentEvent } from '@dirijen/core/adapter';
+import type { AgentEvent } from '@dirijen/protocol/adapter';
 import { opencodeAcpSpec } from '../src/opencode-acp.ts';
 
 const FIXTURE = new URL('./fixtures/acp-opencode-child-session.ndjson', import.meta.url).pathname;
@@ -46,9 +46,9 @@ test('the child-session channel is announced, so opencode sends child frames', (
 
   // The agent advertises the same key, which is what makes the opt-in a negotiation.
   const init = captured.find((entry) => entry.frame.id === 1)?.frame.result;
-  const advertised = init?.agentCapabilities as Record<string, unknown> | undefined;
+  const advertised = init?.['agentCapabilities'] as Record<string, unknown> | undefined;
   assert.equal(
-    (advertised?._meta as Record<string, unknown> | undefined)?.['opencode/child-session-updates'],
+    (advertised?.['_meta'] as Record<string, unknown> | undefined)?.['opencode/child-session-updates'],
     true,
   );
 });

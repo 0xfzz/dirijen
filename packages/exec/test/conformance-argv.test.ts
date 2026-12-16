@@ -17,8 +17,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { createDirijen, type Dirijen } from '@dirijen/core';
-import type { RunOptions } from '@dirijen/core/adapter';
+import type { Dirijen } from '@dirijen/protocol';
+import type { RunOptions } from '@dirijen/protocol/adapter';
+import { createDirijen } from '@dirijen/runtime';
 import {
   attachmentPaths,
   buildLaunch,
@@ -190,12 +191,12 @@ const forkySpec = (): ExecAdapterSpec => ({
   rules: [
     {
       event: 'session.started',
-      when: (l: Record<string, unknown>) => l.type === 'system' && l.subtype === 'init',
-      set: { sessionId: (l: Record<string, unknown>) => l.session_id as string },
+      when: (l: Record<string, unknown>) => l['type'] === 'system' && l['subtype'] === 'init',
+      set: { sessionId: (l: Record<string, unknown>) => l['session_id'] as string },
     },
     {
       event: 'turn.completed',
-      when: (l: Record<string, unknown>) => l.type === 'result',
+      when: (l: Record<string, unknown>) => l['type'] === 'result',
       set: { stopReason: () => 'end_turn' },
     },
   ],
@@ -266,17 +267,17 @@ test('sessions — a title the caller chose is not overwritten by the harness', 
     rules: [
       {
         event: 'session.started',
-        when: (l) => l.type === 'system' && l.subtype === 'init',
-        set: { sessionId: (l) => l.session_id as string },
+        when: (l) => l['type'] === 'system' && l['subtype'] === 'init',
+        set: { sessionId: (l) => l['session_id'] as string },
       },
       {
         event: 'session.info',
-        when: (l) => l.type === 'info',
-        set: { title: (l) => l.title as string },
+        when: (l) => l['type'] === 'info',
+        set: { title: (l) => l['title'] as string },
       },
       {
         event: 'turn.completed',
-        when: (l) => l.type === 'result',
+        when: (l) => l['type'] === 'result',
         set: { stopReason: () => 'end_turn' },
       },
     ],

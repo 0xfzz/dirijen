@@ -1,12 +1,12 @@
 /** Building a harness's argv: pure functions from a spec and the run options. */
 import { join } from 'node:path';
 import {
+  type AdapterCtx,
   type Attachment,
-  type CoreCtx,
   DirijenError,
   type McpServerSpec,
   type RunOptions,
-} from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
 import type { ArgSpec, AttentionSpec, LaunchSpec } from '../../spec.ts';
 
 /**
@@ -59,7 +59,7 @@ export interface Launch {
 export function mcpServerConfig(servers: readonly McpServerSpec[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const server of servers) {
-    out[server.name] =
+    const value =
       server.transport === 'stdio'
         ? {
             type: 'stdio',
@@ -68,6 +68,14 @@ export function mcpServerConfig(servers: readonly McpServerSpec[]): Record<strin
             env: Object.fromEntries((server.env ?? []).map((e) => [e.name, e.value])),
           }
         : { type: server.transport, url: server.url ?? '' };
+    // defineProperty, not assignment: a server literally named `__proto__`
+    // must become an own key, not invoke the prototype setter.
+    Object.defineProperty(out, server.name, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }
@@ -107,7 +115,7 @@ export function attachmentPaths(attachments: readonly Attachment[]): string[] {
  * `--mcp-config`, whose payload carries env secrets that must not appear in
  * `ps` or process accounting. Written 0600 through `ctx.fs.write`.
  */
-export async function stageJsonFile(ctx: CoreCtx, payload: unknown, label: string): Promise<string> {
+export async function stageJsonFile(ctx: AdapterCtx, payload: unknown, label: string): Promise<string> {
   const path = join(ctx.tmpDir(), `dirijen-${label}-${ctx.process.pid}-${ctx.randomId()}.json`);
   await ctx.fs.write(path, JSON.stringify(payload));
   return path;
@@ -228,5 +236,18 @@ export function buildLaunch(
   const keepStdinOpen =
     mode === 'session' || (spec.attention?.structured === true && (spec.control === undefined || channel));
 
-  return { argv, stdin, keepStdinOpen };
+  return { argv, ...(stdin !== undefined ? { stdin } : {}), keepStdinOpen };
+}
+
+/** Best-effort removal of staged temporary payload files after a launch finishes or fails. */
+export async function removeStagedFiles(ctx: AdapterCtx, paths: readonly string[]): Promise<void> {
+  await Promise.all(
+    paths.map(async (path) => {
+      try {
+        await ctx.fs.remove(path);
+      } catch {
+        /* best-effort temp cleanup */
+      }
+    }),
+  );
 }

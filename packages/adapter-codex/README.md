@@ -3,13 +3,13 @@
 > Wraps Codex. Two wrappers, for two ways to drive it.
 
 This is a **wrapper**: it translates one harness into the
-[Dirijen Protocol](../core/AGENTS.md). Core knows nothing about this harness;
+[Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about this harness;
 everything specific to it lives in this package.
 
 ## Use it
 
 ```ts
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createCodexAppServer } from '@dirijen/adapter-codex';
 
 const dirijen = await createDirijen({ adapters: [createCodexAppServer()] });

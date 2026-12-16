@@ -7,7 +7,7 @@
  * mapping rather than a parallel copy of it. If the two ever diverged, the
  * fixtures would prove nothing.
  */
-import type { AgentEvent, AttentionBinding } from '@dirijen/core/adapter';
+import type { AgentEvent, AttentionBinding } from '@dirijen/protocol/adapter';
 import type { ExecAdapterSpec } from '../spec.ts';
 import { compileRules } from './common.ts';
 
@@ -31,13 +31,13 @@ export function replayMapLine(
     format: spec.streamFormat ?? 'ndjson',
     structured: spec.attention?.structured === true,
     attention: REPLAY_ATTENTION,
-    cwd: opts.cwd,
-    resume: opts.resume,
-    commands: spec.commands,
-    mcp: spec.mcp,
-    usage: spec.usage,
-    quota: spec.quota,
-    control: spec.control,
+    ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+    ...(opts.resume !== undefined ? { resume: opts.resume } : {}),
+    ...(spec.commands !== undefined ? { commands: spec.commands } : {}),
+    ...(spec.mcp !== undefined ? { mcp: spec.mcp } : {}),
+    ...(spec.usage !== undefined ? { usage: spec.usage } : {}),
+    ...(spec.quota !== undefined ? { quota: spec.quota } : {}),
+    ...(spec.control !== undefined ? { control: spec.control } : {}),
   });
   return (line) => mapper(line, opts.onReply);
 }

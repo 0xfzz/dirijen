@@ -5,7 +5,7 @@
  * one process for many turns: it writes frames on stdin when asked, and hands out
  * stdout lines one at a time, so the session can read up to the end of each turn.
  */
-import type { CoreCtx } from '@dirijen/core/adapter';
+import type { AdapterCtx } from '@dirijen/protocol/adapter';
 import { spawnExecChild } from './spawn-exec.ts';
 
 export interface ExecProcessOptions {
@@ -27,7 +27,7 @@ export interface ExecProcess {
   stop(): Promise<number>;
 }
 
-export function openExecProcess(ctx: CoreCtx, opts: ExecProcessOptions): ExecProcess {
+export function openExecProcess(ctx: AdapterCtx, opts: ExecProcessOptions): ExecProcess {
   const { child, stderrDone, writeLine } = spawnExecChild(ctx, opts);
   const lines = ctx.lines(child.stdout)[Symbol.asyncIterator]();
   let stopped = false;

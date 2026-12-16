@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A third-party adapter, written outside core, importing only @dirijen/core/adapter.",
+  "description": "A third-party adapter, written outside @dirijen/runtime, importing only @dirijen/protocol/adapter.",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,8 +11,17 @@
     "dirijen.adapter.json",
     "src"
   ],
-  "dependencies": {
-    "@dirijen/core": "*"
+  "scripts": {
+    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
+    "typecheck": "tsc -p ."
   },
-  "dirijenExample": true
+  "dependencies": {
+    "@dirijen/protocol": "*"
+  },
+  "dirijenExample": true,
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "fast-check": "^4.11.0",
+    "typescript": "^5.9.3"
+  }
 }

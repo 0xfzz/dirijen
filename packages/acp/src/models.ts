@@ -1,6 +1,7 @@
 /** Reading models out of an ACP handshake. */
-import type { Model } from '@dirijen/core/adapter';
-import { uniqueModels } from '@dirijen/exec';
+
+import { uniqueModels } from '@dirijen/adapter-utils';
+import type { Model } from '@dirijen/protocol/adapter';
 import type { ModelSessionSpec } from './spec.ts';
 
 /**
@@ -17,7 +18,7 @@ export function modelsFromHandshakeSpec(
   const current = typeof rawCurrent === 'string' && rawCurrent.trim() !== '' ? rawCurrent : undefined;
 
   const raw = spec.list?.(result);
-  if (!Array.isArray(raw)) return { available: [], current };
+  if (!Array.isArray(raw)) return { available: [], ...(current !== undefined ? { current } : {}) };
 
   const available: Model[] = [];
   for (const element of raw) {
@@ -30,5 +31,5 @@ export function modelsFromHandshakeSpec(
       ...(id === current ? { default: true } : {}),
     });
   }
-  return { available: uniqueModels(available), current };
+  return { available: uniqueModels(available), ...(current !== undefined ? { current } : {}) };
 }

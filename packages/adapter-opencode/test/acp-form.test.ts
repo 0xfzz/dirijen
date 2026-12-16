@@ -42,7 +42,10 @@ assert.ok(draft, 'the captured request maps onto a draft');
 
 function schemaOf(value: unknown): FormSchema {
   const schema = value as { properties?: FormSchema['properties']; required?: string[] };
-  return { properties: schema.properties, required: schema.required };
+  return {
+    ...(schema.properties === undefined ? {} : { properties: schema.properties }),
+    ...(schema.required === undefined ? {} : { required: schema.required }),
+  };
 }
 
 test('the form capability is announced, or opencode would never ask', () => {
@@ -63,7 +66,7 @@ test('the captured ask becomes a blocking form with the agent’s fields', () =>
 });
 
 test('a oneOf choice field is readable by the client, and keeps its wording', () => {
-  const choice = schemaOf(draft.schema).properties?.q0;
+  const choice = schemaOf(draft.schema).properties?.['q0'];
   // The harness writes choices as `[{ const, title }]`; the client selects from `enum`.
   assert.deepEqual(choice?.enum, ['red', 'green', 'blue']);
   assert.equal(choice?.title, 'Preferred color');
@@ -71,7 +74,7 @@ test('a oneOf choice field is readable by the client, and keeps its wording', ()
 });
 
 test('the free-text field survives untouched, so "other" is still answerable', () => {
-  const custom = schemaOf(draft.schema).properties?.q0_custom;
+  const custom = schemaOf(draft.schema).properties?.['q0_custom'];
   assert.equal(custom?.type, 'string');
   assert.equal(custom?.enum, undefined, 'free text must not become a choice');
 });
@@ -89,7 +92,7 @@ test('a partial choice conversion leaves the field as the agent wrote it', () =>
       },
     },
   });
-  const field = schemaOf(messy?.schema).properties?.size;
+  const field = schemaOf(messy?.schema).properties?.['size'];
   assert.equal(field?.enum, undefined);
   assert.equal(field?.oneOf?.length, 2);
 });

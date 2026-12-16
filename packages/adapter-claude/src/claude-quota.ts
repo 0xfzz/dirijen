@@ -15,7 +15,6 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { CoreCtx, QuotaWindow } from '@dirijen/core/adapter';
 import {
   epochMillis,
   get,
@@ -26,6 +25,7 @@ import {
   resolveHomeDir,
   str,
 } from '@dirijen/exec';
+import type { AdapterCtx, QuotaWindow } from '@dirijen/protocol/adapter';
 import { CLAUDE_WINDOW_SECONDS } from './claude.ts';
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
@@ -34,18 +34,23 @@ const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const SKIP_KEYS = new Set(['extra_usage']);
 
 function windowFromEntry(label: string, entry: Record<string, unknown>): QuotaWindow | undefined {
-  const utilization = num(entry.utilization) ?? num(entry.percent) ?? num(entry.usedPercent);
+  const utilization = num(entry['utilization']) ?? num(entry['percent']) ?? num(entry['usedPercent']);
   const usedPercent =
     utilization === undefined ? undefined : Math.round(Math.min(100, Math.max(0, utilization)));
-  const resetsAt = epochMillis(entry.resets_at) ?? epochMillis(entry.resetsAt);
-  const status = quotaStatus(entry.status);
+  const resetsAt = epochMillis(entry['resets_at']) ?? epochMillis(entry['resetsAt']);
+  const status = quotaStatus(entry['status']);
   if (usedPercent === undefined && resetsAt === undefined && status === undefined) return undefined;
+  // hasOwn: a provider-supplied label like "constructor" must not resolve
+  // through Object.prototype to a non-numeric windowSeconds.
+  const windowSeconds = Object.hasOwn(CLAUDE_WINDOW_SECONDS, label)
+    ? CLAUDE_WINDOW_SECONDS[label]
+    : undefined;
   return {
     // The provider's own status wins, as it does on a turn's rate-limit line;
     // the percent only implies one when the provider stayed silent.
     status: status ?? quotaStatusForPercent(usedPercent),
     limitType: label,
-    ...(CLAUDE_WINDOW_SECONDS[label] !== undefined ? { windowSeconds: CLAUDE_WINDOW_SECONDS[label] } : {}),
+    ...(windowSeconds !== undefined ? { windowSeconds } : {}),
     ...(usedPercent !== undefined ? { usedPercent } : {}),
     ...(resetsAt !== undefined ? { resetsAt } : {}),
   };
@@ -58,11 +63,11 @@ export function quotaWindowsFromUsage(payload: unknown): QuotaWindow[] {
   const windows: QuotaWindow[] = [];
 
   // Newer shape: labelled rows.
-  const limits = Array.isArray(root.limits) ? root.limits : [];
+  const limits = Array.isArray(root['limits']) ? root['limits'] : [];
   for (const row of limits) {
     const entry = obj(row);
     if (entry === undefined) continue;
-    const label = str(entry.kind) ?? str(entry.group) ?? str(entry.name) ?? str(entry.limitType);
+    const label = str(entry['kind']) ?? str(entry['group']) ?? str(entry['name']) ?? str(entry['limitType']);
     if (label === undefined) continue;
     const window = windowFromEntry(label, entry);
     if (window !== undefined) windows.push(window);
@@ -70,7 +75,7 @@ export function quotaWindowsFromUsage(payload: unknown): QuotaWindow[] {
   if (windows.length > 0) return windows;
 
   // Classic shape: window keys (top level, or nested under `rate_limits`).
-  const source = obj(root.rate_limits) ?? root;
+  const source = obj(root['rate_limits']) ?? root;
   for (const [key, raw] of Object.entries(source)) {
     if (SKIP_KEYS.has(key)) continue;
     const entry = obj(raw);
@@ -88,33 +93,37 @@ export function quotaWindowsFromUsage(payload: unknown): QuotaWindow[] {
  */
 async function accessToken(
   env: Record<string, string> | undefined,
-  ctx?: CoreCtx,
+  ctx?: AdapterCtx,
 ): Promise<string | undefined> {
   // Injected I/O when a ctx was supplied (tests); the process environment and
   // fs otherwise, matching how the history reader finds the same store.
   const fromCtx = ctx?.env();
-  if (env?.CLAUDE_CODE_OAUTH_TOKEN) return env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (env?.['CLAUDE_CODE_OAUTH_TOKEN']) return env['CLAUDE_CODE_OAUTH_TOKEN'];
 
   // An explicitly isolated config dir names the account: its credential file
   // is that account's token. The shell's exported token belongs to whatever
   // profile the shell happens to use, so it must never outrank the isolated
   // profile's own store (multi-profile setups would read the wrong account).
-  const isolatedConfigDir = env?.CLAUDE_CONFIG_DIR;
+  const isolatedConfigDir = env?.['CLAUDE_CONFIG_DIR'];
   if (isolatedConfigDir !== undefined && isolatedConfigDir !== '') {
     const fromFile = await tokenFromConfigDir(isolatedConfigDir, ctx);
     if (fromFile !== undefined) return fromFile;
     // A ctx token for the SAME dir is the same account; anything else is not.
-    return fromCtx?.CLAUDE_CONFIG_DIR === isolatedConfigDir ? fromCtx.CLAUDE_CODE_OAUTH_TOKEN : undefined;
+    return fromCtx?.['CLAUDE_CONFIG_DIR'] === isolatedConfigDir
+      ? fromCtx['CLAUDE_CODE_OAUTH_TOKEN']
+      : undefined;
   }
 
-  const explicit = fromCtx?.CLAUDE_CODE_OAUTH_TOKEN ?? process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  const explicit = fromCtx?.['CLAUDE_CODE_OAUTH_TOKEN'] ?? process.env['CLAUDE_CODE_OAUTH_TOKEN'];
   if (explicit) return explicit;
   const configDir =
-    fromCtx?.CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR ?? join(resolveHomeDir(env), '.claude');
+    fromCtx?.['CLAUDE_CONFIG_DIR'] ??
+    process.env['CLAUDE_CONFIG_DIR'] ??
+    join(resolveHomeDir(env), '.claude');
   return tokenFromConfigDir(configDir, ctx);
 }
 
-async function tokenFromConfigDir(configDir: string, ctx?: CoreCtx): Promise<string | undefined> {
+async function tokenFromConfigDir(configDir: string, ctx?: AdapterCtx): Promise<string | undefined> {
   try {
     const path = join(configDir, '.credentials.json');
     const text = ctx ? await ctx.fs.read(path) : await readFile(path, 'utf8');
@@ -127,7 +136,10 @@ async function tokenFromConfigDir(configDir: string, ctx?: CoreCtx): Promise<str
 }
 
 /** Fetch the account's quota windows. `[]` when not signed in / not a subscription. */
-export async function fetchClaudeQuota(env?: Record<string, string>, ctx?: CoreCtx): Promise<QuotaWindow[]> {
+export async function fetchClaudeQuota(
+  env?: Record<string, string>,
+  ctx?: AdapterCtx,
+): Promise<QuotaWindow[]> {
   const token = await accessToken(env, ctx);
   if (token === undefined) return [];
   const controller = new AbortController();

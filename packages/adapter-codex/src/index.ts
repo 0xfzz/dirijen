@@ -17,7 +17,7 @@ import {
   type AgentAdapter,
   normalizeLaunchEnv,
   withLaunchEnv,
-} from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
 import { APP_SERVER_ARGV, createCodexAppServer } from './app-server.ts';
 
 export {

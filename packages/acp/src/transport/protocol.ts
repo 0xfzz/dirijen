@@ -5,6 +5,8 @@
  * Nothing here touches a process or a clock, so every mapper is unit-testable with
  * a literal. The transport (`../transport.ts`) is the only place that does I/O.
  */
+
+import { obj } from '@dirijen/adapter-utils';
 import {
   type Attachment,
   type AttentionOption,
@@ -17,8 +19,7 @@ import {
   type PermissionMode,
   type PlanStep,
   toAttentionOptionKind,
-} from '@dirijen/core/adapter';
-import { obj } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 
 export { type CompactionMarker, compactionEvents, eventsFromUpdate, type UpdateMarker } from './updates.ts';
 export { obj as asRecord };
@@ -93,25 +94,25 @@ export function draftFromPermissionRequest(
   nativeOptions: Array<{ optionId: string; kind: string }>;
 } {
   const record = obj(params) ?? {};
-  const toolCall = obj(record.toolCall) ?? {};
+  const toolCall = obj(record['toolCall']) ?? {};
 
-  const rawOptions = Array.isArray(record.options) ? record.options : [];
+  const rawOptions = Array.isArray(record['options']) ? record['options'] : [];
   const optionRecords = rawOptions.map(obj).filter((o): o is Record<string, unknown> => o !== undefined);
   const options: AttentionOption[] = optionRecords.map((option, index) => {
-    const kind = String(option.kind ?? 'other');
+    const kind = String(option['kind'] ?? 'other');
     return {
-      id: String(option.optionId ?? option.id ?? `opt_${index}`),
-      label: String(option.name ?? option.optionId ?? `option ${index}`),
+      id: String(option['optionId'] ?? option['id'] ?? `opt_${index}`),
+      label: String(option['name'] ?? option['optionId'] ?? `option ${index}`),
       kind: toAttentionOptionKind(kind),
       severity: kind.startsWith('reject') ? 'dangerous' : 'normal',
     };
   });
 
   const title =
-    typeof toolCall.title === 'string' && toolCall.title
-      ? toolCall.title
-      : typeof toolCall.name === 'string'
-        ? String(toolCall.name)
+    typeof toolCall['title'] === 'string' && toolCall['title']
+      ? toolCall['title']
+      : typeof toolCall['name'] === 'string'
+        ? String(toolCall['name'])
         : 'The agent needs permission';
 
   // The harness's own vocabulary is supplied by its spec (`attention.permission`);
@@ -120,27 +121,28 @@ export function draftFromPermissionRequest(
   const command = fields?.command?.(toolCall);
   const pathValue = fields?.path?.(toolCall);
 
+  const draftDetail =
+    detail ??
+    (typeof toolCall['kind'] === 'string'
+      ? `tool: ${String(toolCall['name'] ?? '')} (${toolCall['kind']})`
+      : undefined);
   return {
     draft: {
       kind: 'permission',
       title,
       // `detail` carries what a human needs to judge, not just the tool name.
-      detail:
-        detail ??
-        (typeof toolCall.kind === 'string'
-          ? `tool: ${String(toolCall.name ?? '')} (${toolCall.kind})`
-          : undefined),
-      options: options.length > 0 ? options : undefined,
+      ...(draftDetail !== undefined ? { detail: draftDetail } : {}),
+      ...(options.length > 0 ? { options } : {}),
       canDefer: false,
       meta: {
-        tool: typeof toolCall.name === 'string' ? toolCall.name : undefined,
-        command,
-        path: pathValue,
+        ...(typeof toolCall['name'] === 'string' ? { tool: toolCall['name'] } : {}),
+        ...(command !== undefined ? { command } : {}),
+        ...(pathValue !== undefined ? { path: pathValue } : {}),
       },
     },
     nativeOptions: optionRecords.map((o) => ({
-      optionId: String(o.optionId ?? ''),
-      kind: String(o.kind ?? ''),
+      optionId: String(o['optionId'] ?? ''),
+      kind: String(o['kind'] ?? ''),
     })),
   };
 }
@@ -204,14 +206,14 @@ export function commandsFromAcp(raw: unknown): Command[] {
   for (const element of raw) {
     const record = obj(element);
     if (!record) continue;
-    if (record.type !== undefined && record.type !== 'command') continue;
-    const name = typeof record.name === 'string' ? record.name.trim() : '';
+    if (record['type'] !== undefined && record['type'] !== 'command') continue;
+    const name = typeof record['name'] === 'string' ? record['name'].trim() : '';
     if (!name || /\s/.test(name)) continue;
-    const input = obj(record.input);
-    const hint = input && typeof input.hint === 'string' ? input.hint : undefined;
+    const input = obj(record['input']);
+    const hint = input && typeof input['hint'] === 'string' ? input['hint'] : undefined;
     out.push({
       name,
-      description: typeof record.description === 'string' ? record.description : '',
+      description: typeof record['description'] === 'string' ? record['description'] : '',
       ...(hint ? { input: { hint } } : {}),
     });
   }
@@ -224,25 +226,29 @@ export function planFromAcp(record: Record<string, unknown>): {
   steps: PlanStep[];
   title?: string;
 } {
-  const raw = record.entries ?? record.steps ?? obj(record.plan)?.entries;
+  const raw = record['entries'] ?? record['steps'] ?? obj(record['plan'])?.['entries'];
   const list = Array.isArray(raw) ? raw : [];
   const steps: PlanStep[] = [];
   for (const element of list) {
     const entry = obj(element);
     if (!entry) continue;
     const title =
-      typeof entry.content === 'string' ? entry.content : typeof entry.title === 'string' ? entry.title : '';
+      typeof entry['content'] === 'string'
+        ? entry['content']
+        : typeof entry['title'] === 'string'
+          ? entry['title']
+          : '';
     if (!title) continue;
-    const status = entry.status;
+    const status = entry['status'];
     steps.push({
-      ...(typeof entry.id === 'string' ? { id: entry.id } : {}),
+      ...(typeof entry['id'] === 'string' ? { id: entry['id'] } : {}),
       title,
       ...(status === 'pending' || status === 'in_progress' || status === 'completed' ? { status } : {}),
     });
   }
   return {
-    ...(typeof record.planId === 'string' ? { id: record.planId } : {}),
-    ...(typeof record.title === 'string' ? { title: record.title } : {}),
+    ...(typeof record['planId'] === 'string' ? { id: record['planId'] } : {}),
+    ...(typeof record['title'] === 'string' ? { title: record['title'] } : {}),
     steps,
   };
 }
@@ -303,17 +309,17 @@ export interface NegotiatedCapabilities {
 }
 
 export function negotiatedCapabilities(initResult: unknown): NegotiatedCapabilities {
-  const caps = obj(obj(initResult)?.agentCapabilities) ?? {};
-  const prompt = obj(caps.promptCapabilities) ?? {};
-  const mcp = obj(caps.mcpCapabilities) ?? {};
-  const session = obj(caps.sessionCapabilities) ?? {};
+  const caps = obj(obj(initResult)?.['agentCapabilities']) ?? {};
+  const prompt = obj(caps['promptCapabilities']) ?? {};
+  const mcp = obj(caps['mcpCapabilities']) ?? {};
+  const session = obj(caps['sessionCapabilities']) ?? {};
   return {
-    loadSession: caps.loadSession === true,
-    canResume: session.resume !== undefined && session.resume !== null,
-    canClose: session.close !== undefined && session.close !== null,
-    promptImage: prompt.image === true,
-    mcpHttp: mcp.http === true,
-    mcpSse: mcp.sse === true,
+    loadSession: caps['loadSession'] === true,
+    canResume: session['resume'] !== undefined && session['resume'] !== null,
+    canClose: session['close'] !== undefined && session['close'] !== null,
+    promptImage: prompt['image'] === true,
+    mcpHttp: mcp['http'] === true,
+    mcpSse: mcp['sse'] === true,
   };
 }
 
@@ -357,37 +363,37 @@ export interface AcpConfigFilter {
  * second, competing model/mode selector in every client.
  */
 export function configOptionsFromAcp(source: unknown, filter: AcpConfigFilter = {}): ConfigOption[] {
-  const raw = obj(source)?.configOptions;
+  const raw = obj(source)?.['configOptions'];
   if (!Array.isArray(raw)) return [];
   const out: ConfigOption[] = [];
   for (const element of raw) {
     const record = obj(element);
     if (!record) continue;
-    const id = typeof record.id === 'string' ? record.id : '';
+    const id = typeof record['id'] === 'string' ? record['id'] : '';
     if (!id) continue;
-    const category = configCategory(record.category);
+    const category = configCategory(record['category']);
     if (filter.excludeModel && category === 'model') continue;
     if (filter.excludeMode && category === 'mode') continue;
     const type: ConfigOption['type'] =
-      record.type === 'boolean' ? 'boolean' : record.type === 'select' ? 'select' : 'text';
-    const name = typeof record.name === 'string' && record.name !== '' ? record.name : id;
+      record['type'] === 'boolean' ? 'boolean' : record['type'] === 'select' ? 'select' : 'text';
+    const name = typeof record['name'] === 'string' && record['name'] !== '' ? record['name'] : id;
     const current =
       type === 'boolean'
-        ? record.currentValue === true
-        : record.currentValue === undefined || record.currentValue === null
+        ? record['currentValue'] === true
+        : record['currentValue'] === undefined || record['currentValue'] === null
           ? ''
-          : String(record.currentValue);
+          : String(record['currentValue']);
     const choices =
-      type === 'select' && Array.isArray(record.options)
-        ? record.options.flatMap((choice) => {
+      type === 'select' && Array.isArray(record['options'])
+        ? record['options'].flatMap((choice) => {
             const entry = obj(choice);
-            if (!entry || entry.value === undefined || entry.value === null) return [];
-            const value = String(entry.value);
+            if (!entry || entry['value'] === undefined || entry['value'] === null) return [];
+            const value = String(entry['value']);
             return [
               {
                 value,
-                name: typeof entry.name === 'string' && entry.name !== '' ? entry.name : value,
-                ...(typeof entry.description === 'string' ? { detail: entry.description } : {}),
+                name: typeof entry['name'] === 'string' && entry['name'] !== '' ? entry['name'] : value,
+                ...(typeof entry['description'] === 'string' ? { detail: entry['description'] } : {}),
               },
             ];
           })
@@ -416,18 +422,18 @@ export function defaultMapConfigOptions(source: unknown): ConfigOption[] {
 
 /** ACP `modes.availableModes` -> our `PermissionMode[]`, in the agent's vocabulary. */
 export function modesFromSession(raw: unknown): PermissionMode[] {
-  const list = obj(raw)?.availableModes;
+  const list = obj(raw)?.['availableModes'];
   if (!Array.isArray(list)) return [];
   const out: PermissionMode[] = [];
   for (const element of list) {
     const record = obj(element);
     if (!record) continue;
-    const id = typeof record.id === 'string' ? record.id : '';
+    const id = typeof record['id'] === 'string' ? record['id'] : '';
     if (!id) continue;
     out.push({
       id,
-      name: typeof record.name === 'string' ? record.name : id,
-      ...(typeof record.description === 'string' ? { detail: record.description } : {}),
+      name: typeof record['name'] === 'string' ? record['name'] : id,
+      ...(typeof record['description'] === 'string' ? { detail: record['description'] } : {}),
     });
   }
   return out;

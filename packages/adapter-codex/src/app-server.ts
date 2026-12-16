@@ -11,19 +11,20 @@
  * `model/list` round trip. Everything here is this CLI's vocabulary, and it stays in
  * this package.
  */
+
+import { loginWith, num, obj, probeWith, str } from '@dirijen/exec';
+import { createCtx } from '@dirijen/platform';
 import {
+  type AdapterCtx,
   type AgentAdapter,
   type AgentEvent,
-  type CoreCtx,
-  createCtx,
   defineAdapter,
   type Model,
   type NativeSessionInfo,
   type QuotaWindow,
   type RunOptions,
   type SessionLaunch,
-} from '@dirijen/core/adapter';
-import { loginWith, num, obj, probeWith, str } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 import { quotaWindowsFromSnapshot } from './app-server-events.ts';
 import { connect, openThread } from './app-server-session.ts';
 import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
@@ -42,13 +43,13 @@ export const APP_SERVER_ARGV = ['codex', 'app-server'];
 export interface AppServerOptions {
   /** The command that starts the server. Default: `codex app-server`. */
   argv?: string[];
-  /** Override the `CoreCtx` used for spawning and filesystem probes. */
-  ctx?: CoreCtx;
+  /** Override the `AdapterCtx` used for spawning and filesystem probes. */
+  ctx?: AdapterCtx;
 }
 
 /** Sessions the app server already has, for `cwd`. A short-lived server is enough to list them. */
 async function listThreads(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   argv: string[],
   cwd?: string,
   env?: Record<string, string>,
@@ -59,14 +60,14 @@ async function listThreads(
     const rows = Array.isArray(page.data) ? page.data : [];
     return rows
       .map((raw) => obj(raw) ?? {})
-      .filter((row) => (cwd === undefined ? true : str(row.cwd) === cwd))
+      .filter((row) => (cwd === undefined ? true : str(row['cwd']) === cwd))
       .map((row) => {
-        const updated = num(row.updatedAt);
-        const title = str(row.name) ?? str(row.preview);
+        const updated = num(row['updatedAt']);
+        const title = str(row['name']) ?? str(row['preview']);
         return {
-          nativeId: str(row.id) ?? '',
+          nativeId: str(row['id']) ?? '',
           ...(title === undefined ? {} : { title }),
-          ...(str(row.cwd) === undefined ? {} : { cwd: str(row.cwd) as string }),
+          ...(str(row['cwd']) === undefined ? {} : { cwd: str(row['cwd']) as string }),
           ...(updated === undefined ? {} : { updatedAt: updated * 1000 }),
         };
       })
@@ -81,7 +82,11 @@ async function listThreads(
  * `account/rateLimits/read` from the account snapshot — the same windows a
  * turn's `account/rateLimits/updated` notification carries.
  */
-async function readQuota(ctx: CoreCtx, argv: string[], env?: Record<string, string>): Promise<QuotaWindow[]> {
+async function readQuota(
+  ctx: AdapterCtx,
+  argv: string[],
+  env?: Record<string, string>,
+): Promise<QuotaWindow[]> {
   const rpc = await connect(ctx, argv, undefined, env);
   try {
     const page = await rpc.request<{ rateLimits?: unknown }>('account/rateLimits/read', {});
@@ -91,14 +96,14 @@ async function readQuota(ctx: CoreCtx, argv: string[], env?: Record<string, stri
   }
 }
 
-async function listModels(ctx: CoreCtx, argv: string[], env?: Record<string, string>): Promise<Model[]> {
+async function listModels(ctx: AdapterCtx, argv: string[], env?: Record<string, string>): Promise<Model[]> {
   const rpc = await connect(ctx, argv, undefined, env);
   try {
     const page = await rpc.request<{ data?: unknown[] }>('model/list', {});
     return (Array.isArray(page.data) ? page.data : [])
       .map((raw) => obj(raw) ?? {})
-      .filter((row) => row.hidden !== true)
-      .map((row) => ({ id: str(row.model) ?? str(row.id) ?? '', name: str(row.displayName) }))
+      .filter((row) => row['hidden'] !== true)
+      .map((row) => ({ id: str(row['model']) ?? str(row['id']) ?? '', name: str(row['displayName']) }))
       .filter((model) => model.id !== '')
       .map((model) => (model.name === undefined ? { id: model.id } : { id: model.id, name: model.name }));
   } finally {
@@ -119,6 +124,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     requiresUnmodifiedBinary: true,
   };
 
+  const login = loginWith(ctx, { argv: [argv[0] ?? 'codex', 'login'] });
   return defineAdapter({
     id: 'codex',
     name: 'Codex',
@@ -145,7 +151,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       },
       auth,
     ),
-    login: loginWith(ctx, { argv: [argv[0] ?? 'codex', 'login'] }),
+    ...(login === undefined ? {} : { login }),
     async *run(runOptions: RunOptions): AsyncIterable<AgentEvent> {
       // A one-shot run is a session that lives for one turn.
       const session = await openThread(ctx, argv, runOptions);
@@ -157,8 +163,16 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     },
     openSession: (launch: SessionLaunch) => openThread(ctx, argv, launch),
     listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd, listOpts.env),
-    listMcpServers: (listOpts) => listCodexMcpServers({ cwd: listOpts.cwd, env: listOpts.env }),
-    listCommands: (cmdOpts) => listCodexCommands({ cwd: cmdOpts.cwd, env: cmdOpts.env }),
+    listMcpServers: (listOpts) =>
+      listCodexMcpServers({
+        ...(listOpts.cwd === undefined ? {} : { cwd: listOpts.cwd }),
+        ...(listOpts.env === undefined ? {} : { env: listOpts.env }),
+      }),
+    listCommands: (cmdOpts) =>
+      listCodexCommands({
+        ...(cmdOpts.cwd === undefined ? {} : { cwd: cmdOpts.cwd }),
+        ...(cmdOpts.env === undefined ? {} : { env: cmdOpts.env }),
+      }),
     models: (env) => listModels(ctx, argv, env),
     quota: (env) => readQuota(ctx, argv, env),
   });

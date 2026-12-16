@@ -18,8 +18,8 @@
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
 import { extractTextBlocks, isRecord, num, pageNewestFirst, resolveConfigDir } from '@dirijen/exec';
+import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 
 type Line = Record<string, unknown>;
 
@@ -27,7 +27,7 @@ async function findTranscript(nativeId: string, env?: Record<string, string>): P
   // The id becomes a file name, so anything that could escape the folder is refused.
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
   const configDir = resolveConfigDir({
-    env,
+    ...(env === undefined ? {} : { env }),
     envVar: 'CLAUDE_CONFIG_DIR',
     defaultSubpath: '.claude',
   });
@@ -67,22 +67,23 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
       return;
     }
     // Subagent work and harness-injected context are not the conversation.
-    if (line.isSidechain === true || line.isMeta === true) return;
-    const message = line.message;
+    if (line['isSidechain'] === true || line['isMeta'] === true) return;
+    const message = line['message'];
     if (!isRecord(message)) return;
-    const at = typeof line.timestamp === 'string' ? Date.parse(line.timestamp) : Number.NaN;
+    const at = typeof line['timestamp'] === 'string' ? Date.parse(line['timestamp']) : Number.NaN;
     const when = Number.isNaN(at) ? 0 : at;
 
-    if (line.type === 'user') {
-      const content = message.content;
+    if (line['type'] === 'user') {
+      const content = message['content'];
       if (Array.isArray(content)) {
         for (const part of content) {
-          if (!isRecord(part) || part.type !== 'tool_result') continue;
-          const call = typeof part.tool_use_id === 'string' ? toolBlocks.get(part.tool_use_id) : undefined;
+          if (!isRecord(part) || part['type'] !== 'tool_result') continue;
+          const call =
+            typeof part['tool_use_id'] === 'string' ? toolBlocks.get(part['tool_use_id']) : undefined;
           if (!call) continue;
-          call.status = part.is_error === true ? 'failed' : 'ok';
-          call.result = part.content;
-          const output = extractTextBlocks(part.content);
+          call.status = part['is_error'] === true ? 'failed' : 'ok';
+          call.result = part['content'];
+          const output = extractTextBlocks(part['content']);
           if (output !== undefined) call.output = output;
         }
       }
@@ -99,42 +100,42 @@ export function foldTranscript(text: string, sessionId: string): Message[] {
       return;
     }
 
-    if (line.type !== 'assistant' || !Array.isArray(message.content)) return;
-    const modelId = typeof message.id === 'string' ? message.id : `line_${index}`;
+    if (line['type'] !== 'assistant' || !Array.isArray(message['content'])) return;
+    const modelId = typeof message['id'] === 'string' ? message['id'] : `line_${index}`;
     let target = byModelId.get(modelId);
     if (!target) {
       target = { id: `native_${index}`, sessionId, seq: index, at: when, role: 'assistant', blocks: [] };
-      if (typeof message.model === 'string') target.model = message.model;
+      if (typeof message['model'] === 'string') target.model = message['model'];
       byModelId.set(modelId, target);
       messages.push(target);
     }
-    for (const part of message.content) {
+    for (const part of message['content']) {
       if (!isRecord(part)) continue;
-      if (part.type === 'text' && typeof part.text === 'string') {
-        target.blocks.push({ type: 'text', text: part.text });
-      } else if (part.type === 'thinking' && typeof part.thinking === 'string') {
-        target.blocks.push({ type: 'thinking', text: part.thinking });
-      } else if (part.type === 'tool_use' && typeof part.id === 'string') {
+      if (part['type'] === 'text' && typeof part['text'] === 'string') {
+        target.blocks.push({ type: 'text', text: part['text'] });
+      } else if (part['type'] === 'thinking' && typeof part['thinking'] === 'string') {
+        target.blocks.push({ type: 'thinking', text: part['thinking'] });
+      } else if (part['type'] === 'tool_use' && typeof part['id'] === 'string') {
         const block: Extract<Block, { type: 'tool_call' }> = {
           type: 'tool_call',
-          id: part.id,
-          name: typeof part.name === 'string' ? part.name : 'tool',
-          input: part.input,
+          id: part['id'],
+          name: typeof part['name'] === 'string' ? part['name'] : 'tool',
+          input: part['input'],
           status: 'in_progress',
         };
-        toolBlocks.set(part.id, block);
+        toolBlocks.set(part['id'], block);
         target.blocks.push(block);
       }
     }
-    if (isRecord(message.usage)) {
-      const u = message.usage;
-      const inputTokens = num(u.input_tokens);
-      const outputTokens = num(u.output_tokens);
-      const cacheCreationRaw = num(u.cache_creation_input_tokens);
+    if (isRecord(message['usage'])) {
+      const u = message['usage'];
+      const inputTokens = num(u['input_tokens']);
+      const outputTokens = num(u['output_tokens']);
+      const cacheCreationRaw = num(u['cache_creation_input_tokens']);
       const cacheCreation = cacheCreationRaw ?? 0;
-      const cacheRead = num(u.cache_read_input_tokens);
-      const reasoningTokens = isRecord(u.output_tokens_details)
-        ? num(u.output_tokens_details.thinking_tokens)
+      const cacheRead = num(u['cache_read_input_tokens']);
+      const reasoningTokens = isRecord(u['output_tokens_details'])
+        ? num(u['output_tokens_details']['thinking_tokens'])
         : undefined;
       const contextTokens =
         inputTokens !== undefined || cacheCreation > 0 || cacheRead !== undefined

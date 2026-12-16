@@ -7,13 +7,13 @@ agy has no exec-mode approval channel, so this wrapper drives it over ACP (JSON-
 Its auth footer is `orchestratorConsumerOAuth: 'prohibited'`: agy refuses machine-generated prompts on consumer OAuth. Core records this footer but does not enforce it, so a script that drives agy with machine-generated prompts on consumer OAuth is outside what this wrapper supports.
 
 This is a **wrapper**: it translates one harness into the
-[Dirijen Protocol](../core/AGENTS.md). Core knows nothing about this harness;
+[Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about this harness;
 everything specific to it lives in this package.
 
 ## Use it
 
 ```ts
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createAgyAdapter } from '@dirijen/adapter-agy';
 
 const dirijen = await createDirijen({ adapters: [createAgyAdapter()] });
@@ -66,8 +66,8 @@ card and the user would **never have been asked**.
 the boundary rule and meant a **second** ACP harness would have had its question
 silently rendered as a tool card. Each ACP wrapper now declares its own vocabulary
 (`attention.question`, `attention.permission` in `src/agy.ts`), keeping
-`packages/acp/src/transport/` free of harness names (just as `packages/core` and
-`packages/exec` enforce agnosticism in tests).
+`packages/acp/src/transport/` free of harness names (just as `packages/protocol`,
+`packages/runtime`, and `packages/exec` enforce agnosticism in tests).
 
 `test/question.test.ts` (`Q1` and `Q2`) verifies `questionFromUpdate` against captured
 `ask_question` updates and ordinary tool calls.
@@ -91,6 +91,6 @@ with no error. Separately, `session/set_model` does not survive a new process
 re-sends it whenever establishing or reopening a session (`openAcpSession`) and on
 every one-shot `runAcp` turn.
 
-**Fix:** see [06 — Models](../core/docs/06-models.md). The bug class is now a typed refusal:
+**Fix:** see [06 — Models](../protocol/docs/06-models.md). The bug class is now a typed refusal:
 an adapter that declares no way to select a model returns `MODEL_UNSUPPORTED`
 rather than pretending.

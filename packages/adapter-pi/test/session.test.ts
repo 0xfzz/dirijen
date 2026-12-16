@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createPiAdapter, encodePiSessionDir } from '../src/index.ts';
 
 const FAKE_PI = new URL('./harness/fake-pi.mjs', import.meta.url).pathname;
@@ -237,8 +237,8 @@ test('pi adapter — native session listing and history paging from disk', async
   );
 
   const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
-  const prev = process.env.PI_CODING_AGENT_SESSION_DIR;
-  process.env.PI_CODING_AGENT_SESSION_DIR = sessionsDir;
+  const prev = process.env['PI_CODING_AGENT_SESSION_DIR'];
+  process.env['PI_CODING_AGENT_SESSION_DIR'] = sessionsDir;
   try {
     const listed = await adapter.listNativeSessions?.({ cwd: workspace });
     assert.equal(listed?.length, 2);
@@ -252,8 +252,8 @@ test('pi adapter — native session listing and history paging from disk', async
     assert.equal(page?.messages[0]?.role, 'user');
     assert.equal(page?.messages[1]?.role, 'assistant');
   } finally {
-    if (prev === undefined) delete process.env.PI_CODING_AGENT_SESSION_DIR;
-    else process.env.PI_CODING_AGENT_SESSION_DIR = prev;
+    if (prev === undefined) delete process.env['PI_CODING_AGENT_SESSION_DIR'];
+    else process.env['PI_CODING_AGENT_SESSION_DIR'] = prev;
     await rm(dir, { recursive: true, force: true });
   }
 });

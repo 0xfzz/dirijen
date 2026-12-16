@@ -18,15 +18,18 @@
     "src"
   ],
   "scripts": {
-    "test": "bun run typecheck && bun test test/*.test.ts",
+    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dirijen/core": "*",
-    "@dirijen/exec": "*"
+    "@dirijen/exec": "*",
+    "@dirijen/platform": "*",
+    "@dirijen/protocol": "*"
   },
   "devDependencies": {
+    "@dirijen/runtime": "*",
     "@types/node": "^22.20.7",
+    "fast-check": "^4.11.0",
     "typescript": "^5.9.3"
   }
 }

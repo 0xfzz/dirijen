@@ -3,7 +3,6 @@
  */
 
 import { join } from 'node:path';
-import { type McpServerStatus, mergeMcpStatus } from '@dirijen/core/adapter';
 import {
   isRecord,
   type Line,
@@ -14,6 +13,7 @@ import {
   resolveHomeDir,
   str,
 } from '@dirijen/exec';
+import { type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
 
 const normalizeServerKey = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_');
 
@@ -42,23 +42,23 @@ function groupClaudeMcpTools(rawTools: unknown, serverNames: readonly string[]):
 
 /** Extract runtime MCP connection statuses from Claude's `system/init` NDJSON frame. */
 export function extractClaudeMcpServers(line: Line): McpServerStatus[] | undefined {
-  if (line.type !== 'system' || line.subtype !== 'init') return undefined;
-  if (!Array.isArray(line.mcp_servers)) return undefined;
+  if (line['type'] !== 'system' || line['subtype'] !== 'init') return undefined;
+  if (!Array.isArray(line['mcp_servers'])) return undefined;
 
-  const records = line.mcp_servers.filter((entry): entry is Record<string, unknown> => isRecord(entry));
-  const names = records.map((entry) => str(entry.name)).filter((n): n is string => Boolean(n));
-  const toolGroups = groupClaudeMcpTools(line.tools, names);
+  const records = line['mcp_servers'].filter((entry): entry is Record<string, unknown> => isRecord(entry));
+  const names = records.map((entry) => str(entry['name'])).filter((n): n is string => Boolean(n));
+  const toolGroups = groupClaudeMcpTools(line['tools'], names);
 
   const out: McpServerStatus[] = [];
   for (const entry of records) {
-    const name = str(entry.name);
+    const name = str(entry['name']);
     if (!name) continue;
-    const scope = str(entry.source);
-    const error = str(entry.error);
+    const scope = str(entry['source']);
+    const error = str(entry['error']);
     const tools = toolGroups.get(name);
     out.push({
       name,
-      status: normalizeMcpStatus(entry.status),
+      status: normalizeMcpStatus(entry['status']),
       source: 'runtime',
       ...(scope ? { scope } : {}),
       ...(tools ? { tools } : {}),
@@ -74,10 +74,10 @@ export async function listClaudeMcpServers(
 ): Promise<McpServerStatus[]> {
   const home = resolveHomeDir(opts.env, opts.homeDir);
   const configDir = resolveConfigDir({
-    env: opts.env,
+    ...(opts.env === undefined ? {} : { env: opts.env }),
     envVar: 'CLAUDE_CONFIG_DIR',
     defaultSubpath: '.claude',
-    homeDir: opts.homeDir,
+    ...(opts.homeDir === undefined ? {} : { homeDir: opts.homeDir }),
   });
   const [dirConfig, homeConfig, projectConfig] = await Promise.all([
     readJsonConfig(join(configDir, '.claude.json')),
@@ -86,24 +86,25 @@ export async function listClaudeMcpServers(
   ]);
   const userConfig = dirConfig ?? homeConfig;
 
-  const userServers = mcpStatusesFromRecord(userConfig?.mcpServers, {
+  const userServers = mcpStatusesFromRecord(userConfig?.['mcpServers'], {
     source: 'config',
     scope: 'user',
   });
 
-  const projectMap = opts.cwd && isRecord(userConfig?.projects) ? userConfig.projects[opts.cwd] : undefined;
+  const projectMap =
+    opts.cwd && isRecord(userConfig?.['projects']) ? userConfig['projects'][opts.cwd] : undefined;
   const projectLocal = isRecord(projectMap) ? projectMap : undefined;
   const disabledSet = new Set(
-    Array.isArray(projectLocal?.disabledMcpServers)
-      ? projectLocal.disabledMcpServers.filter((v): v is string => typeof v === 'string')
+    Array.isArray(projectLocal?.['disabledMcpServers'])
+      ? projectLocal['disabledMcpServers'].filter((v): v is string => typeof v === 'string')
       : [],
   );
 
-  const localServers = mcpStatusesFromRecord(projectLocal?.mcpServers, {
+  const localServers = mcpStatusesFromRecord(projectLocal?.['mcpServers'], {
     source: 'config',
     scope: 'local',
   });
-  const projectServers = mcpStatusesFromRecord(projectConfig?.mcpServers, {
+  const projectServers = mcpStatusesFromRecord(projectConfig?.['mcpServers'], {
     source: 'config',
     scope: 'project',
   });

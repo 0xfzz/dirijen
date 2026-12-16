@@ -4,12 +4,12 @@
 
 Pi's RPC mode runs one subprocess over JSONL on stdin/stdout, supporting multi-turn sessions, mid-turn `steer`, `abort`, live model and thinking-level switches, manual `compact`, `bash` shell execution, image attachments, and extension UI dialogs (`select`, `confirm`, `input`, `editor`).
 
-This is a **wrapper**: it translates one harness into the [Dirijen Protocol](../core/AGENTS.md). Core knows nothing about Pi; everything specific to Pi lives in this package.
+This is a **wrapper**: it translates one harness into the [Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about Pi; everything specific to Pi lives in this package.
 
 ## Use it
 
 ```ts
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createPiAdapter } from '@dirijen/adapter-pi';
 
 const dirijen = await createDirijen({ adapters: [createPiAdapter()] });

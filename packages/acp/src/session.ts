@@ -11,14 +11,14 @@
  * the spec supplies the vocabulary, as it does for a turn.
  */
 import type {
+  AdapterCtx,
   AgentEvent,
   AgentSession,
-  CoreCtx,
   RunOptions,
   SessionLaunch,
   Usage,
-} from '@dirijen/core/adapter';
-import { DirijenError } from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
+import { DirijenError } from '@dirijen/protocol/adapter';
 import type { CompactSpec } from './spec.ts';
 import {
   adoptedConfigOptions,
@@ -55,7 +55,12 @@ const CONTROL_REPLY_MS = 10_000;
  * `rpc.request` resolves only when the harness answers. A harness that hangs, or
  * dies before it answers, would otherwise hold the caller forever.
  */
-function answeredWithin<T>(label: string, ms: number, exited: Promise<number>, work: Promise<T>): Promise<T> {
+export function answeredWithin<T>(
+  label: string,
+  ms: number,
+  exited: Promise<number>,
+  work: Promise<T>,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new DirijenError('INVALID_STATE', `${label} did not answer in time`)),
@@ -127,8 +132,8 @@ async function* promptCompaction(opts: {
     sessionId,
     content: [{ type: 'text', text: opts.promptText ?? compact.prompt }],
     label,
-    signal: opts.signal,
-    onAbort: opts.onAbort,
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    ...(opts.onAbort !== undefined ? { onAbort: opts.onAbort } : {}),
   })) {
     if (event.type === 'compaction') {
       if (event.status === 'started') continue; // already open
@@ -205,7 +210,7 @@ async function* promptCompaction(opts: {
  * @param label the spec's name, for messages a person reads.
  */
 export async function openAcpSession(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   harness: AcpHarnessOptions,
   label: string,
   launch: SessionLaunch,
@@ -217,11 +222,11 @@ export async function openAcpSession(
   const proc = openAcpProcess(ctx, {
     argv: resolveAcpArgv(harness.argv, harness.modeLaunchArgs, launch.permissionMode),
     cwd: launch.cwd,
-    env: launch.env,
-    onStderr: harness.onStderr,
+    ...(launch.env !== undefined ? { env: launch.env } : {}),
+    ...(harness.onStderr !== undefined ? { onStderr: harness.onStderr } : {}),
     attention: () => attention,
-    question: harness.question,
-    permissionFields: harness.permissionFields,
+    ...(harness.question !== undefined ? { question: harness.question } : {}),
+    ...(harness.permissionFields !== undefined ? { permissionFields: harness.permissionFields } : {}),
     markers: markersOf(harness),
     ...(harness.subagents ? { subagents: harness.subagents } : {}),
     ...(harness.elicitations ? { elicitations: harness.elicitations } : {}),
@@ -230,16 +235,16 @@ export async function openAcpSession(
 
   const handshake: HandshakeOptions = {
     cwd: launch.cwd,
-    resume: launch.resume,
-    fork: launch.fork,
-    model: launch.model,
-    permissionMode: launch.permissionMode,
-    effort: launch.effort,
-    mcpServers: launch.mcpServers,
-    models: harness.models,
-    modes: harness.modes,
-    forkMethod: harness.forkMethod,
-    modeMap: harness.modeMap,
+    ...(launch.resume !== undefined ? { resume: launch.resume } : {}),
+    ...(launch.fork !== undefined ? { fork: launch.fork } : {}),
+    ...(launch.model !== undefined ? { model: launch.model } : {}),
+    ...(launch.permissionMode !== undefined ? { permissionMode: launch.permissionMode } : {}),
+    ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
+    ...(launch.mcpServers !== undefined ? { mcpServers: launch.mcpServers } : {}),
+    ...(harness.models !== undefined ? { models: harness.models } : {}),
+    ...(harness.modes !== undefined ? { modes: harness.modes } : {}),
+    ...(harness.forkMethod !== undefined ? { forkMethod: harness.forkMethod } : {}),
+    ...(harness.modeMap !== undefined ? { modeMap: harness.modeMap } : {}),
     ...(harness.modeLaunchArgs ? { modeLaunchArgs: harness.modeLaunchArgs } : {}),
     ...(extraModes.length > 0 ? { extraModes } : {}),
     ...(harness.mapConfigOptions ? { mapConfigOptions: harness.mapConfigOptions } : {}),
@@ -338,7 +343,7 @@ export async function openAcpSession(
             label,
             promptText: turn.prompt.trim(),
             asTurn: true,
-            signal: turn.signal,
+            ...(turn.signal !== undefined ? { signal: turn.signal } : {}),
             onAbort,
           });
           return;
@@ -350,7 +355,7 @@ export async function openAcpSession(
           sessionId,
           content,
           label,
-          signal: turn.signal,
+          ...(turn.signal !== undefined ? { signal: turn.signal } : {}),
           onAbort,
         });
       } finally {

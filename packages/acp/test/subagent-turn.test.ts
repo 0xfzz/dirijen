@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentEvent, AgentSession, RunOptions } from '@dirijen/core/adapter';
+import type { AgentEvent, AgentSession, RunOptions } from '@dirijen/protocol/adapter';
 import { type AcpAdapterSpec, defineAcpAdapter, type SubagentFrame } from '../src/index.ts';
 
 const AGENT = new URL('./harness/fake-acp-agent.mjs', import.meta.url).pathname;
@@ -22,40 +22,40 @@ const CHILD_METHOD = 'fake/child_update';
 /** The harness's child frames, translated the way a wrapper's spec would. */
 function childFrame(params: unknown): SubagentFrame | null {
   const record = params as Record<string, unknown> | null | undefined;
-  const agentId = typeof record?.childSessionId === 'string' ? record.childSessionId : '';
+  const agentId = typeof record?.['childSessionId'] === 'string' ? record['childSessionId'] : '';
   if (!record || !agentId) return null;
-  if (record.type === 'status') {
+  if (record['type'] === 'status') {
     return {
       agentId,
       events: [
-        record.status === 'completed'
+        record['status'] === 'completed'
           ? { type: 'subagent.finished', agentId, status: 'ok' }
           : { type: 'subagent.started', agentId },
       ],
     };
   }
-  const update = record.update as Record<string, unknown> | undefined;
-  const content = update?.content as Record<string, unknown> | undefined;
-  if (typeof content?.text !== 'string') return null;
+  const update = record['update'] as Record<string, unknown> | undefined;
+  const content = update?.['content'] as Record<string, unknown> | undefined;
+  if (typeof content?.['text'] !== 'string') return null;
   // Deliberately untagged: stamping `agentId` is the transport's job.
-  return { agentId, events: [{ type: 'text.delta', text: content.text }] };
+  return { agentId, events: [{ type: 'text.delta', text: content['text'] }] };
 }
 
 /** The fake harness's backgrounded shell, typed the way a wrapper's marker would. */
 function backgroundMarker(update: Record<string, unknown>): AgentEvent[] | null {
-  const kind = String(update.sessionUpdate ?? '');
-  const content = update.content as Record<string, unknown> | undefined;
-  const text = typeof content?.text === 'string' ? content.text : '';
-  if (kind === 'tool_call_update' && String(update.status ?? '') === 'completed') {
-    const metadata = (update.rawOutput as Record<string, unknown> | undefined)?.metadata as
+  const kind = String(update['sessionUpdate'] ?? '');
+  const content = update['content'] as Record<string, unknown> | undefined;
+  const text = typeof content?.['text'] === 'string' ? content['text'] : '';
+  if (kind === 'tool_call_update' && String(update['status'] ?? '') === 'completed') {
+    const metadata = (update['rawOutput'] as Record<string, unknown> | undefined)?.['metadata'] as
       | Record<string, unknown>
       | undefined;
-    if (metadata?.status === 'running' && typeof metadata.shellID === 'string') {
-      const title = typeof update.title === 'string' ? update.title : undefined;
+    if (metadata?.['status'] === 'running' && typeof metadata['shellID'] === 'string') {
+      const title = typeof update['title'] === 'string' ? update['title'] : undefined;
       return [
         {
           type: 'task.started',
-          taskId: metadata.shellID,
+          taskId: metadata['shellID'],
           kind: 'shell',
           ...(title ? { title } : {}),
         },
@@ -90,13 +90,13 @@ const spec: AcpAdapterSpec = {
   markers: [
     backgroundMarker,
     (update) => {
-      const meta = update._meta as Record<string, unknown> | undefined;
+      const meta = update['_meta'] as Record<string, unknown> | undefined;
       const retry = meta?.['fake/retry'] as Record<string, unknown> | undefined;
       if (!retry) return null;
       return [
         {
           type: 'retry',
-          attempt: typeof retry.attempt === 'number' ? retry.attempt : 1,
+          attempt: typeof retry['attempt'] === 'number' ? retry['attempt'] : 1,
           reason: 'rate limited',
           willRetry: true,
         },
@@ -123,7 +123,7 @@ async function turn(session: AgentSession, prompt: string, signal?: AbortSignal)
     cwd: CWD,
     prompt,
     attention: unanswered(),
-    signal,
+    ...(signal !== undefined ? { signal } : {}),
   })) {
     events.push(event);
   }

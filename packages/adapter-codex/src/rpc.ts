@@ -9,8 +9,9 @@
  *
  * Nothing here knows what the methods mean. That is the adapter's job.
  */
-import { type CoreCtx, DirijenError } from '@dirijen/core/adapter';
+
 import { isRecord, startJsonRpcStdioTransport } from '@dirijen/exec';
+import { type AdapterCtx, DirijenError } from '@dirijen/protocol/adapter';
 
 export interface RpcNotification {
   method: string;
@@ -37,7 +38,7 @@ export interface RpcClient {
 }
 
 export function startRpc(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   argv: string[],
   opts: { cwd?: string; env?: Record<string, string> } = {},
 ): RpcClient {
@@ -46,34 +47,39 @@ export function startRpc(
   let seq = 0;
 
   const dispatch = (message: Record<string, unknown>): void => {
-    const hasId = message.id !== undefined && message.id !== null;
-    if (hasId && typeof message.method !== 'string') {
-      const key = String(message.id);
-      if (isRecord(message.error)) {
+    const hasId = message['id'] !== undefined && message['id'] !== null;
+    if (hasId && typeof message['method'] !== 'string') {
+      const key = String(message['id']);
+      if (isRecord(message['error'])) {
         transport.rejectPending(
           key,
-          new DirijenError('INVALID_STATE', `${String(message.error.message ?? 'error')}`),
+          new DirijenError('INVALID_STATE', `${String(message['error']['message'] ?? 'error')}`),
         );
       } else {
-        transport.resolvePending(key, message.result);
+        transport.resolvePending(key, message['result']);
       }
       return;
     }
-    if (typeof message.method !== 'string') return;
+    if (typeof message['method'] !== 'string') return;
     if (hasId) {
       for (const handler of serverRequestHandlers) {
-        handler({ id: message.id as string | number, method: message.method, params: message.params });
+        handler({
+          id: message['id'] as string | number,
+          method: message['method'],
+          params: message['params'],
+        });
       }
       return;
     }
-    for (const handler of notificationHandlers) handler({ method: message.method, params: message.params });
+    for (const handler of notificationHandlers)
+      handler({ method: message['method'], params: message['params'] });
   };
 
   const transport = startJsonRpcStdioTransport({
     ctx,
     argv,
-    cwd: opts.cwd,
-    env: opts.env,
+    ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+    ...(opts.env === undefined ? {} : { env: opts.env }),
     label: 'app-server',
     onMessage: dispatch,
   });

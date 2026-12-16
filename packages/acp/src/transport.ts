@@ -19,7 +19,7 @@
  * (agent frames), `transport/turn.ts` (shared process & turn loop).
  */
 
-import type { AgentEvent, CoreCtx, RunOptions } from '@dirijen/core/adapter';
+import type { AdapterCtx, AgentEvent, RunOptions } from '@dirijen/protocol/adapter';
 import type { CompactSpec, ElicitationSpec, ModeLaunchSpec, SubagentChannelSpec } from './spec.ts';
 import {
   establishSession,
@@ -114,7 +114,7 @@ export function markersOf(harness: {
  * Used after `session/cancel`: a harness SHOULD answer the prompt promptly, but
  * one that ignores the cancel must not hold the turn open, so the timer wins.
  */
-async function waitForUnwind(promise: Promise<RpcMessage> | undefined, ms: number): Promise<void> {
+export async function waitForUnwind(promise: Promise<RpcMessage> | undefined, ms: number): Promise<void> {
   if (!promise) return;
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -141,18 +141,18 @@ async function waitForUnwind(promise: Promise<RpcMessage> | undefined, ms: numbe
  * arriving in between.
  */
 export async function* runAcp(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   opts: AcpRunOptions,
 ): AsyncIterable<AgentEvent> & { nativeId?: string } {
   const extraModes = extraModesFromLaunchSpec(opts.modeLaunchArgs);
   const proc = openAcpProcess(ctx, {
     argv: resolveAcpArgv(opts.argv, opts.modeLaunchArgs, opts.permissionMode),
     cwd: opts.cwd,
-    env: opts.env,
-    onStderr: opts.onStderr,
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.onStderr !== undefined ? { onStderr: opts.onStderr } : {}),
     attention: () => opts.attention,
-    question: opts.question,
-    permissionFields: opts.permissionFields,
+    ...(opts.question !== undefined ? { question: opts.question } : {}),
+    ...(opts.permissionFields !== undefined ? { permissionFields: opts.permissionFields } : {}),
     markers: markersOf(opts),
     ...(opts.subagents ? { subagents: opts.subagents } : {}),
     ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
@@ -199,7 +199,7 @@ export async function* runAcp(
       sessionId,
       content,
       label: 'the ACP agent',
-      signal: opts.signal,
+      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
       onPromptPromise: (p) => {
         promptPromise = p;
       },

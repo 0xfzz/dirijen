@@ -89,18 +89,19 @@ test('a rate-limit line without unified windows still reports its headline windo
 test('fetchClaudeQuota sends the bearer token and maps the windows', async () => {
   const calls: Array<{ url: string; authorization?: string }> = [];
   const originalFetch = globalThis.fetch;
-  const originalEnv = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const authorization = new Headers(init?.headers).get('authorization');
     calls.push({
       url: String(url),
-      authorization: new Headers(init?.headers).get('authorization') ?? undefined,
+      ...(authorization === null ? {} : { authorization }),
     });
     return new Response(JSON.stringify({ five_hour: { utilization: 97, resets_at: RESET } }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
   }) as typeof fetch;
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = 'test-token';
+  process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'test-token';
   try {
     const windows = await fetchClaudeQuota({});
     assert.deepEqual(calls, [
@@ -117,30 +118,30 @@ test('fetchClaudeQuota sends the bearer token and maps the windows', async () =>
     ]);
   } finally {
     globalThis.fetch = originalFetch;
-    if (originalEnv === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    else process.env.CLAUDE_CODE_OAUTH_TOKEN = originalEnv;
+    if (originalEnv === undefined) delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+    else process.env['CLAUDE_CODE_OAUTH_TOKEN'] = originalEnv;
   }
 });
 
 test('fetchClaudeQuota without a token reports nothing and never calls out', async () => {
   const originalFetch = globalThis.fetch;
-  const originalEnv = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  const originalDir = process.env.CLAUDE_CONFIG_DIR;
+  const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+  const originalDir = process.env['CLAUDE_CONFIG_DIR'];
   let called = false;
   globalThis.fetch = (async () => {
     called = true;
     throw new Error('must not be called');
   }) as typeof fetch;
-  delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  process.env.CLAUDE_CONFIG_DIR = '/nonexistent-dirijen-test-config';
+  delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+  process.env['CLAUDE_CONFIG_DIR'] = '/nonexistent-dirijen-test-config';
   try {
     assert.deepEqual(await fetchClaudeQuota({}), []);
     assert.equal(called, false);
   } finally {
     globalThis.fetch = originalFetch;
-    if (originalEnv !== undefined) process.env.CLAUDE_CODE_OAUTH_TOKEN = originalEnv;
-    if (originalDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = originalDir;
+    if (originalEnv !== undefined) process.env['CLAUDE_CODE_OAUTH_TOKEN'] = originalEnv;
+    if (originalDir === undefined) delete process.env['CLAUDE_CONFIG_DIR'];
+    else process.env['CLAUDE_CONFIG_DIR'] = originalDir;
   }
 });
 
@@ -155,22 +156,22 @@ test('an isolated config dir reads ITS credential file, not the shell token', as
   );
   const authorizations: Array<string | undefined> = [];
   const originalFetch = globalThis.fetch;
-  const originalEnv = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
   globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     authorizations.push(new Headers(init?.headers).get('authorization') ?? undefined);
     return new Response(JSON.stringify({ five_hour: { utilization: 10, resets_at: RESET } }), {
       status: 200,
     });
   }) as typeof fetch;
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = 'shell-token';
+  process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'shell-token';
   try {
     const windows = await fetchClaudeQuota({ CLAUDE_CONFIG_DIR: dir });
     assert.deepEqual(authorizations, ['Bearer profile-token']);
     assert.equal(windows[0]?.usedPercent, 10);
   } finally {
     globalThis.fetch = originalFetch;
-    if (originalEnv === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    else process.env.CLAUDE_CODE_OAUTH_TOKEN = originalEnv;
+    if (originalEnv === undefined) delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+    else process.env['CLAUDE_CODE_OAUTH_TOKEN'] = originalEnv;
     await rm(dir, { recursive: true, force: true });
   }
 });

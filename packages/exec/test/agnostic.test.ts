@@ -20,8 +20,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { createDirijen } from '@dirijen/core';
-import type { AttentionRequestDraft, RunOptions } from '@dirijen/core/adapter';
+import type { AttentionRequestDraft, RunOptions } from '@dirijen/protocol/adapter';
+import { createDirijen } from '@dirijen/runtime';
 import { buildLaunch, defineExecAdapter, type ExecAdapterSpec, get, num, str } from '../src/index.ts';
 
 /**
@@ -70,17 +70,17 @@ const novelSpec = (agentPath: string): ExecAdapterSpec => ({
   rules: [
     {
       event: 'session.started',
-      when: (l) => l.kind === 'session',
+      when: (l) => l['kind'] === 'session',
       set: { sessionId: (l) => str(get(l, 'body', 'id')), cwd: (l) => str(get(l, 'body', 'dir')) },
     },
     {
       event: 'text.delta',
-      when: (l) => l.kind === 'chunk',
+      when: (l) => l['kind'] === 'chunk',
       set: { text: (l) => str(get(l, 'body', 'text')) },
     },
     {
       event: 'usage',
-      when: (l) => l.kind === 'stats',
+      when: (l) => l['kind'] === 'stats',
       set: {
         inputTokens: (l) => num(get(l, 'body', 'in')),
         outputTokens: (l) => num(get(l, 'body', 'out')),
@@ -88,7 +88,7 @@ const novelSpec = (agentPath: string): ExecAdapterSpec => ({
     },
     {
       event: 'turn.completed',
-      when: (l) => l.kind === 'end',
+      when: (l) => l['kind'] === 'end',
       set: { stopReason: (l) => str(get(l, 'body', 'why')) },
     },
   ],
@@ -170,7 +170,7 @@ test('B — resume uses the declared convention, never a hardcoded --resume', ()
 });
 
 // Guard tests whose own word lists legitimately name harnesses.
-const GUARD_VOCABULARY = new Set(['boundaries.test.ts']);
+const GUARD_VOCABULARY = new Set(['boundaries.test.ts', 'purity.test.ts']);
 
 const HARNESS_NAMES = [
   'claude',
@@ -250,14 +250,16 @@ async function findHarnessNames(code: string, file = 'x.ts'): Promise<string[]> 
   return hits;
 }
 
-test('C — no code in core names a specific harness', async () => {
-  // Core ships no harness: a harness may only be named in its own wrapper package.
+test('C — no code in the generic packages names a specific harness', async () => {
+  // The protocol and runtime shipped no harness: a harness may only be named in its own wrapper package.
   const { readdir, readFile } = await import('node:fs/promises');
   const SRCS = [
     new URL('../src/', import.meta.url).pathname,
-    new URL('../../core/src/', import.meta.url).pathname,
+    new URL('../../protocol/src/', import.meta.url).pathname,
+    new URL('../../runtime/src/', import.meta.url).pathname,
     new URL('../../acp/src/', import.meta.url).pathname,
-    new URL('../../core/test/', import.meta.url).pathname,
+    new URL('../../protocol/test/', import.meta.url).pathname,
+    new URL('../../runtime/test/', import.meta.url).pathname,
   ];
 
   async function collect(dir: string): Promise<string[]> {
@@ -279,13 +281,15 @@ test('C — no code in core names a specific harness', async () => {
   assert.deepEqual(offenders, [], 'generic code must not name a harness');
 });
 
-test('C1 — not even a comment in core or exec names a harness', async () => {
+test('C1 — not even a comment in the generic packages names a harness', async () => {
   const { readdir, readFile } = await import('node:fs/promises');
   const SRCS = [
     new URL('../src/', import.meta.url).pathname,
-    new URL('../../core/src/', import.meta.url).pathname,
+    new URL('../../protocol/src/', import.meta.url).pathname,
+    new URL('../../runtime/src/', import.meta.url).pathname,
     new URL('../../acp/src/', import.meta.url).pathname,
-    new URL('../../core/test/', import.meta.url).pathname,
+    new URL('../../protocol/test/', import.meta.url).pathname,
+    new URL('../../runtime/test/', import.meta.url).pathname,
   ];
   const offenders: string[] = [];
   for (const SRC of SRCS) {
@@ -302,7 +306,7 @@ test('C1 — not even a comment in core or exec names a harness', async () => {
       });
     }
   }
-  assert.deepEqual(offenders, [], 'core and exec must not name a harness, even in prose');
+  assert.deepEqual(offenders, [], 'generic packages must not name a harness, even in prose');
 });
 
 test('C2 — the guard catches the evasions a text regex missed', async () => {
@@ -317,11 +321,12 @@ test('C2 — the guard catches the evasions a text regex missed', async () => {
   assert.ok(!(await flagged(`const agency = 'legacy';`)), 'no false positive on substrings');
 });
 
-test('C3 — dual-runtime packages (core, exec, acp) contain no static bun: imports', async () => {
+test('C3 — dual-runtime packages (protocol, runtime, exec, acp) contain no static bun: imports', async () => {
   const { readdir, readFile } = await import('node:fs/promises');
   const SRCS = [
     new URL('../src/', import.meta.url).pathname,
-    new URL('../../core/src/', import.meta.url).pathname,
+    new URL('../../protocol/src/', import.meta.url).pathname,
+    new URL('../../runtime/src/', import.meta.url).pathname,
     new URL('../../acp/src/', import.meta.url).pathname,
   ];
   const offenders: string[] = [];
@@ -358,7 +363,7 @@ test('D — a question vocabulary is a function, so any harness shape maps', () 
       kind: 'question',
       behaviour: 'turn-ending',
       title: label,
-      questions: [{ id: 'q1', prompt: label, options }],
+      questions: [{ id: 'q1', prompt: label, ...(options !== undefined ? { options } : {}) }],
       canDefer: true,
     };
   };
@@ -421,11 +426,11 @@ test('D — a question vocabulary is a function, so any harness shape maps', () 
 test('E — a hand-written TS adapter (T2) needs no manifest and no core change', async () => {
   // The second escape hatch: when a harness is too irregular for TOML, you write
   // an AgentAdapter in TS. The generic code is untouched either way.
-  const { CONTRACT_VERSION } = await import('@dirijen/core/adapter');
+  const { CONTRACT_VERSION } = await import('@dirijen/protocol/adapter');
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-t2-'));
 
   /** A minimal but complete adapter: 40 lines, no manifest. */
-  const bespoke: import('@dirijen/core/adapter').AgentAdapter = {
+  const bespoke: import('@dirijen/protocol/adapter').AgentAdapter = {
     contract: CONTRACT_VERSION,
     id: 'bespoke',
     name: 'Bespoke (TS)',

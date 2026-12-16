@@ -12,11 +12,11 @@
  */
 import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
 import {
+  type AdapterCtx,
   type AdapterLaunchOptions,
   type AgentAdapter,
-  type CoreCtx,
   withLaunchEnv,
-} from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
 import { agySpec, listAgyCommands } from './agy.ts';
 import { readAgyHistory } from './agy-history.ts';
 import { listAgyMcpServers } from './agy-mcp.ts';
@@ -37,11 +37,14 @@ export interface AgyAdapterOptions extends AdapterLaunchOptions {
  * maps session traffic, quota is an account question asked of the CLI itself.
  */
 function withQuota(adapter: AgentAdapter, opts: AgyQuotaOptions): AgentAdapter {
-  return { ...adapter, quota: (env) => readAgyQuota({ ...opts, env }) };
+  return {
+    ...adapter,
+    quota: (env) => readAgyQuota({ ...opts, ...(env === undefined ? {} : { env }) }),
+  };
 }
 
 /** The `agy` adapter. Pass a context to share the runtime's logging or fakes. */
-export const createAgyAdapter = (deps: { ctx?: CoreCtx } = {}): AgentAdapter =>
+export const createAgyAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter =>
   withQuota(defineAcpAdapter(agySpec, deps), deps.ctx ? { ctx: deps.ctx } : {});
 
 /** The spec with the caller's launch settings folded in. */
@@ -73,12 +76,31 @@ function agySpecFor(options: AgyAdapterOptions): AcpAdapterSpec {
   return {
     ...agySpec,
     argv: [binary, ...baseArgs, ...extra],
-    probe: { ...agySpec.probe, binary, auth: probeAuth },
+    probe: {
+      ...agySpec.probe,
+      binary,
+      ...(probeAuth === undefined ? {} : { auth: probeAuth }),
+    },
     login: { argv: loginArgs },
-    nativeSessions: (opts) => listAgyConversations({ ...opts, binary, appDataDir }),
-    nativeHistory: (opts) => readAgyHistory({ ...opts, appDataDir }),
-    mcpServers: (mcpOpts) => listAgyMcpServers({ env: mcpOpts.env, binary, appDataDir }),
-    listCommands: (cmdOpts) => listAgyCommands({ cwd: cmdOpts.cwd, env: cmdOpts.env, appDataDir }),
+    nativeSessions: (opts) =>
+      listAgyConversations({
+        ...opts,
+        binary,
+        ...(appDataDir === undefined ? {} : { appDataDir }),
+      }),
+    nativeHistory: (opts) => readAgyHistory({ ...opts, ...(appDataDir === undefined ? {} : { appDataDir }) }),
+    mcpServers: (mcpOpts) =>
+      listAgyMcpServers({
+        ...(mcpOpts.env === undefined ? {} : { env: mcpOpts.env }),
+        binary,
+        ...(appDataDir === undefined ? {} : { appDataDir }),
+      }),
+    listCommands: (cmdOpts) =>
+      listAgyCommands({
+        ...(cmdOpts.cwd === undefined ? {} : { cwd: cmdOpts.cwd }),
+        ...(cmdOpts.env === undefined ? {} : { env: cmdOpts.env }),
+        ...(appDataDir === undefined ? {} : { appDataDir }),
+      }),
   };
 }
 

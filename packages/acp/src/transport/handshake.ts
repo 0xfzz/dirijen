@@ -6,15 +6,16 @@
  * is a small function, so the sequence reads top to bottom in `establishSession`
  * and each rule is refused in one place.
  */
+
+import { classifyResumeError } from '@dirijen/adapter-utils';
 import type {
   AgentEvent,
   ConfigOption,
   McpServerSpec,
   PermissionMode,
   RunOptions,
-} from '@dirijen/core/adapter';
-import { DirijenError, ModelError } from '@dirijen/core/adapter';
-import { classifyResumeError } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
+import { DirijenError, ModelError } from '@dirijen/protocol/adapter';
 import type { ModeLaunchSpec } from '../spec.ts';
 import {
   ACP_PROTOCOL_VERSION,
@@ -79,7 +80,7 @@ export interface EstablishedSession {
 }
 
 const errorMessage = (reply: RpcMessage): string =>
-  String(asRecord(reply.error)?.message ?? JSON.stringify(reply.error));
+  String(asRecord(reply.error)?.['message'] ?? JSON.stringify(reply.error));
 
 /** A transport the agent did not advertise MUST NOT be sent: stdio is the baseline. */
 function assertMcpTransports(servers: McpServerSpec[] | undefined, negotiated: NegotiatedCapabilities): void {
@@ -213,7 +214,7 @@ export function adoptedConfigOptions(
   source: unknown,
   map: (source: unknown) => ConfigOption[],
 ): ConfigOption[] | undefined {
-  return Array.isArray(asRecord(source)?.configOptions) ? map(source) : undefined;
+  return Array.isArray(asRecord(source)?.['configOptions']) ? map(source) : undefined;
 }
 
 /**
@@ -344,7 +345,7 @@ export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): 
 
   const reply = await openSession(rpc, opts, negotiated, mcpServersToAcp(opts.mcpServers));
   const result = asRecord(reply.result);
-  const sessionId = String(result?.sessionId ?? opts.resume ?? opts.fork ?? '');
+  const sessionId = String(result?.['sessionId'] ?? opts.resume ?? opts.fork ?? '');
   if (!sessionId) throw new DirijenError('ADAPTER_FAILED', 'ACP session could not be established');
 
   const offered = opts.models?.fromHandshake?.(reply.result) ?? { available: [] };
@@ -395,9 +396,9 @@ export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): 
 
   // The modes the agent offers, in ITS vocabulary: the only honest source, since
   // our canonical ids (`ask`, `bypass`) are not ones an agent will accept.
-  const offeredModes = modesFromSession(result?.modes);
+  const offeredModes = modesFromSession(result?.['modes']);
   await applyMode(rpc, opts, sessionId, offeredModes);
-  const rawCurrent = asRecord(result?.modes)?.currentModeId;
+  const rawCurrent = asRecord(result?.['modes'])?.['currentModeId'];
 
   return {
     sessionId,
@@ -409,7 +410,7 @@ export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): 
     ...(opts.extraModes && opts.extraModes.length > 0 ? { extraModes: opts.extraModes } : {}),
     currentMode: typeof rawCurrent === 'string' ? rawCurrent : undefined,
     configOptions,
-    thoughtOptionId: thoughtOption?.id,
+    ...(thoughtOption?.id !== undefined ? { thoughtOptionId: thoughtOption.id } : {}),
     effortUnsupported,
   };
 }

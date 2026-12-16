@@ -9,8 +9,8 @@
  */
 import { type FileHandle, open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { NativeSessionInfo } from '@dirijen/core/adapter';
 import { extractTextBlocks, isRecord, resolveConfigDir, truncateSessionTitle } from '@dirijen/exec';
+import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
 
 /** How much of a transcript is read to find its title. Titles are near the top. */
 const TITLE_SCAN_BYTES = 64 * 1024;
@@ -49,19 +49,23 @@ export function describeHead(text: string): { title?: string; cwd?: string } {
       continue;
     }
     if (!isRecord(parsed)) continue;
-    if (parsed.type === 'summary' && typeof parsed.summary === 'string') summary = parsed.summary;
-    if (prompt === undefined && parsed.type === 'last-prompt' && typeof parsed.lastPrompt === 'string') {
-      prompt = parsed.lastPrompt;
+    if (parsed['type'] === 'summary' && typeof parsed['summary'] === 'string') summary = parsed['summary'];
+    if (
+      prompt === undefined &&
+      parsed['type'] === 'last-prompt' &&
+      typeof parsed['lastPrompt'] === 'string'
+    ) {
+      prompt = parsed['lastPrompt'];
     }
-    if (prompt === undefined && parsed.type === 'user' && isRecord(parsed.message)) {
-      prompt = userText(parsed.message.content);
+    if (prompt === undefined && parsed['type'] === 'user' && isRecord(parsed['message'])) {
+      prompt = userText(parsed['message']['content']);
     }
     // The transcript records the directory it ran in (`cwd`, on 248 of one file's
     // lines), which is the only trustworthy source for it: the project DIRECTORY
     // NAME is lossy (every non-alphanumeric becomes '-'), so it cannot be decoded
     // back and must never be guessed from.
-    if (cwd === undefined && typeof parsed.cwd === 'string' && parsed.cwd.trim() !== '') {
-      cwd = parsed.cwd;
+    if (cwd === undefined && typeof parsed['cwd'] === 'string' && parsed['cwd'].trim() !== '') {
+      cwd = parsed['cwd'];
     }
   }
   const capped = truncateSessionTitle(summary ?? prompt);
@@ -102,7 +106,7 @@ export async function listClaudeSessions(opts: {
   env?: Record<string, string>;
 }): Promise<NativeSessionInfo[]> {
   const configDir = resolveConfigDir({
-    env: opts.env,
+    ...(opts.env === undefined ? {} : { env: opts.env }),
     envVar: 'CLAUDE_CONFIG_DIR',
     defaultSubpath: '.claude',
   });

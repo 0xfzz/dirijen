@@ -10,8 +10,18 @@
  * remaining fraction (a nominal full bucket) is not a measurement. Clients
  * show it as not in effect rather than dropping the window altogether.
  */
-import { type CoreCtx, createCtx, type QuotaWindow } from '@dirijen/core/adapter';
-import { createCoreCliRunner, epochMillis, get, num, obj, quotaStatusForPercent, str } from '@dirijen/exec';
+
+import {
+  createCoreCliRunner,
+  epochMillis,
+  get,
+  num,
+  obj,
+  quotaStatusForPercent,
+  str,
+} from '@dirijen/adapter-utils';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, QuotaWindow } from '@dirijen/protocol/adapter';
 
 /**
  * Fixed durations only. A "monthly" bucket is a calendar month, not a fixed
@@ -32,29 +42,35 @@ export function quotaWindowsFromAgyUsage(payload: unknown): QuotaWindow[] {
   for (const rawGroup of groups) {
     const group = obj(rawGroup);
     if (group === undefined) continue;
-    const groupName = str(group.name);
-    const buckets = Array.isArray(group.buckets) ? group.buckets : [];
+    const groupName = str(group['name']);
+    const buckets = Array.isArray(group['buckets']) ? group['buckets'] : [];
     for (const rawBucket of buckets) {
       const bucket = obj(rawBucket);
       if (bucket === undefined) continue;
-      const windowName = str(bucket.window);
+      const windowName = str(bucket['window']);
+      // hasOwn: a provider-supplied window name like "constructor" must not
+      // resolve through Object.prototype to a non-numeric windowSeconds.
+      const windowSeconds =
+        windowName !== undefined && Object.hasOwn(WINDOW_SECONDS, windowName)
+          ? WINDOW_SECONDS[windowName]
+          : undefined;
       const base = {
-        limitType: [groupName, windowName].filter(Boolean).join(' ') || str(bucket.id) || 'quota',
-        ...(windowName !== undefined && WINDOW_SECONDS[windowName] !== undefined
-          ? { windowSeconds: WINDOW_SECONDS[windowName] }
-          : {}),
+        limitType: [groupName, windowName].filter(Boolean).join(' ') || str(bucket['id']) || 'quota',
+        ...(windowSeconds !== undefined ? { windowSeconds } : {}),
       };
-      if (bucket.disabled === true) {
+      if (bucket['disabled'] === true) {
         // Not in effect right now: no percent (the bucket's nominal full
         // fraction would read as "nothing used", which is not a measurement).
         windows.push({ status: 'allowed', ...base, disabled: true });
         continue;
       }
-      const remaining = num(bucket.remaining_fraction) ?? num(bucket.remainingFraction);
+      const remaining = num(bucket['remaining_fraction']) ?? num(bucket['remainingFraction']);
       if (remaining === undefined) continue;
       const usedPercent = Math.round(Math.min(100, Math.max(0, (1 - remaining) * 100)));
       const resetsAt =
-        epochMillis(bucket.reset_time) ?? epochMillis(bucket.resetTime) ?? epochMillis(bucket.resetsAt);
+        epochMillis(bucket['reset_time']) ??
+        epochMillis(bucket['resetTime']) ??
+        epochMillis(bucket['resetsAt']);
       windows.push({
         status: quotaStatusForPercent(usedPercent),
         ...base,
@@ -67,7 +83,7 @@ export function quotaWindowsFromAgyUsage(payload: unknown): QuotaWindow[] {
 }
 
 export interface AgyQuotaOptions {
-  ctx?: CoreCtx;
+  ctx?: AdapterCtx;
   binary?: string;
   appDataDir?: string;
   env?: Record<string, string>;
@@ -81,7 +97,10 @@ export async function readAgyQuota(opts: AgyQuotaOptions = {}): Promise<QuotaWin
     const args = ['usage', '--json'];
     const appDataDir = opts.appDataDir?.trim();
     if (appDataDir) args.push('--app-data-dir', appDataDir);
-    const { exitCode, stdout } = await run(opts.binary ?? 'agy', args, { env: opts.env, timeoutMs: 15_000 });
+    const { exitCode, stdout } = await run(opts.binary ?? 'agy', args, {
+      ...(opts.env === undefined ? {} : { env: opts.env }),
+      timeoutMs: 15_000,
+    });
     if (exitCode !== 0) return [];
     return quotaWindowsFromAgyUsage(JSON.parse(stdout) as unknown);
   } catch {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCtx } from '@dirijen/core/adapter';
+import { createCtx } from '@dirijen/platform';
 import { runExec } from '../src/index.ts';
 
 const ctx = createCtx({ quiet: true });

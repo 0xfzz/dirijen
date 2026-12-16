@@ -1,13 +1,7 @@
 /**
  * Pure event and approval mapping for `codex app-server`.
  */
-import type {
-  AgentEvent,
-  AttentionOutcome,
-  AttentionRequestDraft,
-  QuotaWindow,
-  ToolKind,
-} from '@dirijen/core/adapter';
+
 import {
   classifyFailureMessage,
   epochMillis,
@@ -17,6 +11,13 @@ import {
   quotaStatusForPercent,
   str,
 } from '@dirijen/exec';
+import type {
+  AgentEvent,
+  AttentionOutcome,
+  AttentionRequestDraft,
+  QuotaWindow,
+  ToolKind,
+} from '@dirijen/protocol/adapter';
 import type { RpcServerRequest } from './rpc.ts';
 
 /** The four answers a command or file approval accepts, in the server's own words. */
@@ -52,8 +53,8 @@ type ApprovalBuilder = (request: RpcServerRequest, params: Record<string, unknow
 
 const APPROVAL_BUILDERS: Readonly<Record<string, ApprovalBuilder>> = {
   'item/commandExecution/requestApproval': (request, params) => {
-    const command = str(params.command);
-    const reason = str(params.reason);
+    const command = str(params['command']);
+    const reason = str(params['reason']);
     return {
       kind: 'permission',
       behaviour: 'blocking',
@@ -66,7 +67,7 @@ const APPROVAL_BUILDERS: Readonly<Record<string, ApprovalBuilder>> = {
     };
   },
   'item/fileChange/requestApproval': (request, params) => {
-    const reason = str(params.reason);
+    const reason = str(params['reason']);
     return {
       kind: 'permission',
       behaviour: 'blocking',
@@ -82,7 +83,11 @@ const APPROVAL_BUILDERS: Readonly<Record<string, ApprovalBuilder>> = {
 
 /** A server approval request -> an attention draft, or `null` for a request we do not model. */
 export function approvalDraft(request: RpcServerRequest): AttentionRequestDraft | null {
-  const builder = APPROVAL_BUILDERS[request.method];
+  // hasOwn, not a plain index: inherited Object.prototype keys ("valueOf",
+  // "constructor", ...) must read as unmodeled methods, not as builders.
+  const builder = Object.hasOwn(APPROVAL_BUILDERS, request.method)
+    ? APPROVAL_BUILDERS[request.method]
+    : undefined;
   return builder ? builder(request, obj(request.params) ?? {}) : null;
 }
 
@@ -104,13 +109,13 @@ type ItemHandler = (item: Record<string, unknown>, id: string) => AgentEvent[];
 
 const ITEM_START_HANDLERS: Readonly<Record<string, ItemHandler>> = {
   commandExecution: (item, id) => {
-    const command = commandText(item.command);
+    const command = commandText(item['command']);
     return [{ type: 'tool.call', id, name: 'shell', input: { command }, title: command, kind: 'execute' }];
   },
   fileChange: (item, id) => {
-    const changes = Array.isArray(item.changes) ? item.changes : [];
+    const changes = Array.isArray(item['changes']) ? item['changes'] : [];
     const locations = changes
-      .map((change) => str(obj(change)?.path))
+      .map((change) => str(obj(change)?.['path']))
       .filter((path): path is string => path !== undefined)
       .map((path) => ({ path }));
     return [{ type: 'tool.call', id, name: 'apply_patch', kind: 'edit' as ToolKind, locations }];
@@ -119,35 +124,38 @@ const ITEM_START_HANDLERS: Readonly<Record<string, ItemHandler>> = {
     {
       type: 'tool.call',
       id,
-      name: `${str(item.server) ?? 'mcp'}/${str(item.tool) ?? 'tool'}`,
-      input: item.arguments,
+      name: `${str(item['server']) ?? 'mcp'}/${str(item['tool']) ?? 'tool'}`,
+      input: item['arguments'],
       kind: 'other',
     },
   ],
   dynamicToolCall: (item, id) => [
-    { type: 'tool.call', id, name: str(item.tool) ?? 'tool', input: item.arguments, kind: 'other' },
+    { type: 'tool.call', id, name: str(item['tool']) ?? 'tool', input: item['arguments'], kind: 'other' },
   ],
   webSearch: (item, id) => [
-    { type: 'tool.call', id, name: 'web_search', input: { query: str(item.query) }, kind: 'search' },
+    { type: 'tool.call', id, name: 'web_search', input: { query: str(item['query']) }, kind: 'search' },
   ],
-  collabAgentToolCall: (item, id) => [{ type: 'subagent.started', agentId: id, title: str(item.tool) }],
+  collabAgentToolCall: (item, id) => {
+    const title = str(item['tool']);
+    return [{ type: 'subagent.started', agentId: id, ...(title === undefined ? {} : { title }) }];
+  },
 };
 
 /** A thread item that just STARTED -> the tool call it opens, if it is one. */
 function callFromItem(item: Record<string, unknown>): AgentEvent[] {
-  const type = str(item.type);
-  const handler = type ? ITEM_START_HANDLERS[type] : undefined;
-  return handler ? handler(item, str(item.id) ?? '') : [];
+  const type = str(item['type']);
+  const handler = type && Object.hasOwn(ITEM_START_HANDLERS, type) ? ITEM_START_HANDLERS[type] : undefined;
+  return handler ? handler(item, str(item['id']) ?? '') : [];
 }
 
 const closeExternalToolCall: ItemHandler = (item, id) => {
-  const failed = item.error !== null && item.error !== undefined;
-  const result = item.result ?? item.contentItems ?? (failed ? item.error : undefined);
+  const failed = item['error'] !== null && item['error'] !== undefined;
+  const result = item['result'] ?? item['contentItems'] ?? (failed ? item['error'] : undefined);
   return [
     {
       type: 'tool.result',
       id,
-      status: failed || item.success === false ? 'failed' : 'ok',
+      status: failed || item['success'] === false ? 'failed' : 'ok',
       result,
     },
   ];
@@ -155,11 +163,11 @@ const closeExternalToolCall: ItemHandler = (item, id) => {
 
 const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
   commandExecution: (item, id) => {
-    const exitCode = num(item.exitCode);
+    const exitCode = num(item['exitCode']);
     const status =
-      item.status === 'declined'
+      item['status'] === 'declined'
         ? 'declined'
-        : item.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
+        : item['status'] === 'failed' || (exitCode !== undefined && exitCode !== 0)
           ? 'failed'
           : 'ok';
     return [
@@ -167,27 +175,27 @@ const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
         type: 'tool.result',
         id,
         status,
-        result: { exitCode, output: str(item.aggregatedOutput) },
+        result: { exitCode, output: str(item['aggregatedOutput']) },
       },
     ];
   },
   fileChange: (item, id) => {
-    const changes = Array.isArray(item.changes) ? item.changes : [];
+    const changes = Array.isArray(item['changes']) ? item['changes'] : [];
     const diffs: AgentEvent[] = changes.map((raw) => {
       const change = obj(raw) ?? {};
-      const kind = str(obj(change.kind)?.type) ?? 'update';
-      const unified = str(change.diff);
-      const path = str(change.path) ?? '';
+      const kind = str(obj(change['kind'])?.['type']) ?? 'update';
+      const unified = str(change['diff']);
+      const path = str(change['path']) ?? '';
       return {
         type: 'diff',
         toolId: id,
         path,
-        change: KIND[kind] ?? 'edit',
+        change: (Object.hasOwn(KIND, kind) ? KIND[kind] : undefined) ?? 'edit',
         ...(unified === undefined ? {} : { unified }),
       };
     });
-    const status = item.status === 'declined' ? 'declined' : item.status === 'failed' ? 'failed' : 'ok';
-    const errDetail = item.error ?? str(item.reason) ?? undefined;
+    const status = item['status'] === 'declined' ? 'declined' : item['status'] === 'failed' ? 'failed' : 'ok';
+    const errDetail = item['error'] ?? str(item['reason']) ?? undefined;
     return [
       ...diffs,
       {
@@ -202,15 +210,16 @@ const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
   dynamicToolCall: closeExternalToolCall,
   webSearch: (_item, id) => [{ type: 'tool.result', id, status: 'ok' }],
   collabAgentToolCall: (item, id) => [
-    { type: 'subagent.finished', agentId: id, status: item.status === 'failed' ? 'failed' : 'ok' },
+    { type: 'subagent.finished', agentId: id, status: item['status'] === 'failed' ? 'failed' : 'ok' },
   ],
 };
 
 /** A thread item that just COMPLETED -> its results, diffs and closing events. */
 function closeFromItem(item: Record<string, unknown>): AgentEvent[] {
-  const type = str(item.type);
-  const handler = type ? ITEM_COMPLETE_HANDLERS[type] : undefined;
-  return handler ? handler(item, str(item.id) ?? '') : [];
+  const type = str(item['type']);
+  const handler =
+    type && Object.hasOwn(ITEM_COMPLETE_HANDLERS, type) ? ITEM_COMPLETE_HANDLERS[type] : undefined;
+  return handler ? handler(item, str(item['id']) ?? '') : [];
 }
 
 /**
@@ -222,7 +231,7 @@ function plainMessage(raw: unknown): string {
   if (!text.startsWith('{')) return text;
   try {
     const body = obj(JSON.parse(text)) ?? {};
-    return str(obj(body.error)?.message) ?? str(body.message) ?? text;
+    return str(obj(body['error'])?.['message']) ?? str(body['message']) ?? text;
   } catch {
     return text;
   }
@@ -230,12 +239,12 @@ function plainMessage(raw: unknown): string {
 
 type NotificationHandler = (params: Record<string, unknown>) => AgentEvent[];
 
-const thinkingDelta: NotificationHandler = (p) => [{ type: 'thinking.delta', text: str(p.delta) ?? '' }];
+const thinkingDelta: NotificationHandler = (p) => [{ type: 'thinking.delta', text: str(p['delta']) ?? '' }];
 const toolProgress: NotificationHandler = (p) => [
-  { type: 'tool.progress', id: str(p.itemId) ?? '', output: str(p.delta) ?? '' },
+  { type: 'tool.progress', id: str(p['itemId']) ?? '', output: str(p['delta']) ?? '' },
 ];
 const warningNotice: NotificationHandler = (p) => {
-  const message = str(p.message) ?? str(p.summary);
+  const message = str(p['message']) ?? str(p['summary']);
   return message ? [{ type: 'notice', level: 'warning', message }] : [];
 };
 
@@ -255,11 +264,11 @@ export function quotaWindowsFromSnapshot(snapshotValue: unknown): QuotaWindow[] 
   for (const slot of ['primary', 'secondary'] as const) {
     const raw = obj(snapshot[slot]);
     if (raw === undefined) continue;
-    const usedPercent = num(raw.usedPercent);
-    const minutes = num(raw.windowDurationMins);
+    const usedPercent = num(raw['usedPercent']);
+    const minutes = num(raw['windowDurationMins']);
     const windowSeconds = minutes === undefined ? undefined : minutes * 60;
-    const resetsAt = epochMillis(raw.resetsAt);
-    const label = str(raw.limitName) ?? str(raw.limitType) ?? str(raw.name);
+    const resetsAt = epochMillis(raw['resetsAt']);
+    const label = str(raw['limitName']) ?? str(raw['limitType']) ?? str(raw['name']);
     if (
       usedPercent === undefined &&
       resetsAt === undefined &&
@@ -291,26 +300,29 @@ const quotaUpdated: NotificationHandler = (p) => {
 };
 
 const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
-  'turn/started': (p) => [{ type: 'turn.started', turnId: str(obj(p.turn)?.id) }],
+  'turn/started': (p) => {
+    const turnId = str(obj(p['turn'])?.['id']);
+    return [{ type: 'turn.started', ...(turnId === undefined ? {} : { turnId }) }];
+  },
   'turn/completed': (p) => {
-    const status = str(obj(p.turn)?.status);
+    const status = str(obj(p['turn'])?.['status']);
     const stopReason = status === 'completed' ? 'end_turn' : status === 'interrupted' ? 'cancelled' : 'error';
     return [{ type: 'turn.completed', stopReason }];
   },
-  'item/agentMessage/delta': (p) => [{ type: 'text.delta', text: str(p.delta) ?? '' }],
+  'item/agentMessage/delta': (p) => [{ type: 'text.delta', text: str(p['delta']) ?? '' }],
   'item/reasoning/textDelta': thinkingDelta,
   'item/reasoning/summaryTextDelta': thinkingDelta,
   'item/commandExecution/outputDelta': toolProgress,
   'item/fileChange/outputDelta': toolProgress,
-  'item/started': (p) => callFromItem(obj(p.item) ?? {}),
-  'item/completed': (p) => closeFromItem(obj(p.item) ?? {}),
+  'item/started': (p) => callFromItem(obj(p['item']) ?? {}),
+  'item/completed': (p) => closeFromItem(obj(p['item']) ?? {}),
   'thread/tokenUsage/updated': (p) => {
-    const usage = obj(p.tokenUsage) ?? {};
-    const last = obj(usage.last) ?? {};
-    const input = num(last.inputTokens);
-    const output = num(last.outputTokens);
-    const cached = num(last.cachedInputTokens);
-    const reasoning = num(last.reasoningOutputTokens);
+    const usage = obj(p['tokenUsage']) ?? {};
+    const last = obj(usage['last']) ?? {};
+    const input = num(last['inputTokens']);
+    const output = num(last['outputTokens']);
+    const cached = num(last['cachedInputTokens']);
+    const reasoning = num(last['reasoningOutputTokens']);
     /**
      * What the window HELD, which is this request's own total.
      *
@@ -321,8 +333,9 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
      * recent request — the same figure codex's own auto-compaction measures.
      */
     const contextTokens =
-      num(last.totalTokens) ??
+      num(last['totalTokens']) ??
       (input === undefined && output === undefined ? undefined : (input ?? 0) + (output ?? 0));
+    const modelContextWindow = num(usage['modelContextWindow']);
     return [
       {
         type: 'usage',
@@ -333,20 +346,18 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
         ...(cached === undefined ? {} : { cachedInputTokens: cached }),
         ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
         ...(contextTokens === undefined ? {} : { contextTokens }),
-        ...(num(usage.modelContextWindow) === undefined
-          ? {}
-          : { contextWindow: num(usage.modelContextWindow) }),
+        ...(modelContextWindow === undefined ? {} : { contextWindow: modelContextWindow }),
       },
     ];
   },
   'thread/compacted': () => [{ type: 'compaction', status: 'completed' }],
   'thread/name/updated': (p) => {
-    const title = str(p.threadName);
+    const title = str(p['threadName']);
     return title ? [{ type: 'session.info', title }] : [];
   },
   error: (p) => {
-    const message = plainMessage(obj(p.error)?.message);
-    if (p.willRetry === true) {
+    const message = plainMessage(obj(p['error'])?.['message']);
+    if (p['willRetry'] === true) {
       return [{ type: 'retry', attempt: 1, reason: message, willRetry: true }];
     }
     // Non-fatal: the turn's own `turn/completed` decides how it ends.
@@ -364,12 +375,12 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
  * we do not model become `raw`, never dropped.
  */
 export function eventsFromNotification(method: string, params: unknown): AgentEvent[] {
-  const handler = NOTIFICATION_HANDLERS[method];
+  const handler = Object.hasOwn(NOTIFICATION_HANDLERS, method) ? NOTIFICATION_HANDLERS[method] : undefined;
   return handler ? handler(obj(params) ?? {}) : [];
 }
 
 /** Thread-scoped notifications this session cares about (everything else is another thread's). */
-export const threadOf = (params: unknown): string | undefined => str(obj(params)?.threadId);
+export const threadOf = (params: unknown): string | undefined => str(obj(params)?.['threadId']);
 
 /**
  * Notifications that carry no conversation content and need no event: their absence

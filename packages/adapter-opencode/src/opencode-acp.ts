@@ -29,8 +29,8 @@ import {
   eventsFromUpdate,
   type SubagentFrame,
 } from '@dirijen/acp';
-import type { AgentAdapter, AgentEvent, AttentionRequestDraft, CoreCtx } from '@dirijen/core/adapter';
 import { get, obj, str } from '@dirijen/exec';
+import type { AdapterCtx, AgentAdapter, AgentEvent, AttentionRequestDraft } from '@dirijen/protocol/adapter';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeMcpServers } from './opencode-mcp.ts';
@@ -41,7 +41,7 @@ import { listOpencodeSessions } from './opencode-sessions.ts';
  * sessions) put the lifecycle in vendor metadata on a session info frame.
  */
 function compactionFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
-  const meta = obj(update._meta);
+  const meta = obj(update['_meta']);
   const marker = meta ? obj(meta['opencode/compaction']) : undefined;
   if (!marker) return null;
   return compactionEvents(marker);
@@ -66,12 +66,12 @@ function modelConfigOption(result: unknown): unknown {
  */
 export function opencodeChildFrame(params: unknown): SubagentFrame | null {
   const frame = obj(params);
-  const agentId = str(frame?.childSessionId);
+  const agentId = str(frame?.['childSessionId']);
   if (!frame || !agentId) return null;
-  const title = str(frame.title);
+  const title = str(frame['title']);
 
-  if (frame.type === 'status') {
-    const status = String(frame.status ?? '');
+  if (frame['type'] === 'status') {
+    const status = str(frame['status']);
     if (status === 'completed' || status === 'failed' || status === 'interrupted') {
       return {
         agentId,
@@ -91,8 +91,8 @@ export function opencodeChildFrame(params: unknown): SubagentFrame | null {
     return { agentId, events: [{ type: 'subagent.started', agentId, ...(title ? { title } : {}) }] };
   }
 
-  if (frame.type !== 'update') return null;
-  const update = obj(frame.update);
+  if (frame['type'] !== 'update') return null;
+  const update = obj(frame['update']);
   if (!update) return null;
   return {
     agentId,
@@ -116,16 +116,16 @@ function childSessionMarker(update: Record<string, unknown>): AgentEvent[] | nul
  * a dead one. The same frame with a `null` marker clears the notice.
  */
 function retryFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
-  const meta = obj(update._meta);
+  const meta = obj(update['_meta']);
   if (!meta || !('opencode/retry' in meta)) return null;
   const retry = obj(meta['opencode/retry']);
   if (!retry) return [];
-  const error = obj(retry.error);
+  const error = obj(retry['error']);
   return [
     {
       type: 'retry',
-      attempt: typeof retry.attempt === 'number' ? retry.attempt : 1,
-      reason: str(error?.message) ?? str(error?.type) ?? 'the request failed',
+      attempt: typeof retry['attempt'] === 'number' ? retry['attempt'] : 1,
+      reason: str(error?.['message']) ?? str(error?.['type']) ?? 'the request failed',
       willRetry: true,
     },
   ];
@@ -150,19 +150,19 @@ function updateTexts(record: Record<string, unknown>): string[] {
     if (text) texts.push(text);
     const rec = obj(value);
     if (rec) {
-      const own = str(rec.text) ?? str(obj(rec.content)?.text) ?? str(rec.output);
+      const own = str(rec['text']) ?? str(obj(rec['content'])?.['text']) ?? str(rec['output']);
       if (own) texts.push(own);
     }
   };
-  if (Array.isArray(record.content)) {
-    for (const item of record.content) {
+  if (Array.isArray(record['content'])) {
+    for (const item of record['content']) {
       push(item);
-      push(obj(item)?.content);
+      push(obj(item)?.['content']);
     }
   } else {
-    push(record.content);
+    push(record['content']);
   }
-  push(record.rawOutput);
+  push(record['rawOutput']);
   return texts;
 }
 
@@ -179,22 +179,24 @@ function updateTexts(record: Record<string, unknown>): string[] {
  * oldest open task.
  */
 export function backgroundFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
-  const kind = String(update.sessionUpdate ?? '');
-  if (kind === 'tool_call_update' && String(update.status ?? '') === 'completed') {
-    if (update.kind !== undefined && update.kind !== 'execute') return null;
-    const meta = obj(obj(update.rawOutput)?.metadata);
+  // `str()` (typeof-guarded), never `String(...)`: hostile wire values like
+  // `{toString: false}` throw on coercion in some engines.
+  const kind = str(update['sessionUpdate']);
+  if (kind === 'tool_call_update' && str(update['status']) === 'completed') {
+    if (update['kind'] !== undefined && update['kind'] !== 'execute') return null;
+    const meta = obj(obj(update['rawOutput'])?.['metadata']);
     if (
       meta !== undefined &&
-      ((meta.status !== undefined && meta.status !== 'running') || typeof meta.exit === 'number')
+      ((meta['status'] !== undefined && meta['status'] !== 'running') || typeof meta['exit'] === 'number')
     ) {
       return null;
     }
     const texts = updateTexts(update);
     const joined = texts.join('\n');
-    const shellIdFromMeta = str(meta?.status) === 'running' ? str(meta?.shellID) : undefined;
+    const shellIdFromMeta = str(meta?.['status']) === 'running' ? str(meta?.['shellID']) : undefined;
     const shellId = shellIdFromMeta ?? /shell ID:\s*([A-Za-z0-9_-]+)/.exec(joined)?.[1];
     if (shellId !== undefined && (shellIdFromMeta !== undefined || /moved to the background/i.test(joined))) {
-      const title = str(update.title);
+      const title = str(update['title']);
       return [{ type: 'task.started', taskId: shellId, kind: 'shell', ...(title ? { title } : {}) }];
     }
     return null;
@@ -210,17 +212,17 @@ export function backgroundFromMarker(update: Record<string, unknown>): AgentEven
 
 function opencodeFormAsk(params: unknown): AttentionRequestDraft | null {
   const record = obj(params);
-  const schema = obj(record?.requestedSchema);
-  const properties = obj(schema?.properties);
+  const schema = obj(record?.['requestedSchema']);
+  const properties = obj(schema?.['properties']);
   if (!record || !schema || !properties) return null;
 
-  const required = Array.isArray(schema.required)
-    ? schema.required.filter((key): key is string => typeof key === 'string')
+  const required = Array.isArray(schema['required'])
+    ? schema['required'].filter((key): key is string => typeof key === 'string')
     : [];
 
   return {
     kind: 'form',
-    title: str(record.message) ?? 'The agent needs a form',
+    title: str(record['message']) ?? 'The agent needs a form',
     // The agent's schema, with its choice arms read as `enum` — see `choiceAsEnum`.
     schema: {
       type: 'object',
@@ -244,13 +246,13 @@ function opencodeFormAsk(params: unknown): AttentionRequestDraft | null {
  */
 function choiceAsEnum(field: unknown): unknown {
   const record = obj(field);
-  if (record?.type !== 'string') return field;
+  if (record?.['type'] !== 'string') return field;
   const arms = ['oneOf', 'anyOf']
     .map((key) => record[key])
     .find((arm): arm is unknown[] => Array.isArray(arm) && arm.length > 0);
   if (!arms) return field;
   const values = arms.flatMap((arm) => {
-    const value = str(obj(arm)?.const);
+    const value = str(obj(arm)?.['const']);
     return value === undefined ? [] : [value];
   });
   return values.length === arms.length ? { ...record, enum: values } : field;
@@ -365,5 +367,5 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
  * The `opencode` adapter over ACP: runs and long-lived sessions, with live model and
  * mode changes and permission asks. Pass a context to share the runtime's logging or fakes.
  */
-export const createOpencodeAdapter = (deps: { ctx?: CoreCtx } = {}): AgentAdapter =>
+export const createOpencodeAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter =>
   defineAcpAdapter(opencodeAcpSpec, deps);

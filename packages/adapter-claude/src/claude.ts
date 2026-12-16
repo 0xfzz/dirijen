@@ -19,7 +19,6 @@
  *      the output was discarded.
  */
 import { join } from 'node:path';
-import type { AuthState, QuotaWindow } from '@dirijen/core/adapter';
 import {
   discoverCommandsFromSources,
   type ExecAdapterSpec,
@@ -35,6 +34,7 @@ import {
   sanitizeAuthLabel,
   str,
 } from '@dirijen/exec';
+import type { AuthState, QuotaWindow } from '@dirijen/protocol/adapter';
 import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
 import { readClaudeHistory } from './claude-history.ts';
 import { extractClaudeMcpServers, listClaudeMcpServers } from './claude-mcp.ts';
@@ -57,9 +57,9 @@ const blockType = (line: Line): unknown => get(block(line), 'type');
 const promptTokensFrom = (usage: Record<string, unknown> | undefined): number | undefined => {
   if (usage === undefined) return undefined;
   const parts = [
-    num(usage.input_tokens),
-    num(usage.cache_creation_input_tokens),
-    num(usage.cache_read_input_tokens),
+    num(usage['input_tokens']),
+    num(usage['cache_creation_input_tokens']),
+    num(usage['cache_read_input_tokens']),
   ];
   // No field at all is "unknown", not zero: a zero would read as an empty window.
   if (parts.every((part) => part === undefined)) return undefined;
@@ -84,11 +84,11 @@ const contextWindowOf = (line: Line): number | undefined => {
     const record = obj(entry);
     if (record === undefined) continue;
     const tokens =
-      (num(record.inputTokens) ?? 0) +
-      (num(record.cacheCreationInputTokens) ?? 0) +
-      (num(record.cacheReadInputTokens) ?? 0);
+      (num(record['inputTokens']) ?? 0) +
+      (num(record['cacheCreationInputTokens']) ?? 0) +
+      (num(record['cacheReadInputTokens']) ?? 0);
     if (best === undefined || tokens > best.tokens) {
-      best = { tokens, window: num(record.contextWindow) };
+      best = { tokens, window: num(record['contextWindow']) };
     }
   }
   return best?.window;
@@ -117,30 +117,33 @@ export const CLAUDE_WINDOW_SECONDS: Readonly<Record<string, number>> = {
 };
 
 function claudeQuotaWindows(line: Line): QuotaWindow[] | undefined {
-  if (line.type !== 'rate_limit_event') return undefined;
+  if (line['type'] !== 'rate_limit_event') return undefined;
   const info = obj(get(line, 'rate_limit_info'));
   if (info === undefined) return undefined;
 
   const windows: QuotaWindow[] = [];
-  const unified = obj(info.unifiedWindows);
+  const unified = obj(info['unifiedWindows']);
   if (unified !== undefined) {
     for (const [label, raw] of Object.entries(unified)) {
       const entry = obj(raw);
       if (entry === undefined) continue;
-      const utilization = num(entry.utilization);
+      const utilization = num(entry['utilization']);
       const usedPercent =
         utilization === undefined ? undefined : Math.round(Math.min(100, Math.max(0, utilization * 100)));
-      const resetsAt = epochMillis(entry.resetsAt);
-      const status = quotaStatus(entry.status);
+      const resetsAt = epochMillis(entry['resetsAt']);
+      const status = quotaStatus(entry['status']);
       // An entry carrying nothing is not a reading — inventing an "allowed"
       // window for it would fabricate allowance that was never reported.
       if (usedPercent === undefined && resetsAt === undefined && status === undefined) continue;
+      // hasOwn: a wire label like "constructor" must not resolve through
+      // Object.prototype to a non-numeric windowSeconds.
+      const windowSeconds = Object.hasOwn(CLAUDE_WINDOW_SECONDS, label)
+        ? CLAUDE_WINDOW_SECONDS[label]
+        : undefined;
       windows.push({
         status: status ?? quotaStatusForPercent(usedPercent),
         limitType: label,
-        ...(CLAUDE_WINDOW_SECONDS[label] !== undefined
-          ? { windowSeconds: CLAUDE_WINDOW_SECONDS[label] }
-          : {}),
+        ...(windowSeconds !== undefined ? { windowSeconds } : {}),
         ...(usedPercent !== undefined ? { usedPercent } : {}),
         ...(resetsAt !== undefined ? { resetsAt } : {}),
       });
@@ -150,17 +153,19 @@ function claudeQuotaWindows(line: Line): QuotaWindow[] | undefined {
 
   // No unified breakdown: the headline reading is still one real window.
   // The wire spells its label `rateLimitType` (see the fixtures).
-  const label = str(info.rateLimitType) ?? str(info.quotaType);
-  const resetsAt = epochMillis(info.resetsAt);
-  const status = quotaStatus(info.status);
+  const label = str(info['rateLimitType']) ?? str(info['quotaType']);
+  const resetsAt = epochMillis(info['resetsAt']);
+  const status = quotaStatus(info['status']);
   if (label === undefined && resetsAt === undefined && status === undefined) return undefined;
+  const windowSeconds =
+    label !== undefined && Object.hasOwn(CLAUDE_WINDOW_SECONDS, label)
+      ? CLAUDE_WINDOW_SECONDS[label]
+      : undefined;
   return [
     {
       status: status ?? 'allowed',
       ...(label !== undefined ? { limitType: label } : {}),
-      ...(label !== undefined && CLAUDE_WINDOW_SECONDS[label] !== undefined
-        ? { windowSeconds: CLAUDE_WINDOW_SECONDS[label] }
-        : {}),
+      ...(windowSeconds !== undefined ? { windowSeconds } : {}),
       ...(resetsAt !== undefined ? { resetsAt } : {}),
     },
   ];
@@ -177,11 +182,11 @@ export function parseClaudeAuthStatus(result: {
     const parsed: unknown = JSON.parse(raw);
     const rec = obj(parsed);
     if (!rec) return null;
-    if (rec.loggedIn === true) {
-      const authMethod = str(rec.authMethod)?.toLowerCase();
-      const apiProvider = str(rec.apiProvider);
+    if (rec['loggedIn'] === true) {
+      const authMethod = str(rec['authMethod'])?.toLowerCase();
+      const apiProvider = str(rec['apiProvider']);
       const mode = authMethod?.includes('api') || authMethod === 'api_key' ? 'api-key' : 'oauth-personal';
-      const account = sanitizeAuthLabel(str(rec.email) ?? str(rec.orgName));
+      const account = sanitizeAuthLabel(str(rec['email']) ?? str(rec['orgName']));
       const provider = sanitizeAuthLabel(apiProvider ?? authMethod);
       return {
         state: 'authenticated',
@@ -190,7 +195,7 @@ export function parseClaudeAuthStatus(result: {
         ...(provider ? { provider } : {}),
       };
     }
-    if (rec.loggedIn === false) {
+    if (rec['loggedIn'] === false) {
       return { state: 'unauthenticated', reason: 'Not logged in to Claude Code' };
     }
     return null;
@@ -328,18 +333,18 @@ export const claudeSpec: ExecAdapterSpec = {
     // --- lifecycle ---------------------------------------------------------
     {
       event: 'session.started',
-      when: (l) => l.type === 'system' && l.subtype === 'init',
+      when: (l) => l['type'] === 'system' && l['subtype'] === 'init',
       set: {
-        sessionId: (l) => str(l.session_id),
-        cwd: (l) => str(l.cwd),
-        model: (l) => str(l.model),
+        sessionId: (l) => str(l['session_id']),
+        cwd: (l) => str(l['cwd']),
+        model: (l) => str(l['model']),
       },
     },
 
     // --- assistant output --------------------------------------------------
     {
       event: 'text.delta',
-      when: (l) => l.type === 'assistant' && blockType(l) === 'text',
+      when: (l) => l['type'] === 'assistant' && blockType(l) === 'text',
       set: { text: (l) => str(get(block(l), 'text')) },
     },
     // An EMPTY thinking block is emitted when thinking is on but produced
@@ -347,19 +352,19 @@ export const claudeSpec: ExecAdapterSpec = {
     {
       event: 'drop',
       when: (l) => {
-        if (l.type !== 'assistant' || blockType(l) !== 'thinking') return false;
+        if (l['type'] !== 'assistant' || blockType(l) !== 'thinking') return false;
         const text = get(block(l), 'thinking');
         return typeof text === 'string' && text.trim() === '';
       },
     },
     {
       event: 'thinking.delta',
-      when: (l) => l.type === 'assistant' && blockType(l) === 'thinking',
+      when: (l) => l['type'] === 'assistant' && blockType(l) === 'thinking',
       set: { text: (l) => str(get(block(l), 'thinking')) },
     },
     {
       event: 'tool.call',
-      when: (l) => l.type === 'assistant' && blockType(l) === 'tool_use',
+      when: (l) => l['type'] === 'assistant' && blockType(l) === 'tool_use',
       set: {
         id: (l) => str(get(block(l), 'id')),
         name: (l) => str(get(block(l), 'name')),
@@ -372,17 +377,19 @@ export const claudeSpec: ExecAdapterSpec = {
     // conversation. Dropping what we recognise keeps `raw` meaningful.
     {
       event: 'drop',
-      when: (l) => l.type === 'system' && (l.subtype === 'hook_started' || l.subtype === 'hook_response'),
+      when: (l) =>
+        l['type'] === 'system' && (l['subtype'] === 'hook_started' || l['subtype'] === 'hook_response'),
     },
-    { event: 'drop', when: (l) => l.type === 'system' && l.subtype === 'thinking_tokens' },
-    { event: 'drop', when: (l) => l.type === 'rate_limit_event' },
+    { event: 'drop', when: (l) => l['type'] === 'system' && l['subtype'] === 'thinking_tokens' },
+    { event: 'drop', when: (l) => l['type'] === 'rate_limit_event' },
 
     // --- tool results ------------------------------------------------------
     // Claude reports the SAME call id back on a `user`/tool_result line. Mapping it
     // is what closes the tool card.
     {
       event: 'tool.result',
-      when: (l) => l.type === 'user' && blockType(l) === 'tool_result' && get(block(l), 'is_error') === true,
+      when: (l) =>
+        l['type'] === 'user' && blockType(l) === 'tool_result' && get(block(l), 'is_error') === true,
       set: {
         id: (l) => str(get(block(l), 'tool_use_id')),
         status: () => 'failed',
@@ -391,7 +398,7 @@ export const claudeSpec: ExecAdapterSpec = {
     },
     {
       event: 'tool.result',
-      when: (l) => l.type === 'user' && blockType(l) === 'tool_result',
+      when: (l) => l['type'] === 'user' && blockType(l) === 'tool_result',
       set: {
         id: (l) => str(get(block(l), 'tool_use_id')),
         status: () => 'ok',
@@ -405,15 +412,15 @@ export const claudeSpec: ExecAdapterSpec = {
     // one event — so usage rides on `turn.completed.usage`.
     {
       event: 'turn.completed',
-      when: (l) => l.type === 'result' && l.subtype === 'success',
+      when: (l) => l['type'] === 'result' && l['subtype'] === 'success',
       set: {
-        stopReason: (l) => str(l.stop_reason) ?? 'end_turn',
+        stopReason: (l) => str(l['stop_reason']) ?? 'end_turn',
         'usage.inputTokens': (l) => num(get(l, 'usage', 'input_tokens')),
         'usage.outputTokens': (l) => num(get(l, 'usage', 'output_tokens')),
         'usage.cachedInputTokens': (l) => num(get(l, 'usage', 'cache_read_input_tokens')),
         'usage.cacheWriteTokens': (l) => num(get(l, 'usage', 'cache_creation_input_tokens')),
         'usage.reasoningTokens': (l) => num(get(l, 'usage', 'output_tokens_details', 'thinking_tokens')),
-        'usage.costUsd': (l) => num(l.total_cost_usd),
+        'usage.costUsd': (l) => num(l['total_cost_usd']),
         // Without these the UI could show tokens but never how full the window
         // was, and the composer meter had nothing to draw.
         'usage.contextTokens': (l) => promptTokensOf(l),
@@ -421,13 +428,13 @@ export const claudeSpec: ExecAdapterSpec = {
         // With `--json-schema`, claude returns the validated object here.
         // Without this mapping the schema was enforced and its result dropped,
         // leaving only the prose in `result`.
-        structured: (l) => l.structured_output,
+        structured: (l) => l['structured_output'],
       },
     },
     {
       event: 'error',
-      when: (l) => l.type === 'result',
-      set: { message: (l) => str(l.result) ?? 'claude reported a failed result', fatal: () => true },
+      when: (l) => l['type'] === 'result',
+      set: { message: (l) => str(l['result']) ?? 'claude reported a failed result', fatal: () => true },
     },
   ],
 
@@ -436,8 +443,8 @@ export const claudeSpec: ExecAdapterSpec = {
   // input hint; claude gives only the name, so the description stays empty rather
   // than being invented.
   commands: (line) => {
-    if (line.type !== 'system' || line.subtype !== 'init') return undefined;
-    const raw = line.slash_commands;
+    if (line['type'] !== 'system' || line['subtype'] !== 'init') return undefined;
+    const raw = line['slash_commands'];
     if (!Array.isArray(raw)) return undefined;
     return raw
       .filter((name): name is string => typeof name === 'string' && name !== '')
@@ -447,7 +454,7 @@ export const claudeSpec: ExecAdapterSpec = {
   mcpServers: listClaudeMcpServers,
   listCommands: (cmdOpts) => {
     const configDir = resolveConfigDir({
-      env: cmdOpts.env,
+      ...(cmdOpts.env === undefined ? {} : { env: cmdOpts.env }),
       envVar: 'CLAUDE_CONFIG_DIR',
       defaultSubpath: '.claude',
     });
@@ -482,11 +489,11 @@ export const claudeSpec: ExecAdapterSpec = {
    * one turn pairs with every live reading of the next.
    */
   usage: (line) => {
-    if (line.type === 'assistant') {
+    if (line['type'] === 'assistant') {
       const messageUsage = obj(get(line, 'message', 'usage'));
       const tokens = promptTokensFrom(messageUsage);
       if (tokens === undefined) return undefined;
-      const cacheWriteTokens = num(messageUsage?.cache_creation_input_tokens);
+      const cacheWriteTokens = num(messageUsage?.['cache_creation_input_tokens']);
       const reasoningTokens = num(get(messageUsage, 'output_tokens_details', 'thinking_tokens'));
       return {
         contextTokens: tokens,
@@ -494,7 +501,7 @@ export const claudeSpec: ExecAdapterSpec = {
         ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
       };
     }
-    if (line.type === 'result') {
+    if (line['type'] === 'result') {
       const window = contextWindowOf(line);
       return window === undefined || window <= 0 ? undefined : { contextWindow: window };
     }

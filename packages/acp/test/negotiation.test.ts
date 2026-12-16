@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { createDirijen, type Dirijen } from '@dirijen/core';
+import type { Dirijen } from '@dirijen/protocol';
+import { createDirijen } from '@dirijen/runtime';
 import {
   type AcpAdapterSpec,
   acpCapabilities,

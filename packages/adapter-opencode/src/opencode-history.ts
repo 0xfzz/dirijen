@@ -13,15 +13,15 @@
 import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  type Block,
-  type CoreCtx,
-  createCtx,
-  type Message,
-  type NativeHistoryPage,
-  type NativeHistoryRequest,
-} from '@dirijen/core/adapter';
 import { isRecord, num, pageNewestFirst } from '@dirijen/exec';
+import { createCtx } from '@dirijen/platform';
+import type {
+  AdapterCtx,
+  Block,
+  Message,
+  NativeHistoryPage,
+  NativeHistoryRequest,
+} from '@dirijen/protocol/adapter';
 
 const EXPORT_TIMEOUT_MS = 60_000;
 
@@ -30,23 +30,24 @@ export interface ReadOpencodeHistoryOptions extends NativeHistoryRequest {
   /** Override the `opencode` binary path when customized via launch settings. */
   binary?: string;
   /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
-  ctx?: CoreCtx;
+  ctx?: AdapterCtx;
   /** Cancels the export and stops the whole process tree. */
   signal?: AbortSignal;
 }
 
 function toolOutputFrom(state: Record<string, unknown>): string | undefined {
-  if (typeof state.output === 'string') return state.output;
-  if (Array.isArray(state.content)) {
-    const parts = state.content
+  if (typeof state['output'] === 'string') return state['output'];
+  if (Array.isArray(state['content'])) {
+    const parts = state['content']
       .filter(
         (item): item is Record<string, unknown> =>
-          isRecord(item) && typeof item.text === 'string' && item.text !== '',
+          isRecord(item) && typeof item['text'] === 'string' && item['text'] !== '',
       )
-      .map((item) => item.text as string);
+      .map((item) => item['text'] as string);
     if (parts.length > 0) return parts.join('\n');
   }
-  if (state.status === 'error' && typeof state.error === 'string' && state.error !== '') return state.error;
+  if (state['status'] === 'error' && typeof state['error'] === 'string' && state['error'] !== '')
+    return state['error'];
   return undefined;
 }
 
@@ -54,32 +55,41 @@ function blocksFromParts(parts: unknown[]): Block[] {
   const blocks: Block[] = [];
   for (const part of parts) {
     if (!isRecord(part)) continue;
-    if (part.type === 'text' && typeof part.text === 'string' && part.text !== '') {
-      blocks.push({ type: 'text', text: part.text });
-    } else if (part.type === 'reasoning' && typeof part.text === 'string' && part.text !== '') {
-      blocks.push({ type: 'thinking', text: part.text });
-    } else if (part.type === 'tool') {
-      const id = typeof part.id === 'string' ? part.id : typeof part.callID === 'string' ? part.callID : '';
+    if (part['type'] === 'text' && typeof part['text'] === 'string' && part['text'] !== '') {
+      blocks.push({ type: 'text', text: part['text'] });
+    } else if (part['type'] === 'reasoning' && typeof part['text'] === 'string' && part['text'] !== '') {
+      blocks.push({ type: 'thinking', text: part['text'] });
+    } else if (part['type'] === 'tool') {
+      const id =
+        typeof part['id'] === 'string'
+          ? part['id']
+          : typeof part['callID'] === 'string'
+            ? part['callID']
+            : '';
       if (!id) continue;
-      const state = isRecord(part.state) ? part.state : {};
+      const state = isRecord(part['state']) ? part['state'] : {};
       const status =
-        state.status === 'completed' ? 'ok' : state.status === 'error' ? 'failed' : 'in_progress';
+        state['status'] === 'completed' ? 'ok' : state['status'] === 'error' ? 'failed' : 'in_progress';
       const name =
-        typeof part.name === 'string' ? part.name : typeof part.tool === 'string' ? part.tool : 'tool';
+        typeof part['name'] === 'string'
+          ? part['name']
+          : typeof part['tool'] === 'string'
+            ? part['tool']
+            : 'tool';
       const output = toolOutputFrom(state);
       const title =
-        typeof state.title === 'string' && state.title !== ''
-          ? state.title
-          : typeof part.title === 'string' && part.title !== ''
-            ? part.title
+        typeof state['title'] === 'string' && state['title'] !== ''
+          ? state['title']
+          : typeof part['title'] === 'string' && part['title'] !== ''
+            ? part['title']
             : undefined;
-      const meta = isRecord(state.metadata) ? state.metadata : undefined;
-      const filediff = meta && isRecord(meta.filediff) ? meta.filediff : undefined;
+      const meta = isRecord(state['metadata']) ? state['metadata'] : undefined;
+      const filediff = meta && isRecord(meta['filediff']) ? meta['filediff'] : undefined;
       blocks.push({
         type: 'tool_call',
         id,
         name,
-        input: state.input,
+        input: state['input'],
         status,
         ...(title !== undefined ? { title } : {}),
         ...(output !== undefined ? { output } : {}),
@@ -91,22 +101,24 @@ function blocksFromParts(parts: unknown[]): Block[] {
 }
 
 function modelFromEntry(entry: Record<string, unknown>): string | undefined {
-  if (typeof entry.model === 'string' && entry.model !== '') return entry.model;
-  if (isRecord(entry.model) && typeof entry.model.id === 'string' && entry.model.id !== '') {
-    const provider = typeof entry.model.providerID === 'string' ? entry.model.providerID : '';
-    return provider && !entry.model.id.includes('/') ? `${provider}/${entry.model.id}` : entry.model.id;
+  if (typeof entry['model'] === 'string' && entry['model'] !== '') return entry['model'];
+  if (isRecord(entry['model']) && typeof entry['model']['id'] === 'string' && entry['model']['id'] !== '') {
+    const provider = typeof entry['model']['providerID'] === 'string' ? entry['model']['providerID'] : '';
+    return provider && !entry['model']['id'].includes('/')
+      ? `${provider}/${entry['model']['id']}`
+      : entry['model']['id'];
   }
   return undefined;
 }
 
 function usageBlockFromTokens(raw: unknown): Extract<Block, { type: 'usage' }> | undefined {
   if (!isRecord(raw)) return undefined;
-  const inputTokens = num(raw.input);
-  const outputTokens = num(raw.output);
-  const cache = isRecord(raw.cache) ? raw.cache : undefined;
-  const cacheRead = num(cache?.read);
-  const cacheWrite = num(cache?.write);
-  const reasoningTokens = num(raw.reasoning);
+  const inputTokens = num(raw['input']);
+  const outputTokens = num(raw['output']);
+  const cache = isRecord(raw['cache']) ? raw['cache'] : undefined;
+  const cacheRead = num(cache?.['read']);
+  const cacheWrite = num(cache?.['write']);
+  const reasoningTokens = num(raw['reasoning']);
   const contextTokens =
     inputTokens !== undefined || cacheRead !== undefined || (cacheWrite !== undefined && cacheWrite > 0)
       ? (inputTokens ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0)
@@ -127,27 +139,30 @@ function usageBlockFromTokens(raw: unknown): Extract<Block, { type: 'usage' }> |
 
 /** An export document -> the thread. Pure, so it is tested against recorded JSON. */
 export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
-  if (!isRecord(doc) || !Array.isArray(doc.messages)) return [];
+  if (!isRecord(doc) || !Array.isArray(doc['messages'])) return [];
   const out: Message[] = [];
-  doc.messages.forEach((entry, index) => {
+  doc['messages'].forEach((entry, index) => {
     if (!isRecord(entry)) return;
 
     // v2 export shape: top-level `type` (`user` | `assistant` | `system`), `text` / `content`.
-    if (typeof entry.type === 'string' && !isRecord(entry.info)) {
-      if (entry.type !== 'user' && entry.type !== 'assistant') return;
-      const role = entry.type;
-      const created = isRecord(entry.time) && typeof entry.time.created === 'number' ? entry.time.created : 0;
-      const blocks: Block[] = Array.isArray(entry.content)
-        ? blocksFromParts(entry.content)
-        : typeof entry.text === 'string' && entry.text !== ''
-          ? [{ type: 'text', text: entry.text }]
+    if (typeof entry['type'] === 'string' && !isRecord(entry['info'])) {
+      if (entry['type'] !== 'user' && entry['type'] !== 'assistant') return;
+      const role = entry['type'];
+      const created =
+        isRecord(entry['time']) && typeof entry['time']['created'] === 'number'
+          ? entry['time']['created']
+          : 0;
+      const blocks: Block[] = Array.isArray(entry['content'])
+        ? blocksFromParts(entry['content'])
+        : typeof entry['text'] === 'string' && entry['text'] !== ''
+          ? [{ type: 'text', text: entry['text'] }]
           : [];
       if (blocks.length === 0) return;
       const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
       if (role === 'assistant') {
         const model = modelFromEntry(entry);
         if (model) message.model = model;
-        const usage = usageBlockFromTokens(entry.tokens);
+        const usage = usageBlockFromTokens(entry['tokens']);
         if (usage) blocks.push(usage);
       }
       out.push(message);
@@ -155,16 +170,18 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
     }
 
     // Legacy v1 fallback: `{ info: { role, time, modelID }, parts }`.
-    if (!isRecord(entry.info) || !Array.isArray(entry.parts)) return;
-    const role = entry.info.role === 'user' ? 'user' : 'assistant';
+    if (!isRecord(entry['info']) || !Array.isArray(entry['parts'])) return;
+    const role = entry['info']['role'] === 'user' ? 'user' : 'assistant';
     const created =
-      isRecord(entry.info.time) && typeof entry.info.time.created === 'number' ? entry.info.time.created : 0;
-    const blocks = blocksFromParts(entry.parts);
+      isRecord(entry['info']['time']) && typeof entry['info']['time']['created'] === 'number'
+        ? entry['info']['time']['created']
+        : 0;
+    const blocks = blocksFromParts(entry['parts']);
     if (blocks.length === 0) return;
     const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
     if (role === 'assistant') {
-      if (typeof entry.info.modelID === 'string') message.model = entry.info.modelID;
-      const usage = usageBlockFromTokens(entry.info.tokens);
+      if (typeof entry['info']['modelID'] === 'string') message.model = entry['info']['modelID'];
+      const usage = usageBlockFromTokens(entry['info']['tokens']);
       if (usage) blocks.push(usage);
     }
     out.push(message);
@@ -190,14 +207,17 @@ async function drainStream(stream: AsyncIterable<unknown>): Promise<void> {
  * guard. Streaming to a file keeps a multi-megabyte export off the heap.
  */
 async function runToFile(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   cmd: string,
   args: string[],
   file: string,
   env?: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<number> {
-  const child = ctx.spawn(cmd, args, { env, ...(signal ? { signal } : {}) });
+  const child = ctx.spawn(cmd, args, {
+    ...(env === undefined ? {} : { env }),
+    ...(signal ? { signal } : {}),
+  });
   // Stays armed through the exit await: a process that closes stdout but lingers
   // must still be stopped rather than waited on forever.
   const timer = setTimeout(() => {

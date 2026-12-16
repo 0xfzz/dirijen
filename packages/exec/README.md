@@ -2,7 +2,7 @@
 
 > A wrapper-side toolkit for NDJSON/stdio coding-agent CLIs (`defineExecAdapter`). **Not part of the Dirijen Protocol.**
 
-`@dirijen/core` defines the contract (`AgentAdapter` / `AgentSession`) and stays transport-agnostic. `@dirijen/exec` sits beside it as an opt-in toolkit for wrappers that spawn CLI subprocesses speaking line-delimited JSON.
+`@dirijen/protocol` defines the contract (`AgentAdapter` / `AgentSession`) and stays transport-agnostic. `@dirijen/exec` sits beside it as an opt-in toolkit for wrappers that spawn CLI subprocesses speaking line-delimited JSON.
 
 ```ts
 import { type AdapterSpec, defineExecAdapter, str } from '@dirijen/exec';
@@ -29,9 +29,9 @@ export default defineExecAdapter(mySpec);
 - **Subprocess transport (`runExec`, `openExecSession`)**: spawns children with synced `PWD`, bounded stdout/stderr framing, idle timeouts, and clean process-tree teardown.
 - **Offline fixture testing (`replayMapLine`)**: feeds recorded `.ndjson` lines through a spec's `rules` without spawning a subprocess.
 - **Typed field & MCP helpers**: `get`, `str`, `num`, `obj`, `isRecord`, `uniqueModels`, `permissionModesFrom`, `pageNewestFirst`, and shared JSON/JSONC MCP config + secret-redaction helpers (`readJsonConfig`, `stripJsonc`, `normalizeMcpStatus`, `sanitizeMcpTarget`, `mcpStatusesFromRecord`).
-- **Harness-agnostic guard (`test/agnostic.test.ts`)**: scans `packages/core/src/` and `packages/exec/src/` to ensure no concrete harness names leak into either package.
+- **Harness-agnostic guard (`test/agnostic.test.ts`)**: scans `packages/protocol/src/`, `packages/runtime/src/`, and `packages/exec/src/` to ensure no concrete harness names leak into any of them.
 
-Depends on `@dirijen/core` (importing only `@dirijen/core/adapter`).
+Depends on `@dirijen/protocol` (importing only `@dirijen/protocol/adapter`).
 
 ## Tests
 

@@ -10,9 +10,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDirijen, type Dirijen } from '@dirijen/core';
-import type { DirijenError } from '@dirijen/core/adapter';
-import { get, str } from '@dirijen/exec';
+import { get, str } from '@dirijen/adapter-utils';
+import type { Dirijen } from '@dirijen/protocol';
+import type { DirijenError } from '@dirijen/protocol/adapter';
+import { createDirijen } from '@dirijen/runtime';
 import { type AcpAdapterSpec, defineAcpAdapter, modelsFromHandshakeSpec } from '../src/index.ts';
 
 const MACP_AGENT = `

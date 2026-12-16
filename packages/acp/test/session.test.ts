@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentEvent, AgentSession, RunOptions } from '@dirijen/core/adapter';
+import type { AgentEvent, AgentSession, RunOptions } from '@dirijen/protocol/adapter';
 import { type AcpAdapterSpec, defineAcpAdapter } from '../src/index.ts';
 
 const AGENT = new URL('./harness/fake-acp-agent.mjs', import.meta.url).pathname;

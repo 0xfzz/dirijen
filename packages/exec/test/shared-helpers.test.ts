@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCtx } from '@dirijen/core/adapter';
+import { createCtx } from '@dirijen/platform';
 import {
   classifyFailureMessage,
   createCoreCliRunner,
@@ -68,7 +68,7 @@ test('formatQuestionsDetail formats questions and indented options', () => {
   assert.equal(detail, 'Pick DB?\n  - PostgreSQL\n  - SQLite\nReason?');
 });
 
-test('probeWith and stageJsonFile route env, homeDir, tmpDir, pid, and randomId through CoreCtx', async () => {
+test('probeWith and stageJsonFile route env, homeDir, tmpDir, pid, and randomId through AdapterCtx', async () => {
   const written: Array<{ path: string; data: string }> = [];
   const base = createCtx({ quiet: true, env: { TEST_TOKEN: 'secret-1' } });
   const ctx = {
@@ -118,7 +118,7 @@ test('probeWith and stageJsonFile route env, homeDir, tmpDir, pid, and randomId 
   assert.deepEqual(written, [{ path: stagedPath, data: '{"ok":true}' }]);
 });
 
-test('readJsonConfig reads through injected CoreCtx fs without touching host disk', async () => {
+test('readJsonConfig reads through injected AdapterCtx fs without touching host disk', async () => {
   const base = createCtx({ quiet: true });
   const ctx = {
     ...base,

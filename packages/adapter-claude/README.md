@@ -5,13 +5,13 @@
 Claude Code prints NDJSON and, with `--permission-prompt-tool stdio`, carries asks as `control_request` frames answered on stdin. Both are declared in `src/claude.ts` and `src/claude-control.ts`; core only sees a generic `ControlSpec`.
 
 This is a **wrapper**: it translates one harness into the
-[Dirijen Protocol](../core/AGENTS.md). Core knows nothing about this harness;
+[Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about this harness;
 everything specific to it lives in this package.
 
 ## Use it
 
 ```ts
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createClaudeAdapter } from '@dirijen/adapter-claude';
 
 const dirijen = await createDirijen({ adapters: [createClaudeAdapter()] });

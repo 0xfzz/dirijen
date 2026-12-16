@@ -8,13 +8,15 @@ import { claudeSpec } from '../src/claude.ts';
 import { extractClaudeMcpServers, listClaudeMcpServers } from '../src/claude-mcp.ts';
 
 test('extractClaudeMcpServers captures init status and correlates mcp__<server>__<tool> tools', async () => {
+  const commands = claudeSpec.commands;
+  const mcp = claudeSpec.mcp;
   const mapLine = compileRules(claudeSpec.rules, {
     format: 'ndjson',
     structured: false,
     attention: { interactive: false, canAsk: false, onNoAnswer: 'deny' },
     cwd: '/tmp',
-    commands: claudeSpec.commands,
-    mcp: claudeSpec.mcp,
+    ...(commands === undefined ? {} : { commands }),
+    ...(mcp === undefined ? {} : { mcp }),
   });
 
   const initFrame = JSON.stringify({

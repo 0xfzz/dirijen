@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AttentionOutcome } from '@dirijen/core/adapter';
+import type { AttentionOutcome } from '@dirijen/protocol/adapter';
 import { optionForOutcome } from '../src/transport/protocol.ts';
 
 const native = [

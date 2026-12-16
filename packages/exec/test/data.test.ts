@@ -11,7 +11,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AttentionBinding, RunOptions } from '@dirijen/core/adapter';
+import type { AttentionBinding, RunOptions } from '@dirijen/protocol/adapter';
 import {
   attentionFor,
   buildLaunch,
@@ -74,7 +74,7 @@ test('str/num/obj — narrow a value, never coerce it', () => {
 test('mapper — unparseable or non-object lines become raw, never dropped', async () => {
   // A rule with a predicate, so a non-matching object is a real "unmatched" case.
   const map = mapper([
-    { event: 'text.delta', when: (l) => l.type === 'text', set: { text: (l) => str(l.text) } },
+    { event: 'text.delta', when: (l) => l['type'] === 'text', set: { text: (l) => str(l['text']) } },
   ]);
   assert.deepEqual(await map('not json'), [{ type: 'raw', transport: 'exec', payload: 'not json' }]);
   assert.deepEqual(await map('[1,2]'), [{ type: 'raw', transport: 'exec', payload: [1, 2] }]);
@@ -83,8 +83,8 @@ test('mapper — unparseable or non-object lines become raw, never dropped', asy
 
 test('mapper — drop removes recognised noise; first match wins', async () => {
   const map = mapper([
-    { event: 'drop', when: (l) => l.type === 'noise' },
-    { event: 'text.delta', set: { text: (l) => str(l.text) } },
+    { event: 'drop', when: (l) => l['type'] === 'noise' },
+    { event: 'text.delta', set: { text: (l) => str(l['text']) } },
   ]);
   assert.deepEqual(await map('{"type":"noise"}'), []);
   assert.deepEqual(await map('{"type":"other","text":"hi"}'), [{ type: 'text.delta', text: 'hi' }]);
@@ -93,8 +93,8 @@ test('mapper — drop removes recognised noise; first match wins', async () => {
 test('mapper — rate-limit windows ride side-band, even on a dropped line', async () => {
   const map = compileRules(
     [
-      { event: 'drop', when: (l) => l.type === 'quota_notice' },
-      { event: 'text.delta', when: (l) => l.type === 'text', set: { text: (l) => str(l.text) } },
+      { event: 'drop', when: (l) => l['type'] === 'quota_notice' },
+      { event: 'text.delta', when: (l) => l['type'] === 'text', set: { text: (l) => str(l['text']) } },
     ],
     {
       format: 'ndjson',
@@ -102,7 +102,7 @@ test('mapper — rate-limit windows ride side-band, even on a dropped line', asy
       attention: NO_ASK,
       cwd: '/tmp/dj',
       quota: (l) =>
-        l.type === 'quota_notice' || l.type === 'text'
+        l['type'] === 'quota_notice' || l['type'] === 'text'
           ? [{ status: 'allowed', windowSeconds: 18_000, usedPercent: 40 }]
           : undefined,
     },
@@ -121,7 +121,7 @@ test('mapper — a dotted key builds a nested object (usage rides on turn.comple
   const map = mapper([
     {
       event: 'turn.completed',
-      when: (l) => l.type === 'done',
+      when: (l) => l['type'] === 'done',
       set: {
         stopReason: () => 'end_turn',
         'usage.inputTokens': (l) => num(get(l, 'usage', 'in')),
@@ -135,7 +135,7 @@ test('mapper — a dotted key builds a nested object (usage rides on turn.comple
 });
 
 test('mapper — a session id falls back to the resume id, then cwd', async () => {
-  const rules: StreamRule[] = [{ event: 'session.started', when: (l) => l.type === 'init', set: {} }];
+  const rules: StreamRule[] = [{ event: 'session.started', when: (l) => l['type'] === 'init', set: {} }];
 
   const resumed = compileRules(rules, {
     format: 'ndjson',
@@ -195,16 +195,16 @@ test('mapper — a usage side-band rides on a line that already emitted an event
   // "tool call". One line yields ONE primary event, so the reading is emitted
   // beside it instead of stealing the slot.
   const map = compileRules(
-    [{ event: 'text.delta', when: (l) => l.type === 'chunk', set: { text: (l) => str(l.text) } }],
+    [{ event: 'text.delta', when: (l) => l['type'] === 'chunk', set: { text: (l) => str(l['text']) } }],
     {
       format: 'ndjson',
       structured: false,
       attention: NO_ASK,
       usage: (line) =>
-        typeof line.context === 'number'
+        typeof line['context'] === 'number'
           ? {
-              contextTokens: line.context,
-              ...(typeof line.window === 'number' ? { contextWindow: line.window } : {}),
+              contextTokens: line['context'],
+              ...(typeof line['window'] === 'number' ? { contextWindow: line['window'] } : {}),
             }
           : undefined,
     },
@@ -223,7 +223,7 @@ test('mapper — a usage side-band also rides on a line no rule consumed', async
     format: 'ndjson',
     structured: false,
     attention: NO_ASK,
-    usage: (line) => (typeof line.context === 'number' ? { contextTokens: line.context } : undefined),
+    usage: (line) => (typeof line['context'] === 'number' ? { contextTokens: line['context'] } : undefined),
   });
 
   assert.deepEqual(await map('{"type":"telemetry","context":7}'), [
@@ -237,7 +237,7 @@ test('mapper — a line with no reading reports nothing, and text format never r
     format: 'ndjson',
     structured: false,
     attention: NO_ASK,
-    usage: (line) => (typeof line.context === 'number' ? { contextTokens: line.context } : undefined),
+    usage: (line) => (typeof line['context'] === 'number' ? { contextTokens: line['context'] } : undefined),
   });
   assert.deepEqual(await map('{"type":"chunk","text":"hi"}'), [
     { type: 'raw', transport: 'exec', payload: { type: 'chunk', text: 'hi' } },
@@ -260,7 +260,7 @@ test('checkRules — an unconditional rule swallows everything after it', () => 
       checkRules(
         [
           { event: 'text.delta', set: {} },
-          { event: 'turn.completed', when: (l) => l.type === 'done', set: {} },
+          { event: 'turn.completed', when: (l) => l['type'] === 'done', set: {} },
         ],
         'adapters.x',
       ),
@@ -271,13 +271,13 @@ test('checkRules — an unconditional rule swallows everything after it', () => 
   // rule in last position are both fine.
   assert.doesNotThrow(() =>
     checkRules(
-      [{ event: 'drop' }, { event: 'text.delta', when: (l) => l.type === 't', set: {} }],
+      [{ event: 'drop' }, { event: 'text.delta', when: (l) => l['type'] === 't', set: {} }],
       'adapters.x',
     ),
   );
   assert.doesNotThrow(() =>
     checkRules(
-      [{ event: 'text.delta', when: (l) => l.type === 't', set: {} }, { event: 'raw' }],
+      [{ event: 'text.delta', when: (l) => l['type'] === 't', set: {} }, { event: 'raw' }],
       'adapters.x',
     ),
   );

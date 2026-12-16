@@ -103,7 +103,7 @@ test('stripJsonc + readJsonConfig handle comments and trailing commas while pres
     const file = join(dir, 'opencode.jsonc');
     await writeFile(file, jsonc);
     const parsed = await readJsonConfig(file, { allowJsonc: true });
-    assert.ok(parsed?.mcp);
+    assert.ok(parsed?.['mcp']);
     assert.equal(await readJsonConfig(join(dir, 'missing.json')), undefined);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -114,9 +114,9 @@ test('compileRules emits side-band mcp.servers alongside session.started and com
   const mapLine = compileRules(
     [
       {
-        when: (l) => l.type === 'init',
+        when: (l) => l['type'] === 'init',
         event: 'session.started',
-        set: { sessionId: (l) => String(l.sid) },
+        set: { sessionId: (l) => String(l['sid']) },
       },
     ],
     {
@@ -124,9 +124,9 @@ test('compileRules emits side-band mcp.servers alongside session.started and com
       structured: false,
       attention: { interactive: false, canAsk: false, onNoAnswer: 'deny' },
       cwd: '/tmp',
-      commands: (l) => (l.type === 'init' ? [{ name: 'help', description: 'Help' }] : undefined),
+      commands: (l) => (l['type'] === 'init' ? [{ name: 'help', description: 'Help' }] : undefined),
       mcp: (l) =>
-        l.type === 'init'
+        l['type'] === 'init'
           ? [{ name: 'tracker', status: 'connected', source: 'runtime', tools: ['list_projects'] }]
           : undefined,
     },

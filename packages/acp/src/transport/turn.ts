@@ -2,9 +2,17 @@
  * Shared ACP process lifecycle and turn-streaming helpers used by both one-shot
  * turns (`transport.ts`) and long-lived sessions (`session.ts`).
  */
-import type { AgentEvent, Attachment, Child, ConfigOption, CoreCtx, RunOptions } from '@dirijen/core/adapter';
-import { DirijenError } from '@dirijen/core/adapter';
-import { createEventQueue, type EventQueue, isRecord, obj } from '@dirijen/exec';
+
+import { createEventQueue, type EventQueue, isRecord, obj } from '@dirijen/adapter-utils';
+import type {
+  AdapterCtx,
+  AgentEvent,
+  Attachment,
+  Child,
+  ConfigOption,
+  RunOptions,
+} from '@dirijen/protocol/adapter';
+import { DirijenError } from '@dirijen/protocol/adapter';
 import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
 import { type EstablishedSession, sessionStartedEvent } from './handshake.ts';
 import { createInboundHandler } from './inbound.ts';
@@ -45,30 +53,37 @@ const count = (value: unknown): number | undefined => (typeof value === 'number'
  */
 export function turnEndEvents(reply: RpcMessage): AgentEvent[] {
   if (reply.error !== undefined) {
-    const message = String(obj(reply.error)?.message ?? JSON.stringify(reply.error));
+    const message = String(obj(reply.error)?.['message'] ?? JSON.stringify(reply.error));
     return [
       { type: 'error', message: `the harness failed the turn: ${message}`, fatal: true },
       { type: 'turn.completed', stopReason: 'error' },
     ];
   }
   const body = obj(reply.result);
-  const usage = obj(body?.usage);
+  const usage = obj(body?.['usage']);
+  const inputTokens = usage ? count(usage['inputTokens']) : undefined;
+  const outputTokens = usage ? count(usage['outputTokens']) : undefined;
+  const cachedInputTokens = usage ? count(usage['cachedReadTokens']) : undefined;
+  const cacheWriteTokens = usage ? count(usage['cachedWriteTokens']) : undefined;
+  const reasoningTokens = usage ? count(usage['thoughtTokens']) : undefined;
   return [
     {
       type: 'turn.completed',
-      stopReason: String(body?.stopReason ?? 'end_turn'),
+      stopReason: String(body?.['stopReason'] ?? 'end_turn'),
       // `totalTokens` is deliberately not carried: agents sum it differently
       // (some include cached reads, some do not), and the window reading comes
       // from `usage_update`, not from this per-turn tally.
-      usage: usage
+      ...(usage
         ? {
-            inputTokens: count(usage.inputTokens),
-            outputTokens: count(usage.outputTokens),
-            cachedInputTokens: count(usage.cachedReadTokens),
-            cacheWriteTokens: count(usage.cachedWriteTokens),
-            reasoningTokens: count(usage.thoughtTokens),
+            usage: {
+              ...(inputTokens !== undefined ? { inputTokens } : {}),
+              ...(outputTokens !== undefined ? { outputTokens } : {}),
+              ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+              ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+              ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+            },
           }
-        : undefined,
+        : {}),
     },
   ];
 }
@@ -90,7 +105,7 @@ export function processEnded(label: string): AgentEvent[] {
  */
 export function initialSessionEvents(established: EstablishedSession, cwd: string): AgentEvent[] {
   const events: AgentEvent[] = [sessionStartedEvent(established, cwd)];
-  const commands = commandsFromAcp(established.result?.availableCommands);
+  const commands = commandsFromAcp(established.result?.['availableCommands']);
   if (commands.length > 0) events.push({ type: 'commands', commands });
   const configOptions = established.configOptions ?? [];
   if (configOptions.length > 0) events.push({ type: 'config', options: configOptions });
@@ -114,7 +129,7 @@ export function buildPromptContent(
   const content = promptContentFrom(prompt, attachments);
   if (
     !established.negotiated.promptImage &&
-    content.some((block) => isRecord(block) && block.type === 'image')
+    content.some((block) => isRecord(block) && block['type'] === 'image')
   ) {
     throw new DirijenError(
       'ADAPTER_FAILED',
@@ -162,14 +177,17 @@ export interface AcpProcess {
  * Spawn an ACP child process and wire its stdout/stderr pumps, JSON-RPC client,
  * inbound handler, and wake-based event queue.
  */
-export function openAcpProcess(ctx: CoreCtx, opts: AcpProcessOptions): AcpProcess {
+export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpProcess {
   const [command, ...args] = opts.argv;
   if (!command) throw new DirijenError('ADAPTER_INVALID', 'acp argv is empty');
 
   const env = opts.cwd ? { ...opts.env, PWD: opts.cwd } : opts.env;
   // Deliberately NO `signal`: `ctx.spawn` would SIGTERM the whole tree the instant
   // the caller aborts, racing `session/cancel`. Stopping the tree happens explicitly.
-  const child = ctx.spawn(command, args, { cwd: opts.cwd, env });
+  const child = ctx.spawn(command, args, {
+    ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+    ...(env !== undefined ? { env } : {}),
+  });
   const rpc = createRpcClient((frame) => void child.write(frame));
   const queue = createEventQueue<AgentEvent>();
   const openSubagents = new Set<string>();
@@ -186,10 +204,10 @@ export function openAcpProcess(ctx: CoreCtx, opts: AcpProcessOptions): AcpProces
     rpc,
     {
       attention: opts.attention,
-      question: opts.question,
-      permissionFields: opts.permissionFields,
-      markers: opts.markers,
-      subagents: opts.subagents,
+      ...(opts.question !== undefined ? { question: opts.question } : {}),
+      ...(opts.permissionFields !== undefined ? { permissionFields: opts.permissionFields } : {}),
+      ...(opts.markers !== undefined ? { markers: opts.markers } : {}),
+      ...(opts.subagents !== undefined ? { subagents: opts.subagents } : {}),
       ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
       ...(opts.mapConfigOptions ? { mapConfigOptions: opts.mapConfigOptions } : {}),
       log: ctx.log,
@@ -506,13 +524,13 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
       } else if (proc.exitCode() !== undefined || promptError !== undefined) {
         for (const endEvent of processEnded(label)) yield endEvent;
       }
-      return;
+      break;
     }
     if (proc.exitCode() !== undefined) {
       // Died before the prompt even settled: same stranded-lifetime hazard.
       yield* closeOpenLifetimes(proc, proc.openSubagents(), proc.openTasks());
       for (const endEvent of processEnded(label)) yield endEvent;
-      return;
+      break;
     }
     await proc.queue.wait(signal);
   }

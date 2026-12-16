@@ -1,8 +1,9 @@
 /**
  * Pi model catalog formatting, resolution, and RPC listing.
  */
-import type { CoreCtx, Model } from '@dirijen/core/adapter';
-import { isRecord, num, str, uniqueModels } from '@dirijen/exec';
+
+import { isRecord, num, str, uniqueModels } from '@dirijen/adapter-utils';
+import type { AdapterCtx, Model } from '@dirijen/protocol/adapter';
 import { startPiRpc } from './rpc.ts';
 
 export interface PiModelRef {
@@ -15,11 +16,11 @@ export interface PiModelRef {
 
 export function formatModelRef(raw: unknown): PiModelRef | null {
   if (!isRecord(raw)) return null;
-  const rawId = str(raw.id);
+  const rawId = str(raw['id']);
   if (!rawId) return null;
-  const provider = str(raw.provider);
-  const name = str(raw.name);
-  const contextWindow = num(raw.contextWindow);
+  const provider = str(raw['provider']);
+  const name = str(raw['name']);
+  const contextWindow = num(raw['contextWindow']);
   const id = provider && !rawId.includes('/') ? `${provider}/${rawId}` : rawId;
   return {
     id,
@@ -48,16 +49,19 @@ export function resolveModelTarget(
 }
 
 export async function listPiModels(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   baseArgv: readonly string[],
   env?: Record<string, string>,
 ): Promise<Model[]> {
   const argv = [...baseArgv, '--no-session'];
-  const rpc = startPiRpc(ctx, argv, { cwd: ctx.cwd(), env });
+  const rpc = startPiRpc(ctx, argv, {
+    cwd: ctx.cwd(),
+    ...(env === undefined ? {} : { env }),
+  });
   try {
     const raw = await rpc.request('get_available_models');
     const data = isRecord(raw) ? raw : {};
-    const rows = Array.isArray(data.models) ? data.models : [];
+    const rows = Array.isArray(data['models']) ? data['models'] : [];
     const models: Model[] = [];
     for (const row of rows) {
       const ref = formatModelRef(row);

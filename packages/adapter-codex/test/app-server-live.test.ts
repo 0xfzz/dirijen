@@ -9,10 +9,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createCodexAppServer } from '../src/app-server.ts';
 
-const LIVE = process.env.DIRIJEN_LIVE_CODEX === '1';
+const LIVE = process.env['DIRIJEN_LIVE_CODEX'] === '1';
 
 test('live (free) — the app server lists its models and its native threads', {
   timeout: 60_000,

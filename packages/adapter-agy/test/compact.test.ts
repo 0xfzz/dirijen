@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defineAcpAdapter } from '@dirijen/acp';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { agyCompactFromTurn, agySpec } from '../src/agy.ts';
 
 const AGENT = new URL('./harness/acp-replay-agent.mjs', import.meta.url).pathname;

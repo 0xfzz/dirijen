@@ -19,8 +19,8 @@ import {
   promptContentFrom,
   thoughtConfigOption,
 } from '@dirijen/acp';
-import { project } from '@dirijen/core';
-import type { AgentEvent, StreamItem } from '@dirijen/core/adapter';
+import type { AgentEvent, StreamItem } from '@dirijen/protocol/adapter';
+import { project } from '@dirijen/runtime';
 import { agySpec } from '../src/agy.ts';
 
 const FRAMES = new URL('./fixtures/acp-agy-permission.ndjson', import.meta.url).pathname;
@@ -83,7 +83,7 @@ test('C9/ACP — session/update frames normalize into a readable transcript', as
 
   for (const frame of all) {
     if (frame.method !== 'session/update') continue;
-    for (const event of eventsFromUpdate(frame.params?.update)) {
+    for (const event of eventsFromUpdate(frame.params?.['update'])) {
       events.push(event);
       seq += 1;
       items.push({

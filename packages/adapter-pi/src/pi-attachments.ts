@@ -11,7 +11,7 @@
 import { open, readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Attachment, CoreCtx } from '@dirijen/core/adapter';
+import type { AdapterCtx, Attachment } from '@dirijen/protocol/adapter';
 
 export interface PiImageAttachment {
   type: 'image';
@@ -51,7 +51,7 @@ function normalizeExplicitMime(raw: string | undefined): string | undefined {
 
 function canonicalRasterMime(mime: string | undefined): string | undefined {
   if (!mime) return undefined;
-  const normalized = MIME_ALIASES[mime] ?? mime;
+  const normalized = (Object.hasOwn(MIME_ALIASES, mime) ? MIME_ALIASES[mime] : undefined) ?? mime;
   return SUPPORTED_RASTER_MIMES.has(normalized) ? normalized : undefined;
 }
 
@@ -138,7 +138,7 @@ function formatDataAttachmentTag(
 }
 
 export async function preparePiPromptAttachments(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   cwd: string,
   prompt: string,
   attachments: readonly Attachment[] | undefined,
@@ -154,9 +154,11 @@ export async function preparePiPromptAttachments(
     const dataMatch = /^data:([^;,]+)?(;base64)?,(.*)$/is.exec(attachment.uri);
     if (dataMatch) {
       const explicitMime = normalizeExplicitMime(attachment.mediaType) ?? normalizeExplicitMime(dataMatch[1]);
-      const extMime = attachment.name
-        ? RASTER_MIME_BY_EXT[extname(attachment.name).toLowerCase()]
-        : undefined;
+      const nameExt = attachment.name ? extname(attachment.name).toLowerCase() : undefined;
+      const extMime =
+        nameExt !== undefined && Object.hasOwn(RASTER_MIME_BY_EXT, nameExt)
+          ? RASTER_MIME_BY_EXT[nameExt]
+          : undefined;
       const isBase64 = dataMatch[2]?.toLowerCase() === ';base64';
       const payload = dataMatch[3] ?? '';
       const rawBytes = isBase64
@@ -179,7 +181,8 @@ export async function preparePiPromptAttachments(
 
     const filePath = resolveDiskPath(cwd, attachment.uri);
     const explicitMime = normalizeExplicitMime(attachment.mediaType);
-    const extMime = RASTER_MIME_BY_EXT[extname(filePath).toLowerCase()];
+    const pathExt = extname(filePath).toLowerCase();
+    const extMime = Object.hasOwn(RASTER_MIME_BY_EXT, pathExt) ? RASTER_MIME_BY_EXT[pathExt] : undefined;
     const sniffedMime =
       explicitMime === undefined && extMime === undefined
         ? sniffRasterImageMime(await readHeaderBytes(filePath))

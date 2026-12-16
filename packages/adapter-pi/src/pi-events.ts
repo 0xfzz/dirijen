@@ -2,8 +2,9 @@
  * Pure translation between Pi RPC session events (`JsonAgentSessionEvent`) and
  * Dirijen `AgentEvent[]`.
  */
-import type { AgentEvent, ConfigOption, ToolKind, ToolLocation, Usage } from '@dirijen/core/adapter';
-import { classifyFailureMessage, extractTextBlocks, isRecord, num, str } from '@dirijen/exec';
+
+import { classifyFailureMessage, extractTextBlocks, isRecord, num, str } from '@dirijen/adapter-utils';
+import type { AgentEvent, ConfigOption, ToolKind, ToolLocation, Usage } from '@dirijen/protocol/adapter';
 
 export interface PiEventState {
   turnStarted: boolean;
@@ -25,8 +26,8 @@ export function createPiEventState(init?: {
   return {
     turnStarted: false,
     emittedErrorInTurn: false,
-    contextWindow: init?.contextWindow,
-    thinkingLevel: init?.thinkingLevel,
+    ...(init?.contextWindow === undefined ? {} : { contextWindow: init.contextWindow }),
+    ...(init?.thinkingLevel === undefined ? {} : { thinkingLevel: init.thinkingLevel }),
     availableThinkingLevels: init?.availableThinkingLevels ?? [],
   };
 }
@@ -34,9 +35,9 @@ export function createPiEventState(init?: {
 export function resetTurnState(state: PiEventState): void {
   state.turnStarted = false;
   state.emittedErrorInTurn = false;
-  state.lastAssistantStopReason = undefined;
-  state.lastErrorMessage = undefined;
-  state.lastUsage = undefined;
+  delete state.lastAssistantStopReason;
+  delete state.lastErrorMessage;
+  delete state.lastUsage;
 }
 
 export const classifyFailure = classifyFailureMessage;
@@ -53,30 +54,32 @@ const TOOL_KIND_BY_NAME: Readonly<Record<string, ToolKind>> = {
 };
 
 export function toolKindFor(name: string): ToolKind {
-  return TOOL_KIND_BY_NAME[name] ?? 'other';
+  // hasOwn, not a plain index: inherited Object.prototype keys ("toString",
+  // "constructor", ...) are not tool names and must fall back to 'other'.
+  return (Object.hasOwn(TOOL_KIND_BY_NAME, name) ? TOOL_KIND_BY_NAME[name] : undefined) ?? 'other';
 }
 
 export function toolLocationsFor(args: unknown): ToolLocation[] | undefined {
   if (!isRecord(args)) return undefined;
-  const path = str(args.path);
+  const path = str(args['path']);
   if (!path) return undefined;
-  const line = num(args.offset) ?? num(args.line) ?? num(args.startLine);
+  const line = num(args['offset']) ?? num(args['line']) ?? num(args['startLine']);
   return [line !== undefined ? { path, line } : { path }];
 }
 
 export function extractContentText(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
   if (!isRecord(value)) return undefined;
-  return extractTextBlocks(value.content);
+  return extractTextBlocks(value['content']);
 }
 
 export function usageFromPi(raw: unknown, contextWindow?: number): Usage | undefined {
   if (!isRecord(raw)) return undefined;
-  const input = num(raw.input);
-  const output = num(raw.output);
-  const cacheRead = num(raw.cacheRead);
-  const cacheWrite = num(raw.cacheWrite);
-  const cost = isRecord(raw.cost) ? num(raw.cost.total) : undefined;
+  const input = num(raw['input']);
+  const output = num(raw['output']);
+  const cacheRead = num(raw['cacheRead']);
+  const cacheWrite = num(raw['cacheWrite']);
+  const cost = isRecord(raw['cost']) ? num(raw['cost']['total']) : undefined;
   if (
     input === undefined &&
     output === undefined &&
@@ -158,38 +161,38 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   },
 
   message_update: (record, state) => {
-    const update = isRecord(record.assistantMessageEvent) ? record.assistantMessageEvent : undefined;
+    const update = isRecord(record['assistantMessageEvent']) ? record['assistantMessageEvent'] : undefined;
     if (!update) return [];
-    const updateType = str(update.type);
+    const updateType = str(update['type']);
     if (updateType === 'text_delta') {
-      const delta = str(update.delta);
+      const delta = str(update['delta']);
       return delta ? [{ type: 'text.delta', text: delta }] : [];
     }
     if (updateType === 'thinking_delta') {
-      const delta = str(update.delta);
+      const delta = str(update['delta']);
       return delta ? [{ type: 'thinking.delta', text: delta }] : [];
     }
     if (updateType === 'error') {
-      const errObj = isRecord(update.error) ? update.error : undefined;
-      const msg = str(errObj?.errorMessage) ?? str(update.reason);
+      const errObj = isRecord(update['error']) ? update['error'] : undefined;
+      const msg = str(errObj?.['errorMessage']) ?? str(update['reason']);
       if (msg) state.lastErrorMessage = msg;
     }
     return [];
   },
 
   message_end: (record, state) => {
-    const message = isRecord(record.message) ? record.message : undefined;
-    if (message?.role !== 'assistant') return [];
-    const stopReason = str(message.stopReason);
+    const message = isRecord(record['message']) ? record['message'] : undefined;
+    if (message?.['role'] !== 'assistant') return [];
+    const stopReason = str(message['stopReason']);
     if (stopReason) state.lastAssistantStopReason = stopReason;
-    const errMsg = str(message.errorMessage);
+    const errMsg = str(message['errorMessage']);
     if (errMsg) state.lastErrorMessage = errMsg;
 
     // An aborted assistant message carries pi's default/zero usage, not a
     // measurement of the conversation. Emitting it would reset the meter to 0%
     // mid-abort; the live frames before the abort already reported real use.
     if (stopReason !== 'aborted') {
-      const usage = usageFromPi(message.usage, state.contextWindow);
+      const usage = usageFromPi(message['usage'], state.contextWindow);
       if (usage) {
         state.lastUsage = usage;
         return [{ type: 'usage', ...usage }];
@@ -199,15 +202,15 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   },
 
   tool_execution_start: (record) => {
-    const id = str(record.toolCallId) ?? '';
-    const name = str(record.toolName) ?? 'tool';
-    const locations = toolLocationsFor(record.args);
+    const id = str(record['toolCallId']) ?? '';
+    const name = str(record['toolName']) ?? 'tool';
+    const locations = toolLocationsFor(record['args']);
     return [
       {
         type: 'tool.call',
         id,
         name,
-        ...(record.args !== undefined ? { input: record.args } : {}),
+        ...(record['args'] !== undefined ? { input: record['args'] } : {}),
         kind: toolKindFor(name),
         ...(locations ? { locations } : {}),
       },
@@ -215,15 +218,15 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   },
 
   tool_execution_update: (record) => {
-    const id = str(record.toolCallId) ?? '';
-    const output = extractContentText(record.partialResult);
+    const id = str(record['toolCallId']) ?? '';
+    const output = extractContentText(record['partialResult']);
     return output ? [{ type: 'tool.progress', id, output }] : [];
   },
 
   tool_execution_end: (record) => {
-    const id = str(record.toolCallId) ?? '';
-    const isError = record.isError === true;
-    const text = extractContentText(record.result);
+    const id = str(record['toolCallId']) ?? '';
+    const isError = record['isError'] === true;
+    const text = extractContentText(record['result']);
     return [
       {
         type: 'tool.result',
@@ -231,27 +234,27 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
         status: isError ? 'failed' : 'ok',
         ...(text !== undefined
           ? { result: text }
-          : record.result !== undefined
-            ? { result: record.result }
+          : record['result'] !== undefined
+            ? { result: record['result'] }
             : {}),
       },
     ];
   },
 
   bash_execution_update: (record, state) => {
-    const id = str(record.id) ?? state.activeBashId ?? 'bash';
-    const delta = str(record.delta);
+    const id = str(record['id']) ?? state.activeBashId ?? 'bash';
+    const delta = str(record['delta']);
     return delta ? [{ type: 'tool.progress', id, output: delta }] : [];
   },
 
   compaction_start: () => [{ type: 'compaction', status: 'started' }],
 
   compaction_end: (record) => {
-    const result = isRecord(record.result) ? record.result : undefined;
-    const aborted = record.aborted === true;
+    const result = isRecord(record['result']) ? record['result'] : undefined;
+    const aborted = record['aborted'] === true;
     const failed = aborted || !result;
-    const tokensBefore = num(result?.tokensBefore);
-    const tokensAfter = num(result?.estimatedTokensAfter);
+    const tokensBefore = num(result?.['tokensBefore']);
+    const tokensAfter = num(result?.['estimatedTokensAfter']);
     const events: AgentEvent[] = [
       {
         type: 'compaction',
@@ -260,7 +263,7 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
         ...(tokensAfter !== undefined ? { tokensAfter } : {}),
       },
     ];
-    const errMsg = str(record.errorMessage);
+    const errMsg = str(record['errorMessage']);
     if (failed && errMsg) {
       events.push({ type: 'error', message: errMsg, failureClass: classifyFailureMessage(errMsg) });
     }
@@ -268,10 +271,10 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   },
 
   auto_retry_start: (record) => {
-    const attempt = num(record.attempt) ?? 1;
-    const maxAttempts = num(record.maxAttempts);
-    const delayMs = num(record.delayMs);
-    const reason = str(record.errorMessage) ?? 'retrying';
+    const attempt = num(record['attempt']) ?? 1;
+    const maxAttempts = num(record['maxAttempts']);
+    const delayMs = num(record['delayMs']);
+    const reason = str(record['errorMessage']) ?? 'retrying';
     return [
       {
         type: 'retry',
@@ -285,9 +288,9 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   },
 
   auto_retry_end: (record, state) => {
-    if (record.success === true) return [];
-    const attempt = num(record.attempt) ?? 1;
-    const reason = str(record.finalError) ?? 'retry failed';
+    if (record['success'] === true) return [];
+    const attempt = num(record['attempt']) ?? 1;
+    const reason = str(record['finalError']) ?? 'retry failed';
     state.emittedErrorInTurn = true;
     return [
       { type: 'retry', attempt, reason, willRetry: false },
@@ -296,12 +299,12 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   },
 
   session_info_changed: (record) => {
-    const title = str(record.name);
+    const title = str(record['name']);
     return title ? [{ type: 'session.info', title }] : [];
   },
 
   thinking_level_changed: (record, state) => {
-    const level = str(record.level);
+    const level = str(record['level']);
     if (!level) return [];
     state.thinkingLevel = level;
     // Levels not fetched yet (this beat the setup re-read): announcing
@@ -314,13 +317,13 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   },
 
   extension_error: (record) => {
-    const ext = str(record.extensionPath) ?? 'extension';
-    const err = str(record.error) ?? 'unknown extension error';
+    const ext = str(record['extensionPath']) ?? 'extension';
+    const err = str(record['error']) ?? 'unknown extension error';
     return [{ type: 'error', message: `${ext}: ${err}` }];
   },
 
   agent_settled: (record, state) => {
-    const aborted = record.aborted === true;
+    const aborted = record['aborted'] === true;
     const stopReason = stopReasonFor(state, aborted);
     const events: AgentEvent[] = [];
     if (stopReason === 'error' && !state.emittedErrorInTurn) {
@@ -338,10 +341,10 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
 
 /** Translate one Pi RPC session event into Dirijen `AgentEvent[]`. */
 export function eventsFromPiRecord(record: Record<string, unknown>, state: PiEventState): AgentEvent[] {
-  const type = str(record.type);
+  const type = str(record['type']);
   if (!type) return [];
 
-  const mapper = PI_RECORD_MAPPERS[type];
+  const mapper = Object.hasOwn(PI_RECORD_MAPPERS, type) ? PI_RECORD_MAPPERS[type] : undefined;
   if (mapper) return mapper(record, state);
   if (SILENT_EVENTS.has(type)) return [];
   return [{ type: 'raw', transport: 'pi-rpc', payload: record }];

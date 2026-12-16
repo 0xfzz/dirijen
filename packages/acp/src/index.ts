@@ -11,7 +11,7 @@
  * export default defineAcpAdapter(mySpec);
  * ```
  *
- * Depends only on `@dirijen/core/adapter`, like any other wrapper.
+ * Depends only on `@dirijen/protocol/adapter`, like any other wrapper.
  */
 export { acpCapabilities, defineAcpAdapter } from './define.ts';
 export { modelsFromHandshakeSpec } from './models.ts';

@@ -7,15 +7,15 @@
  *   - a notification    -> mapped onto events and queued for the turn loop
  */
 
+import { obj } from '@dirijen/adapter-utils';
 import type {
+  AdapterCtx,
   AgentEvent,
   AttentionOutcome,
   AttentionRequestDraft,
   ConfigOption,
-  CoreCtx,
   RunOptions,
-} from '@dirijen/core/adapter';
-import { obj } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
 import {
   type AcpPermissionFields,
@@ -46,7 +46,7 @@ export interface InboundOptions {
   elicitations?: Pick<ElicitationSpec, 'ask'>;
   /** The spec's config-option mapper, for `config_options_update` frames. */
   mapConfigOptions?: (source: unknown) => ConfigOption[];
-  log?: CoreCtx['log'];
+  log?: AdapterCtx['log'];
 }
 
 type NativeOptions = Array<{ optionId: string; kind: string }>;
@@ -63,7 +63,10 @@ const refusalOption = (native: NativeOptions): string =>
  * frame ("recognised, ignore"), so that verdict survives composition too —
  * collapsing it to `null` would resurrect the `raw` it meant to suppress.
  */
-function composeMarkers(markers: UpdateMarker[] | undefined, log?: CoreCtx['log']): UpdateMarker | undefined {
+function composeMarkers(
+  markers: UpdateMarker[] | undefined,
+  log?: AdapterCtx['log'],
+): UpdateMarker | undefined {
   if (!markers || markers.length === 0) return undefined;
   return (update) => {
     const out: AgentEvent[] = [];
@@ -134,7 +137,7 @@ export function createInboundHandler(
   };
 
   const onUpdate = (params: unknown): void => {
-    const update = obj(obj(params)?.update);
+    const update = obj(obj(params)?.['update']);
 
     // A decision question is declared by the HARNESS, not assumed by the transport:
     // its spec supplies the predicate and field paths, so a second harness needs

@@ -2,18 +2,18 @@
  * Pi RPC adapter — one long-lived `pi --mode rpc` subprocess per session.
  */
 import { join } from 'node:path';
+import { discoverCommandsFromSources, loginWith, resolveHomeDir } from '@dirijen/adapter-utils';
+import { createCtx } from '@dirijen/platform';
 import {
+  type AdapterCtx,
   type AgentAdapter,
   type AgentEvent,
   type AuthProfile,
   type Command,
-  type CoreCtx,
-  createCtx,
   defineAdapter,
   type RunOptions,
   type SessionLaunch,
-} from '@dirijen/core/adapter';
-import { discoverCommandsFromSources, loginWith, resolveHomeDir } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 import { readPiHistory } from './pi-history.ts';
 import { listPiMcpServers } from './pi-mcp.ts';
 import { listPiModels } from './pi-models.ts';
@@ -26,8 +26,8 @@ export const PI_RPC_ARGV = ['pi', '--mode', 'rpc'];
 export interface PiAdapterOptions {
   /** Override the argv used to launch Pi in RPC mode (useful for test doubles). */
   argv?: string[];
-  /** Override the `CoreCtx` used for spawning and filesystem probes. */
-  ctx?: CoreCtx;
+  /** Override the `AdapterCtx` used for spawning and filesystem probes. */
+  ctx?: AdapterCtx;
   /** Optional provider id for `pi auth login <provider>`. */
   loginProvider?: string;
 }
@@ -42,6 +42,9 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
     requiresUnmodifiedBinary: false,
   };
 
+  const login = loginProvider
+    ? loginWith(ctx, { argv: [baseArgv[0] ?? 'pi', 'auth', 'login', loginProvider] })
+    : undefined;
   return defineAdapter({
     id: 'pi',
     name: 'Pi',
@@ -72,9 +75,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
     },
 
     probe: (env) => probePi(ctx, baseArgv[0] ?? 'pi', env),
-    ...(loginProvider
-      ? { login: loginWith(ctx, { argv: [baseArgv[0] ?? 'pi', 'auth', 'login', loginProvider] }) }
-      : {}),
+    ...(login === undefined ? {} : { login }),
 
     async *run(runOptions: RunOptions): AsyncIterable<AgentEvent> {
       const session = await openPiSession(ctx, baseArgv, runOptions);
@@ -93,7 +94,11 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
     openSession: (launch: SessionLaunch) => openPiSession(ctx, baseArgv, launch),
     listNativeSessions: (listOpts) => listPiSessions(listOpts),
     readNativeHistory: (historyOpts) => readPiHistory(historyOpts),
-    listMcpServers: (listOpts) => listPiMcpServers({ cwd: listOpts.cwd, env: listOpts.env }),
+    listMcpServers: (listOpts) =>
+      listPiMcpServers({
+        ...(listOpts.cwd === undefined ? {} : { cwd: listOpts.cwd }),
+        ...(listOpts.env === undefined ? {} : { env: listOpts.env }),
+      }),
     listCommands: (cmdOpts) => {
       const agentDir = piAgentDir(cmdOpts.env);
       const home = resolveHomeDir(cmdOpts.env);

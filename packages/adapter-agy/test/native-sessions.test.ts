@@ -16,7 +16,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { openSqlDatabase } from '@dirijen/core';
+import { openSqlDatabase } from '@dirijen/platform';
 import { agySpec } from '../src/agy.ts';
 import {
   conversationsFromTable,

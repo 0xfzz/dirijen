@@ -19,9 +19,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { project } from '@dirijen/core';
-import type { AgentEvent, StreamItem } from '@dirijen/core/adapter';
 import { replayMapLine } from '@dirijen/exec';
+import type { AgentEvent, StreamItem } from '@dirijen/protocol/adapter';
+import { project } from '@dirijen/runtime';
 import { opencodeSpec } from '../src/opencode.ts';
 
 const FIXTURE = new URL('./fixtures/opencode-run.ndjson', import.meta.url).pathname;

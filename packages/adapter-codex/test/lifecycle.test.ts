@@ -7,7 +7,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createCtx } from '@dirijen/core/adapter';
+import { createCtx } from '@dirijen/platform';
 import { createCodexAppServer } from '../src/app-server.ts';
 import { startRpc } from '../src/rpc.ts';
 
@@ -57,7 +57,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
 });
 
-test('AppServerOptions accepts injected CoreCtx', async () => {
+test('AppServerOptions accepts injected AdapterCtx', async () => {
   const base = createCtx({ quiet: true });
   let whichCalled = false;
   const customCtx = {

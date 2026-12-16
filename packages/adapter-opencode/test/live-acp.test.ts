@@ -11,13 +11,13 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentSession, AttentionRequestDraft, RunOptions } from '@dirijen/core/adapter';
+import type { AgentSession, AttentionRequestDraft, RunOptions } from '@dirijen/protocol/adapter';
 import { createOpencodeAdapter } from '../src/index.ts';
 
-const LIVE = process.env.DIRIJEN_LIVE_OPENCODE === '1';
+const LIVE = process.env['DIRIJEN_LIVE_OPENCODE'] === '1';
 const CWD = new URL('..', import.meta.url).pathname;
 /** The free model this wrapper was verified with. */
-const MODEL = process.env.DIRIJEN_LIVE_OPENCODE_MODEL ?? 'opencode/seaglass-alpha-free';
+const MODEL = process.env['DIRIJEN_LIVE_OPENCODE_MODEL'] ?? 'opencode/seaglass-alpha-free';
 /** A first turn can take minutes on a free model; the rest take seconds. */
 const LIVE_TIMEOUT_MS = 600_000;
 

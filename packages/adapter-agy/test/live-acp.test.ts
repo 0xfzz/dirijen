@@ -8,10 +8,10 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentSession, RunOptions } from '@dirijen/core/adapter';
+import type { AgentSession, RunOptions } from '@dirijen/protocol/adapter';
 import { createAgyAdapter } from '../src/index.ts';
 
-const LIVE = process.env.DIRIJEN_LIVE_AGY === '1';
+const LIVE = process.env['DIRIJEN_LIVE_AGY'] === '1';
 const CWD = new URL('..', import.meta.url).pathname;
 const LIVE_TIMEOUT_MS = 300_000;
 

@@ -1,52 +1,61 @@
 /**
- * `@dirijen/exec` — the exec/NDJSON wrapper builder and helper toolkit.
+ * `@dirijen/exec` — the exec/NDJSON wrapper builder.
  *
- * Wrappers for stdio/NDJSON CLIs use `defineExecAdapter` and the shared spec
- * types/helpers here; `@dirijen/core` knows only `AgentAdapter` / `AgentSession`.
+ * Wrappers for stdio/NDJSON CLIs use `defineExecAdapter` and the exec spec
+ * types/helpers here (`@dirijen/adapter-utils` supplies the transport-neutral
+ * helpers, re-exported below for convenience); `@dirijen/protocol` knows only
+ * `AgentAdapter` / `AgentSession`.
  */
 
-export { pageNewestFirst } from './adapters/common/history-page.ts';
-export * from './adapters/common.ts';
-export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
-export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';
 export {
+  attentionFor,
+  type CapabilityInput,
+  type CliExecResult,
+  type CliRunner,
   type CommandDirectorySource,
-  discoverCommandsFromSources,
-  parseCommandMarkdownSummary,
-} from './data/commands.ts';
-export { get, isRecord, num, obj, str } from './data/get.ts';
-export {
+  capabilitiesFor,
   classifyFailureMessage,
   classifyResumeError,
+  createCoreCliRunner,
+  createEventQueue,
+  discoverCommandsFromSources,
+  type EventQueue,
   epochMillis,
   extractTextBlocks,
   formatQuestionsDetail,
+  get,
+  isRecord,
+  type JsonRpcStdioOptions,
+  type JsonRpcStdioTransport,
+  type LaunchCapabilitiesInput,
+  loginWith,
+  mcpStatusesFromRecord,
   mergeRuntimeEnv,
+  modelsWith,
+  normalizeMcpStatus,
+  num,
+  obj,
+  pageNewestFirst,
+  parseCommandMarkdownSummary,
+  permissionModesFrom,
+  probeWith,
   quotaStatus,
   quotaStatusForPercent,
+  readJsonConfig,
+  readLfLines,
   resolveConfigDir,
   resolveHomeDir,
   sanitizeAuthLabel,
-  truncateSessionTitle,
-} from './data/helpers.ts';
-export {
-  mcpStatusesFromRecord,
-  normalizeMcpStatus,
-  readJsonConfig,
   sanitizeMcpTarget,
-  stripJsonc,
-} from './data/mcp.ts';
-export { uniqueModels } from './data/models-spec.ts';
-export { permissionModesFrom } from './data/permissions.ts';
-export * from './spec.ts';
-export { createEventQueue, type EventQueue } from './transport/event-queue.ts';
-export { type ExecOptions, runExec } from './transport/exec.ts';
-export {
-  type CliExecResult,
-  type CliRunner,
-  createCoreCliRunner,
-  type JsonRpcStdioOptions,
-  type JsonRpcStdioTransport,
-  readLfLines,
   startJsonRpcStdioTransport,
-} from './transport/json-rpc-stdio.ts';
+  str,
+  stripJsonc,
+  truncateSessionTitle,
+  uniqueModels,
+  validateSpec,
+} from '@dirijen/adapter-utils';
+export * from './adapters/common.ts';
+export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
+export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';
+export * from './spec.ts';
+export { type ExecOptions, runExec } from './transport/exec.ts';

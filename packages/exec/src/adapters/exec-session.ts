@@ -5,19 +5,26 @@
  * its end. The same mapping rules and control channel a per-turn process uses apply,
  * compiled per turn so each turn carries its own attention binding.
  */
+import { isRecord } from '@dirijen/adapter-utils';
 import {
+  type AdapterCtx,
   type AgentEvent,
   type AgentSession,
-  type CoreCtx,
   DirijenError,
   type RunOptions,
   type SessionLaunch,
-} from '@dirijen/core/adapter';
-import { isRecord } from '../data/get.ts';
+} from '@dirijen/protocol/adapter';
 import type { ExecAdapterSpec, Line } from '../spec.ts';
 import { type ExecProcess, openExecProcess } from '../transport/exec-process.ts';
 import { safeMapLine } from '../transport/spawn-exec.ts';
-import { buildLaunch, compileRules, type Launch, mcpServerConfig, stageJsonFile } from './common.ts';
+import {
+  buildLaunch,
+  compileRules,
+  type Launch,
+  mcpServerConfig,
+  removeStagedFiles,
+  stageJsonFile,
+} from './common.ts';
 
 /** How long a control request waits for its answer before the operation fails. */
 const CONTROL_REPLY_MS = 10_000;
@@ -29,7 +36,7 @@ export interface OpenExecSessionOptions {
 }
 
 export async function openExecSession(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   spec: ExecAdapterSpec,
   launch: SessionLaunch,
   opts: OpenExecSessionOptions = {},
@@ -54,11 +61,11 @@ export async function openExecSession(
     process = openExecProcess(ctx, {
       argv: built.argv,
       cwd: launch.cwd,
-      env: launch.env,
+      ...(launch.env !== undefined ? { env: launch.env } : {}),
       onStderr: (line) => ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
     });
   } catch (error) {
-    await Promise.all(stagedPaths.map((path) => ctx.fs.remove(path).catch(() => undefined)));
+    await removeStagedFiles(ctx, stagedPaths);
     throw error;
   }
 
@@ -113,9 +120,7 @@ export async function openExecSession(
       if (parsed === undefined) continue;
       const verdict = answered(parsed, id);
       if (verdict === true) return;
-      if (verdict === false) {
-        throw new DirijenError('INVALID_STATE', `${spec.name} refused ${label}`);
-      }
+      if (verdict === false) throw new DirijenError('INVALID_STATE', `${spec.name} refused ${label}`);
     }
     throw new DirijenError('INVALID_STATE', `${spec.name} did not answer ${label} in time`);
   };
@@ -126,17 +131,18 @@ export async function openExecSession(
     },
 
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
+      const resume = turn.resume ?? nativeId ?? undefined;
       const mapLine = compileRules(spec.rules, {
         format: 'ndjson',
         structured: spec.attention?.structured === true,
         attention: turn.attention,
         cwd: turn.cwd,
-        resume: turn.resume ?? nativeId ?? undefined,
-        commands: spec.commands,
-        mcp: spec.mcp,
-        usage: spec.usage,
-        quota: spec.quota,
-        control: spec.control,
+        ...(resume !== undefined ? { resume } : {}),
+        ...(spec.commands !== undefined ? { commands: spec.commands } : {}),
+        ...(spec.mcp !== undefined ? { mcp: spec.mcp } : {}),
+        ...(spec.usage !== undefined ? { usage: spec.usage } : {}),
+        ...(spec.quota !== undefined ? { quota: spec.quota } : {}),
+        ...(spec.control !== undefined ? { control: spec.control } : {}),
       });
       process.write(JSON.stringify(frames.turnFrame(turn.prompt)));
 
@@ -188,7 +194,7 @@ export async function openExecSession(
 
     async close() {
       await process.stop();
-      await Promise.all(stagedPaths.map((path) => ctx.fs.remove(path).catch(() => undefined)));
+      await removeStagedFiles(ctx, stagedPaths);
     },
   };
 }

@@ -1,5 +1,7 @@
 /** The stdio attention convention and the line -> event rule engine. Pure and replayable. */
+import { isRecord } from '@dirijen/adapter-utils';
 import {
+  AGENT_EVENT_TYPES,
   type AgentEvent,
   ATTENTION_KINDS,
   type AttentionOption,
@@ -13,8 +15,7 @@ import {
   toAttentionOptionKind,
   type Usage,
   validCommands,
-} from '@dirijen/core/adapter';
-import { isRecord } from '../../data/get.ts';
+} from '@dirijen/protocol/adapter';
 import type { ControlSpec, Line, StreamRule } from '../../spec.ts';
 
 function parseQuestions(raw: unknown): Question[] | undefined {
@@ -22,18 +23,18 @@ function parseQuestions(raw: unknown): Question[] | undefined {
   const parsed: Question[] = [];
   for (const [index, item] of raw.entries()) {
     if (!isRecord(item)) continue;
-    const rawOptions = Array.isArray(item.options) ? item.options : undefined;
+    const rawOptions = Array.isArray(item['options']) ? item['options'] : undefined;
     const options = rawOptions?.filter(isRecord).map((opt, optIdx) => ({
-      id: String(opt.id ?? `opt_${optIdx}`),
-      label: String(opt.label ?? opt.id ?? `option ${optIdx}`),
-      ...(typeof opt.detail === 'string' ? { detail: opt.detail } : {}),
+      id: String(opt['id'] ?? `opt_${optIdx}`),
+      label: String(opt['label'] ?? opt['id'] ?? `option ${optIdx}`),
+      ...(typeof opt['detail'] === 'string' ? { detail: opt['detail'] } : {}),
     }));
     parsed.push({
-      id: typeof item.id === 'string' ? item.id : `q_${index}`,
-      prompt: String(item.prompt ?? ''),
+      id: typeof item['id'] === 'string' ? item['id'] : `q_${index}`,
+      prompt: String(item['prompt'] ?? ''),
       ...(options && options.length > 0 ? { options } : {}),
-      ...(typeof item.multi === 'boolean' ? { multi: item.multi } : {}),
-      ...(typeof item.header === 'string' ? { header: item.header } : {}),
+      ...(typeof item['multi'] === 'boolean' ? { multi: item['multi'] } : {}),
+      ...(typeof item['header'] === 'string' ? { header: item['header'] } : {}),
     });
   }
   return parsed.length > 0 ? parsed : undefined;
@@ -50,40 +51,39 @@ function parseQuestions(raw: unknown): Question[] | undefined {
  * maps them to before handing over the draft.
  */
 export function draftFromLine(payload: Record<string, unknown>): AttentionRequestDraft {
-  const rawOptions = Array.isArray(payload.options) ? payload.options : [];
+  const rawOptions = Array.isArray(payload['options']) ? payload['options'] : [];
   const options: AttentionOption[] = rawOptions.filter(isRecord).map((option, index) => {
     return {
-      id: String(option.id ?? `opt_${index}`),
-      label: String(option.label ?? option.id ?? `option ${index}`),
-      kind: toAttentionOptionKind(option.kind),
-      severity: option.severity === 'dangerous' ? 'dangerous' : 'normal',
-      detail: typeof option.detail === 'string' ? option.detail : undefined,
+      id: String(option['id'] ?? `opt_${index}`),
+      label: String(option['label'] ?? option['id'] ?? `option ${index}`),
+      kind: toAttentionOptionKind(option['kind']),
+      severity: option['severity'] === 'dangerous' ? 'dangerous' : 'normal',
+      ...(typeof option['detail'] === 'string' ? { detail: option['detail'] } : {}),
     };
   });
 
-  const kindValue = String(payload.kind ?? 'permission');
+  const kindValue = String(payload['kind'] ?? 'permission');
   const kind = (
     (ATTENTION_KINDS as readonly string[]).includes(kindValue) ? kindValue : 'permission'
   ) as AttentionRequestDraft['kind'];
 
+  const questions = parseQuestions(payload['questions']);
+  const detail = typeof payload['detail'] === 'string' ? payload['detail'] : undefined;
   return {
-    id: typeof payload.id === 'string' ? payload.id : undefined,
+    ...(typeof payload['id'] === 'string' ? { id: payload['id'] } : {}),
     kind,
-    behaviour:
-      payload.behaviour === 'turn-ending'
-        ? 'turn-ending'
-        : payload.behaviour === 'blocking'
-          ? 'blocking'
-          : undefined,
-    questions: parseQuestions(payload.questions),
-    title: String(payload.title ?? 'The agent needs you'),
-    detail: typeof payload.detail === 'string' ? payload.detail : undefined,
-    options: options.length > 0 ? options : undefined,
-    canDefer: payload.canDefer === true,
+    ...(payload['behaviour'] === 'turn-ending' || payload['behaviour'] === 'blocking'
+      ? { behaviour: payload['behaviour'] }
+      : {}),
+    ...(questions !== undefined ? { questions } : {}),
+    title: String(payload['title'] ?? 'The agent needs you'),
+    ...(detail !== undefined ? { detail } : {}),
+    ...(options.length > 0 ? { options } : {}),
+    canDefer: payload['canDefer'] === true,
     meta: {
-      tool: typeof payload.tool === 'string' ? payload.tool : undefined,
-      command: typeof payload.command === 'string' ? payload.command : undefined,
-      path: typeof payload.path === 'string' ? payload.path : undefined,
+      ...(typeof payload['tool'] === 'string' ? { tool: payload['tool'] } : {}),
+      ...(typeof payload['command'] === 'string' ? { command: payload['command'] } : {}),
+      ...(typeof payload['path'] === 'string' ? { path: payload['path'] } : {}),
     },
     native: payload,
   };
@@ -202,7 +202,7 @@ export function compileRules(
 
     // The ask channel. An adapter that cannot ask must not pretend: C11 says the
     // line becomes `raw` rather than an undeliverable request.
-    if (payload.type === 'permission_request' || payload.type === 'attention_request') {
+    if (payload['type'] === 'permission_request' || payload['type'] === 'attention_request') {
       if (!opts.structured || !opts.attention.canAsk || !opts.attention.onRequest) {
         return [{ type: 'raw', transport: 'exec', payload }];
       }
@@ -241,18 +241,22 @@ export function compileRules(
         else event[field] = value;
       }
 
-      if (event.type === 'session.started') {
+      if (event['type'] === 'session.started') {
         // A mapper serves ONE turn, and a turn starts one session. A harness that
         // repeats its init line per step must not read as
         // several sessions starting.
         if (state.announced) return sidebandEvents(payload);
         state.announced = true;
-        const id = event.sessionId;
+        const id = event['sessionId'];
         if (typeof id === 'string' && id) state.sessionId = id;
-        else event.sessionId = state.sessionId ?? state.cwd ?? 'unknown';
-        if (event.cwd === undefined) event.cwd = state.cwd;
+        else event['sessionId'] = state.sessionId ?? state.cwd ?? 'unknown';
+        if (event['cwd'] === undefined) event['cwd'] = state.cwd;
       }
-      return [event as unknown as AgentEvent, ...sidebandEvents(payload)];
+      const eventType = event['type'];
+      if (typeof eventType !== 'string' || !(AGENT_EVENT_TYPES as readonly string[]).includes(eventType)) {
+        return [{ type: 'raw', transport: 'exec', payload }, ...sidebandEvents(payload)];
+      }
+      return [event as AgentEvent, ...sidebandEvents(payload)];
     }
 
     // Never drop, never crash.

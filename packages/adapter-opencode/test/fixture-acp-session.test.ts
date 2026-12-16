@@ -18,8 +18,8 @@ import {
   modelsFromHandshakeSpec,
   thoughtConfigOption,
 } from '@dirijen/acp';
-import { createDirijen } from '@dirijen/core';
-import type { AgentEvent, AttentionRequest } from '@dirijen/core/adapter';
+import type { AgentEvent, AttentionRequest } from '@dirijen/protocol/adapter';
+import { createDirijen } from '@dirijen/runtime';
 import { opencodeAcpSpec } from '../src/opencode-acp.ts';
 
 const here = (p: string) => new URL(p, import.meta.url).pathname;

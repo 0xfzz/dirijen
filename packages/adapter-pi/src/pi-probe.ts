@@ -1,8 +1,9 @@
 /**
  * Pi binary, version, and credential detection.
  */
-import type { AuthState, CoreCtx, ProbeResult } from '@dirijen/core/adapter';
-import { createCoreCliRunner, isRecord, sanitizeAuthLabel } from '@dirijen/exec';
+
+import { createCoreCliRunner, isRecord, sanitizeAuthLabel } from '@dirijen/adapter-utils';
+import type { AdapterCtx, AuthState, ProbeResult } from '@dirijen/protocol/adapter';
 import { piAgentDir } from './pi-sessions.ts';
 
 const API_KEY_ENV_VARS = [
@@ -22,13 +23,16 @@ const API_KEY_ENV_VARS = [
 
 /** Read Pi's semantic version via `createCoreCliRunner` (drains stderr cleanly). */
 export async function readPiVersion(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   binary: string,
   env?: Record<string, string>,
 ): Promise<string> {
   const run = createCoreCliRunner(ctx);
   try {
-    const { stdout } = await run(binary, ['--version'], { env, timeoutMs: 5_000 });
+    const { stdout } = await run(binary, ['--version'], {
+      ...(env === undefined ? {} : { env }),
+      timeoutMs: 5_000,
+    });
     const match = /(\d+\.\d+\.\d+)/.exec(stdout);
     return match?.[1] ?? match?.[0] ?? 'unknown';
   } catch {
@@ -37,7 +41,7 @@ export async function readPiVersion(
 }
 
 /** Detect Pi credentials from `auth.json` or injected/process provider env vars. */
-export async function detectPiAuth(ctx: CoreCtx, env?: Record<string, string>): Promise<AuthState> {
+export async function detectPiAuth(ctx: AdapterCtx, env?: Record<string, string>): Promise<AuthState> {
   const source = env ?? ctx.env();
   const compact: Record<string, string> = {};
   for (const [k, v] of Object.entries(source)) {
@@ -71,7 +75,7 @@ export async function detectPiAuth(ctx: CoreCtx, env?: Record<string, string>): 
 
 /** Probe Pi installation, version, and authentication state. */
 export async function probePi(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   binaryName: string,
   env?: Record<string, string>,
 ): Promise<ProbeResult> {

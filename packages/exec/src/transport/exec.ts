@@ -11,7 +11,7 @@
  *   - **Deterministic cleanup**: the `finally` reaps the child even when the
  *     consumer breaks out of the loop early.
  */
-import type { AgentEvent, CoreCtx } from '@dirijen/core/adapter';
+import type { AdapterCtx, AgentEvent } from '@dirijen/protocol/adapter';
 import { type LineMapper, safeMapLine, spawnExecChild } from './spawn-exec.ts';
 
 export interface ExecOptions {
@@ -46,7 +46,7 @@ export interface ExecOptions {
  */
 const exitStopReason = (code: number): string => (code === 0 ? 'end_turn' : 'error');
 
-export async function* runExec(ctx: CoreCtx, opts: ExecOptions): AsyncIterable<AgentEvent> {
+export async function* runExec(ctx: AdapterCtx, opts: ExecOptions): AsyncIterable<AgentEvent> {
   const { command, child, stderrDone, writeLine } = spawnExecChild(ctx, opts);
 
   let sawTurnEnd = false;

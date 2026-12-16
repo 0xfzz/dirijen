@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { createCtx } from '@dirijen/core/adapter';
+import { createCtx } from '@dirijen/platform';
 import {
   classifyFailure,
   createPiEventState,
@@ -328,8 +328,8 @@ test('pi-sessions and pi-history — encode dirs, describe head, fold transcript
 
 test('detectPiAuth isolates explicit env from host process.env', async () => {
   const ctx = createCtx({ quiet: true });
-  const prevKey = process.env.OPENAI_API_KEY;
-  process.env.OPENAI_API_KEY = 'sk-host-leak-check';
+  const prevKey = process.env['OPENAI_API_KEY'];
+  process.env['OPENAI_API_KEY'] = 'sk-host-leak-check';
   try {
     // Explicit empty env must not fall back to host process.env.
     const isolated = await detectPiAuth(ctx, { HOME: '/nonexistent-dirijen-test-home' });
@@ -345,8 +345,8 @@ test('detectPiAuth isolates explicit env from host process.env', async () => {
       provider: 'env:OPENAI_API_KEY',
     });
   } finally {
-    if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = prevKey;
+    if (prevKey === undefined) delete process.env['OPENAI_API_KEY'];
+    else process.env['OPENAI_API_KEY'] = prevKey;
   }
 });
 

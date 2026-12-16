@@ -3,7 +3,6 @@
  */
 
 import { join } from 'node:path';
-import type { McpServerStatus } from '@dirijen/core/adapter';
 import {
   type CliRunner,
   createCoreCliRunner,
@@ -12,7 +11,8 @@ import {
   readJsonConfig,
   resolveHomeDir,
   sanitizeMcpTarget,
-} from '@dirijen/exec';
+} from '@dirijen/adapter-utils';
+import type { McpServerStatus } from '@dirijen/protocol/adapter';
 
 /** Parse `agy mcp list` whitespace/tab table when `mcp_config.json` is unavailable. */
 export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
@@ -33,9 +33,11 @@ export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
       kind === 'sse' ? 'sse' : kind === 'http' ? 'http' : 'stdio';
     const isUrl = Boolean(targetRaw && /^https?:\/\//i.test(targetRaw));
     const parts = targetRaw && !isUrl ? targetRaw.split(/\s+/) : undefined;
-    const target = sanitizeMcpTarget(
-      isUrl ? { url: targetRaw } : parts ? { command: parts[0], args: parts.slice(1) } : {},
-    );
+    const command = parts?.[0];
+    const target = sanitizeMcpTarget({
+      ...(isUrl && targetRaw !== undefined ? { url: targetRaw } : {}),
+      ...(command === undefined ? {} : { command, args: parts?.slice(1) ?? [] }),
+    });
 
     out.push({
       name,
@@ -66,8 +68,8 @@ export async function listAgyMcpServers(
     ? join(appDataDir, 'mcp_config.json')
     : join(home, '.gemini', 'antigravity', 'mcp_config.json');
   const config = await readJsonConfig(configPath);
-  if (config?.mcpServers) {
-    return mcpStatusesFromRecord(config.mcpServers, { source: 'config', scope: 'user' });
+  if (config?.['mcpServers']) {
+    return mcpStatusesFromRecord(config['mcpServers'], { source: 'config', scope: 'user' });
   }
 
   try {
@@ -78,7 +80,7 @@ export async function listAgyMcpServers(
     const args = ['mcp', 'list'];
     if (appDataDir) args.push('--app-data-dir', appDataDir);
     const { exitCode, stdout } = await run(opts.binary ?? 'agy', args, {
-      env: opts.env,
+      ...(opts.env === undefined ? {} : { env: opts.env }),
       timeoutMs: 3_000,
     });
     return exitCode === 0 ? parseAgyMcpTable(stdout) : [];

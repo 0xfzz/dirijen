@@ -2,8 +2,9 @@
  * Pure translation between Pi `extension_ui_request` frames and Dirijen
  * `AttentionRequestDraft` / `AgentEvent[]` / `extension_ui_response`.
  */
-import type { AgentEvent, AttentionOutcome, AttentionRequestDraft } from '@dirijen/core/adapter';
-import { str } from '@dirijen/exec';
+
+import { str } from '@dirijen/adapter-utils';
+import type { AgentEvent, AttentionOutcome, AttentionRequestDraft } from '@dirijen/protocol/adapter';
 
 const CONFIRM_OPTIONS = [
   { id: 'confirm', label: 'Confirm', kind: 'allow_once' as const, severity: 'normal' as const },
@@ -17,8 +18,8 @@ interface UiMethodHandler {
 
 const textInputHandler: UiMethodHandler = {
   draft: (id, method, request) => {
-    const title = str(request.title) ?? 'Input required';
-    const header = str(request.placeholder) ?? str(request.prefill);
+    const title = str(request['title']) ?? 'Input required';
+    const header = str(request['placeholder']) ?? str(request['prefill']);
     return {
       kind: 'question',
       behaviour: 'blocking',
@@ -36,7 +37,7 @@ const textInputHandler: UiMethodHandler = {
   },
   respond: (id, outcome) => {
     if (outcome.type === 'answers') {
-      const raw = outcome.values.text ?? Object.values(outcome.values)[0];
+      const raw = outcome.values['text'] ?? Object.values(outcome.values)[0];
       const value = Array.isArray(raw) ? raw.join('\n') : raw;
       if (typeof value === 'string') {
         return { type: 'extension_ui_response', id, value };
@@ -52,8 +53,8 @@ const textInputHandler: UiMethodHandler = {
 const UI_METHOD_HANDLERS: Readonly<Record<string, UiMethodHandler>> = {
   confirm: {
     draft: (id, method, request) => {
-      const title = str(request.title) ?? 'Confirm action';
-      const detail = str(request.message);
+      const title = str(request['title']) ?? 'Confirm action';
+      const detail = str(request['message']);
       return {
         kind: 'permission',
         behaviour: 'blocking',
@@ -80,8 +81,8 @@ const UI_METHOD_HANDLERS: Readonly<Record<string, UiMethodHandler>> = {
 
   select: {
     draft: (id, method, request) => {
-      const title = str(request.title) ?? 'Select an option';
-      const rawOptions = Array.isArray(request.options) ? request.options : [];
+      const title = str(request['title']) ?? 'Select an option';
+      const rawOptions = Array.isArray(request['options']) ? request['options'] : [];
       const options = rawOptions.filter((opt): opt is string => typeof opt === 'string');
       return {
         kind: 'question',
@@ -103,7 +104,7 @@ const UI_METHOD_HANDLERS: Readonly<Record<string, UiMethodHandler>> = {
         return { type: 'extension_ui_response', id, value: outcome.optionId };
       }
       if (outcome.type === 'answers') {
-        const raw = outcome.values.choice ?? Object.values(outcome.values)[0];
+        const raw = outcome.values['choice'] ?? Object.values(outcome.values)[0];
         const value = Array.isArray(raw) ? raw[0] : raw;
         if (typeof value === 'string') {
           return { type: 'extension_ui_response', id, value };
@@ -119,31 +120,32 @@ const UI_METHOD_HANDLERS: Readonly<Record<string, UiMethodHandler>> = {
 
 const UI_NOTICE_HANDLERS: Readonly<Record<string, (request: Record<string, unknown>) => AgentEvent[]>> = {
   notify: (request) => {
-    const message = str(request.message);
+    const message = str(request['message']);
     if (!message) return [];
-    const notifyType = str(request.notifyType);
+    const notifyType = str(request['notifyType']);
     const level = notifyType === 'warning' || notifyType === 'error' ? 'warning' : 'info';
     return [{ type: 'notice', level, message }];
   },
   setTitle: (request) => {
-    const title = str(request.title);
+    const title = str(request['title']);
     return title ? [{ type: 'session.info', title }] : [];
   },
 };
 
 /** Map a blocking `extension_ui_request` into an `AttentionRequestDraft`, or `null` if fire-and-forget. */
 export function uiRequestDraft(request: Record<string, unknown>): AttentionRequestDraft | null {
-  const id = str(request.id);
-  const method = str(request.method);
+  const id = str(request['id']);
+  const method = str(request['method']);
   if (!id || !method) return null;
-  const handler = UI_METHOD_HANDLERS[method];
+  const handler = Object.hasOwn(UI_METHOD_HANDLERS, method) ? UI_METHOD_HANDLERS[method] : undefined;
   return handler ? handler.draft(id, method, request) : null;
 }
 
 /** Map a fire-and-forget `extension_ui_request` into non-blocking `AgentEvent[]`. */
 export function uiNoticeEvents(request: Record<string, unknown>): AgentEvent[] {
-  const method = str(request.method);
-  const handler = method ? UI_NOTICE_HANDLERS[method] : undefined;
+  const method = str(request['method']);
+  const handler =
+    method && Object.hasOwn(UI_NOTICE_HANDLERS, method) ? UI_NOTICE_HANDLERS[method] : undefined;
   return handler ? handler(request) : [];
 }
 
@@ -152,8 +154,8 @@ export function uiResponseFor(
   request: Record<string, unknown>,
   outcome: AttentionOutcome,
 ): Record<string, unknown> {
-  const id = str(request.id) ?? '';
-  const method = str(request.method) ?? '';
-  const handler = UI_METHOD_HANDLERS[method];
+  const id = str(request['id']) ?? '';
+  const method = str(request['method']) ?? '';
+  const handler = Object.hasOwn(UI_METHOD_HANDLERS, method) ? UI_METHOD_HANDLERS[method] : undefined;
   return handler ? handler.respond(id, outcome) : { type: 'extension_ui_response', id, cancelled: true };
 }

@@ -20,7 +20,6 @@
  * `"tool-calls"` means another step follows.
  */
 import { join } from 'node:path';
-import type { AuthState, Command } from '@dirijen/core/adapter';
 import {
   discoverCommandsFromSources,
   type ExecAdapterSpec,
@@ -33,6 +32,7 @@ import {
   sanitizeAuthLabel,
   str,
 } from '@dirijen/exec';
+import type { AuthState, Command } from '@dirijen/protocol/adapter';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
@@ -53,16 +53,16 @@ export function parseOpencodeAuthList(result: {
         if (typeof entry === 'string') providers.push(entry);
         else if (entry && typeof entry === 'object') {
           const rec = entry as Record<string, unknown>;
-          const name = str(rec.provider) ?? str(rec.id) ?? str(rec.name);
+          const name = str(rec['provider']) ?? str(rec['id']) ?? str(rec['name']);
           if (name) providers.push(name);
-          if (str(rec.type) === 'oauth') hasOauth = true;
+          if (str(rec['type']) === 'oauth') hasOauth = true;
         }
       }
     } else if (parsed && typeof parsed === 'object') {
       const rec = parsed as Record<string, unknown>;
       providers = Object.keys(rec);
       hasOauth = Object.values(rec).some(
-        (v) => v && typeof v === 'object' && str((v as Record<string, unknown>).type) === 'oauth',
+        (v) => v && typeof v === 'object' && str((v as Record<string, unknown>)['type']) === 'oauth',
       );
     }
     providers = [...new Set(providers)].filter(Boolean);
@@ -133,9 +133,9 @@ const stepContextTokens = (line: Line): number | undefined => {
 const toolResultOf = (line: Line): unknown => {
   const state = obj(get(part(line), 'state'));
   if (!state) return undefined;
-  const output = state.output ?? state.error;
-  const meta = obj(state.metadata);
-  const filediff = meta ? obj(meta.filediff) : undefined;
+  const output = state['output'] ?? state['error'];
+  const meta = obj(state['metadata']);
+  const filediff = meta ? obj(meta['filediff']) : undefined;
   if (filediff) {
     return {
       ...(output !== undefined ? { output } : {}),
@@ -202,23 +202,27 @@ export const opencodeSpec: ExecAdapterSpec = {
     // 1. The session id rides on every line; announce it on the turn's first step.
     {
       event: 'session.started',
-      when: (l) => l.type === 'step_start',
-      set: { sessionId: (l) => str(l.sessionID) },
+      when: (l) => l['type'] === 'step_start',
+      set: { sessionId: (l) => str(l['sessionID']) },
     },
 
     // 2. Assistant text. NOT a delta — each `text` line is a complete block.
-    { event: 'text.delta', when: (l) => l.type === 'text', set: { text: (l) => str(get(part(l), 'text')) } },
+    {
+      event: 'text.delta',
+      when: (l) => l['type'] === 'text',
+      set: { text: (l) => str(get(part(l), 'text')) },
+    },
 
     // 3. A finished tool call. The first rule classifies success; the second is the
     //    catch-all for any other status.
     {
       event: 'tool.result',
-      when: (l) => l.type === 'tool_use' && status(l) === 'completed',
+      when: (l) => l['type'] === 'tool_use' && status(l) === 'completed',
       set: { ...toolFields, status: () => 'ok' },
     },
     {
       event: 'tool.result',
-      when: (l) => l.type === 'tool_use',
+      when: (l) => l['type'] === 'tool_use',
       set: { ...toolFields, status: () => 'failed' },
     },
 
@@ -229,7 +233,7 @@ export const opencodeSpec: ExecAdapterSpec = {
     //    `turn.completed.usage` rather than being dropped.
     {
       event: 'turn.completed',
-      when: (l) => l.type === 'step_finish' && get(part(l), 'reason') === 'stop',
+      when: (l) => l['type'] === 'step_finish' && get(part(l), 'reason') === 'stop',
       set: {
         stopReason: () => 'end_turn',
         'usage.inputTokens': (l) => num(get(part(l), 'tokens', 'input')),
@@ -251,7 +255,7 @@ export const opencodeSpec: ExecAdapterSpec = {
     // one.
     {
       event: 'usage',
-      when: (l) => l.type === 'step_finish',
+      when: (l) => l['type'] === 'step_finish',
       set: {
         inputTokens: (l) => num(get(part(l), 'tokens', 'input')),
         outputTokens: (l) => num(get(part(l), 'tokens', 'output')),
@@ -266,7 +270,7 @@ export const opencodeSpec: ExecAdapterSpec = {
     // 6. Errors.
     {
       event: 'error',
-      when: (l) => l.type === 'error',
+      when: (l) => l['type'] === 'error',
       set: { message: (l) => str(get(l, 'error', 'message')) ?? str(get(l, 'error', 'data', 'message')) },
     },
   ],
@@ -301,7 +305,7 @@ export async function listOpencodeCommands(
   opts: { cwd?: string; env?: Record<string, string> } = {},
 ): Promise<Command[]> {
   const home = resolveHomeDir(opts.env);
-  const xdgConfig = opts.env?.XDG_CONFIG_HOME ?? join(home, '.config');
+  const xdgConfig = opts.env?.['XDG_CONFIG_HOME'] ?? join(home, '.config');
   const userDir = join(xdgConfig, 'opencode');
   return discoverCommandsFromSources([
     ...(opts.cwd

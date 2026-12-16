@@ -10,52 +10,35 @@
  * their own protocol builder (such as `@dirijen/acp`) and extend `BaseSpec`.
  */
 import type {
-  AgentEventType,
   AttentionKind,
-  AttentionOutcome,
   AttentionRequestDraft,
-  AuthMode,
-  AuthState,
-  Capabilities,
-  Command,
-  EffortLevel,
-  McpServerStatus,
-  Model,
-  NativeHistoryPage,
-  NativeHistoryRequest,
-  NativeSessionInfo,
-  QuotaWindow,
-  Usage,
-} from '@dirijen/core/adapter';
+  AttentionSpec,
+  AuthSpec,
+  BaseSpec,
+  Line,
+  LoginSpec,
+  ModelListSpec,
+  ModelsSpec,
+  PermissionsSpec,
+  ProbeAuthSpec,
+  ProbeSpec,
+} from '@dirijen/adapter-utils';
+import type { AgentEventType, Command, McpServerStatus, QuotaWindow, Usage } from '@dirijen/protocol/adapter';
 
-/** A line/payload as parsed from the harness. Deliberately `unknown`-ish: it is untrusted JSON. */
-export type Line = Record<string, unknown>;
-
-export type ProbeAuthSpec =
-  | { kind: 'none' }
-  | { kind: 'env'; name?: string; names?: readonly string[]; mode?: AuthMode }
-  | {
-      kind: 'file';
-      path: string;
-      configDirEnv?: string;
-      nonEmptyJson?: boolean;
-      mode?: AuthMode;
-    }
-  | {
-      kind: 'command';
-      args: readonly string[];
-      timeoutMs?: number;
-      parse: (result: { stdout: string; stderr: string; exitCode: number }) => AuthState | null;
-    }
-  | { kind: 'anyOf'; checks: readonly ProbeAuthSpec[] };
-
-export interface ProbeSpec {
-  /** A bare command name (resolved on PATH) or a path. */
-  binary: string;
-  /** How to read a version, e.g. `{ args: ['--version'], regex: /(\d+\.\d+\.\d+)/ }`. */
-  version?: { args: string[]; regex: RegExp };
-  auth?: ProbeAuthSpec;
-}
+export type {
+  AttentionKind,
+  AttentionRequestDraft,
+  AttentionSpec,
+  AuthSpec,
+  BaseSpec,
+  Line,
+  LoginSpec,
+  ModelListSpec,
+  ModelsSpec,
+  PermissionsSpec,
+  ProbeAuthSpec,
+  ProbeSpec,
+};
 
 /** A launch flag: `--flag value`, a bare literal, repeated per element, or stdin. */
 export interface ArgSpec {
@@ -143,119 +126,9 @@ export interface StreamRule {
   set?: Record<string, (line: Line) => unknown>;
 }
 
-export interface PermissionsSpec {
-  /**
-   * The launch flag that carries the mode (`--sandbox`, `--permission-mode`).
-   *
-   * Optional, because a wrapper whose protocol delivers a mode change in-band
-   * declares only the map. An EXEC spec that omits it describes modes it cannot
-   * deliver, which is why `capabilitiesFor` keys `modes` off the flag, not off
-   * the map.
-   */
-  flag?: string;
-  /** Our canonical mode id -> the harness's own value. */
-  modes: Record<string, string>;
-}
-
-// --- models -----------------------------------------------------------------
-
-export interface ModelListSpec {
-  args: string[];
-  /** Parse the command's stdout. Return `[]` when it cannot be read. */
-  parse: (stdout: string) => Model[];
-  timeoutMs?: number;
-}
-
-/**
- * How a harness's models are listed. A wrapper whose protocol reports models
- * in-band extends this with its own fields.
- */
-export interface ModelsSpec {
-  list?: ModelListSpec;
-  /**
-   * A catalogue the harness documents but cannot enumerate: no command prints its
-   * models, so the wrapper states them here. `list` wins when both are given.
-   *
-   * This exists because a harness may accept a fixed set of aliases and publish
-   * them only as help prose. Stating them is honest; inventing a command to
-   * scrape would not be. Keep them honest with a test against the harness's own
-   * `--help`, so a rename fails the suite instead of silently emptying the
-   * picker.
-   */
-  known?: Model[];
-}
-
-/**
- * How the harness authenticates itself.
- *
- * Nothing is parsed: a login flow is interactive or prints its own result, so
- * the only honest report is the process's exit code plus its output. The caller
- * re-probes afterwards, because "login printed OK" is not the same fact as
- * "credentials now exist".
- */
-export interface LoginSpec {
-  argv: string[];
-}
-
 // --- attention --------------------------------------------------------------
 
-export interface AttentionSpec {
-  /** Can this harness deliver a request *now*? */
-  structured: boolean;
-  kinds?: AttentionKind[];
-  persistence?: 'none' | 'session' | 'project' | 'global';
-  policyBinding?: boolean;
-  policyIntercept?: boolean;
-  /** Required when `structured` is false: what to do with no answer. Never hang. */
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
-}
-
-/** The compliance footer — mandatory on every adapter. */
-export interface AuthSpec {
-  allowed: AuthMode[];
-  orchestratorConsumerOAuth: 'allowed' | 'discouraged' | 'prohibited';
-  requiresUnmodifiedBinary: boolean;
-}
-
-export interface BaseSpec {
-  id: string;
-  name: string;
-  description?: string;
-  homepage?: string;
-  tier?: 'T0' | 'T1' | 'T2';
-  capabilities?: Partial<Capabilities>;
-  auth: AuthSpec;
-  attention?: AttentionSpec;
-  probe: ProbeSpec;
-  permissions?: PermissionsSpec;
-  /**
-   * The thinking/effort levels this harness statically offers, in its own
-   * vocabulary. Declare them only when they are a fixed set (a launch flag's
-   * documented values): per-model levels are learned at session setup from
-   * the thought config option and override this list, so stating a guess
-   * here would be validated against — and would lie about — the wrong set.
-   */
-  effortLevels?: EffortLevel[];
-  models?: ModelsSpec;
-  /** How the harness authenticates itself, when it can. */
-  login?: LoginSpec;
-  /**
-   * The sessions the harness already has, from its own store, so a client can offer
-   * to import one. Omit: the adapter reports `importable: false`.
-   *
-   * On BaseSpec, not on the exec spec: where a harness keeps its sessions is a
-   * property of the HARNESS, not of the transport that drives it. Declaring it only
-   * for exec specs made it undeclarable for every ACP wrapper — the excess-property
-   * check rejected the field, the builder had nothing to wire, and `importable`
-   * stayed false with no way to tell a missing implementation from a lost one.
-   */
-  nativeHistory?: (opts: NativeHistoryRequest) => Promise<NativeHistoryPage>;
-  nativeSessions?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<NativeSessionInfo[]>;
-  /** Configured MCP servers discoverable for `cwd` before/outside live turns. */
-  mcpServers?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<McpServerStatus[]>;
-  /** Offline-discoverable slash commands and skills for `cwd` before/outside live turns. */
-  listCommands?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<Command[]>;
-}
+import type { AttentionOutcome } from '@dirijen/protocol/adapter';
 
 /**
  * An interactive control channel riding on the transcript's own pipes.
@@ -361,8 +234,6 @@ export interface ExecAdapterSpec extends BaseSpec {
    */
   quota?: (line: Line) => QuotaWindow[] | undefined;
 }
-
-export type { AttentionKind, AttentionRequestDraft };
 
 /** Any exec spec accepted by `defineExecAdapter`. */
 export type AdapterSpec = ExecAdapterSpec;

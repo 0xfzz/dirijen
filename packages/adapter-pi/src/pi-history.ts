@@ -2,15 +2,15 @@
  * Pi's own persisted transcript, paged newest-first for `readNativeHistory`.
  */
 import { readFile } from 'node:fs/promises';
-import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/core/adapter';
-import { extractTextBlocks, isRecord, num, pageNewestFirst, str } from '@dirijen/exec';
+import { extractTextBlocks, isRecord, num, pageNewestFirst, str } from '@dirijen/adapter-utils';
+import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { extractContentText, toolKindFor, toolLocationsFor, usageFromPi } from './pi-events.ts';
 import { findPiSessionFile } from './pi-sessions.ts';
 
 function timestampOf(entry: Record<string, unknown>, message: Record<string, unknown>): number {
-  const msgTs = num(message.timestamp);
+  const msgTs = num(message['timestamp']);
   if (msgTs !== undefined) return msgTs;
-  const iso = str(entry.timestamp);
+  const iso = str(entry['timestamp']);
   if (iso) {
     const parsed = Date.parse(iso);
     if (!Number.isNaN(parsed)) return parsed;
@@ -31,14 +31,14 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
     } catch {
       return;
     }
-    if (!isRecord(entry) || entry.type !== 'message' || !isRecord(entry.message)) return;
+    if (!isRecord(entry) || entry['type'] !== 'message' || !isRecord(entry['message'])) return;
 
-    const msg = entry.message;
-    const role = str(msg.role);
+    const msg = entry['message'];
+    const role = str(msg['role']);
     const at = timestampOf(entry, msg);
 
     if (role === 'user') {
-      const said = extractTextBlocks(msg.content);
+      const said = extractTextBlocks(msg['content']);
       if (!said || said.trim() === '') return;
       messages.push({
         id: `native_${index}`,
@@ -52,11 +52,11 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
     }
 
     if (role === 'toolResult') {
-      const callId = str(msg.toolCallId);
+      const callId = str(msg['toolCallId']);
       const block = callId ? toolBlocks.get(callId) : undefined;
       if (!block) return;
-      block.status = msg.isError === true ? 'failed' : 'ok';
-      const output = extractContentText({ content: msg.content });
+      block.status = msg['isError'] === true ? 'failed' : 'ok';
+      const output = extractContentText({ content: msg['content'] });
       if (output !== undefined) {
         block.output = output;
         block.result = output;
@@ -65,10 +65,10 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
     }
 
     if (role === 'bashExecution') {
-      const command = str(msg.command) ?? '';
-      const output = str(msg.output) ?? '';
-      const exitCode = num(msg.exitCode);
-      const cancelled = msg.cancelled === true;
+      const command = str(msg['command']) ?? '';
+      const output = str(msg['output']) ?? '';
+      const exitCode = num(msg['exitCode']);
+      const cancelled = msg['cancelled'] === true;
       const status = cancelled ? 'declined' : exitCode !== undefined && exitCode !== 0 ? 'failed' : 'ok';
       messages.push({
         id: `native_${index}`,
@@ -91,35 +91,39 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
       return;
     }
 
-    if (role !== 'assistant' || !Array.isArray(msg.content)) return;
+    if (role !== 'assistant' || !Array.isArray(msg['content'])) return;
     const blocks: Block[] = [];
-    for (const part of msg.content) {
+    for (const part of msg['content']) {
       if (!isRecord(part)) continue;
-      if (part.type === 'text' && typeof part.text === 'string' && part.text !== '') {
-        blocks.push({ type: 'text', text: part.text });
-      } else if (part.type === 'thinking' && typeof part.thinking === 'string' && part.thinking !== '') {
-        blocks.push({ type: 'thinking', text: part.thinking });
-      } else if (part.type === 'toolCall' && typeof part.id === 'string') {
-        const name = str(part.name) ?? 'tool';
-        const locations = toolLocationsFor(part.arguments);
+      if (part['type'] === 'text' && typeof part['text'] === 'string' && part['text'] !== '') {
+        blocks.push({ type: 'text', text: part['text'] });
+      } else if (
+        part['type'] === 'thinking' &&
+        typeof part['thinking'] === 'string' &&
+        part['thinking'] !== ''
+      ) {
+        blocks.push({ type: 'thinking', text: part['thinking'] });
+      } else if (part['type'] === 'toolCall' && typeof part['id'] === 'string') {
+        const name = str(part['name']) ?? 'tool';
+        const locations = toolLocationsFor(part['arguments']);
         const toolBlock: Extract<Block, { type: 'tool_call' }> = {
           type: 'tool_call',
-          id: part.id,
+          id: part['id'],
           name,
-          ...(part.arguments !== undefined ? { input: part.arguments } : {}),
+          ...(part['arguments'] !== undefined ? { input: part['arguments'] } : {}),
           kind: toolKindFor(name),
           ...(locations ? { locations } : {}),
           status: 'in_progress',
         };
-        toolBlocks.set(part.id, toolBlock);
+        toolBlocks.set(part['id'], toolBlock);
         blocks.push(toolBlock);
       }
     }
-    const usage = usageFromPi(msg.usage);
+    const usage = usageFromPi(msg['usage']);
     if (usage) blocks.push({ type: 'usage', ...usage });
     if (blocks.length === 0) return;
-    const provider = str(msg.provider);
-    const modelId = str(msg.model);
+    const provider = str(msg['provider']);
+    const modelId = str(msg['model']);
     const model = modelId
       ? provider && !modelId.includes('/')
         ? `${provider}/${modelId}`
@@ -140,7 +144,10 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
 }
 
 export async function readPiHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
-  const path = await findPiSessionFile(opts.nativeId, { cwd: opts.cwd, env: opts.env });
+  const path = await findPiSessionFile(opts.nativeId, {
+    ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+    ...(opts.env === undefined ? {} : { env: opts.env }),
+  });
   if (!path) return { messages: [] };
   const text = await readFile(path, 'utf8');
   return pageNewestFirst(foldPiTranscript(text, opts.nativeId), opts.cursor, opts.limit);

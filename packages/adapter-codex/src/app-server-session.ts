@@ -1,17 +1,18 @@
 /**
  * Long-lived Codex app-server session lifecycle (`connect` + `openThread`).
  */
+
+import { classifyResumeError, createEventQueue, obj, str } from '@dirijen/exec';
 import {
+  type AdapterCtx,
   type AgentEvent,
   type AgentSession,
-  type CoreCtx,
   DirijenError,
   type McpServerStatus,
   mergeMcpStatus,
   type RunOptions,
   type SessionLaunch,
-} from '@dirijen/core/adapter';
-import { classifyResumeError, createEventQueue, obj, str } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 import {
   approvalDraft,
   decisionFor,
@@ -24,12 +25,15 @@ import { type RpcClient, startRpc } from './rpc.ts';
 
 /** Open one app server, run `initialize`, and hand back its client. */
 export async function connect(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   argv: string[],
   cwd?: string,
   env?: Record<string, string>,
 ): Promise<RpcClient> {
-  const rpc = startRpc(ctx, argv, { cwd, env });
+  const rpc = startRpc(ctx, argv, {
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(env === undefined ? {} : { env }),
+  });
   try {
     await rpc.request('initialize', {
       clientInfo: { name: 'dirijen', title: 'Dirijen', version: '0.1.0' },
@@ -66,7 +70,7 @@ async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promi
     }
     throw error;
   }
-  const threadId = str(obj(obj(thread)?.thread)?.id);
+  const threadId = str(obj(obj(thread)?.['thread'])?.['id']);
   if (!threadId) {
     await rpc.close();
     throw new DirijenError('INVALID_STATE', 'the app server did not return a thread id');
@@ -78,7 +82,11 @@ async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promi
  * Open a long-lived session: one app server, one thread. The thread is started, resumed
  * or forked, as the launch says, and its id is the harness's id for the conversation.
  */
-export async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLaunch): Promise<AgentSession> {
+export async function openThread(
+  ctx: AdapterCtx,
+  argv: string[],
+  launch: SessionLaunch,
+): Promise<AgentSession> {
   const rpc = await connect(ctx, argv, launch.cwd, launch.env);
   const threadId = await startOrResumeThread(rpc, launch);
 
@@ -132,11 +140,11 @@ export async function openThread(ctx: CoreCtx, argv: string[], launch: SessionLa
     const events = eventsFromNotification(method, params);
     // A failed turn is reported once: if an error notification already said why, the
     // turn's own end adds nothing; if none did, its error is the reason.
-    const turn = obj(obj(params)?.turn);
-    if (method === 'turn/completed' && str(turn?.status) === 'failed' && !turnErrorSeen) {
+    const turn = obj(obj(params)?.['turn']);
+    if (method === 'turn/completed' && str(turn?.['status']) === 'failed' && !turnErrorSeen) {
       queue.push({
         type: 'error',
-        message: str(obj(turn?.error)?.message) ?? 'the turn failed',
+        message: str(obj(turn?.['error'])?.['message']) ?? 'the turn failed',
         failureClass: 'provider_error',
       });
     }

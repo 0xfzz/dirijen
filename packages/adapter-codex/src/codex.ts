@@ -7,7 +7,6 @@
  * since it is a different protocol from `exec`.
  */
 import { join } from 'node:path';
-import type { AuthState, Command } from '@dirijen/core/adapter';
 import {
   discoverCommandsFromSources,
   type ExecAdapterSpec,
@@ -20,13 +19,14 @@ import {
   sanitizeAuthLabel,
   str,
 } from '@dirijen/exec';
+import type { AuthState, Command } from '@dirijen/protocol/adapter';
 import { listCodexMcpServers } from './codex-mcp.ts';
 
 export async function listCodexCommands(
   opts: { cwd?: string; env?: Record<string, string> } = {},
 ): Promise<Command[]> {
   const codexHome = resolveConfigDir({
-    env: opts.env,
+    ...(opts.env === undefined ? {} : { env: opts.env }),
     envVar: 'CODEX_HOME',
     defaultSubpath: '.codex',
   });
@@ -49,7 +49,11 @@ export function parseCodexLoginStatus(result: {
   exitCode: number;
 }): AuthState | null {
   const combined = `${result.stdout}\n${result.stderr}`.trim();
-  if (result.exitCode === 0 || /logged in/i.test(combined)) {
+  // The negation must be checked before the positive text match: "not logged
+  // in" contains "logged in", so the positive branch would otherwise claim an
+  // authenticated session for a logged-out user. An exit code of 0 still wins,
+  // since the CLI only exits cleanly when the status probe succeeded.
+  if (result.exitCode === 0 || (/logged in/i.test(combined) && !/not logged in/i.test(combined))) {
     const isApiKey = /api[\s_-]*key/i.test(combined);
     const emailMatch = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/.exec(combined);
     const account = sanitizeAuthLabel(emailMatch?.[1]);
@@ -150,17 +154,17 @@ export const codexSpec: ExecAdapterSpec = {
   rules: [
     {
       event: 'session.started',
-      when: (l) => l.type === 'thread.started',
-      set: { sessionId: (l) => str(l.thread_id) },
+      when: (l) => l['type'] === 'thread.started',
+      set: { sessionId: (l) => str(l['thread_id']) },
     },
     {
       event: 'text.delta',
-      when: (l) => l.type === 'item.completed' && itemType(l) === 'agent_message',
+      when: (l) => l['type'] === 'item.completed' && itemType(l) === 'agent_message',
       set: { text: (l) => str(get(item(l), 'text')) },
     },
     {
       event: 'tool.call',
-      when: (l) => l.type === 'item.started' && itemType(l) === 'command_execution',
+      when: (l) => l['type'] === 'item.started' && itemType(l) === 'command_execution',
       set: {
         id: (l) => str(get(item(l), 'id')),
         name: () => 'shell',
@@ -174,7 +178,7 @@ export const codexSpec: ExecAdapterSpec = {
     },
     {
       event: 'tool.result',
-      when: (l) => l.type === 'item.completed' && itemType(l) === 'command_execution',
+      when: (l) => l['type'] === 'item.completed' && itemType(l) === 'command_execution',
       set: {
         id: (l) => str(get(item(l), 'id')),
         status: (l) => commandResultStatus(l),
@@ -190,12 +194,12 @@ export const codexSpec: ExecAdapterSpec = {
     },
     {
       event: 'error',
-      when: (l) => l.type === 'turn.failed',
+      when: (l) => l['type'] === 'turn.failed',
       set: { message: (l) => str(get(l, 'error', 'message')) ?? 'codex reported a failed turn' },
     },
     {
       event: 'turn.completed',
-      when: (l) => l.type === 'turn.completed',
+      when: (l) => l['type'] === 'turn.completed',
       set: { stopReason: () => 'end_turn' },
     },
   ],

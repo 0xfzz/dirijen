@@ -10,14 +10,7 @@
  * ACP exists. A wrapper that chooses ACP uses this; core only sees the
  * `AgentAdapter` it returns.
  */
-import {
-  type AgentAdapter,
-  type AgentEvent,
-  CONTRACT_VERSION,
-  type CoreCtx,
-  createCtx,
-  type RunOptions,
-} from '@dirijen/core/adapter';
+
 import {
   attentionFor,
   capabilitiesFor,
@@ -26,7 +19,15 @@ import {
   permissionModesFrom,
   probeWith,
   validateSpec,
-} from '@dirijen/exec';
+} from '@dirijen/adapter-utils';
+import { createCtx } from '@dirijen/platform';
+import {
+  type AdapterCtx,
+  type AgentAdapter,
+  type AgentEvent,
+  CONTRACT_VERSION,
+  type RunOptions,
+} from '@dirijen/protocol/adapter';
 import { modelsFromHandshakeSpec } from './models.ts';
 import { openAcpSession } from './session.ts';
 import type { AcpAdapterSpec } from './spec.ts';
@@ -43,7 +44,11 @@ import { type AcpHarnessOptions, runAcp } from './transport.ts';
  */
 export function acpCapabilities(spec: AcpAdapterSpec): AgentAdapter['capabilities'] {
   const base = capabilitiesFor(
-    { capabilities: spec.capabilities, login: spec.login, permissions: spec.permissions },
+    {
+      ...(spec.capabilities !== undefined ? { capabilities: spec.capabilities } : {}),
+      ...(spec.login !== undefined ? { login: spec.login } : {}),
+      ...(spec.permissions !== undefined ? { permissions: spec.permissions } : {}),
+    },
     { selectModel: spec.models?.set !== undefined },
   );
   return {
@@ -71,13 +76,13 @@ export function acpCapabilities(spec: AcpAdapterSpec): AgentAdapter['capabilitie
 }
 
 /** What the transport needs from a spec, built once per adapter. */
-function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: CoreCtx): AcpHarnessOptions {
+function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: AdapterCtx): AcpHarnessOptions {
   const set = spec.models?.set;
   return {
     argv: spec.argv,
     // Declared by the harness, so the transport never learns a vendor's shape.
     question: spec.attention?.question ? { map: spec.attention.question } : null,
-    permissionFields: spec.attention?.permission,
+    ...(spec.attention?.permission !== undefined ? { permissionFields: spec.attention.permission } : {}),
     // From the DERIVED capability, so the flag and the behaviour cannot drift apart.
     cancel,
     ...(spec.modes ? { modes: spec.modes } : {}),
@@ -111,11 +116,12 @@ function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: CoreCtx): AcpHar
   };
 }
 
-export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } = {}): AgentAdapter {
+export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: AdapterCtx } = {}): AgentAdapter {
   validateSpec(spec);
   const ctx = deps.ctx ?? createCtx();
 
   const models = modelsWith(ctx, spec.probe, spec.models);
+  const login = spec.login ? loginWith(ctx, spec.login) : undefined;
   const cancel = acpCapabilities(spec).cancel === true;
   const harness = harnessFor(spec, cancel, ctx);
 
@@ -124,17 +130,17 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: CoreCtx } =
     id: spec.id,
     name: spec.name,
     ...(spec.description ? { description: spec.description } : {}),
-    homepage: spec.homepage,
+    ...(spec.homepage !== undefined ? { homepage: spec.homepage } : {}),
     tier: spec.tier ?? 'T0',
     capabilities: acpCapabilities(spec),
     auth: spec.auth,
     attention: attentionFor(spec.attention),
-    onNoAnswer: spec.attention?.onNoAnswer,
+    ...(spec.attention?.onNoAnswer !== undefined ? { onNoAnswer: spec.attention.onNoAnswer } : {}),
     permissionModes: () => permissionModesFrom(spec.permissions?.modes),
     effortLevels: () => spec.effortLevels ?? [],
     probe: probeWith(ctx, spec.probe, spec.auth),
     ...(models ? { models } : {}),
-    ...(spec.login ? { login: loginWith(ctx, spec.login) } : {}),
+    ...(login !== undefined ? { login } : {}),
     // An ACP harness keeps its own sessions on disk like any other, and lists them
     // itself: core cannot know where. Without this the spec's `nativeSessions` was
     // silently dropped, so `session.importable` stayed false for EVERY ACP wrapper

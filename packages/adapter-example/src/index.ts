@@ -2,7 +2,7 @@
  * A third-party adapter — written OUTSIDE `core`, as a separate package.
  *
  * This file is the proof that the adapter contract is a real boundary: every
- * import comes from `@dirijen/core/adapter` (a published package name), not from
+ * import comes from `@dirijen/protocol/adapter` (a published package name), not from
  * a relative path into core's source. If core ever needed a special internal
  * hook for one wrapper, this file would fail to compile.
  *
@@ -17,7 +17,7 @@ import {
   defineAdapter,
   type RunOptions,
   withLaunchEnv,
-} from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
 
 export interface ExampleOptions {
   /** Defaults to `example-agent`. */

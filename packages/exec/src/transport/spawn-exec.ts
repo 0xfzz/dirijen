@@ -2,8 +2,8 @@
  * Shared process-launch and line-mapping primitives for exec transports.
  */
 
-import type { AgentEvent, Child, CoreCtx } from '@dirijen/core/adapter';
-import { DirijenError } from '@dirijen/core/adapter';
+import type { AdapterCtx, AgentEvent, Child } from '@dirijen/protocol/adapter';
+import { DirijenError } from '@dirijen/protocol/adapter';
 
 export interface SpawnExecOptions {
   argv: string[];
@@ -25,7 +25,7 @@ export interface SpawnedExec {
  * Spawn an exec child with `PWD` kept in sync with `cwd`, background `stderr`
  * draining, and newline-terminated `writeLine`.
  */
-export function spawnExecChild(ctx: CoreCtx, opts: SpawnExecOptions): SpawnedExec {
+export function spawnExecChild(ctx: AdapterCtx, opts: SpawnExecOptions): SpawnedExec {
   const [command, ...args] = opts.argv;
   if (!command) throw new DirijenError('ADAPTER_INVALID', 'launch.argv is empty');
 
@@ -34,8 +34,8 @@ export function spawnExecChild(ctx: CoreCtx, opts: SpawnExecOptions): SpawnedExe
   const env = opts.cwd ? { ...opts.env, PWD: opts.cwd } : opts.env;
   const child = ctx.spawn(command, args, {
     cwd: opts.cwd,
-    env,
-    signal: opts.signal,
+    ...(env !== undefined ? { env } : {}),
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
   });
 
   const stderrDone = (async () => {

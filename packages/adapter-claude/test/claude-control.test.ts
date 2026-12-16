@@ -15,8 +15,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import type { AttentionBinding, AttentionRequestDraft, RunOptions } from '@dirijen/core/adapter';
 import { buildLaunch, compileRules } from '@dirijen/exec';
+import type { AttentionBinding, AttentionRequestDraft, RunOptions } from '@dirijen/protocol/adapter';
 import { claudeSpec } from '../src/claude.ts';
 import { claudeControl, claudePromptFrame, claudeReply } from '../src/claude-control.ts';
 

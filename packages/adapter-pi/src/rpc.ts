@@ -5,8 +5,9 @@
  * strings and must NOT split records (unlike Node's `readline`), so stdout is
  * decoded as UTF-8 chunks and split strictly on `\n` (stripping optional `\r`).
  */
-import { type CoreCtx, DirijenError } from '@dirijen/core/adapter';
-import { readLfLines, startJsonRpcStdioTransport, str } from '@dirijen/exec';
+
+import { readLfLines, startJsonRpcStdioTransport, str } from '@dirijen/adapter-utils';
+import { type AdapterCtx, DirijenError } from '@dirijen/protocol/adapter';
 
 export { readLfLines };
 
@@ -20,7 +21,7 @@ export interface PiRpcClient {
 }
 
 export function startPiRpc(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   argv: string[],
   opts: { cwd?: string; env?: Record<string, string> } = {},
 ): PiRpcClient {
@@ -29,18 +30,18 @@ export function startPiRpc(
   let seq = 0;
 
   const dispatch = (record: Record<string, unknown>): void => {
-    if (record.type === 'response') {
-      const id = str(record.id);
+    if (record['type'] === 'response') {
+      const id = str(record['id']);
       if (!id) return;
-      if (record.success === false) {
-        transport.rejectPending(id, new DirijenError('INVALID_STATE', str(record.error) ?? 'error'));
+      if (record['success'] === false) {
+        transport.rejectPending(id, new DirijenError('INVALID_STATE', str(record['error']) ?? 'error'));
       } else {
-        transport.resolvePending(id, record.data);
+        transport.resolvePending(id, record['data']);
       }
       return;
     }
 
-    if (record.type === 'extension_ui_request') {
+    if (record['type'] === 'extension_ui_request') {
       for (const handler of uiHandlers) handler(record);
       return;
     }
@@ -51,8 +52,8 @@ export function startPiRpc(
   const transport = startJsonRpcStdioTransport({
     ctx,
     argv,
-    cwd: opts.cwd,
-    env: opts.env,
+    ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+    ...(opts.env === undefined ? {} : { env: opts.env }),
     label: 'pi rpc',
     lineReader: readLfLines,
     onMessage: dispatch,

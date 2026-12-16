@@ -9,10 +9,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createPiAdapter } from '../src/index.ts';
 
-const LIVE = process.env.DIRIJEN_LIVE_PI === '1';
+const LIVE = process.env['DIRIJEN_LIVE_PI'] === '1';
 
 test('live (free) — probe, models, and native session listing', { timeout: 60_000 }, async () => {
   const adapter = createPiAdapter();

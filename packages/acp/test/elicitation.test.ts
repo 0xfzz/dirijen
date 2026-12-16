@@ -14,7 +14,12 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentEvent, AttentionOutcome, AttentionRequestDraft, RunOptions } from '@dirijen/core/adapter';
+import type {
+  AgentEvent,
+  AttentionOutcome,
+  AttentionRequestDraft,
+  RunOptions,
+} from '@dirijen/protocol/adapter';
 import {
   type AcpAdapterSpec,
   defineAcpAdapter,
@@ -46,8 +51,8 @@ const spec: AcpAdapterSpec = {
       const record = params as Record<string, unknown>;
       return {
         kind: 'form',
-        title: String(record.message ?? 'The agent needs a form'),
-        schema: record.requestedSchema,
+        title: String(record['message'] ?? 'The agent needs a form'),
+        schema: record['requestedSchema'],
         behaviour: 'blocking',
         canDefer: false,
         native: params,
@@ -111,7 +116,7 @@ test('a filled form reaches the harness, and the turn resumes in place', async (
   const schema = draft?.schema as { properties?: Record<string, unknown>; required?: string[] };
   assert.deepEqual(schema.required, ['colour']);
   assert.deepEqual(
-    (schema.properties?.colour as { enum?: string[] } | undefined)?.enum,
+    (schema.properties?.['colour'] as { enum?: string[] } | undefined)?.enum,
     ['red', 'green'],
     'the agent’s own schema reaches the client untouched',
   );

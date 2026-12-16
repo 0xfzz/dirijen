@@ -58,7 +58,7 @@ options) stays in **its** wrapper's spec. `src/transport/` holds none.
 `@dirijen/adapter-agy` and `@dirijen/adapter-opencode` (`opencodeAcpSpec`) are
 worked examples.
 
-Depends on `@dirijen/core` (using `@dirijen/core/adapter`) and `@dirijen/exec`.
+Depends on `@dirijen/protocol` (using `@dirijen/protocol/adapter`) and `@dirijen/exec`.
 
 ```bash
 bun run test     # tsc (strict) + bun test: negotiation, handshake models, RPC/inbound/handshake, native sessions, and long-lived sessions

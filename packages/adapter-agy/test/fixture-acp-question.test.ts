@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defineAcpAdapter } from '@dirijen/acp';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { agySpec } from '../src/agy.ts';
 
 const here = (p: string) => new URL(p, import.meta.url).pathname;

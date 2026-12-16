@@ -26,15 +26,9 @@
  */
 import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  type CoreCtx,
-  createCtx,
-  type NativeSessionInfo,
-  openSqlDatabase,
-  type SqlDatabase,
-  type SqlDriver,
-} from '@dirijen/core/adapter';
-import { createCoreCliRunner, resolveHomeDir } from '@dirijen/exec';
+import { createCoreCliRunner, resolveHomeDir } from '@dirijen/adapter-utils';
+import { createCtx, openSqlDatabase, type SqlDatabase, type SqlDriver } from '@dirijen/platform';
+import type { AdapterCtx, NativeSessionInfo } from '@dirijen/protocol/adapter';
 
 /** Two or more spaces separate columns, which keeps "42.3 MB" as one cell. */
 const COLUMN_GAP = /\s{2,}/;
@@ -181,9 +175,9 @@ async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Pro
       for (const raw of rows) {
         if (typeof raw !== 'object' || raw === null) continue;
         const row = raw as Record<string, unknown>;
-        const id = typeof row.conversation_id === 'string' ? row.conversation_id : '';
+        const id = typeof row['conversation_id'] === 'string' ? row['conversation_id'] : '';
         if (id === '' || found.has(id)) continue;
-        const workspace = firstWorkspace(row.workspace_uris);
+        const workspace = firstWorkspace(row['workspace_uris']);
         if (workspace !== undefined) found.set(id, workspace);
       }
     } catch {
@@ -251,7 +245,7 @@ export function scopeByDirectory(
  * timeout/abort, stderr is drained, and the host event loop is never blocked.
  */
 async function readConversationTable(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   binary: string,
   env?: Record<string, string>,
   signal?: AbortSignal,
@@ -262,9 +256,9 @@ async function readConversationTable(
     const args = ['conversations', 'list', '--limit', '0', '--sort', 'age'];
     if (appDataDir) args.push('--app-data-dir', appDataDir);
     const { exitCode, stdout } = await run(binary, args, {
-      env,
+      ...(env === undefined ? {} : { env }),
       timeoutMs: LIST_TIMEOUT_MS,
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     });
     return exitCode === 0 ? stdout : undefined;
   } catch {
@@ -285,7 +279,7 @@ export async function listAgyConversations(opts: {
   binary?: string;
   appDataDir?: string;
   /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
-  ctx?: CoreCtx;
+  ctx?: AdapterCtx;
   /** Cancels the listing and stops the whole process tree. */
   signal?: AbortSignal;
   /** Optional portable SQLite driver override. */

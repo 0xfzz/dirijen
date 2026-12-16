@@ -1,6 +1,8 @@
 /**
  * ACP `session/update` translation via a declarative handler registry.
  */
+
+import { obj } from '@dirijen/adapter-utils';
 import {
   type AgentEvent,
   type ConfigOption,
@@ -8,8 +10,7 @@ import {
   type ToolKind,
   type ToolLocation,
   type ToolStatus,
-} from '@dirijen/core/adapter';
-import { obj } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 import { commandsFromAcp, planFromAcp } from './protocol.ts';
 
 const VALID_TOOL_KINDS = new Set<string>(TOOL_KINDS);
@@ -32,9 +33,9 @@ function compactionStatus(raw: unknown): 'started' | 'completed' | 'failed' | un
 }
 
 export function compactionEvents(record: Record<string, unknown>): AgentEvent[] {
-  const status = compactionStatus(record.status);
+  const status = compactionStatus(record['status']);
   if (status === undefined) return [];
-  const error = typeof record.error === 'string' && record.error ? record.error : undefined;
+  const error = typeof record['error'] === 'string' && record['error'] ? record['error'] : undefined;
   const events: AgentEvent[] = [{ type: 'compaction', status }];
   if (status === 'failed' && error !== undefined) events.push({ type: 'error', message: error });
   return events;
@@ -50,9 +51,9 @@ function toolLocationsFrom(raw: unknown): ToolLocation[] | undefined {
   for (const item of raw) {
     const rec = obj(item);
     if (!rec) continue;
-    const path = typeof rec.path === 'string' ? rec.path : undefined;
+    const path = typeof rec['path'] === 'string' ? rec['path'] : undefined;
     if (!path) continue;
-    const line = typeof rec.line === 'number' && Number.isFinite(rec.line) ? rec.line : undefined;
+    const line = typeof rec['line'] === 'number' && Number.isFinite(rec['line']) ? rec['line'] : undefined;
     out.push(line !== undefined ? { path, line } : { path });
   }
   return out.length > 0 ? out : undefined;
@@ -64,7 +65,7 @@ function isEmptyPlainObject(value: unknown): boolean {
 }
 
 function toolInputFrom(record: Record<string, unknown>): unknown {
-  const raw = record.rawInput ?? record.args;
+  const raw = record['rawInput'] ?? record['args'];
   if (raw === undefined) return undefined;
   // Some ACP agents send `{}` on initial pending/final frames before/after real input arrives.
   return isEmptyPlainObject(raw) ? undefined : raw;
@@ -81,9 +82,9 @@ function hasTextualRawOutput(value: unknown): boolean {
 }
 
 function toolResultFrom(record: Record<string, unknown>): unknown {
-  const rawOutput = record.rawOutput;
-  const content = record.content;
-  const hasStructuredDiff = Array.isArray(content) && content.some((item) => obj(item)?.type === 'diff');
+  const rawOutput = record['rawOutput'];
+  const content = record['content'];
+  const hasStructuredDiff = Array.isArray(content) && content.some((item) => obj(item)?.['type'] === 'diff');
 
   if (rawOutput === undefined || (isEmptyPlainObject(rawOutput) && content !== undefined)) {
     return content;
@@ -98,7 +99,7 @@ function toolResultFrom(record: Record<string, unknown>): unknown {
   // structured diff it cannot.
   if (content !== undefined && (!hasTextualRawOutput(rawOutput) || hasStructuredDiff)) {
     if (outRec) {
-      return outRec.content === undefined ? { ...outRec, content } : rawOutput;
+      return outRec['content'] === undefined ? { ...outRec, content } : rawOutput;
     }
     return content;
   }
@@ -116,21 +117,22 @@ function terminalToolStatus(status: string): ToolStatus | undefined {
 
 function textChunkHandler(eventType: 'text.delta' | 'thinking.delta'): UpdateHandler {
   return (record) => {
-    const content = obj(record.content);
-    if (content?.type === 'text' && typeof content.text === 'string') {
-      return [{ type: eventType, text: content.text }];
+    const content = obj(record['content']);
+    if (content?.['type'] === 'text' && typeof content['text'] === 'string') {
+      return [{ type: eventType, text: content['text'] }];
     }
     return [{ type: 'raw', transport: 'acp', payload: record }];
   };
 }
 
 function toolMetadata(record: Record<string, unknown>) {
-  const id = String(record.toolCallId ?? '');
-  const title = typeof record.title === 'string' && record.title !== '' ? record.title : undefined;
-  const explicitName = typeof record.name === 'string' && record.name !== '' ? record.name : undefined;
+  const id = String(record['toolCallId'] ?? '');
+  const title = typeof record['title'] === 'string' && record['title'] !== '' ? record['title'] : undefined;
+  const explicitName =
+    typeof record['name'] === 'string' && record['name'] !== '' ? record['name'] : undefined;
   const input = toolInputFrom(record);
-  const kind = toolKindFrom(record.kind);
-  const locations = toolLocationsFrom(record.locations);
+  const kind = toolKindFrom(record['kind']);
+  const locations = toolLocationsFrom(record['locations']);
   return { id, title, explicitName, input, kind, locations };
 }
 
@@ -157,7 +159,7 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
 
   tool_call_update(record) {
     const { id, title, explicitName, input, kind, locations } = toolMetadata(record);
-    const resolvedStatus = terminalToolStatus(String(record.status ?? ''));
+    const resolvedStatus = terminalToolStatus(String(record['status'] ?? ''));
 
     // Non-terminal updates (`pending`, `in_progress`) often carry the real input,
     // locations, kind, or title after an empty initial `tool_call` frame.
@@ -201,17 +203,17 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
   },
 
   usage_update(record) {
-    const used = typeof record.used === 'number' ? record.used : undefined;
-    const size = typeof record.size === 'number' ? record.size : undefined;
+    const used = typeof record['used'] === 'number' ? record['used'] : undefined;
+    const size = typeof record['size'] === 'number' ? record['size'] : undefined;
     // ACP reports cost in its own currency field; only a USD amount (or an
     // amount with no currency stated) can ride the protocol's `costUsd`
     // without inventing an exchange rate.
-    const cost = obj(record.cost);
+    const cost = obj(record['cost']);
     const costUsd =
       cost !== undefined &&
-      typeof cost.amount === 'number' &&
-      (cost.currency === undefined || cost.currency === 'USD')
-        ? cost.amount
+      typeof cost['amount'] === 'number' &&
+      (cost['currency'] === undefined || cost['currency'] === 'USD')
+        ? cost['amount']
         : undefined;
     if (used === undefined && size === undefined && costUsd === undefined) {
       return [{ type: 'raw', transport: 'acp', payload: record }];
@@ -233,7 +235,7 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
   compaction_summary_chunk: () => [],
 
   available_commands_update: (record) => [
-    { type: 'commands', commands: commandsFromAcp(record.availableCommands) },
+    { type: 'commands', commands: commandsFromAcp(record['availableCommands']) },
   ],
 
   plan_update: (record) => [{ type: 'plan', ...planFromAcp(record) }],
@@ -242,7 +244,7 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
   plan_removed: (record) => [{ type: 'raw', transport: 'acp', payload: record }],
 
   session_info_update(record) {
-    const title = typeof record.title === 'string' && record.title ? record.title : undefined;
+    const title = typeof record['title'] === 'string' && record['title'] ? record['title'] : undefined;
     return title ? [{ type: 'session.info', title }] : [];
   },
 };
@@ -273,8 +275,10 @@ export function eventsFromUpdate(
 ): AgentEvent[] {
   const record = obj(update);
   if (!record) return [];
-  const kind = String(record.sessionUpdate ?? '');
-  const handler = UPDATE_HANDLERS[kind];
+  const kind = String(record['sessionUpdate'] ?? '');
+  // hasOwn: a harness-supplied kind like "constructor" must take the generic
+  // raw fallback, not an inherited Object.prototype member.
+  const handler = Object.hasOwn(UPDATE_HANDLERS, kind) ? UPDATE_HANDLERS[kind] : undefined;
   const generic =
     kind === 'config_options_update' && mapConfigOptions
       ? [{ type: 'config', options: mapConfigOptions(record) } as AgentEvent]

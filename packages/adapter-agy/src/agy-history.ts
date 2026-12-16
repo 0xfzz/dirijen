@@ -17,15 +17,9 @@
  * that changes a field degrades to a thinner thread, never an error.
  */
 import { join } from 'node:path';
-import {
-  type Block,
-  type Message,
-  type NativeHistoryPage,
-  type NativeHistoryRequest,
-  openSqlDatabase,
-  type SqlDriver,
-} from '@dirijen/core/adapter';
-import { pageNewestFirst, resolveHomeDir } from '@dirijen/exec';
+import { pageNewestFirst, resolveHomeDir } from '@dirijen/adapter-utils';
+import { openSqlDatabase, type SqlDriver } from '@dirijen/platform';
+import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { findAgyStorePaths } from './agy-sessions.ts';
 
 interface Field {
@@ -199,9 +193,9 @@ export async function readAgyHistory(
       >;
       const steps: AgyStep[] = [];
       for (const row of rows) {
-        const payload = row.step_payload;
+        const payload = row['step_payload'];
         if (!(payload instanceof Uint8Array)) continue;
-        steps.push({ idx: Number(row.idx), type: Number(row.step_type), payload });
+        steps.push({ idx: Number(row['idx']), type: Number(row['step_type']), payload });
       }
       return pageNewestFirst(messagesFromSteps(steps, opts.nativeId), opts.cursor, opts.limit);
     } finally {

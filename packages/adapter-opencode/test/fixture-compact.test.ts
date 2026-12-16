@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defineAcpAdapter } from '@dirijen/acp';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { opencodeAcpSpec } from '../src/opencode-acp.ts';
 
 const here = (p: string) => new URL(p, import.meta.url).pathname;
@@ -61,8 +61,8 @@ test('O-C3 — defineAcpAdapter wires compact.marker end-to-end across long-live
     .split('\n')
     .map((line) => {
       const parsed = JSON.parse(line) as { dir: string; frame: Record<string, unknown> };
-      const update = (parsed.frame.params as { update?: Record<string, unknown> } | undefined)?.update;
-      if (update?.sessionUpdate === 'compaction_update' && update.status === 'in_progress') {
+      const update = (parsed.frame['params'] as { update?: Record<string, unknown> } | undefined)?.update;
+      if (update?.['sessionUpdate'] === 'compaction_update' && update['status'] === 'in_progress') {
         return JSON.stringify({
           dir: parsed.dir,
           frame: {
@@ -78,7 +78,7 @@ test('O-C3 — defineAcpAdapter wires compact.marker end-to-end across long-live
           },
         });
       }
-      if (update?.sessionUpdate === 'compaction_update' && update.status === 'completed') {
+      if (update?.['sessionUpdate'] === 'compaction_update' && update['status'] === 'completed') {
         return JSON.stringify({
           dir: parsed.dir,
           frame: {

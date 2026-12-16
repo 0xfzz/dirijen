@@ -17,7 +17,7 @@ import {
   type AgentAdapter,
   normalizeLaunchEnv,
   withLaunchEnv,
-} from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
 import { opencodeProbeAuth } from './opencode.ts';
 import { opencodeAcpSpec } from './opencode-acp.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
@@ -62,8 +62,8 @@ export function createAdapter(options: OpencodeAdapterOptions = {}): AgentAdapte
   const adapter = defineAcpAdapter(spec, options.ctx ? { ctx: options.ctx } : {});
   const baseEnv = normalizeLaunchEnv(options.env) ?? {};
   const env: Record<string, string> = { ...baseEnv };
-  if (options.configDir?.trim()) env.XDG_CONFIG_HOME = options.configDir.trim();
-  if (options.dataDir?.trim()) env.XDG_DATA_HOME = options.dataDir.trim();
+  if (options.configDir?.trim()) env['XDG_CONFIG_HOME'] = options.configDir.trim();
+  if (options.dataDir?.trim()) env['XDG_DATA_HOME'] = options.dataDir.trim();
   return withLaunchEnv(adapter, Object.keys(env).length > 0 ? env : undefined);
 }
 

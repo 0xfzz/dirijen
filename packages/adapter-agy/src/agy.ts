@@ -28,14 +28,6 @@
  */
 import { join } from 'node:path';
 import type { AcpAdapterSpec, CompactTurnResult } from '@dirijen/acp';
-import type {
-  AgentEvent,
-  AttentionOption,
-  AttentionRequestDraft,
-  AuthState,
-  Command,
-  Question,
-} from '@dirijen/core/adapter';
 import {
   discoverCommandsFromSources,
   formatQuestionsDetail,
@@ -44,13 +36,21 @@ import {
   resolveHomeDir,
   sanitizeAuthLabel,
   str,
-} from '@dirijen/exec';
+} from '@dirijen/adapter-utils';
+import type {
+  AgentEvent,
+  AttentionOption,
+  AttentionRequestDraft,
+  AuthState,
+  Command,
+  Question,
+} from '@dirijen/protocol/adapter';
 
 export async function listAgyCommands(
   opts: { cwd?: string; env?: Record<string, string>; appDataDir?: string } = {},
 ): Promise<Command[]> {
   const home = resolveHomeDir(opts.env);
-  const appDataDir = opts.appDataDir ?? opts.env?.AGY_APP_DATA_DIR;
+  const appDataDir = opts.appDataDir ?? opts.env?.['AGY_APP_DATA_DIR'];
   const userGeminiDir = appDataDir ? join(appDataDir, '..') : join(home, '.gemini', 'antigravity');
   return discoverCommandsFromSources([
     ...(opts.cwd
@@ -82,8 +82,8 @@ function readOption(option: unknown, index: number): AttentionOption {
     const text = String(option);
     return { id: `${index + 1}:${text}`, label: text, kind: 'other', severity: 'normal' };
   }
-  const label = String(record.label ?? record.name ?? record.value ?? option);
-  const id = String(record.value ?? record.id ?? `${index + 1}:${label}`);
+  const label = String(record['label'] ?? record['name'] ?? record['value'] ?? option);
+  const id = String(record['value'] ?? record['id'] ?? `${index + 1}:${label}`);
   return { id, label, kind: 'other', severity: 'normal' };
 }
 
@@ -95,7 +95,7 @@ function readOption(option: unknown, index: number): AttentionOption {
 export function questionFromUpdate(update: unknown): AttentionRequestDraft | null {
   const frame = obj(update);
   if (!frame) return null;
-  if (frame.sessionUpdate !== 'tool_call' || frame.name !== 'ask_question') return null;
+  if (frame['sessionUpdate'] !== 'tool_call' || frame['name'] !== 'ask_question') return null;
 
   const rawList = get(frame, 'args', 'questions');
   const carriesMany = Array.isArray(rawList) && rawList.length > 0;
@@ -120,7 +120,7 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
     questions.push({
       id: typeof id === 'string' && id ? id : `q${index + 1}`,
       prompt: prompt.trim(),
-      options,
+      ...(options === undefined ? {} : { options }),
       multi: multi === true,
     });
   }
@@ -136,7 +136,9 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
     detail,
     questions,
     canDefer: true,
-    meta: { tool: typeof frame.name === 'string' ? frame.name : undefined },
+    meta: {
+      ...(typeof frame['name'] === 'string' ? { tool: frame['name'] } : {}),
+    },
   };
 }
 
@@ -148,19 +150,19 @@ function updateTexts(record: Record<string, unknown>): string[] {
     if (text) texts.push(text);
     const rec = obj(value);
     if (rec) {
-      const own = str(rec.text) ?? str(obj(rec.content)?.text) ?? str(rec.output);
+      const own = str(rec['text']) ?? str(obj(rec['content'])?.['text']) ?? str(rec['output']);
       if (own) texts.push(own);
     }
   };
-  if (Array.isArray(record.content)) {
-    for (const item of record.content) {
+  if (Array.isArray(record['content'])) {
+    for (const item of record['content']) {
       push(item);
-      push(obj(item)?.content);
+      push(obj(item)?.['content']);
     }
   } else {
-    push(record.content);
+    push(record['content']);
   }
-  push(record.rawOutput);
+  push(record['rawOutput']);
   return texts;
 }
 
@@ -201,15 +203,15 @@ export function backgroundFromUpdate(update: unknown): AgentEvent[] | null {
   // and the finish text only in a message chunk. Without these guards, reading
   // or diffing files containing the marker text or regexes (including this
   // file itself) opens a phantom background task that holds the turn open.
-  const kind = String(record.sessionUpdate ?? '');
+  const kind = String(record['sessionUpdate'] ?? '');
   const joined = updateTexts(record).join('\n');
 
   if (kind === 'tool_call_update') {
-    if (record.status !== undefined && record.status !== 'completed') return null;
-    if (record.kind !== undefined && record.kind !== 'execute') return null;
-    if (record.name !== undefined && record.name !== 'run_command') return null;
-    const rawOut = obj(record.rawOutput);
-    if (rawOut && (typeof rawOut.exit_code === 'number' || typeof rawOut.exitCode === 'number')) {
+    if (record['status'] !== undefined && record['status'] !== 'completed') return null;
+    if (record['kind'] !== undefined && record['kind'] !== 'execute') return null;
+    if (record['name'] !== undefined && record['name'] !== 'run_command') return null;
+    const rawOut = obj(record['rawOutput']);
+    if (rawOut && (typeof rawOut['exit_code'] === 'number' || typeof rawOut['exitCode'] === 'number')) {
       return null;
     }
     if (/^Command exited with code\b/m.test(joined)) return null;
@@ -440,6 +442,10 @@ export const agySpec: AcpAdapterSpec = {
   // cannot be applied rather than returning nothing.
   nativeSessions: listAgyConversations,
   nativeHistory: readAgyHistory,
-  mcpServers: (mcpOpts) => listAgyMcpServers({ env: mcpOpts.env }),
-  listCommands: (cmdOpts) => listAgyCommands({ cwd: cmdOpts.cwd, env: cmdOpts.env }),
+  mcpServers: (mcpOpts) => listAgyMcpServers({ ...(mcpOpts.env === undefined ? {} : { env: mcpOpts.env }) }),
+  listCommands: (cmdOpts) =>
+    listAgyCommands({
+      ...(cmdOpts.cwd === undefined ? {} : { cwd: cmdOpts.cwd }),
+      ...(cmdOpts.env === undefined ? {} : { env: cmdOpts.env }),
+    }),
 };

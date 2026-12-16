@@ -5,14 +5,15 @@
  * spec, so `createAdapter()` gives a host both: `run()` per turn and
  * `openSession()` across turns.
  */
+
+import { defineExecAdapter, type ExecAdapterSpec } from '@dirijen/exec';
 import {
+  type AdapterCtx,
   type AdapterLaunchOptions,
   type AgentAdapter,
-  type CoreCtx,
   normalizeLaunchEnv,
   withLaunchEnv,
-} from '@dirijen/core/adapter';
-import { defineExecAdapter, type ExecAdapterSpec } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 import { claudeSpec } from './claude.ts';
 import { fetchClaudeQuota } from './claude-quota.ts';
 
@@ -41,12 +42,12 @@ function claudeSpecFor(options: ClaudeAdapterOptions): ExecAdapterSpec {
  * Add the no-turn quota read the exec spec cannot express: the exec builder
  * maps LINES, this asks the account endpoint directly (see claude-quota.ts).
  */
-function withQuota(adapter: AgentAdapter, ctx?: CoreCtx): AgentAdapter {
+function withQuota(adapter: AgentAdapter, ctx?: AdapterCtx): AgentAdapter {
   return { ...adapter, quota: (env) => fetchClaudeQuota(env, ctx) };
 }
 
 /** Build the Claude Code `AgentAdapter`. */
-export const createClaudeAdapter = (deps?: { ctx: CoreCtx }): AgentAdapter =>
+export const createClaudeAdapter = (deps?: { ctx: AdapterCtx }): AgentAdapter =>
   withQuota(defineExecAdapter(claudeSpec, deps), deps?.ctx);
 
 /** BYOH factory: one adapter, configured by the host's launch settings. */

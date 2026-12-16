@@ -6,7 +6,7 @@
  * nothing about ACP methods, so it is reusable and testable with any `write`
  * function.
  */
-import { DirijenError } from '@dirijen/core/adapter';
+import { DirijenError } from '@dirijen/protocol/adapter';
 import type { RpcMessage } from './protocol.ts';
 
 export interface RpcClient {

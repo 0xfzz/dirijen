@@ -5,21 +5,27 @@
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { NativeSessionInfo } from '@dirijen/core/adapter';
-import { extractTextBlocks, isRecord, resolveHomeDir, str, truncateSessionTitle } from '@dirijen/exec';
+import {
+  extractTextBlocks,
+  isRecord,
+  resolveHomeDir,
+  str,
+  truncateSessionTitle,
+} from '@dirijen/adapter-utils';
+import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
 import { readLfLines } from './rpc.ts';
 
 /** Resolve Pi's agent config directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
 export function piAgentDir(env?: Record<string, string>, homeDir?: string): string {
   const source = env ?? process.env;
-  const override = source.PI_CODING_AGENT_DIR?.trim();
+  const override = source['PI_CODING_AGENT_DIR']?.trim();
   if (override) return override;
   return join(resolveHomeDir(env, homeDir), '.pi', 'agent');
 }
 
 export function piSessionsRoot(env?: Record<string, string>): string {
   const source = env ?? process.env;
-  const override = source.PI_CODING_AGENT_SESSION_DIR?.trim();
+  const override = source['PI_CODING_AGENT_SESSION_DIR']?.trim();
   if (override) return override;
   return join(piAgentDir(env), 'sessions');
 }
@@ -58,15 +64,15 @@ function createHeadScanner() {
       }
       if (!isRecord(entry)) return;
 
-      if (entry.type === 'session') {
-        nativeId ??= str(entry.id);
-        cwd ??= str(entry.cwd);
-      } else if (entry.type === 'session_info') {
-        const name = str(entry.name);
+      if (entry['type'] === 'session') {
+        nativeId ??= str(entry['id']);
+        cwd ??= str(entry['cwd']);
+      } else if (entry['type'] === 'session_info') {
+        const name = str(entry['name']);
         if (name && name.trim() !== '') sessionName = name;
-      } else if (firstPrompt === undefined && entry.type === 'message' && isRecord(entry.message)) {
-        if (entry.message.role === 'user') {
-          firstPrompt = userTextOf(entry.message.content);
+      } else if (firstPrompt === undefined && entry['type'] === 'message' && isRecord(entry['message'])) {
+        if (entry['message']['role'] === 'user') {
+          firstPrompt = userTextOf(entry['message']['content']);
         }
       }
     },
@@ -129,7 +135,9 @@ export async function findPiSessionFile(
 
   // Fallback: check header `id` across all folders when `cwd` was omitted or moved.
   if (opts.cwd) {
-    return findPiSessionFile(nativeId, { env: opts.env });
+    return findPiSessionFile(nativeId, {
+      ...(opts.env === undefined ? {} : { env: opts.env }),
+    });
   }
   return undefined;
 }

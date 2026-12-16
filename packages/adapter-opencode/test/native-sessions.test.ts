@@ -105,7 +105,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   try {
     const found = await listOpencodeSessions({
       cwd: '/tmp/proj',
-      env: { PATH: `${dir}:${process.env.PATH ?? ''}` },
+      env: { PATH: `${dir}:${process.env['PATH'] ?? ''}` },
     });
     assert.deepEqual(
       found.map((s) => s.nativeId),
@@ -144,7 +144,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   await writeFile(bin, script);
   await chmod(bin, 0o755);
   try {
-    const found = await listOpencodeSessions({ env: { PATH: `${dir}:${process.env.PATH ?? ''}` } });
+    const found = await listOpencodeSessions({ env: { PATH: `${dir}:${process.env['PATH'] ?? ''}` } });
     assert.deepEqual(
       found.map((s) => s.nativeId),
       ['ses_x'],
@@ -160,7 +160,7 @@ test('listOpencodeSessions returns [] when the child exits immediately', async (
   await writeFile(bin, '#!/usr/bin/env node\nprocess.exit(1);\n');
   await chmod(bin, 0o755);
   try {
-    const found = await listOpencodeSessions({ env: { PATH: `${dir}:${process.env.PATH ?? ''}` } });
+    const found = await listOpencodeSessions({ env: { PATH: `${dir}:${process.env['PATH'] ?? ''}` } });
     assert.deepEqual(found, []);
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -6,7 +6,7 @@ import {
   type AgentAdapter,
   normalizeLaunchEnv,
   withLaunchEnv,
-} from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
 import { createPiAdapter, PI_RPC_ARGV } from './pi.ts';
 
 export { createPiAdapter, PI_RPC_ARGV, type PiAdapterOptions } from './pi.ts';
@@ -51,8 +51,8 @@ export function createAdapter(options: PiLaunchOptions = {}): AgentAdapter {
   });
   const baseEnv = normalizeLaunchEnv(options.env) ?? {};
   const env: Record<string, string> = { ...baseEnv };
-  if (options.agentDir?.trim()) env.PI_CODING_AGENT_DIR = options.agentDir.trim();
-  if (options.sessionDir?.trim()) env.PI_CODING_AGENT_SESSION_DIR = options.sessionDir.trim();
+  if (options.agentDir?.trim()) env['PI_CODING_AGENT_DIR'] = options.agentDir.trim();
+  if (options.sessionDir?.trim()) env['PI_CODING_AGENT_SESSION_DIR'] = options.sessionDir.trim();
   return withLaunchEnv(adapter, Object.keys(env).length > 0 ? env : undefined);
 }
 

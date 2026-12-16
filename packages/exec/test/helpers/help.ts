@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { TestContext } from 'node:test';
-import type { RunOptions } from '@dirijen/core/adapter';
 import { buildLaunch, type ExecAdapterSpec } from '@dirijen/exec';
+import type { RunOptions } from '@dirijen/protocol/adapter';
 
 export const BASE: RunOptions = {
   sessionId: 's',

@@ -13,8 +13,15 @@
  *
  * This file only re-exports them, so callers keep one import path.
  */
-export * from './common/capabilities.ts';
+export {
+  attentionFor,
+  type CapabilityInput,
+  capabilitiesFor,
+  loginWith,
+  modelsWith,
+  probeWith,
+  validateSpec,
+} from '@dirijen/adapter-utils';
 export * from './common/launch.ts';
-export * from './common/probe.ts';
 export * from './common/rules.ts';
 export * from './common/validate.ts';

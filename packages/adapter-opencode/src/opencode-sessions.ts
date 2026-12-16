@@ -8,8 +8,10 @@
  * with `nextCursor`, and marks subagent child sessions in
  * `_meta['opencode/child-session']` so we can exclude them cleanly.
  */
-import { type CoreCtx, createCtx, type NativeSessionInfo } from '@dirijen/core/adapter';
+
 import { isRecord, type JsonRpcStdioTransport, startJsonRpcStdioTransport } from '@dirijen/exec';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, NativeSessionInfo } from '@dirijen/protocol/adapter';
 
 const LIST_LIMIT = 200;
 const MAX_PAGES = 10;
@@ -36,13 +38,14 @@ export function sessionsFromAcpList(sessions: unknown, cwd?: string): NativeSess
   const found: NativeSessionInfo[] = [];
   for (const raw of sessions) {
     if (!isRecord(raw)) continue;
-    const id = typeof raw.sessionId === 'string' ? raw.sessionId : '';
+    const id = typeof raw['sessionId'] === 'string' ? raw['sessionId'] : '';
     if (id === '') continue;
-    if (isRecord(raw._meta) && raw._meta['opencode/child-session'] !== undefined) continue;
-    const directory = typeof raw.cwd === 'string' && raw.cwd !== '' ? raw.cwd : undefined;
+    if (isRecord(raw['_meta']) && raw['_meta']['opencode/child-session'] !== undefined) continue;
+    const directory = typeof raw['cwd'] === 'string' && raw['cwd'] !== '' ? raw['cwd'] : undefined;
     if (cwd !== undefined && directory !== cwd) continue;
-    const title = typeof raw.title === 'string' && raw.title.trim() !== '' ? raw.title.trim() : undefined;
-    const updatedAt = parseUpdatedAt(raw.updatedAt);
+    const title =
+      typeof raw['title'] === 'string' && raw['title'].trim() !== '' ? raw['title'].trim() : undefined;
+    const updatedAt = parseUpdatedAt(raw['updatedAt']);
     found.push({
       nativeId: id,
       ...(title === undefined ? {} : { title }),
@@ -62,7 +65,7 @@ export async function listOpencodeSessions(opts: {
   env?: Record<string, string>;
   binary?: string;
   /** The runtime to spawn with. Defaults to a quiet context; the process group is its own. */
-  ctx?: CoreCtx;
+  ctx?: AdapterCtx;
   /** Cancels the listing and stops the whole process tree. */
   signal?: AbortSignal;
 }): Promise<NativeSessionInfo[]> {
@@ -72,15 +75,15 @@ export async function listOpencodeSessions(opts: {
   // Replies are matched by JSON-RPC id; the transport also drains stderr and fails
   // pending requests when the child exits.
   const onMessage = (msg: Record<string, unknown>): void => {
-    if (typeof msg.id !== 'number') return;
-    transport?.resolvePending(String(msg.id), msg);
+    if (typeof msg['id'] !== 'number') return;
+    transport?.resolvePending(String(msg['id']), msg);
   };
   // `opencode acp` does not accept `--standalone` and runs standalone over stdio.
   const argv = [binary, 'acp'];
   const started = startJsonRpcStdioTransport({
     ctx,
     argv,
-    env: opts.env,
+    ...(opts.env === undefined ? {} : { env: opts.env }),
     label: argv.join(' '),
     onMessage,
   });
@@ -105,7 +108,7 @@ export async function listOpencodeSessions(opts: {
 
   try {
     const init = await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    if (isRecord(init.error)) return [];
+    if (isRecord(init['error'])) return [];
 
     const out: NativeSessionInfo[] = [];
     const seen = new Set<string>();
@@ -113,13 +116,13 @@ export async function listOpencodeSessions(opts: {
 
     for (let page = 0; page < MAX_PAGES && out.length < LIST_LIMIT; page++) {
       const params: Record<string, unknown> = {};
-      if (opts.cwd !== undefined) params.cwd = opts.cwd;
-      if (cursor !== undefined) params.cursor = cursor;
+      if (opts.cwd !== undefined) params['cwd'] = opts.cwd;
+      if (cursor !== undefined) params['cursor'] = cursor;
 
       const reply = await request('session/list', params);
-      if (isRecord(reply.error) || !isRecord(reply.result)) break;
+      if (isRecord(reply['error']) || !isRecord(reply['result'])) break;
 
-      for (const item of sessionsFromAcpList(reply.result.sessions, opts.cwd)) {
+      for (const item of sessionsFromAcpList(reply['result']['sessions'], opts.cwd)) {
         if (seen.has(item.nativeId)) continue;
         seen.add(item.nativeId);
         out.push(item);
@@ -127,8 +130,8 @@ export async function listOpencodeSessions(opts: {
       }
 
       const next =
-        typeof reply.result.nextCursor === 'string' && reply.result.nextCursor !== ''
-          ? reply.result.nextCursor
+        typeof reply['result']['nextCursor'] === 'string' && reply['result']['nextCursor'] !== ''
+          ? reply['result']['nextCursor']
           : undefined;
       if (!next || next === cursor) break;
       cursor = next;

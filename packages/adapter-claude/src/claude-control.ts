@@ -38,35 +38,36 @@
  * `answers` is keyed by the QUESTION TEXT (not an index or an id), so a question's
  * prompt is its stable key on the way back.
  */
+
+import { type ControlSpec, formatQuestionsDetail, type Line, obj, str } from '@dirijen/exec';
 import type {
   AttentionOption,
   AttentionOutcome,
   AttentionRequestDraft,
   Question,
-} from '@dirijen/core/adapter';
-import { type ControlSpec, formatQuestionsDetail, type Line, obj, str } from '@dirijen/exec';
+} from '@dirijen/protocol/adapter';
 
 /** `<question><option>`, 1-based — stable, and it is what a UI sends back. */
 const optionKey = (question: number, option: number): string => `q${question + 1}o${option + 1}`;
 
 /** The questions a `can_use_tool` input carries, or `[]` when it carries none. */
 function questionsFrom(input: Record<string, unknown>): { questions: Question[]; raw: unknown[] } {
-  const raw = Array.isArray(input.questions) ? input.questions : [];
+  const raw = Array.isArray(input['questions']) ? input['questions'] : [];
   const questions: Question[] = [];
   for (const [index, element] of raw.entries()) {
     const frame = obj(element);
-    const prompt = str(frame?.question);
+    const prompt = str(frame?.['question']);
     if (!frame || !prompt) continue;
 
     const options: AttentionOption[] = [];
     // An empty option list means a FREE-TEXT question, which is why the length
     // check is here and not a truthiness check on `options`.
-    const rawOptions = Array.isArray(frame.options) ? frame.options : [];
+    const rawOptions = Array.isArray(frame['options']) ? frame['options'] : [];
     for (const [position, rawOption] of rawOptions.entries()) {
       const option = obj(rawOption);
-      const label = str(option?.label);
+      const label = str(option?.['label']);
       if (!option || !label) continue;
-      const detail = str(option.description);
+      const detail = str(option['description']);
       options.push({
         id: optionKey(index, position),
         label,
@@ -76,11 +77,11 @@ function questionsFrom(input: Record<string, unknown>): { questions: Question[];
       });
     }
 
-    const header = str(frame.header);
+    const header = str(frame['header']);
     questions.push({
       id: `q${index + 1}`,
       prompt,
-      multi: frame.multiSelect === true,
+      multi: frame['multiSelect'] === true,
       ...(header === undefined ? {} : { header }),
       ...(options.length === 0
         ? {}
@@ -126,10 +127,10 @@ function questionDraft(
  * — which is exactly what `claude -p` could not do before.
  */
 function approvalDraft(request: Record<string, unknown>, requestId: string): AttentionRequestDraft {
-  const tool = str(request.tool_name) ?? 'tool';
-  const input = obj(request.input) ?? {};
-  const command = str(input.command);
-  const path = str(input.file_path) ?? str(input.path) ?? str(input.notebook_path);
+  const tool = str(request['tool_name']) ?? 'tool';
+  const input = obj(request['input']) ?? {};
+  const command = str(input['command']);
+  const path = str(input['file_path']) ?? str(input['path']) ?? str(input['notebook_path']);
   const detail = command ?? path;
 
   return {
@@ -191,7 +192,7 @@ const replyEnvelope = (requestId: string | undefined, response: unknown): unknow
  * rather than as an empty answer set it would read as a real reply.
  */
 export function claudeReply(draft: AttentionRequestDraft, outcome: AttentionOutcome): unknown {
-  const requestId = str(obj(draft.native)?.requestId);
+  const requestId = str(obj(draft.native)?.['requestId']);
   const questions = draft.questions ?? [];
 
   if (questions.length > 0) {
@@ -203,7 +204,7 @@ export function claudeReply(draft: AttentionRequestDraft, outcome: AttentionOutc
       });
     }
     // `questions` must be echoed back: the CLI validates the answer against them.
-    const raw = obj(draft.native)?.questions ?? [];
+    const raw = obj(draft.native)?.['questions'] ?? [];
     return replyEnvelope(requestId, { behavior: 'allow', updatedInput: { questions: raw, answers } });
   }
 
@@ -213,7 +214,7 @@ export function claudeReply(draft: AttentionRequestDraft, outcome: AttentionOutc
     (outcome.type === 'selected' && outcome.optionId !== 'deny');
   if (allowed) {
     // An approval may carry the input the user edited (updatedInput); otherwise the original stands.
-    const original = obj(obj(draft.native)?.input) ?? {};
+    const original = obj(obj(draft.native)?.['input']) ?? {};
     const edited = outcome.type === 'approved' ? obj(outcome.input) : undefined;
     return replyEnvelope(requestId, { behavior: 'allow', updatedInput: edited ?? original });
   }
@@ -237,25 +238,25 @@ export const claudePromptFrame = (prompt: string): unknown => ({
  * `false` for an error answer, `null` when it is some other line.
  */
 export function claudeResponse(line: Line, requestId: string): boolean | null {
-  if (line.type !== 'control_response') return null;
-  const body = obj(line.response);
-  if (body?.request_id !== requestId) return null;
-  return body.subtype === 'success';
+  if (line['type'] !== 'control_response') return null;
+  const body = obj(line['response']);
+  if (body?.['request_id'] !== requestId) return null;
+  return body['subtype'] === 'success';
 }
 
 /** The spec-declared vocabulary. The transport holds none of these field names. */
 export const claudeControl: ControlSpec = {
   ask: (frame: Line): AttentionRequestDraft | null => {
-    if (frame.type !== 'control_request') return null;
-    const request = obj(frame.request);
-    if (request?.subtype !== 'can_use_tool') return null;
-    const requestId = str(frame.request_id) ?? '';
-    const input = obj(request.input) ?? {};
-    const tool = str(request.tool_name) ?? '';
+    if (frame['type'] !== 'control_request') return null;
+    const request = obj(frame['request']);
+    if (request?.['subtype'] !== 'can_use_tool') return null;
+    const requestId = str(frame['request_id']) ?? '';
+    const input = obj(request['input']) ?? {};
+    const tool = str(request['tool_name']) ?? '';
     if (tool === 'AskUserQuestion') return questionDraft(input, requestId, tool);
     return approvalDraft(request, requestId);
   },
   reply: claudeReply,
   // The CLI acks our own requests on this pipe. Bookkeeping, not conversation.
-  ack: (frame: Line) => frame.type === 'control_response',
+  ack: (frame: Line) => frame['type'] === 'control_response',
 };

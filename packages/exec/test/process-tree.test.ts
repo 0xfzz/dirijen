@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createCtx } from '@dirijen/core/adapter';
+import { createCtx } from '@dirijen/platform';
 import { runExec } from '../src/index.ts';
 
 const alive = (pid: number): boolean => {

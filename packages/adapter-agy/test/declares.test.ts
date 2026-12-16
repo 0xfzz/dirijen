@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { acpCapabilities } from '@dirijen/acp';
-import { createCtx } from '@dirijen/core/adapter';
-import { permissionModesFrom } from '@dirijen/exec';
+import { permissionModesFrom } from '@dirijen/adapter-utils';
+import { createCtx } from '@dirijen/platform';
 import { agySpec } from '../src/agy.ts';
 import agy, { createAdapter, createAgyAdapter } from '../src/index.ts';
 
@@ -46,7 +46,7 @@ test("permissions — our four modes translate into agy's own ids", () => {
     permissionModesFrom(agySpec.permissions?.modes).map((m) => m.id),
     ['ask', 'accept-edits', 'plan', 'bypass'],
   );
-  assert.deepEqual(agySpec.modeLaunchArgs?.bypass?.args, ['--dangerously-skip-permissions']);
+  assert.deepEqual(agySpec.modeLaunchArgs?.['bypass']?.args, ['--dangerously-skip-permissions']);
 });
 
 test('permissions — bypass mode launches agy acp with --dangerously-skip-permissions', async () => {

@@ -1,16 +1,7 @@
 /**
  * Long-lived Pi RPC session lifecycle (`openPiSession`).
  */
-import {
-  type AgentEvent,
-  type AgentSession,
-  type Command,
-  type CoreCtx,
-  DirijenError,
-  type RunOptions,
-  type SessionLaunch,
-  validCommands,
-} from '@dirijen/core/adapter';
+
 import {
   classifyFailureMessage,
   classifyResumeError,
@@ -18,7 +9,17 @@ import {
   isRecord,
   num,
   str,
-} from '@dirijen/exec';
+} from '@dirijen/adapter-utils';
+import {
+  type AdapterCtx,
+  type AgentEvent,
+  type AgentSession,
+  type Command,
+  DirijenError,
+  type RunOptions,
+  type SessionLaunch,
+  validCommands,
+} from '@dirijen/protocol/adapter';
 import { preparePiPromptAttachments } from './pi-attachments.ts';
 import { createPiEventState, eventsFromPiRecord, resetTurnState, thinkingOptions } from './pi-events.ts';
 import { formatModelRef, type PiModelRef, resolveModelTarget } from './pi-models.ts';
@@ -39,13 +40,13 @@ function buildLaunchArgv(baseArgv: readonly string[], launch: SessionLaunch): st
 }
 
 function buildCommands(commandsData: Record<string, unknown>): Command[] {
-  const rawCommandsList = Array.isArray(commandsData.commands) ? commandsData.commands : [];
+  const rawCommandsList = Array.isArray(commandsData['commands']) ? commandsData['commands'] : [];
   const discovered = validCommands(
     rawCommandsList
       .filter(isRecord)
       .map((cmd) => ({
-        name: str(cmd.name) ?? '',
-        description: str(cmd.description) ?? '',
+        name: str(cmd['name']) ?? '',
+        description: str(cmd['description']) ?? '',
       }))
       .filter((cmd) => cmd.name !== ''),
   );
@@ -64,12 +65,15 @@ function buildCommands(commandsData: Record<string, unknown>): Command[] {
 }
 
 export async function openPiSession(
-  ctx: CoreCtx,
+  ctx: AdapterCtx,
   baseArgv: readonly string[],
   launch: SessionLaunch,
 ): Promise<AgentSession> {
   const argv = buildLaunchArgv(baseArgv, launch);
-  const rpc = startPiRpc(ctx, argv, { cwd: launch.cwd, env: launch.env });
+  const rpc = startPiRpc(ctx, argv, {
+    cwd: launch.cwd,
+    ...(launch.env === undefined ? {} : { env: launch.env }),
+  });
 
   let stateData: Record<string, unknown>;
   let modelsData: Record<string, unknown> = {};
@@ -98,23 +102,23 @@ export async function openPiSession(
     throw error;
   }
 
-  const nativeId = str(stateData.sessionId) ?? '';
+  const nativeId = str(stateData['sessionId']) ?? '';
   if (!nativeId) {
     await rpc.close();
     throw new DirijenError('INVALID_STATE', 'pi rpc did not return a sessionId from get_state');
   }
 
-  const rawModelsList = Array.isArray(modelsData.models) ? modelsData.models : [];
+  const rawModelsList = Array.isArray(modelsData['models']) ? modelsData['models'] : [];
   const modelCatalog = rawModelsList.map(formatModelRef).filter((m): m is PiModelRef => m !== null);
-  let currentModel = formatModelRef(stateData.model);
-  const availableLevels = Array.isArray(levelsData.levels)
-    ? levelsData.levels.filter((lvl): lvl is string => typeof lvl === 'string')
+  let currentModel = formatModelRef(stateData['model']);
+  const availableLevels = Array.isArray(levelsData['levels'])
+    ? levelsData['levels'].filter((lvl): lvl is string => typeof lvl === 'string')
     : [];
-  const initialThinking = str(stateData.thinkingLevel) ?? availableLevels[0] ?? 'medium';
+  const initialThinking = str(stateData['thinkingLevel']) ?? availableLevels[0] ?? 'medium';
   const commands = buildCommands(commandsData);
 
   const eventState = createPiEventState({
-    contextWindow: currentModel?.contextWindow,
+    ...(currentModel?.contextWindow === undefined ? {} : { contextWindow: currentModel.contextWindow }),
     thinkingLevel: initialThinking,
     availableThinkingLevels: availableLevels,
   });
@@ -132,7 +136,10 @@ export async function openPiSession(
   let manualCompactActive = false;
 
   rpc.onEvent((record) => {
-    if (manualCompactActive && (record.type === 'compaction_start' || record.type === 'compaction_end')) {
+    if (
+      manualCompactActive &&
+      (record['type'] === 'compaction_start' || record['type'] === 'compaction_end')
+    ) {
       return;
     }
     const events = eventsFromPiRecord(record, eventState);
@@ -204,7 +211,8 @@ export async function openPiSession(
       ...(contextWindow === undefined ? {} : { contextWindow }),
     };
     // Always reassign: an unknown window is an honest absence, never the old one.
-    eventState.contextWindow = contextWindow;
+    if (contextWindow === undefined) delete eventState.contextWindow;
+    else eventState.contextWindow = contextWindow;
     // Thinking levels are per-model: a model without reasoning reports only
     // `off` (and Pi itself drops the level on the switch), so re-read both
     // facts and publish the replacement option list — `[]` when the new
@@ -216,11 +224,11 @@ export async function openPiSession(
         rpc.request('get_state'),
       ]);
       const levels =
-        isRecord(rawLevels) && Array.isArray(rawLevels.levels)
-          ? rawLevels.levels.filter((lvl): lvl is string => typeof lvl === 'string')
+        isRecord(rawLevels) && Array.isArray(rawLevels['levels'])
+          ? rawLevels['levels'].filter((lvl): lvl is string => typeof lvl === 'string')
           : eventState.availableThinkingLevels;
       eventState.availableThinkingLevels = levels;
-      const reported = isRecord(rawState) ? str(rawState.thinkingLevel) : undefined;
+      const reported = isRecord(rawState) ? str(rawState['thinkingLevel']) : undefined;
       if (reported) eventState.thinkingLevel = reported;
       if (eventState.thinkingLevel) {
         queue.push({
@@ -241,8 +249,8 @@ export async function openPiSession(
       const payload = customInstructions ? { customInstructions } : undefined;
       const raw = await rpc.request('compact', payload);
       const result = isRecord(raw) ? raw : {};
-      const tokensBefore = num(result.tokensBefore);
-      const tokensAfter = num(result.estimatedTokensAfter);
+      const tokensBefore = num(result['tokensBefore']);
+      const tokensAfter = num(result['estimatedTokensAfter']);
       yield {
         type: 'compaction',
         status: 'completed',
@@ -448,7 +456,7 @@ export async function openPiSession(
           yield ev;
         }
       } finally {
-        eventState.activeBashId = undefined;
+        delete eventState.activeBashId;
       }
 
       const outcome = await done;
@@ -457,14 +465,14 @@ export async function openPiSession(
         return;
       }
       const data = outcome.data;
-      const exitCode = num(data.exitCode);
-      const cancelled = data.cancelled === true;
+      const exitCode = num(data['exitCode']);
+      const cancelled = data['cancelled'] === true;
       const status = cancelled ? 'declined' : exitCode !== undefined && exitCode !== 0 ? 'failed' : 'ok';
       yield {
         type: 'tool.result',
         id: bashId,
         status,
-        result: { exitCode, output: str(data.output) ?? '' },
+        result: { exitCode, output: str(data['output']) ?? '' },
       };
     },
 

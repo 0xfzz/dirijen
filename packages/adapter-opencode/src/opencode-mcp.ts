@@ -3,8 +3,8 @@
  */
 
 import { join } from 'node:path';
-import { type McpServerStatus, mergeMcpStatus } from '@dirijen/core/adapter';
 import { mcpStatusesFromRecord, readJsonConfig, resolveHomeDir } from '@dirijen/exec';
+import { type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
 
 async function readScopeConfigs(dir: string, scope: string): Promise<McpServerStatus[]> {
   const [jsonCfg, jsoncCfg] = await Promise.all([
@@ -12,8 +12,8 @@ async function readScopeConfigs(dir: string, scope: string): Promise<McpServerSt
     readJsonConfig(join(dir, 'opencode.jsonc'), { allowJsonc: true }),
   ]);
   return mergeMcpStatus(
-    mcpStatusesFromRecord(jsonCfg?.mcp, { source: 'config', scope }),
-    mcpStatusesFromRecord(jsoncCfg?.mcp, { source: 'config', scope }),
+    mcpStatusesFromRecord(jsonCfg?.['mcp'], { source: 'config', scope }),
+    mcpStatusesFromRecord(jsoncCfg?.['mcp'], { source: 'config', scope }),
   );
 }
 
@@ -22,7 +22,7 @@ export async function listOpencodeMcpServers(
   opts: { cwd?: string; env?: Record<string, string>; homeDir?: string } = {},
 ): Promise<McpServerStatus[]> {
   const home = resolveHomeDir(opts.env, opts.homeDir);
-  const xdgConfig = opts.env?.XDG_CONFIG_HOME ?? join(home, '.config');
+  const xdgConfig = opts.env?.['XDG_CONFIG_HOME'] ?? join(home, '.config');
   const userDir = join(xdgConfig, 'opencode');
 
   const [userServers, projectServers] = await Promise.all([
