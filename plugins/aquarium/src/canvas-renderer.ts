@@ -78,6 +78,10 @@ function valueOrZero(v: number): number {
   return Number.isFinite(v) ? v : 0;
 }
 
+function pickColor(colors: readonly string[], index: number, fallback: string): string {
+  return colors[index] ?? colors[0] ?? fallback;
+}
+
 interface CachedGradients {
   ctx: CanvasRenderingContext2D;
   baseTop: number;
@@ -148,7 +152,9 @@ function drawSunbeams(
   ctx.fillStyle = sunbeamGrad;
   const beamAnchors = [0.18, 0.52, 0.82];
   for (let i = 0; i < beamAnchors.length; i++) {
-    const centerX = width * beamAnchors[i] + Math.sin(waveT * 0.35 + i * 2.1) * 18;
+    const anchor = beamAnchors[i];
+    if (anchor === undefined) continue;
+    const centerX = width * anchor + Math.sin(waveT * 0.35 + i * 2.1) * 18;
     const topW = 24 + i * 8;
     const botW = 68 + i * 16;
     const skew = 22 + Math.sin(waveT * 0.4 + i) * 8;
@@ -399,6 +405,7 @@ function drawCoral(
   const branches = [-1.15, -0.45, 0.45, 1.15];
   for (let i = 0; i < branches.length; i++) {
     const b = branches[i];
+    if (b === undefined) continue;
     const tipX = x + b * 10.5 + sway * (0.55 + Math.abs(b) * 0.2);
     const tipY = floor - plantH * (i === 1 || i === 2 ? 1.0 : 0.78);
     ctx.lineWidth = 2.3;
@@ -582,7 +589,7 @@ function drawSeaPlantsLayer(
     const isCoralPalette = plant.kind === 'coral' || plant.kind === 'anemone' || plant.kind === 'fan';
     const colors = isCoralPalette ? palette.coralColors : palette.plantColors;
     const offset = plant.kind === 'seagrass' || plant.kind === 'anemone' ? 1 : 0;
-    const color = colors[(plant.variant + offset) % colors.length];
+    const color = pickColor(colors, (plant.variant + offset) % colors.length, palette.eye);
 
     PLANT_DRAWERS[plant.kind](ctx, px, floor, plantH, plant, waveT, color, depthAlpha, palette);
   }
@@ -623,8 +630,8 @@ function drawFish(
   time: number,
 ): void {
   const s = c.size;
-  const color = palette.fishColors[c.variant % palette.fishColors.length];
-  const accent = palette.fishColors[(c.variant + 2) % palette.fishColors.length];
+  const color = pickColor(palette.fishColors, c.variant % palette.fishColors.length, palette.eye);
+  const accent = pickColor(palette.fishColors, (c.variant + 2) % palette.fishColors.length, palette.eye);
   const tailWag = Math.sin(c.phase) * 4.5 * s;
   const tilt = clamp(c.vy * 0.006, -0.35, 0.35);
   const eatScale = c.state === 'eating' ? 1 + Math.abs(Math.sin(c.phase * 2)) * 0.14 : 1;
@@ -784,7 +791,7 @@ function drawCrab(
   time: number,
 ): void {
   const s = c.size;
-  const color = palette.crabColors[c.variant % palette.crabColors.length];
+  const color = pickColor(palette.crabColors, c.variant % palette.crabColors.length, palette.eye);
   const scuttle = Math.abs(c.vx) > 2 ? Math.sin(c.phase) : Math.sin(c.phase * 0.35) * 0.25;
   const clawSnap =
     c.state === 'eating'
@@ -869,7 +876,7 @@ function drawJellyfish(
   time: number,
 ): void {
   const s = c.size;
-  const color = palette.jellyColors[c.variant % palette.jellyColors.length];
+  const color = pickColor(palette.jellyColors, c.variant % palette.jellyColors.length, palette.eye);
   const bellW = (10.6 - 2.1 * c.pulseEnergy) * s;
   const bellH = (8.0 + 2.5 * c.pulseEnergy) * s;
   const driftTilt = clamp(c.vx * 0.008, -0.22, 0.22);
@@ -927,7 +934,7 @@ function drawSeahorse(
   time: number,
 ): void {
   const s = c.size;
-  const color = palette.seahorseColors[c.variant % palette.seahorseColors.length];
+  const color = pickColor(palette.seahorseColors, c.variant % palette.seahorseColors.length, palette.eye);
   const bobTilt = clamp(c.vx * 0.008, -0.18, 0.18);
   const finFlutter = Math.sin(c.phase * 2.4) * 2.1 * s;
   const tailCurl = Math.sin(c.phase * 0.6) * 1.2 * s;

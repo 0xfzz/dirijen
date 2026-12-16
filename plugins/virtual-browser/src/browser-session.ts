@@ -117,6 +117,8 @@ export class VirtualBrowserSession {
   #viewport = clampViewport(1280, 800);
   #canGoBack = false;
   #canGoForward = false;
+  /** Monotonic token: only the newest history read may apply its snapshot. */
+  #historySeq = 0;
   #frameSeq = 0;
   #latestFrame: LatestFrame | null = null;
   #waiters = new Set<FrameWaiter>();
@@ -126,7 +128,11 @@ export class VirtualBrowserSession {
   #lastTitleRefreshAt = 0;
   #documentRequests = new Set<string>();
 
-  constructor(private readonly log?: (message: string) => void) {}
+  private readonly log?: (message: string) => void;
+
+  constructor(log?: (message: string) => void) {
+    if (log !== undefined) this.log = log;
+  }
 
   getStatus(): BrowserStatus {
     return {
@@ -169,7 +175,7 @@ export class VirtualBrowserSession {
   async navigate(url: string): Promise<BrowserStatus> {
     this.#requirePage();
     const result = await this.#page('Page.navigate', { url });
-    const errorText = typeof result.errorText === 'string' ? result.errorText : '';
+    const errorText = typeof result['errorText'] === 'string' ? result['errorText'] : '';
     if (errorText !== '' && !errorText.toLowerCase().includes('net::err_')) {
       throw new Error(`Navigation failed: ${errorText}`);
     }
@@ -386,10 +392,10 @@ export class VirtualBrowserSession {
         }
       });
       const target = await cdp.send('Target.createTarget', { url: 'about:blank' });
-      const targetId = typeof target.targetId === 'string' ? target.targetId : '';
+      const targetId = typeof target['targetId'] === 'string' ? target['targetId'] : '';
       if (targetId === '') throw new Error('Chromium did not return a target id.');
       const attached = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-      const sessionId = typeof attached.sessionId === 'string' ? attached.sessionId : '';
+      const sessionId = typeof attached['sessionId'] === 'string' ? attached['sessionId'] : '';
       if (sessionId === '') throw new Error('Chromium did not return a page session id.');
       this.#pageSessionId = sessionId;
       // A freshly created target is not the active page, and headless
@@ -413,7 +419,7 @@ export class VirtualBrowserSession {
         this.#url = initialUrl;
         this.#loading = true;
         const result = await this.#page('Page.navigate', { url: initialUrl });
-        const errorText = typeof result.errorText === 'string' ? result.errorText : '';
+        const errorText = typeof result['errorText'] === 'string' ? result['errorText'] : '';
         if (errorText !== '' && !errorText.toLowerCase().includes('net::err_')) {
           // A failed first navigation (dev server not up yet) still leaves a
           // running browser showing Chromium's error page; surface the error
@@ -442,17 +448,19 @@ export class VirtualBrowserSession {
   #handlePageEvent(method: string, params: Record<string, unknown>): void {
     switch (method) {
       case 'Page.screencastFrame': {
-        const data = typeof params.data === 'string' ? params.data : '';
+        const data = typeof params['data'] === 'string' ? params['data'] : '';
         const metadata =
-          typeof params.metadata === 'object' && params.metadata !== null
-            ? (params.metadata as Record<string, unknown>)
+          typeof params['metadata'] === 'object' && params['metadata'] !== null
+            ? (params['metadata'] as Record<string, unknown>)
             : {};
-        const frameSessionId = typeof params.sessionId === 'number' ? params.sessionId : undefined;
+        const frameSessionId = typeof params['sessionId'] === 'number' ? params['sessionId'] : undefined;
         if (data !== '') {
           this.#latestFrame = {
             dataBase64: data,
-            width: typeof metadata.deviceWidth === 'number' ? metadata.deviceWidth : this.#viewport.width,
-            height: typeof metadata.deviceHeight === 'number' ? metadata.deviceHeight : this.#viewport.height,
+            width:
+              typeof metadata['deviceWidth'] === 'number' ? metadata['deviceWidth'] : this.#viewport.width,
+            height:
+              typeof metadata['deviceHeight'] === 'number' ? metadata['deviceHeight'] : this.#viewport.height,
             capturedAt: Date.now(),
           };
           this.#frameSeq += 1;
@@ -472,11 +480,11 @@ export class VirtualBrowserSession {
       }
       case 'Page.frameNavigated': {
         const frame =
-          typeof params.frame === 'object' && params.frame !== null
-            ? (params.frame as Record<string, unknown>)
+          typeof params['frame'] === 'object' && params['frame'] !== null
+            ? (params['frame'] as Record<string, unknown>)
             : null;
-        if (frame !== null && frame.parentId === undefined && typeof frame.url === 'string') {
-          this.#url = frame.url;
+        if (frame !== null && frame['parentId'] === undefined && typeof frame['url'] === 'string') {
+          this.#url = frame['url'];
           this.#loading = true;
           void this.#refreshHistory();
         }
@@ -492,22 +500,23 @@ export class VirtualBrowserSession {
         return;
       }
       case 'Network.requestWillBeSent': {
-        if (params.type === 'Document' && typeof params.requestId === 'string') {
-          this.#documentRequests.add(params.requestId);
+        if (params['type'] === 'Document' && typeof params['requestId'] === 'string') {
+          this.#documentRequests.add(params['requestId']);
         }
         return;
       }
       case 'Network.loadingFailed': {
-        const requestId = typeof params.requestId === 'string' ? params.requestId : '';
+        const requestId = typeof params['requestId'] === 'string' ? params['requestId'] : '';
         if (this.#documentRequests.delete(requestId)) {
           this.#loading = false;
-          const errorText = typeof params.errorText === 'string' ? params.errorText : 'navigation failed';
+          const errorText =
+            typeof params['errorText'] === 'string' ? params['errorText'] : 'navigation failed';
           this.#lastError = `Could not load ${this.#url} — ${errorText}`;
         }
         return;
       }
       case 'Network.loadingFinished': {
-        if (typeof params.requestId === 'string') this.#documentRequests.delete(params.requestId);
+        if (typeof params['requestId'] === 'string') this.#documentRequests.delete(params['requestId']);
         return;
       }
       default:
@@ -531,8 +540,8 @@ export class VirtualBrowserSession {
         returnByValue: true,
       });
       const value =
-        typeof result.result === 'object' && result.result !== null
-          ? (result.result as Record<string, unknown>).value
+        typeof result['result'] === 'object' && result['result'] !== null
+          ? (result['result'] as Record<string, unknown>)['value']
           : undefined;
       if (typeof value === 'string') this.#title = value;
     } catch {
@@ -540,31 +549,65 @@ export class VirtualBrowserSession {
     }
   }
 
+  #applyHistorySnapshot(result: Record<string, unknown>): void {
+    const currentIndex = typeof result['currentIndex'] === 'number' ? result['currentIndex'] : 0;
+    const entries = Array.isArray(result['entries']) ? result['entries'] : [];
+    this.#canGoBack = currentIndex > 0;
+    this.#canGoForward = currentIndex < entries.length - 1;
+    const current = entries[currentIndex] as Record<string, unknown> | undefined;
+    if (current !== undefined && typeof current['url'] === 'string') this.#url = current['url'];
+  }
+
   async #refreshHistory(): Promise<void> {
     if (this.#state !== 'running') return;
-    try {
-      const result = await this.#page('Page.getNavigationHistory', {});
-      const currentIndex = typeof result.currentIndex === 'number' ? result.currentIndex : 0;
-      const entries = Array.isArray(result.entries) ? result.entries : [];
-      this.#canGoBack = currentIndex > 0;
-      this.#canGoForward = currentIndex < entries.length - 1;
-      const current = entries[currentIndex] as Record<string, unknown> | undefined;
-      if (current !== undefined && typeof current.url === 'string') this.#url = current.url;
-    } catch {
-      // History is best-effort UI state.
+    const seq = ++this.#historySeq;
+    // Headless Chromium can transiently reject Page.getNavigationHistory
+    // with "Not attached to an active page" around target/history commits
+    // (observed under a saturated test host). Retry briefly; the seq guard
+    // still ensures only the newest-started read may publish its snapshot.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const result = await this.#page('Page.getNavigationHistory', {});
+        if (seq !== this.#historySeq) return;
+        this.#applyHistorySnapshot(result);
+        return;
+      } catch {
+        if (seq !== this.#historySeq || this.#state !== 'running') return;
+        if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
     }
   }
 
   async #travel(delta: number): Promise<BrowserStatus> {
     this.#requirePage();
     const result = await this.#page('Page.getNavigationHistory', {});
-    const currentIndex = typeof result.currentIndex === 'number' ? result.currentIndex : 0;
-    const entries = Array.isArray(result.entries) ? result.entries : [];
-    const target = entries[currentIndex + delta] as Record<string, unknown> | undefined;
-    if (target !== undefined && typeof target.id === 'number') {
-      await this.#page('Page.navigateToHistoryEntry', { entryId: target.id });
+    const currentIndex = typeof result['currentIndex'] === 'number' ? result['currentIndex'] : 0;
+    const entries = Array.isArray(result['entries']) ? result['entries'] : [];
+    const targetIndex = currentIndex + delta;
+    const target = entries[targetIndex] as Record<string, unknown> | undefined;
+    let commitSnapshot: Record<string, unknown> | null = null;
+    if (target !== undefined && typeof target['id'] === 'number') {
+      await this.#page('Page.navigateToHistoryEntry', { entryId: target['id'] });
+      // The history commit is asynchronous in Chromium: Poll (bounded)
+      // until CDP reports the target index, so the status returned to the
+      // caller is not a stale pre-navigation snapshot under load. Under a
+      // saturated test host (many Chromium instances) the commit can take
+      // over a second, so allow a generous 5 s ceiling.
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        const history = await this.#page('Page.getNavigationHistory', {}).catch(() => null);
+        if (history !== null) {
+          if (history['currentIndex'] === targetIndex) {
+            commitSnapshot = history;
+            break;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
     }
     this.#touch();
+    // Apply the authoritative committed snapshot first so a transient CDP
+    // error in the confirmatory refresh cannot leave stale navigation flags.
+    if (commitSnapshot !== null) this.#applyHistorySnapshot(commitSnapshot);
     await this.#refreshHistory();
     return this.getStatus();
   }

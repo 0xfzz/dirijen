@@ -47,18 +47,18 @@ export function resolveAquariumSettings(
 ): AquariumSettings {
   const source = raw ?? {};
   return {
-    enabled: typeof source.enabled === 'boolean' ? source.enabled : DEFAULT_AQUARIUM_SETTINGS.enabled,
-    fishCount: clampInt(source.fishCount, DEFAULT_AQUARIUM_SETTINGS.fishCount, 0, 18),
-    crabCount: clampInt(source.crabCount, DEFAULT_AQUARIUM_SETTINGS.crabCount, 0, 6),
-    jellyfishCount: clampInt(source.jellyfishCount, DEFAULT_AQUARIUM_SETTINGS.jellyfishCount, 0, 8),
-    seahorseCount: clampInt(source.seahorseCount, DEFAULT_AQUARIUM_SETTINGS.seahorseCount, 0, 6),
-    hungerRate: clampNumber(source.hungerRate, DEFAULT_AQUARIUM_SETTINGS.hungerRate, 0.2, 3),
-    activitySpeed: clampNumber(source.activitySpeed, DEFAULT_AQUARIUM_SETTINGS.activitySpeed, 0.4, 2),
-    waterOpacity: clampNumber(source.waterOpacity, DEFAULT_AQUARIUM_SETTINGS.waterOpacity, 0.15, 0.85),
-    targetFps: clampInt(source.targetFps, DEFAULT_AQUARIUM_SETTINGS.targetFps, 15, 60),
+    enabled: typeof source['enabled'] === 'boolean' ? source['enabled'] : DEFAULT_AQUARIUM_SETTINGS.enabled,
+    fishCount: clampInt(source['fishCount'], DEFAULT_AQUARIUM_SETTINGS.fishCount, 0, 18),
+    crabCount: clampInt(source['crabCount'], DEFAULT_AQUARIUM_SETTINGS.crabCount, 0, 6),
+    jellyfishCount: clampInt(source['jellyfishCount'], DEFAULT_AQUARIUM_SETTINGS.jellyfishCount, 0, 8),
+    seahorseCount: clampInt(source['seahorseCount'], DEFAULT_AQUARIUM_SETTINGS.seahorseCount, 0, 6),
+    hungerRate: clampNumber(source['hungerRate'], DEFAULT_AQUARIUM_SETTINGS.hungerRate, 0.2, 3),
+    activitySpeed: clampNumber(source['activitySpeed'], DEFAULT_AQUARIUM_SETTINGS.activitySpeed, 0.4, 2),
+    waterOpacity: clampNumber(source['waterOpacity'], DEFAULT_AQUARIUM_SETTINGS.waterOpacity, 0.15, 0.85),
+    targetFps: clampInt(source['targetFps'], DEFAULT_AQUARIUM_SETTINGS.targetFps, 15, 60),
     showHungerIndicators:
-      typeof source.showHungerIndicators === 'boolean'
-        ? source.showHungerIndicators
+      typeof source['showHungerIndicators'] === 'boolean'
+        ? source['showHungerIndicators']
         : DEFAULT_AQUARIUM_SETTINGS.showHungerIndicators,
   };
 }

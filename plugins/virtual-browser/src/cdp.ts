@@ -68,33 +68,33 @@ export class CdpClient {
       } catch {
         return;
       }
-      if (typeof message.id === 'number') {
-        const pending = this.#pending.get(message.id);
+      if (typeof message['id'] === 'number') {
+        const pending = this.#pending.get(message['id']);
         if (pending === undefined) return;
-        this.#pending.delete(message.id);
+        this.#pending.delete(message['id']);
         clearTimeout(pending.timer);
-        if (message.error !== undefined) {
+        if (message['error'] !== undefined) {
           const detail =
-            typeof message.error === 'object' && message.error !== null
-              ? String((message.error as { message?: unknown }).message ?? 'CDP error')
+            typeof message['error'] === 'object' && message['error'] !== null
+              ? String((message['error'] as { message?: unknown }).message ?? 'CDP error')
               : 'CDP error';
           pending.reject(new Error(detail));
         } else {
           pending.resolve(
-            typeof message.result === 'object' && message.result !== null
-              ? (message.result as Record<string, unknown>)
+            typeof message['result'] === 'object' && message['result'] !== null
+              ? (message['result'] as Record<string, unknown>)
               : {},
           );
         }
         return;
       }
-      if (typeof message.method === 'string') {
+      if (typeof message['method'] === 'string') {
         const params =
-          typeof message.params === 'object' && message.params !== null
-            ? (message.params as Record<string, unknown>)
+          typeof message['params'] === 'object' && message['params'] !== null
+            ? (message['params'] as Record<string, unknown>)
             : {};
-        const sessionId = typeof message.sessionId === 'string' ? message.sessionId : undefined;
-        for (const listener of this.#listeners) listener(message.method, params, sessionId);
+        const sessionId = typeof message['sessionId'] === 'string' ? message['sessionId'] : undefined;
+        for (const listener of this.#listeners) listener(message['method'], params, sessionId);
       }
     });
     const rejectPending = (reason: string): void => {
@@ -158,7 +158,7 @@ function isExecutableFile(path: string): boolean {
 }
 
 function findOnPath(name: string): string | null {
-  const pathEnv = process.env.PATH ?? '';
+  const pathEnv = process.env['PATH'] ?? '';
   const extensions = process.platform === 'win32' ? ['', '.exe'] : [''];
   for (const dir of pathEnv.split(process.platform === 'win32' ? ';' : ':')) {
     if (dir === '') continue;
@@ -189,9 +189,9 @@ function newestCacheEntry(root: string, pattern: RegExp): string | null {
 
 function playwrightCandidates(): string[] {
   const roots: string[] = [
-    process.env.PLAYWRIGHT_BROWSERS_PATH,
-    join(process.env.HOME ?? '', '.cache', 'ms-playwright'),
-    join(process.env.LOCALAPPDATA ?? '', 'ms-playwright'),
+    process.env['PLAYWRIGHT_BROWSERS_PATH'],
+    join(process.env['HOME'] ?? '', '.cache', 'ms-playwright'),
+    join(process.env['LOCALAPPDATA'] ?? '', 'ms-playwright'),
   ].filter((root): root is string => root !== undefined && root !== '');
   const found: string[] = [];
   for (const root of roots) {
@@ -225,7 +225,7 @@ function playwrightCandidates(): string[] {
 }
 
 function puppeteerCandidates(): string[] {
-  const root = join(process.env.HOME ?? '', '.cache', 'puppeteer', 'chrome');
+  const root = join(process.env['HOME'] ?? '', '.cache', 'puppeteer', 'chrome');
   const entry = newestCacheEntry(root, /^linux-(\d+)\./);
   if (entry === null) return [];
   return [join(root, entry, 'chrome-linux64', 'chrome'), join(root, entry, 'chrome-linux', 'chrome')].filter(
@@ -240,7 +240,7 @@ function puppeteerCandidates(): string[] {
  */
 export function findBrowserExecutable(explicitPath?: string): string | null {
   const explicit =
-    explicitPath?.trim() || process.env.DIRIJEN_VIRTUAL_BROWSER_EXECUTABLE || process.env.CHROME_PATH;
+    explicitPath?.trim() || process.env['DIRIJEN_VIRTUAL_BROWSER_EXECUTABLE'] || process.env['CHROME_PATH'];
   if (explicit) return isExecutableFile(explicit) ? explicit : null;
   for (const name of ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable', 'chrome']) {
     const found = findOnPath(name);
@@ -292,7 +292,7 @@ export async function launchBrowser(
     '--disable-extensions',
     '--mute-audio',
     '--hide-scrollbars',
-    ...(runningAsRoot || process.env.DIRIJEN_VIRTUAL_BROWSER_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
+    ...(runningAsRoot || process.env['DIRIJEN_VIRTUAL_BROWSER_NO_SANDBOX'] === '1' ? ['--no-sandbox'] : []),
     'about:blank',
   ];
   const proc = spawn(executablePath, args, { stdio: ['ignore', 'pipe', 'pipe'] });

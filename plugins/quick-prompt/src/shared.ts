@@ -50,11 +50,13 @@ export function normalizeQuickPrompts(raw: unknown): QuickPromptItem[] {
 
   for (const entry of raw) {
     if (!isRecord(entry)) continue;
-    const rawLabel = typeof entry.label === 'string' ? entry.label.trim().slice(0, MAX_LABEL_LENGTH) : '';
-    const rawPrompt = typeof entry.prompt === 'string' ? entry.prompt.trim().slice(0, MAX_PROMPT_LENGTH) : '';
+    const rawLabel =
+      typeof entry['label'] === 'string' ? entry['label'].trim().slice(0, MAX_LABEL_LENGTH) : '';
+    const rawPrompt =
+      typeof entry['prompt'] === 'string' ? entry['prompt'].trim().slice(0, MAX_PROMPT_LENGTH) : '';
     if (rawLabel === '' || rawPrompt === '') continue;
 
-    const rawId = typeof entry.id === 'string' ? entry.id.trim() : '';
+    const rawId = typeof entry['id'] === 'string' ? entry['id'].trim() : '';
     const baseId = rawId !== '' ? rawId.slice(0, 64) : `qp-${out.length + 1}`;
     let uniqueId = baseId;
     let suffix = 2;
@@ -63,8 +65,8 @@ export function normalizeQuickPrompts(raw: unknown): QuickPromptItem[] {
     }
     seen.add(uniqueId);
 
-    const action: QuickPromptAction = entry.action === 'send' ? 'send' : 'insert';
-    const rawWorkspaceId = typeof entry.workspaceId === 'string' ? entry.workspaceId.trim() : '';
+    const action: QuickPromptAction = entry['action'] === 'send' ? 'send' : 'insert';
+    const rawWorkspaceId = typeof entry['workspaceId'] === 'string' ? entry['workspaceId'].trim() : '';
 
     out.push({
       id: uniqueId,
@@ -86,7 +88,7 @@ export function normalizeQuickPrompts(raw: unknown): QuickPromptItem[] {
  */
 export function resolveStoredQuickPrompts(raw: unknown): QuickPromptItem[] | undefined {
   if (Array.isArray(raw)) return normalizeQuickPrompts(raw);
-  if (isRecord(raw) && Array.isArray(raw.items)) return normalizeQuickPrompts(raw.items);
+  if (isRecord(raw) && Array.isArray(raw['items'])) return normalizeQuickPrompts(raw['items']);
   return undefined;
 }
 

@@ -98,19 +98,19 @@ export function clampViewport(width: number, height: number): BrowserViewport {
 export function normalizeSettings(raw: unknown): Required<VirtualBrowserSettings> {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const viewport = clampViewport(
-    typeof record.viewportWidth === 'number' ? record.viewportWidth : DEFAULT_VIEWPORT.width,
-    typeof record.viewportHeight === 'number' ? record.viewportHeight : DEFAULT_VIEWPORT.height,
+    typeof record['viewportWidth'] === 'number' ? record['viewportWidth'] : DEFAULT_VIEWPORT.width,
+    typeof record['viewportHeight'] === 'number' ? record['viewportHeight'] : DEFAULT_VIEWPORT.height,
   );
   const idleMinutes =
-    typeof record.idleMinutes === 'number' && Number.isFinite(record.idleMinutes)
-      ? Math.min(24 * 60, Math.max(0, Math.round(record.idleMinutes)))
+    typeof record['idleMinutes'] === 'number' && Number.isFinite(record['idleMinutes'])
+      ? Math.min(24 * 60, Math.max(0, Math.round(record['idleMinutes'])))
       : 10;
   return {
     defaultUrl:
-      typeof record.defaultUrl === 'string' && validateNavigationUrl(record.defaultUrl).ok
-        ? (validateNavigationUrl(record.defaultUrl) as { url: string }).url
+      typeof record['defaultUrl'] === 'string' && validateNavigationUrl(record['defaultUrl']).ok
+        ? (validateNavigationUrl(record['defaultUrl']) as { url: string }).url
         : DEFAULT_TARGET_URL,
-    executablePath: typeof record.executablePath === 'string' ? record.executablePath.trim() : '',
+    executablePath: typeof record['executablePath'] === 'string' ? record['executablePath'].trim() : '',
     viewportWidth: viewport.width,
     viewportHeight: viewport.height,
     idleMinutes,

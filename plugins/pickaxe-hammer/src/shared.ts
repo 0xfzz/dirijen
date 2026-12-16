@@ -73,15 +73,20 @@ export function resolvePickaxeSettings(raw: unknown): PickaxeHammerSettings {
   if (typeof raw !== 'object' || raw === null) return DEFAULT_PICKAXE_SETTINGS;
   const record = raw as Record<string, unknown>;
   return {
-    enabled: typeof record.enabled === 'boolean' ? record.enabled : DEFAULT_PICKAXE_SETTINGS.enabled,
+    enabled: typeof record['enabled'] === 'boolean' ? record['enabled'] : DEFAULT_PICKAXE_SETTINGS.enabled,
     hammerTarget:
-      record.hammerTarget === 'session' || record.hammerTarget === 'sidebar'
-        ? record.hammerTarget
+      record['hammerTarget'] === 'session' || record['hammerTarget'] === 'sidebar'
+        ? record['hammerTarget']
         : DEFAULT_PICKAXE_SETTINGS.hammerTarget,
-    swingIntervalMs: clampNumber(record.swingIntervalMs, 350, 1500, DEFAULT_PICKAXE_SETTINGS.swingIntervalMs),
-    pickaxeSizePx: clampNumber(record.pickaxeSizePx, 96, 320, DEFAULT_PICKAXE_SETTINGS.pickaxeSizePx),
+    swingIntervalMs: clampNumber(
+      record['swingIntervalMs'],
+      350,
+      1500,
+      DEFAULT_PICKAXE_SETTINGS.swingIntervalMs,
+    ),
+    pickaxeSizePx: clampNumber(record['pickaxeSizePx'], 96, 320, DEFAULT_PICKAXE_SETTINGS.pickaxeSizePx),
     sidebarPickaxeSizePx: clampNumber(
-      record.sidebarPickaxeSizePx,
+      record['sidebarPickaxeSizePx'],
       24,
       96,
       DEFAULT_PICKAXE_SETTINGS.sidebarPickaxeSizePx,

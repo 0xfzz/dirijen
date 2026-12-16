@@ -154,7 +154,13 @@ function spawnBubble(world: AquariumWorld, x?: number, y?: number, radius?: numb
   let startX = x;
   if (startX === undefined && world.plants.length > 0 && world.rng() < 0.45) {
     const anchor = world.plants[Math.floor(world.rng() * world.plants.length)];
-    startX = clamp(anchor.xNorm * world.width + randRange(world.rng, -6, 6), 4, Math.max(8, world.width - 4));
+    if (anchor !== undefined) {
+      startX = clamp(
+        anchor.xNorm * world.width + randRange(world.rng, -6, 6),
+        4,
+        Math.max(8, world.width - 4),
+      );
+    }
   }
   return {
     x: startX ?? randRange(world.rng, 4, Math.max(8, world.width - 4)),
@@ -196,7 +202,7 @@ const PLANT_SEQUENCE: readonly PlantKind[] = [
 function createSinglePlant(world: AquariumWorld, slotIndex: number, count: number): SeaPlant {
   const slotCenter = (slotIndex + 0.5) / count;
   const xNorm = clamp(slotCenter + randRange(world.rng, -0.022, 0.022), 0.01, 0.99);
-  const kind = PLANT_SEQUENCE[slotIndex % PLANT_SEQUENCE.length];
+  const kind = PLANT_SEQUENCE[slotIndex % PLANT_SEQUENCE.length] ?? 'seagrass';
   const layer: 0 | 1 = kind === 'kelp' || kind === 'fan' || slotIndex % 3 === 0 ? 0 : 1;
 
   const heightRatioByKind: Record<PlantKind, [number, number]> = {
@@ -486,7 +492,8 @@ export function restoreAquariumSnapshot(
 function reconcileSpeciesCount(world: AquariumWorld, species: CreatureSpecies, targetCount: number): void {
   const existingIndices: number[] = [];
   for (let i = 0; i < world.creatures.length; i++) {
-    if (world.creatures[i].species === species) {
+    const creature = world.creatures[i];
+    if (creature !== undefined && creature.species === species) {
       existingIndices.push(i);
     }
   }
@@ -499,7 +506,8 @@ function reconcileSpeciesCount(world: AquariumWorld, species: CreatureSpecies, t
   } else if (delta < 0) {
     let toRemove = -delta;
     for (let i = world.creatures.length - 1; i >= 0 && toRemove > 0; i--) {
-      if (world.creatures[i].species === species) {
+      const creature = world.creatures[i];
+      if (creature !== undefined && creature.species === species) {
         world.creatures.splice(i, 1);
         toRemove--;
       }
@@ -639,6 +647,7 @@ function findBestPelletFor(creature: Creature, world: AquariumWorld): Pellet | n
 function pickPlantAnchorX(world: AquariumWorld, fallbackMin: number, fallbackMax: number): number {
   if (world.plants.length === 0) return randRange(world.rng, fallbackMin, fallbackMax);
   const plant = world.plants[Math.floor(world.rng() * world.plants.length)];
+  if (plant === undefined) return randRange(world.rng, fallbackMin, fallbackMax);
   return clamp(plant.xNorm * world.width + randRange(world.rng, -18, 18), fallbackMin, fallbackMax);
 }
 
@@ -687,9 +696,12 @@ function consumePellet(creature: Creature, pellet: Pellet, world: AquariumWorld)
 
   if (world.bubbles.length > 0) {
     const idx = Math.floor(world.rng() * world.bubbles.length);
-    world.bubbles[idx].x = creature.x;
-    world.bubbles[idx].y = Math.max(waterSurfaceY(world.height) + 4, creature.y - 6);
-    world.bubbles[idx].alpha = 0.65;
+    const bubble = world.bubbles[idx];
+    if (bubble !== undefined) {
+      bubble.x = creature.x;
+      bubble.y = Math.max(waterSurfaceY(world.height) + 4, creature.y - 6);
+      bubble.alpha = 0.65;
+    }
   }
 }
 
@@ -1117,6 +1129,7 @@ export function stepAquariumWorld(world: AquariumWorld, dtRaw: number, settings:
 
   for (let i = world.ripples.length - 1; i >= 0; i--) {
     const r = world.ripples[i];
+    if (r === undefined) continue;
     r.radius += 38 * dt;
     r.alpha = Math.max(0, 0.72 * (1 - r.radius / r.maxRadius));
     if (r.radius >= r.maxRadius || r.alpha <= 0.01) {
@@ -1126,6 +1139,7 @@ export function stepAquariumWorld(world: AquariumWorld, dtRaw: number, settings:
 
   for (let i = world.pellets.length - 1; i >= 0; i--) {
     const p = world.pellets[i];
+    if (p === undefined) continue;
     p.age += dt;
     if (p.eaten || p.age >= p.maxAge) {
       world.pellets.splice(i, 1);
