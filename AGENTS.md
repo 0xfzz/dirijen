@@ -25,7 +25,7 @@ Write straightforward, swappable, maintainable code—never one-off, tightly cou
 - **DRY & Abstraction Principle:** Avoid duplicating logic, drag/drop handlers, validation, or repeated expressions; extract one shared helper or hook.
 - **KISS, YAGNI & Simplest Thing That Works:** Keep abstractions narrow and concrete rather than speculative, while ensuring boundaries remain cleanly replaceable.
 - **Don't Make Me Think & Code for the Maintainer:** Prefer clear names, early returns, explicit error handling, and concise comments explaining *why* (not *what*).
-- **Principle of Least Astonishment & Encapsulation:** Follow existing package contracts without hidden side effects, keep internal helpers private, and enforce strict inward dependency flow toward contracts/SDKs (`@dirijen/core`, `@dirijen/web-sdk`).
+- **Principle of Least Astonishment & Encapsulation:** Follow existing package contracts without hidden side effects, keep internal helpers private, and enforce strict inward dependency flow toward contracts/SDKs (`@dirijen/protocol`, `@dirijen/web-sdk`; the engine and OS/SQLite bindings live in `@dirijen/runtime`).
 
 ---
 

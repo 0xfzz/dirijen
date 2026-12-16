@@ -7,31 +7,80 @@ transcript for coding-agent harnesses. Claude Code, Codex, OpenCode, Antigravity
 (`agy`), and Pi (`pi`) each speak their own dialect; Dirijen translates all of them
 into one shape, so a client can drive any of them the same way.
 
-Core knows no harness. Each harness is wrapped in its own package, and the wrapper deals
-with that harness's quirks.
+The protocol knows no harness, and neither does the runtime engine. Each harness is
+wrapped in its own package, and the wrapper deals with that harness's quirks.
 
 ## Architecture & Packages
 
 Dependency flow across the monorepo is layered—higher layers depend only on lower contracts, never the reverse:
 
 ```mermaid
-flowchart LR
-  CLI["External CLIs"] --> Wrappers["Wrappers (adapter-*)"]
-  Wrappers --> Toolkits["@dirijen/exec / @dirijen/acp"]
-  Toolkits["@dirijen/exec / @dirijen/acp"] --> Core["@dirijen/core"]
-  SDK["@dirijen/web-sdk"] --> Core
-  Plugins["Plugins (plugins/*)"] --> SDK
-  Clients["Clients (@dirijen/cli, @dirijen/web)"] --> Core
-  Web["@dirijen/web"] -. uses .-> SDK
+flowchart TB
+  subgraph L0["Layer 0 — Pure Contract (Zero I/O, Zero State, Zero Deps)"]
+    protocol["@dirijen/protocol"]
+  end
+
+  subgraph L05["Layer 0.5 — Platform & Shared Adapter Utils"]
+    platform["@dirijen/platform"]
+    utils["@dirijen/adapter-utils"]
+  end
+
+  subgraph L1["Layer 1 — Harness Wrapper Toolkits & Adapters"]
+    exec["@dirijen/exec"]
+    acp["@dirijen/acp"]
+    adapters["@dirijen/adapter-*"]
+  end
+
+  subgraph L2["Layer 2 — Execution Engine (Harness-Agnostic)"]
+    runtime["@dirijen/runtime"]
+  end
+
+  subgraph L3["Layer 3 — Products, UI & Plugins"]
+    sdk["@dirijen/web-sdk"]
+    cli["@dirijen/cli"]
+    web["@dirijen/web"]
+    plugins["plugins/*"]
+  end
+
+  platform --> protocol
+  utils --> protocol
+  utils --> platform
+  exec --> protocol
+  exec --> platform
+  exec --> utils
+  acp --> protocol
+  acp --> platform
+  acp --> utils
+  adapters --> protocol
+  adapters -. optional .-> platform
+  adapters -. optional .-> utils
+  adapters -. optional .-> exec
+  adapters -. optional .-> acp
+
+  runtime --> protocol
+  runtime --> platform
+
+  sdk --> protocol
+  plugins --> sdk
+  cli --> protocol
+  cli --> runtime
+  cli --> exec
+  web --> protocol
+  web --> runtime
+  web --> exec
+  web --> sdk
 ```
 
 ### Protocol & Toolkits
 
 | Package | Role |
 |---|---|
-| [`@dirijen/core`](packages/core) | **The Dirijen Protocol:** contract types (`@dirijen/core/contract`), wrapper authoring helpers (`@dirijen/core/adapter`), session lifecycle FSM, ordered event bus, attention router & policy engine, event-log transcript projector (`project`), and atomic persistence (`createDirijen`). Zero runtime dependencies and zero harness knowledge (see [`packages/core/AGENTS.md`](packages/core/AGENTS.md)). |
-| [`@dirijen/exec`](packages/exec) | **Exec wrapper toolkit** (outside core): `defineExecAdapter`, stdio/NDJSON runner (`runExec`), long-lived session support, `replayMapLine`, typed field readers, shared JSON/JSONC MCP config & redaction helpers, and `agnostic.test.ts` (enforcing zero concrete harness names in `core/src` and `exec/src`). |
-| [`@dirijen/acp`](packages/acp) | **ACP wrapper toolkit** (outside core): Agent Client Protocol JSON-RPC 2.0 client, session lifecycle, model/mode/capability negotiation, and `defineAcpAdapter` builder for harnesses speaking ACP over stdio. |
+| [`@dirijen/protocol`](packages/protocol) | **The Dirijen Protocol — pure contract (Layer 0):** contract types (`Dirijen`, `Session`, `AgentAdapter`, …), constants (`CONTRACT_VERSION`, `AGENT_EVENT_TYPES`, `ATTENTION_KINDS`, `PERMISSION_MODE_IDS`), branded-id guards, typed errors, pure helpers (`defineAdapter`, `normalizeLaunchEnv`, `withLaunchEnv`, `mergeMcpStatus`, `toAttentionOptionKind`, `isCommandName`, `toDirijenEvent`), and the `AdapterCtx` *interface*. Zero I/O, zero state, zero dependencies — `src/` typechecks with `"types": []` (see [`packages/protocol/test/purity.test.ts`](packages/protocol/test/purity.test.ts)). Wrapper authors use `@dirijen/protocol/adapter`; consumers use `@dirijen/protocol` (see [`packages/protocol/AGENTS.md`](packages/protocol/AGENTS.md)). |
+| [`@dirijen/platform`](packages/platform) | **Concrete OS & SQLite bindings (Layer 0.5):** `createCtx` (concrete `AdapterCtx` over Node/Bun), `SqlDriver`/`SqlDatabase`/`SqlStatement` port, and runtime-portable SQLite drivers (`createBunSqliteDriver`, `createNodeSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`). Depends only on `@dirijen/protocol`. |
+| [`@dirijen/adapter-utils`](packages/adapter-utils) | **Transport-neutral adapter helpers (Layer 0.5):** typed JSON readers (`get`, `str`, `num`, `obj`, `isRecord`), async `EventQueue`, stdio `startJsonRpcStdioTransport` / `createCoreCliRunner`, `capabilitiesFor`/`attentionFor`/`probeWith`/`loginWith`, `mcpStatusesFromRecord`/`readJsonConfig`, `discoverCommandsFromSources`, `uniqueModels`, `permissionModesFrom`, `pageNewestFirst`, and shared `BaseSpec` types. Depends only on `@dirijen/protocol` and `@dirijen/platform`. |
+| [`@dirijen/runtime`](packages/runtime) | **Execution engine (Layer 2, harness-agnostic):** `createDirijen`/`createDirijenReadOnly`, session lifecycle FSM, turn loop, ordered event bus (ring-buffered, per-session indexed), attention router & policy engine, event-log transcript projector (`project`, incremental), SQLite persistence & FTS5 session search/recall (read-only concurrent observers), secret redaction (`redactSecrets`), convenience re-exports of `@dirijen/platform`, and benchmarks/demo (`bun run --cwd packages/runtime bench`, `bun run --cwd packages/runtime demo`). Depends only on `@dirijen/protocol` and `@dirijen/platform`; zero harness knowledge (see [`packages/runtime/AGENTS.md`](packages/runtime/AGENTS.md)). |
+| [`@dirijen/exec`](packages/exec) | **Exec wrapper toolkit:** `defineExecAdapter`, stdio/NDJSON runner (`runExec`), long-lived session support, `replayMapLine`, argv launch builders, pattern-matching stream rules, and `agnostic.test.ts` (enforcing zero concrete harness names in `protocol/src`, `runtime/src`, and `exec/src`). |
+| [`@dirijen/acp`](packages/acp) | **ACP wrapper toolkit:** Agent Client Protocol JSON-RPC 2.0 client, session lifecycle, model/mode/capability negotiation, and `defineAcpAdapter` builder for harnesses speaking ACP over stdio. Built directly on `@dirijen/protocol`, `@dirijen/platform`, and `@dirijen/adapter-utils`. |
 
 ### Harness Wrappers
 
@@ -44,19 +93,19 @@ Each adapter package owns **one** external coding-agent CLI—its flags, wire di
 | [`@dirijen/adapter-opencode`](packages/adapter-opencode) | Wraps OpenCode via `opencode acp` (long-lived ACP sessions + v2 `configOptions`/fork/list) and one-shot `opencode run --format json`, plus MCP discovery. |
 | [`@dirijen/adapter-agy`](packages/adapter-agy) | Wraps Antigravity (`agy acp`) over `@dirijen/acp`, plus SQLite native history paging and MCP config/CLI discovery. |
 | [`@dirijen/adapter-pi`](packages/adapter-pi) | Wraps Pi (`pi --mode rpc` JSONL RPC) with `steer`, `abort`, `compact`, `bash`, extension UI dialogs, native JSONL history, and trusted MCP discovery. |
-| [`@dirijen/adapter-example`](packages/adapter-example) | Minimal reference `T2` hand-written adapter importing only `@dirijen/core/adapter`. |
+| [`@dirijen/adapter-example`](packages/adapter-example) | Minimal reference `T2` hand-written adapter importing only `@dirijen/protocol/adapter`. |
 
 ### Clients & UI
 
 | Package | Role |
 |---|---|
 | [`@dirijen/web-sdk`](packages/web-sdk) | **Web plugin & UI SDK** (dependency-inversion layer): shared wire contracts & API ports, plugin manifest/lifecycle/resolver, `ExtensionPoint`s, `ScopeTree` & `CommandBus`, `HostStore`, reactive `sdk.storage`/`sdk.settings`, `ServerHookPipeline` / `executeHookedOperation`, `ClientPluginSdk`, Unified Display IR (`DisplayRenderer`), reusable UI primitives/composites, and plugin bundler/linter (`buildPlugin`, `watchPlugin`, `lintPluginUi`). |
-| [`@dirijen/cli`](packages/cli) | Terminal client (`dirijen`), `runOnce` helper, and cross-adapter contract conformance runner (`C1`–`C18`). |
+| [`@dirijen/cli`](packages/cli) | Terminal client (`dirijen`), `runOnce` helper, and cross-adapter contract conformance runner (`C1`–`C18`). Includes cross-session recall (`dirijen recall <keywords>`, `dirijen read <id> --compact --query …`), and `dirijen skills install` for the portable recall skill in [`.agents/skills/`](.agents/skills) — state-only commands read local state read-only, even while `dirijen-web` holds the state lock. |
 | [`@dirijen/web`](packages/web) | Web chat UI (`dirijen-web`): `Bun.serve` (with `node:http` fallback) + `Hono` server hosting one `createDirijen()` instance over interface C (100 routes across 16 modules: sessions, workspaces, multi-pane layouts, git, files, attachments, logs, plugins, harnesses), plus a React + Tailwind v4 + shadcn + universal file viewer browser UI whose Settings → Harnesses screen installs, configures, reloads, and removes harnesses live. |
 
 ## Quick start
 
-Requires Bun 1.3 or later (`@dirijen/core`, `@dirijen/exec`, `@dirijen/acp`, and `@dirijen/web-sdk` remain runtime-neutral for both Bun >= 1.3 and Node >= 22.18). TypeScript runs directly for the libraries, adapters, and CLI; `@dirijen/web` compiles its browser bundle and CSS (`bun run --cwd packages/web build`).
+Requires Bun 1.3 or later (`@dirijen/protocol`, `@dirijen/runtime`, `@dirijen/exec`, `@dirijen/acp`, and `@dirijen/web-sdk` remain runtime-neutral for both Bun >= 1.3 and Node >= 22.18). TypeScript runs directly for the libraries, adapters, and CLI; `@dirijen/web` compiles its browser bundle and CSS (`bun run --cwd packages/web build`).
 
 ```bash
 bun install
@@ -67,11 +116,11 @@ bun run --cwd packages/web build && bun run --cwd packages/web start   # http://
 ```
 
 The wrappers drive the real CLIs, so each harness you want to use must be installed and
-signed in separately. Core ships none of them.
+signed in separately. Neither the protocol nor the runtime ships any of them.
 
 ## Bring your own harness
 
-A harness is a *package*, not a core change: a directory with a
+A harness is a *package*, not a protocol change: a directory with a
 `dirijen.adapter.json` manifest and a module exporting `createAdapter()`. The host
 discovers it at boot and can also install one at runtime — no server restart, no
 static import, no entry in any host table.
@@ -86,7 +135,7 @@ The same control plane is on interface C, so a UI, a script, or a plugin all use
 one path: `GET /api/adapters/catalog` lists every managed harness,
 `POST /api/adapters/install` previews (`preview: true`) or installs,
 `PATCH /api/adapters/:id/settings` re-configures, and enable/disable/reload/probe/
-delete hot (de)register the adapter with core. The web client reads exactly this —
+delete hot (de)register the adapter with the runtime. The web client reads exactly this —
 it renders each harness's own label, icons, and settings schema, so a harness the
 host has never seen looks like a first-class citizen.
 
@@ -94,10 +143,12 @@ Precedence is by tier (`cli` → `workspace` → `npm` → `user` → `builtin`)
 local BYO harness of the same id beats a shipped wrapper. `--no-default-adapters`
 boots a host with zero built-ins.
 
-## Using core
+## Using the runtime
+
+Running sessions in a host app (CLI, web server, script) goes through the engine:
 
 ```ts
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { createClaudeAdapter } from '@dirijen/adapter-claude';
 
 const dirijen = await createDirijen({ adapters: [createClaudeAdapter()] });
@@ -107,12 +158,34 @@ console.log(turn.text);
 await dirijen.close();
 ```
 
+Writing a wrapper depends only on the pure contract, plus the concrete OS context
+when it needs to spawn processes:
+
+```ts
+import { defineAdapter } from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
+import type { Dirijen, Session } from '@dirijen/protocol';
+```
+
+## Session recall
+
+Sessions are searchable across harnesses: the runtime indexes prompts, completed
+turns, errors, and session metadata into a SQLite FTS5 index, and `sessions.search()` /
+`sessions.recall()` return ranked snippets and token-budgeted digests. The CLI exposes this as
+`dirijen recall "<keywords>" [--cwd <dir>] [--json]` and bounded reads
+(`dirijen read <id> --query <word> --compact --max-chars <n>`). State-only commands open the
+store read-only (`createDirijenReadOnly`), so they work while the web server is running.
+
+The web composer also understands `@session:` mentions, resolving the referenced
+session's recall digest server-side at submit.
+
 ## Documentation
 
 - [`AGENTS.md`](AGENTS.md): repository-wide privacy, clean-code, and dependency rules.
-- [`packages/core/AGENTS.md`](packages/core/AGENTS.md): the boundary rules for core. Read it before changing core.
-- [`packages/core/docs/00-index.md`](packages/core/docs/00-index.md): the core docs, from concepts to operations.
-- [`packages/core/docs/customization/00-index.md`](packages/core/docs/customization/00-index.md): how to write and share your own wrapper.
+- [`packages/protocol/AGENTS.md`](packages/protocol/AGENTS.md): the boundary rules for the protocol. Read it before changing the contract.
+- [`packages/protocol/docs/00-index.md`](packages/protocol/docs/00-index.md): the protocol docs, from concepts to operations.
+- [`packages/protocol/docs/customization/00-index.md`](packages/protocol/docs/customization/00-index.md): how to write and share your own wrapper.
+- [`packages/runtime/AGENTS.md`](packages/runtime/AGENTS.md): the boundary rules for the runtime engine.
 - [`packages/web/README.md`](packages/web/README.md): the `@dirijen/web` server, UI and interface C wire.
 - [`packages/web-sdk/README.md`](packages/web-sdk/README.md): `@dirijen/web-sdk` plugin contracts, server/client SDKs, Display IR, and UI kit.
 - Workspace plugins live in [`plugins/`](plugins) (`example-stats`, `pickaxe-hammer`, `quick-prompt`, [`virtual-browser`](plugins/virtual-browser/README.md) — a host-side headless Chromium for browsing the host's localhost); scaffold new ones with `bun run plugin:create -- <id>` and run live dev rebuilds with `bun run plugin:dev -- --root plugins/<id> --watch`.
