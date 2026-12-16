@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Dirijen } from '@dirijen/core';
+import type { Dirijen } from '@dirijen/protocol';
 import { runConformance } from '../src/conformance/suite.ts';
 
 const fakeDirijen = (info: Record<string, unknown>): Dirijen =>

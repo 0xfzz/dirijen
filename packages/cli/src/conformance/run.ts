@@ -7,13 +7,13 @@
  * CLI loads them (`--adapter`, `DIRIJEN_ADAPTERS`). With no ids, every loaded
  * adapter is checked.
  */
-import { createDirijen } from '@dirijen/core';
+import { createDirijen } from '@dirijen/runtime';
 import { parseArgs } from '../cli/args.ts';
 import { loadWrappers, wrapperSpecifiers } from '../cli/wrappers.ts';
 import { runConformance } from './suite.ts';
 
 const args = parseArgs(['conformance', ...process.argv.slice(2)]);
-const wrappers = await loadWrappers(wrapperSpecifiers(args.all('adapter'), process.env.DIRIJEN_ADAPTERS));
+const wrappers = await loadWrappers(wrapperSpecifiers(args.all('adapter'), process.env['DIRIJEN_ADAPTERS']));
 const dirijen = await createDirijen({ ...wrappers, interactive: false });
 try {
   const ids = (await dirijen.adapters.list()).map((a) => a.id);

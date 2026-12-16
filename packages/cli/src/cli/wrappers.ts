@@ -14,8 +14,8 @@
 import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { AgentAdapter } from '@dirijen/core';
 import { defineExecAdapter, type ExecAdapterSpec } from '@dirijen/exec';
+import type { AgentAdapter } from '@dirijen/protocol';
 
 export interface Wrappers {
   adapters: AgentAdapter[];
@@ -57,7 +57,7 @@ async function readJsonFile(path: string): Promise<Record<string, unknown> | nul
 }
 
 function pickPackageEntry(pkg: Record<string, unknown>): string | undefined {
-  const exportsField = pkg.exports;
+  const exportsField = pkg['exports'];
   if (typeof exportsField === 'string') return exportsField;
   if (typeof exportsField === 'object' && exportsField !== null && !Array.isArray(exportsField)) {
     const root = (exportsField as Record<string, unknown>)['.'] ?? exportsField;
@@ -69,7 +69,7 @@ function pickPackageEntry(pkg: Record<string, unknown>): string | undefined {
       }
     }
   }
-  return typeof pkg.main === 'string' ? pkg.main : undefined;
+  return typeof pkg['main'] === 'string' ? pkg['main'] : undefined;
 }
 
 /** Resolve a path against `cwd` (expanding directories via manifest/package entry); leave package names to Node. */
@@ -83,7 +83,11 @@ async function toImportable(specifier: string, cwd: string): Promise<string> {
   const manifest = await readJsonFile(join(target, 'dirijen.adapter.json'));
   const pkg = manifest ? null : await readJsonFile(join(target, 'package.json'));
   const relEntry =
-    manifest && typeof manifest.entry === 'string' ? manifest.entry : pkg ? pickPackageEntry(pkg) : undefined;
+    manifest && typeof manifest['entry'] === 'string'
+      ? manifest['entry']
+      : pkg
+        ? pickPackageEntry(pkg)
+        : undefined;
 
   if (relEntry) {
     const resolvedEntry = resolve(target, relEntry);

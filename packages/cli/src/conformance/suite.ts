@@ -8,7 +8,7 @@
  * `skipped` rather than silently passing, because a green tick that never ran is
  * worse than an honest gap.
  */
-import type { Dirijen } from '@dirijen/core';
+import type { Dirijen } from '@dirijen/protocol';
 
 export interface CheckResult {
   id: string;

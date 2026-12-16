@@ -5,8 +5,26 @@
  * entry — not growing a switch — and each is testable with a fake context. They
  * stay thin on purpose: parse, call interface B, print. Logic that is not here
  * belongs in core (rule R2, ch. 7 §7.4).
+ *
+ * State-only commands (`recall`, `sessions`, `read`, `attention`)
+ * go through `withReadOnlyRuntime` when the context offers it, so
+ * they work while another process holds the state lock and never load wrappers.
+ * Commands that drive a harness (`run`, `models`, `model`, `conformance`)
+ * ask the context to load wrappers first; every other
+ * context method is only ever called when a command actually needs it.
  */
-import { ATTENTION_KINDS, type AttentionKind, type Dirijen, type DirijenOptions } from '@dirijen/core';
+import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  ATTENTION_KINDS,
+  type AttentionKind,
+  type Dirijen,
+  type DirijenOptions,
+  type Message,
+  type SessionSearchHit,
+} from '@dirijen/protocol';
 import { runConformance } from '../conformance/suite.ts';
 import { runOnce } from '../run-once.ts';
 import type { Args } from './args.ts';
@@ -17,8 +35,20 @@ export interface CliContext {
   out(line: string): void;
   /** Open a runtime for the duration of `fn`, and always close it. */
   withRuntime(fn: (dirijen: Dirijen) => Promise<void>): Promise<void>;
+  /**
+   * Open a read-only runtime (no state lock) for the duration of `fn`.
+   * Optional so existing fake contexts keep working: state-only commands fall
+   * back to `withRuntime` when it is absent.
+   */
+  withReadOnlyRuntime?(fn: (dirijen: Dirijen) => Promise<void>): Promise<void>;
   /** The wrappers loaded from `--adapter` / `DIRIJEN_ADAPTERS`. Core ships none. */
   wrappers?: Pick<DirijenOptions, 'adapters'>;
+  /**
+   * Load the wrappers named by `--adapter` / `DIRIJEN_ADAPTERS`, once. Only
+   * commands that drive (or list) a harness call this; loading is the entry
+   * point's job, never a side effect of opening a runtime.
+   */
+  loadWrappers?(): Promise<Pick<DirijenOptions, 'adapters'> | undefined>;
 }
 
 export type Command = (ctx: CliContext) => Promise<void>;
@@ -37,14 +67,21 @@ export const HELP = `dirijen — the Dirijen Protocol, from a terminal
   dirijen model <session> [<model>]    show, or select, a session's model
                                        (use 'default' to clear)
   dirijen sessions                     list sessions, blocked ones first
+  dirijen recall <query>               search past sessions by keyword
+       --cwd <dir>  --adapter <id>  --limit <n>  --snippets <n>  --json
+  dirijen sessions search <query>      alias for recall
   dirijen read <id>                    print a session's transcript
+       --query <word>  --tail <n>  --compact  --max-chars <n>
+       --format text|markdown|json|digest
+  dirijen skills install               install the built-in skills into .agents/skills/
+       --global  --json
   dirijen attention                    list requests waiting for a human
   dirijen answer <id> <req> <option>   answer a request by option id
   dirijen conformance <adapter>        run the contract checks (C1–C18)
   dirijen policy explain               show why an action would be allowed
        --agent <id> --kind <kind> --tool <t> --command <c>
 
-Core opens no listeners. A UI is a client built on @dirijen/core.
+Core opens no listeners. A UI is a client built on @dirijen/protocol.
 `;
 
 const printJson = (ctx: CliContext, value: unknown): void => ctx.out(JSON.stringify(value, null, 2));
@@ -56,8 +93,152 @@ function required(ctx: CliContext, index: number, usage: string): string {
   return value;
 }
 
+/** Every positional from `startIndex` on (a query may be several words). */
+function restPositionals(ctx: CliContext, startIndex: number): string[] {
+  const words: string[] = [];
+  for (
+    let index = startIndex, value = ctx.args.positional(index);
+    value !== undefined;
+    index += 1, value = ctx.args.positional(index)
+  ) {
+    words.push(value);
+  }
+  return words;
+}
+
+/** A `--flag <n>` count, validated before any runtime is opened. */
+function parseCount(flag: string, value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 0) {
+    throw new Error(`--${flag} must be a non-negative integer, got '${value}'`);
+  }
+  return count;
+}
+
+/** Truncate to at most `max` characters, marking the cut with an ellipsis. */
+export function truncateChars(text: string, max: number): string {
+  if (max <= 0) return '';
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1)}…`;
+}
+
+/** A short relative age for a millisecond timestamp: `just now`, `5m ago`, … */
+export function relativeAge(updatedAt: number, now: number = Date.now()): string {
+  const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return `${Math.floor(days / 7)}w ago`;
+}
+
+/** Open the read-only runtime when offered, else the regular one (for fake contexts). */
+function openReadOnly(ctx: CliContext, fn: (dirijen: Dirijen) => Promise<void>): Promise<void> {
+  return ctx.withReadOnlyRuntime ? ctx.withReadOnlyRuntime(fn) : ctx.withRuntime(fn);
+}
+
+/** Load wrappers (when available), then open a regular runtime. */
+async function withWrappers(ctx: CliContext, fn: (dirijen: Dirijen) => Promise<void>): Promise<void> {
+  await ctx.loadWrappers?.();
+  await ctx.withRuntime(fn);
+}
+
+type ToolCallBlock = Extract<Message['blocks'][number], { type: 'tool_call' }>;
+
+/** The thing a tool call acted on: its location, else a known input field, else its title. */
+function toolTarget(block: ToolCallBlock): string | undefined {
+  const location = block.locations?.[0];
+  if (location?.path)
+    return location.line !== undefined ? `${location.path}:${location.line}` : location.path;
+  const input = block.input;
+  if (typeof input === 'string' && input.trim()) return truncateChars(input.replace(/\s+/g, ' ').trim(), 80);
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const record = input as Record<string, unknown>;
+    for (const key of [
+      'path',
+      'file',
+      'filePath',
+      'file_path',
+      'command',
+      'cmd',
+      'url',
+      'query',
+      'pattern',
+      'name',
+      'target',
+    ]) {
+      const value = record[key];
+      if (typeof value === 'string' && value) return value;
+      if (typeof value === 'number') return String(value);
+    }
+  }
+  return block.title ?? undefined;
+}
+
+/** One line for a tool call: `name(target) -> status`, plus its output cut to 200 chars. */
+function compactToolLine(block: ToolCallBlock): string {
+  const target = toolTarget(block);
+  const head = target ? `${block.name}(${target})` : block.name;
+  const output = block.output ?? (typeof block.result === 'string' ? block.result : undefined);
+  const shown = output ? ` ${truncateChars(output.replace(/\s+/g, ' ').trim(), 200)}` : '';
+  return `${head} -> ${block.status}${shown}`;
+}
+
+/**
+ * Render a transcript to output lines. In text mode (the default) this is the
+ * long-standing `read` shape line for line; `compact` collapses tool calls to
+ * one line each, and `markdown` renders a Markdown transcript instead.
+ */
+export function renderTranscript(
+  messages: readonly Message[],
+  opts: { compact?: boolean; markdown?: boolean } = {},
+): string[] {
+  const lines: string[] = [];
+  for (const message of messages) {
+    const who = `[${message.role}${message.agentId ? `:${message.agentId}` : ''}]`;
+    if (opts.markdown) lines.push(`## ${message.role}${message.agentId ? `:${message.agentId}` : ''}`);
+    else lines.push(who);
+    for (const block of message.blocks) {
+      if (block.type === 'text') {
+        lines.push(block.text);
+      } else if (block.type === 'tool_call') {
+        lines.push(
+          opts.markdown || opts.compact
+            ? `  ${compactToolLine(block)}`
+            : `  tool ${block.name}: ${block.status}`,
+        );
+      } else if (block.type === 'error') {
+        lines.push(opts.markdown ? `- error: ${block.message}` : `  error: ${block.message}`);
+      } else if (opts.markdown) {
+        lines.push(block.type === 'diff' ? `- diff ${block.path}` : `- [${block.type}]`);
+      } else {
+        lines.push(`  [${block.type}]`);
+      }
+    }
+  }
+  return lines;
+}
+
+/** The lines for one search hit: id, harness, age, title, cwd, then its snippets. */
+export function formatSearchHit(
+  hit: SessionSearchHit,
+  opts: { snippets?: number; now?: number } = {},
+): string[] {
+  const snippets = opts.snippets === undefined ? hit.snippets : hit.snippets.slice(0, opts.snippets);
+  const lines = [
+    `${hit.sessionId}  ${hit.adapterId}  ${relativeAge(hit.updatedAt, opts.now)}  ${hit.title ?? '(untitled)'}`,
+    `  ${hit.cwd}`,
+  ];
+  for (const snippet of snippets) lines.push(`  [${snippet.role} #${snippet.seq}] ${snippet.excerpt}`);
+  return lines;
+}
+
 const adapters: Command = (ctx) =>
-  ctx.withRuntime(async (dirijen) => {
+  withWrappers(ctx, async (dirijen) => {
     const list = await dirijen.adapters.list();
     if (list.length === 0) {
       return ctx.out('no adapters loaded — core ships none; pass --adapter <module> or set DIRIJEN_ADAPTERS');
@@ -84,14 +265,18 @@ const run: Command = async (ctx) => {
   const adapterId = ctx.args.positional(0);
   const prompt = ctx.args.positional(1);
   if (!adapterId || !prompt) throw new Error('usage: dirijen run <adapter> "<prompt>"');
+  const wrappers = (await ctx.loadWrappers?.()) ?? ctx.wrappers;
+  const model = ctx.args.flag('model');
+  const permissionMode = ctx.args.flag('permission');
+  const policyFile = ctx.args.flag('policy');
   const result = await runOnce({
-    ...ctx.wrappers,
+    ...wrappers,
     adapterId,
     cwd: ctx.args.flag('cwd') ?? process.cwd(),
     prompt,
-    model: ctx.args.flag('model'),
-    permissionMode: ctx.args.flag('permission'),
-    policyFile: ctx.args.flag('policy'),
+    ...(model !== undefined ? { model } : {}),
+    ...(permissionMode !== undefined ? { permissionMode } : {}),
+    ...(policyFile !== undefined ? { policyFile } : {}),
   });
   if (!ctx.args.has('json')) return ctx.out(result.text);
   printJson(ctx, {
@@ -105,17 +290,16 @@ const run: Command = async (ctx) => {
 
 const models: Command = (ctx) => {
   const id = required(ctx, 0, 'models <adapter>');
-  return ctx.withRuntime(async (dirijen) => {
+  return withWrappers(ctx, async (dirijen) => {
     const info = await dirijen.adapters.get(id);
     const list = await dirijen.adapters.models(id, { refresh: ctx.args.has('refresh') });
     if (ctx.args.has('json')) return printJson(ctx, list);
     if (list.length === 0) {
       const selectable = info.models.selectable ? ' (any id its CLI accepts can still be selected)' : '';
-      return ctx.out(
-        info.models.listable
-          ? `${id}: could not list models right now`
-          : `${id}: does not declare how to list models${selectable}`,
-      );
+      const message = info.models.listable
+        ? `${id}: could not list models right now`
+        : `${id}: does not declare how to list models${selectable}`;
+      return ctx.out(message);
     }
     for (const model of list) {
       ctx.out(`${model.default ? '*' : ' '} ${model.id}${model.name ? `  ${model.name}` : ''}`);
@@ -126,7 +310,7 @@ const models: Command = (ctx) => {
 const model: Command = (ctx) => {
   const id = required(ctx, 0, 'model <session> [<model>|default]');
   const next = ctx.args.positional(1);
-  return ctx.withRuntime(async (dirijen) => {
+  return withWrappers(ctx, async (dirijen) => {
     const session =
       next === undefined
         ? await dirijen.sessions.get(id)
@@ -136,9 +320,46 @@ const model: Command = (ctx) => {
   });
 };
 
-const sessions: Command = (ctx) =>
-  ctx.withRuntime(async (dirijen) => {
+/** `recall <words…>` and its alias `sessions search <words…>`. */
+function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise<void> {
+  const query = queryWords.join(' ').trim();
+  if (!query) {
+    throw new Error(
+      'usage: dirijen recall <query> [--cwd <dir>] [--adapter <id>] [--limit <n>] [--snippets <n>] [--json]',
+    );
+  }
+  const limit = parseCount('limit', ctx.args.flag('limit'));
+  const snippets = parseCount('snippets', ctx.args.flag('snippets'));
+  const cwd = ctx.args.flag('cwd');
+  const adapterId = ctx.args.flag('adapter');
+  return openReadOnly(ctx, async (dirijen) => {
+    const hits = await dirijen.sessions.search({
+      q: query,
+      ...(adapterId !== undefined ? { adapterId } : {}),
+      ...(cwd !== undefined ? { cwd: resolve(cwd) } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    });
+    if (ctx.args.has('json')) {
+      if (snippets === undefined) return printJson(ctx, hits);
+      return printJson(
+        ctx,
+        hits.map((hit) => ({ ...hit, snippets: hit.snippets.slice(0, snippets) })),
+      );
+    }
+    if (hits.length === 0) return ctx.out('no matching sessions');
+    for (const hit of hits) {
+      for (const line of formatSearchHit(hit, snippets !== undefined ? { snippets } : {})) ctx.out(line);
+    }
+  });
+}
+
+const recall: Command = (ctx) => searchSessions(ctx, restPositionals(ctx, 0));
+
+const sessions: Command = (ctx) => {
+  if (ctx.args.positional(0) === 'search') return searchSessions(ctx, restPositionals(ctx, 1));
+  return openReadOnly(ctx, async (dirijen) => {
     const list = await dirijen.sessions.list();
+    if (ctx.args.has('json')) return printJson(ctx, list);
     if (list.length === 0) ctx.out('no sessions');
     for (const session of list) {
       const waiting = session.pendingAttention.length ? ` (${session.pendingAttention.length} waiting)` : '';
@@ -147,26 +368,42 @@ const sessions: Command = (ctx) =>
       );
     }
   });
+};
+
+const READ_FORMATS = ['text', 'markdown', 'json', 'digest'] as const;
 
 const read: Command = (ctx) => {
   const id = required(ctx, 0, 'read <session-id>');
-  return ctx.withRuntime(async (dirijen) => {
-    const messages = await dirijen.sessions.messages(id);
-    if (ctx.args.has('json')) return printJson(ctx, messages);
-    for (const message of messages) {
-      ctx.out(`[${message.role}${message.agentId ? `:${message.agentId}` : ''}]`);
-      for (const block of message.blocks) {
-        if (block.type === 'text') ctx.out(block.text);
-        else if (block.type === 'tool_call') ctx.out(`  tool ${block.name}: ${block.status}`);
-        else if (block.type === 'error') ctx.out(`  error: ${block.message}`);
-        else ctx.out(`  [${block.type}]`);
-      }
+  const format = ctx.args.flag('format') ?? (ctx.args.has('json') ? 'json' : 'text');
+  if (!(READ_FORMATS as readonly string[]).includes(format)) {
+    throw new Error(`--format must be one of: ${READ_FORMATS.join(', ')} (got '${format}')`);
+  }
+  const query = ctx.args.flag('query');
+  const tail = parseCount('tail', ctx.args.flag('tail'));
+  const maxChars = parseCount('max-chars', ctx.args.flag('max-chars'));
+  const compact = ctx.args.has('compact');
+  return openReadOnly(ctx, async (dirijen) => {
+    // A query (or an explicit digest format) reads through core's recall slice.
+    if (format === 'digest' || query !== undefined) {
+      const digest = await dirijen.sessions.recall(id, {
+        ...(query !== undefined ? { query } : {}),
+        ...(tail !== undefined ? { lastTurns: tail } : {}),
+        ...(maxChars !== undefined ? { maxChars } : {}),
+      });
+      if (format === 'json') return printJson(ctx, digest);
+      return ctx.out(maxChars !== undefined ? truncateChars(digest.markdown, maxChars) : digest.markdown);
     }
+    const messages = await dirijen.sessions.messages(id, tail !== undefined ? { limit: tail } : undefined);
+    if (format === 'json') return printJson(ctx, messages);
+    const lines = renderTranscript(messages, { compact, markdown: format === 'markdown' });
+    // `--max-chars` caps the printed transcript (never JSON, which must stay valid).
+    if (maxChars !== undefined) return ctx.out(truncateChars(lines.join('\n'), maxChars));
+    for (const line of lines) ctx.out(line);
   });
 };
 
 const attention: Command = (ctx) =>
-  ctx.withRuntime(async (dirijen) => {
+  openReadOnly(ctx, async (dirijen) => {
     const pending = await dirijen.attention.list();
     if (pending.length === 0) ctx.out('nothing is waiting for you');
     for (const request of pending) {
@@ -198,7 +435,7 @@ const answer: Command = (ctx) => {
 
 const conformance: Command = (ctx) => {
   const id = required(ctx, 0, 'conformance <adapter>');
-  return ctx.withRuntime(async (dirijen) => {
+  return withWrappers(ctx, async (dirijen) => {
     const results = await runConformance(dirijen, id);
     const skipped = results.filter((r) => r.skipped).length;
     const failures = results.filter((r) => !r.skipped && !r.pass).length;
@@ -213,6 +450,70 @@ const conformance: Command = (ctx) => {
   });
 };
 
+/** The built-in skills `skills install` copies, in install order. */
+export const SKILL_NAMES = ['dirijen-recall'] as const;
+
+/**
+ * Where the canonical built-in skills live: `<repo>/.agents/skills`, resolved
+ * from this file (`packages/cli/src/cli/commands.ts`). There is deliberately
+ * no second copy to drift: if the checkout is missing, install says so.
+ */
+export function skillsSourceDir(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  return resolve(here, '..', '..', '..', '..', '.agents', 'skills');
+}
+
+export interface InstallSkillsOptions {
+  /** Directory holding the skill folders. Default: `skillsSourceDir()`. */
+  sourceDir?: string;
+  /** Directory to install into (its `dirijen-recall/` etc. are created). */
+  targetDir?: string;
+  /** Install into `~/.agents/skills/` instead of `./.agents/skills/`. */
+  global?: boolean;
+  /** Override home directory when `global` is true (primarily for tests). Default: `homedir()`. */
+  homeDir?: string;
+  /** Base for a project install. Default: the process cwd. */
+  cwd?: string;
+}
+
+/**
+ * Copy each built-in skill's `SKILL.md` into place, overwriting any existing
+ * copy (update semantics). Returns the installed paths, in install order.
+ */
+export async function installSkills(opts: InstallSkillsOptions = {}): Promise<string[]> {
+  const sourceRoot = opts.sourceDir ?? skillsSourceDir();
+  const targetRoot =
+    opts.targetDir ??
+    (opts.global
+      ? join(opts.homeDir ?? homedir(), '.agents', 'skills')
+      : join(opts.cwd ?? process.cwd(), '.agents', 'skills'));
+  const installed: string[] = [];
+  for (const name of SKILL_NAMES) {
+    const source = join(sourceRoot, name, 'SKILL.md');
+    const found = await stat(source).then(
+      (info) => info.isFile(),
+      () => false,
+    );
+    if (!found) {
+      throw new Error(
+        `built-in skill not found: ${source} — run from a Dirijen checkout (canonical skills live in .agents/skills/)`,
+      );
+    }
+    const destination = join(targetRoot, name, 'SKILL.md');
+    await mkdir(dirname(destination), { recursive: true });
+    await copyFile(source, destination);
+    installed.push(destination);
+  }
+  return installed;
+}
+
+const skills: Command = async (ctx) => {
+  if (ctx.args.positional(0) !== 'install') return ctx.out(HELP);
+  const installed = await installSkills({ global: ctx.args.has('global') });
+  if (ctx.args.has('json')) return printJson(ctx, { installed });
+  for (const path of installed) ctx.out(path);
+};
+
 const parseAttentionKind = (value: string | undefined): AttentionKind | undefined => {
   if (value === undefined) return undefined;
   if ((ATTENTION_KINDS as readonly string[]).includes(value)) return value as AttentionKind;
@@ -222,11 +523,15 @@ const parseAttentionKind = (value: string | undefined): AttentionKind | undefine
 const policy: Command = (ctx) => {
   if (ctx.args.positional(0) !== 'explain') return Promise.resolve(ctx.out(HELP));
   return ctx.withRuntime(async (dirijen) => {
+    const agent = ctx.args.flag('agent');
+    const kind = parseAttentionKind(ctx.args.flag('kind'));
+    const tool = ctx.args.flag('tool');
+    const command = ctx.args.flag('command');
     const decision = await dirijen.policy.explain({
-      agent: ctx.args.flag('agent'),
-      kind: parseAttentionKind(ctx.args.flag('kind')),
-      tool: ctx.args.flag('tool'),
-      command: ctx.args.flag('command'),
+      ...(agent !== undefined ? { agent } : {}),
+      ...(kind !== undefined ? { kind } : {}),
+      ...(tool !== undefined ? { tool } : {}),
+      ...(command !== undefined ? { command } : {}),
     });
     ctx.out(`${decision.action}  (${decision.reason})`);
   });
@@ -238,7 +543,9 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   models,
   model,
   sessions,
+  recall,
   read,
+  skills,
   attention,
   answer,
   conformance,

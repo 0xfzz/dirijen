@@ -1,11 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import {
-  createDirijen,
-  type DirijenEvent,
-  type DirijenOptions,
-  type HarnessState,
-  type Message,
-} from '@dirijen/core';
+import type { DirijenEvent, DirijenOptions, HarnessState, Message } from '@dirijen/protocol';
+import { createDirijen } from '@dirijen/runtime';
 
 export interface RunOnce extends Pick<DirijenOptions, 'adapters' | 'stateDir'> {
   /** Must be one of the adapters passed in `adapters`. */
@@ -59,8 +54,8 @@ export async function readPolicyRules(file: string): Promise<unknown[]> {
 /** One-shot client convenience: create runtime, run one turn, collect output, close. */
 export async function runOnce(opts: RunOnce): Promise<RunResult> {
   const dirijen = await createDirijen({
-    adapters: opts.adapters,
-    stateDir: opts.stateDir,
+    ...(opts.adapters !== undefined ? { adapters: opts.adapters } : {}),
+    ...(opts.stateDir !== undefined ? { stateDir: opts.stateDir } : {}),
     interactive: false,
     onNoAnswer: opts.onNoAnswer ?? 'deny',
   });
@@ -71,16 +66,16 @@ export async function runOnce(opts: RunOnce): Promise<RunResult> {
     const session = await dirijen.sessions.create({
       adapterId: opts.adapterId,
       cwd: opts.cwd,
-      model: opts.model,
-      permissionMode: opts.permissionMode,
-      addDirs: opts.addDirs,
+      ...(opts.model !== undefined ? { model: opts.model } : {}),
+      ...(opts.permissionMode !== undefined ? { permissionMode: opts.permissionMode } : {}),
+      ...(opts.addDirs !== undefined ? { addDirs: opts.addDirs } : {}),
       onNoAnswer: opts.onNoAnswer ?? 'deny',
     });
 
     const turn = await dirijen.sessions.prompt(session.id, opts.prompt, {
-      signal: opts.signal,
+      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
       interactive: false,
-      timeoutMs: opts.timeoutMs,
+      ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     });
 
     const messages = await dirijen.sessions.messages(session.id);

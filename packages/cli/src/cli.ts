@@ -5,26 +5,46 @@
  * Deliberately thin: it wires argv to the command table and a runtime. Core ships
  * no harness, so the wrappers to drive are named with `--adapter` or
  * `DIRIJEN_ADAPTERS`.
+ *
+ * Wrappers are loaded lazily: parsing argv and opening a runtime never import
+ * a wrapper module. Only a command that asks (`loadWrappers` in the context —
+ * `run`, `adapters`, `models`, `model`, `conformance`)
+ * pays for it, so state-only commands (`recall`, `sessions`, `read`,
+ * `attention`, `skills`) work with no wrapper configured
+ * at all — and read-only ones work while another process holds the state lock.
  */
 import { resolve } from 'node:path';
-import { createDirijen } from '@dirijen/core';
+import { createDirijen, createDirijenReadOnly } from '@dirijen/runtime';
 import { parseArgs } from './cli/args.ts';
 import { type CliContext, COMMANDS, HELP } from './cli/commands.ts';
-import { loadWrappers, wrapperSpecifiers } from './cli/wrappers.ts';
+import { loadWrappers as loadWrapperModules, type Wrappers, wrapperSpecifiers } from './cli/wrappers.ts';
 import { readPolicyRules } from './run-once.ts';
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const wrappers = await loadWrappers(wrapperSpecifiers(args.all('adapter'), process.env.DIRIJEN_ADAPTERS));
+  const stateDirArg = args.flag('state-dir');
+  const stateDir = stateDirArg !== undefined ? resolve(stateDirArg) : undefined;
+
+  let wrappersPromise: Promise<Wrappers> | undefined;
+  let loadedWrappers: Wrappers | undefined;
+  const loadWrappersOnce = (): Promise<Wrappers> => {
+    wrappersPromise ??= loadWrapperModules(
+      wrapperSpecifiers(args.all('adapter'), process.env['DIRIJEN_ADAPTERS']),
+    ).then((wrappers) => {
+      loadedWrappers = wrappers;
+      return wrappers;
+    });
+    return wrappersPromise;
+  };
+
   const ctx: CliContext = {
     args,
-    wrappers,
     out: (line) => console.log(line),
+    loadWrappers: loadWrappersOnce,
     async withRuntime(fn) {
-      const stateDirArg = args.flag('state-dir');
       const dirijen = await createDirijen({
-        ...wrappers,
-        ...(stateDirArg !== undefined ? { stateDir: resolve(stateDirArg) } : {}),
+        ...(loadedWrappers ?? {}),
+        ...(stateDir !== undefined ? { stateDir } : {}),
       });
       try {
         const policyFile = args.flag('policy');
@@ -34,8 +54,16 @@ async function main(): Promise<void> {
         await dirijen.close();
       }
     },
+    async withReadOnlyRuntime(fn) {
+      const dirijen = await createDirijenReadOnly(stateDir !== undefined ? { stateDir } : {});
+      try {
+        await fn(dirijen);
+      } finally {
+        await dirijen.close();
+      }
+    },
   };
-  const command = COMMANDS[args.command];
+  const command = Object.hasOwn(COMMANDS, args.command) ? COMMANDS[args.command] : undefined;
   if (!command) return ctx.out(HELP);
   await command(ctx);
 }

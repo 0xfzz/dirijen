@@ -9,6 +9,10 @@ import { parseArgs as parseNodeArgs } from 'node:util';
 const CLI_OPTIONS = {
   json: { type: 'boolean' },
   refresh: { type: 'boolean' },
+  compact: { type: 'boolean' },
+  start: { type: 'boolean' },
+  global: { type: 'boolean' },
+  stdin: { type: 'boolean' },
   adapter: { type: 'string', multiple: true },
   cwd: { type: 'string', multiple: true },
   'state-dir': { type: 'string', multiple: true },
@@ -19,6 +23,16 @@ const CLI_OPTIONS = {
   kind: { type: 'string', multiple: true },
   tool: { type: 'string', multiple: true },
   command: { type: 'string', multiple: true },
+  to: { type: 'string', multiple: true },
+  goal: { type: 'string', multiple: true },
+  session: { type: 'string', multiple: true },
+  file: { type: 'string', multiple: true },
+  query: { type: 'string', multiple: true },
+  limit: { type: 'string', multiple: true },
+  snippets: { type: 'string', multiple: true },
+  tail: { type: 'string', multiple: true },
+  'max-chars': { type: 'string', multiple: true },
+  format: { type: 'string', multiple: true },
 } as const;
 
 export interface Args {

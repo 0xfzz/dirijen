@@ -69,7 +69,7 @@ test('commands — a missing positional is a usage error, before any runtime is 
       opened = true;
     },
   };
-  assert.throws(() => COMMANDS.models?.(ctx), /usage: dirijen models <adapter>/);
+  assert.throws(() => COMMANDS['models']?.(ctx), /usage: dirijen models <adapter>/);
   assert.equal(opened, false);
 });
 

@@ -1,6 +1,6 @@
 # @dirijen/cli
 
-> The terminal client (`dirijen`), one-shot runner (`runOnce`), and contract conformance battery (`C1`–`C18`) for `@dirijen/core`.
+> The terminal client (`dirijen`), one-shot runner (`runOnce`), and contract conformance battery (`C1`–`C18`) for `@dirijen/protocol`.
 
 Core ships no harnesses. Load one or more wrappers with `--adapter <module>` (repeatable) or `DIRIJEN_ADAPTERS=<module>,<module>`.
 
@@ -9,7 +9,7 @@ Core ships no harnesses. Load one or more wrappers with `--adapter <module>` (re
 bun src/cli.ts adapters --adapter @dirijen/adapter-claude
 
 # Run a single turn
-bun src/cli.ts run claude "explain packages/core/src/index.ts" --adapter @dirijen/adapter-claude
+bun src/cli.ts run claude "explain packages/protocol/src/index.ts" --adapter @dirijen/adapter-claude
 
 # Run the contract conformance suite against an adapter package
 bun run conformance -- --adapter @dirijen/adapter-example
