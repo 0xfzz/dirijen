@@ -29,6 +29,56 @@ export interface ClientOptions {
   fetchImpl?: typeof fetch;
   /** Invoked when a session expires or is logged out (across tabs too). */
   onUnauthenticated?: () => void;
+  /** Per-request deadline (ms) for JSON calls; every call is bounded so a stalled network can never spin forever. Default 30s. */
+  requestTimeoutMs?: number;
+  /** Per-request deadline (ms) for uploads. Default 120s. */
+  uploadTimeoutMs?: number;
+}
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+export const DEFAULT_UPLOAD_TIMEOUT_MS = 120_000;
+
+export interface DeadlineHandle {
+  readonly signal: AbortSignal;
+  /** True when the deadline (not a parent abort) fired. */
+  timedOut(): boolean;
+  /** Release the timer + parent listener. Always call exactly once. */
+  cleanup(): void;
+}
+
+/**
+ * Combine a caller signal with a hard deadline. The returned signal aborts
+ * when either fires; `timedOut()` distinguishes the deadline so callers can
+ * surface a timeout error instead of a generic abort.
+ */
+export function withDeadline(timeoutMs: number, parent?: AbortSignal): DeadlineHandle {
+  const controller = new AbortController();
+  let fired = false;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          fired = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+  // Propagate the parent's abort *reason* (not a generic AbortError) so
+  // callers can distinguish e.g. "session switched" from a real failure.
+  const onParentAbort = (): void => controller.abort(parent?.reason);
+  if (parent !== undefined) {
+    if (parent.aborted) controller.abort(parent.reason);
+    else parent.addEventListener('abort', onParentAbort, { once: true });
+  }
+  let cleaned = false;
+  return {
+    signal: controller.signal,
+    timedOut: () => fired,
+    cleanup: () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (timer !== undefined) clearTimeout(timer);
+      if (parent !== undefined) parent.removeEventListener('abort', onParentAbort);
+    },
+  };
 }
 
 export interface EventStream {
@@ -54,21 +104,58 @@ export interface OpenSseStreamOptions<T> {
  * refresh-token rotation + 401 retry, error shaping, and SSE reconnection so
  * individual resource clients stay declarative and testable.
  */
+/** Per-call options for JSON/upload calls. */
+export interface CallOptions {
+  /**
+   * Caller abort signal. Combines with the per-request deadline for BOTH the
+   * headers wait and the body read; a parent abort surfaces as the signal's
+   * abort reason (not a `TIMEOUT` WireError).
+   */
+  readonly signal?: AbortSignal;
+}
+
 export interface HttpTransport {
   readonly baseUrl: string;
-  call<T>(method: string, path: string, body?: unknown, asText?: boolean): Promise<T>;
+  call<T>(method: string, path: string, body?: unknown, asText?: boolean, opts?: CallOptions): Promise<T>;
   callWithHeaders<T>(
     method: string,
     path: string,
     body?: unknown,
     asText?: boolean,
+    opts?: CallOptions,
   ): Promise<{ data: T; headers: Headers }>;
-  upload<T>(path: string, file: Blob, mediaType: string): Promise<T>;
+  upload<T>(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<T>;
   tokenizedUrl(pathOrUrl: string): string;
   openSseStream<T>(opts: OpenSseStreamOptions<T>): EventStream;
   setAccessToken(token: string | null, expiresAt?: number | null): void;
+  /**
+   * Server-issued session id (`sid` claim, the refresh-token family) of the
+   * current in-memory access token, or `null` when there is no token or it
+   * is not a JWT carrying a string `sid`. The claim is UNVERIFIED — the
+   * server still verifies every request — so this is only safe for
+   * client-side scoping (e.g. per-session cache namespaces), never trust.
+   */
+  sessionId(): string | null;
   refreshSession(opts?: { silent?: boolean }): Promise<boolean>;
   notifyLoggedOut(): void;
+}
+
+/** Extract the `sid` claim from a JWT access token without verifying it. */
+function sessionIdFromAccessToken(token: string | null): string | null {
+  if (token === null) return null;
+  const parts = token.split('.');
+  const payloadPart = parts[1];
+  if (parts.length !== 3 || payloadPart === undefined || payloadPart === '') return null;
+  try {
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = `${base64}${'='.repeat((4 - (base64.length % 4)) % 4)}`;
+    const parsed: unknown = JSON.parse(globalThis.atob(padded));
+    if (parsed === null || typeof parsed !== 'object') return null;
+    const sid = (parsed as Record<string, unknown>)['sid'];
+    return typeof sid === 'string' && sid.trim() !== '' ? sid : null;
+  } catch {
+    return null;
+  }
 }
 
 export const enc = encodeURIComponent;
@@ -91,10 +178,9 @@ type AuthBroadcastMessage =
   | { type: 'refreshed'; accessToken: string; expiresAt: number }
   | { type: 'logged-out' };
 
-async function parseResponse<T>(res: Response, asText = false): Promise<{ data: T; headers: Headers }> {
+/** Decode an already-read body: wire error shape on failure, else JSON/text. */
+function decodeResponse<T>(res: Response, text: string, asText = false): { data: T; headers: Headers } {
   if (res.status === 204) return { data: undefined as T, headers: res.headers };
-
-  const text = await res.text();
 
   // A failure is the wire's error shape in every case, so decode it before
   // deciding how to return a success.
@@ -125,10 +211,114 @@ async function parseResponse<T>(res: Response, asText = false): Promise<{ data: 
   }
 }
 
+/**
+ * A fetched response whose deadline is still live. The caller MUST read the
+ * body through {@link readBoundedBody} (or otherwise finish consuming it)
+ * and then call {@link BoundedFetchHandle.done} exactly once — the deadline
+ * covers headers AND body, so cleaning up at headers would let a stalled
+ * body hang forever.
+ */
+export interface BoundedFetchHandle {
+  readonly response: Response;
+  readonly deadline: DeadlineHandle;
+  readonly timeoutMs: number;
+  /** Release the deadline timer + parent listener. Idempotent. */
+  done(): void;
+}
+
+function timeoutError(timeoutMs: number): WireError {
+  return new WireError(0, 'TIMEOUT', `request timed out after ${timeoutMs} ms`);
+}
+
+/**
+ * Run a body read (`res.text()`, `res.json()`, …) under a live deadline
+ * handle. The read races the deadline signal: expiry surfaces as
+ * `WireError(0, 'TIMEOUT')` even if the underlying body ignores abort,
+ * while a parent abort surfaces as the parent signal's own abort reason.
+ */
+async function readBoundedBody<T>(handle: BoundedFetchHandle, read: () => Promise<T>): Promise<T> {
+  const { signal } = handle.deadline;
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = (): void => {
+      if (handle.deadline.timedOut()) reject(timeoutError(handle.timeoutMs));
+      else reject(signal.reason ?? new DOMException('aborted', 'AbortError'));
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([(async () => read())(), aborted]);
+  } catch (error) {
+    // A real fetch body rejects with AbortError when the deadline aborts its
+    // signal; normalize any deadline expiry (headers or body) to TIMEOUT.
+    if (handle.deadline.timedOut()) throw timeoutError(handle.timeoutMs);
+    throw error;
+  } finally {
+    if (onAbort !== undefined) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 export function createHttpTransport(options: ClientOptions = {}): HttpTransport {
   const baseUrl = (options.baseUrl ?? '').replace(/\/$/, '');
   // Call fetch as a bare function, NOT as `options.fetchImpl(...)`.
   const doFetch = options.fetchImpl ?? globalThis.fetch;
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const uploadTimeoutMs = options.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS;
+
+  /**
+   * One bounded fetch attempt: the deadline stays live in the returned
+   * handle until the caller signals `done()` after consuming the body, so
+   * it covers headers AND body reads. Deadline expiry (either phase) shapes
+   * as `WireError(0, 'TIMEOUT')` so UI code can offer retry instead of
+   * spinning; a parent abort propagates as its own abort reason. The SSE
+   * stream is deliberately not routed through here — it owns its controller
+   * and reconnect loop.
+   */
+  const fetchBounded = async (
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+  ): Promise<BoundedFetchHandle> => {
+    const deadline = withDeadline(timeoutMs, init.signal ?? undefined);
+    let response: Response;
+    try {
+      response = await doFetch(url, { ...init, signal: deadline.signal });
+    } catch (error) {
+      const timedOut = deadline.timedOut();
+      deadline.cleanup();
+      if (timedOut) throw timeoutError(timeoutMs);
+      throw error;
+    }
+    return {
+      response,
+      deadline,
+      timeoutMs,
+      done: () => deadline.cleanup(),
+    };
+  };
+
+  /**
+   * Fetch and fully read the body inside the deadline's lifetime, then
+   * release it. Reading before any refresh/retry decision also frees the
+   * connection and keeps the (small) error body for decoding.
+   */
+  const fetchBoundedText = async (
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+  ): Promise<{ response: Response; text: string }> => {
+    const handle = await fetchBounded(url, init, timeoutMs);
+    try {
+      const text =
+        handle.response.status === 204
+          ? ''
+          : await readBoundedBody(handle, async () => handle.response.text());
+      return { response: handle.response, text };
+    } finally {
+      handle.done();
+    }
+  };
 
   let accessToken: string | null = options.token ?? null;
   let accessExpiresAt: number | null = null;
@@ -190,22 +380,32 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
         return true;
       }
       try {
-        const res = await doFetch(`${baseUrl}/api/auth/refresh`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: '{}',
-        });
-        if (!res.ok) {
-          accessToken = null;
-          accessExpiresAt = null;
-          if (!silent) options.onUnauthenticated?.();
-          return false;
+        const handle = await fetchBounded(
+          `${baseUrl}/api/auth/refresh`,
+          {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          },
+          requestTimeoutMs,
+        );
+        try {
+          if (!handle.response.ok) {
+            accessToken = null;
+            accessExpiresAt = null;
+            if (!silent) options.onUnauthenticated?.();
+            return false;
+          }
+          const parsed = (await readBoundedBody(handle, async () =>
+            handle.response.json(),
+          )) as AuthTokenResponse;
+          setAccessToken(parsed.accessToken, parsed.expiresAt);
+          refreshCounter += 1;
+          return true;
+        } finally {
+          handle.done();
         }
-        const parsed = (await res.json()) as AuthTokenResponse;
-        setAccessToken(parsed.accessToken, parsed.expiresAt);
-        refreshCounter += 1;
-        return true;
       } catch {
         return false;
       }
@@ -239,39 +439,47 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     path: string,
     body?: unknown,
     asText = false,
+    opts?: CallOptions,
   ): Promise<{ data: T; headers: Headers }> {
     await ensureFreshBeforeRequest(path);
 
-    const runOnce = async (): Promise<Response> => {
+    const runOnce = async (): Promise<{ response: Response; text: string }> => {
       const headers = authHeaders();
       const init: RequestInit = { method, headers, credentials: 'same-origin' };
+      if (opts?.signal !== undefined) init.signal = opts.signal;
       if (body !== undefined) {
         init.body = JSON.stringify(body);
         headers['content-type'] = 'application/json';
       }
-      return doFetch(`${baseUrl}${path}`, init);
+      return fetchBoundedText(`${baseUrl}${path}`, init, requestTimeoutMs);
     };
 
-    let res = await runOnce();
-    if (res.status === 401 && !isAuthPath(path)) {
+    let attempt = await runOnce();
+    if (attempt.response.status === 401 && !isAuthPath(path)) {
       const refreshed = await refreshSession({ silent: false });
       if (refreshed) {
-        res = await runOnce();
+        attempt = await runOnce();
       }
     }
 
-    return parseResponse<T>(res, asText);
+    return decodeResponse<T>(attempt.response, attempt.text, asText);
   }
 
-  async function call<T>(method: string, path: string, body?: unknown, asText = false): Promise<T> {
-    return (await callWithHeaders<T>(method, path, body, asText)).data;
+  async function call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    asText = false,
+    opts?: CallOptions,
+  ): Promise<T> {
+    return (await callWithHeaders<T>(method, path, body, asText, opts)).data;
   }
 
-  async function upload<T>(path: string, file: Blob, mediaType: string): Promise<T> {
+  async function upload<T>(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<T> {
     await ensureFreshBeforeRequest(path);
 
-    const runOnce = (): Promise<Response> =>
-      doFetch(`${baseUrl}${path}`, {
+    const runOnce = async (): Promise<{ response: Response; text: string }> => {
+      const init: RequestInit = {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
@@ -279,17 +487,20 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
           'content-type': mediaType,
         },
         body: file,
-      });
+      };
+      if (opts?.signal !== undefined) init.signal = opts.signal;
+      return fetchBoundedText(`${baseUrl}${path}`, init, uploadTimeoutMs);
+    };
 
-    let res = await runOnce();
-    if (res.status === 401 && !isAuthPath(path)) {
+    let attempt = await runOnce();
+    if (attempt.response.status === 401 && !isAuthPath(path)) {
       const refreshed = await refreshSession({ silent: false });
       if (refreshed) {
-        res = await runOnce();
+        attempt = await runOnce();
       }
     }
 
-    return (await parseResponse<T>(res)).data;
+    return decodeResponse<T>(attempt.response, attempt.text).data;
   }
 
   // Tokens are never placed in query parameters: browser <img>/download elements
@@ -415,6 +626,7 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     tokenizedUrl,
     openSseStream,
     setAccessToken,
+    sessionId: () => sessionIdFromAccessToken(accessToken),
     refreshSession,
     notifyLoggedOut,
   };

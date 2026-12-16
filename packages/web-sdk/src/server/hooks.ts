@@ -29,6 +29,10 @@ export type HookName =
   | 'session.afterDraftSave'
   | 'session.beforeDraftDelete'
   | 'session.afterDraftDelete'
+  | 'sessions.beforeSearch'
+  | 'sessions.afterSearch'
+  | 'sessions.beforeRecall'
+  | 'sessions.afterRecall'
   | 'attention.onRequest'
   | 'attention.beforeAnswer'
   | 'attention.afterAnswer'
@@ -177,6 +181,20 @@ export interface HookPayloadMap {
   'adapter.afterUninstall': { adapterId: string; removed: boolean };
   'session.beforeAction': { sessionId: string; action: string; [key: string]: unknown };
   'session.afterAction': { sessionId: string; action: string; outcome?: unknown; [key: string]: unknown };
+  /** Search query is a plain record so plugins may widen filters without a host schema change. */
+  'sessions.beforeSearch': {
+    query: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'sessions.afterSearch': { query: Record<string, unknown>; hits: unknown[] };
+  'sessions.beforeRecall': {
+    sessionId: string;
+    opts: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'sessions.afterRecall': { sessionId: string; digest: unknown };
 }
 
 export type HookPayloadFor<K extends HookName> = K extends keyof HookPayloadMap ? HookPayloadMap[K] : unknown;
@@ -254,11 +272,17 @@ export interface ServerHookPipeline {
   size(): number;
 }
 
+/** Handler erased to `unknown` so the registry needs no double cast per registration. */
+type ErasedHookHandler = (
+  payload: unknown,
+  next: (nextPayload?: unknown) => Promise<unknown>,
+) => Promise<unknown>;
+
 interface Entry {
   readonly id: string;
   readonly priority: number;
   readonly seq: number;
-  readonly handler: HookHandler<never>;
+  readonly handler: ErasedHookHandler;
 }
 
 const EMPTY_ENTRIES: readonly Entry[] = [];
@@ -267,6 +291,24 @@ export function createServerHookPipeline(): ServerHookPipeline {
   const registry = new Map<HookName, Entry[]>();
   const sortedCache = new Map<HookName, readonly Entry[]>();
   let seq = 0;
+  let total = 0;
+
+  // Zero-handler runs are a pure identity: reuse the resolved promise for a
+  // repeated identical payload instead of allocating a fresh one per call
+  // (the common publish/request path with no plugins installed). Only the
+  // most recent payload is retained.
+  let lastEmptyPayload: unknown;
+  let hasLastEmptyPayload = false;
+  let lastEmptyPromise: Promise<unknown> | null = null;
+  const resolvedFor = (payload: unknown): Promise<unknown> => {
+    if (hasLastEmptyPayload && payload === lastEmptyPayload && lastEmptyPromise !== null) {
+      return lastEmptyPromise;
+    }
+    hasLastEmptyPayload = true;
+    lastEmptyPayload = payload;
+    lastEmptyPromise = Promise.resolve(payload);
+    return lastEmptyPromise;
+  };
 
   const rebuildSorted = (name: HookName): void => {
     const list = registry.get(name);
@@ -282,17 +324,21 @@ export function createServerHookPipeline(): ServerHookPipeline {
   };
 
   return {
-    use(name, handler, options = {}) {
+    use<P = unknown>(name: HookName, handler: HookHandler<P>, options: HookRegistrationOptions = {}) {
       const entry: Entry = {
         id: options.id ?? `hook-${seq}`,
         priority: options.priority ?? 0,
         seq: seq++,
-        handler: handler as unknown as HookHandler<never>,
+        // Adapt the typed handler to the erased registry signature once, at
+        // registration, so dispatch needs no casts on the hot path.
+        handler: (payload, next) =>
+          handler(payload as P, (nextPayload?: P) => next(nextPayload) as Promise<P>),
       };
       const list = registry.get(name) ?? [];
       list.push(entry);
       registry.set(name, list);
       rebuildSorted(name);
+      total += 1;
 
       let active = true;
       return () => {
@@ -302,36 +348,50 @@ export function createServerHookPipeline(): ServerHookPipeline {
         if (!current) return;
         const idx = current.indexOf(entry);
         if (idx >= 0) current.splice(idx, 1);
+        total -= 1;
         if (current.length === 0) registry.delete(name);
         rebuildSorted(name);
       };
     },
 
     has(name) {
+      if (total === 0) return false;
       const cached = sortedCache.get(name);
       return cached !== undefined && cached.length > 0;
     },
 
     run(name, payload) {
-      const list = sortedCache.get(name) ?? EMPTY_ENTRIES;
-      if (list.length === 0) return Promise.resolve(payload);
+      if (total === 0) return resolvedFor(payload) as Promise<typeof payload>;
+      const list = sortedCache.get(name);
+      if (list === undefined || list.length === 0) {
+        return resolvedFor(payload) as Promise<typeof payload>;
+      }
 
-      const dispatch = async (index: number, current: unknown): Promise<unknown> => {
+      // Non-async dispatch: invoking the handler synchronously and chaining
+      // with `.then` saves one microtask hop per level versus an async
+      // function per level, while preserving call order, sync-throw-to-
+      // rejection behavior, and the bare-`next()` forwarding rule below.
+      const dispatch = (index: number, current: unknown): Promise<unknown> => {
         const entry = list[index];
-        if (!entry) return current;
-        let forwarded = false;
-        let forwardedResult: unknown;
+        if (entry === undefined) return Promise.resolve(current);
+        let forwardedResult: Promise<unknown> | undefined;
         const next = (nextPayload?: unknown): Promise<unknown> => {
-          forwarded = true;
           forwardedResult = dispatch(index + 1, nextPayload === undefined ? current : nextPayload);
-          return forwardedResult as Promise<unknown>;
+          return forwardedResult;
         };
-        const result = await entry.handler(current as never, next as never);
-        // An explicit return wins; a bare `next()` (no return) forwards the
-        // downstream value; a handler that does neither passes the payload on.
-        if (result !== undefined) return result;
-        if (forwarded) return forwardedResult;
-        return current;
+        let result: Promise<unknown>;
+        try {
+          result = Promise.resolve(entry.handler(current, next));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        return result.then((value) => {
+          // An explicit return wins; a bare `next()` (no return) forwards the
+          // downstream value; a handler that does neither passes the payload on.
+          if (value !== undefined) return value;
+          if (forwardedResult !== undefined) return forwardedResult;
+          return current;
+        });
       };
       return dispatch(0, payload) as Promise<typeof payload>;
     },
@@ -345,8 +405,6 @@ export function createServerHookPipeline(): ServerHookPipeline {
     },
 
     size() {
-      let total = 0;
-      for (const list of registry.values()) total += list.length;
       return total;
     },
   };

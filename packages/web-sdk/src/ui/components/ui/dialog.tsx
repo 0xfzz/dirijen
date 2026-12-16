@@ -52,23 +52,14 @@ function Dialog({
 
   React.useLayoutEffect(() => {
     const node = ref.current;
-    if (node === null) return;
-    if (open) {
-      if (!node.open) {
-        returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        node.showModal();
-        // If no body control grabbed focus on open (e.g. touch pickers), move
-        // initial modal focus off header buttons onto the dialog container.
-        if (document.activeElement?.closest('[data-slot="dialog-header"]') !== null) {
-          node.focus({ preventScroll: true });
-        }
-      }
-    } else if (node.open) {
-      node.close();
-      const target = returnFocusRef.current;
-      returnFocusRef.current = null;
-      if (target !== null && target.isConnected) {
-        requestAnimationFrame(() => target.focus({ preventScroll: true }));
+    if (!open || node === null) return;
+    if (!node.open) {
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      node.showModal();
+      // If no body control grabbed focus on open (e.g. touch pickers), move
+      // initial modal focus off header buttons onto the dialog container.
+      if (document.activeElement?.closest('[data-slot="dialog-header"]') !== null) {
+        node.focus({ preventScroll: true });
       }
     }
     const handleBackdropClick = (event: MouseEvent): void => {
@@ -79,7 +70,7 @@ function Dialog({
       node.removeEventListener("click", handleBackdropClick);
       if (node.open) node.close();
       const target = returnFocusRef.current;
-      if (!open && target !== null && target.isConnected) {
+      if (target !== null && target.isConnected) {
         returnFocusRef.current = null;
         requestAnimationFrame(() => target.focus({ preventScroll: true }));
       }

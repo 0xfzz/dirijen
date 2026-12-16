@@ -1,3 +1,4 @@
+import type { PluginBootstrapResponse } from '../../contracts/plugins.ts';
 import {
   type ClientOptions,
   createHttpTransport,
@@ -23,7 +24,7 @@ import { createPaneApi, type PaneApi } from './panes.ts';
 import { createPluginsApi, type PluginsApi } from './plugins.ts';
 import { createPolicyApi, type PolicyApi } from './policy.ts';
 import { createSessionApi, type SessionApi } from './sessions.ts';
-import { createSystemApi, type SystemApi } from './system.ts';
+import { type BootstrapResponse, createSystemApi, type SystemApi } from './system.ts';
 import { createWorkspaceApi, type WorkspaceApi } from './workspaces.ts';
 
 export type {
@@ -31,6 +32,7 @@ export type {
   AttachmentsApi,
   AttentionApi,
   AuthApi,
+  BootstrapResponse,
   ClientOptions,
   EventStream,
   EventStreamHandlers,
@@ -77,7 +79,7 @@ export {
  */
 export interface WireClient
   extends AuthApi,
-    SystemApi,
+    Omit<SystemApi, 'bootstrap'>,
     AdapterApi,
     WorkspaceApi,
     PaneApi,
@@ -89,7 +91,15 @@ export interface WireClient
     PolicyApi,
     LogsApi,
     EventsApi,
-    PluginsApi {
+    Omit<PluginsApi, 'bootstrap'> {
+  /**
+   * `SystemApi.bootstrap` and `PluginsApi.bootstrap` share one name on the
+   * aggregate client, so the full client overloads by argument: no argument
+   * fetches the boot snapshot (`GET /api/bootstrap`), plugin options fetch
+   * the plugin bootstrap (`GET /api/plugins/bootstrap`).
+   */
+  bootstrap(): Promise<BootstrapResponse>;
+  bootstrap(opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse>;
   readonly baseUrl: string;
   readonly call?: HttpTransport['call'];
   readonly openSseStream?: HttpTransport['openSseStream'];
@@ -98,12 +108,21 @@ export interface WireClient
 /** Construct a full interface C browser client by composing domain API adapters. */
 export function createClient(options: ClientOptions = {}): WireClient {
   const transport = createHttpTransport(options);
+  const system = createSystemApi(transport);
+  const plugins = createPluginsApi(transport);
+
+  function bootstrap(): Promise<BootstrapResponse>;
+  function bootstrap(opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse>;
+  function bootstrap(opts?: { safeMode?: boolean }): Promise<BootstrapResponse | PluginBootstrapResponse> {
+    return opts === undefined ? system.bootstrap() : plugins.bootstrap(opts);
+  }
+
   return {
     baseUrl: transport.baseUrl,
     call: transport.call,
     openSseStream: transport.openSseStream,
     ...createAuthApi(transport),
-    ...createSystemApi(transport),
+    ...system,
     ...createAdapterApi(transport),
     ...createWorkspaceApi(transport),
     ...createPaneApi(transport),
@@ -115,6 +134,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
     ...createPolicyApi(transport),
     ...createLogsApi(transport),
     ...createEventsApi(transport),
-    ...createPluginsApi(transport),
+    ...plugins,
+    bootstrap,
   };
 }

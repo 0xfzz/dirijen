@@ -199,12 +199,7 @@ function Select({
   );
 
   const firstEnabledIndex = React.useCallback(
-    (preferredIndex?: number): number => {
-      if (preferredIndex !== undefined && preferredIndex >= 0 && preferredIndex < items.length) {
-        if (!items[preferredIndex]?.disabled) return preferredIndex;
-      }
-      return items.findIndex((item) => !item.disabled);
-    },
+    (): number => items.findIndex((item) => !item.disabled),
     [items],
   );
 

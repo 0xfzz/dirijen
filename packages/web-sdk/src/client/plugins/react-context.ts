@@ -99,6 +99,11 @@ export function useScope(): ScopeSnapshot {
 }
 
 /** Subscribe reactively to a slice of the host client domain store (`sdk.store`). */
+export function useHostStore(): HostStoreSnapshot;
+export function useHostStore<TSelected>(
+  selector: (state: HostStoreSnapshot) => TSelected,
+  isEqual?: (a: TSelected, b: TSelected) => boolean,
+): TSelected;
 export function useHostStore<TSelected = HostStoreSnapshot>(
   selector?: (state: HostStoreSnapshot) => TSelected,
   isEqual: (a: TSelected, b: TSelected) => boolean = Object.is,
@@ -111,7 +116,7 @@ export function useHostStore<TSelected = HostStoreSnapshot>(
 
   const getSnapshot = (): TSelected => {
     const raw = store.getState();
-    const next = selector ? selector(raw) : (raw as unknown as TSelected);
+    const next = selector ? selector(raw) : (raw as TSelected);
     if (cachedRef.current.hasValue && isEqual(cachedRef.current.value, next)) {
       return cachedRef.current.value;
     }
@@ -227,11 +232,9 @@ export function usePluginStorage<T>(
 
   const decodeValue = useCallback((raw: unknown): T => {
     if (raw === undefined) return defaultRef.current;
-    if (normalizeRef.current !== undefined) {
-      const normalized = normalizeRef.current(raw);
-      return normalized !== undefined ? normalized : defaultRef.current;
-    }
-    return raw as T;
+    if (normalizeRef.current === undefined) return raw as T;
+    const normalized = normalizeRef.current(raw);
+    return normalized !== undefined ? normalized : defaultRef.current;
   }, []);
 
   const loading = sdk !== null && !sdk.storage.isLoaded(key, scopeKey);

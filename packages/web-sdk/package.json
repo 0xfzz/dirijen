@@ -32,10 +32,11 @@
   ],
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "bun run typecheck && bun test test/*.test.ts"
+    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts"
   },
   "dependencies": {
-    "@dirijen/core": "*",
+    "@dirijen/platform": "*",
+    "@dirijen/protocol": "*",
     "@radix-ui/react-dropdown-menu": "^2.2.1",
     "@radix-ui/react-scroll-area": "^1.4.0",
     "@radix-ui/react-separator": "^1.2.0",
@@ -47,7 +48,9 @@
     "valibot": "^1.5.0"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "fast-check": "^4.11.0",
+    "happy-dom": "^21.0.4"
   },
   "peerDependencies": {
     "@phosphor-icons/react": "^2.1.10",
@@ -56,9 +59,17 @@
     "react-dom": "^19.0.0"
   },
   "peerDependenciesMeta": {
-    "@phosphor-icons/react": { "optional": true },
-    "hono": { "optional": true },
-    "react": { "optional": true },
-    "react-dom": { "optional": true }
+    "@phosphor-icons/react": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   }
 }

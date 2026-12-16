@@ -137,7 +137,7 @@ export function injectCssLayer(css: string, layerId = `layer-${Date.now()}`): ()
   const existing = document.querySelector(`style[data-dirijen-layer="${CSS.escape(layerId)}"]`);
   existing?.remove();
   const style = document.createElement('style');
-  style.dataset.dirijenLayer = layerId;
+  style.dataset['dirijenLayer'] = layerId;
   style.textContent = layeredCss;
   document.head.appendChild(style);
   cssLayers.set(layerId, layeredCss);

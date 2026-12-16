@@ -1,6 +1,6 @@
 /**
- * Portable prompt-reference model for mentioning files, line ranges, and git diff
- * selections inside the web composer.
+ * Portable prompt-reference model for mentioning files, line ranges, git diff
+ * selections, and prior sessions inside the web composer.
  */
 
 export interface MentionLineRange {
@@ -23,7 +23,7 @@ export interface MentionTarget {
   readonly text?: string | undefined;
 }
 
-export type PromptReferenceKind = 'file' | 'selection' | 'git-diff';
+export type PromptReferenceKind = 'file' | 'selection' | 'git-diff' | 'session';
 
 export interface PromptReference {
   readonly id: string;
@@ -44,6 +44,12 @@ export interface PromptReference {
   readonly serialized: string;
   /** Raw snippet body (without header/fences) for previewing in the composer. */
   readonly snippet?: string | undefined;
+  /** Session mentions only (`kind: 'session'`): the referenced session id. */
+  readonly sessionId?: string | undefined;
+  /** Session mentions only: the referenced session's adapter id, when known. */
+  readonly adapterId?: string | undefined;
+  /** Session mentions only: a short recall excerpt attached to the mention. */
+  readonly excerpt?: string | undefined;
 }
 
 export interface PromptReferenceInput extends Partial<Omit<MentionTarget, 'label'>> {
@@ -52,6 +58,12 @@ export interface PromptReferenceInput extends Partial<Omit<MentionTarget, 'label
   readonly label: string;
   readonly token?: string | undefined;
   readonly id?: string | undefined;
+  /** Session mentions only: required for `kind: 'session'`. */
+  readonly sessionId?: string | undefined;
+  /** Session mentions only: adapter that owns the referenced session. */
+  readonly adapterId?: string | undefined;
+  /** Session mentions only: recall excerpt to embed in the serialized block. */
+  readonly excerpt?: string | undefined;
 }
 
 function fingerprint(value: string): string {
@@ -117,9 +129,45 @@ function fileNameFromLabel(label: string): string {
   return parts.length === 0 ? label : (parts[parts.length - 1] ?? label);
 }
 
+/**
+ * Session mentions mirror the file token shape with a kind prefix
+ * (`@session:<label>`, cf. `@app.ts:10-12` for files) so `composePromptWithReferences`
+ * can treat every kind uniformly: the token in prose is replaced by `name`, and
+ * the serialized block (label + recall excerpt) is appended for the agent.
+ * `path` stays the label, as for every other kind; the machine-readable pointer
+ * lives in `sessionId`/`adapterId` and in the serialized header.
+ */
+function buildSessionPromptReference(input: PromptReferenceInput, label: string): PromptReference | null {
+  const sessionId = input.sessionId?.trim() ?? '';
+  if (sessionId === '') return null;
+  const adapterId = input.adapterId?.trim();
+  const excerpt = input.excerpt !== undefined && input.excerpt !== '' ? input.excerpt : input.text;
+  const name = input.name?.trim() || label;
+  const rawToken = input.token?.trim() || `@session:${label}`;
+  const token = rawToken.startsWith('@') ? rawToken : `@${rawToken}`;
+  const header = `${label} (session ${sessionId}${adapterId ? `, ${adapterId}` : ''})`;
+  const serialized =
+    excerpt !== undefined && excerpt !== ''
+      ? `${header}\n${fenceFor(excerpt)}\n${excerpt}\n${fenceFor(excerpt)}`
+      : header;
+  return {
+    id: input.id?.trim() || fingerprint(`${input.kind}|${serialized}`),
+    kind: 'session',
+    name,
+    detail: header,
+    token,
+    path: label,
+    serialized,
+    sessionId,
+    ...(adapterId ? { adapterId } : {}),
+    ...(excerpt !== undefined && excerpt !== '' ? { excerpt, snippet: excerpt } : {}),
+  };
+}
+
 export function buildPromptReference(input: PromptReferenceInput): PromptReference | null {
   const label = input.label.trim();
   if (label === '') return null;
+  if (input.kind === 'session') return buildSessionPromptReference(input, label);
   const context = input.context?.trim();
   const header = mentionHeader({
     label,
@@ -198,7 +246,9 @@ export function removeReferenceToken(text: string, reference: PromptReference): 
 
 /**
  * Keep only references whose `@token` is still present in `text` (when tokens are
- * used), or keep all explicitly attached references.
+ * used), or keep all explicitly attached references. Kind-agnostic by design:
+ * a session token (`@session:<label>`) follows the same replace-token-with-name
+ * plus append-serialized-block path as file and git-diff tokens.
  */
 export function composePromptWithReferences(draft: string, references: readonly PromptReference[]): string {
   const blocks: string[] = [];

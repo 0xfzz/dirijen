@@ -12,14 +12,14 @@
  *
  * This module is TYPES PLUS PURE HELPERS ONLY. It never imports `@dirijen/web`,
  * never touches the filesystem, and never executes the harness: an adapter
- * package's only contract dependency is `@dirijen/core/adapter`.
+ * package's only contract dependency is `@dirijen/protocol/adapter`.
  */
 
-// `@dirijen/core/contract` is the pure subpath: importing the package ROOT here
+// `@dirijen/protocol` is the pure subpath: importing the package ROOT here
 // would drag core's runtime (sqlite driver, `createRequire`) into the browser
 // bundle, because this module is re-exported from the shared SDK barrel.
-import type { AdapterSource } from '@dirijen/core';
-import { CONTRACT_VERSION } from '@dirijen/core/contract';
+import type { AdapterSource } from '@dirijen/protocol';
+import { CONTRACT_VERSION } from '@dirijen/protocol';
 import type { PluginSettingsSchema } from '../plugins/manifest.ts';
 import { SLUG_ID_RE, settingsSchemaProblems } from '../shared/manifest-validation.ts';
 
@@ -86,6 +86,11 @@ function relativePathProblem(field: string, value: unknown): string | null {
  * was rejected" is far more useful with the whole list than with a single line.
  * An empty array means the manifest is usable.
  */
+/** Type-guard form of {@link validateAdapterManifest}: true when the value is usable as a manifest. */
+export function isAdapterManifest(input: unknown): input is DirijenAdapterManifest {
+  return validateAdapterManifest(input).length === 0;
+}
+
 export function validateAdapterManifest(input: unknown): string[] {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     return ['manifest must be an object'];

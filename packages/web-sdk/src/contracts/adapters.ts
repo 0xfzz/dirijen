@@ -7,7 +7,7 @@
  * (icons, enablement, settings, live probe) is additive and optional.
  */
 
-import type { AdapterInfo, AdapterSource, Capabilities, ProbeResult } from '@dirijen/core';
+import type { AdapterInfo, AdapterSource, Capabilities, ProbeResult } from '@dirijen/protocol';
 import type { PluginSettingsSchema } from '../plugins/manifest.ts';
 
 /** Where the browser fetches this harness's brand marks. */

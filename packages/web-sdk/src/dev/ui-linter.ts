@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 export interface LintPluginUiOptions {
   readonly root?: string;
   readonly files?: readonly string[];
+  readonly disableTypeScriptAst?: boolean;
 }
 
 export interface LintPluginUiViolation {
@@ -90,8 +91,11 @@ function walkPluginTsFiles(dir: string, root: string, out: string[]): void {
   }
 }
 
-function tryLoadTypeScript(root: string): typeof import('typescript') | null {
-  for (const base of [join(root, 'package.json'), import.meta.url]) {
+export function tryLoadTypeScript(
+  root: string,
+  bases: readonly string[] = [join(root, 'package.json'), import.meta.url],
+): typeof import('typescript') | null {
+  for (const base of bases) {
     try {
       return createRequire(base)('typescript') as typeof import('typescript');
     } catch {
@@ -325,7 +329,7 @@ export function lintPluginUi(options: LintPluginUiOptions | string = {}): LintPl
     }
   }
 
-  const ts = tryLoadTypeScript(root);
+  const ts = opts.disableTypeScriptAst ? null : tryLoadTypeScript(root);
   const violations: LintPluginUiViolation[] = [];
 
   for (const relative of files) {

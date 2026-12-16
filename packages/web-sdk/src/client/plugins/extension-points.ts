@@ -191,14 +191,14 @@ const SETTINGS_LAYER_ORDER: Readonly<Record<string, number>> = {
   override: 4,
 };
 
+const layerRank = (layer: string): number =>
+  (Object.hasOwn(SETTINGS_LAYER_ORDER, layer) ? SETTINGS_LAYER_ORDER[layer] : undefined) ?? 3;
+
 export const settingsSectionExtensionPoint = createExtensionPoint<SettingsSectionSpec>({
   id: 'settings.section',
   capability: ['ui:pages', 'ui:contribute'],
   dedupeById: true,
-  sort: (a, b) =>
-    (SETTINGS_LAYER_ORDER[a.layer] ?? 3) - (SETTINGS_LAYER_ORDER[b.layer] ?? 3) ||
-    a.order - b.order ||
-    a.id.localeCompare(b.id),
+  sort: (a, b) => layerRank(a.layer) - layerRank(b.layer) || a.order - b.order || a.id.localeCompare(b.id),
 });
 
 export const ExtensionPoints = {

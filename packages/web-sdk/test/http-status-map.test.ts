@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DirijenErrorCode } from '@dirijen/core/adapter';
+import type { DirijenErrorCode } from '@dirijen/protocol/adapter';
 import { statusForErrorCode } from '@dirijen/web-sdk/server';
 
 const CORE_STATUSES: Record<DirijenErrorCode, number> = {

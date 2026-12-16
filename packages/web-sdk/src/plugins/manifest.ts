@@ -190,6 +190,11 @@ const PLUGIN_CAPABILITIES: ReadonlySet<string> = new Set<PluginCapability>([
 ]);
 
 /** Cheap structural validation used by discovery; the scaffold uses a template instead. */
+/** Type-guard form of {@link validatePluginManifest}: true when the value is usable as a manifest. */
+export function isPluginManifest(manifest: unknown): manifest is DirijenPluginManifest {
+  return validatePluginManifest(manifest).length === 0;
+}
+
 export function validatePluginManifest(manifest: unknown): string[] {
   const problems: string[] = [];
   if (typeof manifest !== 'object' || manifest === null) return ['manifest is not an object'];

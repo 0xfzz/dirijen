@@ -8,17 +8,8 @@
  * implements the structural interfaces below; the SDK owns the contract.
  */
 
-import type {
-  AgentAdapter,
-  Session as CoreSession,
-  Dirijen,
-  Message,
-  SqlDatabase,
-  SqlDriver,
-  SqlOpenOptions,
-  SqlRunResult,
-  SqlStatement,
-} from '@dirijen/core';
+import type { SqlDatabase, SqlDriver, SqlOpenOptions, SqlRunResult, SqlStatement } from '@dirijen/platform';
+import type { AgentAdapter, Session as CoreSession, Dirijen, Message } from '@dirijen/protocol';
 import type { Hono, MiddlewareHandler } from 'hono';
 import type { ManagedAdapterSnapshot } from '../contracts/adapters.ts';
 import type {

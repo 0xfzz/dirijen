@@ -1,9 +1,26 @@
-import type { FsDirsResponse, FsFilesResponse, HealthInfo, ServerInfo } from '@dirijen/web-sdk';
+import type {
+  FsDirsResponse,
+  FsFilesResponse,
+  HealthInfo,
+  PanesListResponse,
+  ServerInfo,
+  SessionsListResponse,
+  WorkspacesListResponse,
+} from '@dirijen/web-sdk';
 import { type HttpTransport, query } from '../runtime/http-transport.ts';
+
+/** `GET /api/bootstrap` — the boot snapshot, each part exactly as its own endpoint returns it. */
+export interface BootstrapResponse {
+  info: ServerInfo;
+  sessions: SessionsListResponse;
+  workspaces: WorkspacesListResponse;
+  panes: PanesListResponse;
+}
 
 export interface SystemApi {
   health(): Promise<HealthInfo>;
   info(): Promise<ServerInfo>;
+  bootstrap(): Promise<BootstrapResponse>;
   fsDirs(path?: string): Promise<FsDirsResponse>;
   /** Create a folder inside `parent` (defaulting to the server cwd) and return its listing. */
   fsMkdir(opts: { parent?: string; name: string }): Promise<FsDirsResponse>;
@@ -14,6 +31,7 @@ export function createSystemApi(transport: HttpTransport): SystemApi {
   return {
     health: () => transport.call('GET', '/api/health'),
     info: () => transport.call('GET', '/api/info'),
+    bootstrap: () => transport.call('GET', '/api/bootstrap'),
     fsDirs: (path) => transport.call('GET', `/api/fs/dirs${query({ path })}`),
     fsMkdir: (opts) => transport.call('POST', '/api/fs/dirs', opts),
     fsFiles: (opts) =>

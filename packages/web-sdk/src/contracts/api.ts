@@ -11,7 +11,7 @@
  * cannot silently drift from interface B. If core changes a return type, this
  * file changes with it and the compiler says so.
  *
- * `Message`/`Session`/`StreamItem` and friends are imported from `@dirijen/core`
+ * `Message`/`Session`/`StreamItem` and friends are imported from `@dirijen/protocol`
  * for the same reason — a second copy of a core shape is a second thing to keep
  * in step, and the whole point of `web` is that there is only one.
  */
@@ -41,7 +41,7 @@ import type {
   QuotaWindow,
   Turn,
   Usage,
-} from '@dirijen/core';
+} from '@dirijen/protocol';
 
 export interface Subworkspace {
   /** Normalized folder path on disk for this root folder or linked git worktree. */
@@ -144,6 +144,25 @@ export interface WorkspacePane {
   settings?: WorkspacePaneSettings;
 }
 
+declare const workspaceIdBrand: unique symbol;
+declare const paneIdBrand: unique symbol;
+
+export type WorkspaceId = string & { readonly [workspaceIdBrand]: 'WorkspaceId' };
+export type PaneId = string & { readonly [paneIdBrand]: 'PaneId' };
+
+export function asWorkspaceId(value: string): WorkspaceId {
+  return value as WorkspaceId;
+}
+export function asPaneId(value: string): PaneId {
+  return value as PaneId;
+}
+export function isWorkspaceId(value: unknown): value is WorkspaceId {
+  return typeof value === 'string' && value.length > 0;
+}
+export function isPaneId(value: unknown): value is PaneId {
+  return typeof value === 'string' && value.length > 0;
+}
+
 export type Pane = WorkspacePane;
 export type PanesListResponse = Pane[];
 export type PaneResponse = Pane;
@@ -207,6 +226,15 @@ export interface Message extends CoreMessage {
   attachments?: MessageAttachment[];
   /** True when fallback prompt copy was generated because the user sent attachments with no prose. */
   syntheticText?: boolean;
+  /**
+   * Client-generated correlation id carried only by a LOCAL optimistic user
+   * bubble (see `PromptBody.clientRequestId`): the live fold matches it
+   * against the `clientRequestId` echoed on `prompt.submitted`/`steer.sent`
+   * and drops the bubble, so server text transforms (synthetic attachment
+   * text, reference digests, plugin rewrites) never duplicate the prompt.
+   * Authoritative messages projected from the log do not carry it.
+   */
+  clientRequestId?: string;
 }
 
 export interface SessionAuthSnapshot {
@@ -415,7 +443,20 @@ export interface PromptBody {
   timeoutMs?: number;
   effort?: string;
   onBusy?: NonNullable<PromptOpts['onBusy']>;
+  /**
+   * Opaque client-generated correlation id for this submission (e.g.
+   * `req_<uuid>`), echoed on `prompt.submitted`/`steer.sent` so the client
+   * reconciles its optimistic bubble by id regardless of server text
+   * transforms. Generate one per submit; never reuse across submissions.
+   */
+  clientRequestId?: string;
   attachments?: PromptAttachmentInput[];
+  /**
+   * Composer references riding alongside `text`. `session`-kind references
+   * are resolved by the server into a recall digest prepended to the prompt;
+   * the visible draft text is never mutated into a wall of digest text.
+   */
+  references?: PromptReference[];
 }
 
 export interface ResumeLatestBody {

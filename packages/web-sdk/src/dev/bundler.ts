@@ -55,6 +55,44 @@ export interface BundleRequest {
   readonly plugins?: readonly BundlerPlugin[];
   readonly define?: Readonly<Record<string, string>>;
   readonly splitting?: boolean;
+  /** Ask the bundler for its metafile; the normalized summary goes to `onMetafile`. */
+  readonly metafile?: boolean;
+  readonly onMetafile?: (summary: BundleMetafileSummary) => void;
+}
+
+/** Bundler-agnostic metafile summary: output sizes + top input contributors per output. */
+export interface BundleMetafileSummary {
+  readonly outputs: readonly {
+    readonly path: string;
+    readonly bytes: number;
+    readonly topInputs: readonly { readonly path: string; readonly bytesInOutput: number }[];
+  }[];
+}
+
+interface RawMetafile {
+  readonly outputs?: Record<
+    string,
+    {
+      readonly bytes?: number;
+      readonly inputs?: Record<string, { readonly bytesInOutput?: number }>;
+    }
+  >;
+}
+
+function summarizeMetafile(metafile: RawMetafile | undefined, stripPrefix: string): BundleMetafileSummary {
+  const outputs = Object.entries(metafile?.outputs ?? {}).map(([path, output]) => ({
+    path: path.startsWith(stripPrefix) ? path.slice(stripPrefix.length) : path,
+    bytes: output.bytes ?? 0,
+    topInputs: Object.entries(output.inputs ?? {})
+      .map(([inputPath, input]) => ({
+        path: inputPath.startsWith(stripPrefix) ? inputPath.slice(stripPrefix.length) : inputPath,
+        bytesInOutput: input.bytesInOutput ?? 0,
+      }))
+      .sort((a, b) => b.bytesInOutput - a.bytesInOutput)
+      .slice(0, 10),
+  }));
+  outputs.sort((a, b) => b.bytes - a.bytes);
+  return { outputs };
 }
 
 /** Runtime-neutral JS/TSX bundler port (`Bun.build` on Bun, `esbuild` fallback on Node). */
@@ -72,6 +110,8 @@ export interface BuildPluginOptions {
   readonly external?: readonly string[];
   /** Override the JS/TSX bundler (`Bun.build` on Bun, `esbuild` on Node by default). */
   readonly bundler?: BundlerPort;
+  /** Optional lazy bundler factory (primarily for testing fallback error handling). */
+  readonly bundlerFactory?: () => Promise<BundlerPort>;
 }
 
 export interface BuildPluginResult {
@@ -91,9 +131,10 @@ const REACT_HOST_SPECIFIERS = [
 
 const SERVER_OR_NON_RUNTIME_SUBPATHS = new Set(['./server', './dev']);
 
-function deriveBrowserSdkSpecifiers(): string[] {
+export function deriveBrowserSdkSpecifiers(
+  pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
+): string[] {
   try {
-    const pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json');
     const raw = JSON.parse(readFileSync(pkgPath, 'utf8')) as { exports?: Record<string, unknown> };
     const out: string[] = [];
     for (const key of Object.keys(raw.exports ?? {})) {
@@ -140,7 +181,16 @@ function isBrowserHostSpecifier(specifier: string, shimmedSpecifiers: ReadonlySe
 
 interface EsbuildLike {
   build: (options: Record<string, unknown>) => Promise<{
-    metafile?: { outputs?: Record<string, { exports?: readonly string[] }> };
+    metafile?: {
+      outputs?: Record<
+        string,
+        {
+          exports?: readonly string[];
+          bytes?: number;
+          inputs?: Record<string, { bytesInOutput?: number }>;
+        }
+      >;
+    };
   }>;
 }
 
@@ -148,18 +198,26 @@ interface BunBuildGlobal {
   build(options: Record<string, unknown>): Promise<{
     success: boolean;
     logs?: readonly { message?: string }[];
+    metafile?: RawMetafile;
   }>;
 }
 
-function resolveSdkPackageJson(root: string): { pkgDir: string; exportsMap: Record<string, unknown> } {
+export function resolveSdkPackageJson(
+  root: string,
+  candidates?: readonly string[],
+): { pkgDir: string; exportsMap: Record<string, unknown> } {
   const tryPaths: string[] = [];
-  try {
-    const req = createRequire(join(root, 'package.json'));
-    tryPaths.push(req.resolve('@dirijen/web-sdk/package.json'));
-  } catch {
-    // Fallback to the workspace/installed location next to this file.
+  if (candidates !== undefined) {
+    tryPaths.push(...candidates);
+  } else {
+    try {
+      const req = createRequire(join(root, 'package.json'));
+      tryPaths.push(req.resolve('@dirijen/web-sdk/package.json'));
+    } catch {
+      // Fallback to the workspace/installed location next to this file.
+    }
+    tryPaths.push(resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'));
   }
-  tryPaths.push(resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'));
 
   for (const pkgPath of tryPaths) {
     if (!existsSync(pkgPath)) continue;
@@ -236,8 +294,9 @@ async function resolveEsbuildExportNames(
 }
 
 /** Create a `BundlerPort` backed by Bun's built-in `Bun.build`. */
-export function createBunBundler(): BundlerPort {
-  const bun = (globalThis as { Bun?: BunBuildGlobal }).Bun;
+export function createBunBundler(
+  bun: BunBuildGlobal | null = (globalThis as { Bun?: BunBuildGlobal }).Bun ?? null,
+): BundlerPort {
   if (!bun || typeof bun.build !== 'function') {
     throw new Error('Bun.build is unavailable in the current runtime');
   }
@@ -265,7 +324,11 @@ export function createBunBundler(): BundlerPort {
           ...(request.define ?? {}),
         },
         ...(request.plugins ? { plugins: request.plugins } : {}),
+        ...(request.metafile ? { metafile: true } : {}),
       });
+      if (request.metafile && request.onMetafile) {
+        request.onMetafile(summarizeMetafile(result.metafile, `${dirname(request.outfile)}/`));
+      }
       if (!result.success) {
         const msg = (result.logs ?? [])
           .map((l) => l.message ?? String(l))
@@ -281,10 +344,12 @@ export function createBunBundler(): BundlerPort {
 }
 
 /** Create a `BundlerPort` backed by `esbuild` (Node compatibility fallback). */
-export async function createEsbuildBundler(): Promise<BundlerPort> {
+export async function createEsbuildBundler(
+  loadEsbuild: () => Promise<unknown> = () => import('esbuild'),
+): Promise<BundlerPort> {
   let esbuildModule: EsbuildLike;
   try {
-    esbuildModule = (await import('esbuild')) as unknown as EsbuildLike;
+    esbuildModule = (await loadEsbuild()) as EsbuildLike;
   } catch (error) {
     throw new Error(
       `esbuild is required for createEsbuildBundler(): ${error instanceof Error ? error.message : String(error)}`,
@@ -295,7 +360,7 @@ export async function createEsbuildBundler(): Promise<BundlerPort> {
     async build(request: BundleRequest): Promise<void> {
       const splitting = request.splitting ?? false;
       const entryExt = extname(request.outfile);
-      await esbuildModule.build({
+      const built = await esbuildModule.build({
         entryPoints: [request.entry],
         ...(splitting
           ? {
@@ -317,7 +382,11 @@ export async function createEsbuildBundler(): Promise<BundlerPort> {
         ...(request.target === 'browser' ? { jsx: 'automatic' } : {}),
         ...(request.define ? { define: request.define } : {}),
         ...(request.plugins ? { plugins: request.plugins } : {}),
+        ...(request.metafile ? { metafile: true } : {}),
       });
+      if (request.metafile && request.onMetafile) {
+        request.onMetafile(summarizeMetafile(built.metafile, `${dirname(request.outfile)}/`));
+      }
     },
     resolveExportNames(specifier: string, root: string): Promise<readonly string[]> {
       return resolveEsbuildExportNames(esbuildModule, specifier, root);
@@ -326,10 +395,11 @@ export async function createEsbuildBundler(): Promise<BundlerPort> {
 }
 
 /** Create the active runtime's default `BundlerPort` (`Bun.build` on Bun, `esbuild` on Node). */
-export async function createDefaultBundler(): Promise<BundlerPort> {
-  const bun = (globalThis as { Bun?: BunBuildGlobal }).Bun;
+export async function createDefaultBundler(
+  bun: BunBuildGlobal | null = (globalThis as { Bun?: BunBuildGlobal }).Bun ?? null,
+): Promise<BundlerPort> {
   if (bun && typeof bun.build === 'function') {
-    return createBunBundler();
+    return createBunBundler(bun);
   }
   return createEsbuildBundler();
 }
@@ -382,7 +452,14 @@ function createHostShimPlugin(
   };
 }
 
-function resolveTailwindCompileDeps(root: string): {
+export function resolveTailwindCompileDeps(
+  root: string,
+  bases: readonly string[] = [
+    join(root, 'package.json'),
+    resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
+    import.meta.url,
+  ],
+): {
   readonly bin: string;
   readonly themeCss: string;
   readonly utilitiesCss: string;
@@ -390,18 +467,14 @@ function resolveTailwindCompileDeps(root: string): {
 } | null {
   const tokensCss = resolve(dirname(fileURLToPath(import.meta.url)), '../ui/styles/plugin-tokens.css');
   if (!existsSync(tokensCss)) return null;
-  for (const base of [
-    join(root, 'package.json'),
-    resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
-    import.meta.url,
-  ]) {
+  for (const base of bases) {
     try {
       const req = createRequire(base);
       const cliPkgPath = req.resolve('@tailwindcss/cli/package.json');
       const cliPkg = JSON.parse(readFileSync(cliPkgPath, 'utf8')) as {
         bin?: string | Record<string, string>;
       };
-      const relBin = typeof cliPkg.bin === 'string' ? cliPkg.bin : cliPkg.bin?.tailwindcss;
+      const relBin = typeof cliPkg.bin === 'string' ? cliPkg.bin : cliPkg.bin?.['tailwindcss'];
       if (!relBin) continue;
       const bin = resolve(dirname(cliPkgPath), relBin);
       const themeCss = req.resolve('tailwindcss/theme.css');
@@ -509,7 +582,7 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
 
   let bundler: BundlerPort;
   try {
-    bundler = opts.bundler ?? (await createDefaultBundler());
+    bundler = opts.bundler ?? (await (opts.bundlerFactory ?? createDefaultBundler)());
   } catch (error) {
     return {
       ok: false,

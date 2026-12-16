@@ -55,25 +55,16 @@ function Sheet({
 
   React.useLayoutEffect(() => {
     const node = ref.current;
-    if (node === null) return;
-    if (open) {
-      if (!node.open) {
-        returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        node.showModal();
-        if (
-          document.activeElement?.closest(
-            '[data-slot="sheet-header"], [data-slot="sidebar-header"], [data-ui="inspector-header"]',
-          ) !== null
-        ) {
-          node.focus({ preventScroll: true });
-        }
-      }
-    } else if (node.open) {
-      node.close();
-      const target = returnFocusRef.current;
-      returnFocusRef.current = null;
-      if (target !== null && target.isConnected) {
-        requestAnimationFrame(() => target.focus({ preventScroll: true }));
+    if (!open || node === null) return;
+    if (!node.open) {
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      node.showModal();
+      if (
+        document.activeElement?.closest(
+          '[data-slot="sheet-header"], [data-slot="sidebar-header"], [data-ui="inspector-header"]',
+        ) !== null
+      ) {
+        node.focus({ preventScroll: true });
       }
     }
     const handleBackdropClick = (event: MouseEvent): void => {
@@ -84,7 +75,7 @@ function Sheet({
       node.removeEventListener("click", handleBackdropClick);
       if (node.open) node.close();
       const target = returnFocusRef.current;
-      if (!open && target !== null && target.isConnected) {
+      if (target !== null && target.isConnected) {
         returnFocusRef.current = null;
         requestAnimationFrame(() => target.focus({ preventScroll: true }));
       }

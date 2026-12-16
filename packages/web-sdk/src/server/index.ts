@@ -8,6 +8,13 @@
  * implementation of each.
  */
 
+export type {
+  SqlDatabase,
+  SqlDriver,
+  SqlOpenOptions,
+  SqlRunResult,
+  SqlStatement,
+} from '@dirijen/platform';
 // Valibot is a declared dependency of this package, re-exported as `v` for
 // plugins that validate their own settings (PRD §5.2).
 export * as v from 'valibot';
@@ -48,11 +55,6 @@ export type {
   PluginServerContext,
   PluginTranscriptMarkdown,
   PluginWireServices,
-  SqlDatabase,
-  SqlDriver,
-  SqlOpenOptions,
-  SqlRunResult,
-  SqlStatement,
 } from './context.ts';
 export { definePluginServerContext } from './context.ts';
 export type {

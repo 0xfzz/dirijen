@@ -115,7 +115,11 @@ export function createSseResponse(
     status: 200,
     headers: {
       'content-type': 'text/event-stream',
-      'cache-control': 'no-cache',
+      // `no-transform`: proxies must not buffer/compress the stream;
+      // `x-accel-buffering: no`: nginx/Ingress must pass frames through
+      // immediately instead of accumulating them.
+      'cache-control': 'no-cache, no-transform',
+      'x-accel-buffering': 'no',
       connection: 'keep-alive',
     },
   });

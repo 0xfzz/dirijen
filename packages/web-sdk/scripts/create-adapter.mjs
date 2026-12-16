@@ -75,12 +75,12 @@ const packageJson = {
   description: manifest.description,
   exports: { '.': './src/index.ts' },
   files: ['assets', 'dirijen.adapter.json', 'src'],
-  peerDependencies: { '@dirijen/core': '^0.1.0' },
+  peerDependencies: { '@dirijen/protocol': '^0.1.0', '@dirijen/platform': '^0.1.0' },
   engines: { node: '>=22.18' },
 };
 
 // Mirrors the host's own compiler settings, so a scaffolded harness typechecks
-// against `@dirijen/core`'s source the same way the shipped wrappers do.
+// against `@dirijen/protocol`'s source the same way the shipped wrappers do.
 const tsconfig = {
   compilerOptions: {
     target: 'ES2023',
@@ -113,13 +113,13 @@ import {
   type AdapterLaunchOptions,
   type AgentAdapter,
   type AgentEvent,
-  type CoreCtx,
-  createCtx,
+  type AdapterCtx,
   defineAdapter,
   type ProbeResult,
   type RunOptions,
   withLaunchEnv,
-} from '@dirijen/core/adapter';
+} from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
 
 /** A line of our CLI's stdout, decoded into Dirijen's event vocabulary. */
 function eventFor(line: string): AgentEvent | null {
@@ -127,7 +127,7 @@ function eventFor(line: string): AgentEvent | null {
   return { type: 'text.delta', text: line };
 }
 
-function buildAdapter(options: AdapterLaunchOptions, ctx: CoreCtx): AgentAdapter {
+function buildAdapter(options: AdapterLaunchOptions, ctx: AdapterCtx): AgentAdapter {
   const argv = [options.binary ?? "${binary}", ...(options.extraArgs ?? [])];
   const command = argv[0] as string;
 
@@ -219,9 +219,9 @@ this directory path. Installing registers the harness immediately — no restart
 
 ## Docs
 
-- \`packages/core/docs/customization/01-wrap-a-cli-in-ts.md\`
-- \`packages/core/docs/customization/03-attention-in-your-harness.md\`
-- \`packages/core/docs/customization/04-package-and-share.md\`
+- \`packages/protocol/docs/customization/01-wrap-a-cli-in-ts.md\`
+- \`packages/protocol/docs/customization/03-attention-in-your-harness.md\`
+- \`packages/protocol/docs/customization/04-package-and-share.md\`
 `;
 
 async function writeIfAbsent(path, contents) {

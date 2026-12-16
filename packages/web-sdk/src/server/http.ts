@@ -8,7 +8,7 @@
  * every symbol below so its existing routes keep one canonical implementation.
  */
 
-import type { DirijenErrorCode } from '@dirijen/core/adapter';
+import type { DirijenErrorCode } from '@dirijen/protocol/adapter';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import * as v from 'valibot';
@@ -97,9 +97,8 @@ export async function readBoundedRequestBytes(req: Request, maxBytes: number): P
   const contentLengthHeader = req.headers.get('content-length');
   if (contentLengthHeader !== null) {
     const declared = Number(contentLengthHeader);
-    if (Number.isFinite(declared) && declared > maxBytes) {
+    if (Number.isFinite(declared) && declared > maxBytes)
       throw new HttpError(413, 'BODY_TOO_LARGE', `request body exceeds ${maxBytes} bytes`);
-    }
   }
 
   const stream = req.body;

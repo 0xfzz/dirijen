@@ -334,7 +334,7 @@ export function DisplayNodeView({
       return <TableNode node={node} />;
     case 'status':
       return (
-        <StatusBadge tone={node.tone} pulse={node.pulse}>
+        <StatusBadge tone={node.tone} {...(node.pulse !== undefined ? { pulse: node.pulse } : {})}>
           {node.label}
         </StatusBadge>
       );

@@ -88,7 +88,7 @@ function OverridableLeaf({
   }
   return createElement(
     PluginErrorBoundary,
-    { pluginId: basePluginId, resetKey: `${basePluginId}:${String(nodeProps.id ?? '')}` },
+    { pluginId: basePluginId, resetKey: `${basePluginId}:${String(nodeProps['id'] ?? '')}` },
     renderWithPluginSdk(baseSdk, createElement(baseComponent, { ...nodeProps, Original: fallback })),
   );
 }
