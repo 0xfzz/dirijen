@@ -217,11 +217,17 @@ export function appendOptimisticUserMessage(
   text: string,
   attachments?: Message['attachments'],
   clientRequestId?: string,
+  meta?: {
+    readonly displayText?: string | undefined;
+    readonly sessionMentions?: readonly NonNullable<Message['sessionMentions']>[number][] | undefined;
+    readonly promptReferences?: readonly NonNullable<Message['promptReferences']>[number][] | undefined;
+    readonly syntheticText?: boolean | undefined;
+  },
 ): OptimisticUserMessage | null {
   const entry = hubThreadBucket(events).entries.get(sessionId);
   if (entry === undefined) return null;
   const folder = entry.folder;
-  const id = folder.appendLocalUserMessage(sessionId, text, attachments, clientRequestId);
+  const id = folder.appendLocalUserMessage(sessionId, text, attachments, clientRequestId, meta);
   notifyThreadFolderChanged(events, sessionId);
   let discarded = false;
   return {

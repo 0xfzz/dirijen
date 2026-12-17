@@ -133,6 +133,7 @@ export function createWorkspaceFileProviderLogic(
   client: Pick<SystemApi, 'fsFiles'>,
   session: Pick<Session, 'cwd' | 'workspaceId'> | undefined,
   onQueryResolved?: (query: string) => void,
+  onSelect?: (file: FsFileEntry) => void,
 ): CompletionProviderLogic<FsFileEntry> {
   return {
     id: 'files',
@@ -165,6 +166,7 @@ export function createWorkspaceFileProviderLogic(
         caret: before.length + insertion.length,
       };
     },
+    ...(onSelect !== undefined ? { onAccept: (file) => onSelect(file) } : {}),
   };
 }
 
@@ -207,6 +209,8 @@ export type SessionPromptReference = PromptReference & {
   readonly kind: 'session';
   readonly sessionId: string;
   readonly adapterId: string;
+  readonly nativeId?: string | undefined;
+  readonly cwd?: string | undefined;
 };
 
 /** `@session:<label>` with the label collapsed to one whitespace-free token. */
@@ -221,23 +225,65 @@ export function sessionMentionToken(label: string): string {
 export function buildSessionPromptReference(hit: SessionSearchHit): SessionPromptReference | null {
   const sessionId = hit.sessionId.trim();
   if (sessionId === '') return null;
-  const label = hit.title?.trim() || sessionId;
+  const label = hit.title?.trim() || hit.nativeId?.trim() || sessionId;
   const token = sessionMentionToken(label);
   const excerpt = hit.snippets?.[0]?.excerpt.trim() || undefined;
+  const detail = hit.sessionId.startsWith('native:') && hit.nativeId ? hit.nativeId : sessionId;
   return {
     id: `session:${sessionId}`,
     kind: 'session',
     name: label,
     // `detail` is the chip tooltip/popover header: the stable session id.
-    detail: sessionId,
+    detail,
     token,
     path: sessionId,
     ...(hit.adapterId.trim() !== '' ? { context: hit.adapterId } : {}),
     sessionId,
     adapterId: hit.adapterId,
+    ...(hit.sessionId.startsWith('native:') && hit.nativeId ? { nativeId: hit.nativeId } : {}),
+    ...(hit.sessionId.startsWith('native:') && hit.cwd ? { cwd: hit.cwd } : {}),
     ...(excerpt !== undefined ? { excerpt, snippet: excerpt } : {}),
     serialized: token,
   };
+}
+
+/** Minimal known-session fields needed to build a mention hit or reference. */
+export interface SessionMentionSource {
+  readonly id: string;
+  readonly adapterId: string;
+  readonly title?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly updatedAt?: number | undefined;
+  readonly nativeId?: string | null | undefined;
+}
+
+/**
+ * Shape a known session (e.g. the active one) as a mention-provider hit.
+ * `titleOverride` lets callers pass the same display title the sidebar row
+ * shows, so sidebar/conversation-menu mentions match the manual `@session:`
+ * picker instead of falling back to the raw session id.
+ */
+export function sessionToSessionSearchHit(
+  session: SessionMentionSource,
+  titleOverride?: string | undefined,
+): SessionSearchHit {
+  const title = titleOverride?.trim() || session.title?.trim();
+  return {
+    sessionId: session.id,
+    adapterId: session.adapterId,
+    ...(title !== undefined && title !== '' ? { title } : {}),
+    ...(session.cwd !== undefined ? { cwd: session.cwd } : {}),
+    ...(session.updatedAt !== undefined ? { updatedAt: session.updatedAt } : {}),
+    ...(session.nativeId !== undefined ? { nativeId: session.nativeId } : {}),
+  };
+}
+
+/** Build a session mention reference directly from a known session row. */
+export function buildSessionPromptReferenceFromSession(
+  session: SessionMentionSource,
+  titleOverride?: string | undefined,
+): SessionPromptReference | null {
+  return buildSessionPromptReference(sessionToSessionSearchHit(session, titleOverride));
 }
 
 /**
@@ -320,7 +366,11 @@ export function parseSessionSearchHits(raw: unknown): SessionSearchHit[] {
 
 export function createSessionMentionProviderLogic(
   search: SessionSearchFetcher,
-  opts?: { readonly onSelect?: ((hit: SessionSearchHit) => void) | undefined },
+  opts?: {
+    readonly onSelect?: ((hit: SessionSearchHit) => void) | undefined;
+    /** Currently focused session, pinned first so it can be mentioned directly. */
+    readonly activeSession?: SessionSearchHit | undefined;
+  },
 ): CompletionProviderLogic<SessionSearchHit> {
   return {
     id: 'sessions',
@@ -333,11 +383,27 @@ export function createSessionMentionProviderLogic(
     match: (text, cursor) => findSessionMentionMatch(text, cursor),
     loadItems: async (match) => {
       const term = sessionSearchTerm(match.query);
-      // The search endpoint requires a query; `@session:` alone just waits
-      // for the first typed character instead of erroring.
-      if (term === '') return [];
-      const hits = await search(term, { limit: 10 });
-      return hits.slice(0, 10);
+      const active = opts?.activeSession;
+      // `@session:` alone has no search term; show the active session directly
+      // instead of hitting an endpoint that requires `q`.
+      if (term === '') return active === undefined ? [] : [active];
+      let hits: readonly SessionSearchHit[];
+      try {
+        hits = await search(term, { limit: 10 });
+      } catch {
+        hits = [];
+      }
+      const limited = hits.slice(0, 10);
+      if (active === undefined) return limited;
+      const activeIndex = limited.findIndex((hit) => hit.sessionId === active.sessionId);
+      if (activeIndex === -1) return [active, ...limited].slice(0, 10);
+      // Keep any search snippet on the matching hit, but pin the active
+      // session to the top of the dropdown.
+      return [
+        limited[activeIndex] as SessionSearchHit,
+        ...limited.slice(0, activeIndex),
+        ...limited.slice(activeIndex + 1),
+      ].slice(0, 10);
     },
     emptyMessage: (loading) => (loading ? 'Searching sessions…' : 'No matching sessions found.'),
     ...(opts?.onSelect !== undefined ? { onAccept: (hit: SessionSearchHit) => opts.onSelect?.(hit) } : {}),

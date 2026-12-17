@@ -11,7 +11,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { PromptBody, PromptReference, UploadedAttachment } from '@dirijen/web-sdk';
+import type { PromptBody, PromptReference, Session, UploadedAttachment } from '@dirijen/web-sdk';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -86,6 +86,7 @@ interface SubmitCapture {
   clearedAfterSubmit: string[];
   restoredDrafts: ComposerDraftSnapshot[];
   restoredTexts: string[];
+  renamedTitles: string[];
   promptImpl: (
     body: PromptBody,
   ) => Promise<{ sessionId: string; turnId: string; accepted: true; state: 'working' }>;
@@ -104,11 +105,13 @@ function makeCapture(promptImpl: SubmitCapture['promptImpl']): {
     clearedAfterSubmit: [],
     restoredDrafts: [],
     restoredTexts: [],
+    renamedTitles: [],
     promptImpl,
   };
   const client: Parameters<typeof useComposerSubmit>[0]['client'] = {
-    rename: async () => {
-      throw new Error('unused in test');
+    rename: async (_id, body) => {
+      capture.renamedTitles.push(body.title);
+      return {} as Session;
     },
     interrupt: async () => {},
     prompt: async (_id, body) => {
@@ -125,6 +128,7 @@ async function renderSubmitHarness(args: {
   text: string;
   references: readonly PromptReference[];
   readyAttachments: readonly (DraftAttachment & { uploaded: UploadedAttachment })[];
+  session?: Session | undefined;
   host: Parameters<typeof createRoot>[0];
 }): Promise<{ send: () => void; unmount: () => void }> {
   let sendRef: (() => void) | undefined;
@@ -134,7 +138,7 @@ async function renderSubmitHarness(args: {
     const submit = useComposerSubmit({
       client: args.client,
       sessionId: 'ses_1',
-      session: undefined,
+      session: args.session,
       text: args.text,
       references: args.references,
       readyAttachments: args.readyAttachments,
@@ -226,14 +230,48 @@ test('failed submit restores the complete draft (raw text + references + attachm
       );
       const snapshot = capture.restoredDrafts[0] as ComposerDraftSnapshot;
       assert.equal(snapshot.text, rawText, 'restores the raw user-visible draft text, tokens intact');
-      assert.notEqual(
-        snapshot.text,
-        capture.optimisticArgs[0]?.text,
-        'restore point is not the composed/transformed prompt text',
-      );
       assert.deepEqual(snapshot.references, [SESSION_REF], 'references restored');
       assert.deepEqual(snapshot.attachments, [att], 'ready attachments restored');
       assert.deepEqual([...snapshot.submittedKeys], ['draft_1'], 'consumed draft keys restored');
+    } finally {
+      harness.unmount();
+    }
+  });
+});
+
+test('auto-title derives readable prose from mentions instead of leaking @session tokens', async () => {
+  await withDom(async (win) => {
+    const host = win.document.createElement('div');
+    win.document.body.appendChild(host);
+    const session = {
+      id: 'ses_1',
+      adapterId: 'beta',
+      cwd: '/workspace/example',
+      state: 'idle',
+      createdAt: 0,
+      updatedAt: 0,
+    } as Session;
+    const { capture, client } = makeCapture(async () => ({
+      sessionId: 'ses_1',
+      turnId: 'turn_1',
+      accepted: true,
+      state: 'working',
+    }));
+    const harness = await renderSubmitHarness({
+      client,
+      capture,
+      session,
+      text: 'Ask about @session:Fix-the-auth-bug now',
+      references: [SESSION_REF],
+      readyAttachments: [],
+      host: host as unknown as Parameters<typeof createRoot>[0],
+    });
+    try {
+      await act(async () => {
+        harness.send();
+      });
+      await flushSubmit();
+      assert.deepEqual(capture.renamedTitles, ['Ask about Fix the auth bug now']);
     } finally {
       harness.unmount();
     }
@@ -313,6 +351,61 @@ test('successful submit sends a correlation id and restores nothing', async () =
       assert.deepEqual(capture.restoredDrafts, [], 'no restore on success');
       assert.deepEqual(capture.restoredTexts, [], 'no text restore on success');
       assert.equal(capture.discards, 0, 'optimistic bubble kept for fold reconciliation');
+    } finally {
+      harness.unmount();
+    }
+  });
+});
+
+test('non-session file and code references keep prompt body text clean instead of appending raw paths or fences', async () => {
+  await withDom(async (win) => {
+    const host = win.document.createElement('div');
+    win.document.body.appendChild(host);
+    const codeRef: PromptReference = {
+      id: 'ref_code_1',
+      kind: 'selection',
+      name: 'app.ts:10-12',
+      detail: '/workspace/example/src/app.ts:10-12',
+      token: '@app.ts:10-12',
+      path: '/workspace/example/src/app.ts',
+      range: { start: 10, end: 12 },
+      snippet: 'const broken = true;',
+      serialized: '/workspace/example/src/app.ts:10-12\n```\nconst broken = true;\n```',
+    };
+    const { capture, client } = makeCapture(async () => ({
+      sessionId: 'ses_1',
+      turnId: 'turn_1',
+      accepted: true as const,
+      state: 'working' as const,
+    }));
+    const session = {
+      id: 'ses_1',
+      adapterId: 'beta',
+      cwd: '/workspace/example',
+      state: 'idle',
+      createdAt: 0,
+      updatedAt: 0,
+    } as Session;
+    const harness = await renderSubmitHarness({
+      client,
+      capture,
+      session,
+      text: 'Why does @app.ts:10-12 crash?',
+      references: [codeRef],
+      readyAttachments: [],
+      host: host as unknown as Parameters<typeof createRoot>[0],
+    });
+    try {
+      await act(async () => {
+        harness.send();
+      });
+      await flushSubmit();
+
+      assert.equal(capture.bodies.length, 1);
+      assert.equal(capture.bodies[0]?.text, 'Why does @app.ts:10-12 crash?');
+      assert.doesNotMatch(capture.bodies[0]?.text ?? '', /const broken = true/);
+      assert.equal(capture.bodies[0]?.references?.length, 1);
+      assert.equal(capture.bodies[0]?.references?.[0]?.id, 'ref_code_1');
     } finally {
       harness.unmount();
     }

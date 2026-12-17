@@ -161,7 +161,7 @@ export function useAttachmentDrafts(
   );
 
   const handlePaste = useCallback(
-    (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    (event: ClipboardEvent<HTMLElement>): void => {
       const items = event.clipboardData?.items;
       if (!items) return;
       const files: File[] = [];

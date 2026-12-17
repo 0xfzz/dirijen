@@ -1,4 +1,11 @@
-import type { AdapterInfo, Message, PromptReference, Session } from '@dirijen/web-sdk';
+import {
+  type AdapterInfo,
+  buildPromptReference,
+  findReferenceTokenIndex,
+  type Message,
+  type PromptReference,
+  type Session,
+} from '@dirijen/web-sdk';
 import {
   type AdapterApi,
   type AttachmentsApi,
@@ -8,7 +15,6 @@ import {
   shouldSubmitPromptOnEnter,
   subscribeComposerPromptDispatch,
   TextBufferCapabilityToken,
-  type WireClient,
 } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
@@ -18,16 +24,17 @@ import {
   Overridable,
   PluginErrorBoundary,
   Slot,
-  Textarea,
   useProvideScopedCapability,
 } from '@dirijen/web-sdk/ui';
-import { UploadSimple } from '@phosphor-icons/react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChatCircle, UploadSimple } from '@phosphor-icons/react';
+import { type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { hasDraggedSessionType, readDraggedSession } from '../sidebar/session-drag.ts';
+import { sessionKnownTitle } from '../sidebar/session-title.ts';
 import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { availability, steerAvailability } from '../thread/controls/capability.ts';
 import { RefusalNotice } from '../thread/controls/refusal.tsx';
 import { AutocompletePopover } from './autocomplete-popover.tsx';
-import { buildSessionPromptReference, type SessionSearchHit } from './completion-logic.ts';
+import { buildSessionPromptReferenceFromSession } from './completion-logic.ts';
 import {
   type CompletionProvider,
   createSlashCommandProvider,
@@ -35,12 +42,18 @@ import {
   findMentionMatch,
 } from './completion-providers.tsx';
 import { ComposerShell } from './composer-shell.tsx';
-import { ComposerReferencesBar, ComposerToolbar } from './composer-toolbar.tsx';
-import { createCallSessionSearch, createSessionMentionProvider } from './session-mention-provider.tsx';
+import {
+  ComposerReferencesBar,
+  ComposerToolbar,
+  hasDraggedReferenceType,
+  readDraggedReferenceId,
+} from './composer-toolbar.tsx';
+import { PromptEditor, type PromptSurfaceHandle } from './prompt-editor.tsx';
+import type { SessionMentionDialogClient } from './session-mention-dialog.tsx';
 import { useAttachmentDrafts } from './use-attachment-drafts.ts';
 import { useProviderAutocomplete } from './use-autocomplete.ts';
 import { useComposerMentions } from './use-composer-mentions.ts';
-import { useComposerSubmit } from './use-composer-submit.ts';
+import { type OptimisticPromptMeta, useComposerSubmit } from './use-composer-submit.ts';
 import { usePromptDraftSync } from './use-prompt-draft-sync.ts';
 import { useTextBufferCapability } from './use-text-buffer-capability.ts';
 
@@ -60,9 +73,9 @@ export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
     | 'saveDraft'
     | 'deleteDraft'
     | 'promptHistory'
-  > & {
-    /** Wire transport for endpoints without a typed domain method yet (session search). */
-    readonly call?: WireClient['call'];
+  > &
+  SessionMentionDialogClient & {
+    readonly session?: SessionApi['session'] | undefined;
   };
 
 interface ComposerProps {
@@ -87,6 +100,7 @@ interface ComposerProps {
         text: string,
         attachments: Array<{ id: string; name: string; mediaType: string }>,
         clientRequestId: string,
+        meta?: OptimisticPromptMeta,
       ) => (() => void) | null)
     | undefined;
 }
@@ -109,7 +123,7 @@ export function Composer({
   const initialTouchOrCompactRef = useRef(touchOrCompact);
   const [mentionQuery, setMentionQuery] = useState('');
 
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useRef<PromptSurfaceHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const focusTextareaOnMenuCloseRef = useRef(false);
 
@@ -166,8 +180,15 @@ export function Composer({
 
   const {
     references,
+    addPromptReference,
+    insertReferenceAt,
     registerPromptReference,
     removePromptReference,
+    pruneMissingReferences,
+    reorderPromptReferences,
+    stepPromptReference,
+    placePromptReferenceInText,
+    removeReferenceTokenFromText,
     clearReferences,
     restoreReferences,
     replaceReferences,
@@ -196,24 +217,17 @@ export function Composer({
               ...(sessionWorkspaceId !== undefined ? { workspaceId: sessionWorkspaceId } : {}),
             } as Pick<Session, 'cwd' | 'workspaceId'>),
         setMentionQuery,
+        (file) => {
+          const ref = buildPromptReference({
+            kind: 'file',
+            label: file.fullPath,
+            name: file.name,
+            token: `@${file.mentionPath}`,
+          });
+          if (ref !== null) registerPromptReference(ref);
+        },
       ),
-    [client, sessionCwd, sessionWorkspaceId],
-  );
-
-  const sessionSearch = useMemo(() => createCallSessionSearch(client.call), [client.call]);
-  const registerSessionHit = useCallback(
-    (hit: SessionSearchHit): void => {
-      const reference = buildSessionPromptReference(hit);
-      if (reference === null) return;
-      // The provider's `apply` already replaced the trigger text with the
-      // `@session:` token; register the chip without inserting a second one.
-      registerPromptReference(reference);
-    },
-    [registerPromptReference],
-  );
-  const sessionProvider = useMemo(
-    () => createSessionMentionProvider(sessionSearch, { onSelect: registerSessionHit }),
-    [registerSessionHit, sessionSearch],
+    [client, registerPromptReference, sessionCwd, sessionWorkspaceId],
   );
 
   const pluginCompletionContributions = useExtensionContributions(completionProviderExtensionPoint);
@@ -289,18 +303,10 @@ export function Composer({
     onApply: draftSync.focusWithCaret,
   });
 
-  const sessionMenu = useProviderAutocomplete(sessionProvider, {
-    text: draftSync.text,
-    cursorPos: draftSync.cursorPos,
-    disabled: slashMenu.open || mentionMenu.open,
-    onApply: draftSync.focusWithCaret,
-  });
-
   const customMenu = useProviderAutocomplete(customCompletionProvider, {
     text: draftSync.text,
     cursorPos: draftSync.cursorPos,
-    disabled:
-      slashMenu.open || mentionMenu.open || sessionMenu.open || pluginCompletionContributions.length === 0,
+    disabled: slashMenu.open || mentionMenu.open || pluginCompletionContributions.length === 0,
     onApply: draftSync.focusWithCaret,
   });
 
@@ -338,7 +344,12 @@ export function Composer({
 
   const composerCapability = useTextBufferCapability({
     text: draftSync.text,
-    element: textareaRef.current,
+    element: textareaRef.current?.element ?? null,
+    getSelection: () =>
+      textareaRef.current?.getSelectionRange() ?? {
+        start: draftSync.text.length,
+        end: draftSync.text.length,
+      },
     setText: (next, caret) => draftSync.focusWithCaret(next, caret),
     submit: (opts) => {
       const effectiveBusy = busy ? (opts?.onBusy ?? 'queue') : undefined;
@@ -370,11 +381,11 @@ export function Composer({
   }, [busy, composerCapability, sendDirect]);
 
   const triggerMentionAtCursor = (): void => {
-    const el = textareaRef.current;
-    const caret = el?.selectionStart ?? draftSync.text.length;
+    const surface = textareaRef.current;
+    const caret = surface?.getSelectionRange().start ?? draftSync.text.length;
     if (findMentionMatch(draftSync.text, caret) !== null && session?.cwd !== undefined) {
       mentionMenu.reset();
-      el?.focus();
+      surface?.focus();
       return;
     }
     const before = draftSync.text.slice(0, caret);
@@ -390,6 +401,114 @@ export function Composer({
     slashMenu.reset();
     draftSync.focusWithCaret(nextText, nextText.length);
   };
+
+  const [sessionDragOver, setSessionDragOver] = useState(false);
+  const sessionDragDepthRef = useRef(0);
+
+  const dropSessionPayloadAt = useCallback(
+    (event: DragEvent<HTMLElement>, explicitCaret?: number): boolean => {
+      const payload = readDraggedSession(event.dataTransfer);
+      if (payload === null && !hasDraggedSessionType(event.dataTransfer)) return false;
+      event.preventDefault();
+      sessionDragDepthRef.current = 0;
+      setSessionDragOver(false);
+      if (payload === null) return true;
+      if (payload.adapterId !== undefined) {
+        const reference = buildSessionPromptReferenceFromSession(
+          {
+            id: payload.sessionId,
+            adapterId: payload.adapterId,
+            ...(payload.title !== undefined ? { title: payload.title } : {}),
+          },
+          payload.title,
+        );
+        if (reference !== null) insertReferenceAt(reference, explicitCaret);
+        return true;
+      }
+      void client.session?.(payload.sessionId).then((fetched) => {
+        const reference = buildSessionPromptReferenceFromSession(fetched, sessionKnownTitle(fetched));
+        if (reference !== null) insertReferenceAt(reference, explicitCaret);
+      });
+      return true;
+    },
+    [client, insertReferenceAt],
+  );
+
+  const handleShellDragEnter = useCallback(
+    (event: DragEvent<HTMLElement>): void => {
+      if (hasDraggedReferenceType(event.dataTransfer)) {
+        event.preventDefault();
+        return;
+      }
+      if (hasDraggedSessionType(event.dataTransfer)) {
+        event.preventDefault();
+        sessionDragDepthRef.current += 1;
+        setSessionDragOver(true);
+        return;
+      }
+      handleDragEnter(event);
+    },
+    [handleDragEnter],
+  );
+
+  const handleShellDragOver = useCallback(
+    (event: DragEvent<HTMLElement>): void => {
+      if (hasDraggedReferenceType(event.dataTransfer)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        return;
+      }
+      if (hasDraggedSessionType(event.dataTransfer)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        return;
+      }
+      handleDragOver(event);
+    },
+    [handleDragOver],
+  );
+
+  const handleShellDragLeave = useCallback(
+    (event: DragEvent<HTMLElement>): void => {
+      if (hasDraggedReferenceType(event.dataTransfer)) {
+        event.preventDefault();
+        return;
+      }
+      if (hasDraggedSessionType(event.dataTransfer)) {
+        event.preventDefault();
+        sessionDragDepthRef.current = Math.max(0, sessionDragDepthRef.current - 1);
+        if (sessionDragDepthRef.current === 0) setSessionDragOver(false);
+        return;
+      }
+      handleDragLeave(event);
+    },
+    [handleDragLeave],
+  );
+
+  const handleShellDrop = useCallback(
+    (event: DragEvent<HTMLElement>): void => {
+      if (hasDraggedReferenceType(event.dataTransfer)) {
+        const refId = readDraggedReferenceId(event.dataTransfer);
+        const insideOrphanBar =
+          event.target instanceof Element &&
+          event.target.closest('[data-ui="composer-orphan-references"]') !== null;
+        if (!insideOrphanBar && refId !== null) {
+          event.preventDefault();
+          const caret = textareaRef.current?.offsetFromPoint(event.clientX, event.clientY);
+          placePromptReferenceInText(refId, caret);
+        }
+        return;
+      }
+      if (dropSessionPayloadAt(event)) return;
+      handleDrop(event);
+    },
+    [dropSessionPayloadAt, handleDrop, placePromptReferenceInText],
+  );
+
+  const orphanReferences = useMemo(
+    () => references.filter((ref) => findReferenceTokenIndex(draftSync.text, ref.token) < 0),
+    [draftSync.text, references],
+  );
 
   const hasText = draftSync.text.trim() !== '';
   const hasContent = hasText || readyAttachments.length > 0 || references.length > 0;
@@ -434,17 +553,6 @@ export function Composer({
           />
         ) : null}
 
-        {sessionMenu.open ? (
-          <AutocompletePopover
-            provider={sessionMenu.provider}
-            items={sessionMenu.items}
-            activeIndex={sessionMenu.activeIndex}
-            loading={sessionMenu.loading}
-            onHoverIndex={sessionMenu.setActiveIndex}
-            onSelect={sessionMenu.accept}
-          />
-        ) : null}
-
         {customMenu.open ? (
           <AutocompletePopover
             provider={customMenu.provider}
@@ -463,11 +571,11 @@ export function Composer({
           props={{ sessionId, session, busy }}
           fallback={() => (
             <ComposerShell
-              dragOver={dragOver}
-              onDragEnter={handleDragEnter}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
+              dragOver={dragOver || sessionDragOver}
+              onDragEnter={handleShellDragEnter}
+              onDragOver={handleShellDragOver}
+              onDragLeave={handleShellDragLeave}
+              onDrop={handleShellDrop}
               tray={topTray}
               trayContext={{ sessionId, session, busy }}
             >
@@ -484,20 +592,40 @@ export function Composer({
                 }}
               />
 
-              {dragOver ? (
+              {dragOver || sessionDragOver ? (
                 <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-ring bg-background/85 backdrop-blur-xs">
                   <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-ui-sm font-medium text-foreground shadow-elev-2">
-                    <UploadSimple size={16} aria-hidden="true" />
-                    <span>
-                      {imagesAvail.available
-                        ? 'Drop images or files to attach'
-                        : (imagesAvail.reason ?? 'Attachments are not supported by this harness')}
-                    </span>
+                    {sessionDragOver ? (
+                      <>
+                        <ChatCircle size={16} aria-hidden="true" />
+                        <span>Drop session to mention in prompt</span>
+                      </>
+                    ) : (
+                      <>
+                        <UploadSimple size={16} aria-hidden="true" />
+                        <span>
+                          {imagesAvail.available
+                            ? 'Drop images or files to attach'
+                            : (imagesAvail.reason ?? 'Attachments are not supported by this harness')}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
               ) : null}
 
-              <ComposerReferencesBar references={references} onRemove={removePromptReference} />
+              {orphanReferences.length > 0 ? (
+                <ComposerReferencesBar
+                  references={orphanReferences}
+                  cwd={session?.cwd}
+                  promptText={draftSync.text}
+                  onRemove={removePromptReference}
+                  onReorder={reorderPromptReferences}
+                  onMoveStep={stepPromptReference}
+                  onPlaceInText={placePromptReferenceInText}
+                  onRemoveFromText={removeReferenceTokenFromText}
+                />
+              ) : null}
 
               {drafts.length > 0 ? (
                 <div className="border-b border-border/40 px-3.5 pt-3 pb-2.5">
@@ -520,29 +648,34 @@ export function Composer({
               ) : null}
 
               <div className="px-3.5 pt-2.5 pb-1 @[520px]/thread:px-4 @[520px]/thread:pt-3">
-                <Textarea
+                <PromptEditor
                   ref={textareaRef}
-                  variant="bare"
-                  value={draftSync.text}
+                  text={draftSync.text}
+                  references={references}
+                  cwd={session?.cwd}
+                  placeholder={placeholder}
+                  ariaLabel="Prompt"
+                  enterKeyHint={touchOrCompact ? 'enter' : 'send'}
                   onPaste={handlePaste}
-                  onClick={(event) => {
-                    draftSync.setCursorPos(event.currentTarget.selectionStart ?? draftSync.text.length);
+                  onCursorChange={draftSync.setCursorPos}
+                  onMoveReference={placePromptReferenceInText}
+                  onRemoveReference={removePromptReference}
+                  onDropSession={(event, caret) => {
+                    void dropSessionPayloadAt(event, caret);
                   }}
-                  onSelect={(event) => {
-                    draftSync.setCursorPos(event.currentTarget.selectionStart ?? draftSync.text.length);
-                  }}
-                  onChange={(event) => {
-                    draftSync.commitDraftText(event.target.value);
-                    draftSync.setCursorPos(event.target.selectionStart ?? event.target.value.length);
+                  onTextAndReferencesChange={(nextText, nextCaret, survivingIds) => {
+                    draftSync.commitDraftText(nextText);
+                    draftSync.setCursorPos(nextCaret);
+                    if (survivingIds !== undefined) {
+                      pruneMissingReferences(nextText, survivingIds);
+                    }
                     slashMenu.reset();
                     mentionMenu.reset();
-                    sessionMenu.reset();
                     resetCustomMenu();
                   }}
                   onKeyDown={(event) => {
                     if (slashMenu.handleKeyDown(event)) return;
                     if (mentionMenu.handleKeyDown(event)) return;
-                    if (sessionMenu.handleKeyDown(event)) return;
                     if (customMenu.handleKeyDown(event)) return;
                     if (draftSync.handleHistoryKeyDown(event)) return;
 
@@ -562,11 +695,6 @@ export function Composer({
                       send(busy ? 'queue' : undefined);
                     }
                   }}
-                  enterKeyHint={touchOrCompact ? 'enter' : 'send'}
-                  placeholder={placeholder}
-                  rows={1}
-                  aria-label="Prompt"
-                  className="min-h-6 max-h-48 text-ui-md touch-or-compact:text-base @[520px]/thread:min-h-8"
                 />
               </div>
 
@@ -586,7 +714,7 @@ export function Composer({
                 }}
                 draftControls={{
                   draftCount: drafts.length,
-                  mentionMenuOpen: mentionMenu.open || sessionMenu.open,
+                  mentionMenuOpen: mentionMenu.open,
                   imagesAvail,
                   fileInputRef,
                   textareaRef,
@@ -594,6 +722,7 @@ export function Composer({
                   onTriggerMention: triggerMentionAtCursor,
                   onTriggerSlash: triggerSlashMenu,
                   onSelectPastPrompt: (chosenText) => draftSync.focusWithCaret(chosenText, chosenText.length),
+                  onSelectSessionReference: addPromptReference,
                 }}
               />
             </ComposerShell>

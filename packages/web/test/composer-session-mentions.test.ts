@@ -7,9 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { composePromptWithReferences, type PromptReference } from '@dirijen/web-sdk';
+import { composePromptTitle, composePromptWithReferences, type PromptReference } from '@dirijen/web-sdk';
 import {
   buildSessionPromptReference,
+  buildSessionPromptReferenceFromSession,
   createSessionMentionProviderLogic,
   findMentionMatch,
   findSessionMentionMatch,
@@ -21,8 +22,11 @@ import {
   sessionMentionToken,
   sessionReferenceOf,
   sessionSearchTerm,
+  sessionToSessionSearchHit,
 } from '../src/client/composer/completion-logic.ts';
 import { createCallSessionSearch } from '../src/client/composer/session-mention-provider.tsx';
+import { mentionSessionInActiveComposer, takePendingMentions } from '../src/client/lib/composer-mention.ts';
+import { readDraggedSession, writeDraggedSession } from '../src/client/sidebar/session-drag.ts';
 import { adapterStatusText } from '../src/client/thread/controls/adapter-info.ts';
 
 /** A `WireClient.call`-shaped fake transport returning a fixed payload. */
@@ -101,6 +105,95 @@ test('session provider searches debounced terms, applies the token, and fires on
   assert.deepEqual(await provider.loadItems(emptyMatch), []);
 });
 
+test('active session is pinned in session mention results and marked as active', async () => {
+  const active: SessionSearchHit = {
+    sessionId: 'ses_active',
+    adapterId: 'beta',
+    title: 'Currently focused chat',
+    cwd: '/workspace/example',
+    updatedAt: 1_700_000_000_100,
+  };
+  const searched: string[] = [];
+  const provider = createSessionMentionProviderLogic(
+    async (q) => {
+      searched.push(q);
+      return [HIT, { ...HIT, sessionId: 'ses_43', title: 'Other work' }];
+    },
+    { activeSession: active },
+  );
+
+  const emptyMatch = provider.match('ask @session:', 13);
+  assert.ok(emptyMatch);
+  assert.deepEqual(await provider.loadItems(emptyMatch), [active]);
+  assert.deepEqual(searched, []);
+
+  const termMatch = provider.match('ask @session:auth', 17);
+  assert.ok(termMatch);
+  const items = await provider.loadItems(termMatch);
+  assert.deepEqual(searched, ['auth']);
+  assert.equal(items[0]?.sessionId, 'ses_active');
+  assert.equal(items.length, 3);
+
+  // When search already returns the active session, keep its snippet and pin it first.
+  const duplicateProvider = createSessionMentionProviderLogic(
+    async () => [HIT, { ...HIT, sessionId: 'ses_43', title: 'Other work' }],
+    { activeSession: HIT },
+  );
+  const duplicateItems = await duplicateProvider.loadItems(termMatch);
+  assert.equal(duplicateItems[0]?.sessionId, 'ses_42');
+  assert.equal(duplicateItems[0]?.snippets?.[0]?.excerpt, 'auth fails on refresh');
+  assert.equal(duplicateItems.filter((hit) => hit.sessionId === 'ses_42').length, 1);
+});
+
+test('known sessions convert to mention hits and mention in active composer queue', () => {
+  const hit = sessionToSessionSearchHit({
+    id: 'ses_42',
+    adapterId: 'beta',
+    title: 'Fix the auth bug',
+    cwd: '/workspace/example',
+    updatedAt: 1_700_000_000_000,
+    nativeId: null,
+  });
+  assert.deepEqual(hit, {
+    sessionId: 'ses_42',
+    adapterId: 'beta',
+    title: 'Fix the auth bug',
+    cwd: '/workspace/example',
+    updatedAt: 1_700_000_000_000,
+    nativeId: null,
+  });
+  assert.equal(
+    buildSessionPromptReferenceFromSession(hitSourceSession(hit))?.token,
+    '@session:Fix-the-auth-bug',
+  );
+
+  const queued = mentionSessionInActiveComposer(hitSourceSession(hit));
+  assert.ok(queued);
+  assert.equal(queued.kind, 'session');
+  assert.equal(queued.sessionId, 'ses_42');
+  assert.equal(takePendingMentions()[0]?.id, 'session:ses_42');
+
+  // Sidebar/conversation-menu mentions reuse the display title of an untitled
+  // session exactly like the manual @session picker does.
+  const untitled = { ...hitSourceSession(hit), title: undefined };
+  const titledFromRow = mentionSessionInActiveComposer(untitled, 'Display title from cache');
+  assert.ok(titledFromRow);
+  assert.equal(titledFromRow.name, 'Display title from cache');
+  assert.equal(titledFromRow.token, '@session:Display-title-from-cache');
+  takePendingMentions();
+});
+
+function hitSourceSession(hit: SessionSearchHit) {
+  return {
+    id: hit.sessionId,
+    adapterId: hit.adapterId,
+    title: hit.title,
+    cwd: hit.cwd ?? '',
+    updatedAt: hit.updatedAt ?? 0,
+    nativeId: hit.nativeId ?? null,
+  };
+}
+
 test('buildSessionPromptReference produces the frozen session-kind shape without digest text', () => {
   assert.equal(sessionMentionToken('Fix the auth bug'), '@session:Fix-the-auth-bug');
   assert.equal(sessionMentionToken('  '), '@session:session');
@@ -140,6 +233,13 @@ test('buildSessionPromptReference produces the frozen session-kind shape without
   const composed = composePromptWithReferences('Ask about @session:Fix-the-auth-bug now', [asPrompt]);
   assert.match(composed, /@session:Fix-the-auth-bug/);
   assert.doesNotMatch(composed, /auth fails on refresh/);
+
+  // Auto-derived titles use the readable label instead of leaking the token.
+  assert.equal(
+    composePromptTitle('Ask about @session:Fix-the-auth-bug now', [asPrompt]),
+    'Ask about Fix the auth bug now',
+  );
+  assert.equal(composePromptTitle('@session:Fix-the-auth-bug', [asPrompt]), 'Fix the auth bug');
 });
 
 test('createCallSessionSearch hits the frozen endpoint and parses hits defensively', async () => {
@@ -214,4 +314,48 @@ test('adapter status text reports probe and quota honestly', () => {
     adapterStatusText({ probe: { installed: false, reason: 'missing binary' }, quota: { reportable: true } }),
     'not installed — missing binary · quota reported live',
   );
+});
+
+test('native session mention hits carry nativeId and cwd metadata for server-side import', () => {
+  const ref = buildSessionPromptReference({
+    sessionId: 'native:opencode:oc_123',
+    adapterId: 'opencode',
+    nativeId: 'oc_123',
+    cwd: '/workspace/other',
+    title: 'Optimization plan execution',
+  });
+  assert.ok(ref);
+  assert.equal(ref.sessionId, 'native:opencode:oc_123');
+  assert.equal(ref.adapterId, 'opencode');
+  assert.equal(ref.nativeId, 'oc_123');
+  assert.equal(ref.cwd, '/workspace/other');
+  assert.equal(ref.detail, 'oc_123');
+  assert.equal(ref.token, '@session:Optimization-plan-execution');
+});
+
+test('session drag payload round-trips optional adapterId and title for composer drop mentions', () => {
+  const store = new Map<string, string>();
+  const dt = {
+    effectAllowed: 'none',
+    setData(type: string, value: string) {
+      store.set(type, value);
+    },
+    getData(type: string) {
+      return store.get(type) ?? '';
+    },
+  } as unknown as DataTransfer;
+
+  writeDraggedSession(dt, {
+    sessionId: 'ses_49',
+    sourceWorkspaceId: 'ws_1',
+    adapterId: 'opencode',
+    title: 'Optimization plan execution',
+  });
+  assert.equal(dt.effectAllowed, 'copyMove');
+  assert.deepEqual(readDraggedSession(dt), {
+    sessionId: 'ses_49',
+    sourceWorkspaceId: 'ws_1',
+    adapterId: 'opencode',
+    title: 'Optimization plan execution',
+  });
 });

@@ -457,6 +457,13 @@ export class BrowserPage {
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
         el.focus();
         el.select();
+      } else if (el instanceof HTMLElement && el.isContentEditable) {
+        el.focus();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
       }
     })()`);
     // Select all and insert/replace via CDP so React's controlled input fires real browser events.

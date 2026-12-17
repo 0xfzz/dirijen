@@ -44,6 +44,8 @@ function cloneMessageShell(message: Message): Message {
     ...message,
     blocks: message.blocks.slice(),
     ...(message.attachments ? { attachments: message.attachments.slice() } : {}),
+    ...(message.sessionMentions ? { sessionMentions: message.sessionMentions.slice() } : {}),
+    ...(message.promptReferences ? { promptReferences: message.promptReferences.slice() } : {}),
   };
 }
 
@@ -81,6 +83,12 @@ export interface Folder {
     text: string,
     attachments?: Message['attachments'],
     clientRequestId?: string,
+    meta?: {
+      readonly displayText?: string | undefined;
+      readonly sessionMentions?: readonly NonNullable<Message['sessionMentions']>[number][] | undefined;
+      readonly promptReferences?: readonly NonNullable<Message['promptReferences']>[number][] | undefined;
+      readonly syntheticText?: boolean | undefined;
+    },
   ): string;
   /** Remove a message appended by {@link appendLocalUserMessage}. */
   discardLocalMessage(id: string): boolean;
@@ -154,9 +162,14 @@ export function createFolder(seed: readonly Message[]): Folder {
         const localFingerprint = attachmentFingerprint(candidate.attachments);
         const attachmentsMatch = serverFingerprint !== '' && localFingerprint === serverFingerprint;
         const syntheticMatches =
-          text.trim() === 'See attached.' &&
+          (text.trim() === 'See attached.' ||
+            text.trim() === 'See referenced session.' ||
+            text.trim() === 'See referenced context.') &&
           localText.trim() === '' &&
-          (localFingerprint !== '' || serverFingerprint !== '');
+          (localFingerprint !== '' ||
+            serverFingerprint !== '' ||
+            (candidate.sessionMentions?.length ?? 0) > 0 ||
+            (candidate.promptReferences?.length ?? 0) > 0);
         if (!textMatches && !attachmentsMatch && !syntheticMatches) continue;
       }
       messages.splice(i, 1);
@@ -382,6 +395,8 @@ export function createFolder(seed: readonly Message[]): Folder {
       case 'prompt.submitted': {
         const enriched = event as typeof event & {
           attachments?: Message['attachments'];
+          sessionMentions?: Message['sessionMentions'];
+          promptReferences?: Message['promptReferences'];
           syntheticText?: boolean;
         };
         removeLocalMatching(event.text, event.clientRequestId, enriched.attachments);
@@ -395,6 +410,12 @@ export function createFolder(seed: readonly Message[]): Folder {
         if (Array.isArray(enriched.attachments) && enriched.attachments.length > 0) {
           message.attachments = enriched.attachments;
         }
+        if (Array.isArray(enriched.sessionMentions) && enriched.sessionMentions.length > 0) {
+          message.sessionMentions = enriched.sessionMentions;
+        }
+        if (Array.isArray(enriched.promptReferences) && enriched.promptReferences.length > 0) {
+          message.promptReferences = enriched.promptReferences;
+        }
         if (enriched.syntheticText) {
           message.syntheticText = true;
         }
@@ -403,11 +424,28 @@ export function createFolder(seed: readonly Message[]): Folder {
         return;
       }
       case 'steer.sent': {
-        const enrichedSteer = event as typeof event & { attachments?: Message['attachments'] };
+        const enrichedSteer = event as typeof event & {
+          attachments?: Message['attachments'];
+          sessionMentions?: Message['sessionMentions'];
+          promptReferences?: Message['promptReferences'];
+          syntheticText?: boolean;
+        };
         removeLocalMatching(event.text, event.clientRequestId, enrichedSteer.attachments);
         if (messages.some((candidate) => candidate.seq === where.seq)) return;
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
+        if (Array.isArray(enrichedSteer.attachments) && enrichedSteer.attachments.length > 0) {
+          message.attachments = enrichedSteer.attachments;
+        }
+        if (Array.isArray(enrichedSteer.sessionMentions) && enrichedSteer.sessionMentions.length > 0) {
+          message.sessionMentions = enrichedSteer.sessionMentions;
+        }
+        if (Array.isArray(enrichedSteer.promptReferences) && enrichedSteer.promptReferences.length > 0) {
+          message.promptReferences = enrichedSteer.promptReferences;
+        }
+        if (enrichedSteer.syntheticText) {
+          message.syntheticText = true;
+        }
         closeMain(event.turnId);
         return;
       }
@@ -428,6 +466,23 @@ export function createFolder(seed: readonly Message[]): Folder {
       case 'attention.expired':
         settleAttention(event.requestId, { type: 'cancelled' });
         return;
+      case 'recall.applied': {
+        for (let index = messages.length - 1; index >= 0; index -= 1) {
+          const candidate = messages[index];
+          if (candidate === undefined) continue;
+          if (candidate.role !== 'user' || candidate.turnId !== event.turnId) continue;
+          const updated = touchMessage(index);
+          updated.recall = {
+            query: event.query,
+            scope: event.scope,
+            references: event.references,
+            latencyMs: event.latencyMs,
+            redactionCount: event.redactionCount,
+          };
+          return;
+        }
+        return;
+      }
       // Every other runtime event is session bookkeeping, not conversation.
       default:
         return;
@@ -745,6 +800,12 @@ export function createFolder(seed: readonly Message[]): Folder {
       text: string,
       attachments?: Message['attachments'],
       clientRequestId?: string,
+      meta?: {
+        readonly displayText?: string | undefined;
+        readonly sessionMentions?: readonly NonNullable<Message['sessionMentions']>[number][] | undefined;
+        readonly promptReferences?: readonly NonNullable<Message['promptReferences']>[number][] | undefined;
+        readonly syntheticText?: boolean | undefined;
+      },
     ): string {
       localCounter += 1;
       const id = `local_${localCounter}`;
@@ -752,14 +813,20 @@ export function createFolder(seed: readonly Message[]): Folder {
       for (const message of messages) {
         if (message.seq > maxSeq) maxSeq = message.seq;
       }
+      const visibleText = meta?.displayText ?? text;
+      const mentions = meta?.sessionMentions ?? [];
+      const promptRefs = meta?.promptReferences ?? [];
       const message: Message = {
         id,
         sessionId,
         seq: maxSeq + 1,
         at: Date.now(),
         role: 'user',
-        blocks: [{ type: 'text', text }],
+        blocks: [{ type: 'text', text: visibleText }],
         ...(attachments !== undefined && attachments.length > 0 ? { attachments: attachments.slice() } : {}),
+        ...(mentions.length > 0 ? { sessionMentions: mentions.slice() } : {}),
+        ...(promptRefs.length > 0 ? { promptReferences: promptRefs.slice() } : {}),
+        ...(meta?.syntheticText ? { syntheticText: true } : {}),
         ...(clientRequestId !== undefined && clientRequestId !== '' ? { clientRequestId } : {}),
       };
       messages.push(message);

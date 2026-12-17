@@ -646,7 +646,7 @@ export async function runBrowserBench(): Promise<BenchMetric[]> {
     );
 
     // 5. Composer keystroke latency while SSE deltas arrive
-    await page.clickSelector('textarea[aria-label="Prompt"]');
+    await page.clickSelector('[aria-label="Prompt"]');
     let streamingTyping = true;
     const streamBg = (async () => {
       let n = 0;

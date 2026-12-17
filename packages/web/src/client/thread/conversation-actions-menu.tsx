@@ -20,6 +20,7 @@ import {
   Archive,
   ArrowsInSimple,
   ArrowsOutSimple,
+  At,
   Columns,
   DotsThree,
   Export,
@@ -32,6 +33,8 @@ import {
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
 import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
+import { mentionSessionInActiveComposer } from '../lib/composer-mention.ts';
+import { sessionKnownTitle } from '../sidebar/session-title.ts';
 import { useAction } from './controls/action.ts';
 import { useAdapterInfo } from './controls/adapter-info.ts';
 import { toggleSessionArchive } from './controls/archive.ts';
@@ -211,6 +214,20 @@ export function ConversationActionsMenu({
               <PencilSimple size={14} />
             </span>
             <span className="min-w-0 flex-1 truncate">Rename…</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            data-ui="conversation-mention-in-active"
+            onSelect={() => {
+              mentionSessionInActiveComposer(session, sessionKnownTitle(session));
+            }}
+          >
+            <span
+              className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+              aria-hidden="true"
+            >
+              <At size={14} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">Mention in active session</span>
           </DropdownMenuItem>
           {effectiveToggleMaximize !== undefined ||
           (showShellControls &&

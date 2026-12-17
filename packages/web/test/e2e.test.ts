@@ -60,7 +60,7 @@ test('browser e2e: new session does not inherit previous session title & realtim
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // Submit a prompt in Session A; wait for realtime permission card & approve it live.
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'Refactor telemetry pipeline');
+    await browser.fillSelector('[aria-label="Prompt"]', 'Refactor telemetry pipeline');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
     await browser.waitFor(
@@ -382,7 +382,7 @@ test('browser e2e: effort pill sets the session thinking level and it rides the 
     );
     assert.equal(effort, 'high', 'the session carries the selected effort');
 
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'hello effort');
+    await browser.fillSelector('[aria-label="Prompt"]', 'hello effort');
     await browser.pressKey('Enter');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.body.innerText.includes('hello effort')`),
@@ -513,7 +513,7 @@ test('browser e2e: a never-finished background task shows an in-flow stale strip
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'start a background job');
+    await browser.fillSelector('[aria-label="Prompt"]', 'start a background job');
     await browser.pressKey('Enter');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.body.innerText.includes('checks are green')`),
@@ -660,7 +660,7 @@ test('browser e2e: inspector right panel Logs tab streams live core runtime logs
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('button[aria-label="Create conversation"]');
     await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('textarea[aria-label="Prompt"]') !== null`),
+      () => browser.evaluate<boolean>(`document.querySelector('[aria-label="Prompt"]') !== null`),
       { label: 'created session composer ready' },
     );
 
@@ -927,7 +927,7 @@ test('browser e2e: attach image in composer, preview card, send, view lightbox &
       { label: 'Composer shows uploaded image preview and enables send' },
     );
 
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'Review this mockup');
+    await browser.fillSelector('[aria-label="Prompt"]', 'Review this mockup');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
     // Wait for transcript strip and loaded image in user message bubble, plus reply.
@@ -1014,7 +1014,7 @@ test('browser e2e: @ mention picker searches workspace files, inserts mention, a
       { label: 'Composer + menu button visible' },
     );
 
-    // Open + dropdown and click "Mention file" to insert `@`, focus the textarea, and open the file list.
+    // Open + dropdown and click "Mention file" to insert `@`, focus the prompt editor, and open the file list.
     await browser.clickSelector('button[aria-label="Add to prompt"]');
     await browser.waitFor(
       () =>
@@ -1029,14 +1029,14 @@ test('browser e2e: @ mention picker searches workspace files, inserts mention, a
       () =>
         browser.evaluate<boolean>(`(() => {
           const menu = document.querySelector('[role="listbox"][aria-label="Workspace files"]');
-          const ta = document.querySelector('textarea[aria-label="Prompt"]');
-          return menu !== null && (menu.textContent ?? '').includes('README.md') && document.activeElement === ta;
+          const editor = document.querySelector('[aria-label="Prompt"]');
+          return menu !== null && (menu.textContent ?? '').includes('README.md') && document.activeElement === editor;
         })()`),
       { label: 'Workspace files listbox opens cleanly from + Mention file action' },
     );
 
     // Filter down with `@demo` and verify nested file appears.
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'Inspect @demo');
+    await browser.fillSelector('[aria-label="Prompt"]', 'Inspect @demo');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(`(() => {
@@ -1052,16 +1052,34 @@ test('browser e2e: @ mention picker searches workspace files, inserts mention, a
       { label: 'Mention menu filters workspace files by query' },
     );
 
-    // Click the filtered option via real mouse click and confirm `@src/client/composer-demo.tsx` is inserted.
+    // Click the filtered option via real mouse click and confirm `@src/client/composer-demo.tsx` renders as an inline chip inside the prompt.
     await browser.clickSelector('[role="listbox"][aria-label="Workspace files"] [role="option"]');
 
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(`(() => {
-          const ta = document.querySelector('textarea[aria-label="Prompt"]');
-          return ta instanceof HTMLTextAreaElement && ta.value.includes('@src/client/composer-demo.tsx');
+          const editor = document.querySelector('[aria-label="Prompt"]');
+          const chip = editor?.querySelector('[data-ui="composer-reference-chip"]');
+          return (
+            editor !== null &&
+            chip !== null &&
+            (chip.textContent ?? '').includes('composer-demo.tsx') &&
+            (editor.getAttribute('data-prompt-text') ?? '').includes('@src/client/composer-demo.tsx')
+          );
         })()`),
-      { label: 'Selected file path inserted cleanly at cursor' },
+      { label: 'Selected file path inserted cleanly as inline chip at cursor' },
+    );
+
+    // Continue typing right after the inline chip so the prompt reads naturally around it.
+    await browser.send('Input.insertText', { text: 'to be clean' });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`(() => {
+          const editor = document.querySelector('[aria-label="Prompt"]');
+          const raw = editor?.getAttribute('data-prompt-text') ?? '';
+          return raw === 'Inspect @src/client/composer-demo.tsx to be clean';
+        })()`),
+      { label: 'Prose continues cleanly in order after inline mention chip' },
     );
 
     await browser.clickSelector('button[aria-label="Send prompt"]');
@@ -1069,9 +1087,106 @@ test('browser e2e: @ mention picker searches workspace files, inserts mention, a
       () =>
         browser.evaluate<boolean>(`(() => {
           const chip = document.querySelector('[data-file-mention="src/client/composer-demo.tsx"]');
-          return chip !== null && document.body.innerText.includes('The tree has 42 TypeScript files');
+          return (
+            chip !== null &&
+            chip.tagName === 'BUTTON' &&
+            !(chip.textContent ?? '').startsWith('@') &&
+            document.body.innerText.includes('Inspect') &&
+            document.body.innerText.includes('to be clean') &&
+            document.body.innerText.includes('The tree has 42 TypeScript files')
+          );
         })()`),
-      { timeoutMs: 8_000, label: 'Sent file mention renders as styled pill in transcript' },
+      { timeoutMs: 8_000, label: 'Sent file mention renders inline as matched pill in transcript' },
+    );
+
+    assert.deepEqual(browser.errors, []);
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});
+test('browser e2e: line-selection mention on extensionless file keeps typing order and renders matched transcript pill', async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const projectDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-selection-'));
+  t.after(() => rm(projectDir, { recursive: true, force: true }));
+  await writeFile(
+    join(projectDir, 'NOTICE'),
+    Array.from({ length: 14 }, (_, i) => `Line ${i + 1} content here`).join('\n'),
+    'utf8',
+  );
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: e2eSpec({ noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    const session = await createTestSession(booted, { adapterId: 'demo', cwd: projectDir });
+    await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(session.body.id)}`);
+    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="files-browser"]'))`),
+      { label: 'Files browser opens' },
+    );
+    await browser.clickButtonByText('NOTICE', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`Boolean(document.querySelector('button[aria-label="Select line 4"]'))`),
+      { label: 'Extensionless file preview exposes line gutters' },
+    );
+    await browser.clickSelector('button[aria-label="Select line 4"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="code-mention-pill"]'))`),
+      { label: 'Line selection mention pill appears' },
+    );
+    await browser.clickButtonByText('Mention', { rootSelector: '[data-ui="code-mention-pill"]' });
+
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`(() => {
+          const editor = document.querySelector('[aria-label="Prompt"]');
+          return (
+            editor?.getAttribute('data-prompt-text') === '@NOTICE:4 ' &&
+            editor.querySelectorAll('[data-ui="composer-reference-chip"]').length === 1
+          );
+        })()`),
+      { label: 'Line selection inserted as inline composer chip with trailing caret space' },
+    );
+
+    for (const ch of ['h', 'e', 'l', 'l', 'o']) {
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
+    }
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[aria-label="Prompt"]')?.getAttribute('data-prompt-text') === '@NOTICE:4 hello'`,
+        ),
+      { label: 'Typing after line-selection chip preserves character order and caret position' },
+    );
+
+    await browser.clickSelector('button[aria-label="Send prompt"]');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`(() => {
+          const chip = document.querySelector('[data-file-mention="NOTICE"]');
+          return (
+            chip !== null &&
+            chip.tagName === 'BUTTON' &&
+            (chip.textContent ?? '').trim() === 'NOTICE:4' &&
+            document.body.innerText.includes('The tree has 42 TypeScript files')
+          );
+        })()`),
+      { timeoutMs: 8_000, label: 'Sent line-selection mention renders as matched transcript pill' },
     );
 
     assert.deepEqual(browser.errors, []);
@@ -1283,7 +1398,7 @@ test('browser e2e: MCP gear panel & Details inspector show live status, errors, 
     await browser.pressKey('Escape');
 
     // 2. Submitting a turn streams runtime MCP status + errors + tools to both details panel and Details panel.
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'check live mcp');
+    await browser.fillSelector('[aria-label="Prompt"]', 'check live mcp');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
     await openDetailsPanel();
@@ -1720,7 +1835,7 @@ test('browser e2e: prompt draft persists across session switches and reload, and
       label: 'Switched back to First Thread',
     });
     const retainedAfterSwitch = await browser.evaluate<string>(
-      `document.querySelector('[aria-label="Prompt"]')?.value ?? ''`,
+      `document.querySelector('[aria-label="Prompt"]')?.getAttribute('data-prompt-text') ?? ''`,
     );
     assert.equal(retainedAfterSwitch, 'draft retained across switches');
 
@@ -1730,7 +1845,7 @@ test('browser e2e: prompt draft persists across session switches and reload, and
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[aria-label="Prompt"]')?.value === 'draft retained across switches'`,
+          `document.querySelector('[aria-label="Prompt"]')?.getAttribute('data-prompt-text') === 'draft retained across switches'`,
         ),
       { label: 'Draft restored after browser reload' },
     );
@@ -1756,7 +1871,7 @@ test('browser e2e: prompt draft persists across session switches and reload, and
       rootSelector: 'dialog[aria-label="Past prompts"][open]',
     });
     const recalled = await browser.evaluate<string>(
-      `document.querySelector('[aria-label="Prompt"]')?.value ?? ''`,
+      `document.querySelector('[aria-label="Prompt"]')?.getAttribute('data-prompt-text') ?? ''`,
     );
     assert.equal(recalled, 'earlier sent prompt alpha');
 
@@ -2023,7 +2138,7 @@ export function activate(sdk: ClientPluginSdk) {
     assert.ok(cssText.includes('@layer dirijen-plugins'), 'compiled stylesheet emits @layer dirijen-plugins');
 
     // 2. Verify composer interceptor rewrites 'plugin-ping' -> 'plugin-pong' and DisplayTarget renders translated unit.
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'plugin-ping');
+    await browser.fillSelector('[aria-label="Prompt"]', 'plugin-ping');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
     await browser.waitFor(
@@ -2138,7 +2253,7 @@ test('browser e2e: the context meter follows the harness-reported window in real
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('button[aria-label="Create conversation"]');
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'check the context meter');
+    await browser.fillSelector('[aria-label="Prompt"]', 'check the context meter');
     await browser.clickSelector('button[aria-label="Send prompt"]');
 
     // The quiet meter pill reports occupancy %, and its click popover reveals the full 200k window.
@@ -2296,7 +2411,7 @@ test('browser e2e: switching model clears the harness report from the previous t
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // One turn makes the harness report the model it actually ran on.
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'first turn');
+    await browser.fillSelector('[aria-label="Prompt"]', 'first turn');
     await browser.clickSelector('button[aria-label="Send prompt"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.body.innerText.includes('Looking at "first turn"')`),
@@ -2328,7 +2443,7 @@ test('browser e2e: switching model clears the harness report from the previous t
     assert.equal(after?.model, 'claude-opus-4-6');
     assert.equal(after?.activeModel, undefined, 'the old report is gone until the harness reports again');
 
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'second turn');
+    await browser.fillSelector('[aria-label="Prompt"]', 'second turn');
     await browser.clickSelector('button[aria-label="Send prompt"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.body.innerText.includes('Looking at "second turn"')`),
@@ -2423,7 +2538,7 @@ test('browser e2e: context meter updates every turn even when a report omits the
     await browser.goto(booted.server.url);
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('button[aria-label="Create conversation"]');
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'first');
+    await browser.fillSelector('[aria-label="Prompt"]', 'first');
     await browser.clickSelector('button[aria-label="Send prompt"]');
     await browser.waitFor(
       () =>
@@ -2433,7 +2548,7 @@ test('browser e2e: context meter updates every turn even when a report omits the
       { timeoutMs: 8_000, label: 'context meter shows the first turn' },
     );
 
-    await browser.fillSelector('textarea[aria-label="Prompt"]', 'second');
+    await browser.fillSelector('[aria-label="Prompt"]', 'second');
     await browser.clickSelector('button[aria-label="Send prompt"]');
     await browser.waitFor(
       () =>

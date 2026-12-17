@@ -1,11 +1,13 @@
 import { settingsSectionExtensionPoint } from '@dirijen/web-sdk/client';
 import {
+  ChatCircle,
   Keyboard,
   Palette,
   PuzzlePiece,
   ShieldCheck,
   SlidersHorizontal,
   SquaresFour,
+  Wrench,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { HarnessesManagerContent } from '../harnesses/harnesses-manager-page.tsx';
@@ -14,8 +16,10 @@ import {
   AppearanceSettingsPane,
   GeneralSettingsPane,
   PolicySettingsPane,
+  RecallSettingsPane,
   SettingsSectionFrame,
   ShortcutsSettingsPane,
+  ToolsSettingsPane,
 } from './settings-panes.tsx';
 
 /**
@@ -28,7 +32,9 @@ export const BUILTIN_SETTINGS_SECTION_IDS = [
   'general',
   'appearance',
   'harnesses',
+  'tools',
   'policy',
+  'recall',
   'plugins',
   'shortcuts',
 ] as const;
@@ -91,12 +97,28 @@ export function ensureBuiltinSettingsSections(): void {
     () => <HarnessesManagerContent embedded />,
   );
   contribute(
+    'tools',
+    35,
+    'Tools',
+    'Install skills and MCP servers across harnesses.',
+    <Wrench size={15} aria-hidden="true" />,
+    () => <ToolsSettingsPane />,
+  );
+  contribute(
     'policy',
     40,
     'Policy & Rules',
     'Approvals and automated rules.',
     <ShieldCheck size={15} aria-hidden="true" />,
     () => <PolicySettingsPane />,
+  );
+  contribute(
+    'recall',
+    45,
+    'Recall',
+    'Context budget for explicitly mentioned sessions.',
+    <ChatCircle size={15} aria-hidden="true" />,
+    () => <RecallSettingsPane />,
   );
   contribute(
     'plugins',

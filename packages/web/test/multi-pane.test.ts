@@ -498,7 +498,7 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
     { label: 'Clicking target pill focuses Session B pane' },
   );
 
-  await browser.fillSelector('textarea[aria-label="Prompt"]', 'Hello only Session B');
+  await browser.fillSelector('[aria-label="Prompt"]', 'Hello only Session B');
   await browser.clickSelector('button[aria-label="Send prompt"]');
   await browser.waitFor(
     () =>
@@ -610,7 +610,7 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
     deviceScaleFactor: 2,
     mobile: true,
   });
-  await browser.clickSelector('textarea[aria-label="Prompt"]');
+  await browser.clickSelector('[aria-label="Prompt"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
@@ -667,7 +667,7 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
       ),
     { label: 'Mobile pager switches to Session B' },
   );
-  await browser.fillSelector('textarea[aria-label="Prompt"]', 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5');
+  await browser.fillSelector('[aria-label="Prompt"]', 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5');
   await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="0"]');
   await browser.waitFor(
     () =>

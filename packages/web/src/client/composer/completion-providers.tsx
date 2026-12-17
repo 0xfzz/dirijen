@@ -58,9 +58,10 @@ export function createWorkspaceFileProvider(
   client: Pick<SystemApi, 'fsFiles'>,
   session: Pick<Session, 'cwd' | 'workspaceId'> | undefined,
   onQueryResolved?: (query: string) => void,
+  onSelect?: (file: FsFileEntry) => void,
 ): CompletionProvider<FsFileEntry> {
   return {
-    ...createWorkspaceFileProviderLogic(client, session, onQueryResolved),
+    ...createWorkspaceFileProviderLogic(client, session, onQueryResolved, onSelect),
     renderItem: (file) => {
       const parent = parentDirOf(file.relPath);
       return (

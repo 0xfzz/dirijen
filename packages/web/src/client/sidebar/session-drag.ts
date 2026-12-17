@@ -3,11 +3,13 @@ export const SESSION_DRAG_MIME = 'application/x-dirijen-session';
 export interface DraggedSessionPayload {
   sessionId: string;
   sourceWorkspaceId: string;
+  adapterId?: string | undefined;
+  title?: string | undefined;
 }
 
 /** Serialize a dragged conversation identity onto the HTML5 DataTransfer payload. */
 export function writeDraggedSession(dataTransfer: DataTransfer, payload: DraggedSessionPayload): void {
-  dataTransfer.effectAllowed = 'move';
+  dataTransfer.effectAllowed = 'copyMove';
   dataTransfer.setData(SESSION_DRAG_MIME, JSON.stringify(payload));
 }
 
@@ -32,9 +34,17 @@ export function readDraggedSession(
       typeof (parsed as { sessionId?: unknown }).sessionId === 'string' &&
       typeof (parsed as { sourceWorkspaceId?: unknown }).sourceWorkspaceId === 'string'
     ) {
+      const record = parsed as {
+        sessionId: string;
+        sourceWorkspaceId: string;
+        adapterId?: unknown;
+        title?: unknown;
+      };
       return {
-        sessionId: (parsed as { sessionId: string }).sessionId,
-        sourceWorkspaceId: (parsed as { sourceWorkspaceId: string }).sourceWorkspaceId,
+        sessionId: record.sessionId,
+        sourceWorkspaceId: record.sourceWorkspaceId,
+        ...(typeof record.adapterId === 'string' ? { adapterId: record.adapterId } : {}),
+        ...(typeof record.title === 'string' ? { title: record.title } : {}),
       };
     }
   } catch {

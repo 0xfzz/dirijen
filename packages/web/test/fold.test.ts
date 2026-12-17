@@ -1006,3 +1006,36 @@ test('steer.sent reconciles the optimistic echo by clientRequestId', () => {
   assert.equal(messages.length, 1, 'steered prompt does not duplicate');
   assert.equal(messages[0]?.id, 'msg_15');
 });
+
+test('optimistic and submitted user messages retain structured sessionMentions and syntheticText', () => {
+  const folder = createFolder([]);
+  const mention = { sessionId: 'ses_55', title: 'Pi Session Memory Issue', adapterId: 'pi' };
+  folder.appendLocalUserMessage('ses_1', '', undefined, 'req_ref_only', {
+    displayText: '',
+    sessionMentions: [mention],
+    syntheticText: true,
+  });
+  assert.deepEqual(folder.messages()[0]?.sessionMentions, [mention]);
+  assert.equal(folder.messages()[0]?.syntheticText, true);
+
+  folder.apply({
+    stream: 'runtime',
+    seq: 16,
+    at: 3000,
+    sessionId: 'ses_1',
+    event: {
+      type: 'prompt.submitted',
+      sessionId: 'ses_1',
+      turnId: 'turn_9',
+      text: 'See referenced session.',
+      clientRequestId: 'req_ref_only',
+      sessionMentions: [mention],
+      syntheticText: true,
+    } as never,
+  });
+  const messages = folder.messages();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0]?.id, 'msg_16');
+  assert.deepEqual(messages[0]?.sessionMentions, [mention]);
+  assert.equal(messages[0]?.syntheticText, true);
+});

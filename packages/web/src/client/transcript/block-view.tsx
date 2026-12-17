@@ -1,4 +1,4 @@
-import type { Block } from '@dirijen/web-sdk';
+import type { Block, MessagePromptReference, MessageSessionMention } from '@dirijen/web-sdk';
 import type { DisplayInput } from '@dirijen/web-sdk/display';
 import { type ComponentType, memo, useMemo } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
@@ -47,6 +47,10 @@ type BlockRendererMap = {
     linkedDiffs?: readonly DiffBlock[] | undefined;
     /** The carrying message's timestamp; task blocks age themselves from it. */
     startedAt?: number | undefined;
+    /** The session this block belongs to, for session-scoped recovery actions. */
+    sessionId?: string | undefined;
+    sessionMentions?: readonly MessageSessionMention[] | undefined;
+    promptReferences?: readonly MessagePromptReference[] | undefined;
   }>;
 };
 
@@ -79,11 +83,17 @@ export function BuiltInBlockView({
   plain = false,
   linkedDiffs,
   startedAt,
+  sessionId,
+  sessionMentions,
+  promptReferences,
 }: {
   block: Block;
   plain?: boolean;
   linkedDiffs?: readonly DiffBlock[] | undefined;
   startedAt?: number | undefined;
+  sessionId?: string | undefined;
+  sessionMentions?: readonly MessageSessionMention[] | undefined;
+  promptReferences?: readonly MessagePromptReference[] | undefined;
 }) {
   const Renderer = BLOCK_RENDERERS[block.type] as
     | ComponentType<{
@@ -91,12 +101,25 @@ export function BuiltInBlockView({
         plain?: boolean;
         linkedDiffs?: readonly DiffBlock[] | undefined;
         startedAt?: number | undefined;
+        sessionId?: string | undefined;
+        sessionMentions?: readonly MessageSessionMention[] | undefined;
+        promptReferences?: readonly MessagePromptReference[] | undefined;
       }>
     | undefined;
   if (Renderer === undefined) {
     return <UnknownBlockView block={block} />;
   }
-  return <Renderer block={block} plain={plain} linkedDiffs={linkedDiffs} startedAt={startedAt} />;
+  return (
+    <Renderer
+      block={block}
+      plain={plain}
+      linkedDiffs={linkedDiffs}
+      startedAt={startedAt}
+      sessionId={sessionId}
+      sessionMentions={sessionMentions}
+      promptReferences={promptReferences}
+    />
+  );
 }
 
 /**
@@ -109,18 +132,34 @@ export const BlockView = memo(function BlockView({
   plain = false,
   linkedDiffs,
   startedAt,
+  sessionId,
+  sessionMentions,
+  promptReferences,
 }: {
   block: Block;
   plain?: boolean;
   linkedDiffs?: readonly DiffBlock[] | undefined;
   startedAt?: number | undefined;
+  sessionId?: string | undefined;
+  sessionMentions?: readonly MessageSessionMention[] | undefined;
+  promptReferences?: readonly MessagePromptReference[] | undefined;
 }) {
   // A block arrives off the wire, and the wire is not a type system: a malformed
   // payload (`null`, a bare string) must not take the whole thread down.
   if (typeof block !== 'object' || block === null) {
     return <UnknownBlockView block={block} />;
   }
-  return <TranslatedBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} startedAt={startedAt} />;
+  return (
+    <TranslatedBlockView
+      block={block}
+      plain={plain}
+      linkedDiffs={linkedDiffs}
+      startedAt={startedAt}
+      sessionId={sessionId}
+      sessionMentions={sessionMentions}
+      promptReferences={promptReferences}
+    />
+  );
 });
 
 function TranslatedBlockView({
@@ -128,11 +167,17 @@ function TranslatedBlockView({
   plain,
   linkedDiffs,
   startedAt,
+  sessionId,
+  sessionMentions,
+  promptReferences,
 }: {
   block: Block;
   plain: boolean;
   linkedDiffs?: readonly DiffBlock[] | undefined;
   startedAt?: number | undefined;
+  sessionId?: string | undefined;
+  sessionMentions?: readonly MessageSessionMention[] | undefined;
+  promptReferences?: readonly MessagePromptReference[] | undefined;
 }) {
   const input = useMemo<DisplayInput>(
     () => ({
@@ -141,15 +186,31 @@ function TranslatedBlockView({
       kind: block.type,
       surface: 'transcript',
       payload: block,
-      context: { compact: false, plain, ...(startedAt !== undefined ? { startedAt } : {}) },
+      context: {
+        compact: false,
+        plain,
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        ...(sessionId !== undefined ? { sessionId } : {}),
+        ...(sessionMentions !== undefined ? { sessionMentions } : {}),
+        ...(promptReferences !== undefined ? { promptReferences } : {}),
+        ...(linkedDiffs !== undefined ? { linkedDiffs } : {}),
+      },
     }),
-    [block, plain, startedAt],
+    [block, linkedDiffs, plain, promptReferences, sessionId, sessionMentions, startedAt],
   );
   return (
     <DisplayTarget
       input={input}
       fallback={
-        <BuiltInBlockView block={block} plain={plain} linkedDiffs={linkedDiffs} startedAt={startedAt} />
+        <BuiltInBlockView
+          block={block}
+          plain={plain}
+          linkedDiffs={linkedDiffs}
+          startedAt={startedAt}
+          sessionId={sessionId}
+          sessionMentions={sessionMentions}
+          promptReferences={promptReferences}
+        />
       }
     />
   );

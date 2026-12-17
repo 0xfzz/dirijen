@@ -5,6 +5,10 @@
  */
 
 import { buildPromptReference, type PromptReference } from '@dirijen/web-sdk';
+import {
+  buildSessionPromptReferenceFromSession,
+  type SessionMentionSource,
+} from '../composer/completion-logic.ts';
 
 type Listener = () => void;
 
@@ -19,6 +23,21 @@ export function mentionInComposer(reference: PromptReference | string): void {
   if (value === null || value.name.trim() === '') return;
   queue.push(value);
   for (const listener of listeners) listener();
+}
+
+/**
+ * Insert a session reference into the currently focused session's composer.
+ * Used by every session action menu so any session can be mentioned without
+ * first switching to it.
+ */
+export function mentionSessionInActiveComposer(
+  session: SessionMentionSource,
+  titleOverride?: string | undefined,
+): PromptReference | null {
+  const reference = buildSessionPromptReferenceFromSession(session, titleOverride);
+  if (reference === null) return null;
+  mentionInComposer(reference);
+  return reference;
 }
 
 export function subscribeMentions(listener: Listener): () => void {

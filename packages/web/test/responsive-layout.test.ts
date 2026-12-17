@@ -180,7 +180,7 @@ const CHECK_LAYOUT_EXPR = `(() => {
       }
     }
   }
-  const promptInput = document.querySelector('textarea[aria-label="Prompt"]');
+  const promptInput = document.querySelector('[aria-label="Prompt"]');
   if (promptInput) {
     const fs = parseFloat(getComputedStyle(promptInput).fontSize);
     const isTouchOrCompact = vw <= 720 || (vh <= 500 && vw > vh);
@@ -304,7 +304,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     assert.equal(phone390Header.panelPinCount, 1);
 
     // Mobile composer: real Enter keypress inserts a newline instead of submitting
-    await browser.clickSelector('textarea[aria-label="Prompt"]');
+    await browser.clickSelector('[aria-label="Prompt"]');
     await browser.send('Input.insertText', { text: 'first line' });
     await browser.send('Input.dispatchKeyEvent', {
       type: 'keyDown',
@@ -323,14 +323,17 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     });
     await browser.send('Input.insertText', { text: 'second line' });
     const mobileDraft = await browser.evaluate<{ value: string; enterKeyHint: string }>(`(() => {
-      const el = document.querySelector('textarea[aria-label="Prompt"]');
-      return el instanceof HTMLTextAreaElement
-        ? { value: el.value, enterKeyHint: el.enterKeyHint }
+      const el = document.querySelector('[aria-label="Prompt"]');
+      return el instanceof HTMLElement
+        ? {
+            value: el instanceof HTMLTextAreaElement ? el.value : (el.getAttribute('data-prompt-text') ?? ''),
+            enterKeyHint: el.getAttribute('enterkeyhint') ?? '',
+          }
         : { value: '', enterKeyHint: '' };
     })()`);
     assert.equal(mobileDraft.value, 'first line\nsecond line');
     assert.equal(mobileDraft.enterKeyHint, 'enter');
-    await browser.fillSelector('textarea[aria-label="Prompt"]', '');
+    await browser.fillSelector('[aria-label="Prompt"]', '');
 
     // iOS virtual keyboard simulation: offsetTop > 0 + shrunk visualViewport keeps shell + composer pinned cleanly
     const vvCheck = await browser.evaluate<{

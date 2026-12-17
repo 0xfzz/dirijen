@@ -48,6 +48,11 @@ export function useApp(): AppServices {
   return services;
 }
 
+/** Like `useApp`, but returns null in standalone renders/tests without a provider. */
+export function useOptionalApp(): AppServices | null {
+  return useContext(AppContext);
+}
+
 export function useSystemApi(): SystemApi {
   return useApp().client;
 }

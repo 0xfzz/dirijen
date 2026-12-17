@@ -35,14 +35,21 @@ export function createCallSessionSearch(call: SessionSearchCall['call'] | undefi
 
 export function createSessionMentionProvider(
   search: SessionSearchFetcher,
-  opts?: { readonly onSelect?: ((hit: SessionSearchHit) => void) | undefined },
+  opts?: {
+    readonly onSelect?: ((hit: SessionSearchHit) => void) | undefined;
+    readonly activeSession?: SessionSearchHit | undefined;
+  },
 ): CompletionProvider<SessionSearchHit> {
+  const activeSessionId = opts?.activeSession?.sessionId;
   return {
     ...createSessionMentionProviderLogic(search, opts),
     renderItem: (hit) => {
-      const label = hit.title?.trim() || hit.sessionId;
+      const isNative = hit.sessionId.startsWith('native:');
+      const label = hit.title?.trim() || (isNative ? hit.nativeId?.trim() : undefined) || hit.sessionId;
+      const displayId = isNative ? (hit.nativeId ?? hit.sessionId) : hit.sessionId;
       const snippet = hit.snippets?.[0]?.excerpt.trim() ?? '';
       const age = formatRelativeTime(hit.updatedAt);
+      const isActive = activeSessionId !== undefined && hit.sessionId === activeSessionId;
       return (
         <>
           <span className="flex min-w-0 items-center gap-2">
@@ -52,17 +59,29 @@ export function createSessionMentionProvider(
             <span className="min-w-0">
               <span className="block max-w-56 truncate text-ui-xs font-medium text-foreground">{label}</span>
               <span className="block max-w-56 truncate font-mono text-ui-2xs text-muted-foreground">
-                {hit.sessionId}
+                {displayId}
                 {snippet !== '' ? ` · ${snippet}` : ''}
               </span>
             </span>
           </span>
           <span className="flex shrink-0 flex-col items-end gap-0.5">
-            {hit.adapterId !== '' ? (
-              <Badge variant="outline" size="sm" className="shrink-0">
-                {hit.adapterId}
-              </Badge>
-            ) : null}
+            <span className="flex shrink-0 items-center gap-1">
+              {isActive ? (
+                <Badge variant="outline" size="sm" className="shrink-0 text-primary">
+                  Active
+                </Badge>
+              ) : null}
+              {isNative ? (
+                <Badge variant="outline" size="sm" className="shrink-0 text-muted-foreground">
+                  native
+                </Badge>
+              ) : null}
+              {hit.adapterId !== '' ? (
+                <Badge variant="outline" size="sm" className="shrink-0">
+                  {hit.adapterId}
+                </Badge>
+              ) : null}
+            </span>
             {age !== '' ? <span className="text-ui-2xs text-muted-foreground">{age}</span> : null}
           </span>
         </>

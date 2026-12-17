@@ -19,7 +19,7 @@ export interface ActiveAutocomplete<TItem> {
   accept: (item: TItem) => void;
   dismiss: () => void;
   reset: () => void;
-  handleKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => boolean;
+  handleKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => boolean;
 }
 
 export function useProviderAutocomplete<TItem>(
@@ -124,7 +124,7 @@ export function useProviderAutocomplete<TItem>(
   }, []);
 
   const handleKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLTextAreaElement>): boolean => {
+    (event: ReactKeyboardEvent<HTMLElement>): boolean => {
       if (!open) return false;
       if (items.length > 0 && event.key === 'ArrowDown') {
         event.preventDefault();

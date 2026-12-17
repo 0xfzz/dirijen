@@ -75,6 +75,7 @@ export function useOnboardingTarget({
 
   const [workspaceTouched, setWorkspaceTouched] = useState(false);
   const [cwdTouched, setCwdTouched] = useState(false);
+  const modeTouchedRef = useRef(false);
   const [attempted, setAttempted] = useState(false);
   const [loadRefusal, setLoadRefusal] = useState<Refusal | null>(null);
 
@@ -167,6 +168,9 @@ export function useOnboardingTarget({
         if (!live) return;
         setAdapter(declaration);
         setModels(list);
+        if (!modeTouchedRef.current && declaration.permissions.modes.some((entry) => entry.id === 'bypass')) {
+          setMode('bypass');
+        }
       })
       .catch((error: unknown) => {
         if (!live) return;
@@ -229,11 +233,23 @@ export function useOnboardingTarget({
     setModelQuery('');
     setMode('');
     setFreeMode('');
+    modeTouchedRef.current = false;
     setLoadRefusal(null);
+  }, []);
+
+  const selectMode = useCallback((next: string): void => {
+    modeTouchedRef.current = true;
+    setMode(next);
+  }, []);
+
+  const selectFreeMode = useCallback((next: string): void => {
+    modeTouchedRef.current = true;
+    setFreeMode(next);
   }, []);
 
   const cycleMode = useCallback((): void => {
     if (usesFreeMode || modes.length === 0) return;
+    modeTouchedRef.current = true;
     const cycle = ['', ...modes.map((choice) => choice.id)];
     const currentIndex = cycle.indexOf(mode);
     const next = cycle[(currentIndex + 1) % cycle.length] ?? '';
@@ -296,9 +312,9 @@ export function useOnboardingTarget({
     modes,
     usesFreeMode,
     mode,
-    setMode,
+    setMode: selectMode,
     freeMode,
-    setFreeMode,
+    setFreeMode: selectFreeMode,
     chosenMode,
     cycleMode,
     assistantPopoverOpen,

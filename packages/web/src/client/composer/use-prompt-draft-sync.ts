@@ -17,8 +17,35 @@ import {
   writeCachedDraft,
 } from '../lib/prompt-drafts.ts';
 import { getThreadMessages } from '../thread/thread-snapshot-store.ts';
+import type { PromptSurfaceHandle } from './prompt-editor.tsx';
 
 export type PromptDraftClient = Pick<SessionApi, 'getDraft' | 'saveDraft' | 'promptHistory'>;
+
+export type DraftSurfaceTarget = HTMLTextAreaElement | PromptSurfaceHandle;
+
+function isTextarea(target: DraftSurfaceTarget | null): target is HTMLTextAreaElement {
+  return target !== null && 'value' in target;
+}
+
+function focusSurface(target: DraftSurfaceTarget | null): void {
+  target?.focus();
+}
+
+function getSurfaceSelection(
+  target: DraftSurfaceTarget | null,
+  fallback: number,
+): { start: number; end: number } {
+  if (target === null) return { start: fallback, end: fallback };
+  if (isTextarea(target)) {
+    const start = target.selectionStart ?? fallback;
+    return { start, end: target.selectionEnd ?? start };
+  }
+  return target.getSelectionRange();
+}
+
+function setSurfaceSelection(target: DraftSurfaceTarget | null, start: number, end = start): void {
+  target?.setSelectionRange(start, end);
+}
 
 /**
  * Manages composer prompt text, caret position, 300ms debounced server draft
@@ -34,7 +61,7 @@ export function usePromptDraftSync({
   client: PromptDraftClient;
   sessionId: string;
   messages?: readonly Message[] | undefined;
-  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  textareaRef: RefObject<DraftSurfaceTarget | null>;
 }) {
   const initialDraft = useMemo(() => readCachedDraft(sessionId), [sessionId]);
   const [text, setText] = useState(() => initialDraft.text);
@@ -90,8 +117,8 @@ export function usePromptDraftSync({
   );
 
   const resizeTextarea = useCallback(
-    (el: HTMLTextAreaElement | null = textareaRef.current): void => {
-      if (el === null) return;
+    (el: DraftSurfaceTarget | null = textareaRef.current): void => {
+      if (!isTextarea(el)) return;
       el.style.height = 'auto';
       const next = Math.min(192, Math.max(24, el.scrollHeight));
       el.style.height = `${next}px`;
@@ -101,14 +128,18 @@ export function usePromptDraftSync({
 
   const focusWithCaret = useCallback(
     (nextText: string, nextCaret: number): void => {
+      const el = textareaRef.current;
+      if (el !== null && !isTextarea(el)) {
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
       commitDraftText(nextText);
       setCursorPos(nextCaret);
       requestAnimationFrame(() => {
-        const el = textareaRef.current;
-        if (el !== null) {
-          el.focus();
-          el.setSelectionRange(nextCaret, nextCaret);
-          resizeTextarea(el);
+        const current = textareaRef.current;
+        if (current !== null) {
+          focusSurface(current);
+          setSurfaceSelection(current, nextCaret, nextCaret);
+          resizeTextarea(current);
         }
       });
     },
@@ -189,7 +220,7 @@ export function usePromptDraftSync({
   );
 
   const handleHistoryKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    (event: KeyboardEvent<HTMLElement>): boolean => {
       if (
         (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') ||
         event.shiftKey ||
@@ -199,8 +230,7 @@ export function usePromptDraftSync({
       ) {
         return false;
       }
-      const caret = event.currentTarget.selectionStart ?? 0;
-      const selEnd = event.currentTarget.selectionEnd ?? caret;
+      const { start: caret, end: selEnd } = getSurfaceSelection(textareaRef.current, cursorPos);
       const sourceMessages = messagesRef.current ?? getThreadMessages(sessionId);
       const items =
         pastPrompts.length > 0
@@ -231,7 +261,7 @@ export function usePromptDraftSync({
         requestAnimationFrame(() => {
           const el = textareaRef.current;
           if (el) {
-            el.setSelectionRange(0, 0);
+            setSurfaceSelection(el, 0, 0);
             resizeTextarea(el);
           }
         });
@@ -250,7 +280,7 @@ export function usePromptDraftSync({
         requestAnimationFrame(() => {
           const el = textareaRef.current;
           if (el) {
-            el.setSelectionRange(restored.length, restored.length);
+            setSurfaceSelection(el, restored.length, restored.length);
             resizeTextarea(el);
           }
         });
@@ -259,7 +289,7 @@ export function usePromptDraftSync({
 
       return false;
     },
-    [pastPrompts, resizeTextarea, sessionId, text, textareaRef],
+    [cursorPos, pastPrompts, resizeTextarea, sessionId, text, textareaRef],
   );
 
   return useMemo(

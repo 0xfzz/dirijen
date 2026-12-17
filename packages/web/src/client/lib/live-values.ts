@@ -16,8 +16,8 @@ type ModelSource = Pick<Session, 'model' | 'activeModel'>;
 type ModeSource = Pick<Session, 'permissionMode' | 'modeCurrent' | 'availableModes'>;
 type EffortSource = Pick<Session, 'effort' | 'activeEffort' | 'availableEfforts'>;
 
-/** The canonical id the protocol uses for "ask before edits" — harnesses map their own default onto it. */
-const DEFAULT_MODE_ID = 'ask';
+/** Prefer bypass permissions by default when advertised, then ask, then first declared mode. */
+const DEFAULT_MODE_IDS = ['bypass', 'ask'] as const;
 
 /** Strip redundant provider namespace prefixes (`opencode-go/hy4-flash` -> `hy4-flash`). */
 export function displayModelName(raw: string): string {
@@ -55,6 +55,9 @@ export function liveEffortLabel(session: EffortSource | null | undefined): strin
 /** Pick the harness-declared default out of a mode list, never an invented one. */
 export function declaredDefaultMode(modes: readonly ModeLike[] | undefined): string | undefined {
   if (modes === undefined || modes.length === 0) return undefined;
-  const mode = modes.find((entry) => entry.id === DEFAULT_MODE_ID) ?? modes[0];
+  const mode =
+    DEFAULT_MODE_IDS.map((id) => modes.find((entry) => entry.id === id)).find(
+      (entry): entry is ModeLike => entry !== undefined,
+    ) ?? modes[0];
   return mode === undefined ? undefined : (mode.name ?? mode.id);
 }

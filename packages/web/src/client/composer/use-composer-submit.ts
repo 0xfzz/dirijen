@@ -1,7 +1,11 @@
 import {
-  composePromptWithReferences,
+  composePromptTitle,
+  type MessagePromptReference,
+  type MessageSessionMention,
+  orderPromptReferences,
   type PromptBody,
   type PromptReference,
+  relativeReferencePath,
   type Session,
   type UploadedAttachment,
 } from '@dirijen/web-sdk';
@@ -12,8 +16,56 @@ import { useCallback, useState } from 'react';
 import { useSessionSync } from '../hooks/app-context.tsx';
 import { rememberSessionTitle } from '../sidebar/session-title.ts';
 import { type Refusal, refusalOf } from '../thread/controls/refusal.tsx';
+import { sessionReferenceOf } from './completion-logic.ts';
 import type { BusyBehaviour } from './composer-toolbar.tsx';
 import type { DraftAttachment } from './use-attachment-drafts.ts';
+
+export interface OptimisticPromptMeta {
+  readonly displayText?: string | undefined;
+  readonly sessionMentions?: readonly MessageSessionMention[] | undefined;
+  readonly promptReferences?: readonly MessagePromptReference[] | undefined;
+  readonly syntheticText?: boolean | undefined;
+}
+
+function extractPromptReferences(
+  references: readonly PromptReference[],
+  cwd: string | undefined,
+): MessagePromptReference[] {
+  const out: MessagePromptReference[] = [];
+  for (const ref of references) {
+    if (ref.kind === 'session') continue;
+    const rel = relativeReferencePath(ref.path, cwd);
+    out.push({
+      id: ref.id,
+      kind: ref.kind,
+      name: ref.name,
+      detail: ref.detail,
+      path: ref.path,
+      ...(rel !== '' && rel !== ref.path ? { relPath: rel } : {}),
+      ...(ref.token !== '' ? { token: ref.token } : {}),
+      ...(ref.range !== undefined ? { range: ref.range } : {}),
+      ...(ref.context !== undefined ? { context: ref.context } : {}),
+      ...(ref.snippet !== undefined ? { snippet: ref.snippet } : {}),
+    });
+  }
+  return out;
+}
+
+function extractSessionMentions(references: readonly PromptReference[]): MessageSessionMention[] {
+  const out: MessageSessionMention[] = [];
+  const seen = new Set<string>();
+  for (const ref of references) {
+    const ses = sessionReferenceOf(ref);
+    if (ses === null || ses.sessionId.trim() === '' || seen.has(ses.sessionId)) continue;
+    seen.add(ses.sessionId);
+    out.push({
+      sessionId: ses.sessionId,
+      title: ref.name.trim() || ses.sessionId,
+      ...(ses.adapterId ? { adapterId: ses.adapterId } : {}),
+    });
+  }
+  return out;
+}
 
 export type ComposerSubmitClient = Pick<SessionApi, 'rename' | 'prompt' | 'interrupt'>;
 
@@ -91,6 +143,7 @@ export function useComposerSubmit({
     text: string,
     attachments: Array<{ id: string; name: string; mediaType: string }>,
     clientRequestId: string,
+    meta?: OptimisticPromptMeta,
   ) => (() => void) | null;
   /**
    * Restore the COMPLETE pre-submit draft (text + references + ready
@@ -136,11 +189,8 @@ export function useComposerSubmit({
         !composedText.startsWith('/')
       ) {
         const titleSeed =
-          titleSeedText !== ''
-            ? titleSeedText
-            : opts.references.length > 0
-              ? opts.references.map((item) => item.name).join(', ')
-              : opts.attachmentsPayload.map((item) => item.name).join(', ');
+          composePromptTitle(titleSeedText, opts.references) ||
+          opts.attachmentsPayload.map((item) => item.name).join(', ');
         const derived = deriveTitleFromText(titleSeed, 72);
         if (derived !== null) {
           rememberSessionTitle(session.id, derived);
@@ -184,8 +234,23 @@ export function useComposerSubmit({
           ...(nextReferences.length > 0 ? { references: [...nextReferences] } : {}),
         };
         if (opts.clearDraftAfterSuccess) {
+          const orderedRefs = orderPromptReferences(titleSeedText, nextReferences);
+          const sessionMentions = extractSessionMentions(orderedRefs);
+          const promptReferences = extractPromptReferences(orderedRefs, session?.cwd);
+          const hasAnyMention = sessionMentions.length > 0 || promptReferences.length > 0;
+          const hasOnlySyntheticMentionText =
+            titleSeedText.trim() === '' && nextAttachments.length === 0 && hasAnyMention;
+          const optimisticMeta: OptimisticPromptMeta | undefined = hasAnyMention
+            ? {
+                displayText: titleSeedText.trim(),
+                ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
+                ...(promptReferences.length > 0 ? { promptReferences } : {}),
+                ...(hasOnlySyntheticMentionText ? { syntheticText: true } : {}),
+              }
+            : undefined;
           discardOptimistic =
-            onOptimisticSubmit?.(sessionId, nextText, nextAttachments, clientRequestId) ?? null;
+            onOptimisticSubmit?.(sessionId, nextText, nextAttachments, clientRequestId, optimisticMeta) ??
+            null;
           onClearAfterSubmit(titleSeedText);
           onClearReferences();
           onConsumeSubmittedDrafts(opts.submittedKeys);
@@ -227,7 +292,8 @@ export function useComposerSubmit({
       if (sending !== null || uploadingAny || hasAttachmentErrors) return;
       if (trimmed === '' && readyAttachments.length === 0 && references.length === 0) return;
 
-      const composedText = references.length > 0 ? composePromptWithReferences(trimmed, references) : trimmed;
+      const orderedRefs = orderPromptReferences(trimmed, references);
+      const composedText = trimmed;
       const submittedKeys = new Set(readyAttachments.map((item) => item.key));
       const attachmentsPayload = readyAttachments.map((item) => ({
         id: item.uploaded.id,
@@ -239,14 +305,14 @@ export function useComposerSubmit({
       // attachments and their draft keys — restored wholesale on failure.
       const draftSnapshot: ComposerDraftSnapshot = {
         text,
-        references: [...references],
+        references: [...orderedRefs],
         attachments: [...readyAttachments],
         submittedKeys,
       };
 
       dispatchPrompt(composedText, trimmed, {
         onBusy,
-        references,
+        references: orderedRefs,
         attachmentsPayload,
         clearDraftAfterSuccess: true,
         submittedKeys,

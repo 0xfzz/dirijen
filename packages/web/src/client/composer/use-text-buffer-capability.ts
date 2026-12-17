@@ -12,33 +12,42 @@ import { useMemo } from 'react';
 export interface TextBufferBinding {
   /** Current text, as the surface holds it. */
   readonly text: string;
-  /** The live element, for caret reads (may be null before mount). */
-  readonly element: HTMLTextAreaElement | HTMLInputElement | null;
+  /** The live element, for caret reads and focus (may be null before mount). */
+  readonly element: HTMLElement | null;
+  /** Optional custom selection reader for rich inline-chip surfaces. */
+  readonly getSelection?: (() => { start: number; end: number }) | undefined;
   /** Replace the text and put the caret at `caret`. */
   readonly setText: (text: string, caret: number) => void;
   /** Submit the current text; `onBusy` is the caller's queue/steer preference. */
   readonly submit: (opts?: { readonly onBusy?: 'queue' | 'steer' }) => void;
 }
 
-function selectionOf(binding: TextBufferBinding): { start: number; end: number } {
-  const element = binding.element;
-  const start = element?.selectionStart ?? binding.text.length;
-  return { start, end: element?.selectionEnd ?? start };
+function selectionOf(
+  text: string,
+  element: HTMLElement | null,
+  getSelection?: () => { start: number; end: number },
+): { start: number; end: number } {
+  if (getSelection !== undefined) return getSelection();
+  if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
+    const start = element.selectionStart ?? text.length;
+    return { start, end: element.selectionEnd ?? start };
+  }
+  return { start: text.length, end: text.length };
 }
 
 /** One `TextBufferCapability` implementation for every composer-shaped surface. */
 export function useTextBufferCapability(binding: TextBufferBinding): TextBufferCapability {
-  const { text, element, setText, submit } = binding;
+  const { text, element, getSelection, setText, submit } = binding;
 
   return useMemo<TextBufferCapability>(
     () => ({
       getSnapshot: () => {
-        const { start, end } = selectionOf({ text, element, setText, submit });
+        const { start, end } = selectionOf(text, element, getSelection);
         return { text, selectionStart: start, selectionEnd: end };
       },
       replace: (next) => setText(next, next.length),
       insertAtCursor: (chunk) => {
-        const { start, end } = selectionOf({ text, element, setText, submit });
+        const { start, end } = selectionOf(text, element, getSelection);
         setText(`${text.slice(0, start)}${chunk}${text.slice(end)}`, start + chunk.length);
       },
       append: (chunk) => {
@@ -52,6 +61,6 @@ export function useTextBufferCapability(binding: TextBufferBinding): TextBufferC
       submit,
       focus: () => element?.focus(),
     }),
-    [text, element, setText, submit],
+    [text, element, getSelection, setText, submit],
   );
 }

@@ -57,9 +57,17 @@ export function forgetSessionTitle(sessionId: string): void {
  * did not, derive one from the first user prompt (and cache it locally so the
  * sidebar updates immediately too).
  */
-export function sessionTitle(session: Session, messages: readonly Message[]): string {
+/** Title known from the wire session or local cache, without the placeholder. */
+export function sessionKnownTitle(session: Session): string | undefined {
   const title = session.title;
   if (title !== undefined && title.trim() !== '') return title.trim();
+  const cached = cachedSessionTitle(session.id);
+  return cached !== undefined && cached.trim() !== '' ? cached.trim() : undefined;
+}
+
+export function sessionTitle(session: Session, messages: readonly Message[]): string {
+  const known = sessionKnownTitle(session);
+  if (known !== undefined) return known;
 
   for (const message of messages) {
     if (message.sessionId !== session.id) continue;
@@ -74,14 +82,12 @@ export function sessionTitle(session: Session, messages: readonly Message[]): st
     }
   }
 
-  return cachedSessionTitle(session.id) ?? 'Untitled conversation';
+  return 'Untitled conversation';
 }
 
 /** Display title for sidebar lists where only `Session` (plus local cache) is available. */
 export function sessionListTitle(session: Session): string {
-  const title = session.title;
-  if (title !== undefined && title.trim() !== '') return title.trim();
-  return cachedSessionTitle(session.id) ?? 'Untitled conversation';
+  return sessionKnownTitle(session) ?? 'Untitled conversation';
 }
 
 /** The one-word state a session shows, in the shell's vocabulary. */

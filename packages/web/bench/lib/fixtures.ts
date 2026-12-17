@@ -301,6 +301,20 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       listNative: async () => [],
       commands: async () => [],
       mcpServers: async () => [],
+      inspectIntegrations: async (_id, opts) =>
+        opts.targets.map((target) => ({
+          id: target.id,
+          kind: target.kind,
+          installed: false,
+          supported: true,
+        })),
+      installIntegration: async (_id, opts) => ({
+        id: opts.target.id,
+        kind: opts.target.kind,
+        installed: true,
+        supported: true,
+        upToDate: true,
+      }),
     },
     sessions: {
       create: async (init) =>
@@ -432,6 +446,37 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       rollback: async () => {},
       importNative: async () => seedSession(),
       nativeHistory: async () => ({ messages: [], hasMore: false }),
+      view: async () => ({
+        sessionId: 'bench',
+        view: 'brief' as const,
+        source: 'dirijen-log' as const,
+        projectionHeadSeq: 0,
+        markdown: '',
+        lines: [],
+        pointers: [],
+        totalLines: 0,
+        tokens: 0,
+        truncated: false,
+      }),
+      resolvePointer: async (pointer) => ({
+        sessionId: pointer.sessionId,
+        source: 'dirijen-log' as const,
+        projectionHeadSeq: 0,
+        currentHeadSeq: 0,
+        startLine: pointer.startLine,
+        endLine: pointer.endLine,
+        lines: [],
+        markdown: '',
+        stale: false,
+        truncated: false,
+      }),
+      recallPreview: async (_id, opts) => ({
+        query: opts?.query ?? '',
+        candidates: [],
+        totalTokens: 0,
+      }),
+      recallStats: async () => ({ sessions: sessions.size, chunks: 0 }),
+      rebuildRecallIndex: async () => ({ sessions: sessions.size, chunks: 0 }),
       setConfig: async (id) => {
         const s = sessions.get(id);
         if (!s) throw Object.assign(new Error(`Session not found: ${id}`), { code: 'NOT_FOUND' });

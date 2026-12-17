@@ -11,6 +11,7 @@ import { useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react
 import { Button, Overridable, SegmentedControl, Select, SelectItem, Slot } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, SignOut } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import { useOptionalApp } from '../hooks/app-context.tsx';
 import { PolicyPanel } from '../panels/policy-panel.tsx';
 import {
   applyRegisteredThemeClasses,
@@ -26,6 +27,7 @@ import {
   type PaneSwipeMode,
   savePaneSwipeMode,
 } from '../thread/pane-swipe-intent.ts';
+import { HarnessToolsPanel } from './harness-tools-panel.tsx';
 import { useSettingsHost } from './settings-host.tsx';
 
 export function SettingRow({
@@ -119,6 +121,79 @@ export function GeneralSettingsPane() {
           />
         ) : null}
       </div>
+    </div>
+  );
+}
+
+export function RecallSettingsPane() {
+  const app = useOptionalApp();
+  const [maxTokens, setMaxTokens] = useState('1200');
+  const [saved, setSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (app === null) return;
+    let cancelled = false;
+    void app.client
+      .recallConfig()
+      .then((config) => {
+        if (cancelled) return;
+        if (config.maxTokens !== undefined) setMaxTokens(String(config.maxTokens));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [app]);
+
+  const saveMaxTokens = (value: number): void => {
+    if (app === null) return;
+    setMaxTokens(String(value));
+    void app.client
+      .updateRecallConfig({ maxTokens: value })
+      .then(() => setSaved('Saved'))
+      .catch(() => setSaved('Could not save'));
+  };
+
+  return (
+    <div className="space-y-4">
+      <PaneHeading
+        title="Recall"
+        description="Sessions are recalled only when you mention or drag them into the composer."
+      />
+      <div className="divide-y divide-border/70">
+        <SettingRow
+          title="Context token budget"
+          description="Total token budget for context attached to a mentioned session."
+          control={
+            <Select
+              aria-label="Recall token budget"
+              value={maxTokens}
+              onValueChange={(value) => saveMaxTokens(Math.max(120, Number(value)))}
+              align="end"
+              className="w-full compact:w-32"
+            >
+              {['600', '1200', '2400', '4000'].map((value) => (
+                <SelectItem key={value} value={value}>
+                  {value}
+                </SelectItem>
+              ))}
+            </Select>
+          }
+        />
+      </div>
+      {saved !== null ? <div className="text-ui-2xs text-muted-foreground">{saved}</div> : null}
+    </div>
+  );
+}
+
+export function ToolsSettingsPane() {
+  return (
+    <div className="space-y-4">
+      <PaneHeading
+        title="Tools"
+        description="Install built-in Dirijen skills and MCP servers across every harness."
+      />
+      <HarnessToolsPanel />
     </div>
   );
 }

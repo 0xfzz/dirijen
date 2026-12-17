@@ -707,7 +707,7 @@ export async function runRemoteBrowserMetrics(
       }
       await sleep(150);
       const typeStartedAt = await page.evaluate<number>('performance.now()');
-      await page.clickSelector('textarea[aria-label="Prompt"]');
+      await page.clickSelector('[aria-label="Prompt"]');
       const typeChars = 'typing-check';
       for (const ch of typeChars) {
         await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text: ch, key: ch });
@@ -731,7 +731,7 @@ export async function runRemoteBrowserMetrics(
         return paths;
       })()`);
       const typedValue = await page.evaluate<string>(
-        `document.querySelector('textarea[aria-label="Prompt"]')?.value ?? ''`,
+        `document.querySelector('[aria-label="Prompt"]')?.getAttribute('data-prompt-text') ?? ''`,
       );
       pageMetrics.push(
         makeMetric({
@@ -748,7 +748,7 @@ export async function runRemoteBrowserMetrics(
 
       // ---- Optimistic prompt -> ack -> first token -----------------------
       const promptToken = `remote-opt-${profile.id}-${Date.now()}`;
-      await page.fillSelector('textarea[aria-label="Prompt"]', promptToken);
+      await page.fillSelector('[aria-label="Prompt"]', promptToken);
       await page.evaluate(`(() => {
         window.__promptSendAt = 0;
         window.__optimisticAt = 0;

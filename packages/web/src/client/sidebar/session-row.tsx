@@ -17,6 +17,7 @@ import {
 import { folderName, formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
+  At,
   CircleNotch,
   Columns,
   DotsThreeVertical,
@@ -29,9 +30,10 @@ import {
   WarningOctagon,
 } from '@phosphor-icons/react';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { mentionSessionInActiveComposer } from '../lib/composer-mention.ts';
 import { HarnessGlyph, useHarnessMeta } from '../lib/harness-meta.tsx';
 import { writeDraggedSession } from './session-drag.ts';
-import { sessionListTitle, sessionStateLabel } from './session-title.ts';
+import { sessionKnownTitle, sessionListTitle, sessionStateLabel } from './session-title.ts';
 import { useSidebarActions } from './sidebar-context.tsx';
 
 interface SessionRowItemProps {
@@ -131,13 +133,7 @@ export function SessionRowItem({
       : workspaces.filter((candidate) => candidate.id !== workspace.id);
   const canDrag = onMoveSessionToWorkspace !== undefined;
   const canGroupToPane = onAssignSessionToPane !== undefined || onCreatePane !== undefined;
-  const hasMenu =
-    onOpenInPane !== undefined ||
-    canGroupToPane ||
-    onRenameSession !== undefined ||
-    otherWorkspaces.length > 0 ||
-    onArchiveSession !== undefined ||
-    onDeleteSession !== undefined;
+  const hasMenu = true;
 
   return (
     <li
@@ -177,7 +173,13 @@ export function SessionRowItem({
               onDragStart={
                 canDrag
                   ? (event) => {
-                      const payload = { sessionId: session.id, sourceWorkspaceId: workspace.id };
+                      const knownTitle = sessionKnownTitle(session);
+                      const payload = {
+                        sessionId: session.id,
+                        sourceWorkspaceId: workspace.id,
+                        adapterId: session.adapterId,
+                        ...(knownTitle !== undefined ? { title: knownTitle } : {}),
+                      };
                       writeDraggedSession(event.dataTransfer, payload);
                       onSessionDragStart(payload);
                     }
@@ -261,21 +263,34 @@ export function SessionRowItem({
                           <DotsThreeVertical size={14} aria-hidden="true" />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-48">
+                      <DropdownMenuContent align="end" className="w-52">
+                        <DropdownMenuItem
+                          data-ui="session-mention-in-active"
+                          onSelect={() => {
+                            mentionSessionInActiveComposer(session, sessionKnownTitle(session));
+                            onNavigated?.();
+                          }}
+                        >
+                          <At size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <span>Mention in active session</span>
+                        </DropdownMenuItem>
                         {onOpenInPane === undefined ? null : (
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              onOpenInPane(session.id);
-                              onNavigated?.();
-                            }}
-                          >
-                            <Columns
-                              size={14}
-                              className="shrink-0 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span>Open in split pane</span>
-                          </DropdownMenuItem>
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                onOpenInPane(session.id);
+                                onNavigated?.();
+                              }}
+                            >
+                              <Columns
+                                size={14}
+                                className="shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                              <span>Open in split pane</span>
+                            </DropdownMenuItem>
+                          </>
                         )}
                         {onOpenInPane !== undefined || canGroupToPane ? <DropdownMenuSeparator /> : null}
                         {onRenameSession === undefined ? null : (

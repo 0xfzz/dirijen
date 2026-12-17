@@ -56,6 +56,13 @@ test('declared default mode is concrete whenever the harness declared modes', ()
     'Ask before edits',
   );
   assert.equal(declaredDefaultMode([{ id: 'accept', name: 'Accept edits' }]), 'Accept edits');
+  assert.equal(
+    declaredDefaultMode([
+      { id: 'ask', name: 'Ask before edits' },
+      { id: 'bypass', name: 'Bypass' },
+    ]),
+    'Bypass',
+  );
   assert.equal(liveModeLabel(session(), declaredDefaultMode([{ id: 'ask', name: 'Ask' }])), 'Ask');
   assert.equal(liveModeLabel(session()), HARNESS_DEFAULT_LABEL);
 });

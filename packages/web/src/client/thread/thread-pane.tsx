@@ -587,13 +587,14 @@ export function ThreadPane({
                 sessionId={activeSession.id}
                 session={activeSession}
                 busy={sessionIsBusy(activeSession.state)}
-                onOptimisticSubmit={(sid, text, attachments, clientRequestId) => {
+                onOptimisticSubmit={(sid, text, attachments, clientRequestId, meta) => {
                   const optimistic = appendOptimisticUserMessage(
                     events,
                     sid,
                     text,
                     attachments.map((a) => ({ id: a.id, name: a.name, mediaType: a.mediaType })),
                     clientRequestId,
+                    meta,
                   );
                   return optimistic === null ? null : () => optimistic.discard();
                 }}

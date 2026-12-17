@@ -11,6 +11,7 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { clampFloatingAnchor } from '@/lib/mention-anchor.ts';
+import { clampMentionSnippet } from './code-preview-perf.ts';
 
 interface SelectionTarget {
   readonly owner: Element;
@@ -236,7 +237,7 @@ export function SelectionMentionAction() {
     kind: 'selection',
     label: target.label,
     context: target.context,
-    text: target.text,
+    text: clampMentionSnippet(target.text),
   });
   if (reference === null) return null;
 

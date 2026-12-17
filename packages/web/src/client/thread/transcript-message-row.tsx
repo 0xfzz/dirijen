@@ -1,4 +1,10 @@
-import type { Block, Message } from '@dirijen/web-sdk';
+import {
+  type Block,
+  findReferenceTokenIndex,
+  type Message,
+  type MessagePromptReference,
+  type MessageSessionMention,
+} from '@dirijen/web-sdk';
 import {
   AttachmentStrip,
   Badge,
@@ -7,17 +13,31 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   CopyButton,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  renderFileGlyph,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowBendUpLeft, CaretRight, CircleNotch, Info } from '@phosphor-icons/react';
+import {
+  ArrowBendUpLeft,
+  CaretRight,
+  ChatCircle,
+  CircleNotch,
+  Code,
+  GitDiff,
+  Info,
+} from '@phosphor-icons/react';
 import { memo, useEffect, useState } from 'react';
+import { findSessionMentionTokens, sessionMentionToken } from '../composer/completion-logic.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { displayModelName } from '../lib/live-values.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
+import { navigate } from '../router/use-route.ts';
 import { BlockView } from '../transcript/block-view.tsx';
 import { usageNumber } from '../transcript/status.ts';
 import {
@@ -36,11 +56,13 @@ function ActivityGroup({
   blocks,
   diffsByToolId,
   startedAt,
+  sessionId,
 }: {
   blocks: readonly Block[];
   diffsByToolId: ReadonlyMap<string, readonly DiffBlock[]>;
   /** The carrying message's timestamp, for ageing its running tasks. */
   startedAt?: number | undefined;
+  sessionId?: string | undefined;
 }) {
   const hasAttention = blocks.some(isActiveOrFailed);
   const [open, setOpen] = useState(hasAttention);
@@ -132,6 +154,7 @@ function ActivityGroup({
             block={block}
             linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
             startedAt={startedAt}
+            sessionId={sessionId}
           />
         ))}
         {remainingCount > 0 ? (
@@ -187,6 +210,133 @@ function formatUsageSummary(block: Extract<Block, { type: 'usage' }>): string | 
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
+function promptReferenceRangeSuffix(range: MessagePromptReference['range']): string {
+  if (range === undefined) return '';
+  return range.start === range.end ? `:${range.start}` : `:${range.start}-${range.end}`;
+}
+
+function promptReferenceLeaf(path: string): string {
+  const parts = path.split(/[\\/]/).filter((part) => part !== '');
+  return parts[parts.length - 1] ?? path;
+}
+
+function PromptReferencesStrip({ references }: { references: readonly MessagePromptReference[] }) {
+  return (
+    <div
+      data-ui="message-prompt-references"
+      className="flex max-w-full flex-wrap items-center justify-end gap-1.5"
+    >
+      {references.map((ref) => {
+        const suffix = promptReferenceRangeSuffix(ref.range);
+        const displayLabel = ref.relPath ? `${ref.relPath}${suffix}` : ref.name;
+        const snippetLines = ref.snippet ? ref.snippet.split('\n').length : 0;
+        const icon =
+          ref.kind === 'git-diff' ? (
+            <GitDiff size={13} className="shrink-0 text-warning" aria-hidden="true" />
+          ) : ref.kind === 'selection' ? (
+            <Code size={13} className="shrink-0 text-primary" aria-hidden="true" />
+          ) : (
+            renderFileGlyph(
+              { name: promptReferenceLeaf(ref.path || ref.name) },
+              13,
+              'shrink-0 text-muted-foreground',
+            )
+          );
+
+        return (
+          <Popover key={ref.id}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                data-ui="message-prompt-reference"
+                title={ref.detail}
+                className="h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 text-ui-xs font-normal text-foreground shadow-elev-1 hover:bg-muted/60"
+              >
+                {icon}
+                <span className="max-w-64 truncate font-mono font-medium text-foreground">
+                  {displayLabel}
+                </span>
+                {ref.context ? (
+                  <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                    {ref.context}
+                  </Badge>
+                ) : snippetLines > 1 ? (
+                  <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                    {snippetLines}L
+                  </Badge>
+                ) : null}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent side="top" align="end" className="w-[min(26rem,calc(100vw-24px))] p-3">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant="secondary" size="sm" className="text-ui-2xs">
+                    {ref.kind === 'selection'
+                      ? 'Code selection'
+                      : ref.kind === 'git-diff'
+                        ? 'Git diff'
+                        : 'File'}
+                  </Badge>
+                  {ref.context ? (
+                    <Badge variant="outline" size="sm" className="font-mono text-ui-2xs">
+                      {ref.context}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="truncate font-mono text-ui-xs font-medium text-foreground" title={ref.detail}>
+                  {displayLabel}
+                </div>
+                {ref.snippet ? (
+                  <pre className="max-h-60 overflow-auto rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground">
+                    {ref.snippet}
+                  </pre>
+                ) : (
+                  <div className="text-ui-xs text-muted-foreground">
+                    Referenced file path attached to prompt.
+                  </div>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+        );
+      })}
+    </div>
+  );
+}
+
+function SessionMentionsStrip({ mentions }: { mentions: readonly MessageSessionMention[] }) {
+  return (
+    <div
+      data-ui="message-session-mentions"
+      className="flex max-w-full flex-wrap items-center justify-end gap-1.5"
+    >
+      {mentions.map((mention) => (
+        <Button
+          key={mention.sessionId}
+          type="button"
+          variant="outline"
+          size="xs"
+          data-ui="message-session-mention"
+          data-session-id={mention.sessionId}
+          title={`Open session ${mention.title} (${mention.sessionId})`}
+          onClick={() => navigate({ kind: 'session', sessionId: mention.sessionId })}
+          className="h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 text-ui-xs font-normal text-foreground shadow-elev-1 hover:bg-muted/60"
+        >
+          <ChatCircle size={13} className="shrink-0 text-info" aria-hidden="true" />
+          <span className="max-w-56 truncate font-medium text-foreground">{mention.title}</span>
+          {mention.adapterId ? (
+            <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+              {mention.adapterId}
+            </Badge>
+          ) : null}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export const MessageRow = memo(function MessageRow({
   message,
   resolveAttachmentUrl,
@@ -199,9 +349,33 @@ export const MessageRow = memo(function MessageRow({
 
   const attachments = message.attachments ?? [];
   const hasAttachments = attachments.length > 0;
-  const hideSyntheticBody = isUser && hasAttachments && message.syntheticText === true;
+  const sessionMentions = message.sessionMentions ?? [];
+  const hasSessionMentions = sessionMentions.length > 0;
+  const promptReferences = message.promptReferences ?? [];
+  const hasPromptReferences = promptReferences.length > 0;
+  const hideSyntheticBody =
+    isUser && (hasAttachments || hasSessionMentions || hasPromptReferences) && message.syntheticText === true;
 
   const plainText = messagePlainText(message);
+  const inlineSessionTokens = isUser && !hideSyntheticBody ? findSessionMentionTokens(plainText) : [];
+  const nonInlineSessionMentions =
+    inlineSessionTokens.length === 0
+      ? sessionMentions
+      : sessionMentions.filter(
+          (m) =>
+            !inlineSessionTokens.some(
+              (tok) => tok.sessionId === m.sessionId || tok.raw === sessionMentionToken(m.title),
+            ),
+        );
+  const nonInlinePromptReferences =
+    !isUser || hideSyntheticBody
+      ? promptReferences
+      : promptReferences.filter((ref) => {
+          const tok = ref.token ?? `@${ref.name}`;
+          return tok === '' || findReferenceTokenIndex(plainText, tok) < 0;
+        });
+  const showStripMentions =
+    isUser && (nonInlineSessionMentions.length > 0 || nonInlinePromptReferences.length > 0);
   const trailingBlock = message.blocks.at(-1);
   const trailingUsage =
     !isUser && trailingBlock !== undefined && trailingBlock.type === 'usage' ? trailingBlock : null;
@@ -247,6 +421,17 @@ export const MessageRow = memo(function MessageRow({
               </div>
             ) : null}
 
+            {showStripMentions ? (
+              <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
+                {nonInlineSessionMentions.length > 0 ? (
+                  <SessionMentionsStrip mentions={nonInlineSessionMentions} />
+                ) : null}
+                {nonInlinePromptReferences.length > 0 ? (
+                  <PromptReferencesStrip references={nonInlinePromptReferences} />
+                ) : null}
+              </div>
+            ) : null}
+
             {hasAttachments ? (
               <AttachmentStrip
                 variant="transcript"
@@ -277,8 +462,16 @@ export const MessageRow = memo(function MessageRow({
                   <div className="text-ui-sm text-muted-foreground">(empty message)</div>
                 ) : isUser || segments === null ? (
                   message.blocks.map((block, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
-                    <BlockView key={index} block={block} plain startedAt={message.at} />
+                    <BlockView
+                      // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
+                      key={index}
+                      block={block}
+                      plain
+                      startedAt={message.at}
+                      sessionId={message.sessionId}
+                      sessionMentions={hasSessionMentions ? sessionMentions : undefined}
+                      promptReferences={hasPromptReferences ? promptReferences : undefined}
+                    />
                   ))
                 ) : (
                   segments.map((seg) =>
@@ -288,6 +481,7 @@ export const MessageRow = memo(function MessageRow({
                         blocks={seg.blocks}
                         diffsByToolId={diffsByToolId}
                         startedAt={message.at}
+                        sessionId={message.sessionId}
                       />
                     ) : (
                       <BlockView
@@ -297,6 +491,7 @@ export const MessageRow = memo(function MessageRow({
                           seg.block.type === 'tool_call' ? diffsByToolId.get(seg.block.id) : undefined
                         }
                         startedAt={message.at}
+                        sessionId={message.sessionId}
                       />
                     ),
                   )
@@ -333,9 +528,9 @@ export const MessageRow = memo(function MessageRow({
                   </Tooltip>
                 ) : null}
               </div>
-            ) : isUser && (timeText !== '' || plainText !== '') ? (
+            ) : isUser && (timeText !== '' || (plainText !== '' && !hideSyntheticBody)) ? (
               <div className="mt-1 flex items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
-                {plainText !== '' ? (
+                {plainText !== '' && !hideSyntheticBody ? (
                   <Button
                     type="button"
                     variant="ghost"
