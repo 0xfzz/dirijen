@@ -116,12 +116,42 @@ export type {
 } from './contract/events.ts';
 export { AGENT_EVENT_TYPES, TOOL_KINDS, toDirijenEvent } from './contract/events.ts';
 export type {
+  IntegrationInspectOptions,
+  IntegrationInstallOptions,
+  IntegrationKind,
+  IntegrationStatus,
+  IntegrationTarget,
+} from './contract/integrations.ts';
+export type {
   McpServerConnectionState,
   McpServerSource,
   McpServerStatus,
 } from './contract/mcp.ts';
 export { mergeMcpStatus } from './contract/mcp.ts';
 export type { Block, MessageRole } from './contract/message.ts';
+export type {
+  MessageRecall,
+  PointerResolution,
+  PromptContextReference,
+  PromptRecallOption,
+  RecallAppliedEvent,
+  RecallCandidate,
+  RecallConfig,
+  RecallPreview,
+  RecallPreviewCandidate,
+  RecallProvider,
+  RecallProviderContext,
+  RecallRanker,
+  RecallReference,
+  RecallScope,
+  RecallSkippedEvent,
+  RecallSource,
+  RecallStats,
+  SessionView,
+  SessionViewKind,
+  SessionViewOptions,
+  ViewPointer,
+} from './contract/recall.ts';
 export type { HarnessState, ReportedState } from './contract/state.ts';
 export {
   HARNESS_STATES,

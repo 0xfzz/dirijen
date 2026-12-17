@@ -13,8 +13,28 @@ import type { AdapterInfo, Attachment, EffortLevel, McpServerSpec, PermissionMod
 import type { Acceptance, AttentionKind, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { ConfigOption, DirijenEvent, EventFilter, QuotaWindow, Usage } from './events.ts';
+import type {
+  IntegrationInspectOptions,
+  IntegrationInstallOptions,
+  IntegrationStatus,
+} from './integrations.ts';
 import type { McpServerStatus } from './mcp.ts';
 import type { Message, MessageOpts } from './message.ts';
+import type {
+  PointerResolution,
+  PromptContextReference,
+  PromptRecallOption,
+  RecallConfig,
+  RecallPreview,
+  RecallProvider,
+  RecallRanker,
+  RecallScope,
+  RecallStats,
+  SessionView,
+  SessionViewKind,
+  SessionViewOptions,
+  ViewPointer,
+} from './recall.ts';
 import type { HarnessState } from './state.ts';
 
 export type { Message, MessageOpts } from './message.ts';
@@ -249,6 +269,12 @@ export interface PromptOpts {
    * Purely correlational: the runtime never interprets it beyond echoing.
    */
   clientRequestId?: string;
+  /** Per-turn recall tuning; recall runs only for explicit `context` references. */
+  recall?: PromptRecallOption;
+  /** Explicit server-resolved session references (e.g. `@session:` mentions). */
+  context?: PromptContextReference[];
+  /** Outbound-only structured file, snippet, or diff context prepended to the agent prompt. */
+  referencedContext?: string;
 }
 
 /** Everything `fork()` may override; the rest is inherited from the parent. */
@@ -288,12 +314,22 @@ export interface SessionSearchQuery {
   adapterId?: string;
   cwd?: string;
   limit?: number;
+  /** Default keyword/FTS; regex runs safe VCC-style grep over compiled IR. */
+  mode?: 'keyword' | 'regex';
+  pattern?: string;
+  scope?: RecallScope;
+  excludeSessionId?: string;
+  minScore?: number;
+  now?: number;
 }
 
 export interface SessionSnippet {
   seq: number;
   role: string;
   excerpt: string;
+  pointer?: ViewPointer;
+  blockType?: string;
+  line?: number;
 }
 
 export interface SessionSearchHit {
@@ -312,6 +348,10 @@ export interface SessionDigestOpts {
   aroundSeq?: number;
   maxChars?: number;
   lastTurns?: number;
+  view?: SessionViewKind;
+  grep?: string;
+  maxTokens?: number;
+  lines?: { start: number; end: number };
 }
 
 export interface SessionDigest {
@@ -323,6 +363,11 @@ export interface SessionDigest {
   markdown: string;
   chars: number;
   truncated: boolean;
+  view?: SessionViewKind;
+  pointers?: ViewPointer[];
+  projectionHeadSeq?: number;
+  tokens?: number;
+  redactionCount?: number;
 }
 
 export interface AttentionFilter {
@@ -367,6 +412,12 @@ export interface DirijenOptions {
   strict?: boolean;
   /** Default no-answer policy when a session does not set one (ch. 9 §9.7). */
   onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  /** Cross-session recall configuration (explicit mentions only). */
+  recall?: RecallConfig;
+  /** Optional plugin recall candidate providers (run alongside local search). */
+  recallProviders?: RecallProvider[];
+  /** Optional plugin rankers applied to automatic-recall candidates. */
+  recallRankers?: RecallRanker[];
   /**
    * How long an interrupted long-lived session gets to unwind before its harness
    * is closed. Default 5000 ms.
@@ -471,6 +522,16 @@ export interface Dirijen {
      * Config-discovered MCP servers for `cwd` before a session exists.
      */
     mcpServers(id: string, opts?: { cwd?: string }): Promise<McpServerStatus[]>;
+    /**
+     * Inspect whether host-supplied skills/MCP servers are installed for this
+     * harness. Adapters without the hook report `supported: false`.
+     */
+    inspectIntegrations(id: string, opts: IntegrationInspectOptions): Promise<IntegrationStatus[]>;
+    /**
+     * Persist one host integration into the harness's user-level configuration.
+     * Refuses when the adapter does not support integrations.
+     */
+    installIntegration(id: string, opts: IntegrationInstallOptions): Promise<IntegrationStatus>;
   };
   sessions: {
     create(init: CreateSession): Promise<Session>;
@@ -518,8 +579,16 @@ export interface Dirijen {
      */
     resumeLatest(filter?: SessionFilter): Promise<Session>;
     interrupt(id: string): Promise<void>;
-    /** `opts.clientRequestId` is echoed on the `steer.sent` event (see `PromptOpts`). */
-    steer(id: string, text: string, opts?: Pick<PromptOpts, 'clientRequestId'>): Promise<void>;
+    /**
+     * Send a follow-up into the running turn. `opts` accepts the same explicit
+     * `context` / `recall` options as `prompt` (explicit session references only),
+     * and `opts.clientRequestId` is echoed on the `steer.sent` event.
+     */
+    steer(
+      id: string,
+      text: string,
+      opts?: Pick<PromptOpts, 'clientRequestId' | 'context' | 'referencedContext' | 'recall'>,
+    ): Promise<void>;
     resume(id: string): Promise<Session>;
     close(id: string): Promise<void>;
     /** The transcript — a projection of the event stream (FR-9). */
@@ -587,10 +656,30 @@ export interface Dirijen {
      * event log is not rewritten, so the history stays in the log.
      */
     delete(id: string): Promise<void>;
-    /** Search past sessions by keyword (ranked, with snippets). */
+    /** Search past sessions by keyword or safe regex (ranked, with pointers/snippets). */
     search(query: SessionSearchQuery): Promise<SessionSearchHit[]>;
     /** A compact, budget-bounded digest of one session's transcript. */
     recall(id: string, opts?: SessionDigestOpts): Promise<SessionDigest>;
+    /** Compile one session into a VCC-style view with stable full-view pointers. */
+    view(id: string, opts?: SessionViewOptions): Promise<SessionView>;
+    /** Resolve a full-view line pointer, marking stale versions instead of guessing. */
+    resolvePointer(
+      pointer: ViewPointer,
+      opts?: { maxTokens?: number; contextLines?: number },
+    ): Promise<PointerResolution>;
+    /** Preview recall candidates for a draft query without injecting. */
+    recallPreview(
+      id: string,
+      opts?: SessionViewOptions & {
+        maxSessions?: number;
+        maxTokens?: number;
+        scope?: RecallScope;
+      },
+    ): Promise<RecallPreview>;
+    /** Local recall index diagnostics (row counts, source coverage). */
+    recallStats(): Promise<RecallStats>;
+    /** Rebuild the derived recall/FTS index from the event log. */
+    rebuildRecallIndex(): Promise<RecallStats>;
     /** Projected messages plus the newest retained sequence, in one read. */
     snapshot(id: string, opts?: MessageOpts): Promise<{ messages: Message[]; headSeq: number }>;
   };

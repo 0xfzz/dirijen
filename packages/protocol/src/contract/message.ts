@@ -10,6 +10,7 @@
  */
 import type { AttentionKind, AttentionOption, AttentionOutcome, Question } from './attention.ts';
 import type { FailureClass, ToolKind, ToolLocation, ToolStatus, Usage } from './events.ts';
+import type { MessageRecall } from './recall.ts';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 
@@ -30,6 +31,8 @@ export type Block =
       title?: string;
       kind?: ToolKind;
       locations?: ToolLocation[];
+      /** Adapter hint: hide this internal/bookkeeping call from brief outlines. */
+      briefHidden?: boolean;
       /** Streamed output for the call, in arrival order. */
       output?: string;
     }
@@ -100,6 +103,8 @@ export interface Message {
   turnId?: string;
   /** Set on a subagent's messages, so they are kept apart from the main thread. */
   agentId?: string;
+  /** Automatic-recall annotation replayed from `recall.applied` (not visible user prose). */
+  recall?: MessageRecall;
 }
 
 export interface MessageOpts {

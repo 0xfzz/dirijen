@@ -17,6 +17,7 @@ import type { AdapterSource, PermissionMode, ProbeResult } from './adapter.ts';
 import type { AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { McpServerStatus } from './mcp.ts';
+import type { RecallAppliedEvent, RecallSkippedEvent } from './recall.ts';
 import type { HarnessState } from './state.ts';
 
 export interface PlanStep {
@@ -440,7 +441,9 @@ export type RuntimeEvent =
    */
   | { type: 'adapter.registered'; adapterId: string; source: AdapterSource }
   | { type: 'adapter.unregistered'; adapterId: string }
-  | { type: 'adapter.probed'; adapterId: string; probe: ProbeResult };
+  | { type: 'adapter.probed'; adapterId: string; probe: ProbeResult }
+  | RecallAppliedEvent
+  | RecallSkippedEvent;
 
 export type RuntimeEventType = RuntimeEvent['type'];
 

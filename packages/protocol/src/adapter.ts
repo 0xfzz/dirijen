@@ -12,6 +12,7 @@ export * from './contract/adapter.ts';
 export * from './contract/attention.ts';
 export * from './contract/commands.ts';
 export * from './contract/events.ts';
+export * from './contract/integrations.ts';
 export * from './contract/mcp.ts';
 export * from './contract/message.ts';
 export * from './contract/state.ts';
@@ -175,8 +176,18 @@ export function withLaunchEnv(
     ...fixed,
   });
 
-  const { openSession, models, quota, login, listNativeSessions, readNativeHistory, listMcpServers } =
-    adapter;
+  const {
+    openSession,
+    models,
+    quota,
+    login,
+    listNativeSessions,
+    readNativeHistory,
+    listMcpServers,
+    listCommands,
+    inspectIntegrations,
+    installIntegration,
+  } = adapter;
 
   return {
     ...adapter,
@@ -196,6 +207,13 @@ export function withLaunchEnv(
       : {}),
     ...(listMcpServers
       ? { listMcpServers: (opts) => listMcpServers({ ...opts, env: mergeEnv(opts.env) }) }
+      : {}),
+    ...(listCommands ? { listCommands: (opts) => listCommands({ ...opts, env: mergeEnv(opts.env) }) } : {}),
+    ...(inspectIntegrations
+      ? { inspectIntegrations: (opts) => inspectIntegrations({ ...opts, env: mergeEnv(opts.env) }) }
+      : {}),
+    ...(installIntegration
+      ? { installIntegration: (opts) => installIntegration({ ...opts, env: mergeEnv(opts.env) }) }
       : {}),
   };
 }

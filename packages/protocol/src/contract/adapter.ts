@@ -12,6 +12,11 @@
 import type { Acceptance, AttentionCapabilities, AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { AgentEvent, QuotaWindow } from './events.ts';
+import type {
+  IntegrationInspectOptions,
+  IntegrationInstallOptions,
+  IntegrationStatus,
+} from './integrations.ts';
 import type { McpServerStatus } from './mcp.ts';
 import type { Message } from './message.ts';
 import type { ContractVersion } from './version.ts';
@@ -334,6 +339,8 @@ export interface NativeHistoryRequest {
   /** A hint, not a promise: an adapter may return fewer, or round to a whole turn. */
   limit?: number;
   env?: Record<string, string>;
+  /** Private state directory for extracted recall artifacts (never the user's repo). */
+  artifactDir?: string;
 }
 
 /**
@@ -453,6 +460,15 @@ export interface AgentAdapter {
    * Slash commands and skills discoverable offline for `cwd` (pre-turn or config-backed harnesses).
    */
   listCommands?(opts: { cwd?: string; env?: Record<string, string> }): Promise<Command[]>;
+  /**
+   * Inspect whether host-supplied skills or MCP servers are installed in this
+   * harness's discoverable user/project locations.
+   */
+  inspectIntegrations?(opts: IntegrationInspectOptions): Promise<IntegrationStatus[]>;
+  /**
+   * Persist one host integration into this harness's user-level configuration.
+   */
+  installIntegration?(opts: IntegrationInstallOptions): Promise<IntegrationStatus>;
 }
 
 /**
