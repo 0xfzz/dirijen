@@ -3,8 +3,13 @@ import { test } from 'node:test';
 import {
   buildPromptReference,
   composePromptWithReferences,
+  formatPromptReferencesContext,
   insertReferenceToken,
+  moveReferenceToken,
+  orderPromptReferences,
+  relativeReferencePath,
   removeReferenceToken,
+  segmentPromptText,
   uniqueReference,
 } from '../src/contracts/prompt-reference.ts';
 
@@ -87,4 +92,93 @@ test('session references uniquify tokens and keep file references unchanged', ()
   assert.ok(fileRef);
   assert.equal(fileRef.token, '@app.ts:10-12');
   assert.equal(fileRef.sessionId, undefined);
+});
+
+test('moveReferenceToken relocates an inline mention cleanly without duplicating it', () => {
+  const fileRef = buildPromptReference({
+    kind: 'selection',
+    label: '/workspace/src/app.ts',
+    range: { start: 4, end: 9 },
+    text: 'const x = 1;',
+  });
+  assert.ok(fileRef);
+
+  const inserted = moveReferenceToken('Compare and fix', fileRef, 7);
+  assert.equal(inserted.text, 'Compare @app.ts:4-9 and fix');
+
+  // Move it from the middle to the end.
+  const movedEnd = moveReferenceToken(inserted.text, fileRef, inserted.text.length);
+  assert.equal(movedEnd.text, 'Compare and fix @app.ts:4-9 ');
+
+  // Move it back to the start.
+  const movedStart = moveReferenceToken(movedEnd.text, fileRef, 0);
+  assert.equal(movedStart.text.trimEnd(), '@app.ts:4-9 Compare and fix');
+});
+
+test('orderPromptReferences and formatPromptReferencesContext honor inline order and format structured context', () => {
+  const first = buildPromptReference({
+    kind: 'file',
+    label: '/workspace/src/first.ts',
+  });
+  const second = buildPromptReference({
+    kind: 'selection',
+    label: '/workspace/src/second.ts',
+    range: { start: 10, end: 12 },
+    text: 'export function run() {}',
+  });
+  const sessionRef = buildPromptReference({
+    kind: 'session',
+    label: 'Prior work',
+    sessionId: 'ses_1',
+  });
+  assert.ok(first && second && sessionRef);
+
+  assert.equal(relativeReferencePath('/workspace/src/second.ts', '/workspace'), 'src/second.ts');
+
+  // Inline `second` before `first` in the prompt orders `[1] second` before `[2] first`.
+  const ordered = orderPromptReferences('Inspect @second.ts:10-12 and @first.ts', [
+    first,
+    sessionRef,
+    second,
+  ]);
+  assert.deepEqual(
+    ordered.map((r) => r.id),
+    [second.id, first.id, sessionRef.id],
+  );
+
+  const formatted = formatPromptReferencesContext(ordered, { cwd: '/workspace' });
+  assert.ok(formatted);
+  assert.match(formatted, /^<referenced_context>\n\[1\] Code selection: src\/second\.ts:10-12/);
+  assert.match(formatted, /export function run\(\) \{\}/);
+  assert.match(formatted, /\[2\] File: src\/first\.ts/);
+  assert.doesNotMatch(formatted, /Prior work/);
+});
+
+test('segmentPromptText splits inline prose and multiple mention kinds in exact order', () => {
+  const fileRef = buildPromptReference({
+    kind: 'file',
+    label: '/workspace/src/app.ts',
+    token: '@src/app.ts',
+  });
+  const sessionRef = buildPromptReference({
+    kind: 'session',
+    label: 'Auth bug',
+    sessionId: 'ses_7',
+    token: '@session:Auth-bug',
+  });
+  assert.ok(fileRef && sessionRef);
+  const segs = segmentPromptText('i want this @src/app.ts and @session:Auth-bug to be clean', [
+    sessionRef,
+    fileRef,
+  ]);
+  assert.deepEqual(
+    segs.map((s) => (s.kind === 'text' ? ['text', s.text] : ['ref', s.reference.id])),
+    [
+      ['text', 'i want this '],
+      ['ref', fileRef.id],
+      ['text', ' and '],
+      ['ref', sessionRef.id],
+      ['text', ' to be clean'],
+    ],
+  );
 });

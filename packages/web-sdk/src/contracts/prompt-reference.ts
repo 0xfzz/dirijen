@@ -245,6 +245,191 @@ export function removeReferenceToken(text: string, reference: PromptReference): 
 }
 
 /**
+ * Find the first character offset of `reference.token` in `text`, or `-1` when
+ * the token is not inline in the prose.
+ */
+export function findReferenceTokenIndex(text: string, token: string): number {
+  const pattern = tokenPattern(token);
+  const match = pattern.exec(text);
+  return match?.index ?? -1;
+}
+
+export type PromptTextSegment =
+  | { readonly kind: 'text'; readonly text: string; readonly start: number; readonly end: number }
+  | {
+      readonly kind: 'reference';
+      readonly reference: PromptReference;
+      readonly rawToken: string;
+      readonly start: number;
+      readonly end: number;
+    };
+
+/**
+ * Split `text` into alternating plain-text and inline-reference segments using
+ * the active `references` list. Non-overlapping earliest (longest-tiebreak)
+ * matches win so chips render reliably in exact inline order.
+ */
+export function segmentPromptText(text: string, references: readonly PromptReference[]): PromptTextSegment[] {
+  if (text === '') return [];
+  if (references.length === 0) return [{ kind: 'text', text, start: 0, end: text.length }];
+
+  const candidates: Array<{ start: number; end: number; rawToken: string; reference: PromptReference }> = [];
+  for (const reference of references) {
+    if (reference.token.trim() === '') continue;
+    const pattern = tokenPattern(reference.token);
+    let match = pattern.exec(text);
+    while (match !== null) {
+      const start = match.index;
+      const rawToken = match[1] ?? match[0];
+      candidates.push({ start, end: start + rawToken.length, rawToken, reference });
+      if (match[0].length === 0) pattern.lastIndex += 1;
+      match = pattern.exec(text);
+    }
+  }
+  if (candidates.length === 0) return [{ kind: 'text', text, start: 0, end: text.length }];
+
+  candidates.sort((a, b) => (a.start !== b.start ? a.start - b.start : b.end - a.end));
+  const segments: PromptTextSegment[] = [];
+  let cursor = 0;
+  for (const candidate of candidates) {
+    if (candidate.start < cursor) continue;
+    if (candidate.start > cursor) {
+      segments.push({
+        kind: 'text',
+        text: text.slice(cursor, candidate.start),
+        start: cursor,
+        end: candidate.start,
+      });
+    }
+    segments.push({
+      kind: 'reference',
+      reference: candidate.reference,
+      rawToken: candidate.rawToken,
+      start: candidate.start,
+      end: candidate.end,
+    });
+    cursor = candidate.end;
+  }
+  if (cursor < text.length) {
+    segments.push({ kind: 'text', text: text.slice(cursor), start: cursor, end: text.length });
+  }
+  return segments;
+}
+
+/**
+ * Move an existing inline `@token` to `caret`, or insert it there if absent,
+ * avoiding duplicate tokens and keeping the surrounding whitespace tidy.
+ */
+export function moveReferenceToken(
+  text: string,
+  reference: PromptReference,
+  caret: number,
+): { text: string; caret: number } {
+  const safeCaret = Math.max(0, Math.min(caret, text.length));
+  const pattern = tokenPattern(reference.token);
+  const match = pattern.exec(text);
+  if (match === null) {
+    return insertReferenceToken(text, reference, safeCaret);
+  }
+  const start = match.index;
+  const end = start + match[0].length;
+  let cutStart = start;
+  let cutEnd = end;
+  // Consume at most one neighboring horizontal space so removing the token
+  // doesn't leave doubled spaces behind.
+  if (end < text.length && text[end] === ' ') {
+    cutEnd += 1;
+  } else if (start > 0 && text[start - 1] === ' ') {
+    cutStart -= 1;
+  }
+  const stripped = `${text.slice(0, cutStart)}${text.slice(cutEnd)}`;
+  const removedLen = cutEnd - cutStart;
+  const adjustedCaret =
+    safeCaret <= cutStart ? safeCaret : safeCaret >= cutEnd ? safeCaret - removedLen : cutStart;
+  return insertReferenceToken(stripped, reference, adjustedCaret);
+}
+
+/**
+ * Order references consistently with how they appear in the composer: inline
+ * references first (ordered by their position in `text`), followed by any
+ * tray-only references in their bar order.
+ */
+export function orderPromptReferences<T extends Pick<PromptReference, 'token'>>(
+  text: string,
+  references: readonly T[],
+): T[] {
+  if (references.length <= 1) return [...references];
+  return references
+    .map((ref, index) => ({
+      ref,
+      index,
+      offset: ref.token ? findReferenceTokenIndex(text, ref.token) : -1,
+    }))
+    .sort((a, b) => {
+      const aInline = a.offset >= 0;
+      const bInline = b.offset >= 0;
+      if (aInline && bInline && a.offset !== b.offset) return a.offset - b.offset;
+      if (aInline !== bInline) return aInline ? -1 : 1;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.ref);
+}
+
+/** Normalize a workspace path relative to `cwd` when inside it. */
+export function relativeReferencePath(path: string, cwd?: string | undefined): string {
+  const target = path.trim();
+  if (target === '' || !cwd) return target;
+  const normalizedTarget = target.replace(/\\/g, '/');
+  const normalizedCwd = cwd.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  if (normalizedCwd === '') return target;
+  if (normalizedTarget === normalizedCwd) return fileNameFromLabel(target);
+  if (normalizedTarget.startsWith(`${normalizedCwd}/`)) {
+    return normalizedTarget.slice(normalizedCwd.length + 1);
+  }
+  return target;
+}
+
+const REFERENCE_KIND_LABELS: Record<'file' | 'selection' | 'git-diff', string> = {
+  file: 'File',
+  selection: 'Code selection',
+  'git-diff': 'Git diff',
+};
+
+/**
+ * Format non-session prompt references (`file`, `selection`, `git-diff`) into a
+ * clean, unambiguous `<referenced_context>` block for the harness without
+ * mutating the user's visible prompt prose.
+ */
+export function formatPromptReferencesContext(
+  references: readonly Pick<
+    PromptReference,
+    'kind' | 'name' | 'detail' | 'path' | 'range' | 'context' | 'snippet' | 'excerpt'
+  >[],
+  opts?: { readonly cwd?: string | undefined },
+): string | undefined {
+  const items = references.filter(
+    (ref): ref is typeof ref & { kind: 'file' | 'selection' | 'git-diff' } => ref.kind !== 'session',
+  );
+  if (items.length === 0) return undefined;
+  const entries = items.map((ref, idx) => {
+    const kindLabel = REFERENCE_KIND_LABELS[ref.kind];
+    const rel = relativeReferencePath(ref.path, opts?.cwd);
+    const suffix = rangeSuffix(ref.range);
+    const displayTarget = `${rel || ref.name}${suffix}`;
+    const metaParts: string[] = [];
+    if (ref.path && rel !== ref.path) metaParts.push(`path: ${ref.path}`);
+    if (ref.context) metaParts.push(ref.context);
+    const meta = metaParts.length > 0 ? ` (${metaParts.join(', ')})` : '';
+    const header = `[${idx + 1}] ${kindLabel}: ${displayTarget}${meta}`;
+    const body = (ref.snippet ?? ref.excerpt ?? '').trim();
+    if (body === '') return header;
+    const fence = fenceFor(body);
+    return `${header}\n${fence}\n${body}\n${fence}`;
+  });
+  return `<referenced_context>\n${entries.join('\n\n')}\n</referenced_context>`;
+}
+
+/**
  * Keep only references whose `@token` is still present in `text` (when tokens are
  * used), or keep all explicitly attached references. Kind-agnostic by design:
  * a session token (`@session:<label>`) follows the same replace-token-with-name
@@ -277,4 +462,26 @@ export function composePromptWithReferences(draft: string, references: readonly 
     }
   }
   return blocks.join('\n\n');
+}
+
+/**
+ * Plain prose for a draft with each reference token replaced by its readable
+ * label, without appending the serialized blocks sent to the agent. Used for
+ * UI metadata such as the auto-derived session title so a mention token never
+ * leaks into the sidebar/header title.
+ */
+export function composePromptTitle(draft: string, references: readonly PromptReference[]): string {
+  let prose = draft;
+  for (const ref of references) {
+    const pattern = tokenPattern(ref.token);
+    if (pattern.test(prose)) {
+      prose = prose.replace(pattern, ref.name);
+    }
+  }
+  const trimmed = prose.replace(/[ \t]{2,}/g, ' ').trim();
+  if (trimmed !== '') return trimmed;
+  return references
+    .map((ref) => ref.name.trim())
+    .filter((name) => name !== '')
+    .join(', ');
 }

@@ -7,7 +7,14 @@
  * (icons, enablement, settings, live probe) is additive and optional.
  */
 
-import type { AdapterInfo, AdapterSource, Capabilities, ProbeResult } from '@dirijen/protocol';
+import type {
+  AdapterInfo,
+  AdapterSource,
+  Capabilities,
+  IntegrationKind,
+  IntegrationStatus,
+  ProbeResult,
+} from '@dirijen/protocol';
 import type { PluginSettingsSchema } from '../plugins/manifest.ts';
 
 /** Where the browser fetches this harness's brand marks. */
@@ -97,4 +104,43 @@ export interface AdapterSettingsUpdateBody {
 export interface AdapterToggleResponse {
   readonly adapter: ManagedAdapterSnapshot;
   readonly restartRequired: boolean;
+}
+
+/** One portable host integration descriptor, without its install payload. */
+export interface AdapterIntegrationSummary {
+  readonly id: string;
+  readonly kind: IntegrationKind;
+  readonly name: string;
+  readonly title: string;
+  readonly description?: string;
+}
+
+/** Per-harness status for every built-in integration. */
+export interface AdapterIntegrationRow {
+  readonly adapterId: string;
+  readonly displayName: string;
+  readonly statuses: IntegrationStatus[];
+}
+
+export interface AdapterIntegrationsResponse {
+  readonly integrations: AdapterIntegrationSummary[];
+  readonly adapters: AdapterIntegrationRow[];
+}
+
+export interface AdapterIntegrationInstallRequest {
+  readonly adapterId?: string;
+  readonly integrationId?: string;
+  readonly cwd?: string;
+}
+
+export interface AdapterIntegrationInstallResult {
+  readonly adapterId: string;
+  readonly integrationId: string;
+  readonly ok: boolean;
+  readonly status?: IntegrationStatus;
+  readonly error?: string;
+}
+
+export interface AdapterIntegrationInstallResponse {
+  readonly results: AdapterIntegrationInstallResult[];
 }

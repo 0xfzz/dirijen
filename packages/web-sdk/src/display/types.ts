@@ -13,7 +13,17 @@
  * built-in (priority 0) translators.
  */
 import type { ReactNode } from 'react';
-import type { AdapterSummary, Message, Session, Workspace } from '../contracts/api.ts';
+import type {
+  AdapterSummary,
+  Block,
+  Message,
+  MessagePromptReference,
+  MessageSessionMention,
+  Session,
+  Workspace,
+} from '../contracts/api.ts';
+
+export type DisplayLinkedDiff = Extract<Block, { type: 'diff' }>;
 
 /** Adapter-declared attention capabilities, derived rather than re-declared. */
 export type AttentionCapabilities = AdapterSummary['attention'];
@@ -66,6 +76,14 @@ export interface DisplayContext {
   readonly plain?: boolean;
   /** When the carrying message/block started (epoch ms); ages running blocks. */
   readonly startedAt?: number;
+  /** Session owning the displayed block; recovers session-scoped actions. */
+  readonly sessionId?: string;
+  /** Explicitly mentioned sessions carried by the message around an inline block. */
+  readonly sessionMentions?: readonly MessageSessionMention[];
+  /** File/selection/diff references carried by the message around an inline block. */
+  readonly promptReferences?: readonly MessagePromptReference[];
+  /** Diff blocks linked to a tool call inside the same message. */
+  readonly linkedDiffs?: readonly DisplayLinkedDiff[];
 }
 
 /** A declarative, theme-token-aware UI primitive. */

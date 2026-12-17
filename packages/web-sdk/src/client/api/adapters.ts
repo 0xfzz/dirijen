@@ -4,6 +4,9 @@ import type {
   AdapterInstallPreview,
   AdapterInstallRequest,
   AdapterInstallResponse,
+  AdapterIntegrationInstallRequest,
+  AdapterIntegrationInstallResponse,
+  AdapterIntegrationsResponse,
   AdapterModelsResponse,
   AdapterNativeResponse,
   AdapterQuotaResponse,
@@ -47,6 +50,12 @@ export interface AdapterApi {
   probeAdapter(id: string): Promise<AdapterToggleResponse>;
   updateAdapterSettings(id: string, settings: Record<string, unknown>): Promise<AdapterToggleResponse>;
   uninstallAdapter(id: string): Promise<{ removed: boolean }>;
+  /** Built-in host integrations and each harness's installed/configured status. */
+  adapterIntegrations(opts?: { cwd?: string }): Promise<AdapterIntegrationsResponse>;
+  /** Install built-in integrations into one or all harnesses' user-level config. */
+  installAdapterIntegrations(
+    body?: AdapterIntegrationInstallRequest,
+  ): Promise<AdapterIntegrationInstallResponse>;
 }
 
 export function createAdapterApi(transport: HttpTransport): AdapterApi {
@@ -75,5 +84,9 @@ export function createAdapterApi(transport: HttpTransport): AdapterApi {
     updateAdapterSettings: (id, settings) =>
       transport.call('PATCH', `/api/adapters/${enc(id)}/settings`, { settings }),
     uninstallAdapter: (id) => transport.call('DELETE', `/api/adapters/${enc(id)}`),
+    adapterIntegrations: (opts = {}) =>
+      transport.call('GET', `/api/adapters/integrations${query({ cwd: opts.cwd })}`),
+    installAdapterIntegrations: (body = {}) =>
+      transport.call('POST', '/api/adapters/integrations/install', body),
   };
 }

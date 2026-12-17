@@ -6,9 +6,14 @@ import type {
   McpStatusResponse,
   MessagesResponse,
   NativeHistoryResponse,
+  PointerResolutionResponse,
   PromptAccepted,
   PromptBody,
   PromptHistoryResponse,
+  RecallConfigResponse,
+  RecallPreviewBody,
+  RecallPreviewResponse,
+  RecallStatsResponse,
   RenameBody,
   ResumeLatestBody,
   RollbackBody,
@@ -16,6 +21,7 @@ import type {
   SessionFilter,
   SessionResponse,
   SessionsListResponse,
+  SessionViewResponse,
   SetConfigBody,
   SetEffortBody,
   SetModeBody,
@@ -58,6 +64,27 @@ export interface SessionApi {
   steer(id: string, body: SteerBody): Promise<void>;
   resume(id: string): Promise<SessionResponse>;
   prompt(id: string, body: PromptBody): Promise<PromptAccepted>;
+  /** Compile a VCC-style transcript view with stable pointers. */
+  view(
+    id: string,
+    opts?: {
+      view?: string;
+      grep?: string;
+      query?: string;
+      lines?: string;
+      maxTokens?: number;
+    },
+  ): Promise<SessionViewResponse>;
+  recallPreview(id: string, body: RecallPreviewBody): Promise<RecallPreviewResponse>;
+  recallConfig(): Promise<RecallConfigResponse>;
+  updateRecallConfig(body: RecallConfigResponse): Promise<RecallConfigResponse>;
+  rebuildRecallIndex(): Promise<RecallStatsResponse>;
+  resolvePointer(
+    sessionId: string,
+    startLine: number,
+    endLine: number,
+    projectionHeadSeq?: number,
+  ): Promise<PointerResolutionResponse>;
   messages(
     id: string,
     opts?: { limit?: number; afterSeq?: number; beforeSeq?: number; roles?: string[] },
@@ -133,6 +160,27 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
     steer: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/steer`, body),
     resume: (id) => transport.call('POST', `/api/sessions/${enc(id)}/resume`),
     prompt: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/prompt`, body),
+    view: (id, opts = {}) =>
+      transport.call(
+        'GET',
+        `/api/sessions/${enc(id)}/view${query({
+          view: opts.view,
+          grep: opts.grep,
+          query: opts.query,
+          lines: opts.lines,
+          maxTokens: opts.maxTokens,
+        })}`,
+      ),
+    recallPreview: (id, body) => transport.call('POST', `/api/sessions/${enc(id)}/recall/preview`, body),
+    recallConfig: () => transport.call('GET', '/api/recall/config'),
+    updateRecallConfig: (body) => transport.call('PUT', '/api/recall/config', body),
+    rebuildRecallIndex: () => transport.call('POST', '/api/recall/rebuild', {}),
+    resolvePointer: (sessionId, startLine, endLine, projectionHeadSeq) =>
+      transport.call('POST', `/api/sessions/${enc(sessionId)}/pointer`, {
+        startLine,
+        endLine,
+        ...(projectionHeadSeq !== undefined ? { projectionHeadSeq } : {}),
+      }),
     messages: (id, opts = {}) =>
       transport.call(
         'GET',

@@ -33,6 +33,10 @@ export type HookName =
   | 'sessions.afterSearch'
   | 'sessions.beforeRecall'
   | 'sessions.afterRecall'
+  | 'sessions.beforeView'
+  | 'sessions.afterView'
+  | 'recall.beforeInject'
+  | 'recall.afterInject'
   | 'attention.onRequest'
   | 'attention.beforeAnswer'
   | 'attention.afterAnswer'
@@ -90,6 +94,8 @@ export type HookName =
   | 'adapter.afterUpdateSettings'
   | 'adapter.beforeUninstall'
   | 'adapter.afterUninstall'
+  | 'adapter.beforeIntegrationInstall'
+  | 'adapter.afterIntegrationInstall'
   | 'messages.beforeRespond'
   | 'events.onPublish'
   // Plugin-owned hooks are namespaced as `plugin.<id>.<event>`.
@@ -179,6 +185,14 @@ export interface HookPayloadMap {
   'adapter.afterUpdateSettings': { adapter: unknown; restartRequired: false };
   'adapter.beforeUninstall': { adapterId: string; cancel?: boolean; reason?: string };
   'adapter.afterUninstall': { adapterId: string; removed: boolean };
+  'adapter.beforeIntegrationInstall': {
+    adapterIds: string[];
+    integrationIds: string[];
+    cwd?: string;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'adapter.afterIntegrationInstall': { results: unknown[] };
   'session.beforeAction': { sessionId: string; action: string; [key: string]: unknown };
   'session.afterAction': { sessionId: string; action: string; outcome?: unknown; [key: string]: unknown };
   /** Search query is a plain record so plugins may widen filters without a host schema change. */
@@ -195,6 +209,28 @@ export interface HookPayloadMap {
     reason?: string;
   };
   'sessions.afterRecall': { sessionId: string; digest: unknown };
+  'sessions.beforeView': {
+    sessionId: string;
+    opts: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'sessions.afterView': { sessionId: string; view: unknown };
+  'recall.beforeInject': {
+    sessionId: string;
+    text?: string;
+    preview?: unknown;
+    references?: unknown[];
+    recall?: unknown;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'recall.afterInject': {
+    sessionId: string;
+    preview?: unknown;
+    references?: unknown[];
+    context?: string;
+  };
 }
 
 export type HookPayloadFor<K extends HookName> = K extends keyof HookPayloadMap ? HookPayloadMap[K] : unknown;

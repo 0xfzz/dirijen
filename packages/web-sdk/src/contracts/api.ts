@@ -36,11 +36,21 @@ import type {
   McpServerStatus,
   MessageOpts,
   Model,
+  PointerResolution,
   PolicyIntent,
   PromptOpts,
   QuotaWindow,
+  RecallConfig,
+  RecallPreview,
+  RecallReference,
+  RecallScope,
+  RecallStats,
+  SessionView,
+  SessionViewKind,
+  SessionViewOptions,
   Turn,
   Usage,
+  ViewPointer,
 } from '@dirijen/protocol';
 
 export interface Subworkspace {
@@ -221,10 +231,33 @@ export interface UploadedAttachment {
   previewUrl: string;
 }
 
+export interface MessageSessionMention {
+  sessionId: string;
+  title: string;
+  adapterId?: string;
+}
+
+export interface MessagePromptReference {
+  id: string;
+  kind: 'file' | 'selection' | 'git-diff';
+  name: string;
+  detail: string;
+  path: string;
+  relPath?: string;
+  token?: string;
+  range?: { start: number; end: number };
+  context?: string;
+  snippet?: string;
+}
+
 export interface Message extends CoreMessage {
   /** Client-owned attachment metadata for user prompts staged or submitted from the web UI. */
   attachments?: MessageAttachment[];
-  /** True when fallback prompt copy was generated because the user sent attachments with no prose. */
+  /** Client-owned explicitly mentioned sessions attached to a user prompt. */
+  sessionMentions?: MessageSessionMention[];
+  /** Client-owned explicitly mentioned files, selections, or git diffs attached to a user prompt. */
+  promptReferences?: MessagePromptReference[];
+  /** True when fallback prompt copy was generated because the user sent attachments or mentions with no prose. */
   syntheticText?: boolean;
   /**
    * Client-generated correlation id carried only by a LOCAL optimistic user
@@ -457,6 +490,21 @@ export interface PromptBody {
    * the visible draft text is never mutated into a wall of digest text.
    */
   references?: PromptReference[];
+  /** Per-prompt recall tuning (explicit mentions only). */
+  recall?: NonNullable<PromptOpts['recall']>;
+}
+
+export type SessionViewResponse = SessionView;
+export type RecallPreviewResponse = RecallPreview;
+export type RecallConfigResponse = RecallConfig;
+export type RecallStatsResponse = RecallStats;
+export type PointerResolutionResponse = PointerResolution;
+
+export interface RecallPreviewBody {
+  text?: string;
+  scope?: RecallScope;
+  maxSessions?: number;
+  maxTokens?: number;
 }
 
 export interface ResumeLatestBody {
@@ -499,6 +547,9 @@ export interface ShellBody {
 
 export interface SteerBody {
   text: string;
+  clientRequestId?: string;
+  references?: PromptReference[];
+  recall?: NonNullable<PromptOpts['recall']>;
 }
 
 export interface SetModelBody {
@@ -623,11 +674,21 @@ export type {
   McpServerStatus,
   MessageOpts,
   Model,
+  PointerResolution,
   PolicyIntent,
   PromptOpts,
   QuotaWindow,
+  RecallConfig,
+  RecallPreview,
+  RecallReference,
+  RecallScope,
+  RecallStats,
+  SessionView,
+  SessionViewKind,
+  SessionViewOptions,
   Turn,
   Usage,
+  ViewPointer,
 };
 
 /** A plugin-multiplexed event delivered over the existing `/api/events` SSE stream. */
