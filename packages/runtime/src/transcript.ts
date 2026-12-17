@@ -213,6 +213,20 @@ const RUNTIME: Handlers<RuntimeEvent> = {
   },
   'attention.answered': (builder, event) => settleAttention(builder, event.requestId, event.outcome),
   'attention.expired': (builder, event) => settleAttention(builder, event.requestId, { type: 'cancelled' }),
+  'recall.applied': (builder, event) => {
+    for (let index = builder.messages.length - 1; index >= 0; index -= 1) {
+      const message = builder.messages[index];
+      if (message?.role !== 'user' || message.turnId !== event.turnId) continue;
+      message.recall = {
+        query: event.query,
+        scope: event.scope,
+        references: event.references,
+        latencyMs: event.latencyMs,
+        redactionCount: event.redactionCount,
+      };
+      return;
+    }
+  },
 };
 
 /**

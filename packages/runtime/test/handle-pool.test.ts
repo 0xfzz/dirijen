@@ -215,3 +215,95 @@ test('applyLive refreshes lastUsedAt so an active handle survives the sweep', as
     await pool.closeAll();
   }
 });
+
+test('concurrent ensure and resolveForTurn share one openSession call', async () => {
+  const { world: w, poolOptions } = world();
+  let openCalls = 0;
+  let releaseOpen!: () => void;
+  const openGate = new Promise<void>((resolve) => {
+    releaseOpen = resolve;
+  });
+
+  const adapter: AgentAdapter = {
+    ...w.adapter,
+    async openSession(launch) {
+      openCalls += 1;
+      const idx = openCalls;
+      await openGate;
+      return {
+        nativeId: `nat_${idx}`,
+        async *send(): AsyncIterable<AgentEvent> {
+          yield { type: 'turn.completed', stopReason: 'end_turn' };
+        },
+        async setModel() {},
+        async close() {
+          w.closed.push(`${launch.sessionId}:${idx}`);
+        },
+      };
+    },
+  };
+
+  const pool = createHandlePool(w.ctx, undefined, poolOptions);
+  try {
+    const s = makeSession('ses_race');
+    const warmupPromise = pool.ensure(s, adapter);
+    const turnPromise = pool.resolveForTurn(s, adapter, {
+      ...launchFor(s, undefined),
+      model: 'next-model',
+    });
+
+    releaseOpen();
+    const [warmed, turned] = await Promise.all([warmupPromise, turnPromise]);
+
+    assert.equal(openCalls, 1, 'concurrent warmup and prompt open only one subprocess');
+    assert.equal(turned, warmed);
+    assert.equal(s.nativeId, 'nat_1');
+  } finally {
+    await pool.closeAll();
+  }
+});
+
+test('close during an in-flight open tears down the newly opened handle', async () => {
+  const { world: w, poolOptions } = world();
+  let openedNotified!: () => void;
+  const openStarted = new Promise<void>((resolve) => {
+    openedNotified = resolve;
+  });
+  let releaseOpen!: () => void;
+  const openGate = new Promise<void>((resolve) => {
+    releaseOpen = resolve;
+  });
+
+  const adapter: AgentAdapter = {
+    ...w.adapter,
+    async openSession(launch) {
+      openedNotified();
+      await openGate;
+      return {
+        nativeId: 'nat_aborted',
+        async *send(): AsyncIterable<AgentEvent> {
+          yield { type: 'turn.completed', stopReason: 'end_turn' };
+        },
+        async close() {
+          w.closed.push(launch.sessionId);
+        },
+      };
+    },
+  };
+
+  const pool = createHandlePool(w.ctx, undefined, poolOptions);
+  try {
+    const s = makeSession('ses_abort');
+    const openPromise = pool.ensure(s, adapter);
+    await openStarted;
+    const closePromise = pool.close(s.id);
+    releaseOpen();
+
+    await assert.rejects(openPromise, /closed while opening/);
+    await closePromise;
+    assert.equal(pool.get(s.id), undefined);
+    assert.deepEqual(w.closed, ['ses_abort']);
+  } finally {
+    await pool.closeAll();
+  }
+});

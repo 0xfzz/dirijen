@@ -19,7 +19,7 @@
     "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
     "test:watch": "bun test --watch test/*.test.ts",
     "demo": "bun examples/demo.ts",
-    "bench": "bun bench/bus.bench.ts && bun bench/transcript.bench.ts && bun bench/store.bench.ts",
+    "bench": "bun bench/bus.bench.ts && bun bench/transcript.bench.ts && bun bench/store.bench.ts && bun bench/recall.bench.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

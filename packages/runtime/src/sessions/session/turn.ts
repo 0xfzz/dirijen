@@ -17,6 +17,7 @@ import type {
   AttentionRequestDraft,
   PromptOpts,
   RunOptions,
+  RuntimeEvent,
   Session,
   SessionLaunch,
   StreamItem,
@@ -78,7 +79,20 @@ export interface TurnRunner {
   /** The running turn, if any. */
   current(sessionId: string): Turn | undefined;
   /** Mark the session working and publish the turn; call `run()` on the result. */
-  start(session: Session, adapter: AgentAdapter, text: string, opts: PromptOpts): StartedTurn;
+  start(
+    session: Session,
+    adapter: AgentAdapter,
+    text: string,
+    opts: PromptOpts,
+    recall?: {
+      beforeRun?: () => Promise<{
+        outboundText?: string;
+        event?:
+          | Omit<Extract<RuntimeEvent, { type: 'recall.applied' }>, 'sessionId' | 'turnId'>
+          | Omit<Extract<RuntimeEvent, { type: 'recall.skipped' }>, 'sessionId' | 'turnId'>;
+      }>;
+    },
+  ): StartedTurn;
   /** Abort a live turn. A no-op when none is running. */
   abort(sessionId: string, reason: string): void;
   /** Resolve once a session's live turn has unwound. */
@@ -223,26 +237,35 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         parentSessionId: session.parentSessionId,
         draft,
       });
-      if (!session.pendingAttention.includes(request.id)) session.pendingAttention.push(request.id);
-      // A turn-ending ask does not block the running turn — the harness is
-      // finishing anyway — so that state is settled when the turn ends.
-      if (draft.behaviour !== 'turn-ending' && session.state !== 'blocked') {
-        lifecycle.setState(session, 'blocked');
+      const bypassPermission = session.permissionMode === 'bypass' && draft.kind === 'permission';
+      if (!bypassPermission) {
+        if (!session.pendingAttention.includes(request.id)) session.pendingAttention.push(request.id);
+        // A turn-ending ask does not block the running turn — the harness is
+        // finishing anyway — so that state is settled when the turn ends.
+        if (draft.behaviour !== 'turn-ending' && session.state !== 'blocked') {
+          lifecycle.setState(session, 'blocked');
+        }
+        lifecycle.touch(session);
       }
-      lifecycle.touch(session);
 
       const outcome = await router.awaitAnswer(request.id, {
         signal,
         onNoAnswer: session.onNoAnswer,
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         interactive,
+        ...(bypassPermission ? { bypassPermission: true } : {}),
         ...(request.meta !== undefined ? { intentExtra: request.meta } : {}),
       });
       // `deferred` means the harness already ENDED the turn (a turn-ending ask):
       // nothing to resume, the request stays pending and the answer becomes the
       // NEXT turn. Any other answer resumes this one: `blocked -> working`
       // (ch. 9 §9.4).
-      if (outcome.type !== 'deferred' && session.state === 'blocked' && !signal.aborted) {
+      if (
+        !bypassPermission &&
+        outcome.type !== 'deferred' &&
+        session.state === 'blocked' &&
+        !signal.aborted
+      ) {
         session.pendingAttention = session.pendingAttention.filter((id) => id !== request.id);
         lifecycle.setState(session, 'working');
       }
@@ -449,7 +472,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       await handlePool.applyLive(sessionId, field, value);
     },
 
-    start(session, adapter, text, opts) {
+    start(session, adapter, text, opts, recall) {
       session.generation += 1;
       delete session.error;
 
@@ -488,8 +511,19 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       lifecycle.setState(session, 'working');
 
       const run = async (): Promise<Turn> => {
+        const recallOutcome =
+          recall?.beforeRun !== undefined ? await recall.beforeRun().catch(() => undefined) : undefined;
+        if (recallOutcome?.event !== undefined) {
+          const event = recallOutcome.event;
+          if (event.type === 'recall.applied') {
+            bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
+          } else {
+            bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
+          }
+        }
+        const outboundText = recallOutcome?.outboundText ?? text;
         const attention = bindAttention(session, adapter, signal, opts);
-        const options = launchOptions(session, text, model, opts, signal, attention);
+        const options = launchOptions(session, outboundText, model, opts, signal, attention);
         let stopReason = 'unknown';
         try {
           stopReason = await consume(

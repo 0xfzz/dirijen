@@ -22,6 +22,7 @@ import {
 import type {
   AdapterCtx,
   PendingAttention,
+  RecallStats,
   Session,
   SessionSearchHit,
   SessionSearchQuery,
@@ -68,6 +69,10 @@ export interface Store {
   load(): Promise<void>;
   flush(): Promise<void>;
   close(): Promise<void>;
+  /** Local recall/search index diagnostics. */
+  recallStats(): RecallStats;
+  /** Rebuild the derived FTS/chunk index from the retained event log. */
+  rebuildSearchIndex(): RecallStats;
 }
 
 export interface StoreOptions {
@@ -128,6 +133,13 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
   let chunkUpsertStmt: SqlStatement | null = null;
   let chunkDeleteSessionStmt: SqlStatement | null = null;
   let chunkListStmt: SqlStatement | null = null;
+  let metaGetStmt: SqlStatement | null = null;
+  let metaSetStmt: SqlStatement | null = null;
+  let clearSearchStmt: SqlStatement | null = null;
+  let clearChunksStmt: SqlStatement | null = null;
+
+  /** Bumped when index extraction/columns change; a mismatch triggers one rebuild. */
+  const SEARCH_INDEX_VERSION = 2;
 
   /** Sessions touched since the last coalesced flush, keyed by id. */
   const dirtySessions = new Map<string, Session>();
@@ -139,27 +151,84 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
    * errors, and a session title the adapter chose. Everything else (deltas,
    * tool frames, usage) is transcript material, not recall material.
    */
-  const extractIndexText = (item: StreamItem): { text: string; role: string } | null => {
+  const indexEntryText = (value: unknown): string => {
+    if (typeof value === 'string') return value;
+    if (value === undefined || value === null) return '';
+    try {
+      return JSON.stringify(value) ?? String(value);
+    } catch {
+      return String(value);
+    }
+  };
+
+  /**
+   * The searchable text one log item contributes, or `null` when it carries
+   * none. Covers prompts, streamed assistant/thinking text, tool calls and
+   * results, diffs, errors, compaction markers, titles, and the legacy
+   * completed-turn text field.
+   */
+  const extractIndexText = (item: StreamItem): { text: string; role: string; blockType?: string } | null => {
     if (!item.sessionId || !isRecord(item.event)) return null;
     const event = item.event;
     if (item.stream === 'runtime' && event.type === 'prompt.submitted') {
-      return typeof event.text === 'string' && event.text !== '' ? { text: event.text, role: 'user' } : null;
-    }
-    if (item.stream === 'agent' && event.type === 'turn.completed') {
-      // The frozen event carries no text field; a wrapper that reports its
-      // final turn text alongside it still leaves useful recall material.
-      const eventRecord: Record<string, unknown> | undefined = isRecord(event) ? event : undefined;
-      const text = eventRecord?.['text'];
-      return typeof text === 'string' && text !== '' ? { text, role: 'assistant' } : null;
-    }
-    if (item.stream === 'agent' && event.type === 'error') {
-      return typeof event.message === 'string' && event.message !== ''
-        ? { text: event.message, role: 'assistant' }
+      return typeof event.text === 'string' && event.text !== ''
+        ? { text: event.text, role: 'user', blockType: 'text' }
         : null;
     }
-    if (item.stream === 'agent' && event.type === 'session.info') {
+    if (item.stream === 'runtime') return null;
+    if (event.type === 'text.delta') {
+      return typeof event.text === 'string' && event.text !== ''
+        ? { text: event.text, role: 'assistant', blockType: 'text' }
+        : null;
+    }
+    if (event.type === 'thinking.delta') {
+      return typeof event.text === 'string' && event.text !== ''
+        ? { text: event.text, role: 'assistant', blockType: 'thinking' }
+        : null;
+    }
+    if (event.type === 'tool.call') {
+      const parts = [
+        typeof event.name === 'string' ? event.name : '',
+        typeof event.title === 'string' ? event.title : '',
+        event.locations !== undefined ? indexEntryText(event.locations) : '',
+        event.input !== undefined ? indexEntryText(event.input) : '',
+      ].filter((part) => part !== '');
+      return parts.length > 0 ? { text: parts.join('\n'), role: 'tool', blockType: 'tool_call' } : null;
+    }
+    if (event.type === 'tool.result') {
+      const parts = [
+        typeof event.name === 'string' ? event.name : '',
+        typeof event.status === 'string' ? event.status : '',
+        event.result !== undefined ? indexEntryText(event.result) : '',
+      ].filter((part) => part !== '');
+      return parts.length > 0 ? { text: parts.join('\n'), role: 'tool', blockType: 'tool_result' } : null;
+    }
+    if (event.type === 'diff') {
+      const parts = [
+        typeof event.path === 'string' ? event.path : '',
+        typeof event.change === 'string' ? event.change : '',
+        typeof event.unified === 'string' ? event.unified : '',
+      ].filter((part) => part !== '');
+      return parts.length > 0 ? { text: parts.join('\n'), role: 'tool', blockType: 'diff' } : null;
+    }
+    if (event.type === 'turn.completed') {
+      const eventRecord: Record<string, unknown> | undefined = isRecord(event) ? event : undefined;
+      const text = eventRecord?.['text'];
+      return typeof text === 'string' && text !== '' ? { text, role: 'assistant', blockType: 'text' } : null;
+    }
+    if (event.type === 'error') {
+      return typeof event.message === 'string' && event.message !== ''
+        ? { text: event.message, role: 'assistant', blockType: 'error' }
+        : null;
+    }
+    if (event.type === 'compaction') {
+      return typeof event.status === 'string'
+        ? { text: `[compaction: ${event.status}]`, role: 'system', blockType: 'compaction' }
+        : null;
+    }
+    if (event.type === 'session.info') {
       return typeof event.title === 'string' && event.title !== ''
-        ? { text: event.title, role: 'session' }
+        ? { text: event.title, role: 'session', blockType: 'session' }
         : null;
     }
     return null;
@@ -173,12 +242,75 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     title: string,
     cwd: string,
     content: string,
+    blockType: string | null = null,
   ): void => {
     if (readOnly || !searchInsertStmt || !chunkUpsertStmt) return;
     const body = content.slice(0, 8000);
     searchDeleteChunkStmt?.run(sessionId, seq);
     searchInsertStmt.run(sessionId, seq, role, title, cwd, body);
-    chunkUpsertStmt.run(sessionId, seq, role, body);
+    chunkUpsertStmt.run(sessionId, seq, role, body, blockType, 'dirijen-log');
+  };
+
+  interface PendingDelta {
+    kind: 'text' | 'thinking';
+    seq: number;
+    content: string;
+  }
+  const pendingDeltas = new Map<string, PendingDelta>();
+
+  const flushDelta = (sessionId: string, map: Map<string, PendingDelta> = pendingDeltas): void => {
+    const pending = map.get(sessionId);
+    if (pending === undefined) return;
+    map.delete(sessionId);
+    const session = sessions.get(sessionId);
+    indexChunk(
+      sessionId,
+      pending.seq,
+      'assistant',
+      session?.title ?? '',
+      session?.cwd ?? '',
+      pending.content,
+      pending.kind === 'thinking' ? 'thinking' : 'text',
+    );
+  };
+
+  /** Coalesce streamed text/thinking deltas into one chunk per contiguous run. */
+  const indexItem = (item: StreamItem, map: Map<string, PendingDelta>): void => {
+    if (!item.sessionId || !isRecord(item.event)) return;
+    const event = item.event;
+    if (item.stream === 'agent' && (event.type === 'text.delta' || event.type === 'thinking.delta')) {
+      const text = typeof event.text === 'string' ? event.text : '';
+      if (text === '') return;
+      const kind = event.type === 'text.delta' ? 'text' : 'thinking';
+      let pending = map.get(item.sessionId);
+      if (pending !== undefined && pending.kind !== kind) {
+        flushDelta(item.sessionId, map);
+        pending = undefined;
+      }
+      if (pending === undefined) {
+        map.set(item.sessionId, { kind, seq: item.seq, content: text });
+      } else {
+        pending.content += text;
+      }
+      const current = map.get(item.sessionId);
+      if (current !== undefined && current.content.length >= 4000) {
+        flushDelta(item.sessionId, map);
+      }
+      return;
+    }
+    flushDelta(item.sessionId, map);
+    const indexed = extractIndexText(item);
+    if (!indexed) return;
+    const session = sessions.get(item.sessionId);
+    indexChunk(
+      item.sessionId,
+      item.seq,
+      indexed.role,
+      session?.title ?? '',
+      session?.cwd ?? '',
+      indexed.text,
+      indexed.blockType ?? null,
+    );
   };
 
   /** The seq-0 chunk every session carries: its title and working directory. */
@@ -285,6 +417,52 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     }
   };
 
+  const rebuildIndex = (): RecallStats => {
+    if (!db || readOnly) return store.recallStats();
+    if (!clearSearchStmt || !clearChunksStmt || !metaSetStmt) return store.recallStats();
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      clearSearchStmt.run();
+      clearChunksStmt.run();
+      for (const session of sessions.values()) metaChunk(session);
+      const pending = new Map<string, PendingDelta>();
+      const eventRows = db.prepare('SELECT data_json FROM core_events ORDER BY seq ASC').all() as Array<{
+        data_json: string;
+      }>;
+      for (const row of eventRows) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(row.data_json);
+        } catch {
+          continue;
+        }
+        if (!isStreamItemRecord(parsed) || !parsed.sessionId) continue;
+        indexItem(parsed, pending);
+      }
+      for (const sessionId of [...pending.keys()]) flushDelta(sessionId, pending);
+      const countRow = db.prepare('SELECT COUNT(*) AS n FROM core_search_chunks').get() as
+        | { n?: number }
+        | undefined;
+      const chunks = countRow?.n ?? 0;
+      metaSetStmt.run('search_index_version', String(SEARCH_INDEX_VERSION));
+      metaSetStmt.run('search_last_backfill', String(ctx.clock.now()));
+      db.exec('COMMIT;');
+      return {
+        sessions: sessions.size,
+        chunks,
+        indexVersion: SEARCH_INDEX_VERSION,
+        sources: { 'dirijen-log': chunks },
+      };
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        /* ignore rollback failure */
+      }
+      throw error;
+    }
+  };
+
   const store: Store = {
     readonly: readOnly,
 
@@ -294,7 +472,8 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       const limit = Math.min(50, Math.max(1, rawLimit));
       const matchesFilters = (session: Session): boolean =>
         (query.adapterId === undefined || session.adapterId === query.adapterId) &&
-        (query.cwd === undefined || session.cwd === query.cwd);
+        (query.cwd === undefined || session.cwd === query.cwd) &&
+        (query.excludeSessionId === undefined || session.id !== query.excludeSessionId);
       const toHit = (session: Session, score: number, snippets: SessionSnippet[]): SessionSearchHit => ({
         sessionId: session.id,
         adapterId: session.adapterId,
@@ -313,9 +492,21 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           .map((session) => toHit(session, 0, []));
 
       const rawQuery = query.q ?? '';
+      if (query.mode === 'regex') return [];
       if (rawQuery.trim() === '') return recent();
       const terms = rawQuery.match(/[\p{L}\p{N}_]+/gu) ?? [];
       if (terms.length === 0) return recent();
+      const expanded = [
+        ...new Set(
+          terms.flatMap((term) => {
+            const parts = term
+              .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+              .split(/[_\s]+/)
+              .filter((part) => part !== '');
+            return parts.length > 0 ? [term, ...parts] : [term];
+          }),
+        ),
+      ];
 
       // Primary path: the FTS5 index, when this database has one. A plain
       // quoted-term MATCH (verified against the bundled SQLite builds);
@@ -332,28 +523,41 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           }
           const quoted = terms.map((term) => `"${term.replace(/"/g, '""')}"`);
           const fetchLimit = Math.min(500, limit * 10);
-          let rows = stmt.all(quoted.join(' '), fetchLimit) as SearchRow[];
-          if (rows.length === 0) rows = stmt.all(quoted.join(' OR '), fetchLimit) as SearchRow[];
-          const grouped = new Map<string, { session: Session; bestRank: number; rows: SearchRow[] }>();
-          for (const row of rows) {
-            const session = sessions.get(row.session_id);
-            if (!session || !matchesFilters(session)) continue;
-            const existing = grouped.get(row.session_id);
-            if (!existing) grouped.set(row.session_id, { session, bestRank: row.rank, rows: [row] });
-            else existing.rows.push(row);
+          const runFts = (match: string): SessionSearchHit[] => {
+            const rows = stmt.all(match, fetchLimit) as SearchRow[];
+            const grouped = new Map<string, { session: Session; bestRank: number; rows: SearchRow[] }>();
+            for (const row of rows) {
+              const session = sessions.get(row.session_id);
+              if (!session || !matchesFilters(session)) continue;
+              const existing = grouped.get(row.session_id);
+              if (!existing) grouped.set(row.session_id, { session, bestRank: row.rank, rows: [row] });
+              else existing.rows.push(row);
+            }
+            return [...grouped.values()]
+              .sort((a, b) => a.bestRank - b.bestRank)
+              .slice(0, limit)
+              .map(({ session, bestRank, rows: groupedRows }) =>
+                toHit(
+                  session,
+                  Math.round(-bestRank * 10000) / 10000,
+                  groupedRows
+                    .slice(0, 3)
+                    .map((row) => ({ seq: row.seq, role: row.role, excerpt: excerpt(row.body, terms) })),
+                ),
+              );
+          };
+          // AND first; identifier-expanded AND next; OR widens the net when no
+          // filtered session satisfies every term (e.g. the current session
+          // matched all terms but was excluded).
+          const andHits = runFts(quoted.join(' '));
+          if (andHits.length > 0) return andHits;
+          const expandedQuoted = expanded.map((term) => `"${term.replace(/"/g, '""')}"`);
+          if (expandedQuoted.length > quoted.length) {
+            const expandedHits = runFts(expandedQuoted.join(' '));
+            if (expandedHits.length > 0) return expandedHits;
           }
-          return [...grouped.values()]
-            .sort((a, b) => a.bestRank - b.bestRank)
-            .slice(0, limit)
-            .map(({ session, bestRank, rows: groupedRows }) =>
-              toHit(
-                session,
-                Math.round(-bestRank * 10000) / 10000,
-                groupedRows
-                  .slice(0, 3)
-                  .map((row) => ({ seq: row.seq, role: row.role, excerpt: excerpt(row.body, terms) })),
-              ),
-            );
+          const orHits = runFts(expandedQuoted.join(' OR '));
+          if (orHits.length > 0) return orHits;
         } catch (error) {
           ctx.log.warn({ msg: 'FTS search failed; falling back to a chunk scan', error: String(error) });
         }
@@ -469,18 +673,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       if (readOnly || closed || !insertEventStmt) return;
       const { sessionId, eventType } = eventMeta(item);
       insertEventStmt.run(item.seq, sessionId, item.stream, eventType, JSON.stringify(item));
-      const indexed = extractIndexText(item);
-      if (indexed && item.sessionId) {
-        const session = sessions.get(item.sessionId);
-        indexChunk(
-          item.sessionId,
-          item.seq,
-          indexed.role,
-          session?.title ?? '',
-          session?.cwd ?? '',
-          indexed.text,
-        );
-      }
+      indexItem(item, pendingDeltas);
       appendsSincePrune += 1;
       if (appendsSincePrune >= pruneInterval && pruneEventsStmt) {
         appendsSincePrune = 0;
@@ -579,6 +772,8 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           seq INTEGER NOT NULL,
           role TEXT NOT NULL,
           content TEXT NOT NULL,
+          block_type TEXT,
+          source TEXT NOT NULL DEFAULT 'dirijen-log',
           PRIMARY KEY (session_id, seq)
         );
         CREATE VIRTUAL TABLE IF NOT EXISTS core_session_search USING fts5(
@@ -590,7 +785,23 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           body,
           tokenize = 'porter unicode61'
         );
+        CREATE TABLE IF NOT EXISTS core_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
       `);
+        // Additive columns for databases created before Recall 2.0.
+        const chunkColumns = new Set(
+          (db.prepare('PRAGMA table_info(core_search_chunks)').all() as Array<{ name: string }>).map(
+            (row) => row.name,
+          ),
+        );
+        if (!chunkColumns.has('block_type')) {
+          db.exec('ALTER TABLE core_search_chunks ADD COLUMN block_type TEXT');
+        }
+        if (!chunkColumns.has('source')) {
+          db.exec("ALTER TABLE core_search_chunks ADD COLUMN source TEXT NOT NULL DEFAULT 'dirijen-log'");
+        }
         // Drop the removed capsule table from pre-existing databases.
         db.exec(
           `DROP INDEX IF EXISTS idx_core_${'hand'}offs_source; DROP TABLE IF EXISTS core_${'hand'}offs;`,
@@ -622,7 +833,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         );
         searchDeleteSessionStmt = db.prepare('DELETE FROM core_session_search WHERE session_id = ?');
         chunkUpsertStmt = db.prepare(
-          'INSERT OR REPLACE INTO core_search_chunks (session_id, seq, role, content) VALUES (?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO core_search_chunks (session_id, seq, role, content, block_type, source) VALUES (?, ?, ?, ?, ?, ?)',
         );
         chunkDeleteSessionStmt = db.prepare('DELETE FROM core_search_chunks WHERE session_id = ?');
         chunkListStmt = db.prepare(
@@ -631,6 +842,10 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         searchStmt = db.prepare(
           'SELECT session_id, seq, role, body, bm25(core_session_search) AS rank FROM core_session_search WHERE core_session_search MATCH ? ORDER BY rank ASC LIMIT ?',
         );
+        metaGetStmt = db.prepare('SELECT value FROM core_meta WHERE key = ?');
+        metaSetStmt = db.prepare('INSERT OR REPLACE INTO core_meta (key, value) VALUES (?, ?)');
+        clearSearchStmt = db.prepare('DELETE FROM core_session_search');
+        clearChunksStmt = db.prepare('DELETE FROM core_search_chunks');
 
         // One-time import from legacy JSON / NDJSON files when SQLite is fresh.
         await migrateLegacyState({
@@ -691,48 +906,17 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         }
       }
 
-      // One-time search backfill: a database predating the index has sessions
-      // and a log but no chunks. Rebuild the index from both, once, in a
-      // single transaction; afterwards appends keep it current incrementally.
-      if (!readOnly && sessions.size > 0 && chunkListStmt) {
+      // Versioned search backfill: rebuild once when the index format/version
+      // changes, or when a database predates the index entirely (no chunks).
+      if (!readOnly && sessions.size > 0 && db) {
         try {
+          const versionRow = metaGetStmt?.get('search_index_version') as { value: string } | undefined;
+          const version = versionRow ? Number(versionRow.value) : 0;
           const countRow = db.prepare('SELECT COUNT(*) AS n FROM core_search_chunks').get() as
             | { n: number }
             | undefined;
-          if ((countRow?.n ?? 0) === 0) {
-            db.exec('BEGIN IMMEDIATE;');
-            try {
-              for (const session of sessions.values()) metaChunk(session);
-              const eventRows = db
-                .prepare('SELECT data_json FROM core_events ORDER BY seq ASC')
-                .all() as Array<{
-                data_json: string;
-              }>;
-              for (const row of eventRows) {
-                let parsed: unknown;
-                try {
-                  parsed = JSON.parse(row.data_json);
-                } catch {
-                  continue;
-                }
-                if (!isStreamItemRecord(parsed) || !parsed.sessionId) continue;
-                const indexed = extractIndexText(parsed);
-                if (!indexed) continue;
-                const session = sessions.get(parsed.sessionId);
-                indexChunk(
-                  parsed.sessionId,
-                  parsed.seq,
-                  indexed.role,
-                  session?.title ?? '',
-                  session?.cwd ?? '',
-                  indexed.text,
-                );
-              }
-              db.exec('COMMIT;');
-            } catch (error) {
-              db.exec('ROLLBACK;');
-              ctx.log.warn({ msg: 'search index backfill failed', error: String(error) });
-            }
+          if (!Number.isFinite(version) || version < SEARCH_INDEX_VERSION || (countRow?.n ?? 0) === 0) {
+            rebuildIndex();
           }
         } catch (error) {
           ctx.log.warn({ msg: 'search index backfill failed', error: String(error) });
@@ -751,8 +935,57 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       }
     },
 
+    recallStats(): RecallStats {
+      let chunks = 0;
+      let indexVersion: number | undefined;
+      const sources: Record<string, number> = {};
+      if (db) {
+        try {
+          const countRow = db.prepare('SELECT COUNT(*) AS n FROM core_search_chunks').get() as
+            | { n?: number }
+            | undefined;
+          chunks = countRow?.n ?? 0;
+        } catch {
+          /* table absent on a legacy database */
+        }
+        try {
+          const versionRow = db
+            .prepare("SELECT value FROM core_meta WHERE key = 'search_index_version'")
+            .get() as { value?: string } | undefined;
+          if (versionRow?.value !== undefined) {
+            const parsed = Number(versionRow.value);
+            if (Number.isFinite(parsed)) indexVersion = parsed;
+          }
+        } catch {
+          /* meta table absent on a legacy database */
+        }
+        try {
+          const rows = db
+            .prepare('SELECT source, COUNT(*) AS n FROM core_search_chunks GROUP BY source')
+            .all() as Array<{ source?: string; n?: number }>;
+          for (const row of rows) {
+            if (typeof row.source === 'string') sources[row.source] = row.n ?? 0;
+          }
+        } catch {
+          if (chunks > 0) sources['dirijen-log'] = chunks;
+        }
+      }
+      return {
+        sessions: sessions.size,
+        chunks,
+        ...(indexVersion !== undefined ? { indexVersion } : {}),
+        ...(Object.keys(sources).length > 0 ? { sources } : {}),
+      };
+    },
+
+    rebuildSearchIndex(): RecallStats {
+      if (readOnly) return store.recallStats();
+      return rebuildIndex();
+    },
+
     async flush() {
       flushDirtySessions();
+      for (const sessionId of [...pendingDeltas.keys()]) flushDelta(sessionId);
       if (readOnly || !db || closed) return;
       pruneEventsStmt?.run(retain);
       db.exec('PRAGMA wal_checkpoint(PASSIVE);');
@@ -764,6 +997,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       // Coalesced touches must reach disk before the checkpoint/close below.
       try {
         flushDirtySessions();
+        for (const sessionId of [...pendingDeltas.keys()]) flushDelta(sessionId);
       } catch (error) {
         ctx.log.error({ msg: 'flushing dirty sessions on close failed', error: String(error) });
       }

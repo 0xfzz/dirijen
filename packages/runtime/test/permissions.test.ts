@@ -49,3 +49,27 @@ test('adapter.permissionModes() flows into adapters.list() and adapters.get()', 
   const { probe: _b, ...probedRest } = probed;
   assert.deepEqual(probedRest, listedRest);
 });
+
+test('bypass permission mode auto-approves permission requests without blocking', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-bypass-'));
+  const adapter = fakeAdapter({
+    id: 'bypass-fake',
+    perm: true,
+    modes: true,
+    permissionModes: [{ id: 'ask' }, { id: 'bypass' }],
+  });
+  const dirijen = await createDirijen({ stateDir: dir, interactive: true, adapters: [adapter] });
+  t.after(async () => {
+    await dirijen.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const session = await dirijen.sessions.create({
+    adapterId: 'bypass-fake',
+    cwd: dir,
+    permissionMode: 'bypass',
+  });
+  const turn = await dirijen.sessions.prompt(session.id, 'run command');
+  assert.equal(turn.stopReason, 'end_turn');
+  assert.deepEqual(await dirijen.attention.list({ sessionId: session.id }), []);
+});

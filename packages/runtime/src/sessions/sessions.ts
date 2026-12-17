@@ -12,6 +12,7 @@
  *   - All I/O is `ctx`.
  */
 
+import { join } from 'node:path';
 import type {
   AdapterCtx,
   AgentAdapter,
@@ -22,22 +23,33 @@ import type {
   CreateSession,
   DirijenEvent,
   ForkOptions,
+  IntegrationInspectOptions,
+  IntegrationInstallOptions,
+  IntegrationStatus,
   McpServerStatus,
   Message,
   MessageOpts,
   Model,
   NativeHistoryPage,
   NativeSessionInfo,
+  PointerResolution,
   Prompt,
   PromptOpts,
+  RecallConfig,
+  RecallPreview,
+  RecallScope,
+  RecallStats,
   Session,
   SessionDigest,
   SessionDigestOpts,
   SessionFilter,
   SessionSearchHit,
   SessionSearchQuery,
+  SessionView,
+  SessionViewOptions,
   StreamItem,
   Turn,
+  ViewPointer,
 } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import type { AttentionRouter } from '../attention.ts';
@@ -45,9 +57,12 @@ import type { Bus } from '../bus.ts';
 import { MAX_CACHED_PROJECTORS } from '../defaults.ts';
 import type { PolicyEngine } from '../policy.ts';
 import { buildDigest } from '../recall.ts';
+import { createRecallRuntime, digestFromView } from '../recall-runtime.ts';
+import { redactSecrets } from '../redact.ts';
 import type { Registry } from '../registry.ts';
 import type { Store } from '../store.ts';
 import { createProjector, type Projector, project } from '../transcript.ts';
+import { invalidateCompiledViews } from '../views/compiler.ts';
 import { createSessionFactory } from './session/factory.ts';
 import {
   assertKnownEffort,
@@ -90,6 +105,13 @@ export interface SessionsOptions {
   maxOpenHandles?: number;
   /** Idle lifetime of an open long-lived handle before it is swept, in ms. */
   idleHandleTtlMs?: number;
+  /** State root for private recall artifacts / native transcript reads. */
+  stateDir?: string;
+  /** Default automatic-recall configuration. */
+  recall?: RecallConfig;
+  /** Optional plugin recall provider/ranker hooks. */
+  recallProviders?: import('@dirijen/protocol').RecallProvider[];
+  recallRankers?: import('@dirijen/protocol').RecallRanker[];
 }
 
 export interface Sessions {
@@ -111,14 +133,38 @@ export interface Sessions {
   /** Cached model list for an adapter; see `adapters.models()`. */
   models(adapterId: string, opts?: { refresh?: boolean }): Promise<Model[]>;
   interrupt(id: string): Promise<void>;
-  steer(id: string, text: string, opts?: Pick<PromptOpts, 'clientRequestId'>): Promise<void>;
+  steer(
+    id: string,
+    text: string,
+    opts?: Pick<PromptOpts, 'clientRequestId' | 'context' | 'referencedContext' | 'recall'>,
+  ): Promise<void>;
   resume(id: string): Promise<Session>;
   close(id: string): Promise<void>;
   messages(id: string, opts?: MessageOpts): Message[];
-  /** Keyword search over every session (delegates to the store index). */
-  search(query: SessionSearchQuery): SessionSearchHit[];
+  /** Keyword or safe-regex search over every session. */
+  search(query: SessionSearchQuery): Promise<SessionSearchHit[]>;
   /** A compact digest of one session, selected per `opts`. */
-  recall(id: string, opts?: SessionDigestOpts): SessionDigest;
+  recall(id: string, opts?: SessionDigestOpts): Promise<SessionDigest>;
+  /** Compile a VCC-style view with stable full-view pointers. */
+  view(id: string, opts?: SessionViewOptions): Promise<SessionView>;
+  /** Resolve a full-view pointer (stale projection versions are marked). */
+  resolvePointer(
+    pointer: ViewPointer,
+    opts?: { maxTokens?: number; contextLines?: number },
+  ): Promise<PointerResolution>;
+  /** Preview auto-recall candidates for a draft query without injecting. */
+  recallPreview(
+    id: string,
+    opts?: SessionViewOptions & {
+      maxSessions?: number;
+      maxTokens?: number;
+      scope?: RecallScope;
+    },
+  ): Promise<RecallPreview>;
+  /** Local recall index diagnostics. */
+  recallStats(): RecallStats;
+  /** Rebuild the derived recall/search index. */
+  rebuildRecallIndex(): RecallStats;
   /** Messages and the newest retained sequence for one session, in one read. */
   snapshot(id: string, opts?: MessageOpts): { messages: Message[]; headSeq: number };
   /** Summarise the session's context. Gated by `capabilities.compact`. */
@@ -134,6 +180,10 @@ export interface Sessions {
   adapterCommands(adapterId: string, opts?: { cwd?: string }): Promise<Command[]>;
   /** Config-discovered MCP servers for an adapter + cwd. */
   adapterMcpServers(adapterId: string, opts?: { cwd?: string }): Promise<McpServerStatus[]>;
+  /** Inspect host-supplied skills/MCP servers for an adapter. */
+  inspectIntegrations(adapterId: string, opts: IntegrationInspectOptions): Promise<IntegrationStatus[]>;
+  /** Persist one host integration for an adapter. */
+  installIntegration(adapterId: string, opts: IntegrationInstallOptions): Promise<IntegrationStatus>;
   delete(id: string): Promise<void>;
   /** Drop the conversation back to just before `turnId`. Gated by `capabilities.rollback`. */
   rollback(id: string, turnId: string): Promise<void>;
@@ -332,6 +382,59 @@ export function createSessions(opts: SessionsOptions): Sessions {
     return cached.projector.messages(messageOpts);
   };
 
+  /** Load native transcript pages (chronological) when a session can supply them. */
+  const loadNativeMessages = async (session: Session): Promise<Message[] | undefined> => {
+    if (!session.nativeId) return undefined;
+    let adapter: AgentAdapter;
+    try {
+      adapter = registry.get(session.adapterId);
+    } catch {
+      return undefined;
+    }
+    if (!adapter.readNativeHistory) return undefined;
+    const artifactDir = opts.stateDir !== undefined ? join(opts.stateDir, 'recall-artifacts') : undefined;
+    try {
+      const all: Message[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 20; page += 1) {
+        const result = await adapter.readNativeHistory({
+          nativeId: session.nativeId,
+          cwd: session.cwd,
+          ...(opts.env !== undefined ? { env: opts.env } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
+          limit: 200,
+          ...(artifactDir !== undefined ? { artifactDir } : {}),
+        });
+        all.unshift(...result.messages);
+        if (result.nextCursor === undefined || result.nextCursor === cursor) break;
+        cursor = result.nextCursor;
+      }
+      return all.length > 0 ? all : undefined;
+    } catch (error) {
+      ctx.log.debug({
+        msg: 'native transcript read for recall failed',
+        sessionId: session.id,
+        error: String(error),
+      });
+      return undefined;
+    }
+  };
+
+  const recallRuntime = createRecallRuntime(
+    {
+      listSessions: () => store.allSessions(),
+      getSession: (id) => store.getSession(id),
+      searchStore: (query) => store.search(query),
+      projectedMessages: (id) => projectedMessages(id, {}),
+      headSeq: (id) => bus.lastSeqFor(id),
+      loadNative: loadNativeMessages,
+      now,
+      ...(opts.recallProviders !== undefined ? { providers: opts.recallProviders } : {}),
+      ...(opts.recallRankers !== undefined ? { rankers: opts.recallRankers } : {}),
+    },
+    opts.recall,
+  );
+
   /** Is `taskId` still `running` in this session's projected transcript? */
   const hasRunningTask = (id: string, taskId: string): boolean =>
     projectedMessages(id, {}).some((message) =>
@@ -455,6 +558,8 @@ export function createSessions(opts: SessionsOptions): Sessions {
       if (turns.isRunning(id) && promptOpts.onBusy === 'steer') {
         await sessions.steer(id, text, {
           ...(promptOpts.clientRequestId ? { clientRequestId: promptOpts.clientRequestId } : {}),
+          ...(promptOpts.context !== undefined ? { context: promptOpts.context } : {}),
+          ...(promptOpts.recall !== undefined ? { recall: promptOpts.recall } : {}),
         });
         const live = turns.current(id);
         if (!live) throw new DirijenError('INVALID_STATE', 'the turn ended before the steer landed');
@@ -493,7 +598,24 @@ export function createSessions(opts: SessionsOptions): Sessions {
         promptOpts.effort === undefined && effortUsable && sessionEffort !== undefined
           ? { ...promptOpts, effort: sessionEffort }
           : promptOpts;
-      const started = turns.start(session, adapter, text, effectiveOpts);
+      const started = turns.start(session, adapter, text, effectiveOpts, {
+        beforeRun: async () => {
+          const outcome = await recallRuntime.recallForPrompt({
+            session,
+            text,
+            opts: effectiveOpts.recall,
+            ...(effectiveOpts.context !== undefined ? { explicitContext: effectiveOpts.context } : {}),
+          });
+          const blocks = [outcome.context, effectiveOpts.referencedContext].filter(
+            (block): block is string => typeof block === 'string' && block.trim() !== '',
+          );
+          const prefix = blocks.join('\n\n');
+          return {
+            ...(prefix !== '' ? { outboundText: `${prefix}\n\n${text}` } : {}),
+            ...(outcome.event !== undefined ? { event: outcome.event } : {}),
+          };
+        },
+      });
       if (promptOpts.await !== false) return started.run();
 
       void started.run().catch((error: unknown) => {
@@ -634,16 +756,52 @@ export function createSessions(opts: SessionsOptions): Sessions {
         );
       }
       if (!text.trim()) throw new DirijenError('INVALID_STATE', 'steer text is empty');
+      if (text.includes('\0')) {
+        throw new DirijenError(
+          'INVALID_STATE',
+          'steer text contains a NUL byte',
+          'Remove \\0 from the steer text.',
+        );
+      }
       const handle = turns.handleOf(id);
-      if (handle?.steer) await handle.steer(text);
-      else if (adapter.steer) await adapter.steer(session.id, text);
-      else {
+      let steerWith: ((outbound: string) => Promise<void>) | null = null;
+      if (handle?.steer !== undefined) {
+        const steer = handle.steer.bind(handle);
+        steerWith = (outbound) => steer(outbound);
+      } else if (adapter.steer !== undefined) {
+        const steer = adapter.steer.bind(adapter);
+        steerWith = (outbound) => steer(session.id, outbound);
+      }
+      if (steerWith === null) {
         throw new DirijenError(
           'INVALID_STATE',
           `adapter '${adapter.id}' does not support steer`,
           'Use onBusy: "queue" to send the prompt after this turn.',
         );
       }
+      // Steers are follow-ups inside a running turn, so they need the same
+      // explicit session-reference context treatment as a fresh prompt.
+      // Recall is fail-open: a failed/timed-out lookup still sends the steer.
+      let recallOutcome: Awaited<ReturnType<typeof recallRuntime.recallForPrompt>> | undefined;
+      try {
+        recallOutcome = await recallRuntime.recallForPrompt({
+          session,
+          text,
+          opts: opts?.recall,
+          ...(opts?.context !== undefined ? { explicitContext: opts.context } : {}),
+        });
+      } catch {
+        recallOutcome = undefined;
+      }
+      const outboundBlocks = [recallOutcome?.context, opts?.referencedContext].filter(
+        (block): block is string => typeof block === 'string' && block.trim() !== '',
+      );
+      const outboundPrefix = outboundBlocks.join('\n\n');
+      const outboundText = outboundPrefix !== '' ? `${outboundPrefix}\n\n${text}` : text;
+      await steerWith(outboundText);
+      // Publish the clean steer bubble BEFORE recall.applied so transcript
+      // projection attaches recall metadata to the steered message (same turn),
+      // not to the earlier prompt that started the turn.
       bus.publishRuntime(
         {
           type: 'steer.sent',
@@ -654,6 +812,9 @@ export function createSessions(opts: SessionsOptions): Sessions {
         },
         id,
       );
+      if (recallOutcome?.event !== undefined) {
+        bus.publishRuntime({ ...recallOutcome.event, sessionId: id, turnId: live.id }, id);
+      }
       lifecycle.touch(session);
     },
 
@@ -685,6 +846,8 @@ export function createSessions(opts: SessionsOptions): Sessions {
       lifecycle.setState(session, 'exited');
       bus.publishRuntime({ type: 'session.closed', sessionId: session.id }, session.id);
       projectorCache.delete(session.id);
+      recallRuntime.resetSessionInjection(session.id);
+      invalidateCompiledViews(session.id);
       store.deleteSession(session.id);
     },
 
@@ -693,12 +856,81 @@ export function createSessions(opts: SessionsOptions): Sessions {
       return projectedMessages(id, messageOpts);
     },
 
-    search: (query) => store.search(query),
+    search: (query) => recallRuntime.search(query),
 
-    recall(id, digestOpts = {}) {
+    async recall(id, digestOpts = {}) {
       const session = lifecycle.require(id);
-      return buildDigest(session, projectedMessages(id, {}), digestOpts);
+      const useView =
+        digestOpts.view !== undefined ||
+        digestOpts.grep !== undefined ||
+        digestOpts.lines !== undefined ||
+        digestOpts.maxTokens !== undefined;
+      if (useView) {
+        const view = await recallRuntime.viewFor(session, {
+          view:
+            digestOpts.view ??
+            (digestOpts.grep !== undefined || digestOpts.query !== undefined ? 'adaptive' : 'brief'),
+          ...(digestOpts.query !== undefined ? { query: digestOpts.query } : {}),
+          ...(digestOpts.grep !== undefined ? { grep: digestOpts.grep } : {}),
+          ...(digestOpts.lines !== undefined ? { lines: digestOpts.lines } : {}),
+          ...(digestOpts.maxTokens !== undefined ? { maxTokens: digestOpts.maxTokens } : {}),
+        });
+        const built = digestFromView(session, view, digestOpts);
+        return {
+          sessionId: session.id,
+          ...(session.title !== undefined ? { title: session.title } : {}),
+          adapterId: session.adapterId,
+          cwd: session.cwd,
+          updatedAt: session.updatedAt,
+          ...built,
+        };
+      }
+      const messages = projectedMessages(id, {});
+      if (messages.length === 0 && session.nativeId !== null) {
+        const view = await recallRuntime.viewFor(session, {
+          view: 'brief',
+          ...(digestOpts.maxChars !== undefined
+            ? { maxTokens: Math.max(80, Math.floor(digestOpts.maxChars / 4)) }
+            : {}),
+        });
+        const built = digestFromView(session, view, digestOpts);
+        return {
+          sessionId: session.id,
+          ...(session.title !== undefined ? { title: session.title } : {}),
+          adapterId: session.adapterId,
+          cwd: session.cwd,
+          updatedAt: session.updatedAt,
+          ...built,
+        };
+      }
+      const digest = buildDigest(session, messages, digestOpts);
+      const redacted = redactSecrets(digest.markdown);
+      return {
+        ...digest,
+        markdown: redacted.text,
+        chars: redacted.text.length,
+        redactionCount: redacted.count,
+        projectionHeadSeq: bus.lastSeqFor(id),
+      };
     },
+
+    async view(id, viewOpts = {}) {
+      const session = lifecycle.require(id);
+      return recallRuntime.viewFor(session, viewOpts);
+    },
+
+    async resolvePointer(pointer, resolveOpts = {}) {
+      return recallRuntime.resolvePointer(pointer, resolveOpts);
+    },
+
+    async recallPreview(id, previewOpts = {}) {
+      const session = lifecycle.require(id);
+      return recallRuntime.preview(session, previewOpts);
+    },
+
+    recallStats: () => store.recallStats(),
+
+    rebuildRecallIndex: () => store.rebuildSearchIndex(),
 
     snapshot(id, messageOpts = {}) {
       lifecycle.require(id);
@@ -961,9 +1193,47 @@ export function createSessions(opts: SessionsOptions): Sessions {
       });
     },
 
+    async inspectIntegrations(adapterId, inspectOpts) {
+      const adapter = registry.get(adapterId);
+      if (!adapter.inspectIntegrations) {
+        return inspectOpts.targets.map((target) => ({
+          id: target.id,
+          kind: target.kind,
+          installed: false,
+          supported: false,
+          detail: 'This harness does not support integration inspection.',
+        }));
+      }
+      const env: Record<string, string> = { ...(opts.env ?? {}), ...(inspectOpts.env ?? {}) };
+      return adapter.inspectIntegrations({
+        targets: inspectOpts.targets,
+        ...(inspectOpts.cwd !== undefined ? { cwd: inspectOpts.cwd } : {}),
+        ...(Object.keys(env).length > 0 ? { env } : {}),
+      });
+    },
+
+    async installIntegration(adapterId, installOpts) {
+      const adapter = registry.get(adapterId);
+      if (!adapter.installIntegration) {
+        throw new DirijenError(
+          'INVALID_STATE',
+          `adapter '${adapterId}' cannot install integrations`,
+          'This harness does not support installing host integrations.',
+        );
+      }
+      const env: Record<string, string> = { ...(opts.env ?? {}), ...(installOpts.env ?? {}) };
+      return adapter.installIntegration({
+        target: installOpts.target,
+        ...(installOpts.cwd !== undefined ? { cwd: installOpts.cwd } : {}),
+        ...(Object.keys(env).length > 0 ? { env } : {}),
+      });
+    },
+
     async delete(id) {
       await sessions.close(id);
       projectorCache.delete(id);
+      recallRuntime.resetSessionInjection(id);
+      invalidateCompiledViews(id);
       bus.publishRuntime({ type: 'session.deleted', sessionId: id }, id);
     },
 
@@ -1094,6 +1364,8 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
     async dispose() {
       projectorCache.clear();
+      recallRuntime.clearInjection();
+      invalidateCompiledViews();
       queue.rejectAll('runtime closing');
       await turns.abortAll('runtime closing');
       await turns.closeAll();

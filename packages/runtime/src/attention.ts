@@ -45,6 +45,8 @@ export interface AwaitOptions {
   timeoutMs?: number;
   /** Is anyone able to answer? `false` applies `onNoAnswer` at once (§9.3). */
   interactive: boolean;
+  /** Session is in `bypass` mode: auto-approve `permission` requests when no explicit policy rule overrides them. */
+  bypassPermission?: boolean;
   intentExtra?: { agent?: string; tool?: string; command?: string; path?: string };
 }
 
@@ -211,6 +213,14 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
           action: decision.action,
           matched: decision.rule.match,
         });
+        router.answer(record.request.sessionId, requestId, record.request.generation, outcome, 'policy');
+        return outcome;
+      }
+
+      // 1b. Bypass permission mode auto-approves permission requests without blocking.
+      if (o.bypassPermission === true && record.request.kind === 'permission') {
+        const outcome = bindOutcome('allow_always', record.request);
+        ctx.log.info({ msg: 'bypass mode auto-approved permission', requestId });
         router.answer(record.request.sessionId, requestId, record.request.generation, outcome, 'policy');
         return outcome;
       }

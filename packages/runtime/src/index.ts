@@ -25,3 +25,9 @@ export {
 export { REDACTED, redactSecrets } from './redact.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
 export { project } from './transcript.ts';
+export {
+  buildSessionView,
+  compileTranscript,
+  invalidateCompiledViews,
+  resolveCompiledPointer,
+} from './views/compiler.ts';

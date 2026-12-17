@@ -149,6 +149,12 @@ export function createFacade(parts: FacadeParts): Dirijen {
       async mcpServers(id, mcpOpts) {
         return sessions.adapterMcpServers(id, mcpOpts);
       },
+      async inspectIntegrations(id, inspectOpts) {
+        return sessions.inspectIntegrations(id, inspectOpts);
+      },
+      async installIntegration(id, installOpts) {
+        return sessions.installIntegration(id, installOpts);
+      },
       async login(id, loginOpts) {
         const adapter = registry.get(id);
         if (!adapter.login) {
@@ -251,6 +257,21 @@ export function createFacade(parts: FacadeParts): Dirijen {
       },
       async recall(id, digestOpts) {
         return sessions.recall(id, digestOpts);
+      },
+      async view(id, viewOpts) {
+        return sessions.view(id, viewOpts);
+      },
+      async resolvePointer(pointer, resolveOpts) {
+        return sessions.resolvePointer(pointer, resolveOpts);
+      },
+      async recallPreview(id, previewOpts) {
+        return sessions.recallPreview(id, previewOpts);
+      },
+      async recallStats() {
+        return sessions.recallStats();
+      },
+      async rebuildRecallIndex() {
+        return sessions.rebuildRecallIndex();
       },
       async snapshot(id, messageOpts) {
         return sessions.snapshot(id, messageOpts);

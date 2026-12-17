@@ -74,6 +74,10 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     ...(opts.interruptGraceMs !== undefined ? { interruptGraceMs: opts.interruptGraceMs } : {}),
     ...(opts.maxOpenHandles !== undefined ? { maxOpenHandles: opts.maxOpenHandles } : {}),
     ...(opts.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: opts.idleHandleTtlMs } : {}),
+    stateDir,
+    ...(opts.recall !== undefined ? { recall: opts.recall } : {}),
+    ...(opts.recallProviders !== undefined ? { recallProviders: opts.recallProviders } : {}),
+    ...(opts.recallRankers !== undefined ? { recallRankers: opts.recallRankers } : {}),
   });
 
   // A settled request leaves the session's pending list, so a UI badge clears.

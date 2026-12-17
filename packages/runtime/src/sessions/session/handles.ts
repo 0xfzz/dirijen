@@ -102,7 +102,13 @@ export function createHandlePool(
   env: Record<string, string> | undefined,
   opts: HandlePoolOptions = {},
 ): HandlePool {
+  interface InFlightOpen {
+    promise: Promise<HandleEntry>;
+    cancel(): void;
+  }
+
   const handles = new Map<string, HandleEntry>();
+  const inFlight = new Map<string, InFlightOpen>();
   const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const maxOpenHandles = Math.max(1, Math.floor(opts.maxOpenHandles ?? DEFAULT_MAX_OPEN_HANDLES));
   const idleHandleTtlMs = opts.idleHandleTtlMs ?? DEFAULT_IDLE_HANDLE_TTL_MS;
@@ -121,6 +127,11 @@ export function createHandlePool(
 
   const close = async (sessionId: string): Promise<void> => {
     clearGraceTimer(sessionId);
+    const pending = inFlight.get(sessionId);
+    if (pending) {
+      pending.cancel();
+      await pending.promise.catch(() => {});
+    }
     const entry = handles.get(sessionId);
     if (!entry) return;
     handles.delete(sessionId);
@@ -164,7 +175,8 @@ export function createHandlePool(
     adapter: AgentAdapter,
     launch: SessionLaunch,
   ): Promise<HandleEntry> => {
-    if (!adapter.openSession) {
+    const openSession = adapter.openSession;
+    if (!openSession) {
       throw new DirijenError('INVALID_STATE', `adapter '${adapter.id}' has no long-lived session`);
     }
     // Reopening a session that already has a harness id continues it, which needs resume.
@@ -175,26 +187,55 @@ export function createHandlePool(
         'capabilities.resume is false; start a new session instead.',
       );
     }
-    if (!handles.has(session.id)) {
-      await sweepExpired();
-      await evictOverflow(session.id);
+    // Concurrent warmup + turn open must share one in-flight open so two
+    // subprocesses never race and overwrite `handles` / `session.nativeId`.
+    const existingOpen = inFlight.get(session.id);
+    if (existingOpen) {
+      return existingOpen.promise;
     }
-    const handle = await adapter.openSession(launch);
-    const entry: HandleEntry = {
-      handle,
-      ...(launch.model !== undefined ? { model: launch.model } : {}),
-      ...(launch.permissionMode !== undefined ? { mode: launch.permissionMode } : {}),
-      ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
-      lastUsedAt: ctx.clock.now(),
+
+    const state = { cancelled: false };
+    const promise = (async (): Promise<HandleEntry> => {
+      if (!handles.has(session.id)) {
+        await sweepExpired();
+        await evictOverflow(session.id);
+      }
+      const handle = await openSession(launch);
+      if (state.cancelled) {
+        await handle.close().catch(() => {});
+        throw new DirijenError('INVALID_STATE', `session '${session.id}' handle closed while opening`);
+      }
+      const entry: HandleEntry = {
+        handle,
+        ...(launch.model !== undefined ? { model: launch.model } : {}),
+        ...(launch.permissionMode !== undefined ? { mode: launch.permissionMode } : {}),
+        ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
+        lastUsedAt: ctx.clock.now(),
+      };
+      handles.set(session.id, entry);
+      // A new harness conversation: its id is known now if the harness says so, else
+      // on its first event (the reducer records it then).
+      if (!session.nativeId && handle.nativeId) {
+        session.nativeId = handle.nativeId;
+        session.forkFrom = null;
+      }
+      return entry;
+    })();
+    const record: InFlightOpen = {
+      promise,
+      cancel: () => {
+        state.cancelled = true;
+      },
     };
-    handles.set(session.id, entry);
-    // A new harness conversation: its id is known now if the harness says so, else
-    // on its first event (the reducer records it then).
-    if (!session.nativeId && handle.nativeId) {
-      session.nativeId = handle.nativeId;
-      session.forkFrom = null;
+
+    inFlight.set(session.id, record);
+    try {
+      return await record.promise;
+    } finally {
+      if (inFlight.get(session.id) === record) {
+        inFlight.delete(session.id);
+      }
     }
-    return entry;
   };
 
   return {
@@ -218,6 +259,10 @@ export function createHandlePool(
     },
 
     async resolveForTurn(session, adapter, launch) {
+      const pending = inFlight.get(session.id);
+      if (!handles.has(session.id) && pending) {
+        await pending.promise.catch(() => {});
+      }
       let entry = handles.get(session.id);
       if (entry) {
         const modelCanApply =
@@ -258,6 +303,10 @@ export function createHandlePool(
     },
 
     async forRollback(session, adapter) {
+      const pending = inFlight.get(session.id);
+      if (!handles.has(session.id) && pending) {
+        await pending.promise.catch(() => {});
+      }
       const existing = handles.get(session.id);
       if (existing) {
         touch(existing);
