@@ -29,6 +29,7 @@ import { bootstrapRoutes } from './routes/bootstrap.ts';
 import { attachEventLogBridge, eventRoutes } from './routes/events.ts';
 import { paneRoutes } from './routes/panes.ts';
 import { policyRoutes } from './routes/policy.ts';
+import { recallRoutes } from './routes/recall.ts';
 import { sessionControlsRoutes } from './routes/session-controls.ts';
 import { sessionFileRoutes } from './routes/session-files.ts';
 import { sessionGitRoutes } from './routes/session-git.ts';
@@ -74,6 +75,7 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   workspaceRoutes,
   paneRoutes,
   attachmentRoutes,
+  recallRoutes,
   sessionRoutes,
   sessionControlsRoutes,
   sessionMessageRoutes,

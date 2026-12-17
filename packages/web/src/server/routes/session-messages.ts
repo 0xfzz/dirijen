@@ -2,12 +2,17 @@
  * Session prompt execution, message/history/export projection, drafts, and prompt history routes.
  */
 
-import type { Dirijen, PromptOpts, Turn } from '@dirijen/protocol';
+import type { Dirijen, PromptContextReference, PromptOpts, Turn } from '@dirijen/protocol';
 import type { PromptReference, SessionAuthSnapshot } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
 import { runAfterHook } from './hook-seams.ts';
+import {
+  bindSubmittedPromptSeq,
+  materializeSessionContextReferences,
+  recallOptionFromBody,
+} from './prompt-context.ts';
 import {
   messagesQuerySchema,
   nativeHistoryQuerySchema,
@@ -75,8 +80,13 @@ export const sessionMessageRoutes: WireModule = {
         ...(a.name !== undefined ? { name: a.name } : {}),
         ...(a.mediaType !== undefined ? { mediaType: a.mediaType } : {}),
       }));
-      if (rawText.trim() === '' && attachmentInputs.length === 0) {
-        throw new HttpError(400, 'INVALID_BODY', "prompt requires non-blank 'text' or 'attachments'");
+      const referenceInputs = body.references ?? [];
+      if (rawText.trim() === '' && attachmentInputs.length === 0 && referenceInputs.length === 0) {
+        throw new HttpError(
+          400,
+          'INVALID_BODY',
+          "prompt requires non-blank 'text', 'attachments', or 'references'",
+        );
       }
 
       const before = await dirijen.sessions.get(id);
@@ -98,54 +108,84 @@ export const sessionMessageRoutes: WireModule = {
         if (typeof hooked?.text === 'string') promptText = hooked.text;
       }
 
-      // Session-kind references resolve server-side into a bounded recall
-      // digest prepended as structured context; the visible prompt only loses
-      // the standalone token/serialized lines the composer appended for them.
-      // A mention whose session vanished (or whose recall fails) never blocks
-      // the prompt — it simply contributes no digest block.
-      const sessionReferences = (body.references ?? []).filter(
-        (ref) =>
-          ref['kind'] === 'session' && typeof ref['sessionId'] === 'string' && ref['sessionId'].trim() !== '',
+      // Session-kind references resolve server-side as explicit context
+      // references carried by PromptOpts.context; the runtime recalls only
+      // those mentioned sessions. The visible prompt only loses standalone token lines.
+      const resolvedContext = await materializeSessionContextReferences(
+        dirijen,
+        clientState,
+        before,
+        promptText,
+        body.references,
       );
-      if (sessionReferences.length > 0) {
-        const tokensToStrip = new Set<string>();
-        for (const ref of sessionReferences) {
-          if (typeof ref['token'] === 'string' && ref['token'] !== '') tokensToStrip.add(ref['token']);
-          if (typeof ref['serialized'] === 'string' && ref['serialized'] !== '') {
-            tokensToStrip.add(ref['serialized']);
-          }
+      promptText = resolvedContext.text;
+      const isSynthetic = syntheticText || resolvedContext.syntheticSessionText;
+      const sessionMentions = resolvedContext.sessionMentions;
+      const promptReferences = resolvedContext.promptReferences;
+      const contextRefs = resolvedContext.contextRefs;
+      let recallOption: PromptOpts['recall'] = recallOptionFromBody(body.recall);
+      if (recallOption === undefined) {
+        const stored =
+          typeof clientState.getRecallConfig === 'function' ? clientState.getRecallConfig() : undefined;
+        if (stored !== undefined && typeof stored === 'object' && Object.keys(stored).length > 0) {
+          recallOption = stored;
         }
-        if (tokensToStrip.size > 0) {
-          promptText = promptText
-            .split('\n')
-            .filter((line) => !tokensToStrip.has(line.trim()))
-            .join('\n')
-            .trim();
-        }
-        const seenSessionIds = new Set<string>();
-        const digestBlocks: string[] = [];
-        for (const ref of sessionReferences) {
-          if (digestBlocks.length >= 5) break;
-          const refSessionId = (ref['sessionId'] as string).trim();
-          if (seenSessionIds.has(refSessionId)) continue;
-          seenSessionIds.add(refSessionId);
-          try {
-            const digest = await dirijen.sessions.recall(refSessionId);
-            if (digest.markdown.trim() !== '') {
-              const adapterId =
-                typeof ref['adapterId'] === 'string' && ref['adapterId'].trim() !== ''
-                  ? ref['adapterId'].trim()
-                  : digest.adapterId;
-              digestBlocks.push(
-                `[Referenced session ${refSessionId} (${adapterId})]\n${digest.markdown.trim()}`,
-              );
+      }
+
+      if (hooks !== undefined) {
+        try {
+          const hooked = (await hooks.run('recall.beforeInject', {
+            sessionId: id,
+            text: promptText,
+            references: [...contextRefs],
+            ...(recallOption !== undefined ? { recall: recallOption } : {}),
+          })) as
+            | {
+                cancel?: boolean;
+                references?: unknown[];
+                recall?: PromptOpts['recall'];
+              }
+            | undefined;
+          if (hooked?.cancel === true) {
+            contextRefs.length = 0;
+          } else {
+            if (Array.isArray(hooked?.references)) {
+              const seenRefs = new Set<string>();
+              const nextRefs: PromptContextReference[] = [];
+              for (const raw of hooked.references) {
+                if (typeof raw !== 'object' || raw === null) continue;
+                const record = raw as Record<string, unknown>;
+                const refSessionId =
+                  typeof record['sessionId'] === 'string' ? record['sessionId'].trim() : '';
+                if (refSessionId === '' || seenRefs.has(refSessionId)) continue;
+                seenRefs.add(refSessionId);
+                const refView = record['view'];
+                const refQuery = record['query'];
+                const refGrep = record['grep'];
+                const refMaxTokens = record['maxTokens'];
+                nextRefs.push({
+                  sessionId: refSessionId,
+                  ...(refView === 'full' ||
+                  refView === 'brief' ||
+                  refView === 'adaptive' ||
+                  refView === 'transposed'
+                    ? { view: refView }
+                    : {}),
+                  ...(typeof refQuery === 'string' && refQuery !== '' ? { query: refQuery } : {}),
+                  ...(typeof refGrep === 'string' && refGrep !== '' ? { grep: refGrep } : {}),
+                  ...(typeof refMaxTokens === 'number' && Number.isFinite(refMaxTokens)
+                    ? { maxTokens: refMaxTokens }
+                    : {}),
+                });
+              }
+              contextRefs.length = 0;
+              contextRefs.push(...nextRefs);
             }
-          } catch {
-            // Stale mention: the prompt proceeds without this digest.
+            if (hooked?.recall !== undefined) recallOption = hooked.recall;
           }
-        }
-        if (digestBlocks.length > 0) {
-          promptText = [...digestBlocks, ...(promptText !== '' ? [promptText] : [])].join('\n\n');
+        } catch {
+          // Hook failure fails open: the prompt still proceeds without recall.
+          contextRefs.length = 0;
         }
       }
 
@@ -160,17 +200,28 @@ export const sessionMessageRoutes: WireModule = {
         ...(clientRequestId !== undefined ? { clientRequestId } : {}),
         timeoutMs: body.timeoutMs ?? defaultTurnTimeoutMs,
         ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
+        ...(contextRefs.length > 0 ? { context: contextRefs } : {}),
+        ...(resolvedContext.referencedContext !== undefined
+          ? { referencedContext: resolvedContext.referencedContext }
+          : {}),
+        ...(recallOption !== undefined ? { recall: recallOption } : {}),
         await: false,
       };
 
-      const hasAttachmentPayload = displayAttachments.length > 0 || syntheticText;
+      const hasAttachmentPayload =
+        displayAttachments.length > 0 ||
+        isSynthetic ||
+        sessionMentions.length > 0 ||
+        promptReferences.length > 0;
       const afterSeq = hasAttachmentPayload ? (before.lastSeq ?? 0) : 0;
       const pendingPrompt = clientState.preparePromptAttachments(
         id,
         afterSeq,
         promptText,
         displayAttachments,
-        syntheticText,
+        isSynthetic,
+        sessionMentions,
+        promptReferences,
       );
 
       let turn: Turn;
@@ -205,29 +256,13 @@ export const sessionMessageRoutes: WireModule = {
       }
 
       if (hasAttachmentPayload) {
-        // Keep this scan: binding needs the `prompt.submitted` item's seq (not
-        // just the head), and core's per-session index makes `history(since)`
-        // a cheap O(log K) seek rather than a global log scan.
-        const recent = await dirijen.events.history({ sessionId: id, since: afterSeq });
-        // Prefer the correlation id: it identifies THIS submission, so
-        // identical repeated prompts ("continue") cannot bind to the wrong seq.
-        const matched =
-          recent.find(
-            (item) =>
-              clientRequestId !== undefined &&
-              item.stream === 'runtime' &&
-              item.event.type === 'prompt.submitted' &&
-              item.event.clientRequestId === clientRequestId,
-          ) ??
-          recent.find(
-            (item) =>
-              item.stream === 'runtime' &&
-              item.event.type === 'prompt.submitted' &&
-              item.event.text === promptText,
-          );
-        if (matched) {
-          await pendingPrompt.bindSeq(matched.seq);
-        }
+        await bindSubmittedPromptSeq(dirijen, pendingPrompt, {
+          sessionId: id,
+          afterSeq,
+          text: promptText,
+          clientRequestId,
+          eventTypes: ['prompt.submitted', 'steer.sent'],
+        });
       }
 
       const existingSnap = clientState.decorateSession(before).authSnapshot;

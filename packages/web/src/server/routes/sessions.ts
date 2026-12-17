@@ -12,6 +12,8 @@ import {
   type WireModule,
 } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
+import { createNativeSearchCache, searchNativeSessions } from './native-session-search.ts';
+import { resolveDefaultPermissionMode } from './prompt-context.ts';
 import {
   createSessionSchema,
   forkSchema,
@@ -33,6 +35,7 @@ export const sessionRoutes: WireModule = {
     // (`MetadataCache.invalidateAdapter` is ready for such a seam); caching
     // inside core `prepare` remains the better long-term home.
     const metadataCache = new MetadataCache();
+    const nativeSearchCache = createNativeSearchCache();
 
     const hydrateSession = async (sessionId: string, warmup = true) => {
       const fireWarmup = (): void => {
@@ -117,11 +120,13 @@ export const sessionRoutes: WireModule = {
         }
       }
 
+      const permissionMode =
+        createBody.permissionMode ?? (await resolveDefaultPermissionMode(dirijen, createBody.adapterId));
       let session = await dirijen.sessions.create({
         adapterId: createBody.adapterId,
         cwd: createBody.cwd,
         ...(createBody.model !== undefined ? { model: createBody.model } : {}),
-        ...(createBody.permissionMode !== undefined ? { permissionMode: createBody.permissionMode } : {}),
+        ...(permissionMode !== undefined ? { permissionMode } : {}),
         ...(createBody.effort !== undefined ? { effort: createBody.effort } : {}),
         ...(createBody.title !== undefined ? { title: createBody.title } : {}),
         ...(createBody.onNoAnswer !== undefined ? { onNoAnswer: createBody.onNoAnswer } : {}),
@@ -181,9 +186,11 @@ export const sessionRoutes: WireModule = {
         { body, workspace, source: 'resume-native' },
         { status: 400, code: 'INVALID_BODY', reason: 'session import rejected by plugin hook' },
       );
+      const permissionMode = await resolveDefaultPermissionMode(dirijen, body.adapterId);
       const imported = await dirijen.sessions.importNative(body.adapterId, body.nativeId, {
         cwd: body.cwd,
         ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(permissionMode !== undefined ? { permissionMode } : {}),
       });
       const { session: hookedImported } = await runAfterHook(hooks, 'session.afterCreate', {
         session: imported,
@@ -229,6 +236,9 @@ export const sessionRoutes: WireModule = {
         ...(adapterId !== undefined ? { adapterId } : {}),
         ...(cwd !== undefined ? { cwd } : {}),
         ...(limit !== undefined ? { limit } : {}),
+        ...(q.mode !== undefined ? { mode: q.mode } : {}),
+        ...(q.pattern !== undefined && q.pattern !== '' ? { pattern: q.pattern } : {}),
+        ...(q.scope !== undefined ? { scope: q.scope } : {}),
       };
       const before = await runBeforeHook(
         hooks,
@@ -254,10 +264,45 @@ export const sessionRoutes: WireModule = {
           : limit !== undefined
             ? { limit }
             : {}),
+        ...(hookedQuery.mode === 'regex' || hookedQuery.mode === 'keyword'
+          ? { mode: hookedQuery.mode }
+          : q.mode !== undefined
+            ? { mode: q.mode }
+            : {}),
+        ...(typeof hookedQuery.pattern === 'string' && hookedQuery.pattern !== ''
+          ? { pattern: hookedQuery.pattern }
+          : q.pattern !== undefined && q.pattern !== ''
+            ? { pattern: q.pattern }
+            : {}),
+        ...(hookedQuery.scope === 'cwd' ||
+        hookedQuery.scope === 'workspace' ||
+        hookedQuery.scope === 'repo' ||
+        hookedQuery.scope === 'all'
+          ? { scope: hookedQuery.scope }
+          : q.scope !== undefined
+            ? { scope: q.scope }
+            : {}),
       };
       let hits = await dirijen.sessions.search(effectiveQuery);
       if (workspaceSessionIds !== undefined) {
         hits = hits.filter((hit: { readonly sessionId: string }) => workspaceSessionIds.has(hit.sessionId));
+      } else if (q.includeNative !== '0' && q.includeNative !== 'false') {
+        const nativeHits = await searchNativeSessions({
+          dirijen,
+          cache: nativeSearchCache,
+          q: effectiveQuery.q,
+          ...(effectiveQuery.adapterId !== undefined ? { adapterId: effectiveQuery.adapterId } : {}),
+          ...(effectiveQuery.cwd !== undefined ? { cwd: effectiveQuery.cwd } : {}),
+          ...(effectiveQuery.mode !== undefined ? { mode: effectiveQuery.mode } : {}),
+          ...(effectiveQuery.pattern !== undefined ? { pattern: effectiveQuery.pattern } : {}),
+          ...(effectiveQuery.limit !== undefined ? { limit: effectiveQuery.limit } : {}),
+        });
+        if (nativeHits.length > 0) {
+          const cap = Math.min(50, Math.max(1, Math.floor(effectiveQuery.limit ?? 10)));
+          hits = [...hits, ...nativeHits]
+            .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+            .slice(0, cap);
+        }
       }
       const after = await runAfterHook(hooks, 'sessions.afterSearch', {
         query: effectiveQuery,
@@ -272,11 +317,27 @@ export const sessionRoutes: WireModule = {
       const aroundSeq = parseOptionalIntQuery(q.aroundSeq, 'aroundSeq');
       const maxChars = parseOptionalIntQuery(q.maxChars, 'maxChars');
       const lastTurns = parseOptionalIntQuery(q.lastTurns, 'lastTurns');
+      const maxTokens = parseOptionalIntQuery(q.maxTokens, 'maxTokens');
+      let lines: { start: number; end: number } | undefined;
+      if (q.lines !== undefined && q.lines.trim() !== '') {
+        const match = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(q.lines);
+        if (!match) throw new HttpError(400, 'INVALID_QUERY', "'lines' must look like 10-20");
+        const start = Number(match[1]);
+        const end = match[2] !== undefined ? Number(match[2]) : start;
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) {
+          throw new HttpError(400, 'INVALID_QUERY', "'lines' must be a positive line range");
+        }
+        lines = { start, end };
+      }
       const opts = {
         ...(q.q !== undefined && q.q.trim() !== '' ? { query: q.q } : {}),
         ...(aroundSeq !== undefined ? { aroundSeq } : {}),
         ...(maxChars !== undefined ? { maxChars } : {}),
         ...(lastTurns !== undefined ? { lastTurns } : {}),
+        ...(q.view !== undefined ? { view: q.view } : {}),
+        ...(q.grep !== undefined && q.grep !== '' ? { grep: q.grep } : {}),
+        ...(q.lines !== undefined && lines !== undefined ? { lines } : {}),
+        ...(maxTokens !== undefined ? { maxTokens } : {}),
       };
       const before = await runBeforeHook(
         hooks,

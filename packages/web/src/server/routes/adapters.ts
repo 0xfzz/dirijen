@@ -14,6 +14,7 @@
 
 import type { AdapterInstallRequest } from '@dirijen/web-sdk';
 import * as v from 'valibot';
+import { builtinIntegrationTargets } from '../builtin-tools.ts';
 import { decorateAdapterInfo } from '../client-state.ts';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
@@ -47,6 +48,28 @@ const disableQuerySchema = v.object({
   force: v.optional(v.string()),
 });
 
+const integrationsQuerySchema = v.object({
+  cwd: v.optional(v.string()),
+});
+
+const integrationInstallSchema = v.object({
+  adapterId: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((value) => value.trim()),
+      v.minLength(1),
+    ),
+  ),
+  integrationId: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((value) => value.trim()),
+      v.minLength(1),
+    ),
+  ),
+  cwd: v.optional(v.string()),
+});
+
 function requireManager(
   services: Parameters<WireModule['register']>[1],
 ): NonNullable<Parameters<WireModule['register']>[1]['harnesses']> {
@@ -60,7 +83,7 @@ function requireManager(
 export const adapterRoutes: WireModule = {
   name: 'adapters',
   register(app, services) {
-    const { dirijen } = services;
+    const { dirijen, hooks } = services;
 
     /** Attach icon URLs so one call gives a UI everything it needs to render. */
     const decorate = (info: Parameters<typeof decorateAdapterInfo>[0]) => {
@@ -84,6 +107,95 @@ export const adapterRoutes: WireModule = {
       const body = (await parseJsonBody(c, installSchema)) as AdapterInstallRequest;
       if (body.preview === true) return c.json(await manager.preview(body));
       return c.json(await manager.install(body));
+    });
+
+    app.get('/api/adapters/integrations', async (c) => {
+      const q = parseQuery(c, integrationsQuerySchema);
+      const cwd = q.cwd?.trim() || services.cwd;
+      const targets = await builtinIntegrationTargets();
+      const adapters = await dirijen.adapters.list();
+      const rows = await Promise.all(
+        adapters.map(async (adapter) => ({
+          adapterId: adapter.id,
+          displayName: adapter.name,
+          statuses: await dirijen.adapters.inspectIntegrations(adapter.id, { targets, cwd }).catch(() =>
+            targets.map((target) => ({
+              id: target.id,
+              kind: target.kind,
+              installed: false,
+              supported: false,
+              detail: 'Could not inspect this harness.',
+            })),
+          ),
+        })),
+      );
+      return c.json({
+        integrations: targets.map((target) => ({
+          id: target.id,
+          kind: target.kind,
+          name: target.name,
+          title: target.title ?? target.name,
+          ...(target.description === undefined ? {} : { description: target.description }),
+        })),
+        adapters: rows,
+      });
+    });
+
+    app.post('/api/adapters/integrations/install', async (c) => {
+      const body = await parseJsonBody(c, integrationInstallSchema, { optional: true });
+      const targets = await builtinIntegrationTargets();
+      const allAdapters = await dirijen.adapters.list();
+      const selectedAdapters = body?.adapterId
+        ? allAdapters.filter((adapter) => adapter.id === body.adapterId)
+        : allAdapters;
+      if (body?.adapterId !== undefined && selectedAdapters.length === 0) {
+        throw new HttpError(404, 'ADAPTER_NOT_FOUND', `no adapter '${body.adapterId}'`);
+      }
+      const selectedTargets = body?.integrationId
+        ? targets.filter((target) => target.id === body.integrationId)
+        : targets;
+      if (body?.integrationId !== undefined && selectedTargets.length === 0) {
+        throw new HttpError(404, 'NOT_FOUND', `no built-in integration '${body.integrationId}'`);
+      }
+      const cwd = body?.cwd?.trim() || services.cwd;
+      const before = await runBeforeHook(
+        hooks,
+        'adapter.beforeIntegrationInstall',
+        {
+          adapterIds: selectedAdapters.map((adapter) => adapter.id),
+          integrationIds: selectedTargets.map((target) => target.id),
+          cwd,
+        },
+        { status: 409, code: 'INVALID_STATE', reason: 'integration install blocked by plugin hook' },
+      );
+      const adapterIds = new Set(before.adapterIds);
+      const integrationIds = new Set(before.integrationIds);
+      const adaptersToInstall = allAdapters.filter((adapter) => adapterIds.has(adapter.id));
+      const targetsToInstall = targets.filter((target) => integrationIds.has(target.id));
+      const results: Array<{
+        adapterId: string;
+        integrationId: string;
+        ok: boolean;
+        status?: unknown;
+        error?: string;
+      }> = [];
+      for (const adapter of adaptersToInstall) {
+        for (const target of targetsToInstall) {
+          try {
+            const status = await dirijen.adapters.installIntegration(adapter.id, { target, cwd });
+            results.push({ adapterId: adapter.id, integrationId: target.id, ok: true, status });
+          } catch (error) {
+            results.push({
+              adapterId: adapter.id,
+              integrationId: target.id,
+              ok: false,
+              error: error instanceof Error ? error.message : 'Install failed',
+            });
+          }
+        }
+      }
+      const after = await runAfterHook(hooks, 'adapter.afterIntegrationInstall', { results });
+      return c.json(after);
     });
 
     app.get('/api/adapters/:id', async (c) => {

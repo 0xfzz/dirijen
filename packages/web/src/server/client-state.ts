@@ -9,16 +9,21 @@
  * bindings live here backed by SQLite.
  */
 
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type {
   AdapterInfo,
   Message as CoreMessage,
   Session as CoreSession,
   PermissionMode,
+  RecallConfig,
   StreamItem,
 } from '@dirijen/protocol';
 import type {
   CreatePaneBody,
   MessageAttachment,
+  MessagePromptReference,
+  MessageSessionMention,
   Pane,
   PromptHistoryEntry,
   PromptReference,
@@ -37,6 +42,7 @@ import {
   bindPendingPromptAttachments,
   isAttachmentReferencedInMeta,
   type PendingTurnEntry,
+  type StoredTurnAttachmentRecord,
   savePromptAttachmentRecord,
 } from './state/attachment-correlator.ts';
 import { createPaneEventBus, type PaneEventBus } from './state/pane-events.ts';
@@ -45,10 +51,7 @@ import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
 import { createSqliteStateStore, type StateStore } from './state/store.ts';
 import { createWorkspaceRegistry, type WorkspaceRecord } from './state/workspace-service.ts';
 
-interface StoredTurnAttachments {
-  attachments: MessageAttachment[];
-  syntheticText?: boolean;
-}
+type StoredTurnAttachments = StoredTurnAttachmentRecord;
 
 interface SessionMeta {
   workspaceId: string;
@@ -147,6 +150,8 @@ export interface ClientState {
     text: string,
     attachments: readonly MessageAttachment[],
     syntheticText?: boolean,
+    sessionMentions?: readonly MessageSessionMention[],
+    promptReferences?: readonly MessagePromptReference[],
   ): { cancel: () => void; bindSeq: (seq: number) => Promise<void> };
   reconcilePendingAttachments(sessionId: string, history: readonly StreamItem[]): Promise<void>;
   isAttachmentReferenced(attachmentId: string): boolean;
@@ -157,6 +162,8 @@ export interface ClientState {
   ): WebSession[];
   decorateMessages(sessionId: string, messages: readonly CoreMessage[]): WebMessage[];
   decorateStreamItem(item: StreamItem): StreamItem;
+  getRecallConfig(): RecallConfig;
+  setRecallConfig(config: RecallConfig): Promise<RecallConfig>;
   close(): Promise<void>;
 }
 
@@ -172,6 +179,33 @@ export async function createClientState(
 
   const meta = new Map<string, SessionMeta>();
   const pendingTurns = new Map<string, PendingTurnEntry[]>();
+
+  const recallConfigFile = stateDir !== undefined ? join(stateDir, 'recall-config.json') : undefined;
+  let recallConfig: RecallConfig = {};
+  if (recallConfigFile !== undefined) {
+    try {
+      const raw: unknown = JSON.parse(await readFile(recallConfigFile, 'utf8'));
+      if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        const record = raw as Record<string, unknown>;
+        const scope = record['scope'];
+        const next: RecallConfig = {
+          ...(scope === 'cwd' || scope === 'workspace' || scope === 'repo' || scope === 'all'
+            ? { scope }
+            : {}),
+          ...(typeof record['maxSessions'] === 'number' && Number.isFinite(record['maxSessions'])
+            ? { maxSessions: Math.max(1, Math.floor(record['maxSessions'])) }
+            : {}),
+          ...(typeof record['maxTokens'] === 'number' && Number.isFinite(record['maxTokens'])
+            ? { maxTokens: Math.max(120, Math.floor(record['maxTokens'])) }
+            : {}),
+          ...(typeof record['redact'] === 'boolean' ? { redact: record['redact'] } : {}),
+        };
+        recallConfig = next;
+      }
+    } catch {
+      // Missing or corrupt config falls back to defaults.
+    }
+  }
 
   const persist = async (): Promise<void> => {
     await store.save({
@@ -284,9 +318,19 @@ export async function createClientState(
     seq: number,
     list: readonly MessageAttachment[],
     syntheticText?: boolean,
+    sessionMentions?: readonly MessageSessionMention[],
+    promptReferences?: readonly MessagePromptReference[],
   ): boolean => {
     if (!meta.has(sessionId)) return false;
-    return savePromptAttachmentRecord(meta, sessionId, seq, list, syntheticText);
+    return savePromptAttachmentRecord(
+      meta,
+      sessionId,
+      seq,
+      list,
+      syntheticText,
+      sessionMentions,
+      promptReferences,
+    );
   };
 
   const resolvePromptAttachmentsForEvent = (
@@ -330,6 +374,25 @@ export async function createClientState(
     deletePane: paneRegistry.deletePane,
 
     sessionIdsInWorkspace,
+    getRecallConfig: () => ({ ...recallConfig }),
+    async setRecallConfig(config) {
+      const next: RecallConfig = {
+        ...(config.scope !== undefined ? { scope: config.scope } : {}),
+        ...(config.maxSessions !== undefined
+          ? { maxSessions: Math.max(1, Math.min(10, Math.floor(config.maxSessions))) }
+          : {}),
+        ...(config.maxTokens !== undefined ? { maxTokens: Math.max(120, Math.floor(config.maxTokens)) } : {}),
+        ...(config.redact !== undefined ? { redact: config.redact } : {}),
+        ...(config.include !== undefined ? { include: config.include } : {}),
+        ...(config.exclude !== undefined ? { exclude: config.exclude } : {}),
+      };
+      recallConfig = next;
+      if (recallConfigFile !== undefined) {
+        await mkdir(dirname(recallConfigFile), { recursive: true });
+        await writeFile(recallConfigFile, JSON.stringify(next), 'utf8');
+      }
+      return { ...next };
+    },
 
     async onSessionCreated(session, workspaceId) {
       const targetWs = requireWorkspaceRecord(workspaceId);
@@ -389,14 +452,35 @@ export async function createClientState(
       }
     },
 
-    preparePromptAttachments(sessionId, afterSeq, text, list, syntheticText) {
-      if (list.length === 0 && !syntheticText) {
+    preparePromptAttachments(
+      sessionId,
+      afterSeq,
+      text,
+      list,
+      syntheticText,
+      sessionMentions,
+      promptReferences,
+    ) {
+      const normalizedMentions = (sessionMentions ?? []).filter((m) => m.sessionId !== '');
+      const normalizedRefs = (promptReferences ?? []).filter((r) => r.id !== '' && r.name !== '');
+      if (
+        list.length === 0 &&
+        !syntheticText &&
+        normalizedMentions.length === 0 &&
+        normalizedRefs.length === 0
+      ) {
         return { cancel: () => {}, bindSeq: async () => {} };
       }
       const entry = {
         afterSeq,
         text,
         attachments: list.map((item) => ({ ...item })),
+        ...(normalizedMentions.length > 0
+          ? { sessionMentions: normalizedMentions.map((item) => ({ ...item })) }
+          : {}),
+        ...(normalizedRefs.length > 0
+          ? { promptReferences: normalizedRefs.map((item) => ({ ...item })) }
+          : {}),
         ...(syntheticText ? { syntheticText: true } : {}),
         bound: false,
       };
@@ -420,7 +504,16 @@ export async function createClientState(
         async bindSeq(seq) {
           entry.bound = true;
           removeFromQueue();
-          if (savePromptAttachments(sessionId, seq, entry.attachments, entry.syntheticText)) {
+          if (
+            savePromptAttachments(
+              sessionId,
+              seq,
+              entry.attachments,
+              entry.syntheticText,
+              entry.sessionMentions,
+              entry.promptReferences,
+            )
+          ) {
             await enqueuePersist();
           }
         },
@@ -431,7 +524,12 @@ export async function createClientState(
       if (!pendingTurns.has(sessionId)) return;
       let changed = false;
       for (const item of history) {
-        if (item.stream !== 'runtime' || item.event.type !== 'prompt.submitted') continue;
+        if (
+          item.stream !== 'runtime' ||
+          (item.event.type !== 'prompt.submitted' && item.event.type !== 'steer.sent')
+        ) {
+          continue;
+        }
         const resolved = resolvePromptAttachmentsForEvent(sessionId, item.seq, item.event.text);
         if (resolved.changed) changed = true;
         if (!pendingTurns.has(sessionId)) break;
@@ -545,13 +643,23 @@ export async function createClientState(
         return {
           ...message,
           ...(info.attachments.length > 0 ? { attachments: info.attachments } : {}),
+          ...(info.sessionMentions && info.sessionMentions.length > 0
+            ? { sessionMentions: info.sessionMentions }
+            : {}),
+          ...(info.promptReferences && info.promptReferences.length > 0
+            ? { promptReferences: info.promptReferences }
+            : {}),
           ...(info.syntheticText ? { syntheticText: true } : {}),
         };
       });
     },
 
     decorateStreamItem(item) {
-      if (item.stream === 'runtime' && item.event.type === 'prompt.submitted' && item.sessionId) {
+      if (
+        item.stream === 'runtime' &&
+        (item.event.type === 'prompt.submitted' || item.event.type === 'steer.sent') &&
+        item.sessionId
+      ) {
         const { bound: boundTurn, changed: boundChanged } = resolvePromptAttachmentsForEvent(
           item.sessionId,
           item.seq,
@@ -559,19 +667,33 @@ export async function createClientState(
         );
         let changed = boundChanged;
 
-        const latest = meta.get(item.sessionId);
-        if (latest && (!latest.unreadTurn || latest.seen !== false)) {
-          meta.set(item.sessionId, { ...latest, seen: false, unreadTurn: true });
-          changed = true;
+        if (item.event.type === 'prompt.submitted') {
+          const latest = meta.get(item.sessionId);
+          if (latest && (!latest.unreadTurn || latest.seen !== false)) {
+            meta.set(item.sessionId, { ...latest, seen: false, unreadTurn: true });
+            changed = true;
+          }
         }
         if (changed) void enqueuePersist();
 
-        if (boundTurn && (boundTurn.attachments.length > 0 || boundTurn.syntheticText)) {
+        if (
+          boundTurn &&
+          (boundTurn.attachments.length > 0 ||
+            boundTurn.syntheticText ||
+            (boundTurn.sessionMentions?.length ?? 0) > 0 ||
+            (boundTurn.promptReferences?.length ?? 0) > 0)
+        ) {
           return {
             ...item,
             event: {
               ...item.event,
               ...(boundTurn.attachments.length > 0 ? { attachments: boundTurn.attachments } : {}),
+              ...(boundTurn.sessionMentions && boundTurn.sessionMentions.length > 0
+                ? { sessionMentions: boundTurn.sessionMentions }
+                : {}),
+              ...(boundTurn.promptReferences && boundTurn.promptReferences.length > 0
+                ? { promptReferences: boundTurn.promptReferences }
+                : {}),
               ...(boundTurn.syntheticText ? { syntheticText: true } : {}),
             } as typeof item.event,
           };

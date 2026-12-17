@@ -3,10 +3,12 @@
  * events returned from `@dirijen/protocol`.
  */
 
-import type { MessageAttachment } from '@dirijen/web-sdk';
+import type { MessageAttachment, MessagePromptReference, MessageSessionMention } from '@dirijen/web-sdk';
 
 export interface StoredTurnAttachmentRecord {
   attachments: MessageAttachment[];
+  sessionMentions?: MessageSessionMention[];
+  promptReferences?: MessagePromptReference[];
   syntheticText?: boolean;
 }
 
@@ -19,6 +21,8 @@ export interface PendingTurnEntry {
   afterSeq: number;
   text: string;
   attachments: MessageAttachment[];
+  sessionMentions?: MessageSessionMention[];
+  promptReferences?: MessagePromptReference[];
   syntheticText?: boolean;
   bound: boolean;
 }
@@ -52,8 +56,19 @@ export function savePromptAttachmentRecord<M extends AttachmentCarrierMeta>(
   seq: number,
   list: readonly MessageAttachment[],
   syntheticText?: boolean,
+  sessionMentions?: readonly MessageSessionMention[],
+  promptReferences?: readonly MessagePromptReference[],
 ): boolean {
-  if (list.length === 0 && !syntheticText) return false;
+  const normalizedMentions = (sessionMentions ?? []).filter((m) => m.sessionId !== '');
+  const normalizedPromptRefs = (promptReferences ?? []).filter((ref) => ref.id !== '' && ref.name !== '');
+  if (
+    list.length === 0 &&
+    !syntheticText &&
+    normalizedMentions.length === 0 &&
+    normalizedPromptRefs.length === 0
+  ) {
+    return false;
+  }
   const seqKey = String(seq);
   const prev = meta.get(sessionId) ?? ({} as M);
   if (prev.promptAttachments?.[seqKey]) return false;
@@ -63,6 +78,12 @@ export function savePromptAttachmentRecord<M extends AttachmentCarrierMeta>(
       ...(prev.promptAttachments ?? {}),
       [seqKey]: {
         attachments: list.map((item) => ({ ...item })),
+        ...(normalizedMentions.length > 0
+          ? { sessionMentions: normalizedMentions.map((item) => ({ ...item })) }
+          : {}),
+        ...(normalizedPromptRefs.length > 0
+          ? { promptReferences: normalizedPromptRefs.map((item) => ({ ...item })) }
+          : {}),
         ...(syntheticText ? { syntheticText: true } : {}),
       },
     },
@@ -97,6 +118,8 @@ export function bindPendingPromptAttachments<M extends AttachmentCarrierMeta>(
             seq,
             matched.attachments,
             matched.syntheticText,
+            matched.sessionMentions,
+            matched.promptReferences,
           );
           bound = meta.get(sessionId)?.promptAttachments?.[seqKey];
         }
