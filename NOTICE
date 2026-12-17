@@ -1,0 +1,14 @@
+Third-party attribution notice
+
+Dirijen's view-oriented transcript recall (stable line coordinates, full/brief/
+adaptive/transposed views, pointer ranges, token truncation, and native
+transcript normalization semantics) is modeled on and validated against the
+View-oriented Conversation Compiler (VCC) reference implementation:
+
+  https://github.com/lllyasviel/VCC
+  Copyright the VCC authors
+  Licensed under the Apache License, Version 2.0
+
+Dirijen's implementation is a TypeScript reimplementation over its
+harness-neutral Transcript IR and does not include or require the VCC Python
+runtime. Apache-2.0 license text: https://www.apache.org/licenses/LICENSE-2.0

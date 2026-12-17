@@ -169,15 +169,37 @@ import type { Dirijen, Session } from '@dirijen/protocol';
 
 ## Session recall
 
-Sessions are searchable across harnesses: the runtime indexes prompts, completed
-turns, errors, and session metadata into a SQLite FTS5 index, and `sessions.search()` /
-`sessions.recall()` return ranked snippets and token-budgeted digests. The CLI exposes this as
-`dirijen recall "<keywords>" [--cwd <dir>] [--json]` and bounded reads
-(`dirijen read <id> --query <word> --compact --max-chars <n>`). State-only commands open the
-store read-only (`createDirijenReadOnly`), so they work while the web server is running.
+Dirijen Recall 2.0 is on demand and skill-independent: a session learns about
+another same-harness or cross-harness session only when the user mentions or drags
+that session into the composer. The runtime resolves the explicit `@session:`
+reference and attaches bounded, redacted, delimited reference context with stable
+pointers like `[ses_abc:L120-L148]`; it never searches or injects unrelated prior
+sessions automatically. The user-visible prompt stays clean, and the transcript
+records a `recall.applied` annotation for the mentioned session. Tune the context
+budget with `PromptOpts.recall`, `DirijenOptions.recall`, or the web Recall
+settings.
 
-The web composer also understands `@session:` mentions, resolving the referenced
-session's recall digest server-side at submit.
+Views are VCC-style dynamic projections over the normalized transcript IR sharing
+one full-view line coordinate system: `full` (lossless), `brief` (scannable
+outline), `adaptive` (query-focused blocks with pointers), and `transposed`
+(flat role-tagged matches). `sessions.view()` / `sessions.resolvePointer()` and
+CLI `dirijen read <id> --view … --grep … --lines … --max-tokens …` expand
+pointers; `sessions.search()` supports keyword FTS and safe regex grep; the
+index covers streamed assistant text, tool metadata, diffs and errors, with a
+versioned rebuild (`dirijen recall rebuild`). The read-only MCP server
+(`dirijen recall mcp`) exposes `recall_search`, `recall_view`, and
+`recall_sessions` without requiring any installed skill.
+
+The web composer understands `@session:` mentions and sidebar drags; both become
+explicit context references and are the only way a prompt recalls another
+session. The `@session:` picker pins the focused session as an Active option.
+Every session action menu also offers **Mention in active session** to inject a
+reference into the focused composer without switching chats. `dirijen skills install` remains an optional
+fallback, and Settings → Tools is the generic built-in tool manager: it checks
+each loaded harness for shipped skills, MCP servers, and future integration
+kinds and installs or updates them globally in user-level harness configs. View
+semantics are modeled on the Apache-2.0 [VCC](https://github.com/lllyasviel/VCC)
+reference (see [`NOTICE`](NOTICE)).
 
 ## Documentation
 
