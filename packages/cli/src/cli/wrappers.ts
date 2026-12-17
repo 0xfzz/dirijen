@@ -11,9 +11,10 @@
  *
  * Exec specs are compiled into adapters using `@dirijen/exec`.
  */
-import { readFile, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defineExecAdapter, type ExecAdapterSpec } from '@dirijen/exec';
 import type { AgentAdapter } from '@dirijen/protocol';
 
@@ -150,4 +151,87 @@ export async function loadWrappers(specifiers: readonly string[], cwd = process.
     }
   }
   return wrappers;
+}
+
+async function isNonExampleAdapterDir(dir: string): Promise<boolean> {
+  const pkg = await readJsonFile(join(dir, 'package.json'));
+  if (pkg?.['dirijenExample'] === true) return false;
+  const manifest = await readJsonFile(join(dir, 'dirijen.adapter.json'));
+  if (manifest && typeof manifest['entry'] === 'string') return true;
+  if (pkg && pickPackageEntry(pkg) !== undefined) return true;
+  for (const fallback of ['index.ts', 'index.mjs', 'index.js']) {
+    const isFile = await stat(join(dir, fallback)).then(
+      (s) => s.isFile(),
+      () => false,
+    );
+    if (isFile) return true;
+  }
+  return false;
+}
+
+async function collectAdapterDirs(parentDir: string, prefix: string, out: string[]): Promise<void> {
+  const entries = await readdir(parentDir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+    if (prefix !== '' && !entry.name.startsWith(prefix)) continue;
+    const candidate = join(parentDir, entry.name);
+    if (await isNonExampleAdapterDir(candidate)) out.push(candidate);
+  }
+}
+
+/**
+ * Discover installed adapters (explicit `--adapter` / `DIRIJEN_ADAPTERS`,
+ * workspace/user adapter dirs, and shipped `adapter-*` packages) for
+ * read-only commands (`read`, `recall`) so native transcripts from other
+ * harnesses remain readable regardless of current working directory.
+ */
+export async function loadReadOnlyAdapters(
+  opts: { explicitSpecifiers?: readonly string[]; cwd?: string; home?: string; cliEntryPath?: string } = {},
+): Promise<AgentAdapter[]> {
+  const cwd = opts.cwd ?? process.cwd();
+  const home = opts.home ?? homedir();
+  const adaptersById = new Map<string, AgentAdapter>();
+  const addAdapters = (list: readonly AgentAdapter[]): void => {
+    for (const adapter of list) {
+      if (!adaptersById.has(adapter.id)) adaptersById.set(adapter.id, adapter);
+    }
+  };
+
+  if (opts.explicitSpecifiers && opts.explicitSpecifiers.length > 0) {
+    const explicit = await loadWrappers(opts.explicitSpecifiers, cwd);
+    addAdapters(explicit.adapters);
+  }
+
+  const candidateDirs: string[] = [];
+  await collectAdapterDirs(join(cwd, 'adapters'), '', candidateDirs);
+  await collectAdapterDirs(join(cwd, '.dirijen', 'adapters'), '', candidateDirs);
+  await collectAdapterDirs(join(home, '.dirijen', 'adapters'), '', candidateDirs);
+
+  const entryPath = opts.cliEntryPath ?? fileURLToPath(import.meta.url);
+  const resolvedEntry = await realpath(entryPath).catch(() => entryPath);
+  for (const seed of [cwd, dirname(resolvedEntry)]) {
+    let dir = resolve(seed);
+    for (let depth = 0; depth < 5; depth += 1) {
+      await collectAdapterDirs(join(dir, 'packages'), 'adapter-', candidateDirs);
+      await collectAdapterDirs(join(dir, 'node_modules', '@dirijen'), 'adapter-', candidateDirs);
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+
+  const seenDirs = new Set<string>();
+  for (const dir of candidateDirs) {
+    const canonical = await realpath(dir).catch(() => resolve(dir));
+    if (seenDirs.has(canonical)) continue;
+    seenDirs.add(canonical);
+    try {
+      const loaded = await loadWrappers([canonical], cwd);
+      addAdapters(loaded.adapters);
+    } catch {
+      // Skip broken or incompatible optional adapter directories in read-only mode.
+    }
+  }
+
+  return [...adaptersById.values()];
 }

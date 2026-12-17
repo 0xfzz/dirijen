@@ -33,6 +33,10 @@ const CLI_OPTIONS = {
   tail: { type: 'string', multiple: true },
   'max-chars': { type: 'string', multiple: true },
   format: { type: 'string', multiple: true },
+  view: { type: 'string', multiple: true },
+  grep: { type: 'string', multiple: true },
+  lines: { type: 'string', multiple: true },
+  'max-tokens': { type: 'string', multiple: true },
 } as const;
 
 export interface Args {

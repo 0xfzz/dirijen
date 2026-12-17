@@ -24,8 +24,10 @@ import {
   type DirijenOptions,
   type Message,
   type SessionSearchHit,
+  type SessionViewKind,
 } from '@dirijen/protocol';
 import { runConformance } from '../conformance/suite.ts';
+import { runRecallMcpServer } from '../recall-mcp.ts';
 import { runOnce } from '../run-once.ts';
 import type { Args } from './args.ts';
 
@@ -67,11 +69,17 @@ export const HELP = `dirijen — the Dirijen Protocol, from a terminal
   dirijen model <session> [<model>]    show, or select, a session's model
                                        (use 'default' to clear)
   dirijen sessions                     list sessions, blocked ones first
-  dirijen recall <query>               search past sessions by keyword
+  dirijen recall <query>               search past sessions (keyword or --grep regex)
        --cwd <dir>  --adapter <id>  --limit <n>  --snippets <n>  --json
+       --grep <pattern>  --session <id>  --view <kind>  --lines <a-b>  --max-tokens <n>
+  dirijen recall stats                 show recall index diagnostics
+  dirijen recall rebuild               rebuild the derived recall/FTS index
+  dirijen recall mcp                   run a read-only stdio MCP recall server
   dirijen sessions search <query>      alias for recall
   dirijen read <id>                    print a session's transcript
        --query <word>  --tail <n>  --compact  --max-chars <n>
+       --view full|brief|adaptive|transposed  --grep <pattern>
+       --lines <a-b>  --max-tokens <n>
        --format text|markdown|json|digest
   dirijen skills install               install the built-in skills into .agents/skills/
        --global  --json
@@ -233,7 +241,12 @@ export function formatSearchHit(
     `${hit.sessionId}  ${hit.adapterId}  ${relativeAge(hit.updatedAt, opts.now)}  ${hit.title ?? '(untitled)'}`,
     `  ${hit.cwd}`,
   ];
-  for (const snippet of snippets) lines.push(`  [${snippet.role} #${snippet.seq}] ${snippet.excerpt}`);
+  for (const snippet of snippets) {
+    const pointer = snippet.pointer
+      ? ` [${snippet.pointer.sessionId}:L${snippet.pointer.startLine}-L${snippet.pointer.endLine}]`
+      : '';
+    lines.push(`  [${snippet.role} #${snippet.seq}] ${snippet.excerpt}${pointer}`);
+  }
   return lines;
 }
 
@@ -320,10 +333,32 @@ const model: Command = (ctx) => {
   });
 };
 
+const VIEW_KINDS: readonly SessionViewKind[] = ['full', 'brief', 'adaptive', 'transposed'];
+
+function parseLineRange(raw: string | undefined): { start: number; end: number } | undefined {
+  if (raw === undefined) return undefined;
+  const match = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(raw);
+  if (!match) throw new Error(`--lines must be a line or range like 10-20 (got '${raw}')`);
+  const start = Number(match[1]);
+  const end = match[2] !== undefined ? Number(match[2]) : start;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) {
+    throw new Error(`--lines must be a positive line range (got '${raw}')`);
+  }
+  return { start, end };
+}
+
+function parseViewKind(raw: string | undefined, fallback: SessionViewKind): SessionViewKind {
+  if (raw === undefined) return fallback;
+  if ((VIEW_KINDS as readonly string[]).includes(raw)) return raw as SessionViewKind;
+  throw new Error(`--view must be one of: ${VIEW_KINDS.join(', ')} (got '${raw}')`);
+}
+
 /** `recall <words…>` and its alias `sessions search <words…>`. */
 function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise<void> {
   const query = queryWords.join(' ').trim();
-  if (!query) {
+  const grep = ctx.args.flag('grep');
+  const sessionId = ctx.args.flag('session');
+  if (!query && grep === undefined && sessionId === undefined) {
     throw new Error(
       'usage: dirijen recall <query> [--cwd <dir>] [--adapter <id>] [--limit <n>] [--snippets <n>] [--json]',
     );
@@ -332,13 +367,33 @@ function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise
   const snippets = parseCount('snippets', ctx.args.flag('snippets'));
   const cwd = ctx.args.flag('cwd');
   const adapterId = ctx.args.flag('adapter');
+  const view = ctx.args.flag('view');
+  const lines = parseLineRange(ctx.args.flag('lines'));
+  const maxTokens = parseCount('max-tokens', ctx.args.flag('max-tokens'));
+  if (sessionId !== undefined) {
+    const kind = parseViewKind(view, grep !== undefined || query !== '' ? 'adaptive' : 'brief');
+    return openReadOnly(ctx, async (dirijen) => {
+      const result = await dirijen.sessions.view(sessionId, {
+        view: kind,
+        ...(grep !== undefined ? { grep } : {}),
+        ...(query !== '' ? { query } : {}),
+        ...(lines !== undefined ? { lines } : {}),
+        ...(maxTokens !== undefined ? { maxTokens } : {}),
+      });
+      if (ctx.args.has('json')) return printJson(ctx, result);
+      if (result.markdown.trim() === '') return ctx.out('no matching lines');
+      ctx.out(result.markdown);
+    });
+  }
   return openReadOnly(ctx, async (dirijen) => {
-    const hits = await dirijen.sessions.search({
+    const searchQuery = {
       q: query,
       ...(adapterId !== undefined ? { adapterId } : {}),
       ...(cwd !== undefined ? { cwd: resolve(cwd) } : {}),
       ...(limit !== undefined ? { limit } : {}),
-    });
+      ...(grep !== undefined ? { mode: 'regex' as const, pattern: grep } : {}),
+    };
+    const hits = await dirijen.sessions.search(searchQuery);
     if (ctx.args.has('json')) {
       if (snippets === undefined) return printJson(ctx, hits);
       return printJson(
@@ -353,7 +408,32 @@ function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise
   });
 }
 
-const recall: Command = (ctx) => searchSessions(ctx, restPositionals(ctx, 0));
+const recall: Command = (ctx) => {
+  const first = ctx.args.positional(0);
+  if (first === 'mcp' && ctx.args.positional(1) === undefined) {
+    return openReadOnly(ctx, (dirijen) => runRecallMcpServer(dirijen));
+  }
+  if (first === 'stats' && ctx.args.positional(1) === undefined) {
+    return openReadOnly(ctx, async (dirijen) => {
+      const stats = await dirijen.sessions.recallStats();
+      if (ctx.args.has('json')) return printJson(ctx, stats);
+      ctx.out(`sessions: ${stats.sessions}`);
+      ctx.out(`chunks: ${stats.chunks}`);
+      if (stats.indexVersion !== undefined) ctx.out(`index version: ${stats.indexVersion}`);
+      for (const [source, count] of Object.entries(stats.sources ?? {})) {
+        ctx.out(`source ${source}: ${count}`);
+      }
+    });
+  }
+  if (first === 'rebuild' && ctx.args.positional(1) === undefined) {
+    return ctx.withRuntime(async (dirijen) => {
+      const stats = await dirijen.sessions.rebuildRecallIndex();
+      if (ctx.args.has('json')) return printJson(ctx, stats);
+      ctx.out(`rebuilt recall index: ${stats.sessions} sessions, ${stats.chunks} chunks`);
+    });
+  }
+  return searchSessions(ctx, restPositionals(ctx, 0));
+};
 
 const sessions: Command = (ctx) => {
   if (ctx.args.positional(0) === 'search') return searchSessions(ctx, restPositionals(ctx, 1));
@@ -382,6 +462,31 @@ const read: Command = (ctx) => {
   const tail = parseCount('tail', ctx.args.flag('tail'));
   const maxChars = parseCount('max-chars', ctx.args.flag('max-chars'));
   const compact = ctx.args.has('compact');
+  const viewFlag = ctx.args.flag('view');
+  const grep = ctx.args.flag('grep');
+  const lines = parseLineRange(ctx.args.flag('lines'));
+  const maxTokens = parseCount('max-tokens', ctx.args.flag('max-tokens'));
+  const hasViewFlags =
+    viewFlag !== undefined || grep !== undefined || lines !== undefined || maxTokens !== undefined;
+  if (hasViewFlags) {
+    const viewKind = parseViewKind(
+      viewFlag,
+      grep !== undefined || query !== undefined ? 'adaptive' : 'brief',
+    );
+    return openReadOnly(ctx, async (dirijen) => {
+      const view = await dirijen.sessions.view(id, {
+        view: viewKind,
+        ...(query !== undefined ? { query } : {}),
+        ...(grep !== undefined ? { grep } : {}),
+        ...(lines !== undefined ? { lines } : {}),
+        ...(maxTokens !== undefined ? { maxTokens } : {}),
+      });
+      if (format === 'json') return printJson(ctx, view);
+      const output = maxChars !== undefined ? truncateChars(view.markdown, maxChars) : view.markdown;
+      if (output.trim() === '') return ctx.out('');
+      ctx.out(output);
+    });
+  }
   return openReadOnly(ctx, async (dirijen) => {
     // A query (or an explicit digest format) reads through core's recall slice.
     if (format === 'digest' || query !== undefined) {
@@ -393,7 +498,25 @@ const read: Command = (ctx) => {
       if (format === 'json') return printJson(ctx, digest);
       return ctx.out(maxChars !== undefined ? truncateChars(digest.markdown, maxChars) : digest.markdown);
     }
-    const messages = await dirijen.sessions.messages(id, tail !== undefined ? { limit: tail } : undefined);
+    let messages = await dirijen.sessions.messages(id, tail !== undefined ? { limit: tail } : undefined);
+    if (messages.length === 0 && typeof dirijen.sessions.nativeHistory === 'function') {
+      const all: Message[] = [];
+      let cursor: string | undefined;
+      try {
+        for (let page = 0; page < 20; page += 1) {
+          const result = await dirijen.sessions.nativeHistory(id, {
+            ...(cursor !== undefined ? { cursor } : {}),
+            limit: 200,
+          });
+          all.unshift(...result.messages);
+          if (result.nextCursor === undefined || result.nextCursor === cursor) break;
+          cursor = result.nextCursor;
+        }
+        messages = tail !== undefined ? all.slice(-tail) : all;
+      } catch {
+        // Adapter unavailable or native history unsupported: keep empty projected transcript.
+      }
+    }
     if (format === 'json') return printJson(ctx, messages);
     const lines = renderTranscript(messages, { compact, markdown: format === 'markdown' });
     // `--max-chars` caps the printed transcript (never JSON, which must stay valid).

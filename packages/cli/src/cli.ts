@@ -17,7 +17,12 @@ import { resolve } from 'node:path';
 import { createDirijen, createDirijenReadOnly } from '@dirijen/runtime';
 import { parseArgs } from './cli/args.ts';
 import { type CliContext, COMMANDS, HELP } from './cli/commands.ts';
-import { loadWrappers as loadWrapperModules, type Wrappers, wrapperSpecifiers } from './cli/wrappers.ts';
+import {
+  loadReadOnlyAdapters,
+  loadWrappers as loadWrapperModules,
+  type Wrappers,
+  wrapperSpecifiers,
+} from './cli/wrappers.ts';
 import { readPolicyRules } from './run-once.ts';
 
 async function main(): Promise<void> {
@@ -55,7 +60,21 @@ async function main(): Promise<void> {
       }
     },
     async withReadOnlyRuntime(fn) {
-      const dirijen = await createDirijenReadOnly(stateDir !== undefined ? { stateDir } : {});
+      const needsAdapters =
+        args.command === 'read' ||
+        args.command === 'recall' ||
+        (args.command === 'sessions' && args.positional(0) === 'search');
+      const adapters = needsAdapters
+        ? await loadReadOnlyAdapters({
+            explicitSpecifiers: wrapperSpecifiers(args.all('adapter'), process.env['DIRIJEN_ADAPTERS']),
+            cwd: process.cwd(),
+            ...(process.argv[1] !== undefined ? { cliEntryPath: process.argv[1] } : {}),
+          })
+        : [];
+      const dirijen = await createDirijenReadOnly({
+        ...(adapters.length > 0 ? { adapters } : {}),
+        ...(stateDir !== undefined ? { stateDir } : {}),
+      });
       try {
         await fn(dirijen);
       } finally {

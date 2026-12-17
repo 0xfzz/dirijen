@@ -4,6 +4,37 @@
 
 Core ships no harnesses. Load one or more wrappers with `--adapter <module>` (repeatable) or `DIRIJEN_ADAPTERS=<module>,<module>`.
 
+## Install
+
+Requires Bun 1.3 or later.
+
+From this repository, link the workspace package once so the `dirijen` binary is on your `PATH`:
+
+```bash
+bun install
+cd packages/cli
+bun link
+dirijen --help
+```
+
+`bun link` creates the `dirijen` executable in Bun's global bin directory (`~/.bun/bin`). Make sure that directory is on your `PATH`.
+
+You can also run the CLI without linking it:
+
+```bash
+bun packages/cli/src/cli.ts --help
+```
+
+When the package is published/installed from a registry:
+
+```bash
+bun add -g @dirijen/cli
+# or
+npm install -g @dirijen/cli
+```
+
+The `dirijen` executable is also the command used by the built-in recall MCP server (`dirijen recall mcp`). Install or link the CLI before applying built-in harness tools from the web UI (**Settings → Tools**).
+
 ```bash
 # List and probe loaded wrappers
 bun src/cli.ts adapters --adapter @dirijen/adapter-claude

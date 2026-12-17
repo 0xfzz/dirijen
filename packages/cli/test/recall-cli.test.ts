@@ -1,7 +1,7 @@
 /** Recall / read / skills CLI commands, over a fake runtime (no core store). */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -16,6 +16,7 @@ import {
   renderTranscript,
   skillsSourceDir,
 } from '../src/cli/commands.ts';
+import { loadReadOnlyAdapters } from '../src/cli/wrappers.ts';
 
 interface FakeHit {
   sessionId: string;
@@ -383,4 +384,65 @@ test('helpers — relativeAge and formatSearchHit', async () => {
 test('commands — recall and skills are registered', () => {
   assert.equal(typeof COMMANDS['recall'], 'function');
   assert.equal(typeof COMMANDS['skills'], 'function');
+});
+
+test('read — falls back to nativeHistory when projected messages are empty', async () => {
+  const nativeMessages: Message[] = [
+    message('user', [{ type: 'text', text: 'from native opencode' }]),
+    message('assistant', [{ type: 'text', text: 'native answer' }]),
+  ];
+  const { dirijen } = fakeRuntime({ messages: [] });
+  (dirijen.sessions as unknown as Record<string, unknown>)['nativeHistory'] = async () => ({
+    messages: nativeMessages,
+  });
+  const { ctx, lines } = fakeCtx(['read', 'ses_native', '--format', 'json'], dirijen);
+  await COMMANDS['read']?.(ctx);
+  const parsed = JSON.parse(lines.join('\n')) as Message[];
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0]?.blocks[0]?.type === 'text' ? parsed[0].blocks[0].text : '', 'from native opencode');
+});
+
+test('loadReadOnlyAdapters — discovers valid adapters and skips examples', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-ro-adapters-'));
+  try {
+    const adapterDir = join(root, 'packages', 'adapter-synthetic');
+    const exampleDir = join(root, 'packages', 'adapter-example');
+    await mkdir(adapterDir, { recursive: true });
+    await mkdir(exampleDir, { recursive: true });
+    await writeFile(
+      join(adapterDir, 'package.json'),
+      JSON.stringify({ name: '@dirijen/adapter-synthetic', main: './index.mjs' }),
+      'utf8',
+    );
+    await writeFile(
+      join(adapterDir, 'index.mjs'),
+      `export default {
+        id: 'synthetic-ro',
+        name: 'Synthetic RO',
+        tier: 'T0',
+        capabilities: { streaming: false, resume: false },
+        attention: { structured: false, kinds: [], outcomes: [], persistence: 'none', policyBinding: false, policyIntercept: false },
+        onNoAnswer: 'deny',
+        auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+        probe: async () => ({ installed: true, binary: 'synthetic', version: '1', auth: { state: 'unknown' } }),
+        run: async function* () {},
+      };\n`,
+      'utf8',
+    );
+    await writeFile(
+      join(exampleDir, 'package.json'),
+      JSON.stringify({ name: '@dirijen/adapter-example', dirijenExample: true, main: './index.mjs' }),
+      'utf8',
+    );
+    await writeFile(join(exampleDir, 'index.mjs'), 'throw new Error("should not load example");\n', 'utf8');
+
+    const loaded = await loadReadOnlyAdapters({ cwd: root, home: root, cliEntryPath: join(root, 'cli.ts') });
+    assert.ok(loaded.some((a) => a.id === 'synthetic-ro'));
+    assert.equal(
+      loaded.some((a) => a.id === 'example'),
+      false,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
