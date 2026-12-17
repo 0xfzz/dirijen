@@ -34,7 +34,7 @@ import {
 } from '@dirijen/exec';
 import type { AuthState, Command } from '@dirijen/protocol/adapter';
 import { readOpencodeHistory } from './opencode-history.ts';
-import { listOpencodeMcpServers } from './opencode-mcp.ts';
+import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
 export function parseOpencodeAuthList(result: {
@@ -298,6 +298,7 @@ export const opencodeSpec: ExecAdapterSpec = {
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
   mcpServers: listOpencodeMcpServers,
+  ...createOpencodeIntegrationMethods(),
   listCommands: listOpencodeCommands,
 };
 

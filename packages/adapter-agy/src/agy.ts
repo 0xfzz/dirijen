@@ -69,7 +69,7 @@ export async function listAgyCommands(
 }
 
 import { readAgyHistory } from './agy-history.ts';
-import { listAgyMcpServers } from './agy-mcp.ts';
+import { createAgyIntegrationMethods, listAgyMcpServers } from './agy-mcp.ts';
 import { listAgyConversations } from './agy-sessions.ts';
 
 /** An option is either a bare string or an object with a label/value field. */
@@ -443,6 +443,7 @@ export const agySpec: AcpAdapterSpec = {
   nativeSessions: listAgyConversations,
   nativeHistory: readAgyHistory,
   mcpServers: (mcpOpts) => listAgyMcpServers({ ...(mcpOpts.env === undefined ? {} : { env: mcpOpts.env }) }),
+  ...createAgyIntegrationMethods(),
   listCommands: (cmdOpts) =>
     listAgyCommands({
       ...(cmdOpts.cwd === undefined ? {} : { cwd: cmdOpts.cwd }),

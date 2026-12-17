@@ -8,6 +8,8 @@
  */
 
 export {
+  type AdapterIntegrationHandlers,
+  type AdapterIntegrationMethods,
   attentionFor,
   type CapabilityInput,
   type CliExecResult,
@@ -16,6 +18,7 @@ export {
   capabilitiesFor,
   classifyFailureMessage,
   classifyResumeError,
+  createAdapterIntegrationMethods,
   createCoreCliRunner,
   createEventQueue,
   discoverCommandsFromSources,
@@ -29,6 +32,7 @@ export {
   type JsonRpcStdioTransport,
   type LaunchCapabilitiesInput,
   loginWith,
+  mcpEnvRecord,
   mcpStatusesFromRecord,
   mergeRuntimeEnv,
   modelsWith,
@@ -43,6 +47,7 @@ export {
   quotaStatusForPercent,
   readJsonConfig,
   readLfLines,
+  readMutableConfigObject,
   resolveConfigDir,
   resolveHomeDir,
   sanitizeAuthLabel,
@@ -52,6 +57,7 @@ export {
   stripJsonc,
   truncateSessionTitle,
   uniqueModels,
+  updateJsonConfigObject,
   validateSpec,
 } from '@dirijen/adapter-utils';
 export * from './adapters/common.ts';

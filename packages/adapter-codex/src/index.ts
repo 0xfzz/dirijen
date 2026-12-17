@@ -28,6 +28,7 @@ export {
   eventsFromNotification,
 } from './app-server.ts';
 export { CODEX_PROBE_AUTH, codexSpec, parseCodexLoginStatus } from './codex.ts';
+export { messagesFromCodexThread } from './codex-history.ts';
 
 export interface CodexAdapterOptions extends AdapterLaunchOptions {
   /** Optional `CODEX_HOME` path to isolate Codex credentials, config, and threads. */

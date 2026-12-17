@@ -2,7 +2,12 @@
  * Pi RPC adapter — one long-lived `pi --mode rpc` subprocess per session.
  */
 import { join } from 'node:path';
-import { discoverCommandsFromSources, loginWith, resolveHomeDir } from '@dirijen/adapter-utils';
+import {
+  discoverCommandsFromSources,
+  loginWith,
+  permissionModesFrom,
+  resolveHomeDir,
+} from '@dirijen/adapter-utils';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
@@ -15,7 +20,7 @@ import {
   type SessionLaunch,
 } from '@dirijen/protocol/adapter';
 import { readPiHistory } from './pi-history.ts';
-import { listPiMcpServers } from './pi-mcp.ts';
+import { createPiIntegrationMethods, listPiMcpServers } from './pi-mcp.ts';
 import { listPiModels } from './pi-models.ts';
 import { probePi } from './pi-probe.ts';
 import { openPiSession } from './pi-session.ts';
@@ -58,7 +63,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
       images: true,
       selectModel: true,
       commands: true,
-      modes: false,
+      modes: true,
       cancel: true,
       structuredOutput: false,
       effort: true,
@@ -74,6 +79,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
       persistence: 'none',
     },
 
+    permissionModes: () => permissionModesFrom({ ask: 'ask', bypass: 'bypass' }),
     probe: (env) => probePi(ctx, baseArgv[0] ?? 'pi', env),
     ...(login === undefined ? {} : { login }),
 
@@ -99,6 +105,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
         ...(listOpts.cwd === undefined ? {} : { cwd: listOpts.cwd }),
         ...(listOpts.env === undefined ? {} : { env: listOpts.env }),
       }),
+    ...createPiIntegrationMethods(),
     listCommands: (cmdOpts) => {
       const agentDir = piAgentDir(cmdOpts.env);
       const home = resolveHomeDir(cmdOpts.env);

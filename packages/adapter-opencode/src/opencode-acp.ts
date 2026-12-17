@@ -33,7 +33,7 @@ import { get, obj, str } from '@dirijen/exec';
 import type { AdapterCtx, AgentAdapter, AgentEvent, AttentionRequestDraft } from '@dirijen/protocol/adapter';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
-import { listOpencodeMcpServers } from './opencode-mcp.ts';
+import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
 /**
@@ -316,7 +316,24 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
     },
   },
 
-  // The agent's own mode ids are sent as they are: `build`, `plan`, and the agents it lists.
+  // The agent's own mode ids are `build`, `plan`, and any configured agents.
+  // Map canonical Dirijen modes onto them so `bypass` activates `build` cleanly
+  // while the runtime auto-approves `permission` asks.
+  permissions: {
+    modes: {
+      ask: 'build',
+      'accept-edits': 'build',
+      plan: 'plan',
+      bypass: 'build',
+    },
+  },
+  modeLaunchArgs: {
+    bypass: {
+      args: [],
+      name: 'Bypass',
+      detail: 'Auto-approve all tool permission requests.',
+    },
+  },
   modes: {
     set: {
       method: 'session/set_mode',
@@ -360,6 +377,7 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   nativeSessions: listOpencodeSessions,
   nativeHistory: readOpencodeHistory,
   mcpServers: listOpencodeMcpServers,
+  ...createOpencodeIntegrationMethods(),
   listCommands: listOpencodeCommands,
 };
 

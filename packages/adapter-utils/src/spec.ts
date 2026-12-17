@@ -10,6 +10,9 @@ import type {
   Capabilities,
   Command,
   EffortLevel,
+  IntegrationInspectOptions,
+  IntegrationInstallOptions,
+  IntegrationStatus,
   McpServerStatus,
   Model,
   NativeHistoryPage,
@@ -133,6 +136,10 @@ export interface BaseSpec {
   mcpServers?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<McpServerStatus[]>;
   /** Offline-discoverable slash commands and skills for `cwd` before/outside live turns. */
   listCommands?: (opts: { cwd?: string; env?: Record<string, string> }) => Promise<Command[]>;
+  /** Inspect host-supplied skills/MCP servers in this harness's config. */
+  inspectIntegrations?: (opts: IntegrationInspectOptions) => Promise<IntegrationStatus[]>;
+  /** Persist one host integration into this harness's user-level config. */
+  installIntegration?: (opts: IntegrationInstallOptions) => Promise<IntegrationStatus>;
 }
 
 export type { AttentionKind, AttentionRequestDraft };

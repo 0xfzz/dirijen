@@ -12,7 +12,7 @@
  * this package.
  */
 
-import { loginWith, num, obj, probeWith, str } from '@dirijen/exec';
+import { loginWith, num, obj, permissionModesFrom, probeWith, str } from '@dirijen/exec';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
@@ -20,6 +20,7 @@ import {
   type AgentEvent,
   defineAdapter,
   type Model,
+  type NativeHistoryRequest,
   type NativeSessionInfo,
   type QuotaWindow,
   type RunOptions,
@@ -28,7 +29,8 @@ import {
 import { quotaWindowsFromSnapshot } from './app-server-events.ts';
 import { connect, openThread } from './app-server-session.ts';
 import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
-import { listCodexMcpServers } from './codex-mcp.ts';
+import { readCodexHistory } from './codex-history.ts';
+import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
 
 export {
   approvalDraft,
@@ -135,11 +137,18 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       resume: true,
       fork: true,
       selectModel: true,
+      modes: true,
       commands: true,
       compact: true,
       rollback: true,
       login: true,
     },
+    permissionModes: () =>
+      permissionModesFrom({
+        ask: 'read-only',
+        'accept-edits': 'workspace-write',
+        bypass: 'danger-full-access',
+      }),
     auth,
     attention: { structured: true, kinds: ['permission'], persistence: 'session' },
     probe: probeWith(
@@ -163,11 +172,14 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     },
     openSession: (launch: SessionLaunch) => openThread(ctx, argv, launch),
     listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd, listOpts.env),
+    readNativeHistory: (historyOpts: NativeHistoryRequest) => readCodexHistory(ctx, argv, historyOpts),
     listMcpServers: (listOpts) =>
       listCodexMcpServers({
+        binary: argv[0] ?? 'codex',
         ...(listOpts.cwd === undefined ? {} : { cwd: listOpts.cwd }),
         ...(listOpts.env === undefined ? {} : { env: listOpts.env }),
       }),
+    ...createCodexIntegrationMethods(argv[0] ?? 'codex'),
     listCommands: (cmdOpts) =>
       listCodexCommands({
         ...(cmdOpts.cwd === undefined ? {} : { cwd: cmdOpts.cwd }),

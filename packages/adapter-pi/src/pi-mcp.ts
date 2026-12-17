@@ -7,8 +7,19 @@
 
 import { realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { isRecord, mcpStatusesFromRecord, readJsonConfig, str } from '@dirijen/adapter-utils';
-import { type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
+import {
+  type AdapterIntegrationMethods,
+  createAdapterIntegrationMethods,
+  isRecord,
+  mcpEnvRecord,
+  mcpStatusesFromRecord,
+  readJsonConfig,
+  resolveHomeDir,
+  str,
+  updateJsonConfigObject,
+} from '@dirijen/adapter-utils';
+import type { McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
+import { mergeMcpStatus } from '@dirijen/protocol/adapter';
 import { piAgentDir } from './pi-sessions.ts';
 
 const OVERRIDE_KEYS = new Set(['enabled', 'exposure', 'toolExposure']);
@@ -129,4 +140,57 @@ export async function listPiMcpServers(
   });
 
   return mergeMcpStatus(userServers, projectOverrides, projectFull);
+}
+
+function piServerEntry(server: McpServerSpec): Record<string, unknown> {
+  if (server.transport !== 'stdio') {
+    if (!server.url) throw new Error(`MCP server '${server.name}' is missing its url`);
+    return { type: server.transport === 'http' ? 'streamable-http' : server.transport, url: server.url };
+  }
+  if (!server.command) throw new Error(`MCP server '${server.name}' is missing its command`);
+  const env = mcpEnvRecord(server);
+  return {
+    command: server.command,
+    ...(server.args && server.args.length > 0 ? { args: server.args } : {}),
+    ...(env ? { env } : {}),
+  };
+}
+
+/** Persist one MCP server in Pi's user `${agentDir}/mcp.json`. */
+export async function installPiMcpServer(opts: {
+  server: McpServerSpec;
+  env?: Record<string, string>;
+  homeDir?: string;
+}): Promise<{ location: string }> {
+  const path = join(piAgentDir(opts.env, opts.homeDir), 'mcp.json');
+  await updateJsonConfigObject(path, (data) => {
+    const servers = isRecord(data['mcpServers']) ? { ...data['mcpServers'] } : {};
+    servers[opts.server.name] = piServerEntry(opts.server);
+    data['mcpServers'] = servers;
+  });
+  return { location: path };
+}
+
+export function createPiIntegrationMethods(): AdapterIntegrationMethods {
+  return createAdapterIntegrationMethods({
+    skillDirs: ({ cwd, env }) => {
+      const agentDir = piAgentDir(env);
+      const home = resolveHomeDir(env);
+      return [
+        ...(cwd ? [join(cwd, '.pi', 'skills'), join(cwd, '.agents', 'skills')] : []),
+        join(agentDir, 'skills'),
+        join(home, '.agents', 'skills'),
+      ];
+    },
+    listMcpServers: (opts) =>
+      listPiMcpServers({
+        ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+      }),
+    installMcpServer: (opts) =>
+      installPiMcpServer({
+        server: opts.server,
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+      }),
+  });
 }

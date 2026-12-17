@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { replayMapLine } from '@dirijen/exec';
 import { approvalDraft, decisionFor, eventsFromNotification } from '../src/app-server.ts';
 import { codexSpec } from '../src/codex.ts';
+import { messagesFromCodexThread } from '../src/codex-history.ts';
 
 test('turns — a turn ends with a stop reason the protocol can compare', () => {
   assert.deepEqual(eventsFromNotification('turn/completed', { turn: { id: 't', status: 'completed' } }), [
@@ -324,4 +325,47 @@ test('codex exec — command_execution emits both tool.call and tool.result', as
       result: { exitCode: 2, output: 'err\n' },
     },
   ]);
+});
+
+test('codex history — messagesFromCodexThread maps user, assistant, reasoning, and tool items', () => {
+  const thread = {
+    id: 'thr_1',
+    turns: [
+      {
+        id: 't_1',
+        startedAt: 1795924690,
+        items: [
+          { type: 'userMessage', id: 'u1', content: [{ type: 'text', text: 'check repo' }] },
+          { type: 'reasoning', id: 'r1', summary: ['reading status'] },
+          {
+            type: 'commandExecution',
+            id: 'c1',
+            command: 'git status',
+            status: 'completed',
+            exitCode: 0,
+            aggregatedOutput: 'clean',
+          },
+          { type: 'agentMessage', id: 'a1', text: 'Everything is clean.' },
+        ],
+      },
+    ],
+  };
+  const messages = messagesFromCodexThread(thread, 'thr_1');
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0]?.role, 'user');
+  assert.deepEqual(messages[0]?.blocks, [{ type: 'text', text: 'check repo' }]);
+  assert.equal(messages[1]?.role, 'assistant');
+  assert.equal(messages[1]?.blocks[0]?.type, 'thinking');
+  assert.equal(messages[1]?.blocks[1]?.type, 'tool_call');
+  assert.equal(messages[1]?.blocks[2]?.type, 'text');
+});
+
+test('codex app-server declares bypass, accept-edits, and ask permission modes', async () => {
+  const { createCodexAppServer } = await import('../src/index.ts');
+  const adapter = createCodexAppServer();
+  assert.equal(adapter.capabilities.modes, true);
+  assert.deepEqual(
+    adapter.permissionModes?.().map((mode) => mode.id),
+    ['ask', 'accept-edits', 'bypass'],
+  );
 });

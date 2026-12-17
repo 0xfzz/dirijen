@@ -3,15 +3,20 @@
  * and `codex mcp list --json`).
  */
 
+import { join } from 'node:path';
 import {
+  type AdapterIntegrationMethods,
   type CliRunner,
+  createAdapterIntegrationMethods,
   createCoreCliRunner,
   isRecord,
   normalizeMcpStatus,
+  resolveConfigDir,
+  resolveHomeDir,
   sanitizeMcpTarget,
   str,
 } from '@dirijen/exec';
-import { type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
+import { type McpServerSpec, type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
 
 function toolNamesFrom(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) {
@@ -129,6 +134,61 @@ export function parseCodexMcpListJson(stdout: string): McpServerStatus[] {
     });
   }
   return out;
+}
+
+/** Persist one MCP stdio server through the harness's own config command. */
+export async function installCodexMcpServer(opts: {
+  server: McpServerSpec;
+  cwd?: string;
+  env?: Record<string, string>;
+  binary?: string;
+  runCli?: CliRunner;
+}): Promise<{ location: string }> {
+  if (opts.server.transport !== 'stdio' || !opts.server.command) {
+    throw new Error('only stdio MCP servers can be installed for this harness');
+  }
+  const run = opts.runCli ?? createCoreCliRunner();
+  const argv = ['mcp', 'add', opts.server.name, '--', opts.server.command, ...(opts.server.args ?? [])];
+  const result = await run(opts.binary ?? 'codex', argv, {
+    ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+    ...(opts.env === undefined ? {} : { env: opts.env }),
+    timeoutMs: 10_000,
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(`harness rejected MCP server configuration (exit ${result.exitCode})`);
+  }
+  return { location: 'codex user config' };
+}
+
+export function createCodexIntegrationMethods(binary = 'codex'): AdapterIntegrationMethods {
+  return createAdapterIntegrationMethods({
+    skillDirs: ({ cwd, env }) => {
+      const codexHome = resolveConfigDir({
+        ...(env === undefined ? {} : { env }),
+        envVar: 'CODEX_HOME',
+        defaultSubpath: '.codex',
+      });
+      const home = resolveHomeDir(env);
+      return [
+        ...(cwd ? [join(cwd, '.codex', 'skills'), join(cwd, '.agents', 'skills')] : []),
+        join(codexHome, 'skills'),
+        join(home, '.agents', 'skills'),
+      ];
+    },
+    listMcpServers: (opts) =>
+      listCodexMcpServers({
+        binary,
+        ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+      }),
+    installMcpServer: (opts) =>
+      installCodexMcpServer({
+        server: opts.server,
+        binary,
+        ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+      }),
+  });
 }
 
 /** Discover configured Codex MCP servers via `codex mcp list --json`. */

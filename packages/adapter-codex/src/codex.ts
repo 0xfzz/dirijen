@@ -20,7 +20,7 @@ import {
   str,
 } from '@dirijen/exec';
 import type { AuthState, Command } from '@dirijen/protocol/adapter';
-import { listCodexMcpServers } from './codex-mcp.ts';
+import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
 
 export async function listCodexCommands(
   opts: { cwd?: string; env?: Record<string, string> } = {},
@@ -207,6 +207,7 @@ export const codexSpec: ExecAdapterSpec = {
   // exec mode has no approval channel — approvals need `app-server`.
   attention: { structured: false, onNoAnswer: 'deny', policyBinding: true },
   mcpServers: listCodexMcpServers,
+  ...createCodexIntegrationMethods(),
   listCommands: listCodexCommands,
 
   permissions: {

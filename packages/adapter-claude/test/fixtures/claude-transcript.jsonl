@@ -1,0 +1,9 @@
+{"type":"queue-operation","operation":"enqueue"}
+{"type":"user","timestamp":"2026-12-15T10:00:00Z","cwd":"/workspace/app","message":{"role":"user","content":"why did token refresh race after idle?"}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:01Z","message":{"id":"msg_1","model":"model-a","usage":{"input_tokens":10,"output_tokens":4,"cache_read_input_tokens":2,"cache_creation_input_tokens":3},"content":[{"type":"thinking","thinking":"two tabs both refresh"}]}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:02Z","message":{"id":"msg_1","content":[{"type":"tool_use","id":"toolu_01abcdef","name":"Read","input":{"file_path":"src/auth/refresh.ts"}}]}}
+{"type":"user","timestamp":"2026-12-15T10:00:03Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01abcdef","content":"1→const singleFlight = refresh();\n2→await singleFlight;"}]}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:04Z","message":{"id":"msg_2","model":"model-a","usage":{"input_tokens":8,"output_tokens":6},"content":[{"type":"text","text":"switched to single-flight promise"}]}}
+{"type":"system","subtype":"compact_boundary"}
+{"type":"user","isCompactSummary":true,"timestamp":"2026-12-15T10:00:05Z","message":{"role":"user","content":"summary line one\nsummary line two"}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:06Z","message":{"id":"msg_3","model":"model-a","content":[{"type":"text","text":"after compaction continue"}]}}

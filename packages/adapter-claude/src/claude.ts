@@ -37,7 +37,11 @@ import {
 import type { AuthState, QuotaWindow } from '@dirijen/protocol/adapter';
 import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
 import { readClaudeHistory } from './claude-history.ts';
-import { extractClaudeMcpServers, listClaudeMcpServers } from './claude-mcp.ts';
+import {
+  createClaudeIntegrationMethods,
+  extractClaudeMcpServers,
+  listClaudeMcpServers,
+} from './claude-mcp.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
 
 /** `message.content[0]` — every capture shows exactly one block per message. */
@@ -452,6 +456,7 @@ export const claudeSpec: ExecAdapterSpec = {
   },
   mcp: extractClaudeMcpServers,
   mcpServers: listClaudeMcpServers,
+  ...createClaudeIntegrationMethods(),
   listCommands: (cmdOpts) => {
     const configDir = resolveConfigDir({
       ...(cmdOpts.env === undefined ? {} : { env: cmdOpts.env }),

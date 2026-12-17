@@ -133,6 +133,8 @@ export function defineExecAdapter(
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
     ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
     ...(spec.listCommands ? { listCommands: spec.listCommands } : {}),
+    ...(spec.inspectIntegrations ? { inspectIntegrations: spec.inspectIntegrations } : {}),
+    ...(spec.installIntegration ? { installIntegration: spec.installIntegration } : {}),
   };
 
   return adapter;

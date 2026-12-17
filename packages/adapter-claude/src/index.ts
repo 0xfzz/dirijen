@@ -19,6 +19,12 @@ import { fetchClaudeQuota } from './claude-quota.ts';
 
 export { claudeSpec, parseClaudeAuthStatus } from './claude.ts';
 export { claudeControl, claudePromptFrame, claudeReply } from './claude-control.ts';
+export {
+  type ClaudeArtifact,
+  type ParsedClaudeTranscript,
+  parseClaudeTranscript,
+  sanitizeClaudeText,
+} from './claude-transcript.ts';
 
 export interface ClaudeAdapterOptions extends AdapterLaunchOptions {
   /** Optional `CLAUDE_CONFIG_DIR` path to isolate Claude Code credentials and sessions. */

@@ -19,7 +19,7 @@ import {
 } from '@dirijen/protocol/adapter';
 import { agySpec, listAgyCommands } from './agy.ts';
 import { readAgyHistory } from './agy-history.ts';
-import { listAgyMcpServers } from './agy-mcp.ts';
+import { createAgyIntegrationMethods, listAgyMcpServers } from './agy-mcp.ts';
 import { type AgyQuotaOptions, readAgyQuota } from './agy-quota.ts';
 import { listAgyConversations } from './agy-sessions.ts';
 
@@ -95,6 +95,7 @@ function agySpecFor(options: AgyAdapterOptions): AcpAdapterSpec {
         binary,
         ...(appDataDir === undefined ? {} : { appDataDir }),
       }),
+    ...createAgyIntegrationMethods(appDataDir),
     listCommands: (cmdOpts) =>
       listAgyCommands({
         ...(cmdOpts.cwd === undefined ? {} : { cwd: cmdOpts.cwd }),

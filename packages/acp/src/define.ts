@@ -158,6 +158,8 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: AdapterCtx 
     ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
     ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
     ...(spec.listCommands ? { listCommands: spec.listCommands } : {}),
+    ...(spec.inspectIntegrations ? { inspectIntegrations: spec.inspectIntegrations } : {}),
+    ...(spec.installIntegration ? { installIntegration: spec.installIntegration } : {}),
   };
 
   return adapter;

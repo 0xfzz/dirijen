@@ -2,18 +2,23 @@
  * Claude Code MCP discovery + runtime init extraction.
  */
 
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  type AdapterIntegrationMethods,
+  createAdapterIntegrationMethods,
   isRecord,
   type Line,
+  mcpEnvRecord,
   mcpStatusesFromRecord,
   normalizeMcpStatus,
   readJsonConfig,
   resolveConfigDir,
   resolveHomeDir,
   str,
+  updateJsonConfigObject,
 } from '@dirijen/exec';
-import { type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
+import { type McpServerSpec, type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
 
 const normalizeServerKey = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_');
 
@@ -112,4 +117,91 @@ export async function listClaudeMcpServers(
   const merged = mergeMcpStatus(userServers, projectServers, localServers);
   if (disabledSet.size === 0) return merged;
   return merged.map((entry) => (disabledSet.has(entry.name) ? { ...entry, status: 'disabled' } : entry));
+}
+
+function claudeServerEntry(server: McpServerSpec): Record<string, unknown> {
+  if (server.transport !== 'stdio') {
+    if (!server.url) throw new Error(`MCP server '${server.name}' is missing its url`);
+    return { type: server.transport, url: server.url };
+  }
+  if (!server.command) throw new Error(`MCP server '${server.name}' is missing its command`);
+  const env = mcpEnvRecord(server);
+  return {
+    command: server.command,
+    ...(server.args && server.args.length > 0 ? { args: server.args } : {}),
+    ...(env ? { env } : {}),
+  };
+}
+
+async function claudeUserConfigPath(opts: {
+  env?: Record<string, string>;
+  homeDir?: string;
+}): Promise<{ configDir: string; home: string; path: string }> {
+  const home = resolveHomeDir(opts.env, opts.homeDir);
+  const configDir = resolveConfigDir({
+    ...(opts.env === undefined ? {} : { env: opts.env }),
+    envVar: 'CLAUDE_CONFIG_DIR',
+    defaultSubpath: '.claude',
+    ...(opts.homeDir === undefined ? {} : { homeDir: opts.homeDir }),
+  });
+  const dirConfig = join(configDir, '.claude.json');
+  const homeConfig = join(home, '.claude.json');
+  for (const candidate of [dirConfig, homeConfig]) {
+    if (
+      await stat(candidate).then(
+        (info) => info.isFile(),
+        () => false,
+      )
+    ) {
+      return { configDir, home, path: candidate };
+    }
+  }
+  const configuredDir = opts.env?.['CLAUDE_CONFIG_DIR']?.trim();
+  return { configDir, home, path: configuredDir ? dirConfig : homeConfig };
+}
+
+/** Persist one MCP server in Claude's user config (`~/.claude.json` / configured dir). */
+export async function installClaudeMcpServer(opts: {
+  server: McpServerSpec;
+  env?: Record<string, string>;
+  homeDir?: string;
+}): Promise<{ location: string }> {
+  const target = await claudeUserConfigPath({
+    ...(opts.env === undefined ? {} : { env: opts.env }),
+    ...(opts.homeDir === undefined ? {} : { homeDir: opts.homeDir }),
+  });
+  await updateJsonConfigObject(target.path, (data) => {
+    const servers = isRecord(data['mcpServers']) ? { ...data['mcpServers'] } : {};
+    servers[opts.server.name] = claudeServerEntry(opts.server);
+    data['mcpServers'] = servers;
+  });
+  return { location: target.path };
+}
+
+export function createClaudeIntegrationMethods(): AdapterIntegrationMethods {
+  return createAdapterIntegrationMethods({
+    skillDirs: ({ cwd, env }) => {
+      const home = resolveHomeDir(env);
+      const configDir = resolveConfigDir({
+        ...(env === undefined ? {} : { env }),
+        envVar: 'CLAUDE_CONFIG_DIR',
+        defaultSubpath: '.claude',
+      });
+      return [
+        ...(cwd ? [join(cwd, '.claude', 'skills'), join(cwd, '.agents', 'skills')] : []),
+        join(configDir, 'skills'),
+        join(home, '.agents', 'skills'),
+      ];
+    },
+    listMcpServers: (opts) =>
+      listClaudeMcpServers({
+        ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+      }),
+    installMcpServer: (opts) =>
+      installClaudeMcpServer({
+        server: opts.server,
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+      }),
+  });
 }

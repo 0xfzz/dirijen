@@ -48,8 +48,28 @@ export async function connect(
   return rpc;
 }
 
+function codexThreadPolicy(permissionMode: string | undefined): {
+  approvalPolicy?: 'untrusted' | 'on-request' | 'never';
+  sandbox?: 'read-only' | 'workspace-write' | 'danger-full-access';
+} {
+  switch (permissionMode) {
+    case 'ask':
+      return { approvalPolicy: 'untrusted', sandbox: 'read-only' };
+    case 'accept-edits':
+      return { approvalPolicy: 'on-request', sandbox: 'workspace-write' };
+    case 'bypass':
+      return { approvalPolicy: 'never', sandbox: 'danger-full-access' };
+    default:
+      return {};
+  }
+}
+
 async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promise<string> {
-  const threadParams = { cwd: launch.cwd, ...(launch.model ? { model: launch.model } : {}) };
+  const threadParams = {
+    cwd: launch.cwd,
+    ...(launch.model ? { model: launch.model } : {}),
+    ...codexThreadPolicy(launch.permissionMode),
+  };
   let thread: unknown;
   try {
     if (launch.fork) {

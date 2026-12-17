@@ -36,6 +36,9 @@ function buildLaunchArgv(baseArgv: readonly string[], launch: SessionLaunch): st
   if (launch.model) {
     argv.push('--model', launch.model);
   }
+  if (launch.permissionMode === 'bypass' && !argv.includes('--approve')) {
+    argv.push('--approve');
+  }
   return argv;
 }
 

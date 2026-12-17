@@ -33,6 +33,21 @@ export {
   truncateSessionTitle,
 } from './data/helpers.ts';
 export {
+  type AdapterIntegrationHandlers,
+  type AdapterIntegrationMethods,
+  assertSafeIntegrationName,
+  createAdapterIntegrationMethods,
+  globalSkillsRoot,
+  inspectMcpTarget,
+  inspectSkillTarget,
+  installSkillTarget,
+  mcpEnvRecord,
+  readMutableConfigObject,
+  skillDirFor,
+  skillFileFor,
+  updateJsonConfigObject,
+} from './data/integrations.ts';
+export {
   mcpStatusesFromRecord,
   normalizeMcpStatus,
   readJsonConfig,

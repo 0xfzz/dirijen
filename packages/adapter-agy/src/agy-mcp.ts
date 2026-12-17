@@ -4,15 +4,20 @@
 
 import { join } from 'node:path';
 import {
+  type AdapterIntegrationMethods,
   type CliRunner,
+  createAdapterIntegrationMethods,
   createCoreCliRunner,
+  isRecord,
+  mcpEnvRecord,
   mcpStatusesFromRecord,
   normalizeMcpStatus,
   readJsonConfig,
   resolveHomeDir,
   sanitizeMcpTarget,
+  updateJsonConfigObject,
 } from '@dirijen/adapter-utils';
-import type { McpServerStatus } from '@dirijen/protocol/adapter';
+import type { McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
 
 /** Parse `agy mcp list` whitespace/tab table when `mcp_config.json` is unavailable. */
 export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
@@ -51,6 +56,17 @@ export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
   return out;
 }
 
+function agyMcpConfigPath(opts: {
+  env?: Record<string, string>;
+  homeDir?: string;
+  appDataDir?: string;
+}): string {
+  const appDataDir = opts.appDataDir?.trim() || opts.env?.['AGY_APP_DATA_DIR']?.trim();
+  if (appDataDir) return join(appDataDir, 'mcp_config.json');
+  const home = resolveHomeDir(opts.env, opts.homeDir);
+  return join(home, '.gemini', 'antigravity', 'mcp_config.json');
+}
+
 /** Discover configured Antigravity MCP servers from `~/.gemini/antigravity/mcp_config.json`. */
 export async function listAgyMcpServers(
   opts: {
@@ -62,11 +78,8 @@ export async function listAgyMcpServers(
     runCli?: CliRunner;
   } = {},
 ): Promise<McpServerStatus[]> {
-  const home = resolveHomeDir(opts.env, opts.homeDir);
-  const appDataDir = opts.appDataDir?.trim() || undefined;
-  const configPath = appDataDir
-    ? join(appDataDir, 'mcp_config.json')
-    : join(home, '.gemini', 'antigravity', 'mcp_config.json');
+  const appDataDir = opts.appDataDir?.trim() || opts.env?.['AGY_APP_DATA_DIR']?.trim() || undefined;
+  const configPath = agyMcpConfigPath(opts);
   const config = await readJsonConfig(configPath);
   if (config?.['mcpServers']) {
     return mcpStatusesFromRecord(config['mcpServers'], { source: 'config', scope: 'user' });
@@ -87,4 +100,61 @@ export async function listAgyMcpServers(
   } catch {
     return [];
   }
+}
+
+function agyServerEntry(server: McpServerSpec): Record<string, unknown> {
+  if (server.transport !== 'stdio') {
+    if (!server.url) throw new Error(`MCP server '${server.name}' is missing its url`);
+    return { url: server.url };
+  }
+  if (!server.command) throw new Error(`MCP server '${server.name}' is missing its command`);
+  const env = mcpEnvRecord(server);
+  return {
+    command: server.command,
+    ...(server.args && server.args.length > 0 ? { args: server.args } : {}),
+    ...(env ? { env } : {}),
+  };
+}
+
+/** Persist one MCP server in Antigravity's user `mcp_config.json`. */
+export async function installAgyMcpServer(opts: {
+  server: McpServerSpec;
+  env?: Record<string, string>;
+  homeDir?: string;
+  appDataDir?: string;
+}): Promise<{ location: string }> {
+  const path = agyMcpConfigPath(opts);
+  await updateJsonConfigObject(path, (data) => {
+    const servers = isRecord(data['mcpServers']) ? { ...data['mcpServers'] } : {};
+    servers[opts.server.name] = agyServerEntry(opts.server);
+    data['mcpServers'] = servers;
+  });
+  return { location: path };
+}
+
+export function createAgyIntegrationMethods(appDataDir?: string): AdapterIntegrationMethods {
+  return createAdapterIntegrationMethods({
+    skillDirs: ({ cwd, env }) => {
+      const home = resolveHomeDir(env);
+      const profile = appDataDir?.trim() || env?.['AGY_APP_DATA_DIR']?.trim() || undefined;
+      const userGeminiDir = profile ? join(profile, '..') : join(home, '.gemini', 'antigravity');
+      return [
+        ...(cwd ? [join(cwd, '.agent', 'skills'), join(cwd, '.agents', 'skills')] : []),
+        ...(profile ? [join(profile, 'skills')] : []),
+        join(userGeminiDir, 'skills'),
+        join(home, '.agents', 'skills'),
+      ];
+    },
+    listMcpServers: (opts) =>
+      listAgyMcpServers({
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+        ...(appDataDir === undefined ? {} : { appDataDir }),
+      }),
+    installMcpServer: (opts) =>
+      installAgyMcpServer({
+        server: opts.server,
+        ...(opts.env === undefined ? {} : { env: opts.env }),
+        ...(appDataDir === undefined ? {} : { appDataDir }),
+      }),
+  });
 }
