@@ -1,0 +1,30 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "rules": {
+    "shadcn/no-unknown-classes": [
+      "error",
+      {
+        "allow": ["pickaxe-*"]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/pickaxe-hammer-overlay.tsx",
+        "src/sidebar-hammer.tsx"
+      ],
+      "rules": {
+        "shadcn/no-inline-styles": "off",
+        "shadcn/no-arbitrary-values": "off"
+      }
+    },
+    {
+      "files": ["src/crack-overlay.tsx"],
+      "rules": {
+        "shadcn/no-arbitrary-values": "off"
+      }
+    }
+  ]
+}

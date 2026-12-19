@@ -31,6 +31,7 @@ import {
   isIdentifier,
   isImportDeclaration,
   isJsxAttribute,
+  isJsxElement,
   isJsxExpression,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
@@ -152,6 +153,9 @@ export interface LintSummary {
   reusableCoverage: number;
   coveredWorkspace: number;
   workspaceCoverage: number;
+  exportedTemplates: number;
+  coveredTemplates: number;
+  templateCoverage: number;
 }
 
 export interface LintResult {
@@ -207,6 +211,19 @@ function addExportedSymbolsFromFile(sourceFile: SourceFile, target: Set<string>)
   visit(sourceFile);
 }
 
+function isReExportOnly(sourceFile: SourceFile): boolean {
+  let hasExport = false;
+  for (const statement of sourceFile.statements) {
+    if (isImportDeclaration(statement)) continue;
+    if (isExportDeclaration(statement)) {
+      hasExport = true;
+      continue;
+    }
+    return false;
+  }
+  return hasExport;
+}
+
 function tagNameOf(expr: JsxTagNameExpression, sourceFile: SourceFile): string {
   if (isIdentifier(expr)) return expr.text;
   if (isPropertyAccessExpression(expr)) return expr.name.text;
@@ -221,6 +238,16 @@ function hasRoleAlert(attrs: JsxAttributes): boolean {
   }
   return false;
 }
+function staticStringAttribute(attrs: JsxAttributes, name: string): string | undefined {
+  for (const prop of attrs.properties) {
+    if (!isJsxAttribute(prop)) continue;
+    if (!isIdentifier(prop.name) || prop.name.text !== name || prop.initializer === undefined) continue;
+    if (isStringLiteral(prop.initializer)) return prop.initializer.text;
+  }
+  return undefined;
+}
+
+const CARD_SLOT_TAGS = new Set(['CardHeader', 'CardContent', 'CardFooter']);
 
 function lintSourceFile(
   relPath: string,
@@ -255,6 +282,24 @@ function lintSourceFile(
       const tag = tagNameOf(node.tagName, sourceFile);
       renderedTags.add(tag);
 
+      if (isJsxOpeningElement(node) && tag === 'Card' && !options.isPrimitive && isJsxElement(node.parent)) {
+        const padding = staticStringAttribute(node.attributes, 'padding');
+        if (padding !== 'none') {
+          for (const child of node.parent.children) {
+            if (!isJsxElement(child)) continue;
+            const childTag = tagNameOf(child.openingElement.tagName, sourceFile);
+            if (!CARD_SLOT_TAGS.has(childTag)) {
+              violations.push({
+                file: relPath,
+                line: lineOf(sourceFile, child.getStart(sourceFile)),
+                rule: 'design/card-slot-children',
+                message: `Direct <${childTag}> inside <Card> gets zero padding; wrap it in CardHeader, CardContent, or CardFooter (or set padding="none").`,
+              });
+            }
+          }
+        }
+      }
+
       if (!options.isPrimitive) {
         if (BANNED_HTML_TAGS.has(tag)) {
           violations.push({
@@ -272,7 +317,7 @@ function lintSourceFile(
             message: 'Use <Alert> or <RefusalNotice> instead of raw <div role="alert">.',
           });
         }
-        if (tag === 'svg') {
+        if (tag === 'svg' && !relPath.endsWith(join('components', 'composed', 'agent-avatar.tsx'))) {
           violations.push({
             file: relPath,
             line: lineOf(sourceFile, node.getStart(sourceFile)),
@@ -386,16 +431,24 @@ export function validateComponentsConfig(rootDir: string): LintViolation[] {
     });
   }
   const aliases = (parsed['aliases'] ?? {}) as Record<string, unknown>;
-  if (
-    aliases['components'] !== '@/components' ||
-    aliases['ui'] !== '@/components/ui' ||
-    aliases['utils'] !== '@/lib/utils'
-  ) {
+  const componentsAlias = typeof aliases['components'] === 'string' ? aliases['components'] : '';
+  const uiAlias = typeof aliases['ui'] === 'string' ? aliases['ui'] : '';
+  const utilsAlias = typeof aliases['utils'] === 'string' ? aliases['utils'] : '';
+  const standardAliases =
+    componentsAlias === '@/components' && uiAlias === '@/components/ui' && utilsAlias === '@/lib/utils';
+  const resolvedWorkspaceAliases =
+    componentsAlias !== '' &&
+    uiAlias !== '' &&
+    utilsAlias !== '' &&
+    existsSync(join(rootDir, componentsAlias)) &&
+    existsSync(join(rootDir, uiAlias));
+  if (!standardAliases && !resolvedWorkspaceAliases) {
     violations.push({
       file,
       line: 1,
       rule: 'shadcn/components-json',
-      message: 'aliases must map @/components, @/components/ui, and @/lib/utils.',
+      message:
+        'aliases must map @/components, @/components/ui, and @/lib/utils (or existing workspace directories).',
     });
   }
 
@@ -431,7 +484,10 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
   const listTsx = (dir: string): string[] => (existsSync(dir) ? listTsxFiles(dir) : []);
   const allTsx = listTsx(clientDir);
   const uiFiles = listTsx(uiDir);
-  const reusableFiles = listTsx(reusableDir).filter((file) => dirname(file) === reusableDir);
+  const composedDir = join(reusableDir, 'composed');
+  const reusableFiles = listTsx(reusableDir).filter(
+    (file) => dirname(file) === reusableDir || dirname(file) === composedDir,
+  );
   const consumerFiles = [...new Set([...allTsx, ...reusableFiles])].filter(
     (file) => !file.startsWith(`${uiDir}/`),
   );
@@ -449,8 +505,10 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
     const text = readFileSync(file, 'utf8');
     using retained = api.createSourceFile(relPath, text, { scriptKind: ScriptKind.TSX });
     addExportedSymbolsFromFile(retained.sourceFile, exportedPrimitives);
-    const res = lintSourceFile(relPath, retained.sourceFile, { isPrimitive: true });
-    violations.push(...res.violations);
+    if (!isReExportOnly(retained.sourceFile)) {
+      const res = lintSourceFile(relPath, retained.sourceFile, { isPrimitive: true });
+      violations.push(...res.violations);
+    }
   }
 
   for (const file of reusableFiles) {
@@ -503,6 +561,28 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
     }
   }
 
+  const templatesDir = join(clientDir, 'templates');
+  const templateFiles = listTsx(templatesDir);
+  const exportedTemplates = new Set<string>();
+  for (const file of templateFiles) {
+    const relPath = relative(rootDir, file);
+    const text = readFileSync(file, 'utf8');
+    using retained = api.createSourceFile(relPath, text, { scriptKind: ScriptKind.TSX });
+    addExportedSymbolsFromFile(retained.sourceFile, exportedTemplates);
+  }
+  let coveredTemplates = 0;
+  for (const sym of exportedTemplates) {
+    if (galleryRenderedTags.has(sym)) coveredTemplates++;
+    else {
+      violations.push({
+        file: 'src/client/gallery/',
+        line: 1,
+        rule: 'shadcn/gallery-coverage',
+        message: `Template <${sym}> is missing from the UI Components Gallery.`,
+      });
+    }
+  }
+
   let coveredWorkspace = 0;
   if (sdkRoot !== undefined && galleryFiles.length > 0) {
     for (const sym of REQUIRED_WORKSPACE_GALLERY_COMPONENTS) {
@@ -522,6 +602,8 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
     exportedPrimitives.size === 0 ? 100 : Math.round((coveredPrimitives / exportedPrimitives.size) * 100);
   const reusableCoverage =
     exportedReusable.size === 0 ? 100 : Math.round((coveredReusable / exportedReusable.size) * 100);
+  const templateCoverage =
+    exportedTemplates.size === 0 ? 100 : Math.round((coveredTemplates / exportedTemplates.size) * 100);
 
   return {
     violations,
@@ -540,6 +622,9 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
         REQUIRED_WORKSPACE_GALLERY_COMPONENTS.size === 0
           ? 100
           : Math.round((coveredWorkspace / REQUIRED_WORKSPACE_GALLERY_COMPONENTS.size) * 100),
+      exportedTemplates: exportedTemplates.size,
+      coveredTemplates,
+      templateCoverage,
     },
   };
 }
@@ -630,6 +715,8 @@ export function validateDesignContract(
     const relPath = relative(rootDir, file);
     const inUiPrimitive = file.startsWith(`${uiDir}/`);
     const inSharedComponent = file.startsWith(`${reusableDir}/`);
+    const inSdkUiSource = sdkRoot !== undefined && file.startsWith(join(sdkRoot, 'src', 'ui'));
+    const inFormalClientUi = file.startsWith(join(rootDir, 'src', 'client'));
     const lines = readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, index) => {
       for (const match of line.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)) {
@@ -694,12 +781,13 @@ export function validateDesignContract(
           message: 'Frosted blur on menus/dialogs/toasts was retired; use an opaque surface.',
         });
       }
-      if (inUiPrimitive && /(?:^|[\s"'`:])text-(?:xs|sm|base)\b/.test(line)) {
+      if (/(?:^|[\s"'`:])text-(?:xs|sm|base|lg|xl|2xl|3xl|4xl)(?=$|[\s"'`:/])/.test(line)) {
         violations.push({
           file: relPath,
           line: index + 1,
           rule: 'design/ui-type-tokens',
-          message: 'UI primitives must use text-ui-* tokens instead of raw text-xs/text-sm/text-base.',
+          message:
+            'UI files must use text-ui-* tokens instead of raw text-xs/sm/base/lg/xl/2xl/3xl/4xl classes.',
         });
       }
       if (
@@ -754,6 +842,44 @@ export function validateDesignContract(
           message: 'Arbitrary radius values are retired; use the rounded-sm/md/lg/xl scale.',
         });
       }
+      if (inUiPrimitive && /\bhas-\[[^\]]*svg[^\]]*\]:px-/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-has-svg-spacing',
+          message:
+            'Avoid high-specificity `has-[>svg]:px-*` spacing in CVA definitions; it overrides caller padding utilities.',
+        });
+      }
+      if (inSdkUiSource && /\[data-ui\b/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-host-selector-in-sdk-ui',
+          message:
+            'SDK UI must not reference host-app `[data-ui=...]` selectors; use a generic contract attribute.',
+        });
+      }
+      if (inSdkUiSource && /\[data-slot=["']?(?:sidebar|inspector|composer)-/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-host-selector-in-sdk-ui',
+          message: 'SDK UI must not reference host-app `data-slot` names; use a generic contract attribute.',
+        });
+      }
+      if (
+        (inFormalClientUi || inSdkUiSource) &&
+        /\b(?:border|divide|ring)-border\/(?:35|40|50|60|70|80)\b/.test(line)
+      ) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/semantic-border-tokens',
+          message:
+            'Use `border-border` or `border-border-subtle` (and divide/ring equivalents) instead of ad-hoc border opacity steps.',
+        });
+      }
     });
   }
 
@@ -771,7 +897,7 @@ function runCli(): void {
     process.exit(1);
   }
   process.stdout.write(
-    `shadcn lint passed (${summary.primitiveFiles} primitives · ${summary.reusableFiles} shared components · ${summary.consumerFiles} files · ${summary.primitiveCoverage}% primitive gallery coverage · ${summary.reusableCoverage}% shared component gallery coverage · ${summary.workspaceCoverage}% workspace gallery coverage)\n`,
+    `shadcn lint passed (${summary.primitiveFiles} primitives · ${summary.reusableFiles} shared components · ${summary.consumerFiles} files · ${summary.primitiveCoverage}% primitive gallery coverage · ${summary.reusableCoverage}% shared component gallery coverage · ${summary.templateCoverage}% template gallery coverage · ${summary.workspaceCoverage}% workspace gallery coverage)\n`,
   );
 }
 

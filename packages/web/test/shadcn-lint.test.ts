@@ -5,9 +5,10 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import {
   lintFileSource,
@@ -20,7 +21,7 @@ import {
 test('shadcn lint passes across the entire @dirijen/web client with 100% gallery coverage', () => {
   const result = lintShadcn(WEB_ROOT);
   assert.deepEqual(result.violations, []);
-  assert.equal(result.summary.primitiveFiles, 25);
+  assert.equal(result.summary.primitiveFiles, 26);
   assert.equal(result.summary.primitiveCoverage, 100);
   assert.equal(result.summary.reusableCoverage, 100);
   assert.equal(result.summary.workspaceCoverage, 100);
@@ -160,4 +161,76 @@ test('design contract catches sub-floor type, shadow sprawl, inset highlights, p
   assert.ok(rules.has('design/pulse-owner'));
   assert.ok(rules.has('design/no-blur-surface'));
   assert.ok(rules.has('design/ui-type-tokens'));
+});
+
+test('oxlintrc override file paths all exist (no stale lint exceptions)', async () => {
+  const repoRoot = resolve(WEB_ROOT, '..', '..');
+  const configs = [join(repoRoot, '.oxlintrc.json')];
+  const pluginsDir = join(repoRoot, 'plugins');
+  for (const entry of await readdir(pluginsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pluginCfg = join(pluginsDir, entry.name, '.oxlintrc.json');
+    if (existsSync(pluginCfg)) configs.push(pluginCfg);
+  }
+
+  const stale: string[] = [];
+  for (const cfgPath of configs) {
+    const raw = await readFile(cfgPath, 'utf8');
+    const parsed = JSON.parse(raw) as { overrides?: Array<{ files?: string[] }> };
+    const baseDir = dirname(cfgPath);
+    for (const override of parsed.overrides ?? []) {
+      for (const pattern of override.files ?? []) {
+        if (pattern.includes('*') || pattern.includes('?')) continue;
+        if (!existsSync(join(baseDir, pattern))) {
+          stale.push(`${cfgPath}: ${pattern}`);
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(stale, []);
+});
+
+test('oxlintrc no-restyle color token classes all exist in globals.css', async () => {
+  const repoRoot = resolve(WEB_ROOT, '..', '..');
+  const oxRaw = await readFile(join(repoRoot, '.oxlintrc.json'), 'utf8');
+  const ox = JSON.parse(oxRaw) as {
+    rules?: {
+      'shadcn/no-restyle'?: [string, { contracts?: Array<{ allow?: string[] }> }];
+    };
+  };
+  const css = await readFile(join(WEB_ROOT, 'src', 'client', 'styles', 'globals.css'), 'utf8');
+  const colorTokens = new Set<string>();
+  for (const match of css.matchAll(/--color-([a-z0-9-]+)\s*:/g)) {
+    if (match[1]) colorTokens.add(match[1]);
+  }
+  assert.ok(colorTokens.size >= 50, 'expected @theme color tokens in globals.css');
+
+  const nonColorKeywords = new Set([
+    'transparent',
+    'inherit',
+    'current',
+    '0',
+    'dashed',
+    'solid',
+    'dotted',
+    'none',
+    'collapse',
+    'separate',
+  ]);
+  const missing: string[] = [];
+  const contracts = ox.rules?.['shadcn/no-restyle']?.[1]?.contracts ?? [];
+  for (const contract of contracts) {
+    for (const cls of contract.allow ?? []) {
+      if (cls.endsWith('*')) continue;
+      const base = cls.split(':').at(-1)?.replace(/\/\*$/, '') ?? '';
+      const match = /^(bg|text|border|ring)-([a-z0-9-]+)$/.exec(base);
+      if (!match?.[2]) continue;
+      const token = match[2];
+      if (nonColorKeywords.has(token)) continue;
+      if (!colorTokens.has(token)) missing.push(`${cls} (missing --color-${token})`);
+    }
+  }
+
+  assert.deepEqual(missing, []);
 });

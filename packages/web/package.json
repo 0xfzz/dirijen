@@ -22,7 +22,7 @@
   "scripts": {
     "start": "bun server.ts",
     "build": "bun build.mjs",
-    "lint:ui": "bun scripts/lint-shadcn.ts",
+    "lint:ui": "bun scripts/lint-shadcn.ts && bun --cwd ../.. run lint:shadcn",
     "lint": "bun run lint:ui && biome check .",
     "typecheck": "tsc -p .",
     "test": "bun run lint:ui && bun run build && bun run typecheck && bun test --timeout 60000 --max-concurrency 4 test/*.test.ts",
@@ -48,6 +48,7 @@
     "@dirijen/web-sdk": "*",
     "@phosphor-icons/react": "^2.1.10",
     "@speed-highlight/core": "^2.2.3",
+    "class-variance-authority": "^0.7.1",
     "diff": "^9.0.0",
     "hono": "^4.13.23",
     "marked": "^18.4.0",

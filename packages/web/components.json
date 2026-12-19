@@ -12,10 +12,10 @@
   },
   "iconLibrary": "phosphor",
   "aliases": {
-    "components": "@/components",
-    "utils": "@/lib/utils",
-    "ui": "@/components/ui",
-    "lib": "@/lib",
+    "components": "../web-sdk/src/ui/components",
+    "utils": "../web-sdk/src/ui/lib/utils",
+    "ui": "../web-sdk/src/ui/components/ui",
+    "lib": "../web-sdk/src/ui/lib",
     "hooks": "@/hooks"
   }
 }

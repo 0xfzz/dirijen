@@ -1,0 +1,263 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": ["@shadcn/lint"],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "perf": "off"
+  },
+  "settings": {
+    "shadcn": {
+      "ui": ["@dirijen/web-sdk/ui", "@/components/ui"],
+      "componentImports": ["^@dirijen/web-sdk/ui(/|$)"],
+      "ignoreImports": ["^@dirijen/web-sdk/ui/(?:format|utils)$"],
+      "note": "Use semantic design tokens and component variants from @dirijen/web-sdk/ui. See packages/web/docs/04-ui-and-design-system.md."
+    }
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/public/**",
+    "**/test/**",
+    "**/bench/**",
+    "**/scripts/**",
+    "**/template/**",
+    "packages/web-sdk/src/contracts/**",
+    "packages/web-sdk/src/client/**",
+    "packages/web-sdk/src/server/**",
+    "packages/web-sdk/src/dev/**",
+    "packages/web-sdk/src/display/**",
+    "packages/web-sdk/src/adapters/**",
+    "packages/web-sdk/src/plugins/**",
+    "packages/web/src/server/**"
+  ],
+  "rules": {
+    "shadcn/no-restyle": [
+      "error",
+      {
+        "allow": ["layout"],
+        "contracts": [
+          {
+            "pattern": "^(Collapsible|CollapsibleTrigger|CollapsibleContent|PopoverTrigger|Slot)$",
+            "allow": ["layout", "spacing", "typography", "shape", "color", "effects", "motion"]
+          },
+          {
+            "pattern": "^(Card|CardHeader|CardContent|CardFooter|CardTitle|CardDescription|ListFrame|DialogHeader|DialogTitle|DialogBody|SheetBody|PopoverContent|Tabs|TabsList|TabsContent|ScrollArea|RadioGroup|TooltipContent|ToastViewport|Skeleton|SvgCanvas)$",
+            "allow": ["layout", "spacing", "typography", "shape", "bg-card", "bg-muted", "bg-warning-soft", "bg-destructive-soft", "bg-background", "border-border", "border-border-subtle", "divide-border", "divide-border-subtle", "bg-surface-subtle", "bg-surface-panel", "border-destructive-border", "border-warning-border", "border-dashed", "text-foreground", "text-muted-foreground", "text-destructive", "text-warning", "text-info"]
+          },
+          {
+            "pattern": "^(Alert|AlertDescription|Label|Input|Textarea|SearchInput|Badge|StatusBadge|TabsTrigger|Select|Separator)$",
+            "allow": ["layout", "spacing", "typography", "color", "shape", "effects", "motion"]
+          },
+          {
+            "pattern": "^(Button|IconButton|CopyButton|OptionListItem)$",
+            "allow": [
+              "layout",
+              "spacing",
+              "typography",
+              "shape",
+              "effects",
+              "motion",
+              "text-muted-foreground",
+              "text-subtle-foreground",
+              "text-foreground",
+              "text-accent-foreground",
+              "text-primary",
+              "text-secondary-foreground",
+              "text-destructive",
+              "text-warning",
+              "text-positive",
+              "text-info",
+              "text-brand",
+              "text-inherit",
+              "text-on-overlay",
+              "hover:text-foreground",
+              "hover:text-inherit",
+              "hover:text-on-overlay",
+              "hover:text-destructive",
+              "hover:text-warning",
+              "hover:text-positive",
+              "hover:text-info",
+              "hover:text-primary",
+              "bg-transparent",
+              "bg-accent",
+              "bg-muted",
+              "bg-card",
+              "bg-control",
+              "bg-background",
+              "bg-secondary",
+              "bg-sidebar-accent",
+              "bg-image-overlay-bg",
+              "bg-code",
+              "bg-inline-code-bg",
+              "bg-positive-soft",
+              "bg-warning-soft",
+              "bg-info-soft",
+              "bg-destructive-soft",
+              "bg-brand-soft",
+              "hover:bg-transparent",
+              "hover:bg-accent",
+              "hover:bg-muted",
+              "hover:bg-card",
+              "hover:bg-background",
+              "hover:bg-secondary",
+              "hover:bg-sidebar-accent",
+              "hover:bg-image-overlay-bg",
+              "hover:bg-destructive-soft",
+              "hover:bg-warning-soft",
+              "hover:bg-positive-soft",
+              "hover:bg-info-soft",
+              "hover:bg-brand-soft",
+              "border",
+              "border-0",
+              "border-border",
+              "border-border-subtle",
+              "border-control-border",
+              "border-transparent",
+              "border-primary",
+              "border-brand",
+              "border-ring",
+              "ring-border",
+              "ring-ring",
+              "focus-visible:ring-brand/*",
+              "border-warning-border",
+              "border-positive-border",
+              "border-info-border",
+              "border-destructive-border",
+              "hover:border-*"
+            ]
+          }
+        ]
+      }
+    ],
+    "shadcn/no-raw-colors": "error",
+    "shadcn/no-arbitrary-values": [
+      "error",
+      {
+        "allow": [
+          "transition-[*]",
+          "*env(safe-area-inset-*",
+          "before:content-[\"\"]",
+          "coarse:before:content-[\"\"]",
+          "coarse:before:content-['']",
+          "after:content-['']",
+          "[backdrop-filter:*]",
+          "[-webkit-backdrop-filter:*]",
+          "[content-visibility:auto]",
+          "[contain-intrinsic-size:*]",
+          "rounded-[inherit]"
+        ]
+      }
+    ],
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-unknown-classes": "error",
+    "shadcn/require-static-classes": "error"
+  },
+  "overrides": [
+    {
+      "files": ["packages/web-sdk/src/ui/components/ui/**"],
+      "rules": {
+        "shadcn/no-restyle": "off",
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/require-static-classes": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/web-sdk/src/ui/components/composed/agent-avatar.tsx",
+        "packages/web-sdk/src/ui/components/ui/popover.tsx",
+        "packages/web/src/client/coordination/lifecycle/crew-world.tsx",
+        "packages/web/src/client/coordination/lifecycle/crew-creature.tsx",
+        "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
+        "packages/web/src/client/coordination/agent-avatar-customizer.tsx",
+        "packages/web/src/client/files/code-preview.tsx",
+        "packages/web/src/client/files/previewers/archive-preview.tsx",
+        "packages/web/src/client/files/previewers/binary-preview.tsx",
+        "packages/web/src/client/files/previewers/csv-preview.tsx",
+        "packages/web/src/client/files/previewers/email-preview.tsx",
+        "packages/web/src/client/files/previewers/image-preview.tsx",
+        "packages/web/src/client/files/previewers/markdown-preview.tsx",
+        "packages/web/src/client/files/previewers/pdf-preview-lazy.tsx",
+        "packages/web/src/client/files/previewers/universal-preview.tsx",
+        "packages/web/src/client/files/previewers/visual-source-preview.tsx",
+        "packages/web/src/client/git/diff-tables.tsx",
+        "packages/web/src/client/thread/pane-template-preview.tsx",
+        "packages/web/src/client/thread/transcript-view.tsx"
+      ],
+      "rules": {
+        "shadcn/no-inline-styles": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/web/src/client/coordination/lifecycle/**"
+      ],
+      "rules": {
+        "shadcn/no-unknown-classes": [
+          "error",
+          {
+            "allow": ["crew-*"]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/web/src/client/coordination/lifecycle/crew-dock.tsx",
+        "packages/web/src/client/coordination/lifecycle/crew-creature-control.tsx"
+      ],
+      "rules": {
+        "shadcn/no-restyle": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/web/src/client/git/diff-tables.tsx",
+        "packages/web/src/client/git/git-diff-view.tsx",
+        "packages/web/src/client/files/previewers/email-preview.tsx",
+        "packages/web/src/client/files/previewers/image-preview.tsx",
+        "packages/web/src/client/coordination/activity-view.tsx",
+        "packages/web/src/client/coordination/run-view.tsx",
+        "packages/web/src/client/coordination/lifecycle-timeline.tsx",
+        "packages/web/src/client/settings/settings-dialog.tsx",
+        "packages/web/src/client/composer/autocomplete-popover.tsx",
+        "packages/web/src/client/thread/transcript-view.tsx",
+        "packages/web/src/client/thread/controls/export-control.tsx",
+        "packages/web/src/client/transcript/markdown.tsx",
+        "packages/web/src/client/attention/question-card.tsx",
+        "packages/web-sdk/src/ui/components/composed/attachment-strip.tsx",
+        "packages/web-sdk/src/ui/runtime/display-renderer.tsx"
+      ],
+      "rules": {
+        "shadcn/no-arbitrary-values": [
+          "error",
+          {
+            "allow": [
+              "transition-[*]",
+              "*env(safe-area-inset-*",
+              "before:content-[\"\"]",
+              "coarse:before:content-[\"\"]",
+              "coarse:before:content-['']",
+              "after:content-['']",
+              "[content-visibility:auto]",
+              "[contain-intrinsic-size:*]",
+              "rounded-[inherit]",
+              "grid-cols-[*]",
+              "sm:grid-cols-[*]",
+              "max-h-[*vh]",
+              "max-h-[*dvh]",
+              "h-[*vh]",
+              "max-h-[calc(*",
+              "max-h-[min(*",
+              "h-[min(*",
+              "pb-[*vh]",
+              "text-[*em]",
+              "group-hover/att:scale-[1.03]",
+              "coarse:active:scale-[0.995]"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
