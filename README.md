@@ -1,3 +1,5 @@
+![Dirijen](assets/dirijen-icon.svg)
+
 # dirijen
 
 > *dirijen* (Indonesian/Malay): **orchestra conductor**.
@@ -33,8 +35,8 @@ bun run --cwd packages/web start   # open http://127.0.0.1:8788
 Useful commands:
 
 ```bash
-bun run check   # lint, format, and strict TypeScript checks
-bun run test    # package builds, typechecks, and tests
+bun run check   # lint, format, UI rules, and strict TypeScript checks
+bun run verify  # check, all package/plugin typechecks, and all tests
 ```
 
 ## Using the runtime

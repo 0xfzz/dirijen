@@ -1,5 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Dirijen">
-  <rect width="512" height="512" rx="112" fill="#2563eb"/>
-  <path d="M174 174 256 256 174 338" fill="none" stroke="#fff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M284 338h104" fill="none" stroke="#fff" stroke-width="38" stroke-linecap="round"/>
+  <style>
+    .bg { fill: #f4f4f6; stroke: #d4d4d8; stroke-width: 6; }
+    .figure { fill: #18181b; }
+    .baton { fill: #0284c7; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #17171a; stroke: #2e2e36; stroke-width: 6; }
+      .figure { fill: #fafafa; }
+      .baton { fill: #38bdf8; }
+    }
+  </style>
+  <rect class="bg" x="3" y="3" width="506" height="506" rx="112"/>
+  <g transform="translate(-13.94 -16.81) scale(1.0600)">
+    <path class="baton" d="M 331.11 115.72 A 6 6 0 0 1 332.02 106.49 L 367.66 82.73 A 6 6 0 0 1 375.23 83.48 L 428.52 136.77 A 6 6 0 0 1 429.27 144.34 L 405.51 179.98 A 6 6 0 0 1 396.28 180.89 Z"/>
+    <path class="figure" d="M 86.00 183.99 L 195.78 183.99 A 66 66 0 0 0 232.39 172.91 L 306.57 123.46 A 6 6 0 0 1 314.14 124.21 L 324.67 134.74 A 6 6 0 0 1 324.54 143.35 L 235.50 227.10 A 18 18 0 0 1 223.16 231.99 L 86.00 231.99 A 6 6 0 0 1 80.00 225.99 L 80.00 189.99 A 6 6 0 0 1 86.00 183.99 Z"/>
+    <path class="figure" d="M 84.37 402.43 A 6 6 0 0 1 84.51 393.82 L 337.53 155.83 A 6 6 0 0 1 345.89 155.96 L 356.04 166.11 A 6 6 0 0 1 356.17 174.47 L 118.18 427.49 A 6 6 0 0 1 109.57 427.63 Z"/>
+    <path class="figure" d="M 280.01 426.00 L 280.01 288.84 A 18 18 0 0 1 284.90 276.50 L 368.65 187.46 A 6 6 0 0 1 377.26 187.33 L 387.79 197.86 A 6 6 0 0 1 388.54 205.43 L 339.09 279.61 A 66 66 0 0 0 328.01 316.22 L 328.01 426.00 A 6 6 0 0 1 322.01 432.00 L 286.01 432.00 A 6 6 0 0 1 280.01 426.00 Z"/>
+  </g>
 </svg>
