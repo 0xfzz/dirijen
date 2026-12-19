@@ -64,8 +64,9 @@ flowchart BT
     PL["@dirijen/platform<br/>OS and SQLite"]
   end
 
-  subgraph E["Engine"]
+  subgraph E["Engine & Coordination"]
     R["@dirijen/runtime<br/>sessions, events, transcripts, recall"]
+    CO["@dirijen/coordination<br/>P1-P9 multi-agent coordination primitives"]
   end
 
   subgraph H["Harness layer"]
@@ -95,7 +96,7 @@ flowchart BT
 |---|---|---|
 | Foundation | `@dirijen/protocol`, `@dirijen/platform` | The contract plus the small OS/SQLite layer used to run it. |
 | Harness layer | `@dirijen/adapter-*`, `@dirijen/exec`, `@dirijen/acp`, `@dirijen/adapter-utils` | One adapter per harness, plus shared helpers for exec-based and ACP-based adapters. |
-| Engine | `@dirijen/runtime` | Runs sessions, turns, events, attention, transcripts, storage, search, and recall. |
+| Engine | `@dirijen/runtime`, `@dirijen/coordination` | Runs sessions, turns, events, attention, transcripts, storage, search, recall, and multi-agent coordination primitives. |
 | Apps and extensions | `@dirijen/cli`, `@dirijen/web`, `@dirijen/web-sdk`, `plugins/*` | User-facing products and extensions built on the layers below. |
 
 ## 3. The adapter boundary
