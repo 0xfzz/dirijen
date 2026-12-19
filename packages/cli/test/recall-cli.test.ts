@@ -351,9 +351,14 @@ test('skills install — copies the canonical skills to a temp dir and overwrite
   try {
     assert.ok(skillsSourceDir().endsWith(join('.agents', 'skills')));
     const installed = await installSkills({ targetDir: target });
-    assert.deepEqual(installed, [join(target, 'dirijen-recall', 'SKILL.md')]);
+    assert.deepEqual(installed, [
+      join(target, 'dirijen-recall', 'SKILL.md'),
+      join(target, 'dirijen-agent', 'SKILL.md'),
+    ]);
     const recallSkill = await readFile(installed[0] as string, 'utf8');
     assert.match(recallSkill, /name: dirijen-recall/);
+    const agentSkill = await readFile(installed[1] as string, 'utf8');
+    assert.match(agentSkill, /name: dirijen-agent/);
 
     await writeFile(installed[0] as string, 'stale', 'utf8');
     await installSkills({ targetDir: target });

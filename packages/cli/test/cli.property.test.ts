@@ -800,6 +800,7 @@ test('CLI commands cover adapters, run, models, model, recall/sessions, read, at
       const globalHome = join(dir, 'home-skills');
       const globalInstalled = await installSkills({ global: true, homeDir: globalHome });
       assert.match(globalInstalled[0] ?? '', /home-skills\/\.agents\/skills\/dirijen-recall\/SKILL\.md$/);
+      assert.match(globalInstalled[1] ?? '', /home-skills\/\.agents\/skills\/dirijen-agent\/SKILL\.md$/);
 
       const origCwd = process.cwd();
       const localCwd = join(dir, 'local-skills-cwd');
@@ -812,7 +813,7 @@ test('CLI commands cover adapters, run, models, model, recall/sessions, read, at
 
         const rInstallJson = makeCtx(['skills', 'install', '--json'], stub);
         await COMMANDS['skills']?.(rInstallJson.ctx);
-        assert.equal(JSON.parse(rInstallJson.out[0] ?? '{}').installed.length, 1);
+        assert.equal(JSON.parse(rInstallJson.out[0] ?? '{}').installed.length, 2);
       } finally {
         process.chdir(origCwd);
       }

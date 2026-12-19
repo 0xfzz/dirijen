@@ -29,6 +29,7 @@ import {
 import { runConformance } from '../conformance/suite.ts';
 import { runRecallMcpServer } from '../recall-mcp.ts';
 import { runOnce } from '../run-once.ts';
+import { dispatchAgentCommand } from './agent.ts';
 import type { Args } from './args.ts';
 
 export interface CliContext {
@@ -85,6 +86,7 @@ export const HELP = `dirijen — the Dirijen Protocol, from a terminal
        --global  --json
   dirijen attention                    list requests waiting for a human
   dirijen answer <id> <req> <option>   answer a request by option id
+  dirijen agent …                      coordination primitives (catalog, spawn, ask, reply, wait, report, integrate, …)
   dirijen conformance <adapter>        run the contract checks (C1–C18)
   dirijen policy explain               show why an action would be allowed
        --agent <id> --kind <kind> --tool <t> --command <c>
@@ -574,7 +576,7 @@ const conformance: Command = (ctx) => {
 };
 
 /** The built-in skills `skills install` copies, in install order. */
-export const SKILL_NAMES = ['dirijen-recall'] as const;
+export const SKILL_NAMES = ['dirijen-recall', 'dirijen-agent'] as const;
 
 /**
  * Where the canonical built-in skills live: `<repo>/.agents/skills`, resolved
@@ -660,6 +662,8 @@ const policy: Command = (ctx) => {
   });
 };
 
+const agent: Command = (ctx) => dispatchAgentCommand(ctx);
+
 export const COMMANDS: Readonly<Record<string, Command>> = {
   adapters,
   run,
@@ -671,6 +675,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   skills,
   attention,
   answer,
+  agent,
   conformance,
   policy,
 };
