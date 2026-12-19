@@ -17,7 +17,30 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import {
+  type JsxAttributes,
+  type JsxTagNameExpression,
+  type Node,
+  ScriptKind,
+  type SourceFile,
+  SyntaxKind,
+} from 'typescript/ast';
+import {
+  isExportDeclaration,
+  isFunctionDeclaration,
+  isIdentifier,
+  isImportDeclaration,
+  isJsxAttribute,
+  isJsxExpression,
+  isJsxOpeningElement,
+  isJsxSelfClosingElement,
+  isNamedExports,
+  isPropertyAccessExpression,
+  isStringLiteral,
+  isVariableStatement,
+} from 'typescript/ast/is';
+import { API } from 'typescript/sync';
+import { withTypeScriptSpawnShim } from '../../web-sdk/src/dev/typescript-sync-spawn.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const WEB_ROOT = join(HERE, '..');
@@ -146,7 +169,7 @@ function listTsxFiles(dir: string): string[] {
   return out.sort();
 }
 
-function lineOf(sourceFile: ts.SourceFile, pos: number): number {
+function lineOf(sourceFile: SourceFile, pos: number): number {
   return sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
 }
 
@@ -154,9 +177,9 @@ function isPascalCase(name: string): boolean {
   return /^[A-Z][A-Za-z0-9]*$/.test(name);
 }
 
-function addExportedSymbolsFromFile(sourceFile: ts.SourceFile, target: Set<string>): void {
-  const visit = (node: ts.Node): void => {
-    if (ts.isExportDeclaration(node) && node.exportClause && ts.isNamedExports(node.exportClause)) {
+function addExportedSymbolsFromFile(sourceFile: SourceFile, target: Set<string>): void {
+  const visit = (node: Node): void => {
+    if (isExportDeclaration(node) && node.exportClause && isNamedExports(node.exportClause)) {
       if (node.isTypeOnly) return;
       for (const spec of node.exportClause.elements) {
         if (spec.isTypeOnly) continue;
@@ -166,60 +189,51 @@ function addExportedSymbolsFromFile(sourceFile: ts.SourceFile, target: Set<strin
       return;
     }
 
-    if (ts.canHaveModifiers(node)) {
-      const modifiers = ts.getModifiers(node);
-      const isExport = modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
-      if (isExport) {
-        if (ts.isFunctionDeclaration(node) && node.name && isPascalCase(node.name.text)) {
-          if (!NON_COMPONENT_EXPORTS.has(node.name.text)) target.add(node.name.text);
-        } else if (ts.isVariableStatement(node)) {
-          for (const decl of node.declarationList.declarations) {
-            if (ts.isIdentifier(decl.name) && isPascalCase(decl.name.text)) {
-              if (!NON_COMPONENT_EXPORTS.has(decl.name.text)) target.add(decl.name.text);
-            }
+    const modifiers = node.getModifiers();
+    const isExport = modifiers?.some((m) => m.kind === SyntaxKind.ExportKeyword) ?? false;
+    if (isExport) {
+      if (isFunctionDeclaration(node) && node.name && isPascalCase(node.name.text)) {
+        if (!NON_COMPONENT_EXPORTS.has(node.name.text)) target.add(node.name.text);
+      } else if (isVariableStatement(node)) {
+        for (const decl of node.declarationList.declarations) {
+          if (isIdentifier(decl.name) && isPascalCase(decl.name.text)) {
+            if (!NON_COMPONENT_EXPORTS.has(decl.name.text)) target.add(decl.name.text);
           }
         }
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
 }
 
-function tagNameOf(expr: ts.JsxTagNameExpression): string {
-  if (ts.isIdentifier(expr)) return expr.text;
-  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
-  return expr.getText();
+function tagNameOf(expr: JsxTagNameExpression, sourceFile: SourceFile): string {
+  if (isIdentifier(expr)) return expr.text;
+  if (isPropertyAccessExpression(expr)) return expr.name.text;
+  return expr.getText(sourceFile);
 }
 
-function hasRoleAlert(attrs: ts.JsxAttributes): boolean {
+function hasRoleAlert(attrs: JsxAttributes): boolean {
   for (const prop of attrs.properties) {
-    if (!ts.isJsxAttribute(prop)) continue;
-    if (!ts.isIdentifier(prop.name) || prop.name.text !== 'role' || prop.initializer === undefined) continue;
-    if (ts.isStringLiteral(prop.initializer) && prop.initializer.text === 'alert') return true;
+    if (!isJsxAttribute(prop)) continue;
+    if (!isIdentifier(prop.name) || prop.name.text !== 'role' || prop.initializer === undefined) continue;
+    if (isStringLiteral(prop.initializer) && prop.initializer.text === 'alert') return true;
   }
   return false;
 }
 
-export function lintFileSource(
+function lintSourceFile(
   relPath: string,
-  sourceText: string,
+  sourceFile: SourceFile,
   options: { isPrimitive: boolean; allowAlertRole?: boolean },
 ): { violations: LintViolation[]; renderedTags: Set<string>; importsCn: boolean; hasDataSlot: boolean } {
-  const sourceFile = ts.createSourceFile(
-    relPath,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
   const violations: LintViolation[] = [];
   const renderedTags = new Set<string>();
   let importsCn = false;
   let hasDataSlot = false;
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+  const visit = (node: Node): void => {
+    if (isImportDeclaration(node) && isStringLiteral(node.moduleSpecifier)) {
       const spec = node.moduleSpecifier.text;
       if (
         BANNED_ICON_PACKAGES.has(spec) ||
@@ -237,8 +251,8 @@ export function lintFileSource(
       }
     }
 
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const tag = tagNameOf(node.tagName);
+    if (isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) {
+      const tag = tagNameOf(node.tagName, sourceFile);
       renderedTags.add(tag);
 
       if (!options.isPrimitive) {
@@ -269,12 +283,12 @@ export function lintFileSource(
       }
     }
 
-    if (ts.isJsxAttribute(node)) {
-      const attrName = ts.isIdentifier(node.name) ? node.name.text : node.name.getText();
+    if (isJsxAttribute(node)) {
+      const attrName = isIdentifier(node.name) ? node.name.text : node.name.getText(sourceFile);
       if (attrName === 'data-slot') hasDataSlot = true;
       if (
         node.initializer &&
-        ts.isStringLiteral(node.initializer) &&
+        isStringLiteral(node.initializer) &&
         COLOR_LITERAL_RE.test(node.initializer.text)
       ) {
         violations.push({
@@ -286,7 +300,7 @@ export function lintFileSource(
       }
     }
 
-    if (ts.isStringLiteral(node) && ts.isJsxExpression(node.parent) && COLOR_LITERAL_RE.test(node.text)) {
+    if (isStringLiteral(node) && isJsxExpression(node.parent) && COLOR_LITERAL_RE.test(node.text)) {
       violations.push({
         file: relPath,
         line: lineOf(sourceFile, node.getStart(sourceFile)),
@@ -295,7 +309,7 @@ export function lintFileSource(
       });
     }
 
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   visit(sourceFile);
@@ -320,6 +334,16 @@ export function lintFileSource(
   }
 
   return { violations, renderedTags, importsCn, hasDataSlot };
+}
+
+export function lintFileSource(
+  relPath: string,
+  sourceText: string,
+  options: { isPrimitive: boolean; allowAlertRole?: boolean },
+): { violations: LintViolation[]; renderedTags: Set<string>; importsCn: boolean; hasDataSlot: boolean } {
+  using api = withTypeScriptSpawnShim(() => new API());
+  using retained = api.createSourceFile(relPath, sourceText, { scriptKind: ScriptKind.TSX });
+  return lintSourceFile(relPath, retained.sourceFile, options);
 }
 
 export function validateComponentsConfig(rootDir: string): LintViolation[] {
@@ -418,27 +442,29 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
   const exportedPrimitives = new Set<string>();
   const exportedReusable = new Set<string>();
   const galleryRenderedTags = new Set<string>();
+  using api = withTypeScriptSpawnShim(() => new API());
 
   for (const file of uiFiles) {
     const relPath = relative(rootDir, file);
     const text = readFileSync(file, 'utf8');
-    const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    addExportedSymbolsFromFile(sourceFile, exportedPrimitives);
-    const res = lintFileSource(relPath, text, { isPrimitive: true });
+    using retained = api.createSourceFile(relPath, text, { scriptKind: ScriptKind.TSX });
+    addExportedSymbolsFromFile(retained.sourceFile, exportedPrimitives);
+    const res = lintSourceFile(relPath, retained.sourceFile, { isPrimitive: true });
     violations.push(...res.violations);
   }
 
   for (const file of reusableFiles) {
     const relPath = relative(rootDir, file);
     const text = readFileSync(file, 'utf8');
-    const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    addExportedSymbolsFromFile(sourceFile, exportedReusable);
+    using retained = api.createSourceFile(relPath, text, { scriptKind: ScriptKind.TSX });
+    addExportedSymbolsFromFile(retained.sourceFile, exportedReusable);
   }
 
   for (const file of consumerFiles) {
     const relPath = relative(rootDir, file);
     const text = readFileSync(file, 'utf8');
-    const res = lintFileSource(relPath, text, {
+    using retained = api.createSourceFile(relPath, text, { scriptKind: ScriptKind.TSX });
+    const res = lintSourceFile(relPath, retained.sourceFile, {
       isPrimitive: false,
       allowAlertRole: basename(file) === 'field.tsx',
     });

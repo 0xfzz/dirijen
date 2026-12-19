@@ -20,8 +20,21 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
+import { SyntaxKind, type Node } from 'typescript/ast';
+import {
+  isBinaryExpression,
+  isIdentifier,
+  isParenthesizedExpression,
+  isPrivateIdentifier,
+  isStringLiteralLikeNode,
+  isTemplateHead,
+  isTemplateMiddle,
+  isTemplateTail,
+} from 'typescript/ast/is';
+import { API } from 'typescript/sync';
 import type { AttentionRequestDraft, RunOptions } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
+import { withTypeScriptSpawnShim } from '../../web-sdk/src/dev/typescript-sync-spawn.ts';
 import { buildLaunch, defineExecAdapter, type ExecAdapterSpec, get, num, str } from '../src/index.ts';
 
 /**
@@ -194,15 +207,14 @@ const HARNESS_NAMES = [
  * still allowed. One function, used by both C (the real check) and C2 (proof the
  * check is not vacuous), so the two can never drift apart.
  */
-async function findHarnessNames(code: string, file = 'x.ts'): Promise<string[]> {
-  const ts = (await import('typescript')).default;
-  type Node = import('typescript').Node;
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+function findHarnessNames(api: API, code: string, file = 'x.ts'): string[] {
+  using retained = api.createSourceFile(file, code);
+  const sf = retained.sourceFile;
 
   const fold = (node: Node): string | null => {
-    if (ts.isStringLiteralLike(node)) return node.text;
-    if (ts.isParenthesizedExpression(node)) return fold(node.expression);
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    if (isStringLiteralLikeNode(node)) return node.text;
+    if (isParenthesizedExpression(node)) return fold(node.expression);
+    if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.PlusToken) {
       const l = fold(node.left);
       const r = fold(node.right);
       return l !== null && r !== null ? l + r : null;
@@ -224,7 +236,7 @@ async function findHarnessNames(code: string, file = 'x.ts'): Promise<string[]> 
     hits.push(`${file}:${line + 1} ${what} names '${name}'`);
   };
   const visit = (node: Node): void => {
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.PlusToken) {
       const folded = fold(node);
       if (folded !== null) {
         const n = nameIn(folded);
@@ -233,18 +245,18 @@ async function findHarnessNames(code: string, file = 'x.ts'): Promise<string[]> 
       }
     }
     if (
-      ts.isStringLiteralLike(node) ||
-      ts.isTemplateHead(node) ||
-      ts.isTemplateMiddle(node) ||
-      ts.isTemplateTail(node)
+      isStringLiteralLikeNode(node) ||
+      isTemplateHead(node) ||
+      isTemplateMiddle(node) ||
+      isTemplateTail(node)
     ) {
       const n = nameIn(node.text);
       if (n) report(node, 'string', n);
-    } else if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) {
+    } else if (isIdentifier(node) || isPrivateIdentifier(node)) {
       const n = HARNESS_NAMES.find((name) => wordsOf(node.text).includes(name));
       if (n) report(node, 'identifier', n);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sf);
   return hits;
@@ -274,9 +286,10 @@ test('C — no code in the generic packages names a specific harness', async () 
   }
 
   const offenders: string[] = [];
+  using api = withTypeScriptSpawnShim(() => new API());
   for (const SRC of SRCS) {
     for (const file of await collect(SRC)) {
-      offenders.push(...(await findHarnessNames(await readFile(file, 'utf8'), file.slice(SRC.length))));
+      offenders.push(...findHarnessNames(api, await readFile(file, 'utf8'), file.slice(SRC.length)));
     }
   }
   assert.deepEqual(offenders, [], 'generic code must not name a harness');
@@ -311,16 +324,17 @@ test('C1 — not even a comment in the generic packages names a harness', async 
   assert.deepEqual(offenders, [], 'generic packages must not name a harness, even in prose');
 });
 
-test('C2 — the guard catches the evasions a text regex missed', async () => {
-  const flagged = async (code: string) => (await findHarnessNames(code)).length > 0;
-  assert.ok(await flagged(`const a = 'cla' + 'ude';`), 'concatenation');
-  assert.ok(await flagged(`function isClaude() {}`), 'identifier (camelCase)');
-  assert.ok(await flagged(`const CODEX_FLAGS = 1;`), 'identifier (SCREAMING_CASE)');
+test('C2 — the guard catches the evasions a text regex missed', () => {
+  using api = withTypeScriptSpawnShim(() => new API());
+  const flagged = (code: string) => findHarnessNames(api, code).length > 0;
+  assert.ok(flagged(`const a = 'cla' + 'ude';`), 'concatenation');
+  assert.ok(flagged(`function isClaude() {}`), 'identifier (camelCase)');
+  assert.ok(flagged(`const CODEX_FLAGS = 1;`), 'identifier (SCREAMING_CASE)');
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the fixture source is a literal string under test
-  assert.ok(await flagged('const t = `run ${x} claude`;'), 'template part');
-  assert.ok(await flagged(`const o = { opencode: 1 };`), 'property name');
-  assert.ok(!(await flagged(`// claude is documented here\nconst a = 1;`)), 'comments are allowed');
-  assert.ok(!(await flagged(`const agency = 'legacy';`)), 'no false positive on substrings');
+  assert.ok(flagged('const t = `run ${x} claude`;'), 'template part');
+  assert.ok(flagged(`const o = { opencode: 1 };`), 'property name');
+  assert.ok(!flagged(`// claude is documented here\nconst a = 1;`), 'comments are allowed');
+  assert.ok(!flagged(`const agency = 'legacy';`), 'no false positive on substrings');
 });
 
 test('C3 — dual-runtime packages (protocol, runtime, exec, acp) contain no static bun: imports', async () => {

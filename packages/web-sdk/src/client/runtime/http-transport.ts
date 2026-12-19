@@ -596,8 +596,10 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
 
         const wait = Math.min(MAX_BACKOFF_MS, 250 * 2 ** Math.min(state.attempt, 6));
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, wait);
-          if (typeof timer === 'object' && 'unref' in timer) timer.unref();
+          const timer: unknown = setTimeout(resolve, wait);
+          if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
+            (timer as { unref?: () => void }).unref?.();
+          }
         });
       }
     };

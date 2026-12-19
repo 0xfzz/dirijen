@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { withTypeScriptSpawnShim } from './typescript-sync-spawn.ts';
 
 export interface LintPluginUiOptions {
   readonly root?: string;
@@ -54,19 +55,25 @@ const VISUAL_COLOR_ATTRS = new Set([
   'bordercolor',
 ]);
 
+export interface TypeScriptAstModules {
+  readonly sync: typeof import('typescript/sync');
+  readonly ast: typeof import('typescript/ast');
+  readonly is: typeof import('typescript/ast/is');
+}
+
 function hasAttrNamed(
-  ts: typeof import('typescript'),
-  node: import('typescript').JsxOpeningLikeElement,
-  sf: import('typescript').SourceFile,
+  is: TypeScriptAstModules['is'],
+  node: import('typescript/ast').JsxOpeningLikeElement,
+  sf: import('typescript/ast').SourceFile,
   attr: string,
   expected?: string,
 ): boolean {
   return node.attributes.properties.some((prop) => {
-    if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== attr) return false;
+    if (!is.isJsxAttribute(prop) || prop.name.getText(sf) !== attr) return false;
     if (expected === undefined) return true;
     return (
       prop.initializer !== undefined &&
-      ts.isStringLiteral(prop.initializer) &&
+      is.isStringLiteral(prop.initializer) &&
       prop.initializer.text === expected
     );
   });
@@ -94,10 +101,15 @@ function walkPluginTsFiles(dir: string, root: string, out: string[]): void {
 export function tryLoadTypeScript(
   root: string,
   bases: readonly string[] = [join(root, 'package.json'), import.meta.url],
-): typeof import('typescript') | null {
+): TypeScriptAstModules | null {
   for (const base of bases) {
     try {
-      return createRequire(base)('typescript') as typeof import('typescript');
+      const req = createRequire(base);
+      return {
+        sync: req('typescript/sync') as typeof import('typescript/sync'),
+        ast: req('typescript/ast') as typeof import('typescript/ast'),
+        is: req('typescript/ast/is') as typeof import('typescript/ast/is'),
+      };
     } catch {
       // Try next resolution root.
     }
@@ -106,20 +118,23 @@ export function tryLoadTypeScript(
 }
 
 function lintSourceWithTypeScript(
-  ts: typeof import('typescript'),
+  modules: TypeScriptAstModules,
+  api: import('typescript/sync').API,
   rel: string,
   source: string,
   isPrimitive: boolean,
   violations: LintPluginUiViolation[],
 ): void {
-  const kind = rel.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, kind);
+  const { ast, is } = modules;
+  const kind = rel.endsWith('.tsx') ? ast.ScriptKind.TSX : ast.ScriptKind.TS;
+  using retained = api.createSourceFile(rel, source, { scriptKind: kind });
+  const sf = retained.sourceFile;
   let importsCn = false;
   let hasDataSlot = false;
   const lineOf = (pos: number) => sf.getLineAndCharacterOfPosition(pos).line + 1;
 
-  const visit = (node: import('typescript').Node): void => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+  const visit = (node: import('typescript/ast').Node): void => {
+    if (is.isImportDeclaration(node) && is.isStringLiteral(node.moduleSpecifier)) {
       const spec = node.moduleSpecifier.text;
       if (BANNED_ICON_PACKAGES.has(spec) || [...BANNED_ICON_PACKAGES].some((p) => spec.startsWith(`${p}/`))) {
         violations.push({
@@ -138,7 +153,7 @@ function lintSourceWithTypeScript(
       }
     }
 
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+    if (is.isJsxOpeningElement(node) || is.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(sf);
       if (!isPrimitive) {
         if (BANNED_HTML_TAGS.has(tag)) {
@@ -152,10 +167,10 @@ function lintSourceWithTypeScript(
         if (tag === 'div') {
           const hasRoleAlert = node.attributes.properties.some(
             (attr) =>
-              ts.isJsxAttribute(attr) &&
+              is.isJsxAttribute(attr) &&
               attr.name.getText(sf) === 'role' &&
               attr.initializer !== undefined &&
-              ts.isStringLiteral(attr.initializer) &&
+              is.isStringLiteral(attr.initializer) &&
               attr.initializer.text === 'alert',
           );
           if (hasRoleAlert) {
@@ -168,7 +183,7 @@ function lintSourceWithTypeScript(
           }
         }
         if (tag === 'svg') {
-          const isCustomGraphic = hasAttrNamed(ts, node, sf, 'data-slot', 'custom-graphic');
+          const isCustomGraphic = hasAttrNamed(is, node, sf, 'data-slot', 'custom-graphic');
           if (!isCustomGraphic) {
             violations.push({
               file: rel,
@@ -182,13 +197,13 @@ function lintSourceWithTypeScript(
       }
     }
 
-    if (ts.isJsxAttribute(node)) {
+    if (is.isJsxAttribute(node)) {
       const attrName = node.name.getText(sf);
       if (attrName === 'data-slot') hasDataSlot = true;
       if (
         VISUAL_COLOR_ATTRS.has(attrName.toLowerCase()) &&
         node.initializer &&
-        ts.isStringLiteral(node.initializer) &&
+        is.isStringLiteral(node.initializer) &&
         FORBIDDEN_COLORS.test(node.initializer.text)
       ) {
         violations.push({
@@ -201,22 +216,22 @@ function lintSourceWithTypeScript(
     }
 
     if (
-      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-      !ts.isImportDeclaration(node.parent) &&
+      (is.isStringLiteral(node) || is.isNoSubstitutionTemplateLiteral(node)) &&
+      !is.isImportDeclaration(node.parent) &&
       FORBIDDEN_COLORS.test(node.text)
     ) {
       let inVisualContext = false;
-      let cur: import('typescript').Node | undefined = node.parent;
+      let cur: import('typescript/ast').Node | undefined = node.parent;
       while (cur !== undefined) {
-        if (ts.isJsxAttribute(cur) && VISUAL_COLOR_ATTRS.has(cur.name.getText(sf).toLowerCase())) {
+        if (is.isJsxAttribute(cur) && VISUAL_COLOR_ATTRS.has(cur.name.getText(sf).toLowerCase())) {
           inVisualContext = true;
           break;
         }
-        if (ts.isCallExpression(cur) && cur.expression.getText(sf) === 'cn') {
+        if (is.isCallExpression(cur) && cur.expression.getText(sf) === 'cn') {
           inVisualContext = true;
           break;
         }
-        if (ts.isJsxElement(cur) || ts.isJsxSelfClosingElement(cur)) {
+        if (is.isJsxElement(cur) || is.isJsxSelfClosingElement(cur)) {
           break;
         }
         cur = cur.parent;
@@ -231,7 +246,7 @@ function lintSourceWithTypeScript(
       }
     }
 
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   visit(sf);
@@ -329,21 +344,27 @@ export function lintPluginUi(options: LintPluginUiOptions | string = {}): LintPl
     }
   }
 
-  const ts = opts.disableTypeScriptAst ? null : tryLoadTypeScript(root);
+  const modules = opts.disableTypeScriptAst ? null : tryLoadTypeScript(root);
   const violations: LintPluginUiViolation[] = [];
+  let api: import('typescript/sync').API | undefined;
 
-  for (const relative of files) {
-    const file = resolve(root, relative);
-    if (!existsSync(file)) continue;
-    const source = readFileSync(file, 'utf8');
-    const normalizedRel = relative.replace(/\\/g, '/');
-    const isPrimitive = /(?:^|\/)components\/ui\//.test(normalizedRel);
+  try {
+    for (const relative of files) {
+      const file = resolve(root, relative);
+      if (!existsSync(file)) continue;
+      const source = readFileSync(file, 'utf8');
+      const normalizedRel = relative.replace(/\\/g, '/');
+      const isPrimitive = /(?:^|\/)components\/ui\//.test(normalizedRel);
 
-    if (ts !== null) {
-      lintSourceWithTypeScript(ts, normalizedRel, source, isPrimitive, violations);
-    } else {
-      lintSourceWithRegex(normalizedRel, source, isPrimitive, violations);
+      if (modules !== null) {
+        api ??= withTypeScriptSpawnShim(() => new modules.sync.API());
+        lintSourceWithTypeScript(modules, api, normalizedRel, source, isPrimitive, violations);
+      } else {
+        lintSourceWithRegex(normalizedRel, source, isPrimitive, violations);
+      }
     }
+  } finally {
+    api?.[Symbol.dispose]();
   }
 
   return { ok: violations.length === 0, violations };

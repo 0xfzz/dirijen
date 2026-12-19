@@ -35,7 +35,7 @@ Uses `Bun.build` on Bun (with `esbuild` as an optional Node fallback via `Bundle
 
 ### UI Linter (`lintPluginUi(root)`)
 
-Uses the TypeScript compiler AST (`typescript`) to check every `.ts`/`.tsx` file under the plugin root:
+Uses the TypeScript 7.1 modular AST API (`typescript/sync` to create one disposable `API` instance per lint run, `typescript/ast`, and `typescript/ast/is`) to check every `.ts`/`.tsx` file under the plugin root (falling back to the regex rules when `typescript` is unavailable):
 
 - Forbids non-Phosphor icon imports (`lucide-react`, `@heroicons/react`, `react-icons`, `@radix-ui/react-icons`), raw HTML controls (`button`, `input`, `select`, `option`, `textarea`, `label`, `dialog`, `details`, `summary`, `hr`), raw `<div role="alert">`, raw `<svg>` UI icons (non-icon custom artwork explicitly tagged with `data-slot="custom-graphic"` is allowed), and hardcoded hex/`rgb()` color literals in styling props / `cn()` arguments (never flagging prose strings, URLs, or documentation literals).
 - Enforces `cn()` usage and `data-slot="..."` on plugin primitives.
