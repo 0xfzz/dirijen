@@ -47,8 +47,8 @@ function renderDiffTextWithHighlight(
   const after = text.slice(highlightRange.end);
   const highlightCls =
     kind === 'added'
-      ? 'rounded-[2px] bg-positive/30 text-foreground'
-      : 'rounded-[2px] bg-destructive/30 text-foreground';
+      ? 'rounded-sm bg-positive/30 text-foreground'
+      : 'rounded-sm bg-destructive/30 text-foreground';
   return (
     <>
       {before !== '' ? tokenizeCodeLine(before, language) : null}
@@ -368,7 +368,7 @@ export function GitDiffHeader({
 }: GitDiffHeaderProps) {
   const badge = gitPanelFileBadge(file);
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card/60 px-3 py-2">
+    <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 compact:gap-2">
         {showBack ? (
           <Button

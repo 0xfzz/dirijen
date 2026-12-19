@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { SegmentedControl } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { useMemo, useRef, useState } from 'react';
 import { parseCsvRows } from '@/lib/engines/csv.ts';
 import { CodePreview } from '../code-preview.tsx';
@@ -43,7 +43,7 @@ export function CsvPreview({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <SegmentedControl
           size="xs"
           aria-label="CSV view mode"
@@ -66,9 +66,11 @@ export function CsvPreview({
       ) : (
         <>
           {table.truncated ? (
-            <div className="shrink-0 border-b border-border bg-warning-soft px-3 py-1 text-ui-2xs text-foreground">
-              Showing first 500 rows — switch to Source to inspect the full file.
-            </div>
+            <Alert variant="warning" size="strip">
+              <AlertDescription className="text-ui-2xs">
+                Showing first 500 rows — switch to Source to inspect the full file.
+              </AlertDescription>
+            </Alert>
           ) : null}
           <div
             ref={zoom.attachContainer}

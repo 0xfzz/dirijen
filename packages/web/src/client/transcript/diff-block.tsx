@@ -5,6 +5,7 @@ import { CaretRight, FileMinus, FilePlus, FileText, PencilSimple } from '@phosph
 import { useMemo } from 'react';
 import { DiffLinesView, DiffStats } from './code-highlight.tsx';
 import { parseUnifiedDiff } from './file-change-parser.ts';
+import { TRANSCRIPT_BLOCK_CARD_CLASS } from './transcript-block-card.tsx';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
@@ -57,7 +58,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
   }, [parsedLines]);
 
   return (
-    <Collapsible data-block="diff" className="overflow-hidden rounded-xl border border-border bg-card">
+    <Collapsible data-block="diff" className={TRANSCRIPT_BLOCK_CARD_CLASS}>
       <CollapsibleTrigger
         disabled={!hasBody}
         className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 touch-or-compact:min-h-11 focus-visible:ring-inset"
@@ -86,11 +87,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         <CollapsibleContent className="border-t border-border/60">
           <div className="flex items-center justify-between gap-2 border-b border-border/40 bg-muted/25 px-2.5 py-1">
             <span className="font-mono text-ui-2xs text-muted-foreground">{language}</span>
-            <CopyButton
-              text={unified}
-              label="Copy diff"
-              className="border border-border bg-card shadow-elev-1"
-            />
+            <CopyButton text={unified} label="Copy diff" />
           </div>
           <div className="p-2.5">
             <DiffLinesView lines={parsedLines} language={language} />

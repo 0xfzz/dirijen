@@ -1,6 +1,7 @@
 import type { SessionApi } from '@dirijen/web-sdk/client';
 import {
   Button,
+  ChoiceChipGroup,
   Dialog,
   DialogBody,
   DialogClose,
@@ -11,8 +12,6 @@ import {
   Overridable,
   useToast,
 } from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Check } from '@phosphor-icons/react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { handleRovingItemFocus, handleRovingListKeyDown } from '../../lib/roving-focus.ts';
 import { useAction, useStaged } from './action.ts';
@@ -97,24 +96,19 @@ export function ModePickerBody({
         // the selected mode's own description as the caption below), instead
         // of one tall list row per mode. Choosing still applies immediately.
         <div className="space-y-1.5">
-          <fieldset className="m-0 flex min-w-0 flex-wrap gap-1 border-0 p-0">
-            <legend className="sr-only">Approval mode</legend>
-            <ModeChip
-              label="Harness default"
-              selected={current === null}
-              disabled={busy}
-              onClick={() => apply(null)}
-            />
-            {modes.map((mode) => (
-              <ModeChip
-                key={mode.id}
-                label={mode.name ?? mode.id}
-                selected={current === mode.id}
-                disabled={busy}
-                onClick={() => apply(mode.id)}
-              />
-            ))}
-          </fieldset>
+          <ChoiceChipGroup
+            tone="outline"
+            density="compact"
+            aria-label="Approval mode"
+            disabled={busy}
+            showCheckWhenSelected
+            selectedId={current === null ? '__harness_default__' : current}
+            onSelect={(id) => apply(id === '__harness_default__' ? null : id)}
+            items={[
+              { id: '__harness_default__', label: 'Harness default' },
+              ...modes.map((mode) => ({ id: mode.id, label: mode.name ?? mode.id })),
+            ]}
+          />
           {currentMode?.detail ? (
             <p className="text-ui-xs text-muted-foreground">{currentMode.detail}</p>
           ) : null}
@@ -188,38 +182,6 @@ export function ModePickerBody({
 
       <RefusalNotice refusal={action.refusal} />
     </div>
-  );
-}
-
-/** One approval-mode choice as a dense-panel chip; the selected mode's detail renders once below. */
-function ModeChip({
-  label,
-  selected,
-  disabled,
-  onClick,
-}: {
-  label: string;
-  selected: boolean;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant={selected ? 'secondary' : 'outline'}
-      size="xs"
-      shape="pill"
-      aria-pressed={selected}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        'h-7 min-h-7 max-w-full justify-center gap-1 whitespace-nowrap px-2.5 touch-or-compact:h-11 touch-or-compact:min-h-11',
-        selected && 'border-foreground/50 font-medium',
-      )}
-    >
-      <span className="min-w-0 truncate">{label}</span>
-      {selected ? <Check size={12} className="shrink-0 text-primary" aria-hidden="true" /> : null}
-    </Button>
   );
 }
 

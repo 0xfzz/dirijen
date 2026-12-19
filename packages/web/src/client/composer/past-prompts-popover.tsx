@@ -9,6 +9,7 @@ import {
   DialogClose,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   Overridable,
   Popover,
   PopoverContent,
@@ -174,9 +175,10 @@ function PastPromptsPanel({
             </AlertDescription>
           </Alert>
         ) : items.length === 0 ? (
-          <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">
-            {query.trim() !== '' ? 'No matching prompts.' : 'No past prompts recorded yet.'}
-          </div>
+          <EmptyState
+            variant="list"
+            title={query.trim() !== '' ? 'No matching prompts.' : 'No past prompts recorded yet.'}
+          />
         ) : (
           <div
             id="past-prompts-listbox"

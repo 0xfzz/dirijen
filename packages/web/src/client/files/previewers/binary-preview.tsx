@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Button } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, Binary, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LINE_HEIGHT_PX, VIRTUALIZE_LINE_THRESHOLD } from '../code-preview-perf.ts';
@@ -131,7 +131,7 @@ export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: Binar
       data-ui="binary-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card/80 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <Binary size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="text-ui-2xs font-medium text-muted-foreground">
           Hex · {formatBytes(bytes.byteLength)}
@@ -147,9 +147,11 @@ export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: Binar
       </div>
 
       {truncated ? (
-        <div className="shrink-0 border-b border-border bg-warning-soft px-3 py-1 text-ui-2xs text-foreground">
-          Showing first {formatBytes(HEX_PREFIX_LIMIT_BYTES)} of binary file.
-        </div>
+        <Alert variant="warning" size="strip">
+          <AlertDescription className="text-ui-2xs">
+            {`Showing first ${formatBytes(HEX_PREFIX_LIMIT_BYTES)} of binary file.`}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       <div

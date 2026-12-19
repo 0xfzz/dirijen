@@ -238,9 +238,11 @@ export function RunView({
 
   const detailColumn =
     selected === null ? (
-      <div className="p-3 text-ui-xs text-muted-foreground">
-        Select a participant to see lifecycle details.
-      </div>
+      <EmptyState
+        variant="list"
+        title="Select a participant"
+        hint="Pick an agent in the tree to see lifecycle details."
+      />
     ) : (
       <Overridable
         id="inspector.agents.detail"

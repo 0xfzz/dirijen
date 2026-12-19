@@ -1,6 +1,7 @@
 import type { Message, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, Separator } from '@dirijen/web-sdk/ui';
+import { CaretRight } from '@phosphor-icons/react';
 import { type ReactNode, useState } from 'react';
 import { useAdapterInfo } from './adapter-info.ts';
 import { availability } from './capability.ts';
@@ -73,11 +74,13 @@ export function SessionControlsBody({
           onOpenChange={setShowUnsupported}
           className="rounded-lg border border-border/70 bg-muted/20"
         >
-          <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-ui-xs font-medium text-muted-foreground hover:text-foreground">
+          <CollapsibleTrigger className="group/unsupported flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-ui-xs font-medium text-muted-foreground hover:text-foreground">
             <span>Not declared by this harness ({unsupported.length})</span>
-            <span aria-hidden="true" className="shrink-0 text-ui-2xs">
-              {showUnsupported ? 'Hide' : 'Show'}
-            </span>
+            <CaretRight
+              size={12}
+              className="shrink-0 transition-transform group-data-[state=open]/unsupported:rotate-90"
+              aria-hidden="true"
+            />
           </CollapsibleTrigger>
           <CollapsibleContent className="space-y-4 border-t border-border/60 p-3">
             {unsupported.map((section, index) => (

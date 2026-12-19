@@ -307,7 +307,7 @@ export function ParticipantDetail({
               id={participantAvatarId(participant)}
               role={participant.role}
               size={32}
-              animation={participant.state === 'running' ? 'bounce' : 'idle'}
+              animation="none"
             />
             <div className="min-w-0 space-y-0.5">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -652,7 +652,7 @@ export function ParticipantDetail({
           ) : null}
           <div
             className={cn(
-              'rounded-lg border border-border/60 bg-card/40 transition-[padding]',
+              'rounded-lg bg-card/40 transition-[padding]',
               composerExpanded || instruction.trim() !== '' ? 'space-y-1.5 p-2' : 'p-1',
             )}
           >

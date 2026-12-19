@@ -510,7 +510,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                   <span>View expected schema</span>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
-                  <div className="mt-1.5 space-y-1 rounded-md border border-border/70 bg-code p-2">
+                  <div className="mt-1.5 space-y-1 rounded-md bg-code p-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-ui-2xs text-muted-foreground">Expected schema</span>
                       <CopyButton
@@ -567,7 +567,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                   field.description !== undefined || shownError !== null ? `${controlId}-desc` : undefined;
                 return (
                   <div key={field.key} className="space-y-1">
-                    <div className="flex items-start justify-between gap-3 rounded-lg border border-border/70 bg-background/50 px-3 py-2.5">
+                    <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2.5">
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <Label htmlFor={controlId} className="cursor-pointer text-ui-sm font-medium">
                           {field.label}
@@ -636,10 +636,8 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                             key={option}
                             htmlFor={optionId}
                             className={cn(
-                              'flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color] duration-(--duration-fast) coarse:min-h-11',
-                              isChecked
-                                ? 'border-foreground/25 bg-accent/65'
-                                : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+                              'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 font-normal transition-[color,background-color] duration-(--duration-fast) coarse:min-h-11',
+                              isChecked ? 'bg-accent/65' : 'hover:bg-muted/40',
                             )}
                           >
                             <Checkbox

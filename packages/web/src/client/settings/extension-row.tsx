@@ -1,5 +1,6 @@
 import { Alert, AlertDescription, Button, StatusBadge } from '@dirijen/web-sdk/ui';
-import { CaretDown, CaretRight, SlidersHorizontal, WarningCircle } from '@phosphor-icons/react';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { CaretRight, SlidersHorizontal, WarningCircle } from '@phosphor-icons/react';
 import { type ReactNode, useState } from 'react';
 
 export type ExtensionStatusTone = 'success' | 'warning' | 'danger' | 'neutral';
@@ -61,7 +62,7 @@ export function ExtensionRow({
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex items-center gap-2">
               <span className="truncate text-ui-sm font-medium text-foreground">{title}</span>
-              <StatusBadge tone={statusTone} className="shrink-0">
+              <StatusBadge tone={statusTone} size="sm" className="shrink-0">
                 {statusLabel}
               </StatusBadge>
             </div>
@@ -91,11 +92,11 @@ export function ExtensionRow({
                   onClick={() => toggleSection('info')}
                   className="h-5 gap-0.5 px-1.5 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-7 touch-or-compact:text-ui-xs"
                 >
-                  {openSection === 'info' ? (
-                    <CaretDown size={11} aria-hidden="true" />
-                  ) : (
-                    <CaretRight size={11} aria-hidden="true" />
-                  )}
+                  <CaretRight
+                    size={11}
+                    aria-hidden="true"
+                    className={cn('transition-transform', openSection === 'info' && 'rotate-90')}
+                  />
                   <span>{infoLabel}</span>
                 </Button>
               ) : null}
@@ -108,22 +109,18 @@ export function ExtensionRow({
       </div>
 
       {error ? (
-        <Alert variant="destructive" className="mt-2.5">
+        <Alert variant="destructive" size="compact" className="mt-2.5">
           <WarningCircle size={14} className="text-destructive" aria-hidden="true" />
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
 
       {openSection === 'settings' && settingsContent ? (
-        <div className="mt-3 rounded-md border border-border/70 bg-muted/20 px-3.5 py-3">
-          {settingsContent}
-        </div>
+        <div className="mt-3 rounded-md bg-muted/20 px-3.5 py-3">{settingsContent}</div>
       ) : null}
 
       {openSection === 'info' && infoContent ? (
-        <div className="mt-3 space-y-2.5 rounded-md border border-border/70 bg-muted/20 px-3.5 py-3">
-          {infoContent}
-        </div>
+        <div className="mt-3 space-y-2.5 rounded-md bg-muted/20 px-3.5 py-3">{infoContent}</div>
       ) : null}
     </div>
   );

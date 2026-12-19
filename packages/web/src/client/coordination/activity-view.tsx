@@ -297,12 +297,7 @@ function GroupedActivityRow({
           >
             <Icon size={14} />
           </span>
-          <ConnectedAgentAvatar
-            id={avatarId}
-            role={primary?.role}
-            size={16}
-            animation={primary?.state === 'running' ? 'bounce' : 'idle'}
-          />
+          <ConnectedAgentAvatar id={avatarId} role={primary?.role} size={16} animation="none" />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
               {name !== undefined ? (
@@ -411,12 +406,7 @@ function RawActivityRow({
             <Icon size={14} />
           </span>
           {avatarId !== undefined ? (
-            <ConnectedAgentAvatar
-              id={avatarId}
-              role={primary?.role}
-              size={16}
-              animation={primary?.state === 'running' ? 'bounce' : 'idle'}
-            />
+            <ConnectedAgentAvatar id={avatarId} role={primary?.role} size={16} animation="none" />
           ) : null}
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">

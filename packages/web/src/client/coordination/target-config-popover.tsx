@@ -79,11 +79,7 @@ export function TargetConfigFields({
           <div className="flex flex-wrap items-center gap-1.5">
             {isSpawn ? (
               <Badge variant="secondary" size="sm" className="gap-1">
-                <ConnectedAgentAvatar
-                  id={reference.profileId ?? reference.name}
-                  size={24}
-                  animation="bounce"
-                />
+                <ConnectedAgentAvatar id={reference.profileId ?? reference.name} size={24} animation="none" />
                 <span>Spawn</span>
               </Badge>
             ) : (

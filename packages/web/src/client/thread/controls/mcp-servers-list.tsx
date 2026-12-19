@@ -6,10 +6,11 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  EmptyState,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowsClockwise, CaretDown, CaretRight } from '@phosphor-icons/react';
+import { ArrowsClockwise, CaretRight } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
@@ -186,7 +187,9 @@ function McpServerRow({
         aria-hidden="true"
         className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground"
       >
-        {hasDetails ? open ? <CaretDown size={11} /> : <CaretRight size={11} /> : null}
+        {hasDetails ? (
+          <CaretRight size={11} className={cn('transition-transform', open && 'rotate-90')} />
+        ) : null}
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate font-mono text-ui-xs font-medium text-foreground">{server.name}</div>
@@ -316,11 +319,11 @@ export function McpServersList({
                 aria-label="Toggle MCP servers list"
                 className="flex items-center gap-1.5 rounded text-left text-muted-foreground hover:text-foreground"
               >
-                {sectionOpen ? (
-                  <CaretDown size={11} aria-hidden="true" className="shrink-0" />
-                ) : (
-                  <CaretRight size={11} aria-hidden="true" className="shrink-0" />
-                )}
+                <CaretRight
+                  size={11}
+                  aria-hidden="true"
+                  className={cn('shrink-0 transition-transform', sectionOpen && 'rotate-90')}
+                />
                 <span className="text-ui-xs font-medium">MCP servers</span>
                 <Badge variant="secondary" size="sm" className="font-mono">
                   {servers.length}
@@ -372,15 +375,18 @@ export function McpServersList({
           ) : null}
 
           {loading && servers.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">Discovering MCP servers…</p>
+            <EmptyState variant="list" title="Discovering MCP servers…" />
           ) : servers.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">
-              {showsUnsupportedHint
-                ? 'This harness does not advertise runtime MCP support.'
-                : 'No MCP servers configured or reported.'}
-            </p>
+            <EmptyState
+              variant="list"
+              title={
+                showsUnsupportedHint
+                  ? 'This harness does not advertise runtime MCP support.'
+                  : 'No MCP servers configured or reported.'
+              }
+            />
           ) : visible.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">No matching MCP servers.</p>
+            <EmptyState variant="list" title="No matching MCP servers." />
           ) : (
             <ul
               className={cn(

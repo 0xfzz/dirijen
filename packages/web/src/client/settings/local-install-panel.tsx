@@ -58,7 +58,7 @@ export function LocalInstallPanel({
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-3.5">
+    <div className="space-y-3 rounded-lg bg-muted/20 p-3.5">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="text-ui-sm font-medium text-foreground">{title}</div>
@@ -124,17 +124,19 @@ export function LocalInstallPanel({
           </div>
         </div>
         {preview !== null ? (
-          <div className="space-y-2 rounded-md border border-border bg-background/60 p-2.5 text-ui-xs">
+          <div className="space-y-2 rounded-md bg-background/60 p-2.5 text-ui-xs">
             <div className="font-medium text-foreground">
               {preview.displayName} ({preview.id}
               {preview.version ? ` v${preview.version}` : ''})
             </div>
             <div className="flex flex-wrap gap-1">
               {preview.tags.length === 0 ? (
-                <Badge variant="outline">{preview.emptyTagLabel}</Badge>
+                <Badge variant="outline" size="sm">
+                  {preview.emptyTagLabel}
+                </Badge>
               ) : (
                 preview.tags.map((tag) => (
-                  <Badge key={tag} variant="secondary">
+                  <Badge key={tag} variant="secondary" size="sm">
                     {tag}
                   </Badge>
                 ))

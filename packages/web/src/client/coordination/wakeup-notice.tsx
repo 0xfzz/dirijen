@@ -4,9 +4,8 @@
  * structured coordination update instead of a right-aligned user bubble.
  */
 
-import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
+import { Alert, Badge, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
-import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, WarningCircle } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
@@ -126,21 +125,20 @@ export function CoordinationWakeupNotice({
   const timeText = at !== undefined && at > 0 ? formatRelativeTime(at) : '';
 
   const notice = (
-    <div
+    <Alert
+      variant={isAsk ? 'warning' : 'info'}
+      size="compact"
       data-slot="coordination-wakeup-notice"
       data-ui="coordination-wakeup-notice"
       data-kind={wakeup.kind}
-      className={cn(
-        'w-full rounded-xl border px-3 py-2 text-ui-xs',
-        isAsk ? 'border-warning-border bg-warning-soft' : 'border-border/80 bg-card/60',
-      )}
+      className="w-full text-ui-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-medium text-foreground">
           {isAsk ? (
             <WarningCircle size={13} className="shrink-0 text-warning" aria-hidden="true" />
           ) : (
-            <ConnectedAgentAvatar id={wakeup.events[0]?.from ?? messageId} size={28} animation="bounce" />
+            <ConnectedAgentAvatar id={wakeup.events[0]?.from ?? messageId} size={28} animation="none" />
           )}
           <span>{isAsk ? 'Coordination ask' : 'Coordination wakeup'}</span>
           <Badge variant={isAsk ? 'secondary' : 'outline'} size="sm">
@@ -179,7 +177,7 @@ export function CoordinationWakeupNotice({
           </CollapsibleContent>
         </Collapsible>
       ) : null}
-    </div>
+    </Alert>
   );
 
   return (

@@ -65,13 +65,14 @@ function WorkerChip({
     <Button
       type="button"
       variant="ghost"
-      size="xs"
+      size="2xs"
+      shape="pill"
       data-ui="crew-story-worker"
       data-state={worker.state}
       onClick={() => onOpenDetails(worker.id)}
       {...hover}
       className={cn(
-        'h-auto min-h-6 max-w-[min(100%,15rem)] gap-1 rounded-full border px-1.5 py-0.5 text-ui-2xs font-normal touch-or-compact:min-h-11',
+        'max-w-[min(100%,15rem)] gap-1 border font-normal touch-or-compact:min-h-11',
         worker.needsYou
           ? 'border-warning-border bg-warning-soft text-warning'
           : worker.state === 'completed'
@@ -265,11 +266,12 @@ function NeedsStrip({
       <Button
         type="button"
         variant="outline"
-        size="xs"
+        size="2xs"
+        shape="pill"
         data-ui="crew-story-needs"
         onClick={onReview}
         {...hover}
-        className="h-auto min-h-7 gap-1 rounded-full border-warning-border bg-card/80 px-2.5 py-1 text-ui-2xs text-foreground touch-or-compact:min-h-11"
+        className="gap-1 border-warning-border bg-card/80 text-foreground touch-or-compact:min-h-11"
       >
         <WarningCircle size={11} className="text-warning" aria-hidden="true" />
         <span>{`${worker.name} · ${worker.stateLabel}`}</span>

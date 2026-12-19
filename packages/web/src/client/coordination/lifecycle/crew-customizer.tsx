@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
   Label,
+  ListFrame,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -445,12 +446,9 @@ export function CrewMascotDialog({ open, onOpenChange, targets }: CrewMascotDial
           </DialogHeader>
           <DialogBody className="space-y-3">
             {targets.length > 0 ? (
-              <div className="space-y-1.5">
+              <ListFrame>
                 {targets.map((target) => (
-                  <div
-                    key={target.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5"
-                  >
+                  <div key={target.id} className="flex items-center justify-between gap-3 px-2.5 py-1.5">
                     <div className="min-w-0">
                       <div className="truncate text-ui-xs font-medium text-foreground">{target.label}</div>
                       <div className="truncate text-ui-2xs text-muted-foreground">{target.roleLabel}</div>
@@ -463,30 +461,32 @@ export function CrewMascotDialog({ open, onOpenChange, targets }: CrewMascotDial
                     />
                   </div>
                 ))}
-              </div>
+              </ListFrame>
             ) : null}
             <div className="space-y-1.5">
               <div className="text-ui-2xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Role defaults
               </div>
-              {resolvedRoleTargets.map((target) => (
-                <div
-                  key={`role:${target.id}`}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-ui-xs font-medium text-foreground">{target.label}</div>
-                    <div className="truncate text-ui-2xs text-muted-foreground">{target.roleLabel}</div>
+              <ListFrame>
+                {resolvedRoleTargets.map((target) => (
+                  <div
+                    key={`role:${target.id}`}
+                    className="flex items-center justify-between gap-3 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-ui-xs font-medium text-foreground">{target.label}</div>
+                      <div className="truncate text-ui-2xs text-muted-foreground">{target.roleLabel}</div>
+                    </div>
+                    <AgentAvatarCustomizer
+                      id={target.avatarId}
+                      storageId={`role:${target.id}`}
+                      title={target.label}
+                      size={26}
+                      triggerClassName="touch-or-compact:min-h-11 touch-or-compact:min-w-11"
+                    />
                   </div>
-                  <AgentAvatarCustomizer
-                    id={target.avatarId}
-                    storageId={`role:${target.id}`}
-                    title={target.label}
-                    size={26}
-                    triggerClassName="touch-or-compact:min-h-11 touch-or-compact:min-w-11"
-                  />
-                </div>
-              ))}
+                ))}
+              </ListFrame>
             </div>
           </DialogBody>
         </>

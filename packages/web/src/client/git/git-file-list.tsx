@@ -1,5 +1,13 @@
 import type { GitPanelCommit, GitPanelFileRow, GitPanelMode } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Badge, Button, EmptyState, SearchInput } from '@dirijen/web-sdk/ui';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  EmptyState,
+  ScrollArea,
+  SearchInput,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowCounterClockwise,
@@ -29,7 +37,7 @@ interface GitCommitChooserProps {
 export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit }: GitCommitChooserProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-sidebar/40" data-ui="git-commits-list">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+      <div className="flex shrink-0 items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <Button
           type="button"
           variant="ghost"
@@ -42,7 +50,7 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
         </Button>
         <span className="text-ui-sm font-semibold text-foreground">Select commit</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <ScrollArea className="min-h-0 flex-1 p-2">
         {history.loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-ui-xs text-muted-foreground">
             <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
@@ -77,7 +85,7 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
             })}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 }
@@ -175,7 +183,7 @@ export function GitFileList({
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar/40" data-ui="git-files-rail">
       {mode === 'commit' ? (
-        <div className="shrink-0 border-b border-border bg-card/50 px-2.5 py-2">
+        <div className="shrink-0 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
           <Button
             type="button"
             variant="outline"
@@ -208,7 +216,7 @@ export function GitFileList({
         </div>
       ) : null}
 
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2 text-ui-xs">
           <span className="font-medium text-foreground">
             {snapshot.loading && snapshot.files.length === 0
@@ -222,7 +230,7 @@ export function GitFileList({
       </div>
 
       {snapshot.files.length > 6 ? (
-        <div className="shrink-0 border-b border-border px-2.5 py-1.5">
+        <div className="shrink-0 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
           <SearchInput
             value={fileFilter}
             onValueChange={onFileFilterChange}
@@ -235,7 +243,7 @@ export function GitFileList({
       ) : null}
 
       {snapshot.files.length > 0 ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-2.5 py-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
           {(
             [
               { id: 'all', label: `All ${statusCounts.all}` },
@@ -262,7 +270,7 @@ export function GitFileList({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <ScrollArea className="min-h-0 flex-1 px-2 py-2">
         {snapshot.loading && snapshot.files.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-10 text-ui-xs text-muted-foreground">
             <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
@@ -438,7 +446,7 @@ export function GitFileList({
             })}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from './ui/alert.tsx';
 import { Badge } from './ui/badge.tsx';
 import { Button } from './ui/button.tsx';
 import { Input } from './ui/input.tsx';
+import { ScrollArea } from './ui/scroll-area.tsx';
 import { Skeleton } from './ui/skeleton.tsx';
 
 export interface FolderBrowserProps {
@@ -233,52 +234,58 @@ export function FolderBrowser({
           {filter.trim() !== '' ? 'No matching subfolders.' : 'No subfolders inside this directory.'}
         </div>
       ) : (
-        <ul className="max-h-64 divide-y divide-border/60 overflow-y-auto overscroll-contain rounded-xl bg-card">
-          {visibleEntries.map((entry) => {
-            const isPicked = selectedSet.has(entry.path);
-            return (
-              <li key={entry.path} className="flex items-center gap-1.5 px-2 py-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => visit(entry.path)}
-                  title={`Open ${entry.path}`}
-                  className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
-                >
-                  {entry.isWorktree ? (
-                    <GitBranch size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  ) : (
-                    <FolderSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
-                    {entry.name}
-                  </span>
-                  {entry.isWorktree ? (
-                    <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs">
-                      worktree
-                    </Badge>
-                  ) : entry.isGitRepo ? (
-                    <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs">
-                      git
-                    </Badge>
-                  ) : null}
-                </Button>
-                <IconButton
-                  label={isPicked ? `${entry.name} already added` : `Add ${entry.name}`}
-                  size="icon-sm"
-                  onClick={() => onSelect(entry.path)}
-                  className={cn(
-                    'shrink-0',
-                    isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {isPicked ? <Check size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
-                </IconButton>
-              </li>
-            );
-          })}
-        </ul>
+        <ScrollArea className="max-h-64 rounded-xl bg-card">
+          <ul className="divide-y divide-border/60">
+            {visibleEntries.map((entry) => {
+              const isPicked = selectedSet.has(entry.path);
+              return (
+                <li key={entry.path} className="flex items-center gap-1.5 px-2 py-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => visit(entry.path)}
+                    title={`Open ${entry.path}`}
+                    className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
+                  >
+                    {entry.isWorktree ? (
+                      <GitBranch size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <FolderSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
+                      {entry.name}
+                    </span>
+                    {entry.isWorktree ? (
+                      <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs">
+                        worktree
+                      </Badge>
+                    ) : entry.isGitRepo ? (
+                      <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs">
+                        git
+                      </Badge>
+                    ) : null}
+                  </Button>
+                  <IconButton
+                    label={isPicked ? `${entry.name} already added` : `Add ${entry.name}`}
+                    size="icon-sm"
+                    onClick={() => onSelect(entry.path)}
+                    className={cn(
+                      'shrink-0',
+                      isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {isPicked ? (
+                      <Check size={13} aria-hidden="true" />
+                    ) : (
+                      <Plus size={13} aria-hidden="true" />
+                    )}
+                  </IconButton>
+                </li>
+              );
+            })}
+          </ul>
+        </ScrollArea>
       )}
     </div>
   );

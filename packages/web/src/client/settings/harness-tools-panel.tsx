@@ -9,7 +9,9 @@ import {
   AlertDescription,
   Badge,
   Button,
+  ListFrame,
   SegmentedControl,
+  Skeleton,
   StatusBadge,
   type StatusTone,
   useToast,
@@ -17,6 +19,7 @@ import {
 import { ArrowsClockwise, DownloadSimple, WarningCircle } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
+import { PaneHeading } from './pane-heading.tsx';
 
 type IntegrationStatus = AdapterIntegrationsResponse['adapters'][number]['statuses'][number];
 
@@ -182,50 +185,47 @@ export function HarnessToolsPanel() {
 
   return (
     <div data-ui="harness-tools" className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h4 className="text-ui-sm font-semibold text-foreground">Built-in harness tools</h4>
-          <p className="mt-0.5 text-ui-xs text-muted-foreground">
-            Install Dirijen MCP servers and skills into every harness&apos;s global user config without
-            copying files by hand.
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={loading || installing !== null || app === null}
-            onClick={() => void refresh()}
-            className="h-7 gap-1.5 px-2 text-ui-2xs"
-          >
-            <ArrowsClockwise size={12} aria-hidden="true" />
-            <span>Refresh</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-ui="tools-install-all"
-            disabled={loading || installing !== null || app === null || adapters.length === 0}
-            onClick={() =>
-              void install(
-                {},
-                'all',
-                hasWork
-                  ? 'Installed all built-in tools on every harness.'
-                  : 'Reapplied all built-in tools on every harness.',
-              )
-            }
-            className="h-7 gap-1.5 px-2 text-ui-2xs"
-          >
-            <DownloadSimple size={12} aria-hidden="true" />
-            <span>
-              {installing === 'all' ? 'Installing…' : hasWork ? 'Install all globally' : 'Reapply globally'}
-            </span>
-          </Button>
-        </div>
-      </div>
+      <PaneHeading
+        title="Built-in harness tools"
+        description="Install Dirijen MCP servers and skills into every harness's global user config without copying files by hand."
+        action={
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={loading || installing !== null || app === null}
+              onClick={() => void refresh()}
+              className="h-7 gap-1.5 px-2 text-ui-2xs"
+            >
+              <ArrowsClockwise size={12} aria-hidden="true" />
+              <span>Refresh</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-ui="tools-install-all"
+              disabled={loading || installing !== null || app === null || adapters.length === 0}
+              onClick={() =>
+                void install(
+                  {},
+                  'all',
+                  hasWork
+                    ? 'Installed all built-in tools on every harness.'
+                    : 'Reapplied all built-in tools on every harness.',
+                )
+              }
+              className="h-7 gap-1.5 px-2 text-ui-2xs"
+            >
+              <DownloadSimple size={12} aria-hidden="true" />
+              <span>
+                {installing === 'all' ? 'Installing…' : hasWork ? 'Install all globally' : 'Reapply globally'}
+              </span>
+            </Button>
+          </div>
+        }
+      />
 
       {integrations.length > 0 && kinds.length > 1 ? (
         <SegmentedControl
@@ -238,14 +238,17 @@ export function HarnessToolsPanel() {
       ) : null}
 
       {error !== null ? (
-        <Alert variant="destructive">
+        <Alert variant="destructive" size="compact">
           <WarningCircle size={14} className="text-destructive" aria-hidden="true" />
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
 
       {loading && data === null ? (
-        <div className="text-ui-xs text-muted-foreground">Checking harness tools…</div>
+        <div className="space-y-2 py-2" role="status">
+          <Skeleton className="h-4 w-1/3" />
+          <Skeleton className="h-12 w-full" />
+        </div>
       ) : adapters.length === 0 ? (
         <div className="text-ui-xs text-muted-foreground">
           No harnesses are loaded, so there is nothing to configure.
@@ -253,7 +256,7 @@ export function HarnessToolsPanel() {
       ) : visibleIntegrations.length === 0 ? (
         <div className="text-ui-xs text-muted-foreground">No built-in tools of this kind.</div>
       ) : (
-        <div className="space-y-3" data-ui="tools-list">
+        <ListFrame className="divide-y divide-border/60" data-ui="tools-list">
           {visibleIntegrations.map((integration) => {
             const work = toolHasWork(integration);
             const supported = toolSupported(integration);
@@ -264,7 +267,6 @@ export function HarnessToolsPanel() {
                 data-ui="tools-card"
                 data-integration-id={integration.id}
                 data-integration-kind={integration.kind}
-                className="rounded-lg border border-border/70"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/60 p-3">
                   <div className="min-w-0">
@@ -386,7 +388,7 @@ export function HarnessToolsPanel() {
               </section>
             );
           })}
-        </div>
+        </ListFrame>
       )}
 
       <p className="text-ui-2xs text-subtle-foreground">

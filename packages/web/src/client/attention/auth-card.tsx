@@ -43,7 +43,7 @@ function SignInLink({ request }: { request: AttentionRequest }) {
   const parsed = httpUrl(request.url);
   if (parsed === null) {
     return (
-      <div className="space-y-1 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
+      <div className="space-y-1 rounded-lg bg-muted/35 px-3 py-2.5">
         <p data-untrusted="text" className="font-mono text-ui-xs break-all text-foreground">
           {request.url}
         </p>
@@ -52,7 +52,7 @@ function SignInLink({ request }: { request: AttentionRequest }) {
     );
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2.5">
       <div className="flex min-w-0 items-center gap-2.5">
         <Globe size={15} weight="duotone" className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="min-w-0">

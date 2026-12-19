@@ -63,8 +63,9 @@ export function RunningBackgroundStrip({
       className="shrink-0 bg-background px-4 pb-1 max-compact:px-3"
     >
       <Alert
-        variant={stale ? 'warning' : 'default'}
-        className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-wrap items-center gap-2 px-3 py-1.5 text-ui-xs"
+        variant={stale ? 'warning' : 'info'}
+        size="strip"
+        className="mx-auto max-w-[var(--chat-content-max-width)] flex-wrap items-center gap-2"
       >
         {stale ? (
           <WarningCircle size={15} className="shrink-0" aria-hidden="true" />

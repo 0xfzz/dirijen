@@ -224,7 +224,7 @@ function NativeDisclosure({ native }: { native: unknown }) {
           data-untrusted="text"
           data-no-swipe="true"
           tabIndex={0}
-          className="mt-1.5 max-h-48 overflow-auto overscroll-contain rounded-md border border-border bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="mt-1.5 max-h-48 overflow-auto overscroll-contain rounded-md bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {text}
         </pre>
@@ -276,7 +276,7 @@ export function AttentionFrame({
       data-tone={tone}
       data-attention-id={request.id}
       className={cn(
-        'overflow-hidden rounded-xl border bg-card shadow-elev-1',
+        'overflow-hidden rounded-xl border bg-card',
         dangerous ? 'border-destructive-border' : 'border-border/80',
       )}
     >
@@ -304,7 +304,7 @@ export function AttentionFrame({
         {request.meta?.command !== undefined ||
         request.meta?.path !== undefined ||
         request.meta?.tool !== undefined ? (
-          <div className="space-y-0.5 rounded-lg border border-border/70 bg-code px-2.5 py-2 font-mono text-ui-xs">
+          <div className="space-y-0.5 rounded-lg bg-code px-2.5 py-2 font-mono text-ui-xs">
             {request.meta.command === undefined ? null : (
               <div className="flex items-start gap-1">
                 <div data-untrusted="text" className="min-w-0 flex-1 break-all text-foreground">

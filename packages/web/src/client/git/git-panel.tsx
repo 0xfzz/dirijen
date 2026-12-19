@@ -238,7 +238,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
 
   return (
     <div ref={containerRef} className="flex h-full min-h-0 flex-col overflow-hidden" data-ui="git-panel">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <SegmentedControl
           size="xs"
           aria-label="Changes scope"

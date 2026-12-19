@@ -92,7 +92,7 @@ export function CoordinationTargetChips({
             )}
           >
             {isSpawn ? (
-              <ConnectedAgentAvatar id={target.profileId ?? target.name} size={28} animation="bounce" />
+              <ConnectedAgentAvatar id={target.profileId ?? target.name} size={28} animation="none" />
             ) : (
               <UserSwitch size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
             )}

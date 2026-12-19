@@ -1,8 +1,16 @@
 import type { Session, SessionGitContext } from '@dirijen/web-sdk';
-import { Button, IconButton, Popover, PopoverContent, PopoverTrigger, useToast } from '@dirijen/web-sdk/ui';
+import {
+  Button,
+  FactList,
+  IconButton,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  useToast,
+} from '@dirijen/web-sdk/ui';
 import { copyToClipboard, folderName } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowsClockwise, Copy, FolderSimple, GitBranch } from '@phosphor-icons/react';
+import { ArrowsClockwise, FolderSimple, GitBranch } from '@phosphor-icons/react';
 import {
   formatGitBranchLabel,
   formatGitStatusTokens,
@@ -145,110 +153,49 @@ export function SessionCwdContextBarView({
                 </IconButton>
               </div>
 
-              <dl className="m-0 space-y-2 text-ui-xs">
-                <div className="space-y-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-ui-2xs font-medium text-muted-foreground">Working directory</dt>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => copyText(cwd, 'folder path')}
-                      className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground coarse:before:hidden touch-or-compact:min-h-11 hover:text-foreground"
-                    >
-                      <Copy size={11} aria-hidden="true" />
-                      <span>Copy</span>
-                    </Button>
-                  </div>
-                  <dd className="m-0 rounded bg-muted/45 px-2 py-1 font-mono text-ui-2xs break-all text-foreground">
-                    {cwd}
-                  </dd>
-                </div>
-
-                {gitContext?.repoRoot && gitContext.relativeSubdir ? (
-                  <div className="grid grid-cols-1 gap-1.5 rounded bg-muted/30 px-2 py-1.5">
-                    <div>
-                      <dt className="text-ui-2xs text-muted-foreground">Repository root</dt>
-                      <dd className="m-0 font-mono text-ui-2xs break-all text-foreground">
-                        {gitContext.repoRoot}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ui-2xs text-muted-foreground">Relative subfolder</dt>
-                      <dd className="m-0 font-mono text-ui-2xs break-all text-foreground">
-                        {gitContext.relativeSubdir}
-                      </dd>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="grid grid-cols-2 gap-2 pt-0.5">
-                  <div className="min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <dt className="text-ui-2xs text-muted-foreground">Branch</dt>
-                      {gitContext?.branch ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          aria-label="Copy branch name"
-                          onClick={() => copyText(gitContext.branch ?? '', 'branch name')}
-                          className="h-4 px-1 text-ui-2xs text-muted-foreground coarse:before:hidden touch-or-compact:h-11 touch-or-compact:w-11 touch-or-compact:p-0 hover:text-foreground"
-                        >
-                          <Copy size={10} aria-hidden="true" />
-                        </Button>
-                      ) : null}
-                    </div>
-                    <dd className="m-0 truncate font-mono text-ui-xs font-medium text-foreground">
-                      {branchLabel}
-                    </dd>
-                  </div>
-
-                  <div className="min-w-0">
-                    <dt className="text-ui-2xs text-muted-foreground">HEAD commit</dt>
-                    <dd className="m-0 font-mono text-ui-xs text-foreground">
-                      {gitContext?.headShortSha ?? (gitContext?.unborn ? 'Initial (no commits)' : '—')}
-                    </dd>
-                  </div>
-
-                  <div className="min-w-0">
-                    <dt className="text-ui-2xs text-muted-foreground">Working tree</dt>
-                    <dd
-                      className={cn(
-                        'm-0 text-ui-xs font-medium',
-                        dirtyCount > 0 ? 'text-warning' : 'text-foreground',
-                      )}
-                    >
-                      {dirtyCount > 0
+              <FactList
+                density="compact"
+                items={[
+                  { label: 'Working directory', value: cwd, copyable: true },
+                  ...(gitContext?.repoRoot && gitContext.relativeSubdir
+                    ? [
+                        { label: 'Repository root', value: gitContext.repoRoot, copyable: true },
+                        { label: 'Relative subfolder', value: gitContext.relativeSubdir, copyable: true },
+                      ]
+                    : []),
+                  { label: 'Branch', value: branchLabel },
+                  {
+                    label: 'HEAD commit',
+                    value: gitContext?.headShortSha ?? (gitContext?.unborn ? 'Initial (no commits)' : '—'),
+                    mono: true,
+                  },
+                  {
+                    label: 'Working tree',
+                    value:
+                      dirtyCount > 0
                         ? `${dirtyCount} uncommitted ${dirtyCount === 1 ? 'file' : 'files'}`
-                        : 'Clean'}
-                    </dd>
-                  </div>
-
-                  <div className="min-w-0">
-                    <dt className="text-ui-2xs text-muted-foreground">Worktree</dt>
-                    <dd className="m-0 text-ui-xs text-foreground">
-                      {gitContext?.isLinkedWorktree ? 'Linked worktree' : 'Primary worktree'}
-                    </dd>
-                  </div>
-                </div>
-
-                {gitContext?.upstream ? (
-                  <div className="border-t border-border/60 pt-1.5">
-                    <dt className="text-ui-2xs text-muted-foreground">Upstream tracking</dt>
-                    <dd className="m-0 flex flex-wrap items-center gap-1.5 font-mono text-ui-2xs text-foreground">
-                      <span>{gitContext.upstream}</span>
-                      {ahead > 0 || behind > 0 ? (
-                        <span className="text-muted-foreground">
-                          {`(${[ahead > 0 ? `${ahead} ahead` : null, behind > 0 ? `${behind} behind` : null].filter(Boolean).join(', ')})`}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">(up to date)</span>
-                      )}
-                    </dd>
-                  </div>
-                ) : null}
-              </dl>
+                        : 'Clean',
+                    mono: false,
+                  },
+                  {
+                    label: 'Worktree',
+                    value: gitContext?.isLinkedWorktree ? 'Linked worktree' : 'Primary worktree',
+                    mono: false,
+                  },
+                  ...(gitContext?.upstream
+                    ? [
+                        {
+                          label: 'Upstream tracking',
+                          value: `${gitContext.upstream}${
+                            ahead > 0 || behind > 0
+                              ? ` (${[ahead > 0 ? `${ahead} ahead` : null, behind > 0 ? `${behind} behind` : null].filter(Boolean).join(', ')})`
+                              : ' (up to date)'
+                          }`,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             </PopoverContent>
           </Popover>
         </>

@@ -18,6 +18,7 @@ import {
   EmptyState,
   Input,
   Label,
+  ListFrame,
   SearchInput,
   Slot,
   Textarea,
@@ -256,7 +257,7 @@ export function StateView({
             }
           />
         ) : (
-          <div className="space-y-2">
+          <ListFrame>
             {filtered.map((entry) => {
               const updater = byId.get(entry.updatedBy) ?? byAddress.get(entry.updatedBy);
               const updaterLabel = updater?.name?.trim() || updater?.role || entry.updatedBy;
@@ -267,7 +268,7 @@ export function StateView({
                   key={entry.key}
                   data-ui="coordination-state-entry"
                   data-state-key={entry.key}
-                  className="rounded-lg border border-border/70 bg-card/50 px-3 py-2 text-ui-xs"
+                  className="px-3 py-2 text-ui-xs"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
@@ -378,14 +379,14 @@ export function StateView({
                     </span>
                   </div>
                   {expanded ? (
-                    <pre className="m-0 mt-1.5 max-h-48 overflow-auto rounded-md border border-border/60 bg-background/70 p-2 font-mono text-ui-2xs text-foreground">
+                    <pre className="m-0 mt-1.5 max-h-48 overflow-auto rounded-md bg-background/70 p-2 font-mono text-ui-2xs text-foreground">
                       {prettyValue}
                     </pre>
                   ) : null}
                 </div>
               );
             })}
-          </div>
+          </ListFrame>
         )}
       </div>
 

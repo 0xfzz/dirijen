@@ -2,6 +2,7 @@ import type { Block } from '@dirijen/web-sdk';
 import { StatusBadge, StatusGlyph } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { lifecycleStatus } from './status.ts';
+import { TranscriptBlockCard } from './transcript-block-card.tsx';
 
 type SubagentBlock = Extract<Block, { type: 'subagent' }>;
 
@@ -11,16 +12,12 @@ export function SubagentBlockView({ block }: { block: SubagentBlock }) {
   const isRunning = block.status === 'running';
   const isFailed = block.status === 'failed';
   return (
-    <div
+    <TranscriptBlockCard
       data-block="subagent"
       data-status={block.status}
       className={cn(
-        'flex min-w-0 items-center gap-2 rounded-xl border px-3 py-2',
-        isRunning
-          ? 'border-border/80 bg-card'
-          : isFailed
-            ? 'border-destructive-border bg-destructive-soft'
-            : 'border-border/60 bg-muted/25',
+        'flex min-w-0 items-center gap-2 px-3 py-2',
+        isFailed ? 'border-destructive-border bg-destructive-soft' : isRunning ? 'bg-card' : 'bg-muted/25',
       )}
     >
       <StatusGlyph tone={status.tone} pulse={isRunning} />
@@ -31,6 +28,6 @@ export function SubagentBlockView({ block }: { block: SubagentBlock }) {
       <StatusBadge tone={status.tone} size="sm" pulse={isRunning} className="shrink-0">
         {status.label}
       </StatusBadge>
-    </div>
+    </TranscriptBlockCard>
   );
 }

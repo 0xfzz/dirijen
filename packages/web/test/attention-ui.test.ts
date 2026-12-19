@@ -69,7 +69,8 @@ test('kind registry gives every kind its own glyph and label, with a safe unknow
   assert.ok(!/accentClass: 'text-(warning|info)'/.test(shell), 'kind glyphs stay on the neutral ladder');
   assert.ok(shell.includes("dangerousPermission ? 'text-destructive' : 'text-muted-foreground'"));
   assert.ok(shell.includes('weight="duotone"'), 'kind glyphs render duotone (attention cards only)');
-  assert.ok(shell.includes('rounded-xl border bg-card shadow-elev-1'));
+  assert.ok(shell.includes('overflow-hidden rounded-xl border bg-card'));
+  assert.ok(!shell.includes('shadow-elev-1'), 'inline attention cards do not float');
   assert.ok(shell.includes('border-destructive-border'));
   assert.ok(shell.includes('data-attention-id={request.id}'));
   assert.ok(!shell.includes('Resumes in place'), 'repetitive lifecycle boilerplate is retired');
@@ -265,7 +266,7 @@ test('question card keeps step numbers without headers and a 40px mobile submit'
 
   const source = readSource('attention/question-card.tsx');
   assert.ok(!source.includes('border-transparent bg-accent'), 'selected choices keep a crisp border');
-  assert.ok(source.includes('border-foreground/25 bg-accent/65'));
+  assert.ok(source.includes("selected ? 'bg-accent/65' : 'hover:bg-muted/40'"), 'selected choices use a crisp selection fill');
   assert.ok(source.includes('requestSubmit'), 'free-text answers submit with ctrl/meta+Enter');
 });
 

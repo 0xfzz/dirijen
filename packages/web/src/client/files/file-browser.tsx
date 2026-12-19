@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   formatFileSize,
+  ScrollArea,
   SearchInput,
   useToast,
 } from '@dirijen/web-sdk/ui';
@@ -190,7 +191,7 @@ export function FileBrowser({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-sidebar/40" data-ui="files-browser">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2.5 py-1.5">
+      <div className="flex shrink-0 items-center gap-1 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <nav
           ref={breadcrumbNavRef}
           data-no-swipe="true"
@@ -280,7 +281,7 @@ export function FileBrowser({
       </div>
 
       {searching ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
+        <ScrollArea className="min-h-0 flex-1 px-1.5 py-1.5">
           {searchPending ? (
             <div className="flex items-center justify-center gap-2 px-3 py-6 text-ui-xs text-muted-foreground">
               <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
@@ -366,9 +367,9 @@ export function FileBrowser({
               ) : null}
             </div>
           )}
-        </div>
+        </ScrollArea>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
+        <ScrollArea className="min-h-0 flex-1 px-1.5 py-1.5">
           {loading ? (
             <div className="flex items-center justify-center gap-2 px-3 py-8 text-ui-xs text-muted-foreground">
               <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
@@ -515,7 +516,7 @@ export function FileBrowser({
               ) : null}
             </div>
           ) : null}
-        </div>
+        </ScrollArea>
       )}
     </div>
   );

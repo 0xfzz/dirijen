@@ -1,6 +1,6 @@
 import type { AdapterInfo, QuotaWindow, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
-import { Button } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
 import { mergeQuotaWindows } from '../../lib/quota.ts';
 import { McpServersList } from './mcp-servers-list.tsx';
 import { ModePickerBody } from './mode-control.tsx';
@@ -53,12 +53,19 @@ export function SessionDetailsSections({
       <section data-ui="composer-details-quota" className="space-y-1.5 border-t border-border/60 pt-2.5">
         <h4 className="text-ui-xs font-medium text-foreground">Quota usage</h4>
         {quotaError !== null ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-destructive-soft px-2.5 py-1.5 text-ui-xs text-foreground">
-            <span className="min-w-0 flex-1 break-words text-destructive">{quotaError}</span>
-            <Button type="button" variant="outline" size="xs" onClick={onRetryQuota}>
-              Retry
-            </Button>
-          </div>
+          <Alert
+            variant="destructive"
+            size="compact"
+            action={
+              <Button type="button" variant="outline" size="xs" onClick={onRetryQuota}>
+                Retry
+              </Button>
+            }
+          >
+            <AlertDescription className="text-ui-xs break-words text-destructive">
+              {quotaError}
+            </AlertDescription>
+          </Alert>
         ) : null}
         {shownQuota.length > 0 ? (
           <>

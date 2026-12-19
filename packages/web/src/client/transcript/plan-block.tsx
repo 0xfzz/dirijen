@@ -1,6 +1,7 @@
 import type { Block } from '@dirijen/web-sdk';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Check, Circle, CircleNotch } from '@phosphor-icons/react';
+import { TranscriptBlockCard } from './transcript-block-card.tsx';
 
 type PlanBlock = Extract<Block, { type: 'plan' }>;
 type PlanStep = PlanBlock['steps'][number];
@@ -23,7 +24,7 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
   const completed = block.steps.filter((step) => step.status === 'completed').length;
 
   return (
-    <div data-block="plan" className="rounded-xl border border-border/70 bg-card/65 px-3.5 py-2.5">
+    <TranscriptBlockCard data-block="plan" className="bg-card/65 px-3.5 py-2.5">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <div className="min-w-0 truncate text-ui-sm font-medium">{block.title ?? 'Plan'}</div>
         <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
@@ -55,6 +56,6 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
           </li>
         ))}
       </ol>
-    </div>
+    </TranscriptBlockCard>
   );
 }

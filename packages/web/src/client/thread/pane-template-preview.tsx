@@ -45,7 +45,7 @@ export function PaneTemplatePreview({
             ...(cell.colSpan ? { gridColumn: `span ${cell.colSpan} / span ${cell.colSpan}` } : {}),
             ...(cell.rowSpan ? { gridRow: `span ${cell.rowSpan} / span ${cell.rowSpan}` } : {}),
           }}
-          className="rounded-[1.5px] bg-current opacity-65"
+          className="rounded-xs bg-current opacity-65"
         />
       ))}
     </span>

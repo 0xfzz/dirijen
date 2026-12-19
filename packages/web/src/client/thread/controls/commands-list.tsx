@@ -1,4 +1,4 @@
-import { Badge, CopyButton, SearchInput } from '@dirijen/web-sdk/ui';
+import { Badge, CopyButton, EmptyState, SearchInput } from '@dirijen/web-sdk/ui';
 import { useMemo, useState } from 'react';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -45,10 +45,10 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
 
       {commands.length === 0 ? (
         gate.available ? (
-          <p className="text-ui-xs text-muted-foreground">None advertised yet.</p>
+          <EmptyState variant="list" title="None advertised yet." />
         ) : null
       ) : visible.length === 0 ? (
-        <p className="text-ui-xs text-muted-foreground">No matching commands.</p>
+        <EmptyState variant="list" title="No matching commands." />
       ) : (
         <ul className="max-h-72 divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50">
           {visible.map((command) => (

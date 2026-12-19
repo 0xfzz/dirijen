@@ -1,14 +1,19 @@
 import {
   Badge,
   Button,
+  Card,
   Dialog,
   DialogBody,
   DialogClose,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  Field,
+  IconButton,
   Input,
   Label,
+  ScrollArea,
   SegmentedControl,
   Switch,
   Textarea,
@@ -79,7 +84,6 @@ export function QuickPromptDialog({
   const labelFieldId = `${useId()}-quick-prompt-label`;
   const bodyFieldId = `${useId()}-quick-prompt-body`;
   const scopeFieldId = `${useId()}-quick-prompt-workspace-scope`;
-  const errorId = `${useId()}-quick-prompt-error`;
 
   useEffect(() => {
     if (!open) {
@@ -178,7 +182,7 @@ export function QuickPromptDialog({
       </DialogHeader>
 
       <DialogBody className="space-y-4">
-        <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3">
+        <Card variant="outlined" padding="compact" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-ui-xs font-semibold text-foreground">
               {form.editingId !== null ? 'Edit quick prompt' : 'Add quick prompt'}
@@ -190,26 +194,18 @@ export function QuickPromptDialog({
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor={labelFieldId} className="text-ui-xs text-muted-foreground">
-              Chip label
-            </Label>
+          <Field label="Chip label" htmlFor={labelFieldId} error={error}>
             <Input
               id={labelFieldId}
               value={form.label}
               onChange={(event) => setForm((prev) => ({ ...prev, label: event.target.value }))}
               placeholder="e.g. Run tests"
               maxLength={MAX_LABEL_LENGTH}
-              aria-invalid={error !== null ? true : undefined}
-              aria-describedby={error !== null ? errorId : undefined}
               className="h-8 text-ui-sm touch-or-compact:text-ui-xl"
             />
-          </div>
+          </Field>
 
-          <div className="space-y-1.5">
-            <Label htmlFor={bodyFieldId} className="text-ui-xs text-muted-foreground">
-              Prompt text
-            </Label>
+          <Field label="Prompt text" htmlFor={bodyFieldId} error={error}>
             <Textarea
               id={bodyFieldId}
               value={form.prompt}
@@ -217,11 +213,9 @@ export function QuickPromptDialog({
               placeholder="Prompt filled or sent when clicked…"
               rows={3}
               maxLength={MAX_PROMPT_LENGTH}
-              aria-invalid={error !== null ? true : undefined}
-              aria-describedby={error !== null ? errorId : undefined}
               className="min-h-16 text-ui-sm touch-or-compact:text-ui-xl"
             />
-          </div>
+          </Field>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-2">
@@ -251,12 +245,6 @@ export function QuickPromptDialog({
             ) : null}
           </div>
 
-          {error !== null ? (
-            <p id={errorId} role="alert" className="text-ui-xs text-destructive">
-              {error}
-            </p>
-          ) : null}
-
           <div className="flex justify-end pt-1">
             <Button
               type="button"
@@ -269,7 +257,7 @@ export function QuickPromptDialog({
               <span>{form.editingId !== null ? 'Save prompt' : 'Add prompt'}</span>
             </Button>
           </div>
-        </div>
+        </Card>
 
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-muted-foreground">
@@ -278,104 +266,97 @@ export function QuickPromptDialog({
           </div>
 
           {items.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border/80 px-3 py-4 text-center text-ui-xs text-muted-foreground">
-              No quick prompts configured. Add one above or restore defaults.
-            </div>
+            <EmptyState
+              variant="list"
+              title="No quick prompts configured"
+              hint="Add one above or restore defaults."
+            />
           ) : (
-            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
-              {items.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className="flex items-start gap-2 rounded-lg border border-border/70 bg-card/70 px-2.5 py-2"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-ui-sm font-medium text-foreground">{item.label}</span>
-                      {item.action === 'send' ? (
-                        <Badge variant="secondary" size="sm" className="gap-1">
-                          <PaperPlaneTilt size={10} aria-hidden="true" />
-                          <span>Auto-send</span>
-                        </Badge>
-                      ) : null}
-                      {item.workspaceId !== undefined ? (
-                        <Badge variant="outline" size="sm">
-                          Workspace
-                        </Badge>
-                      ) : null}
+            <ScrollArea className="max-h-56 pr-0.5">
+              <div className="divide-y divide-border/60 rounded-lg border border-border bg-card/40">
+                {items.map((item, idx) => (
+                  <div key={item.id} className="flex items-start gap-2 px-2.5 py-2">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-ui-sm font-medium text-foreground">{item.label}</span>
+                        {item.action === 'send' ? (
+                          <Badge variant="secondary" size="sm" className="gap-1">
+                            <PaperPlaneTilt size={10} aria-hidden="true" />
+                            <span>Auto-send</span>
+                          </Badge>
+                        ) : null}
+                        {item.workspaceId !== undefined ? (
+                          <Badge variant="outline" size="sm">
+                            Workspace
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="line-clamp-2 text-ui-xs text-muted-foreground">{item.prompt}</p>
                     </div>
-                    <p className="line-clamp-2 text-ui-xs text-muted-foreground">{item.prompt}</p>
-                  </div>
 
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Move ${item.label} up`}
-                      onClick={() => moveItem(idx, -1)}
-                      disabled={busySaving || idx === 0}
-                    >
-                      <ArrowUp size={13} aria-hidden="true" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Move ${item.label} down`}
-                      onClick={() => moveItem(idx, 1)}
-                      disabled={busySaving || idx === items.length - 1}
-                    >
-                      <ArrowDown size={13} aria-hidden="true" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Edit ${item.label}`}
-                      onClick={() => startEdit(item)}
-                      disabled={busySaving}
-                    >
-                      <PencilSimple size={13} aria-hidden="true" />
-                    </Button>
-                    {confirmingDeleteId === item.id ? (
-                      <>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="xs"
-                          aria-label={`Confirm delete ${item.label}`}
-                          onClick={() => removeItem(item.id)}
-                          disabled={busySaving}
-                        >
-                          Confirm
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => setConfirmingDeleteId(null)}
-                          disabled={busySaving}
-                        >
-                          Cancel
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <IconButton
+                        label={`Move ${item.label} up`}
                         size="icon-sm"
-                        aria-label={`Delete ${item.label}`}
-                        onClick={() => setConfirmingDeleteId(item.id)}
-                        disabled={busySaving}
-                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() => moveItem(idx, -1)}
+                        disabled={busySaving || idx === 0}
                       >
-                        <Trash size={13} aria-hidden="true" />
-                      </Button>
-                    )}
+                        <ArrowUp size={13} aria-hidden="true" />
+                      </IconButton>
+                      <IconButton
+                        label={`Move ${item.label} down`}
+                        size="icon-sm"
+                        onClick={() => moveItem(idx, 1)}
+                        disabled={busySaving || idx === items.length - 1}
+                      >
+                        <ArrowDown size={13} aria-hidden="true" />
+                      </IconButton>
+                      <IconButton
+                        label={`Edit ${item.label}`}
+                        size="icon-sm"
+                        onClick={() => startEdit(item)}
+                        disabled={busySaving}
+                      >
+                        <PencilSimple size={13} aria-hidden="true" />
+                      </IconButton>
+                      {confirmingDeleteId === item.id ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="xs"
+                            aria-label={`Confirm delete ${item.label}`}
+                            onClick={() => removeItem(item.id)}
+                            disabled={busySaving}
+                          >
+                            Confirm
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => setConfirmingDeleteId(null)}
+                            disabled={busySaving}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <IconButton
+                          label={`Delete ${item.label}`}
+                          size="icon-sm"
+                          onClick={() => setConfirmingDeleteId(item.id)}
+                          disabled={busySaving}
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash size={13} aria-hidden="true" />
+                        </IconButton>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </ScrollArea>
           )}
         </div>
       </DialogBody>

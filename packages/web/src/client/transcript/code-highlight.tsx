@@ -55,10 +55,12 @@ export function DiffLinesView({
   lines,
   language,
   maxHeightClass = 'max-h-80',
+  attached = false,
 }: {
   lines: readonly DiffLine[];
   language: string;
   maxHeightClass?: string | undefined;
+  attached?: boolean | undefined;
 }) {
   const allRows = lines.map((line, seq) => ({ ...line, rowKey: `${line.kind}-${seq + 1}` }));
   const hasLineNumbers = allRows.some((line) => line.oldLine !== undefined || line.newLine !== undefined);
@@ -69,7 +71,8 @@ export function DiffLinesView({
       data-scrollable-x="true"
       data-no-swipe="true"
       className={cn(
-        'overflow-auto overscroll-x-contain rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
+        'overflow-auto overscroll-x-contain bg-code font-mono text-ui-xs leading-relaxed',
+        attached ? 'rounded-b-md border border-t-0 border-border/70' : 'rounded-md border border-border/70',
         maxHeightClass,
       )}
     >
@@ -143,10 +146,12 @@ export function CodeWriteView({
   content,
   language,
   maxHeightClass = 'max-h-80',
+  attached = false,
 }: {
   content: string;
   language: string;
   maxHeightClass?: string | undefined;
+  attached?: boolean | undefined;
 }) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
@@ -159,7 +164,8 @@ export function CodeWriteView({
       data-scrollable-x="true"
       data-no-swipe="true"
       className={cn(
-        'overflow-auto overscroll-x-contain rounded-md border border-border/70 bg-code font-mono text-ui-xs leading-relaxed',
+        'overflow-auto overscroll-x-contain bg-code font-mono text-ui-xs leading-relaxed',
+        attached ? 'rounded-b-md border border-t-0 border-border/70' : 'rounded-md border border-border/70',
         maxHeightClass,
       )}
     >
@@ -235,15 +241,14 @@ export function FileChangeSurface({
               <CopyButton
                 text={copyPayload}
                 label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
-                className="border border-border bg-card shadow-elev-1"
               />
             )}
           </div>
         ) : null}
         {entry.mode === 'write' && entry.content !== undefined ? (
-          <CodeWriteView content={entry.content} language={entry.language} />
+          <CodeWriteView content={entry.content} language={entry.language} attached={!showHeader} />
         ) : entry.diffLines && entry.diffLines.length > 0 ? (
-          <DiffLinesView lines={entry.diffLines} language={entry.language} />
+          <DiffLinesView lines={entry.diffLines} language={entry.language} attached={!showHeader} />
         ) : null}
       </div>
     </div>

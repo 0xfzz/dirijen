@@ -13,6 +13,7 @@ import {
   IconButton,
   Input,
   Label,
+  ListFrame,
   SearchInput,
   SegmentedControl,
   Select,
@@ -27,6 +28,7 @@ import { coordinationErrorCopy } from '../coordination/coordination-target-error
 import { useApp } from '../hooks/app-context.tsx';
 import { requestComposerMention } from '../lib/composer-mention.ts';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
+import { PaneHeading } from './pane-heading.tsx';
 import { useSettingsHost } from './settings-host.tsx';
 
 const COST_OPTIONS: readonly { readonly value: CatalogCostTier; readonly label: string }[] = [
@@ -224,18 +226,16 @@ export function CoordinationCatalogPane() {
 
   return (
     <div data-slot="coordination-catalog" className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-ui-md font-semibold text-foreground">Agent Catalog</h3>
-          <p className="text-ui-xs text-muted-foreground">
-            Pick a harness, model, and cost tier so spawned agents never use the wrong model.
-          </p>
-        </div>
-        <Button type="button" variant="outline" size="xs" onClick={() => void refresh()} disabled={loading}>
-          <ArrowsClockwise size={13} aria-hidden="true" />
-          <span>Refresh</span>
-        </Button>
-      </div>
+      <PaneHeading
+        title="Agent Catalog"
+        description="Pick a harness, model, and cost tier so spawned agents never use the wrong model."
+        action={
+          <Button type="button" variant="outline" size="xs" onClick={() => void refresh()} disabled={loading}>
+            <ArrowsClockwise size={13} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+        }
+      />
 
       {error ? (
         <Alert variant="destructive">
@@ -247,7 +247,7 @@ export function CoordinationCatalogPane() {
         ref={formRef}
         onSubmit={(e) => void handleSave(e)}
         aria-label={editing ? `Edit profile ${editingId}` : 'Add catalog profile'}
-        className="space-y-3 rounded-lg border border-border p-3.5"
+        className="space-y-3 rounded-lg bg-muted/25 p-3.5"
       >
         <div className="grid grid-cols-1 gap-3 compact:grid-cols-2">
           <div className="space-y-1">
@@ -485,106 +485,110 @@ export function CoordinationCatalogPane() {
               />
             );
           }
-          return visible.map((entry) => (
-            <div
-              key={entry.id}
-              data-ui="catalog-profile-row"
-              className="flex items-start justify-between gap-2 rounded-lg border border-border px-3 py-2.5"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <AgentAvatarCustomizer id={entry.id} title={entry.title || entry.id} size={32} />
-                  <HarnessGlyph adapterId={entry.adapterId} size={14} />
-                  <span className="text-ui-xs font-semibold text-foreground">{entry.id}</span>
-                  <span className="font-mono text-ui-xs text-muted-foreground">
-                    {entry.adapterId}:{entry.model ?? 'fixed'}
-                  </span>
-                  <Badge variant="outline" size="sm">
-                    {entry.costTier}
-                  </Badge>
-                  <StatusBadge tone={entry.ready ? 'success' : 'danger'}>
-                    {entry.ready ? 'Ready' : 'Needs setup'}
-                  </StatusBadge>
-                  <Badge variant="outline" size="sm">
-                    {entry.source}
-                  </Badge>
-                </div>
-                <p className="text-ui-xs text-muted-foreground">{entry.goodFor}</p>
-                {!entry.ready && entry.unavailableReason !== undefined ? (
-                  <p className="text-ui-xs text-destructive">{entry.unavailableReason}</p>
-                ) : null}
-                {entry.avoidFor !== undefined ? (
-                  <p className="text-ui-xs text-muted-foreground">{`Avoid: ${entry.avoidFor}`}</p>
-                ) : null}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    disabled={!entry.ready || saving}
-                    data-ui="catalog-mention-in-composer"
-                    onClick={() => {
-                      requestComposerMention('agent-profile', {
-                        profileId: entry.id,
-                        label: entry.id,
-                      });
-                      onClose();
-                    }}
-                  >
-                    <span>Mention in composer</span>
-                  </Button>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  label={`Edit ${entry.id}`}
-                  disabled={saving || removalBusy}
-                  onClick={() => startEdit(entry)}
+          return (
+            <ListFrame>
+              {visible.map((entry) => (
+                <div
+                  key={entry.id}
+                  data-ui="catalog-profile-row"
+                  className="flex items-start justify-between gap-2 px-3 py-2.5"
                 >
-                  <PencilSimple size={13} aria-hidden="true" />
-                </IconButton>
-                {confirmRemoveId === entry.id ? (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="destructive"
-                      disabled={removalBusy}
-                      onClick={() => {
-                        setConfirmRemoveId(null);
-                        void handleRemove(entry);
-                      }}
-                    >
-                      {removingId === entry.id ? 'Removing…' : 'Confirm'}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      disabled={removalBusy}
-                      onClick={() => setConfirmRemoveId(null)}
-                    >
-                      Cancel
-                    </Button>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AgentAvatarCustomizer id={entry.id} title={entry.title || entry.id} size={32} />
+                      <HarnessGlyph adapterId={entry.adapterId} size={14} />
+                      <span className="text-ui-xs font-semibold text-foreground">{entry.id}</span>
+                      <span className="font-mono text-ui-xs text-muted-foreground">
+                        {entry.adapterId}:{entry.model ?? 'fixed'}
+                      </span>
+                      <Badge variant="outline" size="sm">
+                        {entry.costTier}
+                      </Badge>
+                      <StatusBadge tone={entry.ready ? 'success' : 'danger'} size="sm">
+                        {entry.ready ? 'Ready' : 'Needs setup'}
+                      </StatusBadge>
+                      <Badge variant="outline" size="sm">
+                        {entry.source}
+                      </Badge>
+                    </div>
+                    <p className="text-ui-xs text-muted-foreground">{entry.goodFor}</p>
+                    {!entry.ready && entry.unavailableReason !== undefined ? (
+                      <p className="text-ui-xs text-destructive">{entry.unavailableReason}</p>
+                    ) : null}
+                    {entry.avoidFor !== undefined ? (
+                      <p className="text-ui-xs text-muted-foreground">{`Avoid: ${entry.avoidFor}`}</p>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={!entry.ready || saving}
+                        data-ui="catalog-mention-in-composer"
+                        onClick={() => {
+                          requestComposerMention('agent-profile', {
+                            profileId: entry.id,
+                            label: entry.id,
+                          });
+                          onClose();
+                        }}
+                      >
+                        <span>Mention in composer</span>
+                      </Button>
+                    </div>
                   </div>
-                ) : (
-                  <IconButton
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    label={`Remove ${entry.id}`}
-                    disabled={saving || removalBusy}
-                    onClick={() => setConfirmRemoveId(entry.id)}
-                  >
-                    <Trash size={13} aria-hidden="true" />
-                  </IconButton>
-                )}
-              </div>
-            </div>
-          ));
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <IconButton
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      label={`Edit ${entry.id}`}
+                      disabled={saving || removalBusy}
+                      onClick={() => startEdit(entry)}
+                    >
+                      <PencilSimple size={13} aria-hidden="true" />
+                    </IconButton>
+                    {confirmRemoveId === entry.id ? (
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="destructive"
+                          disabled={removalBusy}
+                          onClick={() => {
+                            setConfirmRemoveId(null);
+                            void handleRemove(entry);
+                          }}
+                        >
+                          {removingId === entry.id ? 'Removing…' : 'Confirm'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={removalBusy}
+                          onClick={() => setConfirmRemoveId(null)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <IconButton
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        label={`Remove ${entry.id}`}
+                        disabled={saving || removalBusy}
+                        onClick={() => setConfirmRemoveId(entry.id)}
+                      >
+                        <Trash size={13} aria-hidden="true" />
+                      </IconButton>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </ListFrame>
+          );
         })()}
       </div>
     </div>

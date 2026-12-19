@@ -64,14 +64,14 @@ export function AgentAvatarCustomizer({
           aria-label={`Customize ${title ?? id} avatar`}
           className={cn('h-auto w-auto rounded-lg bg-card/80 p-1', triggerClassName)}
         >
-          <AgentAvatar id={id} size={size} animation="bounce" customization={saved} />
+          <AgentAvatar id={id} size={size} animation="none" customization={saved} />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 space-y-3 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/35">
-              <AgentAvatar id={id} size={44} animation="bounce" customization={saved} />
+              <AgentAvatar id={id} size={44} animation="none" customization={saved} />
             </div>
             <div className="min-w-0">
               <div className="truncate text-ui-xs font-semibold text-foreground">{title ?? id}</div>

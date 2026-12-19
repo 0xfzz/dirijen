@@ -106,12 +106,7 @@ export function CoordMessageCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <ConnectedAgentAvatar
-            id={avatarId}
-            role={from?.role}
-            size={18}
-            animation={from?.state === 'running' ? 'bounce' : 'idle'}
-          />
+          <ConnectedAgentAvatar id={avatarId} role={from?.role} size={18} animation="none" />
           <Button
             type="button"
             variant="ghost"

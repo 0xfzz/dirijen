@@ -39,6 +39,7 @@ import {
   type ToolCallBlock,
   type ToolKind,
 } from './tool-call-summary.ts';
+import { TRANSCRIPT_BLOCK_CARD_CLASS } from './transcript-block-card.tsx';
 import { useChangeExtractors } from './use-change-extractors.ts';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
@@ -187,8 +188,8 @@ export function ToolCallBlockView({
           className={cn(
             'group/root overflow-hidden transition-colors',
             showAsCard
-              ? cn('rounded-xl border bg-card', isFailed ? 'border-destructive-border' : 'border-border/80')
-              : 'rounded-lg data-[state=open]:border data-[state=open]:border-border/80 data-[state=open]:bg-card',
+              ? cn(TRANSCRIPT_BLOCK_CARD_CLASS, isFailed ? 'border-destructive-border' : 'border-border')
+              : 'rounded-lg data-[state=open]:border data-[state=open]:border-border data-[state=open]:bg-card',
           )}
         >
           <CollapsibleTrigger

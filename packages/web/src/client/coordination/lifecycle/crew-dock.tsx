@@ -108,12 +108,13 @@ export function CrewDock({
         <Button
           type="button"
           variant="ghost"
-          size="xs"
+          size="2xs"
+          shape="pill"
           data-ui="crew-anchor"
           aria-label={`Open Agents panel · ${model.views.length} agent${model.views.length === 1 ? '' : 's'}`}
           title={`Agents · ${model.views.length} agent${model.views.length === 1 ? '' : 's'}`}
           onClick={() => interactions.onOpenAgentsPanel?.()}
-          className="mb-1 inline-flex h-auto min-h-0 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-background/70 px-2 py-0.5 text-ui-2xs font-semibold text-foreground/80 hover:bg-muted/40"
+          className="mb-1 shrink-0 border border-border/70 bg-background/70 font-semibold text-foreground/80 hover:bg-muted/40"
         >
           <UsersThree size={11} aria-hidden="true" />
           <span className="hidden @[480px]/thread:inline">Agents</span>
@@ -176,7 +177,8 @@ export function CrewDock({
         <Button
           type="button"
           variant="ghost"
-          size="xs"
+          size="2xs"
+          shape="pill"
           data-ui="crew-summary-pill"
           aria-label={
             needsIds.length > 0
@@ -185,7 +187,7 @@ export function CrewDock({
           }
           onClick={openNeeds}
           className={cn(
-            'inline-flex h-auto min-h-0 max-w-[8rem] min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-ui-2xs font-medium hover:bg-muted/40',
+            'max-w-[8rem] min-w-0 shrink font-medium hover:bg-muted/40',
             summaryToneClass(model, connected),
           )}
         >
@@ -198,11 +200,12 @@ export function CrewDock({
           <Button
             type="button"
             variant="ghost"
-            size="xs"
+            size="2xs"
+            shape="pill"
             data-ui="crew-budget-cue"
             title={model.budgetCue.label}
             onClick={() => interactions.onOpenAgentsPanel?.()}
-            className="hidden h-auto min-h-0 max-w-[7rem] items-center truncate rounded-full border border-warning-border bg-warning-soft px-1.5 py-0.5 text-ui-2xs font-medium text-warning hover:bg-warning-soft/80 @[480px]/thread:inline-flex"
+            className="hidden max-w-[7rem] border-warning-border bg-warning-soft font-medium text-warning hover:bg-warning-soft/80 @[480px]/thread:inline-flex"
           >
             <span className="truncate">{model.budgetCue.label}</span>
           </Button>

@@ -54,7 +54,7 @@ function HtmlSandboxPreview({
       data-ui="html-rendered-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 items-center justify-end border-b border-border bg-card/80 px-3 py-1">
+      <div className="flex shrink-0 items-center justify-end min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <ZoomToolbarControls zoom={zoom} />
       </div>
       <div
@@ -68,7 +68,7 @@ function HtmlSandboxPreview({
             sandbox=""
             referrerPolicy="no-referrer"
             srcDoc={text}
-            className="h-full w-full rounded-lg border border-border bg-white"
+            className="h-full w-full rounded-lg border border-border bg-card"
           />
         </div>
       </div>
@@ -87,7 +87,7 @@ function PatchRenderedPreview({ text, mentionLabel }: { text: string; mentionLab
       data-ui="patch-rendered-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card/80 px-3 py-1">
+      <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <span className="text-ui-2xs text-muted-foreground">{files.length} changed file(s)</span>
         <ZoomToolbarControls zoom={zoom} />
       </div>
@@ -181,7 +181,7 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
       data-ui="notebook-rendered-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card/80 px-3 py-1">
+      <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <span className="text-ui-2xs text-muted-foreground">{parsed.length} cell(s)</span>
         <ZoomToolbarControls zoom={zoom} />
       </div>
@@ -226,7 +226,7 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
                             key={outKey}
                             src={`data:image/png;base64,${png.trim()}`}
                             alt={`Cell ${labelNumber} output`}
-                            className="max-h-96 max-w-full rounded border border-border bg-white"
+                            className="max-h-96 max-w-full rounded border border-border bg-card"
                           />
                         );
                       }
@@ -307,7 +307,7 @@ export function VisualOrSourcePreview({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-ui="visual-source-preview">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         {hasRenderedView ? (
           <SegmentedControl
             size="xs"

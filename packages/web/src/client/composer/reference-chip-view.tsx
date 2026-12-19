@@ -69,7 +69,7 @@ function ReferenceKindIcon({
       <ConnectedAgentAvatar
         id={refItem.profileId ?? refItem.name}
         size={layout === 'inline' ? 18 : 24}
-        animation="bounce"
+        animation="none"
       />
     );
   }

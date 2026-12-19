@@ -112,7 +112,7 @@ function PdfPageCanvas({ doc, pageNumber, scale, scrollRoot }: PdfPageCanvasProp
       data-ui="pdf-page"
       data-page={pageNumber}
       style={{ width: dimensions.width, height: dimensions.height }}
-      className="relative mx-auto overflow-hidden rounded-md border border-border bg-white shadow-elev-1"
+      className="relative mx-auto overflow-hidden rounded-md border border-border bg-card shadow-elev-1"
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
       <div className="pointer-events-auto absolute inset-0 select-text overflow-hidden">
@@ -235,7 +235,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
       data-ui="pdf-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card/80 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <FilePdf size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="text-ui-2xs font-medium text-muted-foreground">
           {doc.numPages} {doc.numPages === 1 ? 'page' : 'pages'}

@@ -47,6 +47,7 @@ import {
   savePaneSwipeMode,
 } from '../thread/pane-swipe-intent.ts';
 import { HarnessToolsPanel } from './harness-tools-panel.tsx';
+import { PaneHeading } from './pane-heading.tsx';
 import { useSettingsHost } from './settings-host.tsx';
 
 export function SettingRow({
@@ -65,26 +66,6 @@ export function SettingRow({
         <div className="mt-0.5 text-ui-xs text-muted-foreground">{description}</div>
       </div>
       <div className="w-full shrink-0 compact:w-auto">{control}</div>
-    </div>
-  );
-}
-
-function PaneHeading({
-  title,
-  description,
-  action,
-}: {
-  readonly title: string;
-  readonly description: string;
-  readonly action?: ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-2">
-      <div>
-        <h3 className="text-ui-md font-semibold text-foreground">{title}</h3>
-        <p className="text-ui-xs text-muted-foreground">{description}</p>
-      </div>
-      {action}
     </div>
   );
 }

@@ -311,7 +311,7 @@ function AgentsPanelConnected({
                   data-ui="coordination-connection-state"
                   title="Reconnecting live stream"
                   icon={<StatusDot tone="warning" pulse />}
-                  className="h-7 rounded-full border-warning-border px-1.5 text-ui-2xs text-warning"
+                  className="h-7 border-warning-border px-1.5 text-ui-2xs text-warning"
                 >
                   <span className="hidden @[24rem]/inspector:inline">Reconnecting</span>
                 </StatusBadge>

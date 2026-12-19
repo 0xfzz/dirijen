@@ -6,6 +6,7 @@ import { CaretRight } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { formatElapsed } from '../thread/running-tasks.ts';
 import { lifecycleStatus } from './status.ts';
+import { TRANSCRIPT_BLOCK_CARD_CLASS } from './transcript-block-card.tsx';
 
 type TaskBlock = Extract<Block, { type: 'task' }>;
 
@@ -48,7 +49,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
       className={cn(
         'group/root overflow-hidden transition-colors',
         showAsCard
-          ? cn('rounded-xl border bg-card', isFailed ? 'border-destructive-border' : 'border-border/80')
+          ? cn(TRANSCRIPT_BLOCK_CARD_CLASS, isFailed ? 'border-destructive-border' : 'border-border')
           : 'rounded-lg data-[state=open]:border data-[state=open]:border-border data-[state=open]:bg-card',
       )}
     >

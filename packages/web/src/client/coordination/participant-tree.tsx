@@ -351,7 +351,7 @@ export function ParticipantTree({
                   id={participantAvatarId(participant)}
                   role={participant.role}
                   size={24}
-                  animation={participant.state === 'running' ? 'bounce' : 'idle'}
+                  animation="none"
                 />
                 <span
                   className={cn(

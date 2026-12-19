@@ -28,7 +28,7 @@ export interface ConnectedAgentAvatarProps {
 export function ConnectedAgentAvatar({
   id,
   size = 16,
-  animation = 'bounce',
+  animation = 'none',
   customization,
   role,
   expression,

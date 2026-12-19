@@ -165,14 +165,9 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                             key={option.id}
                             htmlFor={optionId}
                             className={cn(
-                              'flex cursor-pointer gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
-                              // The 16px control and the first text line (~17px) share a
-                              // centre; no top margin — it lands on the inner input of
-                              // the control's fixed-size wrapper and half-shifts it.
+                              'flex cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 font-normal transition-[color,background-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
                               option.detail === undefined ? 'items-center' : 'items-start',
-                              selected
-                                ? 'border-foreground/25 bg-accent/65'
-                                : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+                              selected ? 'bg-accent/65' : 'hover:bg-muted/40',
                             )}
                           >
                             <Checkbox
@@ -225,14 +220,9 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                             key={option.id}
                             htmlFor={optionId}
                             className={cn(
-                              'flex cursor-pointer gap-2.5 rounded-lg border px-2.5 py-2 font-normal transition-[color,background-color,border-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
-                              // The 16px control and the first text line (~17px) share a
-                              // centre; no top margin — it lands on the inner input of
-                              // the control's fixed-size wrapper and half-shifts it.
+                              'flex cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 font-normal transition-[color,background-color,transform] duration-(--duration-fast) coarse:active:scale-[0.995] coarse:min-h-11',
                               option.detail === undefined ? 'items-center' : 'items-start',
-                              selected
-                                ? 'border-foreground/25 bg-accent/65'
-                                : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+                              selected ? 'bg-accent/65' : 'hover:bg-muted/40',
                             )}
                           >
                             <RadioGroupItem

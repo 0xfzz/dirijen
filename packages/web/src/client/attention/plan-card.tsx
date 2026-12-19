@@ -51,7 +51,7 @@ function PlanStepList({ steps }: { steps: readonly string[] }) {
     return { step, key: `${step}#${occurrence}` };
   });
   return (
-    <ol className="space-y-1.5 rounded-lg border border-border/60 bg-muted/25 px-3 py-2">
+    <ol className="space-y-1.5 rounded-lg bg-muted/35 px-3 py-2">
       {keyed.map(({ step, key }, index) => (
         <li key={key} className="flex items-start gap-2 text-ui-sm">
           <span className="shrink-0 font-mono text-ui-xs text-muted-foreground tabular-nums">

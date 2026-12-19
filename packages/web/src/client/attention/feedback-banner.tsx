@@ -11,24 +11,21 @@
  */
 
 import { Alert, AlertDescription } from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CheckCircle, Info, Warning, WarningCircle } from '@phosphor-icons/react';
 import type { AnswerFeedback, FeedbackTone } from './acceptance.ts';
 
-/* Every `-soft` fill is paired with its design-system `-border` hairline, so
- * the banner keeps a crisp edge in both themes instead of washing out. */
-const TONE_CLASS: Record<FeedbackTone, string> = {
-  success: 'border-positive-border bg-positive-soft text-foreground',
-  info: 'border-info-border bg-info-soft text-foreground',
-  warning: 'border-warning-border bg-warning-soft text-foreground',
-  error: 'border-destructive-border bg-destructive-soft text-foreground',
+const TONE_VARIANT: Record<FeedbackTone, 'success' | 'info' | 'warning' | 'destructive'> = {
+  success: 'success',
+  info: 'info',
+  warning: 'warning',
+  error: 'destructive',
 };
 
 const TONE_ICON = {
-  success: <CheckCircle size={15} className="shrink-0 text-positive" aria-hidden="true" />,
-  info: <Info size={15} className="shrink-0 text-info" aria-hidden="true" />,
-  warning: <Warning size={15} className="shrink-0 text-warning" aria-hidden="true" />,
-  error: <WarningCircle size={15} className="shrink-0 text-destructive" aria-hidden="true" />,
+  success: <CheckCircle size={15} className="shrink-0" aria-hidden="true" />,
+  info: <Info size={15} className="shrink-0" aria-hidden="true" />,
+  warning: <Warning size={15} className="shrink-0" aria-hidden="true" />,
+  error: <WarningCircle size={15} className="shrink-0" aria-hidden="true" />,
 } as const;
 
 export function FeedbackBanner({ feedback }: { feedback: AnswerFeedback }) {
@@ -36,9 +33,11 @@ export function FeedbackBanner({ feedback }: { feedback: AnswerFeedback }) {
     return (
       <Alert
         role="status"
+        variant={TONE_VARIANT[feedback.tone]}
+        size="compact"
         data-tone={feedback.tone}
         data-ok="true"
-        className={cn('items-center gap-2 rounded-lg px-3 py-1.5', TONE_CLASS[feedback.tone])}
+        className="items-center gap-2"
       >
         {TONE_ICON[feedback.tone]}
         <AlertDescription className="flex flex-wrap items-baseline gap-x-2 text-ui-sm">
@@ -54,9 +53,11 @@ export function FeedbackBanner({ feedback }: { feedback: AnswerFeedback }) {
   return (
     <Alert
       role="alert"
+      variant={TONE_VARIANT[feedback.tone]}
+      size="compact"
       data-tone={feedback.tone}
       data-ok="false"
-      className={cn('items-start gap-2 rounded-lg px-3 py-2', TONE_CLASS[feedback.tone])}
+      className="items-start gap-2"
     >
       {TONE_ICON[feedback.tone]}
       <AlertDescription className="text-ui-sm">

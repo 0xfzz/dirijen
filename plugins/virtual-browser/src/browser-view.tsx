@@ -4,9 +4,12 @@ import {
   AlertDescription,
   Badge,
   Button,
+  ChoiceChipGroup,
+  EmptyState,
   IconButton,
   Input,
   Select,
+  StatusBadge,
   useToast,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -450,21 +453,21 @@ export function BrowserView({
   const shownError = error ?? status?.error ?? null;
   const stateBadge =
     status === null
-      ? { label: 'Checking…', variant: 'outline' as const }
+      ? { label: 'Checking…', tone: 'neutral' as const, pulse: false }
       : status.state === 'running'
-        ? { label: 'Running', variant: 'success-subtle' as const }
+        ? { label: 'Running', tone: 'success' as const, pulse: false }
         : status.state === 'starting'
-          ? { label: 'Starting…', variant: 'info-subtle' as const }
+          ? { label: 'Starting…', tone: 'pending' as const, pulse: true }
           : status.state === 'error'
-            ? { label: 'Error', variant: 'destructive-subtle' as const }
-            : { label: 'Stopped', variant: 'outline' as const };
+            ? { label: 'Error', tone: 'danger' as const, pulse: false }
+            : { label: 'Stopped', tone: 'neutral' as const, pulse: false };
 
   const isPage = variant === 'page';
 
   return (
     <div data-slot="virtual-browser" className="flex h-full min-h-0 flex-col bg-background text-foreground">
       {isPage ? (
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+        <div className="min-h-10 shrink-0 border-b border-border bg-background/95 px-3 py-1.5 flex items-center gap-2">
           {onBack !== undefined ? (
             <IconButton label="Back to Dirijen" variant="ghost" size="icon-sm" onClick={onBack}>
               <ArrowLeft size={16} aria-hidden="true" />
@@ -472,9 +475,9 @@ export function BrowserView({
           ) : null}
           <Browser size={18} aria-hidden="true" className="text-muted-foreground" />
           <span className="text-ui-sm font-medium">Virtual Browser</span>
-          <Badge variant={stateBadge.variant} size="sm">
+          <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
             {stateBadge.label}
-          </Badge>
+          </StatusBadge>
           <span className="ml-auto hidden max-w-md truncate text-ui-xs text-muted-foreground lg:block">
             Headless Chromium on this host — reaches the host&apos;s localhost even when Dirijen is opened
             remotely.
@@ -482,11 +485,11 @@ export function BrowserView({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/30 px-2 py-1.5">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-border bg-background/95 px-3 py-1.5">
         {!isPage ? (
-          <Badge variant={stateBadge.variant} size="sm" className="mr-1 shrink-0">
+          <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm" className="mr-1 shrink-0">
             {stateBadge.label}
-          </Badge>
+          </StatusBadge>
         ) : null}
         <IconButton
           label="Back"
@@ -539,7 +542,7 @@ export function BrowserView({
             }}
             placeholder="http://localhost:5173"
             aria-label="Address"
-            className="h-8 text-ui-sm"
+            size="sm"
             spellCheck={false}
           />
           <Button type="submit" size="xs" disabled={busy}>
@@ -602,14 +605,19 @@ export function BrowserView({
 
       {shownError !== null ? (
         <div className="p-2 pb-0">
-          <Alert variant="destructive">
+          <Alert
+            variant="destructive"
+            size="compact"
+            action={
+              status?.state === 'error' ? (
+                <Button type="button" variant="outline" size="xs" onClick={() => void openBrowser(address)}>
+                  Retry
+                </Button>
+              ) : undefined
+            }
+          >
             <WarningCircle size={16} aria-hidden="true" />
             <AlertDescription className="break-words">{shownError}</AlertDescription>
-            {status?.state === 'error' ? (
-              <Button type="button" variant="outline" size="xs" onClick={() => void openBrowser(address)}>
-                Retry
-              </Button>
-            ) : null}
           </Alert>
         </div>
       ) : null}
@@ -645,53 +653,57 @@ export function BrowserView({
             className="max-h-full max-w-full cursor-pointer object-contain"
           />
         ) : (
-          <div className="flex max-w-sm flex-col items-center gap-3 p-6 text-center">
-            <Browser size={40} aria-hidden="true" className="text-muted-foreground" />
-            <div>
-              <p className="text-ui-sm font-medium">{busy ? 'Starting Chromium…' : 'No browser running'}</p>
-              <p className="mt-1 text-ui-xs text-muted-foreground">
-                {busy
-                  ? 'Launching headless Chromium on the Dirijen host.'
-                  : 'Open a page from this host — including its localhost dev servers — right here. Chromium stops again when closed or idle, so it costs nothing while away.'}
-              </p>
-            </div>
-            {busy ? (
-              <SpinnerGap size={20} aria-hidden="true" className="animate-spin text-muted-foreground" />
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="max-w-full"
-                  onClick={() => void openBrowser(address)}
-                >
-                  <span className="truncate">Open {address === '' ? 'browser' : address}</span>
-                </Button>
-                <div className="flex flex-wrap items-center justify-center gap-1">
-                  {(history.length > 0 ? history.slice(0, 5) : QUICK_PICKS).map((quickPick) => (
-                    <Button
-                      key={quickPick}
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => void openBrowser(quickPick)}
-                    >
-                      {quickPick.replace(/^https?:\/\//, '').replace(/\/$/, '')}
-                    </Button>
-                  ))}
+          <EmptyState
+            variant="sheet"
+            icon={<Browser size={28} aria-hidden="true" />}
+            title={busy ? 'Starting Chromium…' : 'No browser running'}
+            hint={
+              busy
+                ? 'Launching headless Chromium on the Dirijen host.'
+                : 'Open a page from this host — including its localhost dev servers — right here. Chromium stops again when closed or idle, so it costs nothing while away.'
+            }
+            action={
+              busy ? (
+                <SpinnerGap size={20} aria-hidden="true" className="animate-spin text-muted-foreground" />
+              ) : (
+                <div className="flex flex-col items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="max-w-full"
+                    onClick={() => void openBrowser(address)}
+                  >
+                    <span className="truncate">Open {address === '' ? 'browser' : address}</span>
+                  </Button>
+                  <ChoiceChipGroup
+                    tone="outline"
+                    density="compact"
+                    aria-label="Quick browser picks"
+                    selectedId=""
+                    onSelect={(url) => void openBrowser(url)}
+                    items={(history.length > 0 ? history.slice(0, 5) : QUICK_PICKS).map((quickPick) => ({
+                      id: quickPick,
+                      label: quickPick.replace(/^https?:\/\//, '').replace(/\/$/, ''),
+                    }))}
+                  />
                 </div>
-              </>
-            )}
-          </div>
+              )
+            }
+          />
         )}
 
         {running && frameSrc !== null ? (
-          <div className="pointer-events-none absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2.5 py-1 text-ui-2xs text-muted-foreground shadow-elev-1">
+          <Badge
+            variant="secondary"
+            size="sm"
+            shape="pill"
+            className="pointer-events-none absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 bg-background/85 px-2.5 py-1 text-ui-2xs font-normal text-muted-foreground shadow-elev-1"
+          >
             <span className="touch-or-compact:hidden">
               Click to interact · type for the page · wheel scrolls
             </span>
             <span className="hidden touch-or-compact:inline">Tap to interact · type for the page</span>
-          </div>
+          </Badge>
         ) : null}
       </div>
     </div>

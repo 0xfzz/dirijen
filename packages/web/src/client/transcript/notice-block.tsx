@@ -8,11 +8,7 @@ type NoticeBlock = Extract<Block, { type: 'notice' }>;
 export function NoticeBlockView({ block }: { block: NoticeBlock }) {
   const isWarning = block.level === 'warning';
   return (
-    <Alert
-      data-block="notice"
-      variant={isWarning ? 'warning' : 'default'}
-      className={isWarning ? undefined : 'border-info-border bg-info-soft [&>svg]:text-info'}
-    >
+    <Alert data-block="notice" variant={isWarning ? 'warning' : 'info'}>
       {isWarning ? (
         <Warning size={15} className="shrink-0 text-warning" aria-hidden="true" />
       ) : (

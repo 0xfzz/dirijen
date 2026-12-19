@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Badge, SearchInput } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Badge, SearchInput } from '@dirijen/web-sdk/ui';
 import { FileArchive, File as FileIcon, Folder, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_ARCHIVE_FETCH_BYTES, type ParsedArchive, readArchiveEntries } from './archive-reader.ts';
@@ -83,7 +83,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
       data-ui="archive-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card/80 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <FileArchive size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <Badge variant="secondary" size="xs" mono className="uppercase tracking-wider">
           {archive.format}
@@ -104,9 +104,11 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
       </div>
 
       {archive.truncated ? (
-        <div className="shrink-0 border-b border-border bg-warning-soft px-3 py-1 text-ui-2xs text-foreground">
-          Archive listing truncated for safety (showing initial entries).
-        </div>
+        <Alert variant="warning" size="strip">
+          <AlertDescription className="text-ui-2xs">
+            Archive listing truncated for safety (showing initial entries).
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       <div

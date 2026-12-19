@@ -8,6 +8,7 @@ import {
   DialogTitle,
   Overridable,
   PluginErrorBoundary,
+  ScrollArea,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { PuzzlePiece } from '@phosphor-icons/react';
@@ -161,9 +162,9 @@ export function SettingsDialog({
               })}
             </nav>
 
-            <div
-              ref={bodyScrollRef}
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] touch-or-compact:p-4 touch-or-compact:pb-[max(1rem,env(safe-area-inset-bottom))]"
+            <ScrollArea
+              viewportRef={bodyScrollRef}
+              className="min-h-0 min-w-0 flex-1 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] touch-or-compact:p-4 touch-or-compact:pb-[max(1rem,env(safe-area-inset-bottom))]"
             >
               {resolved === undefined ? null : (
                 <SettingsHostProvider
@@ -182,7 +183,7 @@ export function SettingsDialog({
                   </PluginErrorBoundary>
                 </SettingsHostProvider>
               )}
-            </div>
+            </ScrollArea>
           </div>
         </Dialog>
       )}
