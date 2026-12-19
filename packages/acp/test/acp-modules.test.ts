@@ -587,6 +587,88 @@ test('turn hold — the process exiting with work open closes it as cancelled, n
   assert.deepEqual(proc.openTasks(), []);
 });
 
+test('turn hold — dead tracked background task closes immediately on prompt settle', {
+  timeout: 5_000,
+}, async () => {
+  const { proc, push } = fakeTurnProc();
+  push({ type: 'task.started', taskId: 'sh-done' });
+  let dead = ['sh-done'];
+  (proc as AcpProcess).deadTasks = () => {
+    const out = dead.filter((id) => proc.openTasks().includes(id));
+    dead = [];
+    return out;
+  };
+  (proc as AcpProcess).taskPollMs = () => 15;
+
+  const start = Date.now();
+  const events: AgentEvent[] = [];
+  for await (const event of streamPromptTurn({
+    proc,
+    sessionId: 's1',
+    content: [],
+    label: 'fake',
+    holds: { subagentMs: 60_000, backgroundTaskMs: 60_000, tailQuietMs: 10, backgroundTailQuietMs: 20 },
+  })) {
+    events.push(event);
+  }
+  const elapsed = Date.now() - start;
+
+  assert.ok(elapsed < 1_000, `expected prompt settle without waiting for ceiling, took ${elapsed}ms`);
+  assert.ok(
+    events.some((e) => e.type === 'task.finished' && e.taskId === 'sh-done' && e.status === 'ok'),
+    `expected ok finish for exited task in: ${JSON.stringify(events)}`,
+  );
+  assert.ok(
+    !events.some((e) => e.type === 'notice'),
+    'exited task must not emit a cancelled/ceiling warning notice',
+  );
+  assert.deepEqual(proc.openTasks(), []);
+});
+
+test('turn hold — polls tracked background task until it exits, then catches late wake', {
+  timeout: 5_000,
+}, async () => {
+  const { proc, push } = fakeTurnProc();
+  push({ type: 'task.started', taskId: 'sh-live' });
+  let alive = true;
+  setTimeout(() => {
+    alive = false;
+  }, 45);
+  (proc as AcpProcess).deadTasks = () => (!alive && proc.openTasks().includes('sh-live') ? ['sh-live'] : []);
+  (proc as AcpProcess).taskPollMs = () => 15;
+
+  // Simulate opencode waking shortly after the shell process exits.
+  setTimeout(() => {
+    push({ type: 'text.delta', text: 'all done after shell exit' });
+  }, 65);
+
+  const start = Date.now();
+  const events: AgentEvent[] = [];
+  for await (const event of streamPromptTurn({
+    proc,
+    sessionId: 's1',
+    content: [],
+    label: 'fake',
+    holds: { subagentMs: 60_000, backgroundTaskMs: 60_000, tailQuietMs: 10, backgroundTailQuietMs: 80 },
+  })) {
+    events.push(event);
+  }
+  const elapsed = Date.now() - start;
+
+  assert.ok(elapsed < 1_000, `expected prompt to end shortly after wake, took ${elapsed}ms`);
+  const finishedAt = events.findIndex(
+    (e) => e.type === 'task.finished' && e.taskId === 'sh-live' && e.status === 'ok',
+  );
+  const wakeAt = events.findIndex(
+    (e) => e.type === 'text.delta' && e.text.includes('all done after shell exit'),
+  );
+  const completedAt = events.findLastIndex((e) => e.type === 'turn.completed');
+  assert.ok(finishedAt >= 0, `expected task.finished in: ${JSON.stringify(events)}`);
+  assert.ok(wakeAt > finishedAt, `expected wake text after task.finished: ${JSON.stringify(events)}`);
+  assert.ok(completedAt > wakeAt, `expected turn.completed after wake text: ${JSON.stringify(events)}`);
+  assert.deepEqual(proc.openTasks(), []);
+});
+
 // --- inbound ---------------------------------------------------------------
 
 const permission = (id: number): RpcMessage => ({

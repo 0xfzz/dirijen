@@ -20,7 +20,13 @@
  */
 
 import type { AdapterCtx, AgentEvent, RunOptions } from '@dirijen/protocol/adapter';
-import type { CompactSpec, ElicitationSpec, ModeLaunchSpec, SubagentChannelSpec } from './spec.ts';
+import type {
+  CompactSpec,
+  ElicitationSpec,
+  ModeLaunchSpec,
+  SubagentChannelSpec,
+  TaskLivenessSpec,
+} from './spec.ts';
 import {
   establishSession,
   extraModesFromLaunchSpec,
@@ -59,6 +65,8 @@ export interface AcpRunOptions
   compact?: Pick<CompactSpec, 'marker'>;
   /** Vendor `session/update` vocabulary this harness uses beyond ACP's own. */
   markers?: UpdateMarker[];
+  /** Optional liveness probe for background tasks without structured finish frames. */
+  taskLiveness?: TaskLivenessSpec;
   /** How this harness reports child (subagent) sessions, when it runs any. */
   subagents?: SubagentChannelSpec;
   /** How this harness asks the client to fill a form mid-turn. Omit for none. */
@@ -87,6 +95,7 @@ export type AcpHarnessOptions = Pick<
   | 'modeMap'
   | 'clientMeta'
   | 'markers'
+  | 'taskLiveness'
   | 'subagents'
   | 'elicitations'
   | 'mapConfigOptions'
@@ -154,6 +163,7 @@ export async function* runAcp(
     ...(opts.question !== undefined ? { question: opts.question } : {}),
     ...(opts.permissionFields !== undefined ? { permissionFields: opts.permissionFields } : {}),
     markers: markersOf(opts),
+    ...(opts.taskLiveness ? { taskLiveness: opts.taskLiveness } : {}),
     ...(opts.subagents ? { subagents: opts.subagents } : {}),
     ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
     ...(opts.mapConfigOptions ? { mapConfigOptions: opts.mapConfigOptions } : {}),

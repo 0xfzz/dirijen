@@ -46,6 +46,8 @@ export interface InboundOptions {
   elicitations?: Pick<ElicitationSpec, 'ask'>;
   /** The spec's config-option mapper, for `config_options_update` frames. */
   mapConfigOptions?: (source: unknown) => ConfigOption[];
+  /** Called with each `session/update` payload after its events have been emitted. */
+  onTaskUpdate?: (update: Record<string, unknown>) => void;
   log?: AdapterCtx['log'];
 }
 
@@ -157,6 +159,7 @@ export function createInboundHandler(
       return;
     }
     for (const event of eventsFromUpdate(update, marker, opts.mapConfigOptions)) emit(event);
+    if (update) opts.onTaskUpdate?.(update);
   };
 
   /**
@@ -177,6 +180,8 @@ export function createInboundHandler(
     }
     if (!frame) return;
     for (const event of frame.events) emit(withAgentId(event, frame.agentId));
+    const nested = obj(obj(params)?.['update']);
+    if (nested) opts.onTaskUpdate?.(nested);
   };
 
   /**

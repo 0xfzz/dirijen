@@ -22,6 +22,7 @@
  * is the same harness over a protocol that can. The exec spec (`opencodeSpec`) stays for
  * one-shot runs.
  */
+import { readFileSync } from 'node:fs';
 import {
   type AcpAdapterSpec,
   compactionEvents,
@@ -167,17 +168,54 @@ function updateTexts(record: Record<string, unknown>): string[] {
 }
 
 /**
- * opencode's backgrounded shell (verified live, `opencode acp` 2.x).
+ * opencode's backgrounded shell (verified live, `opencode acp` 2.4.3).
  *
- * A shell call that outlives its timeout completes with metadata
- * `{status: 'running', shellID, pid}` and content text "Command moved to the
- * background (shell ID: …)" — the command keeps running, the agent ends its
- * turn, and when the command finishes opencode resumes the agent, emitting
- * an unsolicited chunk starting "Background command completed:" that names
- * the output but not the shell. The start therefore carries the id; the
- * finish deliberately carries none, and the transport resolves it to the
- * oldest open task.
+ * A shell call that runs with `background: true` (or outlives its timeout)
+ * completes with metadata `{status: 'running', shellID, pid}` and content text
+ * "Command moved to the background (shell ID: …)". When the command finishes,
+ * opencode feeds `<background-result>` internally as a synthetic message and
+ * resumes the agent — emitting NO structured finish frame over ACP.
+ *
+ * `backgroundFromMarker` still recognises a chunk starting
+ * "Background command completed|failed|finished|exited" when present, and
+ * `opencodeTaskPid` + `isProcessAlive` let the ACP transport close shells
+ * whose OS process has already exited (including shells that finished before
+ * `session/prompt` replied) instead of holding the turn open for 30 minutes.
  */
+export function opencodeTaskPid(update: Record<string, unknown>): { taskId: string; pid: number } | null {
+  if (str(update['sessionUpdate']) !== 'tool_call_update' || str(update['status']) !== 'completed') {
+    return null;
+  }
+  if (update['kind'] !== undefined && update['kind'] !== 'execute') return null;
+  const meta = obj(obj(update['rawOutput'])?.['metadata']);
+  if (str(meta?.['status']) !== 'running') return null;
+  const taskId = str(meta?.['shellID']);
+  const pid = meta?.['pid'];
+  if (!taskId || typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return null;
+  return { taskId, pid };
+}
+
+/** Whether a local OS process is still running (treats Linux zombie/dead states as exited). */
+export function isProcessAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | undefined)?.code === 'EPERM';
+  }
+  if (process.platform === 'linux') {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const closeParen = stat.lastIndexOf(')');
+      const state = closeParen >= 0 ? stat[closeParen + 2] : undefined;
+      if (state === 'Z' || state === 'X') return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function backgroundFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
   // `str()` (typeof-guarded), never `String(...)`: hostile wire values like
   // `{toString: false}` throw on coercion in some engines.
@@ -292,6 +330,9 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   // a `session_info_update` whose only payload is vendor metadata, and a shell
   // moved to the background is a completed tool call still running.
   markers: [retryFromMarker, backgroundFromMarker],
+  // opencode acp 2.4.3 never emits a structured finish frame when a background
+  // shell completes; track its reported PID so finished shells close promptly.
+  taskLiveness: { pidFromUpdate: opencodeTaskPid, isAlive: isProcessAlive },
 
   // Subagents run as child sessions on a channel of their own. Announcing it is
   // what makes them visible AND what keeps a turn open while they work: opencode

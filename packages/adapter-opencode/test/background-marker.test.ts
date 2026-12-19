@@ -6,7 +6,12 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backgroundFromMarker } from '../src/opencode-acp.ts';
+import {
+  backgroundFromMarker,
+  isProcessAlive,
+  opencodeAcpSpec,
+  opencodeTaskPid,
+} from '../src/opencode-acp.ts';
 
 test('a shell moved to the background opens its task from the running metadata', () => {
   const events = backgroundFromMarker({
@@ -107,4 +112,58 @@ test('ordinary frames are not background events', () => {
     null,
     'completed command with exit metadata must not start a background task from stdout text',
   );
+});
+
+test('opencodeTaskPid extracts shellID and pid only from running execute tool results', () => {
+  assert.deepEqual(
+    opencodeTaskPid({
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      kind: 'execute',
+      rawOutput: { metadata: { status: 'running', shellID: 'sh_abc123', pid: 4242 } },
+    }),
+    { taskId: 'sh_abc123', pid: 4242 },
+  );
+  assert.equal(
+    opencodeTaskPid({
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      kind: 'read',
+      rawOutput: { metadata: { status: 'running', shellID: 'sh_abc123', pid: 4242 } },
+    }),
+    null,
+  );
+  assert.equal(
+    opencodeTaskPid({
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      rawOutput: { metadata: { status: 'completed', shellID: 'sh_abc123', pid: 4242, exit: 0 } },
+    }),
+    null,
+  );
+  assert.equal(
+    opencodeTaskPid({
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      rawOutput: { metadata: { status: 'running', shellID: 'sh_abc123', pid: -1 } },
+    }),
+    null,
+  );
+  assert.equal(
+    opencodeTaskPid({
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      rawOutput: { metadata: { status: 'running', shellID: 'sh_abc123' } },
+    }),
+    null,
+  );
+  assert.ok(opencodeAcpSpec.taskLiveness, 'opencodeAcpSpec wires taskLiveness');
+});
+
+test('isProcessAlive detects current process as alive and bogus/exited PIDs as dead', () => {
+  assert.equal(isProcessAlive(process.pid), true);
+  assert.equal(isProcessAlive(0), false);
+  assert.equal(isProcessAlive(-5), false);
+  assert.equal(isProcessAlive(Number.NaN), false);
+  assert.equal(isProcessAlive(999_999_999), false);
 });

@@ -228,6 +228,7 @@ export async function openAcpSession(
     ...(harness.question !== undefined ? { question: harness.question } : {}),
     ...(harness.permissionFields !== undefined ? { permissionFields: harness.permissionFields } : {}),
     markers: markersOf(harness),
+    ...(harness.taskLiveness ? { taskLiveness: harness.taskLiveness } : {}),
     ...(harness.subagents ? { subagents: harness.subagents } : {}),
     ...(harness.elicitations ? { elicitations: harness.elicitations } : {}),
     ...(harness.mapConfigOptions ? { mapConfigOptions: harness.mapConfigOptions } : {}),

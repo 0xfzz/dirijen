@@ -159,6 +159,21 @@ export interface ElicitationSpec {
   ask: (params: unknown) => AttentionRequestDraft | null;
 }
 
+/**
+ * Optional per-task liveness probe for harnesses whose background tasks do
+ * not always emit a structured finish frame over ACP.
+ *
+ * `pidFromUpdate` extracts `{ taskId, pid }` from a `session/update` frame;
+ * the transport records it per process and polls `isAlive` after
+ * `session/prompt` settles so an exited task closes cleanly instead of holding
+ * the turn open until the full background hold ceiling.
+ */
+export interface TaskLivenessSpec {
+  pidFromUpdate: (update: Record<string, unknown>) => { taskId: string; pid: number } | null;
+  isAlive: (pid: number) => boolean;
+  pollMs?: number;
+}
+
 /** A harness that speaks ACP (JSON-RPC 2.0 over stdio). */
 export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
   /** e.g. `['mytool', 'acp']`. */
@@ -184,6 +199,11 @@ export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
    * events instead of `raw`, which a client can then actually show.
    */
   markers?: UpdateMarker[];
+  /**
+   * Optional liveness probe for background tasks whose harness may resume
+   * internally without emitting a structured finish frame over ACP.
+   */
+  taskLiveness?: TaskLivenessSpec;
   /**
    * Extra `initialize.clientCapabilities._meta`, announced verbatim.
    *

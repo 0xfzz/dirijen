@@ -13,7 +13,7 @@ import type {
   RunOptions,
 } from '@dirijen/protocol/adapter';
 import { DirijenError } from '@dirijen/protocol/adapter';
-import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
+import type { ElicitationSpec, SubagentChannelSpec, TaskLivenessSpec } from '../spec.ts';
 import { type EstablishedSession, sessionStartedEvent } from './handshake.ts';
 import { createInboundHandler } from './inbound.ts';
 import {
@@ -150,6 +150,8 @@ export interface AcpProcessOptions {
   permissionFields?: AcpPermissionFields;
   /** Vendor `session/update` vocabulary, applied on top of ACP's own handlers. */
   markers?: UpdateMarker[];
+  /** Optional liveness probe for background tasks without structured finish frames. */
+  taskLiveness?: TaskLivenessSpec;
   /** How the harness reports child (subagent) sessions, when it runs any. */
   subagents?: SubagentChannelSpec;
   /** How the harness asks for a filled form mid-turn, when it does. */
@@ -171,6 +173,10 @@ export interface AcpProcess {
   openTasks(): string[];
   /** Stop tracking background tasks (a turn gave up waiting for them, so they must not hold the next turn open). */
   forgetTasks(taskIds: readonly string[]): void;
+  /** Open tasks whose tracked OS process has already exited (when `taskLiveness` is configured). */
+  deadTasks?(): string[];
+  /** Polling interval for `deadTasks()`, or `undefined` when no open task has a tracked PID. */
+  taskPollMs?(): number | undefined;
 }
 
 /**
@@ -192,6 +198,22 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
   const queue = createEventQueue<AgentEvent>();
   const openSubagents = new Set<string>();
   const openTasks = new Set<string>();
+  const taskPids = new Map<string, number>();
+  const taskLiveness = opts.taskLiveness;
+  const taskPollMs = taskLiveness?.pollMs ?? DEFAULT_TASK_POLL_MS;
+  const onTaskUpdate = taskLiveness
+    ? (update: Record<string, unknown>): void => {
+        try {
+          const found = taskLiveness.pidFromUpdate(update);
+          if (!found || !openTasks.has(found.taskId)) return;
+          if (typeof found.pid === 'number' && Number.isSafeInteger(found.pid) && found.pid > 0) {
+            taskPids.set(found.taskId, found.pid);
+          }
+        } catch (error) {
+          ctx.log.debug({ msg: 'acp task pid extraction failed', error: String(error) });
+        }
+      }
+    : undefined;
 
   let exitCode: number | undefined;
   void child.exited.then((code) => {
@@ -210,6 +232,7 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
       ...(opts.subagents !== undefined ? { subagents: opts.subagents } : {}),
       ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
       ...(opts.mapConfigOptions ? { mapConfigOptions: opts.mapConfigOptions } : {}),
+      ...(onTaskUpdate ? { onTaskUpdate } : {}),
       log: ctx.log,
     },
     (event) => {
@@ -224,6 +247,7 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
       }
       trackSubagent(openSubagents, event);
       trackTask(openTasks, event);
+      if (event.type === 'task.finished' && event.taskId !== '') taskPids.delete(event.taskId);
       queue.push(event);
     },
   );
@@ -253,7 +277,33 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
     },
     openTasks: () => [...openTasks],
     forgetTasks: (taskIds) => {
-      for (const taskId of taskIds) openTasks.delete(taskId);
+      for (const taskId of taskIds) {
+        openTasks.delete(taskId);
+        taskPids.delete(taskId);
+      }
+    },
+    deadTasks: () => {
+      if (!taskLiveness || taskPids.size === 0) return [];
+      const dead: string[] = [];
+      for (const taskId of openTasks) {
+        const pid = taskPids.get(taskId);
+        if (pid === undefined) continue;
+        let alive = true;
+        try {
+          alive = taskLiveness.isAlive(pid);
+        } catch (error) {
+          ctx.log.debug({ msg: 'acp task liveness probe failed', error: String(error) });
+        }
+        if (!alive) dead.push(taskId);
+      }
+      return dead;
+    },
+    taskPollMs: () => {
+      if (!taskLiveness) return undefined;
+      for (const taskId of openTasks) {
+        if (taskPids.has(taskId)) return taskPollMs;
+      }
+      return undefined;
     },
   };
 }
@@ -356,6 +406,9 @@ const BACKGROUND_TASK_HOLD_MS = 30 * 60_000;
  * suffices after a reply would cut that continuation in half.
  */
 const BACKGROUND_TAIL_QUIET_MS = 3_000;
+
+/** Default interval between OS PID liveness checks for settled turns with tracked background tasks. */
+const DEFAULT_TASK_POLL_MS = 1_000;
 
 /**
  * Wait for the next queued event, the caller's abort, or `ms` — whichever first.
@@ -469,6 +522,15 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
       if (proc.exitCode() === undefined) {
         settledAt ??= Date.now();
         const held = Date.now() - settledAt;
+        // Close any background task whose OS process has already exited
+        // (harnesses such as opencode resume internally without emitting a
+        // structured finish frame over ACP).
+        const dead = proc.deadTasks?.() ?? [];
+        if (dead.length > 0) {
+          heldForBackground = true;
+          proc.forgetTasks(dead);
+          for (const taskId of dead) yield { type: 'task.finished', taskId, status: 'ok' };
+        }
         const children = proc.openSubagents();
         const tasks = proc.openTasks();
         if (tasks.length > 0) heldForBackground = true;
@@ -481,7 +543,10 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
         );
         if ((children.length > 0 || tasks.length > 0) && held < ceiling) {
           awaitingWake = true;
-          await waitForEvent(proc.queue, signal, ceiling - held);
+          const remaining = ceiling - held;
+          const pollMs = tasks.length > 0 ? proc.taskPollMs?.() : undefined;
+          const waitMs = pollMs !== undefined ? Math.min(remaining, pollMs) : remaining;
+          await waitForEvent(proc.queue, signal, waitMs);
           continue;
         }
         if (children.length === 0 && tasks.length === 0) {

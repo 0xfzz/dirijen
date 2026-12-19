@@ -91,6 +91,7 @@ function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: AdapterCtx): Acp
     ...(spec.compact ? { compact: spec.compact } : {}),
     ...(spec.permissions ? { modeMap: spec.permissions.modes } : {}),
     ...(spec.markers ? { markers: spec.markers } : {}),
+    ...(spec.taskLiveness ? { taskLiveness: spec.taskLiveness } : {}),
     // The spec's exclusions ride the mapper: an option the spec already
     // drives as the model or the mode must not reappear as generic config.
     mapConfigOptions: (source: unknown) =>

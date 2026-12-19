@@ -29,5 +29,6 @@ export type {
   ModesSpec,
   SubagentChannelSpec,
   SubagentFrame,
+  TaskLivenessSpec,
 } from './spec.ts';
 export * from './transport.ts';
