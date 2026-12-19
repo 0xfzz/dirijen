@@ -27,6 +27,13 @@ import {
   isAdapterManifest,
 } from '@dirijen/web-sdk/adapters';
 import { isPathInside } from '../files/fs-safety.ts';
+import {
+  EntryMissingError,
+  type HarnessDiscoveryFailure,
+  ManifestParseError,
+  ManifestReadError,
+  ManifestSchemaError,
+} from './errors.ts';
 import { isModuleFile } from './storage.ts';
 
 export type HarnessSourceType = AdapterSource;
@@ -66,12 +73,47 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-async function readJson(path: string): Promise<unknown> {
+type DiscoveryDiagnosticSink = (error: HarnessDiscoveryFailure) => void;
+
+type JsonReadResult =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: ManifestReadError | ManifestParseError };
+
+async function readJsonDetailed(path: string): Promise<JsonReadResult> {
+  let raw: string;
   try {
-    return JSON.parse(await readFile(path, 'utf8')) as unknown;
-  } catch {
-    return null;
+    raw = await readFile(path, 'utf8');
+  } catch (cause) {
+    return { ok: false, error: new ManifestReadError({ path, cause }) };
   }
+  try {
+    return { ok: true, value: JSON.parse(raw) as unknown };
+  } catch (cause) {
+    return { ok: false, error: new ManifestParseError({ path, cause }) };
+  }
+}
+
+function isNotFoundError(cause: unknown): boolean {
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    'code' in cause &&
+    (cause as { code?: unknown }).code === 'ENOENT'
+  );
+}
+
+function manifestSchemaReason(candidate: unknown): string {
+  if (!isRecord(candidate)) return 'expected a JSON object';
+  const missing: string[] = [];
+  if (typeof candidate['id'] !== 'string' || candidate['id'].trim() === '') missing.push('id');
+  if (typeof candidate['displayName'] !== 'string' || candidate['displayName'].trim() === '') {
+    missing.push('displayName');
+  }
+  if (candidate['contractVersion'] !== 2) missing.push('contractVersion: 2');
+  if (typeof candidate['entry'] !== 'string' || candidate['entry'].trim() === '') missing.push('entry');
+  return missing.length > 0
+    ? `missing or invalid fields: ${missing.join(', ')}`
+    : 'manifest failed validation';
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -135,26 +177,47 @@ async function resolvePackageEntry(
 /** Read a manifest from `dirijen.adapter.json`, else `package.json#dirijenAdapter`. */
 export async function readAdapterManifest(
   root: string,
+  onDiagnostic?: DiscoveryDiagnosticSink,
 ): Promise<{ manifest: DirijenAdapterManifest | null; pkg: Record<string, unknown> | null }> {
-  const pkgRaw = await readJson(join(root, 'package.json'));
-  const pkg = isRecord(pkgRaw) ? pkgRaw : null;
+  const pkgPath = join(root, 'package.json');
+  const pkgResult = await readJsonDetailed(pkgPath);
+  let pkg: Record<string, unknown> | null = null;
+  if (pkgResult.ok) {
+    pkg = isRecord(pkgResult.value) ? pkgResult.value : null;
+  } else if (pkgResult.error._tag === 'ManifestParseError' || !isNotFoundError(pkgResult.error.cause)) {
+    onDiagnostic?.(pkgResult.error);
+  }
 
   const manifestPath = join(root, MANIFEST_FILE);
   const hasManifestFile = await stat(manifestPath)
     .then((info) => info.isFile())
     .catch(() => false);
   if (hasManifestFile) {
-    const parsed = await readJson(manifestPath);
+    const parsedResult = await readJsonDetailed(manifestPath);
+    if (!parsedResult.ok) {
+      onDiagnostic?.(parsedResult.error);
+      return { manifest: null, pkg };
+    }
+    const parsed = parsedResult.value;
     const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
     if (isRecord(candidate) && isAdapterManifest(candidate)) {
       return { manifest: candidate, pkg };
     }
+    onDiagnostic?.(new ManifestSchemaError({ path: manifestPath, reason: manifestSchemaReason(candidate) }));
     return { manifest: null, pkg };
   }
 
   const declared = pkg?.[PACKAGE_MANIFEST_KEY];
-  if (isRecord(declared) && isAdapterManifest(declared)) {
-    return { manifest: declared, pkg };
+  if (declared !== undefined) {
+    if (isRecord(declared) && isAdapterManifest(declared)) {
+      return { manifest: declared, pkg };
+    }
+    onDiagnostic?.(
+      new ManifestSchemaError({
+        path: `${pkgPath}#${PACKAGE_MANIFEST_KEY}`,
+        reason: manifestSchemaReason(declared),
+      }),
+    );
   }
   return { manifest: null, pkg };
 }
@@ -169,6 +232,7 @@ export async function readAdapterManifest(
 export async function describeHarnessPath(
   path: string,
   source: HarnessSourceType,
+  onDiagnostic?: DiscoveryDiagnosticSink,
 ): Promise<DiscoveredHarness | null> {
   const info = await stat(path).catch(() => null);
   if (info === null) return null;
@@ -176,7 +240,7 @@ export async function describeHarnessPath(
   if (info.isFile()) {
     if (!isModuleFile(path)) return null;
     const root = dirname(path);
-    const { manifest, pkg } = await readAdapterManifest(root);
+    const { manifest, pkg } = await readAdapterManifest(root, onDiagnostic);
     return {
       id: manifest?.id ?? toAdapterId(basename(path, extname(path))),
       root,
@@ -188,27 +252,32 @@ export async function describeHarnessPath(
   }
 
   if (!info.isDirectory()) return null;
-  const { manifest, pkg } = await readAdapterManifest(path);
+  const { manifest, pkg } = await readAdapterManifest(path, onDiagnostic);
   const entryFromManifest = manifest?.entry === undefined ? null : resolve(path, manifest.entry);
   const entryPath = entryFromManifest ?? (await resolvePackageEntry(path, pkg));
-  if (entryPath === null) return null;
-  if ((await stat(entryPath).catch(() => null)) === null) return null;
+  if (entryPath === null || (await stat(entryPath).catch(() => null)) === null) {
+    if (manifest !== null) onDiagnostic?.(new EntryMissingError({ root: path }));
+    return null;
+  }
 
   const id =
     manifest?.id ?? (typeof pkg?.['name'] === 'string' ? toAdapterId(pkg['name']) : toAdapterId(path));
   return { id, root: path, source, manifest, entryPath, version: versionOf(pkg, manifest) };
 }
 
-async function discoverInSource(source: HarnessSource): Promise<DiscoveredHarness[]> {
+async function discoverInSource(
+  source: HarnessSource,
+  onDiagnostic?: DiscoveryDiagnosticSink,
+): Promise<DiscoveredHarness[]> {
   const found: DiscoveredHarness[] = [];
-  const direct = await describeHarnessPath(source.dir, source.type);
+  const direct = await describeHarnessPath(source.dir, source.type, onDiagnostic);
   if (direct !== null) return [direct];
 
   if (!(await isDirectory(source.dir))) return found;
   const entries = await readdir(source.dir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-    const candidate = await describeHarnessPath(join(source.dir, entry.name), source.type);
+    const candidate = await describeHarnessPath(join(source.dir, entry.name), source.type, onDiagnostic);
     if (candidate !== null) found.push(candidate);
   }
   return found;
@@ -233,8 +302,11 @@ function isWrapperPackageName(name: string): boolean {
  * Checking for a manifest keeps shared library packages (e.g. helper toolkits
  * under `packages/adapter-*`) from being discovered as broken harnesses.
  */
-async function isBuiltinAdapterPackage(dir: string): Promise<boolean> {
-  const { manifest, pkg } = await readAdapterManifest(dir);
+async function isBuiltinAdapterPackage(
+  dir: string,
+  onDiagnostic?: DiscoveryDiagnosticSink,
+): Promise<boolean> {
+  const { manifest, pkg } = await readAdapterManifest(dir, onDiagnostic);
   if (pkg?.['dirijenExample'] === true) return false;
   return manifest !== null;
 }
@@ -246,20 +318,20 @@ async function isBuiltinAdapterPackage(dir: string): Promise<boolean> {
  * an installed app they are `node_modules/@dirijen/adapter-*`. Both are scanned
  * because both layouts are real, and neither is assumed.
  */
-async function builtinCandidates(root: string): Promise<string[]> {
+async function builtinCandidates(root: string, onDiagnostic?: DiscoveryDiagnosticSink): Promise<string[]> {
   const dirs: string[] = [];
   const packages = join(root, 'packages');
   for (const entry of await readdir(packages, { withFileTypes: true }).catch(() => [])) {
     if (!entry.isDirectory() || !isWrapperPackageName(entry.name)) continue;
     const dir = join(packages, entry.name);
-    if (!(await isBuiltinAdapterPackage(dir))) continue;
+    if (!(await isBuiltinAdapterPackage(dir, onDiagnostic))) continue;
     dirs.push(dir);
   }
   const scoped = join(root, 'node_modules', '@dirijen');
   for (const entry of await readdir(scoped, { withFileTypes: true }).catch(() => [])) {
     if (!isWrapperPackageName(entry.name)) continue;
     const dir = join(scoped, entry.name);
-    if (!(await isBuiltinAdapterPackage(dir))) continue;
+    if (!(await isBuiltinAdapterPackage(dir, onDiagnostic))) continue;
     dirs.push(dir);
   }
   return dirs;
@@ -275,13 +347,17 @@ async function builtinCandidates(root: string): Promise<string[]> {
  */
 const HOST_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-export async function findBuiltinRoot(start: string, hostRoot = HOST_PACKAGE_ROOT): Promise<string> {
+export async function findBuiltinRoot(
+  start: string,
+  hostRoot = HOST_PACKAGE_ROOT,
+  onDiagnostic?: DiscoveryDiagnosticSink,
+): Promise<string> {
   // Check caller `cwd` ancestors first so an embedded/local workspace overrides,
   // then fall back to where `@dirijen/web` itself is installed.
   for (const seed of [start, hostRoot]) {
     let dir = resolve(seed);
     for (let depth = 0; depth < 4; depth += 1) {
-      if ((await builtinCandidates(dir)).length > 0) return dir;
+      if ((await builtinCandidates(dir, onDiagnostic)).length > 0) return dir;
       const parent = dirname(dir);
       if (parent === dir) break;
       dir = parent;
@@ -332,7 +408,11 @@ export function defaultHarnessSources(options: HarnessDiscoveryOptions): Harness
  */
 export async function discoverHarnesses(
   sources: readonly HarnessSource[],
-  options: { readonly cwd?: string; readonly noDefaultAdapters?: boolean } = {},
+  options: {
+    readonly cwd?: string;
+    readonly noDefaultAdapters?: boolean;
+    readonly onDiagnostic?: DiscoveryDiagnosticSink;
+  } = {},
 ): Promise<DiscoveredHarness[]> {
   const byId = new Map<string, DiscoveredHarness>();
 
@@ -348,13 +428,17 @@ export async function discoverHarnesses(
   };
 
   for (const source of sources) {
-    for (const candidate of await discoverInSource(source)) keep(candidate);
+    for (const candidate of await discoverInSource(source, options.onDiagnostic)) keep(candidate);
   }
 
   if (options.noDefaultAdapters !== true) {
-    const builtinRoot = await findBuiltinRoot(options.cwd ?? process.cwd());
-    for (const dir of await builtinCandidates(builtinRoot)) {
-      const candidate = await describeHarnessPath(dir, 'builtin');
+    const builtinRoot = await findBuiltinRoot(
+      options.cwd ?? process.cwd(),
+      HOST_PACKAGE_ROOT,
+      options.onDiagnostic,
+    );
+    for (const dir of await builtinCandidates(builtinRoot, options.onDiagnostic)) {
+      const candidate = await describeHarnessPath(dir, 'builtin', options.onDiagnostic);
       if (candidate !== null) keep(candidate);
     }
   }

@@ -9,13 +9,15 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createServerHookPipeline } from '@dirijen/web-sdk/server';
+import { Cause, Effect, Exit, Option } from 'effect';
 import { startServer } from '../server.ts';
 import { discoverHarnesses } from '../src/server/harnesses/discovery.ts';
+import { loadHarnessEffect } from '../src/server/harnesses/loader.ts';
 
 /**
  * A harness package as a BYO author would write it: a manifest, two icons, and
@@ -659,4 +661,97 @@ test('discoverHarnesses skips builtin adapter-* packages without a manifest', as
     builtins.map((entry) => entry.id),
     ['valid'],
   );
+});
+
+test('discovery reports a structured diagnostic for a malformed dirijen.adapter.json', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-diag-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'broken'), { recursive: true });
+  await writeFile(join(root, 'broken', 'dirijen.adapter.json'), '{ not json');
+  await mkdir(join(root, 'incomplete'), { recursive: true });
+  await writeFile(join(root, 'incomplete', 'dirijen.adapter.json'), JSON.stringify({ id: 'x' }));
+
+  const tags: string[] = [];
+  const found = await discoverHarnesses([{ type: 'workspace', dir: root }], {
+    noDefaultAdapters: true,
+    onDiagnostic: (failure) => tags.push(failure._tag),
+  });
+  assert.deepEqual(found, []);
+  assert.ok(tags.includes('ManifestParseError'), `expected parse diagnostic, got ${tags.join(',')}`);
+  assert.ok(tags.includes('ManifestSchemaError'), `expected schema diagnostic, got ${tags.join(',')}`);
+});
+
+test('loadHarnessEffect separates typed load failures from defects', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-load-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'empty.mjs'), 'export const nothing = 1;\n');
+  await writeFile(join(root, 'throws.mjs'), "export function createAdapter() { throw new Error('boom'); }\n");
+  const base = { root, source: 'workspace' as const, manifest: null, version: '0.0.0' };
+
+  const missing = await Effect.runPromiseExit(
+    loadHarnessEffect({ ...base, id: 'empty', entryPath: join(root, 'empty.mjs') }),
+  );
+  assert.ok(Exit.isFailure(missing));
+  const missingErr = Cause.findErrorOption(missing.cause);
+  assert.ok(Option.isSome(missingErr) && missingErr.value._tag === 'HarnessExportMissingError');
+
+  const factory = await Effect.runPromiseExit(
+    loadHarnessEffect({ ...base, id: 'throws', entryPath: join(root, 'throws.mjs') }),
+  );
+  assert.ok(Exit.isFailure(factory));
+  const factoryErr = Cause.findErrorOption(factory.cause);
+  assert.ok(Option.isSome(factoryErr) && factoryErr.value._tag === 'HarnessFactoryError');
+
+  const escaped = await Effect.runPromiseExit(
+    loadHarnessEffect({ ...base, id: 'esc', entryPath: '/etc/hostname' }),
+  );
+  assert.ok(Exit.isFailure(escaped));
+  const escapedErr = Cause.findErrorOption(escaped.cause);
+  assert.ok(Option.isSome(escapedErr) && escapedErr.value._tag === 'HarnessEntryEscapedError');
+});
+
+test('a failed overwrite install restores the previous working harness', async (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip('root can read chmod 000 files');
+    return;
+  }
+  const base = await mkdtemp(join(tmpdir(), 'dirijen-rollback-'));
+  const adaptersDir = join(base, 'adapters');
+  await mkdir(adaptersDir, { recursive: true });
+  const good = join(base, 'good');
+  const bad = join(base, 'bad');
+  await writeHarness(good, { id: 'roll' });
+  await writeHarness(bad, { id: 'roll' });
+  const unreadable = join(bad, 'assets', 'secret.bin');
+  await writeFile(unreadable, 'x');
+  await chmod(unreadable, 0o000);
+  const server = await bootHarnessServer(adaptersDir);
+  t.after(async () => {
+    await chmod(unreadable, 0o600).catch(() => undefined);
+    await server.close();
+    await rm(base, { recursive: true, force: true });
+  });
+
+  const first = await json(`${server.url}/api/adapters/install`, {
+    method: 'POST',
+    body: JSON.stringify({ source: good }),
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+
+  const second = await json<{ error?: { code?: string } }>(`${server.url}/api/adapters/install`, {
+    method: 'POST',
+    body: JSON.stringify({ source: bad, overwrite: true }),
+  });
+  assert.equal(second.status, 500, JSON.stringify(second.body));
+
+  const listed = await json<Array<Record<string, unknown>>>(`${server.url}/api/adapters`);
+  assert.ok(
+    listed.body.some((info) => info['id'] === 'roll'),
+    'previous adapter must be re-registered after rollback',
+  );
+  const userDir = join(base, 'user-adapters');
+  const leftovers = (await readdir(userDir)).filter(
+    (name) => name.includes('.rollback-') || name.includes('.staging-'),
+  );
+  assert.deepEqual(leftovers, []);
 });

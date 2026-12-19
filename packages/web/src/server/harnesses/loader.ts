@@ -17,8 +17,18 @@
 
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
 import type { AgentAdapter } from '@dirijen/protocol';
+import { Cause, Effect, Exit, Option } from 'effect';
 import { importContainedModule, resolveContainedEntry } from '../shared/module-loader.ts';
 import type { DiscoveredHarness } from './discovery.ts';
+import {
+  formatHarnessLoadFailure,
+  HarnessAmbiguousExportError,
+  HarnessEntryEscapedError,
+  HarnessExportMissingError,
+  HarnessFactoryError,
+  type HarnessLoadFailure,
+  HarnessModuleImportError,
+} from './errors.ts';
 
 export function isAdapter(value: unknown): value is AgentAdapter {
   return (
@@ -61,6 +71,68 @@ export class HarnessLoadError extends Error {
 }
 
 /**
+ * Typed Effect loader for one harness.
+ *
+ * Returns a closed `HarnessLoadFailure` union for expected load/validation
+ * failures while letting unexpected host defects propagate as `Die`.
+ */
+export function loadHarnessEffect(
+  harness: DiscoveredHarness,
+  settings: Record<string, unknown> = {},
+): Effect.Effect<LoadedHarness, HarnessLoadFailure> {
+  return Effect.gen(function* () {
+    const entryPath = resolveContainedEntry(harness.root, harness.entryPath);
+    if (entryPath === null) {
+      return yield* Effect.fail(
+        new HarnessEntryEscapedError({ harnessId: harness.id, entryPath: harness.entryPath }),
+      );
+    }
+
+    const mod = yield* Effect.tryPromise({
+      try: () => importContainedModule<HarnessModule>(entryPath),
+      catch: (cause) => new HarnessModuleImportError({ harnessId: harness.id, entryPath, cause }),
+    });
+
+    const fromFactory =
+      typeof mod.createAdapter === 'function'
+        ? yield* Effect.tryPromise({
+            try: async () => (mod.createAdapter as (opts: unknown) => unknown)(settings),
+            catch: (cause) => new HarnessFactoryError({ harnessId: harness.id, cause }),
+          })
+        : undefined;
+    const adapter = toAdapter(fromFactory);
+    if (adapter !== null) return { adapter, entryPath };
+
+    const fallback =
+      typeof mod.default === 'function'
+        ? yield* Effect.tryPromise({
+            try: async () => (mod.default as (opts: unknown) => unknown)(settings),
+            catch: (cause) => new HarnessFactoryError({ harnessId: harness.id, cause }),
+          })
+        : mod.default;
+    const exported = Array.isArray(fallback) ? fallback : [fallback];
+    const adapters = exported
+      .map(toAdapter)
+      .filter((candidate): candidate is AgentAdapter => candidate !== null);
+
+    if (adapters.length === 0) {
+      return yield* Effect.fail(new HarnessExportMissingError({ harnessId: harness.id }));
+    }
+    if (adapters.length > 1) {
+      const match = adapters.find((candidate) => candidate.id === harness.id);
+      if (match !== undefined) return { adapter: match, entryPath };
+      return yield* Effect.fail(
+        new HarnessAmbiguousExportError({
+          harnessId: harness.id,
+          candidateIds: adapters.map((candidate) => candidate.id),
+        }),
+      );
+    }
+    return { adapter: adapters[0] as AgentAdapter, entryPath };
+  });
+}
+
+/**
  * Import one harness and produce its `AgentAdapter`.
  *
  * `settings` is the operator's configuration (`binary`, `extraArgs`, plus any
@@ -71,47 +143,11 @@ export async function loadHarness(
   harness: DiscoveredHarness,
   settings: Record<string, unknown> = {},
 ): Promise<LoadedHarness> {
-  const entryPath = resolveContainedEntry(harness.root, harness.entryPath);
-  if (entryPath === null) {
-    throw new HarnessLoadError(harness.id, `'${harness.id}' entry is missing or escapes its package root`);
+  const exit = await Effect.runPromiseExit(loadHarnessEffect(harness, settings));
+  if (Exit.isSuccess(exit)) return exit.value;
+  const expected = Cause.findErrorOption(exit.cause);
+  if (Option.isSome(expected)) {
+    throw new HarnessLoadError(harness.id, formatHarnessLoadFailure(expected.value));
   }
-
-  let mod: HarnessModule;
-  try {
-    mod = await importContainedModule<HarnessModule>(entryPath);
-  } catch (error) {
-    throw new HarnessLoadError(harness.id, error instanceof Error ? error.message : String(error));
-  }
-
-  const fromFactory =
-    typeof mod.createAdapter === 'function'
-      ? await (mod.createAdapter as (opts: unknown) => unknown)(settings)
-      : undefined;
-  const adapter = toAdapter(fromFactory);
-  if (adapter !== null) return { adapter, entryPath };
-
-  const fallback =
-    typeof mod.default === 'function'
-      ? await (mod.default as (opts: unknown) => unknown)(settings)
-      : mod.default;
-  const exported = Array.isArray(fallback) ? fallback : [fallback];
-  const adapters = exported
-    .map(toAdapter)
-    .filter((candidate): candidate is AgentAdapter => candidate !== null);
-
-  if (adapters.length === 0) {
-    throw new HarnessLoadError(
-      harness.id,
-      `'${harness.id}' exports no adapter: expected createAdapter(), or a default adapter / exec spec`,
-    );
-  }
-  if (adapters.length > 1) {
-    const match = adapters.find((candidate) => candidate.id === harness.id);
-    if (match !== undefined) return { adapter: match, entryPath };
-    throw new HarnessLoadError(
-      harness.id,
-      `'${harness.id}' exports ${adapters.length} adapters (${adapters.map((a) => a.id).join(', ')}); none matches the manifest id`,
-    );
-  }
-  return { adapter: adapters[0] as AgentAdapter, entryPath };
+  throw Cause.squash(exit.cause);
 }
