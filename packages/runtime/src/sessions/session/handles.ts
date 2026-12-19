@@ -26,6 +26,8 @@ export interface HandlePoolOptions {
   idleHandleTtlMs?: number;
   /** Handles that must never be evicted (a running turn, blocking attention, …). */
   isPinned?: (sessionId: string) => boolean;
+  /** Per-session in-memory launch overrides (`env` / `addDirs`). */
+  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
 }
 
 export type LiveHandleField = 'model' | 'mode' | 'effort';
@@ -69,8 +71,27 @@ async function syncHandleField(
   return true;
 }
 
+/** Per-session launch overrides kept in memory (never persisted with the session row). */
+export interface SessionLaunchOverride {
+  readonly env?: Readonly<Record<string, string>>;
+  readonly addDirs?: readonly string[];
+}
+
+/** Merge the runtime-wide env with one session's in-memory override (override wins). */
+export function mergeLaunchEnv(
+  base: Record<string, string> | undefined,
+  override: Readonly<Record<string, string>> | undefined,
+): Record<string, string> | undefined {
+  if (base === undefined && override === undefined) return undefined;
+  return { ...(base ?? {}), ...(override ?? {}) };
+}
+
 /** The launch facts of a session, as a long-lived handle is opened with them. */
-export function launchFor(session: Session, env: Record<string, string> | undefined): SessionLaunch {
+export function launchFor(
+  session: Session,
+  env: Record<string, string> | undefined,
+  addDirs?: readonly string[],
+): SessionLaunch {
   return {
     sessionId: session.id,
     cwd: session.cwd,
@@ -80,8 +101,18 @@ export function launchFor(session: Session, env: Record<string, string> | undefi
     ...(session.nativeId !== null ? { resume: session.nativeId } : {}),
     ...(session.forkFrom !== null ? { fork: session.forkFrom } : {}),
     ...(session.mcpServers !== undefined ? { mcpServers: session.mcpServers } : {}),
+    ...(addDirs !== undefined ? { addDirs: [...addDirs] } : {}),
     ...(env !== undefined ? { env } : {}),
   };
+}
+
+/** Build a session launch with its in-memory env/addDirs overrides applied. */
+export function effectiveLaunch(
+  session: Session,
+  env: Record<string, string> | undefined,
+  override: SessionLaunchOverride | undefined,
+): SessionLaunch {
+  return launchFor(session, mergeLaunchEnv(env, override?.env), override?.addDirs);
 }
 
 export interface HandlePool {
@@ -113,6 +144,8 @@ export function createHandlePool(
   const maxOpenHandles = Math.max(1, Math.floor(opts.maxOpenHandles ?? DEFAULT_MAX_OPEN_HANDLES));
   const idleHandleTtlMs = opts.idleHandleTtlMs ?? DEFAULT_IDLE_HANDLE_TTL_MS;
   const isPinned = (sessionId: string): boolean => opts.isPinned?.(sessionId) ?? false;
+  const launchOverrideFor = (sessionId: string): SessionLaunchOverride | undefined =>
+    opts.launchOverrides?.(sessionId);
 
   const touch = (entry: HandleEntry): void => {
     entry.lastUsedAt = ctx.clock.now();
@@ -297,7 +330,9 @@ export function createHandlePool(
     },
 
     async ensure(session, adapter) {
-      const entry = handles.get(session.id) ?? (await open(session, adapter, launchFor(session, env)));
+      const entry =
+        handles.get(session.id) ??
+        (await open(session, adapter, effectiveLaunch(session, env, launchOverrideFor(session.id))));
       touch(entry);
       return entry.handle;
     },
@@ -313,7 +348,8 @@ export function createHandlePool(
         return existing.handle;
       }
       if (!session.nativeId) return undefined;
-      return (await open(session, adapter, launchFor(session, env))).handle;
+      return (await open(session, adapter, effectiveLaunch(session, env, launchOverrideFor(session.id))))
+        .handle;
     },
 
     async applyLive(sessionId, field, value) {

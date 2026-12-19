@@ -394,7 +394,7 @@ test('recall is on demand — prompts without mentions never inject prior sessio
     const turn = await dirijen.sessions.prompt(current.id, 'continue auth token refresh single flight');
     assert.equal(turn.prompt, 'continue auth token refresh single flight');
     assert.equal(turn.text, 'reply: continue auth token refresh single flight');
-    assert.ok(!turn.text.includes('<recalled_sessions'));
+    assert.ok(!turn.text.includes('<dirijen_recalled_sessions'));
     const events = await dirijen.events.history({ sessionId: current.id });
     assert.equal(
       events.some((item) => item.stream === 'runtime' && item.event.type === 'recall.applied'),
@@ -447,7 +447,7 @@ test('explicit session mention — generic question gets brief overview, focused
       );
       assert.ok(generic.includes('brief view'));
       assert.ok(generic.includes('REFERENCED SESSION'));
-      assert.ok(generic.includes('<dirijen_recall_instructions>'));
+      assert.ok(generic.includes('<dirijen_recall_instructions scope="cwd">'));
       assert.ok(generic.includes('dirijen read'));
 
       await dirijen.sessions.prompt(target.id, 'dashboard prototype', {
@@ -463,7 +463,7 @@ test('explicit session mention — generic question gets brief overview, focused
       assert.ok(focused.includes('adaptive view'));
       assert.ok(focused.includes('dashboard prototype shipped'));
       assert.ok(
-        !focused.includes('<dirijen_recall_instructions>'),
+        !focused.includes('<dirijen_recall_instructions'),
         'capability instructions are injected once per session',
       );
 
@@ -571,7 +571,7 @@ test('steered follow-up injects recalled/mentioned context and annotates the ste
 
       assert.equal(steered.length, 1, 'the adapter received the steer');
       const outbound = steered[0] ?? '';
-      assert.ok(outbound.includes('<recalled_sessions'), 'steer carries recalled context');
+      assert.ok(outbound.includes('<dirijen_recalled_sessions'), 'steer carries recalled context');
       assert.ok(outbound.includes('finish: dashboard prototype shipped'));
       assert.ok(outbound.includes('REFERENCED SESSION'));
       assert.ok(outbound.includes(question));
@@ -750,7 +750,7 @@ test('explicit session mention — slow native transcript succeeds beyond defaul
           },
         ],
       });
-      assert.ok(turnSlow.text.includes('<recalled_sessions'), turnSlow.text);
+      assert.ok(turnSlow.text.includes('<dirijen_recalled_sessions'), turnSlow.text);
       assert.ok(turnSlow.text.includes('finish: slow native answer ready'), turnSlow.text);
       assert.ok(turnSlow.text.includes('native native-slow'), turnSlow.text);
 
@@ -764,7 +764,7 @@ test('explicit session mention — slow native transcript succeeds beyond defaul
           },
         ],
       });
-      assert.ok(turnEmpty.text.includes('<recalled_sessions'));
+      assert.ok(turnEmpty.text.includes('<dirijen_recalled_sessions'));
       assert.ok(turnEmpty.text.includes(`dirijen read ${importedEmpty.id} --view brief`));
     },
     { adapter },
@@ -826,7 +826,7 @@ test('explicit session mentions and stopword-only prompts do not auto-recall unr
 
     // Pure stopword prompt without explicit mention should not trigger auto-recall.
     const genericTurn = await dirijen.sessions.prompt(current.id, 'what is this');
-    assert.ok(!genericTurn.text.includes('<recalled_sessions'));
+    assert.ok(!genericTurn.text.includes('<dirijen_recalled_sessions'));
 
     // Explicit mention must include only the mentioned session — never unrelated auto-search hits.
     const explicitTurn = await dirijen.sessions.prompt(current.id, 'what is this optimization plan', {

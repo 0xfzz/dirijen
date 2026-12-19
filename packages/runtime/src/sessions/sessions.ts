@@ -77,7 +77,7 @@ import {
   requireCapability,
   requireDeclared,
 } from './session/guards.ts';
-import type { LiveHandleField } from './session/handles.ts';
+import type { LiveHandleField, SessionLaunchOverride } from './session/handles.ts';
 import { createLifecycle } from './session/lifecycle.ts';
 import { resolveSessionMcp } from './session/mcp.ts';
 import { createModelCatalog } from './session/models.ts';
@@ -112,6 +112,8 @@ export interface SessionsOptions {
   /** Optional plugin recall provider/ranker hooks. */
   recallProviders?: import('@dirijen/protocol').RecallProvider[];
   recallRankers?: import('@dirijen/protocol').RecallRanker[];
+  /** Optional dynamic memory-only launch env/addDirs resolver per session. */
+  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
 }
 
 export interface Sessions {
@@ -279,6 +281,9 @@ type CapabilityGate =
 export function createSessions(opts: SessionsOptions): Sessions {
   const { ctx, store, bus, router, registry, policy } = opts;
   const now = (): number => ctx.clock.now();
+  // Per-session launch env/addDirs live only in memory so secrets (leases) never
+  // touch core_sessions rows or event payloads.
+  const sessionLaunchOverrides = new Map<string, SessionLaunchOverride>();
 
   const lifecycle = createLifecycle({ ctx, store, bus, strict: opts.strict });
   const models = createModelCatalog({
@@ -304,6 +309,23 @@ export function createSessions(opts: SessionsOptions): Sessions {
     interactive: opts.interactive,
     ...(opts.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: opts.defaultTimeoutMs } : {}),
     ...(opts.env !== undefined ? { env: opts.env } : {}),
+    launchOverrides: (sessionId) => {
+      const providerOverride = opts.launchOverrides?.(sessionId);
+      const sessionOverride = sessionLaunchOverrides.get(sessionId);
+      const env: Record<string, string> = {
+        DIRIJEN_SESSION_ID: sessionId,
+        ...(providerOverride?.env ?? {}),
+        ...(sessionOverride?.env ?? {}),
+      };
+      const addDirs =
+        providerOverride?.addDirs !== undefined || sessionOverride?.addDirs !== undefined
+          ? [...(providerOverride?.addDirs ?? []), ...(sessionOverride?.addDirs ?? [])]
+          : undefined;
+      return {
+        env,
+        ...(addDirs !== undefined ? { addDirs } : {}),
+      };
+    },
     ...(opts.interruptGraceMs !== undefined ? { interruptGraceMs: opts.interruptGraceMs } : {}),
     ...(opts.maxOpenHandles !== undefined ? { maxOpenHandles: opts.maxOpenHandles } : {}),
     ...(opts.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: opts.idleHandleTtlMs } : {}),
@@ -535,8 +557,14 @@ export function createSessions(opts: SessionsOptions): Sessions {
       const adapter = registry.get(init.adapterId);
       assertLaunchable(adapter, init);
       const onNoAnswer = factory.resolveNoAnswer(adapter, init);
-      const session = register(factory.build(adapter, init, onNoAnswer));
-      return session;
+      const session = factory.build(adapter, init, onNoAnswer);
+      if (init.env !== undefined || init.addDirs !== undefined) {
+        sessionLaunchOverrides.set(session.id, {
+          ...(init.env !== undefined ? { env: { ...init.env } } : {}),
+          ...(init.addDirs !== undefined ? { addDirs: [...init.addDirs] } : {}),
+        });
+      }
+      return register(session);
     },
 
     get: lifecycle.require,
@@ -837,6 +865,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
     async close(id) {
       const session = lifecycle.require(id);
+      sessionLaunchOverrides.delete(session.id);
       queue.rejectSession(id, 'session closed');
       turns.abort(id, 'session closed');
       await turns.settled(id);

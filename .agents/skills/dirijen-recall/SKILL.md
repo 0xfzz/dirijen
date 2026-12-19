@@ -6,7 +6,7 @@ description: Explicit fallback only for searching earlier Dirijen sessions or ex
 # Dirijen Recall
 
 Recall is on demand: when the user mentions or drags a session into the composer,
-the runtime injects bounded, redacted `<recalled_sessions>` reference blocks with
+the runtime injects bounded, redacted `<dirijen_recalled_sessions>` reference blocks (`<session>` entries) with
 pointers like `[ses_abc:L120-L148]` into the full view. It never searches or
 injects unrelated sessions automatically. This skill is an optional deeper lookup
 path; no skill installation is required for mentions or for following injected

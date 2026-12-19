@@ -26,7 +26,13 @@ import type {
 import { DirijenError } from '@dirijen/protocol';
 import type { AttentionRouter } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
-import { createHandlePool, type LiveHandleField, launchFor } from './handles.ts';
+import {
+  createHandlePool,
+  effectiveLaunch,
+  type LiveHandleField,
+  launchFor,
+  type SessionLaunchOverride,
+} from './handles.ts';
 import type { Lifecycle } from './lifecycle.ts';
 import type { EventReducer } from './reducer.ts';
 
@@ -49,6 +55,8 @@ export interface TurnRunnerDeps {
   interactive: boolean;
   defaultTimeoutMs?: number;
   env?: Record<string, string>;
+  /** Per-session in-memory launch overrides (`env` / `addDirs`). */
+  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
   /** Called after a turn has fully finished, so a queued prompt can start. */
   onSettled?: (sessionId: string) => void;
   /** Overridable for tests; the production value is {@link INTERRUPT_GRACE_MS}. */
@@ -194,6 +202,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   const handlePool = createHandlePool(ctx, deps.env, {
     ...(deps.maxOpenHandles !== undefined ? { maxOpenHandles: deps.maxOpenHandles } : {}),
     ...(deps.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: deps.idleHandleTtlMs } : {}),
+    ...(deps.launchOverrides !== undefined ? { launchOverrides: deps.launchOverrides } : {}),
     isPinned: (sessionId) => {
       if (live.has(sessionId)) return true;
       let session: Session;
@@ -290,7 +299,11 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     signal: AbortSignal,
     attention: AttentionBinding,
   ): RunOptions => {
-    const { effort: _sessionEffort, model: _sessionModel, ...launch } = launchFor(session, deps.env);
+    const {
+      effort: _sessionEffort,
+      model: _sessionModel,
+      ...launch
+    } = effectiveLaunch(session, deps.env, deps.launchOverrides?.(session.id));
     return {
       ...launch,
       ...(model !== undefined ? { model } : {}),

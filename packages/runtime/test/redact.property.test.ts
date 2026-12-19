@@ -26,6 +26,8 @@ const SECRETS: readonly PlantedSecret[] = [
     forbidden: 'SYSIGnatureSegment123456',
   },
   { planted: 'AKIAIOSFODNN7SYNTHET', forbidden: 'AKIAIOSFODNN7SYNTHET' },
+  { planted: 'drj_agent_SYNTHETICtoken123456', forbidden: 'SYNTHETICtoken123456' },
+  { planted: 'drj_coord_SYNTHETICcoord123456', forbidden: 'SYNTHETICcoord123456' },
   { planted: 'password=SYNTHETICpasswordSegment99', forbidden: 'SYNTHETICpasswordSegment99' },
   {
     planted: 'https://user:SYNTHETICurlSegment@example.com',

@@ -24,6 +24,7 @@ export {
 } from '@dirijen/platform';
 export { REDACTED, redactSecrets } from './redact.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
+export type { SessionLaunchOverride } from './sessions/session/handles.ts';
 export { project } from './transcript.ts';
 export {
   buildSessionView,

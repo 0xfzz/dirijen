@@ -12,6 +12,7 @@ import { createBus } from './bus.ts';
 import { createFacade } from './facade.ts';
 import { createPolicy } from './policy.ts';
 import { createRegistry } from './registry.ts';
+import type { SessionLaunchOverride } from './sessions/session/handles.ts';
 import { createSessions } from './sessions/sessions.ts';
 import { createStore, defaultStateDir, type Store } from './store.ts';
 
@@ -23,6 +24,12 @@ export interface DirijenRuntimeOptions extends DirijenOptions {
   store?: Store;
   /** Optional runtime SQL driver overriding the default SQLite opener. */
   sqlDriver?: SqlDriver;
+  /**
+   * Optional dynamic memory-only launch env/addDirs resolver per session.
+   * Merged beneath per-session `create(init)` overrides so restarted hosts
+   * or adopted sessions receive fresh credentials without touching `dirijen.db`.
+   */
+  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
 }
 
 export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<Dirijen> {
@@ -78,6 +85,7 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     ...(opts.recall !== undefined ? { recall: opts.recall } : {}),
     ...(opts.recallProviders !== undefined ? { recallProviders: opts.recallProviders } : {}),
     ...(opts.recallRankers !== undefined ? { recallRankers: opts.recallRankers } : {}),
+    ...(opts.launchOverrides !== undefined ? { launchOverrides: opts.launchOverrides } : {}),
   });
 
   // A settled request leaves the session's pending list, so a UI badge clears.
