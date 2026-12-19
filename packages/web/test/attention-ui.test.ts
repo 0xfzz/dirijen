@@ -266,7 +266,10 @@ test('question card keeps step numbers without headers and a 40px mobile submit'
 
   const source = readSource('attention/question-card.tsx');
   assert.ok(!source.includes('border-transparent bg-accent'), 'selected choices keep a crisp border');
-  assert.ok(source.includes("selected ? 'bg-accent/65' : 'hover:bg-muted/40'"), 'selected choices use a crisp selection fill');
+  assert.ok(
+    source.includes("selected ? 'bg-accent/65' : 'hover:bg-muted/40'"),
+    'selected choices use a crisp selection fill',
+  );
   assert.ok(source.includes('requestSubmit'), 'free-text answers submit with ctrl/meta+Enter');
 });
 
