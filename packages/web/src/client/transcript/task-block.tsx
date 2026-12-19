@@ -1,12 +1,12 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, StatusBadge } from '@dirijen/web-sdk/ui';
+import { Badge, CollapsibleContent, CollapsibleTrigger, StatusBadge } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { formatElapsed } from '../thread/running-tasks.ts';
 import { lifecycleStatus } from './status.ts';
-import { TRANSCRIPT_BLOCK_CARD_CLASS } from './transcript-block-card.tsx';
+import { TranscriptBlockCollapsible } from './transcript-block-card.tsx';
 
 type TaskBlock = Extract<Block, { type: 'task' }>;
 
@@ -41,17 +41,13 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
   const now = useNowWhileRunning(isRunning);
   const elapsedMs = startedAt !== undefined && startedAt > 0 ? now - startedAt : undefined;
   return (
-    <Collapsible
+    <TranscriptBlockCollapsible
+      card={showAsCard}
+      failed={isFailed}
       data-block="task"
       data-status={block.status}
       data-task-id={block.taskId}
       defaultOpen={isFailed}
-      className={cn(
-        'group/root overflow-hidden transition-colors',
-        showAsCard
-          ? cn(TRANSCRIPT_BLOCK_CARD_CLASS, isFailed ? 'border-destructive-border' : 'border-border')
-          : 'rounded-lg data-[state=open]:border data-[state=open]:border-border data-[state=open]:bg-card',
-      )}
     >
       <CollapsibleTrigger
         disabled={!expandable}
@@ -87,7 +83,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
         ) : null}
       </CollapsibleTrigger>
       {expandable ? (
-        <CollapsibleContent className="border-t border-border/60">
+        <CollapsibleContent className="border-t border-border">
           <div className="space-y-2.5 p-3">
             {command !== undefined ? (
               <div className="space-y-1">
@@ -119,7 +115,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
             {hasOutput ? (
               <pre
                 data-no-swipe="true"
-                className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+                className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
               >
                 {block.output}
               </pre>
@@ -133,6 +129,6 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
           </div>
         </CollapsibleContent>
       ) : null}
-    </Collapsible>
+    </TranscriptBlockCollapsible>
   );
 }

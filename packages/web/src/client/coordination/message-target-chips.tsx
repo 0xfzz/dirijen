@@ -6,9 +6,7 @@
 
 import type { MessageCoordinationTarget } from '@dirijen/web-sdk';
 import { Button } from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
 import { UserSwitch } from '@phosphor-icons/react';
-import { referenceChipVariants } from '../composer/reference-chip.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { useShellActions } from '../lib/shell-actions.ts';
 import {
@@ -86,10 +84,7 @@ export function CoordinationTargetChips({
                 : `Attach ${target.name}${target.sessionId !== undefined ? ` · ${target.sessionId}` : ''}`
             }
             onClick={() => void openMention(target)}
-            className={cn(
-              referenceChipVariants({ tone: 'neutral', layout: 'bar' }),
-              'h-auto min-h-8 rounded-lg bg-card px-2.5 py-1 font-normal shadow-elev-1',
-            )}
+            className="inline-flex items-center border border-border text-foreground hover:bg-secondary transition-colors max-w-full gap-1.5 text-ui-xs h-auto min-h-8 rounded-lg bg-card px-2.5 py-1 font-normal shadow-elev-1"
           >
             {isSpawn ? (
               <ConnectedAgentAvatar id={target.profileId ?? target.name} size={28} animation="none" />

@@ -76,7 +76,7 @@ export function CompactionBlockView({
           role="alert"
           tabIndex={0}
           data-no-swipe="true"
-          className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-border/60 bg-muted/40 p-2 font-mono text-ui-2xs whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+          className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-border bg-muted/40 p-2 font-mono text-ui-2xs whitespace-pre-wrap text-foreground wrap-anywhere"
         >
           {recovered}
         </pre>

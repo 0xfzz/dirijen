@@ -108,7 +108,10 @@ export function OverviewPanel({
       copyable: true,
       copyValue: session.cwd,
     },
-    ...(gitContext?.repoRoot !== undefined && gitContext.relativeSubdir !== undefined
+    ...(gitContext?.repoRoot !== undefined &&
+    gitContext.repoRoot.trim() !== '' &&
+    gitContext.relativeSubdir !== undefined &&
+    gitContext.relativeSubdir.trim() !== ''
       ? [
           { label: 'Repo root', value: gitContext.repoRoot, copyable: true },
           { label: 'Subfolder', value: gitContext.relativeSubdir, copyable: true },

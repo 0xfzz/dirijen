@@ -346,7 +346,7 @@ export function GitDiffView({
                 : 'Click or drag line numbers to mention a range in your prompt.'}
             </div>
 
-            <section className="overflow-hidden rounded-lg border border-border/80 bg-background shadow-elev-1">
+            <section className="overflow-hidden rounded-lg border border-border bg-background shadow-elev-1">
               {sections.map(
                 ({
                   hunk,
@@ -364,8 +364,8 @@ export function GitDiffView({
                         data-ui="git-diff-gap-divider"
                         className={
                           isFirst
-                            ? 'flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
-                            : 'flex flex-wrap items-center justify-between gap-2 border-y border-border/60 bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
+                            ? 'flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
+                            : 'flex flex-wrap items-center justify-between gap-2 border-y border-border bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
                         }
                       >
                         {isFirst ? (
@@ -438,7 +438,7 @@ export function GitDiffView({
                       </div>
                     ) : null}
 
-                    <div className="flex items-center justify-between gap-2 border-y border-border/50 bg-muted/25 px-2.5 py-1 text-ui-2xs text-muted-foreground">
+                    <div className="flex items-center justify-between gap-2 border-y border-border-subtle bg-muted/25 px-2.5 py-1 text-ui-2xs text-muted-foreground">
                       <span className="min-w-0 truncate font-mono" title={hunk.context || hunk.header}>
                         {hunk.context ? (
                           <>
@@ -491,7 +491,7 @@ export function GitDiffView({
                     )}
 
                     {isLast && canExpandTrailingLines && (remainingAfter === null || remainingAfter > 0) ? (
-                      <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground">
+                      <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground">
                         <Button
                           type="button"
                           variant="ghost"

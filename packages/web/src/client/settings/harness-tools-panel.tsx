@@ -19,7 +19,7 @@ import {
 import { ArrowsClockwise, DownloadSimple, WarningCircle } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
-import { PaneHeading } from './pane-heading.tsx';
+import { SettingsPaneTemplate } from '../templates/index.ts';
 
 type IntegrationStatus = AdapterIntegrationsResponse['adapters'][number]['statuses'][number];
 
@@ -184,49 +184,49 @@ export function HarnessToolsPanel() {
     adapters.some((row) => row.statuses.find((entry) => entry.id === integration.id)?.supported === true);
 
   return (
-    <div data-ui="harness-tools" className="space-y-3">
-      <PaneHeading
-        title="Built-in harness tools"
-        description="Install Dirijen MCP servers and skills into every harness's global user config without copying files by hand."
-        action={
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={loading || installing !== null || app === null}
-              onClick={() => void refresh()}
-              className="h-7 gap-1.5 px-2 text-ui-2xs"
-            >
-              <ArrowsClockwise size={12} aria-hidden="true" />
-              <span>Refresh</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              data-ui="tools-install-all"
-              disabled={loading || installing !== null || app === null || adapters.length === 0}
-              onClick={() =>
-                void install(
-                  {},
-                  'all',
-                  hasWork
-                    ? 'Installed all built-in tools on every harness.'
-                    : 'Reapplied all built-in tools on every harness.',
-                )
-              }
-              className="h-7 gap-1.5 px-2 text-ui-2xs"
-            >
-              <DownloadSimple size={12} aria-hidden="true" />
-              <span>
-                {installing === 'all' ? 'Installing…' : hasWork ? 'Install all globally' : 'Reapply globally'}
-              </span>
-            </Button>
-          </div>
-        }
-      />
-
+    <SettingsPaneTemplate
+      data-ui="harness-tools"
+      className="space-y-3"
+      title="Built-in harness tools"
+      description="Install Dirijen MCP servers and skills into every harness's global user config without copying files by hand."
+      action={
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={loading || installing !== null || app === null}
+            onClick={() => void refresh()}
+            className="h-7 gap-1.5 px-2 text-ui-2xs"
+          >
+            <ArrowsClockwise size={12} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-ui="tools-install-all"
+            disabled={loading || installing !== null || app === null || adapters.length === 0}
+            onClick={() =>
+              void install(
+                {},
+                'all',
+                hasWork
+                  ? 'Installed all built-in tools on every harness.'
+                  : 'Reapplied all built-in tools on every harness.',
+              )
+            }
+            className="h-7 gap-1.5 px-2 text-ui-2xs"
+          >
+            <DownloadSimple size={12} aria-hidden="true" />
+            <span>
+              {installing === 'all' ? 'Installing…' : hasWork ? 'Install all globally' : 'Reapply globally'}
+            </span>
+          </Button>
+        </div>
+      }
+    >
       {integrations.length > 0 && kinds.length > 1 ? (
         <SegmentedControl
           aria-label="Harness tool kind"
@@ -256,7 +256,7 @@ export function HarnessToolsPanel() {
       ) : visibleIntegrations.length === 0 ? (
         <div className="text-ui-xs text-muted-foreground">No built-in tools of this kind.</div>
       ) : (
-        <ListFrame className="divide-y divide-border/60" data-ui="tools-list">
+        <ListFrame data-ui="tools-list">
           {visibleIntegrations.map((integration) => {
             const work = toolHasWork(integration);
             const supported = toolSupported(integration);
@@ -268,7 +268,7 @@ export function HarnessToolsPanel() {
                 data-integration-id={integration.id}
                 data-integration-kind={integration.kind}
               >
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/60 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border p-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-ui-sm font-medium text-foreground">{integration.title}</span>
@@ -311,7 +311,7 @@ export function HarnessToolsPanel() {
                   </Button>
                 </div>
 
-                <div className="divide-y divide-border/50">
+                <ListFrame variant="bare">
                   {adapters.map((row) => {
                     const status = statusFor(row.adapterId, integration.id);
                     const presentation = statusPresentation(status);
@@ -384,7 +384,7 @@ export function HarnessToolsPanel() {
                       </div>
                     );
                   })}
-                </div>
+                </ListFrame>
               </section>
             );
           })}
@@ -395,6 +395,6 @@ export function HarnessToolsPanel() {
         Installs write only to user-level harness configs and global skill folders; workspace repositories are
         never modified.
       </p>
-    </div>
+    </SettingsPaneTemplate>
   );
 }

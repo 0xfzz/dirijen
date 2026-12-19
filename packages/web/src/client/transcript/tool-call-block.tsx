@@ -1,11 +1,5 @@
 import type { Block } from '@dirijen/web-sdk';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  CopyButton,
-  StatusBadge,
-} from '@dirijen/web-sdk/ui';
+import { CollapsibleContent, CollapsibleTrigger, CopyButton, StatusBadge } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretRight,
@@ -21,7 +15,7 @@ import {
   Wrench,
 } from '@phosphor-icons/react';
 import { useMemo } from 'react';
-import { DisplayTarget } from '../display/adapter.tsx';
+import { DisplayTarget } from '../display/target.tsx';
 import { DiffStats, FileChangeSurface } from './code-highlight.tsx';
 import { stringifyUnknown } from './data.ts';
 import {
@@ -39,7 +33,7 @@ import {
   type ToolCallBlock,
   type ToolKind,
 } from './tool-call-summary.ts';
-import { TRANSCRIPT_BLOCK_CARD_CLASS } from './transcript-block-card.tsx';
+import { TranscriptBlockCollapsible } from './transcript-block-card.tsx';
 import { useChangeExtractors } from './use-change-extractors.ts';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
@@ -103,7 +97,7 @@ function Payload({ label, value }: { label: string; value: unknown }) {
       </div>
       <pre
         data-no-swipe="true"
-        className="max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border/70 bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+        className="max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
       >
         {text}
       </pre>
@@ -180,17 +174,13 @@ export function ToolCallBlockView({
         context: { compact: false },
       }}
       fallback={
-        <Collapsible
+        <TranscriptBlockCollapsible
+          card={showAsCard}
+          failed={isFailed}
           data-block="tool_call"
           data-status={block.status}
           data-file-tool={isFileChange ? (primaryChange?.mode ?? 'edit') : undefined}
           defaultOpen={isFailed}
-          className={cn(
-            'group/root overflow-hidden transition-colors',
-            showAsCard
-              ? cn(TRANSCRIPT_BLOCK_CARD_CLASS, isFailed ? 'border-destructive-border' : 'border-border')
-              : 'rounded-lg data-[state=open]:border data-[state=open]:border-border data-[state=open]:bg-card',
-          )}
         >
           <CollapsibleTrigger
             disabled={!hasBody}
@@ -214,7 +204,7 @@ export function ToolCallBlockView({
               {!showStatusBadge ? (
                 <Check
                   size={12}
-                  className="ml-1 inline-block align-[-1px] text-positive"
+                  className="ml-1 inline-block align-text-bottom text-positive"
                   aria-label={status.label}
                 />
               ) : null}
@@ -249,7 +239,7 @@ export function ToolCallBlockView({
             ) : null}
           </CollapsibleTrigger>
           {hasBody ? (
-            <CollapsibleContent className="space-y-2.5 border-t border-border/60 p-2.5">
+            <CollapsibleContent className="space-y-2.5 border-t border-border p-2.5">
               {hasRenderableChanges ? (
                 <div className="space-y-2.5">
                   {changeItems.map(({ entry, itemKey }) => (
@@ -271,7 +261,7 @@ export function ToolCallBlockView({
               )}
             </CollapsibleContent>
           ) : null}
-        </Collapsible>
+        </TranscriptBlockCollapsible>
       }
     />
   );

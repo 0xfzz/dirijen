@@ -63,30 +63,31 @@ export function PanelLauncher({
       data-ui="panel-launcher"
     >
       {pins.map((panel) => (
-        <Tooltip key={panel.id}>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={panel.ariaLabel}
-              aria-pressed={activePanel === panel.id}
-              data-ui="panel-launcher-pin-btn"
-              data-panel-id={panel.id}
-              onClick={() => onToggle(panel.id)}
-              className={cn(
-                'size-7 rounded-md touch-or-compact:size-9',
-                compact ? panel.pin?.compactClassName : panel.pin?.className,
-                activePanel === panel.id
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {panel.renderIcon(15)}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{panel.title}</TooltipContent>
-        </Tooltip>
+        <span key={panel.id} className={compact ? panel.pin?.compactClassName : panel.pin?.className}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={panel.ariaLabel}
+                aria-pressed={activePanel === panel.id}
+                data-ui="panel-launcher-pin-btn"
+                data-panel-id={panel.id}
+                onClick={() => onToggle(panel.id)}
+                className={cn(
+                  'size-7 rounded-md touch-or-compact:size-9',
+                  activePanel === panel.id
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {panel.renderIcon(15)}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{panel.title}</TooltipContent>
+          </Tooltip>
+        </span>
       ))}
 
       <Tooltip>

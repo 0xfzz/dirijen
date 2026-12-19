@@ -28,7 +28,7 @@ import { coordinationErrorCopy } from '../coordination/coordination-target-error
 import { useApp } from '../hooks/app-context.tsx';
 import { requestComposerMention } from '../lib/composer-mention.ts';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
-import { PaneHeading } from './pane-heading.tsx';
+import { SettingsPaneTemplate } from '../templates/index.ts';
 import { useSettingsHost } from './settings-host.tsx';
 
 const COST_OPTIONS: readonly { readonly value: CatalogCostTier; readonly label: string }[] = [
@@ -225,18 +225,18 @@ export function CoordinationCatalogPane() {
   };
 
   return (
-    <div data-slot="coordination-catalog" className="space-y-4">
-      <PaneHeading
-        title="Agent Catalog"
-        description="Pick a harness, model, and cost tier so spawned agents never use the wrong model."
-        action={
-          <Button type="button" variant="outline" size="xs" onClick={() => void refresh()} disabled={loading}>
-            <ArrowsClockwise size={13} aria-hidden="true" />
-            <span>Refresh</span>
-          </Button>
-        }
-      />
-
+    <SettingsPaneTemplate
+      slot="coordination-catalog"
+      className="space-y-4"
+      title="Agent Catalog"
+      description="Pick a harness, model, and cost tier so spawned agents never use the wrong model."
+      action={
+        <Button type="button" variant="outline" size="xs" onClick={() => void refresh()} disabled={loading}>
+          <ArrowsClockwise size={13} aria-hidden="true" />
+          <span>Refresh</span>
+        </Button>
+      }
+    >
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -247,13 +247,15 @@ export function CoordinationCatalogPane() {
         ref={formRef}
         onSubmit={(e) => void handleSave(e)}
         aria-label={editing ? `Edit profile ${editingId}` : 'Add catalog profile'}
-        className="space-y-3 rounded-lg bg-muted/25 p-3.5"
+        className="space-y-3 rounded-lg border border-border bg-surface-panel p-4"
       >
         <div className="grid grid-cols-1 gap-3 compact:grid-cols-2">
           <div className="space-y-1">
             <span className="block text-ui-xs font-medium text-muted-foreground">Harness</span>
             <Select
               aria-label="Harness"
+              searchable
+              searchPlaceholder="Search harnesses…"
               aria-invalid={adapterError !== null ? true : undefined}
               aria-describedby={adapterError === null ? undefined : 'catalog-harness-error'}
               value={adapterId}
@@ -286,6 +288,8 @@ export function CoordinationCatalogPane() {
             {selectedAdapter && selectedAdapter.models.length > 0 ? (
               <Select
                 aria-label="Model"
+                searchable
+                searchPlaceholder="Search models…"
                 value={model}
                 onValueChange={setModel}
                 placeholder="Select model"
@@ -591,6 +595,6 @@ export function CoordinationCatalogPane() {
           );
         })()}
       </div>
-    </div>
+    </SettingsPaneTemplate>
   );
 }

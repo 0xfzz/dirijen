@@ -9,11 +9,11 @@ import { type KeyboardEvent, useRef, useState } from 'react';
 import { Separator } from 'react-resizable-panels';
 
 const H_SEP_CLASS =
-  'group/sep relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-y-0 before:-inset-x-1.5 coarse:before:-inset-x-[22px] before:z-10 before:content-[""]';
+  'group/sep relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-y-0 before:-inset-x-1.5 coarse:before:-inset-x-5.5 before:z-10 before:content-[""]';
 const V_SEP_CLASS =
-  'group/sep relative flex h-px shrink-0 cursor-row-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-x-0 before:-inset-y-1.5 coarse:before:-inset-y-[22px] before:z-10 before:content-[""]';
+  'group/sep relative flex h-px shrink-0 cursor-row-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-x-0 before:-inset-y-1.5 coarse:before:-inset-y-5.5 before:z-10 before:content-[""]';
 const V_SEP_TOUCH_CLASS =
-  'group/sep relative flex h-5 shrink-0 cursor-row-resize items-center justify-center border-y border-border/50 bg-muted/30 transition-colors active:bg-brand/15 focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand/20 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-3 coarse:before:z-10 coarse:before:content-[""]';
+  'group/sep relative flex h-5 shrink-0 cursor-row-resize items-center justify-center border-y border-border-subtle bg-muted/30 transition-colors active:bg-brand/15 focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand/20 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-3 coarse:before:z-10 coarse:before:content-[""]';
 
 export interface ResizeHandleProps {
   /** Split direction: `'vertical'` stacks panes top/bottom; `'horizontal'` places them left/right. */

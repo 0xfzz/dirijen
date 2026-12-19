@@ -449,12 +449,12 @@ export function CrewWorld({
       data-narrow={narrow ? 'true' : undefined}
       data-connection={connected ? 'connected' : 'disconnected'}
       className={cn(
-        'crew-world relative w-full min-w-0 rounded-xl border border-border/70 bg-card/85 shadow-elev-2',
+        'crew-world relative w-full min-w-0 rounded-xl border border-border bg-card/85 shadow-elev-2',
         inSheet ? 'rounded-none border-x-0 shadow-none' : '',
         world.className,
       )}
     >
-      <div className="relative z-10 flex flex-nowrap items-center justify-between gap-2 border-b border-border/50 px-3 py-1.5">
+      <div className="relative z-10 flex flex-nowrap items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5">
         <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-hidden">
           <span className="min-w-0 truncate text-ui-xs font-semibold text-foreground">{title}</span>
           <Button
@@ -470,7 +470,7 @@ export function CrewWorld({
             }
             onClick={openNeeds}
             className={cn(
-              'max-w-[8rem] min-w-0 shrink hover:bg-muted/40',
+              'max-w-32 min-w-0 shrink hover:bg-muted/40',
               model.summary.needsYou > 0
                 ? 'border-warning-border bg-warning-soft text-warning'
                 : model.settled
@@ -492,7 +492,7 @@ export function CrewWorld({
               data-ui="crew-phase-pill"
               title={model.phaseLabel}
               onClick={() => interactions.onOpenAgentsPanel?.()}
-              className="hidden max-w-[11rem] shrink-0 border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted/60 @[520px]/thread:inline-flex"
+              className="hidden max-w-44 shrink-0 border-border bg-muted/40 text-muted-foreground hover:bg-muted/60 @[520px]/thread:inline-flex"
             >
               <span className="min-w-0 truncate">{model.phaseLabel}</span>
             </Button>
@@ -507,10 +507,10 @@ export function CrewWorld({
               title={model.budgetCue.label}
               onClick={() => interactions.onOpenAgentsPanel?.()}
               className={cn(
-                'hidden max-w-[9rem] shrink-0 border hover:bg-muted/50 @[520px]/thread:inline-flex',
+                'hidden max-w-36 shrink-0 border hover:bg-muted/50 @[520px]/thread:inline-flex',
                 model.budgetCue.urgent
                   ? 'border-warning-border bg-warning-soft text-warning'
-                  : 'border-border/70 bg-muted/40 text-muted-foreground',
+                  : 'border-border bg-muted/40 text-muted-foreground',
               )}
             >
               <span className="min-w-0 truncate">{model.budgetCue.label}</span>
@@ -558,7 +558,7 @@ export function CrewWorld({
         data-ui="crew-stage"
         onKeyDown={crewRovingKeyDown}
         onFocusCapture={crewRovingFocus}
-        className={cn('crew-stage relative w-full', inSheet ? 'h-[15rem]' : 'h-[12.5rem]')}
+        className={cn('crew-stage relative w-full', inSheet ? 'h-60' : 'h-50')}
       >
         <div className="crew-stage-backdrop pointer-events-none absolute inset-0" aria-hidden="true">
           {world.renderBackdrop !== undefined
@@ -662,7 +662,7 @@ export function CrewWorld({
         ) : null}
 
         {world.renderStageLayer !== undefined ? (
-          <div className="crew-stage-plugin-layer pointer-events-none absolute inset-0 z-[5]">
+          <div className="crew-stage-plugin-layer pointer-events-none absolute inset-0 z-5">
             {world.renderStageLayer({
               worldId: world.id,
               motion,

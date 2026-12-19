@@ -282,6 +282,7 @@ export function ParticipantTree({
               hover?.id === participant.id && hover.source !== 'sidebar'
                 ? 'bg-sidebar-accent/50 ring-1 ring-brand/40 ring-inset'
                 : '',
+              node.depth > 0 ? 'pl-(--tree-indent)' : '',
             )}
             data-hovered={hover?.id === participant.id ? 'true' : undefined}
             onPointerEnter={() => setParticipantHover(participant.id, 'sidebar')}
@@ -292,7 +293,11 @@ export function ParticipantTree({
               if (next !== null && event.currentTarget.contains(next)) return;
               clearParticipantHover(participant.id);
             }}
-            style={{ paddingLeft: node.depth > 0 ? `${node.depth * 16}px` : undefined }}
+            style={
+              node.depth > 0
+                ? ({ '--tree-indent': `${node.depth * 16}px` } as React.CSSProperties)
+                : undefined
+            }
           >
             {node.depth > 0
               ? Array.from({ length: node.depth }, (_, level) => (
@@ -300,8 +305,8 @@ export function ParticipantTree({
                     // biome-ignore lint/suspicious/noArrayIndexKey: fixed-depth tree guide rails
                     key={level}
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-0 bottom-0 w-px bg-border/50"
-                    style={{ left: `${level * 16 + 8}px` }}
+                    className="pointer-events-none absolute top-0 bottom-0 left-(--guide-x) w-px bg-border/50"
+                    style={{ '--guide-x': `${level * 16 + 8}px` } as React.CSSProperties}
                   />
                 ))
               : null}

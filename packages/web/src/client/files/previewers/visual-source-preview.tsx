@@ -62,7 +62,7 @@ function HtmlSandboxPreview({
         data-no-swipe="true"
         className="min-h-0 flex-1 overflow-auto overscroll-x-contain p-3"
       >
-        <div style={zoomStyleForScale(zoom.scale)} className="h-full min-h-[420px]">
+        <div style={zoomStyleForScale(zoom.scale)} className="h-full min-h-105">
           <iframe
             title={title}
             sandbox=""
@@ -217,7 +217,7 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
                   </pre>
                 )}
                 {outputs.length > 0 ? (
-                  <div className="mt-2 space-y-2 border-t border-border/70 pt-2">
+                  <div className="mt-2 space-y-2 border-t border-border pt-2">
                     {outputs.map(({ out, key: outKey }) => {
                       const png = joinNotebookField(out.data?.['image/png']);
                       if (png !== '') {

@@ -304,7 +304,7 @@ export function SelectionMentionAction() {
         type="button"
         variant="default"
         size="sm"
-        className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) max-w-[calc(100vw-24px)] gap-1.5 rounded-full shadow-elev-2"
+        className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) popover-max-w gap-1.5 rounded-full shadow-elev-2"
         style={
           {
             '--mention-top': `${target.top}px`,

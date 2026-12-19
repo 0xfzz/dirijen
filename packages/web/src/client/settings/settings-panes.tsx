@@ -14,7 +14,9 @@ import {
   Badge,
   Button,
   Kbd,
+  ListFrame,
   Overridable,
+  PaneHeading,
   SegmentedControl,
   Select,
   SelectItem,
@@ -32,6 +34,7 @@ import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { IS_APPLE_PLATFORM, modKeyLabel } from '../lib/platform.ts';
 import { PolicyPanel } from '../panels/policy-panel.tsx';
+import { SettingsPaneTemplate } from '../templates/index.ts';
 import {
   applyRegisteredThemeClasses,
   setRegisteredTheme,
@@ -47,7 +50,6 @@ import {
   savePaneSwipeMode,
 } from '../thread/pane-swipe-intent.ts';
 import { HarnessToolsPanel } from './harness-tools-panel.tsx';
-import { PaneHeading } from './pane-heading.tsx';
 import { useSettingsHost } from './settings-host.tsx';
 
 export function SettingRow({
@@ -82,9 +84,11 @@ export function GeneralSettingsPane() {
   };
 
   return (
-    <div className="space-y-4">
-      <PaneHeading title="General" description="Workspace navigation, touch gestures, and session account." />
-      <div className="divide-y divide-border/70">
+    <SettingsPaneTemplate
+      title="General"
+      description="Workspace navigation, touch gestures, and session account."
+    >
+      <ListFrame variant="bare">
         <SettingRow
           title="Touch page swipe"
           description="Control how horizontal swipes switch between open mobile panes."
@@ -135,8 +139,8 @@ export function GeneralSettingsPane() {
             }
           />
         ) : null}
-      </div>
-    </div>
+      </ListFrame>
+    </SettingsPaneTemplate>
   );
 }
 
@@ -197,12 +201,11 @@ export function RecallSettingsPane() {
   );
 
   return (
-    <div className="space-y-4">
-      <PaneHeading
-        title="Recall"
-        description="Sessions are recalled only when you mention or drag them into the composer."
-      />
-      <div className="divide-y divide-border/70">
+    <SettingsPaneTemplate
+      title="Recall"
+      description="Sessions are recalled only when you mention or drag them into the composer."
+    >
+      <ListFrame variant="bare">
         <SettingRow
           title="Context token budget"
           description="Total token budget for context attached to a mentioned session."
@@ -229,7 +232,7 @@ export function RecallSettingsPane() {
             )
           }
         />
-      </div>
+      </ListFrame>
       {saving ? <div className="text-ui-xs text-muted-foreground">Saving…</div> : null}
       {saved !== null ? (
         <div role="status" className="text-ui-xs text-muted-foreground">
@@ -241,19 +244,18 @@ export function RecallSettingsPane() {
           <AlertDescription className="text-ui-xs text-destructive">{error}</AlertDescription>
         </Alert>
       ) : null}
-    </div>
+    </SettingsPaneTemplate>
   );
 }
 
 export function ToolsSettingsPane() {
   return (
-    <div className="space-y-4">
-      <PaneHeading
-        title="Tools"
-        description="Install built-in Dirijen skills and MCP servers across every harness."
-      />
+    <SettingsPaneTemplate
+      title="Tools"
+      description="Install built-in Dirijen skills and MCP servers across every harness."
+    >
       <HarnessToolsPanel />
-    </div>
+    </SettingsPaneTemplate>
   );
 }
 
@@ -289,12 +291,11 @@ export function AppearanceSettingsPane() {
   };
 
   return (
-    <div className="space-y-4">
-      <PaneHeading
-        title="Appearance"
-        description="Adjust light/dark surfaces and installed extension themes."
-      />
-      <div className="divide-y divide-border/70">
+    <SettingsPaneTemplate
+      title="Appearance"
+      description="Adjust light/dark surfaces and installed extension themes."
+    >
+      <ListFrame variant="bare">
         <SettingRow
           title="Color mode"
           description="Match your operating system or lock Dirijen to light or dark surfaces."
@@ -340,6 +341,8 @@ export function AppearanceSettingsPane() {
             control={
               <Select
                 aria-label="Extension theme"
+                searchable
+                searchPlaceholder="Search themes…"
                 value={registeredThemeId ?? '__default__'}
                 onValueChange={choosePluginTheme}
                 align="end"
@@ -355,8 +358,8 @@ export function AppearanceSettingsPane() {
             }
           />
         ) : null}
-      </div>
-      <div className="space-y-3 border-t border-border/70 pt-4">
+      </ListFrame>
+      <div className="space-y-3 border-t border-border pt-4">
         <PaneHeading
           title="Agents"
           description="Control the agent strip, its scene and motion, and inline chat updates."
@@ -382,20 +385,19 @@ export function AppearanceSettingsPane() {
           targets={DEFAULT_ROLE_MASCOT_TARGETS}
         />
       </div>
-    </div>
+    </SettingsPaneTemplate>
   );
 }
 
 export function PolicySettingsPane() {
   const { sessionId } = useSettingsHost();
   return (
-    <div className="space-y-4">
-      <PaneHeading
-        title="Policy & Rules"
-        description="Inspect approval decisions or add automated rules for AI assistants."
-      />
+    <SettingsPaneTemplate
+      title="Policy & Rules"
+      description="Inspect approval decisions or add automated rules for AI assistants."
+    >
       <PolicyPanel sessionId={sessionId} />
-    </div>
+    </SettingsPaneTemplate>
   );
 }
 
@@ -471,12 +473,11 @@ function useShortcutRows(): readonly ShortcutRow[] {
 export function ShortcutsSettingsPane() {
   const rows = useShortcutRows();
   return (
-    <div className="space-y-4">
-      <PaneHeading
-        title="Shortcuts"
-        description="Global navigation and pane focus keyboard bindings, read live from the registries."
-      />
-      <div className="divide-y divide-border/70">
+    <SettingsPaneTemplate
+      title="Shortcuts"
+      description="Global navigation and pane focus keyboard bindings, read live from the registries."
+    >
+      <ListFrame variant="bare">
         {rows.map((item) => (
           <SettingRow
             key={item.id}
@@ -485,8 +486,8 @@ export function ShortcutsSettingsPane() {
             control={<Kbd size="md">{item.shortcut}</Kbd>}
           />
         ))}
-      </div>
-    </div>
+      </ListFrame>
+    </SettingsPaneTemplate>
   );
 }
 

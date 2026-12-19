@@ -40,7 +40,7 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
             </span>
             <span
               className={cn(
-                'min-w-0 flex-1 [overflow-wrap:anywhere]',
+                'min-w-0 flex-1 wrap-anywhere',
                 step.status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground',
               )}
             >

@@ -318,7 +318,7 @@ export function TargetConfigFields({
         </>
       ) : null}
 
-      <p className="border-t border-border/50 pt-2 text-ui-2xs text-muted-foreground">
+      <p className="border-t border-border-subtle pt-2 text-ui-2xs text-muted-foreground">
         Mention options compile into the coordination mention block on send; your coordinator runs the dirijen
         agent CLI.
       </p>

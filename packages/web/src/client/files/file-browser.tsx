@@ -361,7 +361,7 @@ export function FileBrowser({
                 );
               })}
               {searchTruncated ? (
-                <div className="border-t border-border/60 px-2.5 py-2 text-ui-2xs text-muted-foreground">
+                <div className="border-t border-border px-2.5 py-2 text-ui-2xs text-muted-foreground">
                   Search limited to the first {matches.length} matches.
                 </div>
               ) : null}
@@ -510,7 +510,7 @@ export function FileBrowser({
                 );
               })}
               {listing.truncated ? (
-                <div className="border-t border-border/60 px-2.5 py-2 text-ui-2xs text-muted-foreground">
+                <div className="border-t border-border px-2.5 py-2 text-ui-2xs text-muted-foreground">
                   Showing first {listing.entries.length} of {listing.total} entries.
                 </div>
               ) : null}

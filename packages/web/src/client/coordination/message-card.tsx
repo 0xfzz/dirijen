@@ -99,9 +99,7 @@ export function CoordMessageCard({
       data-status={message.status}
       className={cn(
         'group/message rounded-lg border px-3 py-2 text-ui-xs transition-colors',
-        canReply && highlightPending
-          ? 'border-warning-border bg-warning-soft'
-          : 'border-border/70 bg-card/50',
+        canReply && highlightPending ? 'border-warning-border bg-warning-soft' : 'border-border bg-card/50',
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -171,7 +169,7 @@ export function CoordMessageCard({
       ) : null}
 
       {canReply ? (
-        <div className="mt-2 space-y-1.5 border-t border-border/60 pt-2">
+        <div className="mt-2 space-y-1.5 border-t border-border pt-2">
           {message.options !== undefined && message.options.length > 0 ? (
             <div className="flex flex-wrap gap-1">
               {message.options.map((opt) => {
@@ -228,7 +226,7 @@ export function CoordMessageCard({
       ) : null}
 
       {canOpenChat || (!canReply && canOpenInbox) ? (
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-border/50 pt-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-border-subtle pt-1.5">
           {canOpenChat ? (
             <Button
               type="button"

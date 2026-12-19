@@ -108,7 +108,7 @@ export function LifecycleTimeline({
               <span
                 aria-hidden="true"
                 className={cn(
-                  'pointer-events-none absolute left-[6px] w-px bg-border/60',
+                  'pointer-events-none absolute left-1.5 w-px bg-border/60',
                   isFirst ? 'top-4 bottom-0' : isLast ? 'top-0 bottom-4' : 'top-0 bottom-0',
                 )}
               />

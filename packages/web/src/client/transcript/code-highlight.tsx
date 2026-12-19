@@ -72,7 +72,7 @@ export function DiffLinesView({
       data-no-swipe="true"
       className={cn(
         'overflow-auto overscroll-x-contain bg-code font-mono text-ui-xs leading-relaxed',
-        attached ? 'rounded-b-md border border-t-0 border-border/70' : 'rounded-md border border-border/70',
+        attached ? 'rounded-b-md border border-t-0 border-border' : 'rounded-md border border-border',
         maxHeightClass,
       )}
     >
@@ -82,7 +82,7 @@ export function DiffLinesView({
             return (
               <div
                 key={line.rowKey}
-                className="border-y border-border/50 bg-muted/60 py-0.5 pr-16 pl-2.5 text-ui-2xs text-info select-none first:border-t-0"
+                className="border-y border-border-subtle bg-muted/60 py-0.5 pr-16 pl-2.5 text-ui-2xs text-info select-none first:border-t-0"
               >
                 {line.text}
               </div>
@@ -115,7 +115,7 @@ export function DiffLinesView({
               )}
             >
               {hasLineNumbers ? (
-                <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
+                <span className="w-9 shrink-0 border-r border-border-subtle pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
                   {lineNumber ?? ''}
                 </span>
               ) : null}
@@ -165,14 +165,14 @@ export function CodeWriteView({
       data-no-swipe="true"
       className={cn(
         'overflow-auto overscroll-x-contain bg-code font-mono text-ui-xs leading-relaxed',
-        attached ? 'rounded-b-md border border-t-0 border-border/70' : 'rounded-md border border-border/70',
+        attached ? 'rounded-b-md border border-t-0 border-border' : 'rounded-md border border-border',
         maxHeightClass,
       )}
     >
       <div className="min-w-max py-1">
         {rows.map((row) => (
           <div key={row.lineNumber} className="flex items-stretch bg-diff-add-bg/45 px-2">
-            <span className="w-9 shrink-0 border-r border-border/35 pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
+            <span className="w-9 shrink-0 border-r border-border-subtle pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
               {row.lineNumber}
             </span>
             <span className="whitespace-pre pr-16 pl-2.5 leading-5 text-foreground">
@@ -230,7 +230,7 @@ export function FileChangeSurface({
 
       <div>
         {!showHeader ? (
-          <div className="flex items-center justify-between gap-2 rounded-t-md border border-b-0 border-border/70 bg-muted/25 px-2.5 py-1">
+          <div className="flex items-center justify-between gap-2 rounded-t-md border border-b-0 border-border bg-muted/25 px-2.5 py-1">
             <span
               className="min-w-0 flex-1 truncate font-mono text-ui-xs font-medium text-foreground"
               title={entry.path}

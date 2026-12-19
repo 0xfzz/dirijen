@@ -2408,7 +2408,25 @@ test('browser e2e: switching model clears the harness report from the previous t
     await browser.clickSelector('button[aria-label="New conversation"]');
     await browser.clickSelector('#new-session-assistant-model');
     await browser.fillSelector('[data-slot="popover-content"] input[aria-label="Search models"]', 'gemini');
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`(() => {
+          const text =
+            document.querySelector('[data-slot="popover-content"] [role="listbox"][aria-label="Models"]')?.innerText ?? '';
+          return text.includes('Gemini 2.5 Pro') && !text.includes('Sonnet 4.6');
+        })()`),
+      { label: 'Model list filtered to gemini' },
+    );
     await browser.clickButtonByText('Gemini 2.5 Pro', { rootSelector: '[data-slot="popover-content"]' });
+    await browser.waitFor(
+      () =>
+        browser
+          .evaluate<string>(
+            `document.querySelector('#new-session-assistant-model')?.getAttribute('aria-label') ?? ''`,
+          )
+          .then((label) => label.includes('Gemini 2.5 Pro')),
+      { label: 'selected model reflected in the new-session picker trigger' },
+    );
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
     // One turn makes the harness report the model it actually ran on.

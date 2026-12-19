@@ -1,7 +1,16 @@
-import { Alert, AlertDescription, Button, EmptyState, Overridable, Slot } from '@dirijen/web-sdk/ui';
-import { ArrowLeft, Plus, PuzzlePiece, ShieldWarning, WarningCircle } from '@phosphor-icons/react';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  EmptyState,
+  ListFrame,
+  Overridable,
+  Slot,
+} from '@dirijen/web-sdk/ui';
+import { Plus, PuzzlePiece, ShieldWarning, WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../hooks/app-context.tsx';
+import { ManagerPageTemplate, StandalonePageTemplate } from '../templates/index.ts';
 import { PluginCard } from './plugin-card.tsx';
 import { PluginInstallCard } from './plugin-install-card.tsx';
 import { usePluginsManager } from './use-plugins-manager.ts';
@@ -32,18 +41,12 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
       id="settings.plugins"
       props={{ embedded, manager }}
       fallback={() => (
-        <div data-slot="plugins-manager" className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3
-                className={embedded ? 'text-ui-md font-semibold text-foreground' : 'text-ui-lg font-semibold'}
-              >
-                Plugins
-              </h3>
-              <p className="text-ui-xs text-muted-foreground">
-                Install, order, configure, and isolate Dirijen extensions.
-              </p>
-            </div>
+        <ManagerPageTemplate
+          slot="plugins-manager"
+          heading="Plugins"
+          description="Install, order, configure, and isolate Dirijen extensions."
+          embedded={embedded}
+          actions={
             <div className="flex flex-wrap items-center gap-2">
               <Slot id="plugins.actions" context={{ manager }} />
               <Button
@@ -75,89 +78,97 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                 <span>{manager.browserSafeMode ? 'Exit safe mode' : 'Safe mode'}</span>
               </Button>
             </div>
-          </div>
+          }
+          banners={
+            <>
+              {manager.serverSafeMode || manager.browserSafeMode ? (
+                <Alert variant="warning">
+                  <WarningCircle size={15} className="text-warning" aria-hidden="true" />
+                  <AlertDescription>
+                    Safe mode is active — non-builtin plugins are bypassed for this session.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-          {manager.serverSafeMode || manager.browserSafeMode ? (
-            <Alert variant="warning">
-              <WarningCircle size={15} className="text-warning" aria-hidden="true" />
-              <AlertDescription>
-                Safe mode is active — non-builtin plugins are bypassed for this session.
-              </AlertDescription>
-            </Alert>
-          ) : null}
+              {manager.restartRequired ? (
+                <Alert variant="warning" data-testid="plugins-restart-banner">
+                  <WarningCircle size={15} className="text-warning" aria-hidden="true" />
+                  <AlertDescription>
+                    A plugin contributing harness providers changed. Restart the Dirijen server to apply
+                    adapter changes.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-          {manager.restartRequired ? (
-            <Alert variant="warning" data-testid="plugins-restart-banner">
-              <WarningCircle size={15} className="text-warning" aria-hidden="true" />
-              <AlertDescription>
-                A plugin contributing harness providers changed. Restart the Dirijen server to apply adapter
-                changes.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          {manager.error ? (
-            <Alert variant="destructive">
-              <WarningCircle size={15} className="text-destructive" aria-hidden="true" />
-              <AlertDescription>{manager.error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {showInstallPanel ? (
-            <PluginInstallCard
-              installPath={manager.installPath}
-              installError={manager.installError}
-              overwriteInstall={manager.overwriteInstall}
-              preview={manager.preview}
-              previewing={manager.previewing}
-              installing={manager.installing}
-              onInstallPathChange={manager.updateInstallPath}
-              onInstallBlur={() => manager.setInstallTouched(true)}
-              onOverwriteChange={manager.setOverwriteInstall}
-              onRunInstall={manager.runInstall}
-              onClose={() => {
-                setInstallOpen(false);
-                manager.resetInstall();
-              }}
-            />
-          ) : null}
-
-          <Slot id="plugins.above" context={{ manager }} />
-
-          {manager.loading && manager.plugins.length > 0 ? (
-            <p role="status" className="text-ui-2xs text-muted-foreground">
-              Refreshing plugins…
-            </p>
-          ) : null}
-          {manager.loading && manager.plugins.length === 0 ? (
-            <p className="text-ui-sm text-muted-foreground">Loading plugins…</p>
-          ) : null}
-
-          {!manager.loading && manager.plugins.length === 0 ? (
-            <div className="flex">
-              <EmptyState
-                variant="sheet"
-                icon={<PuzzlePiece size={20} aria-hidden="true" />}
-                title="No plugins installed"
-                hint="Install a local Dirijen plugin directory to extend the workspace."
-                action={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setInstallOpen(true)}
-                    className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                    <span>Install plugin…</span>
-                  </Button>
-                }
+              {manager.error ? (
+                <Alert variant="destructive">
+                  <WarningCircle size={15} className="text-destructive" aria-hidden="true" />
+                  <AlertDescription>{manager.error}</AlertDescription>
+                </Alert>
+              ) : null}
+            </>
+          }
+          installPanel={
+            showInstallPanel ? (
+              <PluginInstallCard
+                installPath={manager.installPath}
+                installError={manager.installError}
+                overwriteInstall={manager.overwriteInstall}
+                preview={manager.preview}
+                previewing={manager.previewing}
+                installing={manager.installing}
+                onInstallPathChange={manager.updateInstallPath}
+                onInstallBlur={() => manager.setInstallTouched(true)}
+                onOverwriteChange={manager.setOverwriteInstall}
+                onRunInstall={manager.runInstall}
+                onClose={() => {
+                  setInstallOpen(false);
+                  manager.resetInstall();
+                }}
               />
-            </div>
-          ) : null}
-
+            ) : null
+          }
+          toolbar={
+            <>
+              <Slot id="plugins.above" context={{ manager }} />
+              {manager.loading && manager.plugins.length > 0 ? (
+                <p role="status" className="text-ui-2xs text-muted-foreground">
+                  Refreshing plugins…
+                </p>
+              ) : null}
+              {manager.loading && manager.plugins.length === 0 ? (
+                <p className="text-ui-sm text-muted-foreground">Loading plugins…</p>
+              ) : null}
+            </>
+          }
+          emptyState={
+            !manager.loading && manager.plugins.length === 0 ? (
+              <div className="flex">
+                <EmptyState
+                  variant="sheet"
+                  icon={<PuzzlePiece size={20} aria-hidden="true" />}
+                  title="No plugins installed"
+                  hint="Install a local Dirijen plugin directory to extend the workspace."
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setInstallOpen(true)}
+                      className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Install plugin…</span>
+                    </Button>
+                  }
+                />
+              </div>
+            ) : null
+          }
+          below={<Slot id="plugins.below" context={{ manager }} />}
+        >
           {manager.plugins.length > 0 ? (
-            <div className="divide-y divide-border/70">
+            <ListFrame variant="bare">
               {manager.plugins.map((plugin, index) => (
                 <PluginCard
                   key={plugin.id}
@@ -178,11 +189,9 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                   onSettingTouch={manager.markSettingTouched}
                 />
               ))}
-            </div>
+            </ListFrame>
           ) : null}
-
-          <Slot id="plugins.below" context={{ manager }} />
-        </div>
+        </ManagerPageTemplate>
       )}
     />
   );
@@ -190,22 +199,12 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
 
 export function PluginsManagerPage({ onBack }: { onBack?: () => void }) {
   return (
-    <div className="min-h-dvh bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground">
-      <div className="mx-auto max-w-3xl space-y-4 p-6">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <PuzzlePiece size={18} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <h1 className="text-ui-lg font-semibold">Extension settings</h1>
-          </div>
-          {onBack ? (
-            <Button type="button" variant="secondary" size="sm" onClick={onBack} className="gap-1.5">
-              <ArrowLeft size={14} aria-hidden="true" />
-              <span>Back</span>
-            </Button>
-          ) : null}
-        </div>
-        <PluginsManagerContent />
-      </div>
-    </div>
+    <StandalonePageTemplate
+      icon={<PuzzlePiece size={18} aria-hidden="true" />}
+      title="Extension settings"
+      onBack={onBack}
+    >
+      <PluginsManagerContent />
+    </StandalonePageTemplate>
   );
 }

@@ -221,7 +221,7 @@ export function StateView({
 
   return (
     <div data-ui="coordination-state-view" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
         <SearchInput
           aria-label="Filter state keys"
           value={prefix}

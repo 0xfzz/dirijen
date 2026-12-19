@@ -229,10 +229,14 @@ export function HarnessGlyph({
   className?: string | undefined;
 }) {
   const { lightIcon, darkIcon } = useHarnessMeta(adapterId);
-  const style = { width: size, height: size };
+  const style = { '--glyph-size': `${size}px` } as React.CSSProperties;
 
   return (
-    <span aria-hidden="true" className={cn('relative inline-flex shrink-0', className)} style={style}>
+    <span
+      aria-hidden="true"
+      className={cn('relative inline-flex h-(--glyph-size) w-(--glyph-size) shrink-0', className)}
+      style={style}
+    >
       <img
         src={lightIcon}
         alt=""

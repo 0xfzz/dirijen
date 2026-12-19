@@ -131,7 +131,7 @@ export function SettingsDialog({
                   next.click();
                 }
               }}
-              className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border bg-sidebar/60 p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-compact:overflow-y-hidden max-compact:touch-pan-x max-compact:[mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)] compact:w-48 compact:flex-col compact:overflow-x-hidden compact:overflow-y-auto compact:border-r compact:border-b-0"
+              className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border bg-sidebar/60 p-2 scrollbar-none [&::-webkit-scrollbar]:hidden max-compact:overflow-y-hidden max-compact:touch-pan-x max-compact:scroll-fade-r compact:w-48 compact:flex-col compact:overflow-x-hidden compact:overflow-y-auto compact:border-r compact:border-b-0"
             >
               {sections.map((entry) => {
                 const active = resolvedId === entry.id;

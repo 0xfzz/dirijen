@@ -20,7 +20,7 @@ import {
   pickString,
   WRITE_CONTENT_KEYS,
 } from './partial-json.ts';
-import type { ChangeExtractor, DiffLine, ToolCallBlock } from './types.ts';
+import type { ChangeExtractor, DiffLine, FileChangeEntry, ToolCallBlock } from './types.ts';
 
 const NON_FILE_CHANGE_KINDS = new Set(['read', 'search', 'execute', 'fetch', 'think']);
 
@@ -124,7 +124,7 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
           : undefined;
       if (!resultList) return [];
 
-      const entries = [];
+      const entries: FileChangeEntry[] = [];
       for (const item of resultList) {
         const rec = asRecord(item);
         if (rec?.['type'] !== 'diff') continue;

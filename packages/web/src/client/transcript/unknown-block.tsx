@@ -19,7 +19,7 @@ export function UnknownBlockView({ block }: { block: unknown }) {
         <div className="text-ui-sm font-medium">Unrecognised block: {type}</div>
         <pre
           data-no-swipe="true"
-          className="mt-2 max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="mt-2 max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border bg-muted/40 p-2 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
         >
           {stringifyUnknown(block)}
         </pre>

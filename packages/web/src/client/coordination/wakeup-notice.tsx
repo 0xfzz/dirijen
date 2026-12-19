@@ -172,7 +172,7 @@ export function CoordinationWakeupNotice({
             />
             <span>Agent instructions</span>
           </CollapsibleTrigger>
-          <CollapsibleContent className="mt-1 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5 font-mono text-ui-2xs text-muted-foreground break-words">
+          <CollapsibleContent className="mt-1 rounded-md border border-border bg-background/60 px-2.5 py-1.5 font-mono text-ui-2xs text-muted-foreground break-words">
             {wakeup.instructions}
           </CollapsibleContent>
         </Collapsible>

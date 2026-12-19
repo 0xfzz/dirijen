@@ -69,7 +69,7 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
                   variant={isCurrent ? 'secondary' : 'ghost'}
                   size="sm"
                   onClick={() => onSelectCommit(item.sha)}
-                  className="h-auto w-full flex-col items-start gap-1 rounded-lg border border-transparent px-2.5 py-2 text-left font-normal hover:border-border/70"
+                  className="h-auto w-full flex-col items-start gap-1 rounded-lg border border-transparent px-2.5 py-2 text-left font-normal hover:border-border"
                 >
                   <div className="flex w-full items-center gap-1.5">
                     <Badge variant="outline" size="xs" mono className="shrink-0 tabular-nums">

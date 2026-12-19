@@ -320,7 +320,7 @@ export function CrewCreature({
       {showLabel && subtitle !== undefined && subtitle !== '' ? (
         <span
           className={cn(
-            'crew-creature-subtitle max-w-28 truncate text-center text-[0.625rem] leading-none text-muted-foreground/75',
+            'crew-creature-subtitle max-w-28 truncate text-center text-ui-2xs leading-none text-muted-foreground',
             labelMode === 'hover' ? 'crew-label-hover' : 'opacity-100',
           )}
         >
@@ -366,7 +366,7 @@ export function CrewMosaic({
       data-ui="crew-mosaic"
       data-motion={motion}
       aria-hidden="true"
-      className={cn('crew-mosaic grid grid-cols-2 gap-[1px]', className)}
+      className={cn('crew-mosaic grid grid-cols-2 gap-px', className)}
       style={{ width: size, height: size }}
     >
       {picks.map((view, index) =>

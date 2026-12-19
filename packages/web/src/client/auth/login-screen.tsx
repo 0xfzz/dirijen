@@ -52,7 +52,7 @@ function PassphraseInput({
   return (
     <div
       id="dirijen-passphrase-field"
-      className="flex items-center rounded-lg border border-control-border bg-control pr-1 transition-[color,background-color,border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover hover:bg-control-hover has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:focus-within:ring-destructive/20 focus-within:border-ring focus-within:bg-control-hover focus-within:ring-[3px] focus-within:ring-ring/20"
+      className="flex items-center rounded-lg border border-control-border bg-control pr-1 transition-[color,background-color,border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover hover:bg-control-hover has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:focus-within:ring-destructive/20 focus-within:border-ring focus-within:bg-control-hover focus-within:ring-3 focus-within:ring-ring/20"
     >
       <Input
         ref={inputRef}
@@ -156,19 +156,19 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
         className="flex flex-1 items-center justify-center overflow-y-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
       >
         <h1 className="sr-only">Sign in to Dirijen</h1>
-        <Card variant="outlined" className="my-auto w-full max-w-sm">
-          <CardHeader className="gap-2 pb-3">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex size-8 items-center justify-center rounded-lg bg-muted text-foreground">
-                <LockKey size={16} aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <CardTitle className="text-ui-lg font-semibold tracking-tight">Dirijen</CardTitle>
-                <CardDescription className="text-ui-xs">Sign in to access sessions</CardDescription>
+        <form noValidate onSubmit={(event) => void handleSubmit(event)} className="my-auto w-full max-w-sm">
+          <Card variant="outlined" className="w-full">
+            <CardHeader className="gap-2 pb-3">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex size-8 items-center justify-center rounded-lg bg-muted text-foreground">
+                  <LockKey size={16} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <CardTitle className="text-ui-lg font-semibold tracking-tight">Dirijen</CardTitle>
+                  <CardDescription className="text-ui-xs">Sign in to access sessions</CardDescription>
+                </div>
               </div>
-            </div>
-          </CardHeader>
-          <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+            </CardHeader>
             <CardContent className="space-y-3">
               {bannerMessage === null ? null : (
                 <Alert id="login-banner-error" variant={bannerVariant}>
@@ -199,8 +199,8 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
                 <span>{submitting ? 'Signing in…' : 'Sign in'}</span>
               </Button>
             </CardFooter>
-          </form>
-        </Card>
+          </Card>
+        </form>
       </main>
     </div>
   );

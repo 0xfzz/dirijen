@@ -298,7 +298,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
       {sourceMode === 'runtime' ? (
         <div
           data-no-swipe="true"
-          className="flex flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] touch-pan-x [&::-webkit-scrollbar]:hidden compact:flex-wrap compact:overflow-visible"
+          className="flex flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain scrollbar-none touch-pan-x [&::-webkit-scrollbar]:hidden compact:flex-wrap compact:overflow-visible"
         >
           <SegmentedControl
             aria-label="Filter log level"

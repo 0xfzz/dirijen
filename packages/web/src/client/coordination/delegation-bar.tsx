@@ -72,7 +72,7 @@ export function DelegationBar({
           data-blocking={blocking ? 'true' : 'false'}
           aria-live="polite"
           className={cn(
-            'border-b border-border/50 px-3.5 py-1.5 text-ui-xs',
+            'border-b border-border-subtle px-3.5 py-1.5 text-ui-xs',
             blocking ? 'bg-destructive-soft' : 'bg-muted/20',
           )}
         >

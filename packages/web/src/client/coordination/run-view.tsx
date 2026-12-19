@@ -159,7 +159,7 @@ export function RunView({
   };
 
   const treeColumn = (
-    <div className="flex min-h-0 flex-col border-b border-border/60 @[36rem]/inspector:border-r @[36rem]/inspector:border-b-0">
+    <div className="flex min-h-0 flex-col border-b border-border @[36rem]/inspector:border-r @[36rem]/inspector:border-b-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
         <span className="text-ui-2xs font-semibold tracking-wider text-muted-foreground uppercase">
           {`AGENTS · ${run.participants.length}`}
@@ -180,17 +180,25 @@ export function RunView({
       {needsYou.length > 0 ? (
         <div
           data-ui="coordination-needs-you-strip"
-          className="mx-2 mb-2 flex items-center gap-1.5 rounded-md border border-warning-border bg-warning-soft px-2 py-1.5 text-ui-xs"
+          className="mx-2 mb-2 flex flex-col gap-1.5 rounded-md border border-warning-border bg-warning-soft px-2 py-1.5 text-ui-xs"
         >
-          <WarningCircle size={13} className="shrink-0 text-warning" aria-hidden="true" />
-          <span className="shrink-0 font-semibold text-foreground">Needs you</span>
-          <Badge variant="warning-subtle" size="sm" className="shrink-0">
-            {needsYou.length}
-          </Badge>
-          <span className="min-w-0 flex-1 truncate text-ui-2xs text-muted-foreground">
+          <div className="flex items-center gap-1.5">
+            <WarningCircle size={13} className="shrink-0 text-warning" aria-hidden="true" />
+            <span className="shrink-0 font-semibold text-foreground">Needs you</span>
+            <Badge variant="warning-subtle" size="sm" className="shrink-0">
+              {needsYou.length}
+            </Badge>
+          </div>
+          <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">
             {`${participantLabel(needsYou[0]?.from ?? '', byAddress)}: ${needsYou[0]?.body ?? ''}`}
           </span>
-          <Button type="button" size="xs" variant="outline" onClick={onOpenInbox} className="shrink-0">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={onOpenInbox}
+            className="w-full justify-center whitespace-nowrap"
+          >
             Answer in Inbox
           </Button>
         </div>
@@ -310,7 +318,7 @@ export function RunView({
     content =
       narrowDetail && selected !== null ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center gap-2 border-b border-border/60 px-3 py-1.5">
+          <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
             <Button
               type="button"
               size="xs"
@@ -347,7 +355,7 @@ export function RunView({
     run.rootId !== null && (run.run !== null || run.caps?.maxTotalTurns !== undefined) ? (
       <div
         data-ui="coordination-run-summary"
-        className="flex items-center justify-between gap-2 border-b border-border/60 bg-card/30 px-3 py-1.5 text-ui-xs"
+        className="flex items-center justify-between gap-2 border-b border-border bg-card/30 px-3 py-1.5 text-ui-xs"
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {run.run?.kind !== undefined ? (

@@ -120,7 +120,7 @@ function DiffLineButton({
           if (event.button === 0) event.preventDefault();
         }}
         onClick={(event) => onRowClick(row.key, event)}
-        className="h-auto min-h-0 w-10 shrink-0 justify-end rounded-none self-stretch border-r border-border/40 px-0 py-0 pr-2 text-right font-mono text-ui-2xs font-normal leading-5 tabular-nums text-subtle-foreground select-none hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/80 coarse:before:-inset-y-0 coarse:before:inset-x-0 touch-or-compact:w-11 touch-or-compact:py-0.5"
+        className="h-auto min-h-0 w-10 shrink-0 justify-end rounded-none self-stretch border-r border-border-subtle px-0 py-0 pr-2 text-right font-mono text-ui-2xs font-normal leading-5 tabular-nums text-subtle-foreground select-none hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/80 coarse:before:-inset-y-0 coarse:before:inset-x-0 touch-or-compact:w-11 touch-or-compact:py-0.5"
       >
         {lineNumber ?? '\u00a0'}
       </Button>
@@ -246,7 +246,7 @@ export function SplitDiffTable({
       style={gridStyle}
       className="divide-y divide-border/20 font-mono text-ui-xs leading-5"
     >
-      <div className="relative grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border/50 border-b border-border/60 bg-muted/35 font-sans text-ui-2xs font-medium text-muted-foreground select-none">
+      <div className="relative grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border-subtle border-b border-border bg-muted/35 font-sans text-ui-2xs font-medium text-muted-foreground select-none">
         <div className="truncate px-2.5 py-1">Original</div>
         <div className="truncate px-2.5 py-1">Modified</div>
         <Separator
@@ -286,7 +286,7 @@ export function SplitDiffTable({
         return (
           <div
             key={pair.key}
-            className="grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border/50"
+            className="grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border-subtle"
           >
             {left === null ? (
               <div className="bg-muted/20" />
@@ -464,7 +464,7 @@ export function GitDiffHeader({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className="hidden items-center gap-0.5 border-l border-border/70 pl-1.5 compact:flex">
+        <div className="hidden items-center gap-0.5 border-l border-border pl-1.5 compact:flex">
           <Button
             type="button"
             variant="ghost"

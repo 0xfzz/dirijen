@@ -72,12 +72,12 @@ function WorkerChip({
       onClick={() => onOpenDetails(worker.id)}
       {...hover}
       className={cn(
-        'max-w-[min(100%,15rem)] gap-1 border font-normal touch-or-compact:min-h-11',
+        'max-w-60 gap-1 border font-normal touch-or-compact:min-h-11',
         worker.needsYou
           ? 'border-warning-border bg-warning-soft text-warning'
           : worker.state === 'completed'
             ? 'border-positive-border/60 bg-positive-soft/60 text-positive'
-            : 'border-border/70 bg-muted/35 text-foreground',
+            : 'border-border bg-muted/35 text-foreground',
       )}
     >
       <ConnectedAgentAvatar id={worker.avatarId} size={16} animation="none" />
@@ -85,7 +85,7 @@ function WorkerChip({
       <span className="shrink-0 text-muted-foreground">·</span>
       <span className="shrink-0">{worker.stateLabel}</span>
       {worker.elapsedLabel !== '' ? (
-        <span className="shrink-0 font-mono text-ui-2xs tabular-nums text-muted-foreground/80">
+        <span className="shrink-0 font-mono text-ui-2xs tabular-nums text-muted-foreground">
           {worker.elapsedLabel}
         </span>
       ) : null}
@@ -121,7 +121,7 @@ export function CrewStoryStripView({
         <StatusDot tone={needsWorker !== undefined ? 'warning' : 'neutral'} size="xs" />
         <span className="min-w-0 flex-1 truncate">{model.title}</span>
         {model.meta !== null ? (
-          <span className="hidden shrink-0 truncate text-ui-2xs text-muted-foreground/80 @[520px]/thread:inline">
+          <span className="hidden shrink-0 truncate text-ui-2xs text-muted-foreground @[520px]/thread:inline">
             {model.meta}
           </span>
         ) : null}
@@ -152,7 +152,7 @@ export function CrewStoryStripView({
         data-ui="crew-story-strip"
         data-mode="compact"
         data-message-id={messageId}
-        className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-card/60 px-2.5 py-1.5 text-ui-xs"
+        className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card/60 px-2.5 py-1.5 text-ui-xs"
       >
         <ConnectedAgentAvatar
           id={model.leadAvatarId}
@@ -194,7 +194,7 @@ export function CrewStoryStripView({
       data-message-id={messageId}
       className={cn(
         'w-full rounded-xl border px-3 py-2 text-ui-xs',
-        model.needsCount > 0 ? 'border-warning-border bg-warning-soft/60' : 'border-border/70 bg-card/60',
+        model.needsCount > 0 ? 'border-warning-border bg-warning-soft/60' : 'border-border bg-card/60',
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -207,7 +207,7 @@ export function CrewStoryStripView({
           />
           <span className="min-w-0 truncate font-medium text-foreground">{model.title}</span>
           {model.meta !== null ? (
-            <span className="hidden min-w-0 max-w-[12rem] shrink-0 truncate text-ui-2xs text-muted-foreground @[520px]/thread:inline">
+            <span className="hidden min-w-0 max-w-48 shrink-0 truncate text-ui-2xs text-muted-foreground @[520px]/thread:inline">
               {model.meta}
             </span>
           ) : null}

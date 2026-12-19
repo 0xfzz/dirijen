@@ -59,7 +59,7 @@ function PlanStepList({ steps }: { steps: readonly string[] }) {
           </span>
           <span
             data-untrusted="text"
-            className="min-w-0 flex-1 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+            className="min-w-0 flex-1 whitespace-pre-wrap text-foreground wrap-anywhere"
           >
             {step}
           </span>

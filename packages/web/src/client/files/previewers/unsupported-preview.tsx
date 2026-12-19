@@ -38,6 +38,7 @@ export function QuickLookPedestal({ file, downloadUrl, mentionLabel, note }: Qui
       variant="sheet"
       icon={fileKindIcon(file.fileKind, 32)}
       title={file.name}
+      titleMono
       {...(hintText !== '' ? { hint: hintText } : {})}
       action={
         <div className="flex flex-wrap items-center justify-center gap-2">

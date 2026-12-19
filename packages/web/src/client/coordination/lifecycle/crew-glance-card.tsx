@@ -254,7 +254,7 @@ export function CrewGlanceCard({
       <p className="m-0 text-ui-xs leading-ui-body break-words text-foreground/90">{friendlyIntent}</p>
 
       {pending !== undefined && message !== undefined ? (
-        <div className="space-y-2 border-t border-border/60 pt-2">
+        <div className="space-y-2 border-t border-border pt-2">
           {approvals.allow !== undefined || approvals.decline !== undefined ? (
             <div className="flex flex-wrap gap-1.5">
               {approvals.allow !== undefined ? (
@@ -387,7 +387,7 @@ export function CrewGlanceCard({
 
       <Slot id="coordination.crew.glance.actions" context={{ view, run, stateCount }} />
 
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border pt-2">
         <Button
           type="button"
           size="xs"

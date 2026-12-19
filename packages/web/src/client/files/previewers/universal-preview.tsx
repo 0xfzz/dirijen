@@ -7,7 +7,7 @@ import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-vi
 import { Button } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, SpinnerGap, Warning } from '@phosphor-icons/react';
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
-import { DisplayTarget } from '@/display/adapter.tsx';
+import { DisplayTarget } from '@/display/target.tsx';
 import { useFilesApi } from '@/hooks/app-context.tsx';
 import { activeTheme, subscribeTheme } from '@/theme/index.ts';
 import { CodePreview } from '../code-preview.tsx';
@@ -244,7 +244,7 @@ export function UniversalPreview({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-ui="universal-preview">
       {useFallbackZoomBar ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/30 px-3 py-1">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
           <span className="truncate text-ui-2xs text-muted-foreground">{file.name}</span>
           <ZoomToolbarControls zoom={fallbackZoom} className="ml-auto" />
         </div>

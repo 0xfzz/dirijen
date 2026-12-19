@@ -17,7 +17,7 @@ import type { AttentionRequest } from '@dirijen/web-sdk';
 import type { DisplayInput } from '@dirijen/web-sdk/display';
 import { Badge } from '@dirijen/web-sdk/ui';
 import { type ComponentType, useMemo } from 'react';
-import { DisplayTarget } from '../display/adapter.tsx';
+import { DisplayTarget } from '../display/target.tsx';
 import { AuthCard } from './auth-card.tsx';
 import { type AttentionCapabilities, type AttentionGates, gatesFor } from './capabilities.ts';
 import {

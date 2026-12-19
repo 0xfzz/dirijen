@@ -556,7 +556,7 @@ function AgentsPanelConnected({
                 </DialogDescription>
               </DialogHeader>
               <DialogBody className="space-y-3">
-                <div className="max-h-40 overflow-y-auto rounded-lg border border-border/70 p-2">
+                <div className="max-h-40 overflow-y-auto rounded-lg border border-border p-2">
                   <ul className="m-0 list-none space-y-1 text-ui-xs">
                     {activeDescendants.map((participant) => (
                       <li key={participant.id} className="flex items-center justify-between gap-2">

@@ -418,7 +418,7 @@ export function LiveCrewLifecycle({ placement, sessionId, now: fixedNow }: LiveC
           ref={containerRef}
           data-ui="crew-surface"
           data-placement="header"
-          className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-2 max-compact:px-3"
+          className="mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-2 max-compact:px-3"
         >
           {content}
         </div>
@@ -431,8 +431,8 @@ export function LiveCrewLifecycle({ placement, sessionId, now: fixedNow }: LiveC
           style={prefs.floatCorner === 'top-right' ? { top: '4rem' } : { bottom: `${floatClearance}px` }}
           className={
             prefs.floatCorner === 'bottom-right' || prefs.floatCorner === 'top-right'
-              ? 'fixed right-4 z-30 w-[min(28rem,calc(100vw-2rem))] max-compact:right-2'
-              : 'fixed left-4 z-30 w-[min(28rem,calc(100vw-2rem))] max-compact:left-2'
+              ? 'fixed right-4 z-30 w-112 popover-max-w max-compact:right-2'
+              : 'fixed left-4 z-30 w-112 popover-max-w max-compact:left-2'
           }
         >
           {content}

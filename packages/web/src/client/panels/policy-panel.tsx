@@ -227,7 +227,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
           <RefusalNotice refusal={explainAction.refusal} />
 
           {decision === undefined ? null : (
-            <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3">
+            <div className="space-y-1.5 rounded-lg border border-border bg-surface-panel p-3">
               <div className="flex items-center gap-2">
                 <Badge variant={decisionTone}>{decision.action}</Badge>
                 <span className="text-ui-xs text-muted-foreground">

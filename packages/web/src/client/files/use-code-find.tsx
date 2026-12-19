@@ -147,7 +147,7 @@ export function CodeFindBar({
   onClose: () => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 border-b border-border/70 bg-background/80 px-2.5 py-1.5">
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-background/80 px-2.5 py-1.5">
       <Input
         ref={inputRef}
         value={query}

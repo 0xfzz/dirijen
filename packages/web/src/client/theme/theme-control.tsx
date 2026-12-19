@@ -90,7 +90,7 @@ export function ThemeControl({
               variant="ghost"
               size="xs"
               className={cn(
-                'app-theme-toggle h-7 min-w-7 gap-1.5 rounded-md px-1.5 text-muted-foreground coarse:before:-inset-x-2 hover:text-foreground',
+                'h-7 min-w-7 gap-1.5 rounded-md px-1.5 text-muted-foreground coarse:before:-inset-x-2 hover:text-foreground',
                 triggerClassName,
               )}
               aria-label={`Theme: ${themeLabel(preference)}`}

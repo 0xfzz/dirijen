@@ -112,8 +112,8 @@ export function CrackOverlay({
           data-slot="custom-graphic"
           viewBox={compact ? '0 0 240 44' : '0 0 1000 700'}
           preserveAspectRatio="none"
-          className="h-full w-full transition-opacity duration-300"
-          style={{ opacity: webOpacity }}
+          className="h-full w-full opacity-(--crack-opacity) transition-opacity duration-300"
+          style={{ '--crack-opacity': String(webOpacity) } as React.CSSProperties}
         >
           <title>{compact ? 'Session row fracture cracks' : 'Screen fracture cracks'}</title>
           {/* Thin light highlight offset so cracks read cleanly on both dark & light themes */}

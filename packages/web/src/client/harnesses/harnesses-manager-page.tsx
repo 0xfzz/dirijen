@@ -1,7 +1,16 @@
-import { Alert, AlertDescription, Button, EmptyState, Overridable, Slot } from '@dirijen/web-sdk/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  EmptyState,
+  ListFrame,
+  Overridable,
+  Slot,
+} from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, Plus, SquaresFour, WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../hooks/app-context.tsx';
+import { ManagerPageTemplate } from '../templates/index.ts';
 import { HarnessCard } from './harness-card.tsx';
 import { HarnessInstallCard } from './harness-install-card.tsx';
 import { useHarnessesManager } from './use-harnesses-manager.ts';
@@ -42,19 +51,12 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
       id="settings.harnesses"
       props={{ embedded, manager }}
       fallback={() => (
-        <div data-slot="harnesses-manager" className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3
-                className={embedded ? 'text-ui-md font-semibold text-foreground' : 'text-ui-lg font-semibold'}
-              >
-                Harnesses
-              </h3>
-              <p className="text-ui-xs text-muted-foreground">
-                Install and configure the coding harnesses this host can run. Changes apply immediately — no
-                restart.
-              </p>
-            </div>
+        <ManagerPageTemplate
+          slot="harnesses-manager"
+          heading="Harnesses"
+          description="Install and configure the coding harnesses this host can run. Changes apply immediately — no restart."
+          embedded={embedded}
+          actions={
             <div className="flex flex-wrap items-center gap-2">
               <Slot id="harnesses.actions" context={{ manager }} />
               <Button
@@ -87,65 +89,74 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
                 <span>Install</span>
               </Button>
             </div>
-          </div>
-
-          {manager.error !== null ? (
-            <Alert variant="destructive">
-              <WarningCircle size={16} aria-hidden="true" />
-              <AlertDescription>{manager.error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {showInstallPanel ? (
-            <HarnessInstallCard
-              installPath={manager.installPath}
-              installError={manager.installError}
-              overwriteInstall={manager.overwriteInstall}
-              preview={manager.preview}
-              previewing={manager.previewing}
-              installing={manager.installing}
-              onInstallPathChange={manager.updateInstallPath}
-              onInstallBlur={() => manager.setInstallTouched(true)}
-              onOverwriteChange={manager.setOverwriteInstall}
-              onRunInstall={manager.runInstall}
-              onClose={() => {
-                setInstallOpen(false);
-                manager.setPreview(null);
-              }}
-            />
-          ) : null}
-
-          <Slot id="harnesses.above" context={{ manager }} />
-
-          {manager.loading && manager.harnesses.length > 0 ? (
-            <p role="status" className="text-ui-2xs text-muted-foreground">
-              Refreshing harnesses…
-            </p>
-          ) : null}
-
-          {manager.loading && manager.harnesses.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">Loading harnesses…</p>
-          ) : manager.harnesses.length === 0 ? (
-            <EmptyState
-              variant="sheet"
-              icon={<SquaresFour size={18} aria-hidden="true" />}
-              title="No harnesses installed"
-              hint="Install a harness package or point at a directory that exports createAdapter()."
-              action={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setInstallOpen(true)}
-                  className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  <span>Install a harness</span>
-                </Button>
-              }
-            />
-          ) : (
-            <div className="divide-y divide-border/70" data-ui="harnesses-list">
+          }
+          banners={
+            manager.error !== null ? (
+              <Alert variant="destructive">
+                <WarningCircle size={16} aria-hidden="true" />
+                <AlertDescription>{manager.error}</AlertDescription>
+              </Alert>
+            ) : null
+          }
+          installPanel={
+            showInstallPanel ? (
+              <HarnessInstallCard
+                installPath={manager.installPath}
+                installError={manager.installError}
+                overwriteInstall={manager.overwriteInstall}
+                preview={manager.preview}
+                previewing={manager.previewing}
+                installing={manager.installing}
+                onInstallPathChange={manager.updateInstallPath}
+                onInstallBlur={() => manager.setInstallTouched(true)}
+                onOverwriteChange={manager.setOverwriteInstall}
+                onRunInstall={manager.runInstall}
+                onClose={() => {
+                  setInstallOpen(false);
+                  manager.setPreview(null);
+                }}
+              />
+            ) : null
+          }
+          toolbar={
+            <>
+              <Slot id="harnesses.above" context={{ manager }} />
+              {manager.loading && manager.harnesses.length > 0 ? (
+                <p role="status" className="text-ui-2xs text-muted-foreground">
+                  Refreshing harnesses…
+                </p>
+              ) : null}
+              {manager.loading && manager.harnesses.length === 0 ? (
+                <p className="text-ui-xs text-muted-foreground">Loading harnesses…</p>
+              ) : null}
+            </>
+          }
+          emptyState={
+            !manager.loading && manager.harnesses.length === 0 ? (
+              <EmptyState
+                variant="sheet"
+                icon={<SquaresFour size={18} aria-hidden="true" />}
+                title="No harnesses installed"
+                hint="Install a harness package or point at a directory that exports createAdapter()."
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setInstallOpen(true)}
+                    className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Install a harness</span>
+                  </Button>
+                }
+              />
+            ) : null
+          }
+          below={<Slot id="harnesses.below" context={{ manager }} />}
+        >
+          {manager.harnesses.length > 0 ? (
+            <ListFrame variant="bare" data-ui="harnesses-list">
               {manager.harnesses.map((harness) => (
                 <HarnessCard
                   key={harness.id}
@@ -165,11 +176,9 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
                   onSettingTouch={manager.markSettingTouched}
                 />
               ))}
-            </div>
-          )}
-
-          <Slot id="harnesses.below" context={{ manager }} />
-        </div>
+            </ListFrame>
+          ) : null}
+        </ManagerPageTemplate>
       )}
     />
   );

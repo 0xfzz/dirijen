@@ -64,7 +64,7 @@ export function FeedbackBanner({ feedback }: { feedback: AnswerFeedback }) {
         <span className="block font-medium text-foreground">{feedback.headline}</span>
         <span
           data-untrusted="text"
-          className="mt-0.5 block text-ui-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]"
+          className="mt-0.5 block text-ui-xs whitespace-pre-wrap text-muted-foreground wrap-anywhere"
         >
           {feedback.body}
         </span>

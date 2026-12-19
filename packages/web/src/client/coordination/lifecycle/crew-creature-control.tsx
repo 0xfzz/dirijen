@@ -195,12 +195,7 @@ export function CrewCreatureControl({
           {visual}
         </Button>
       </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        className="w-[min(20rem,calc(100vw-16px))] p-2.5"
-      >
+      <PopoverContent side="top" align="start" sideOffset={8} className="w-80 popover-max-w-sm p-2.5">
         <CrewGlanceCard
           key={view.id}
           view={view}
@@ -317,7 +312,7 @@ export function CrewOverflowControl({
         <PopoverTrigger asChild variant="ghost" size="xs">
           {trigger}
         </PopoverTrigger>
-        <PopoverContent side="top" align="start" className="w-[min(22rem,calc(100vw-16px))] p-2">
+        <PopoverContent side="top" align="start" className="w-88 popover-max-w-sm p-2">
           <div className="flex max-h-64 flex-col gap-1 overflow-y-auto overscroll-contain">
             {views.map((view) => (
               <OverflowRow
@@ -364,7 +359,7 @@ export function CrewOverflowControl({
       <PopoverTrigger asChild variant="ghost" size="xs">
         {trigger}
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-[min(21rem,calc(100vw-16px))] p-2.5">
+      <PopoverContent side="top" align="start" className="w-84 popover-max-w-sm p-2.5">
         {selected !== null ? (
           <div className="space-y-2">
             <Button

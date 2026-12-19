@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   Dialog,
   DialogBody,
   DialogClose,
@@ -13,6 +14,7 @@ import {
   IconButton,
   Input,
   Label,
+  ListFrame,
   ScrollArea,
   SegmentedControl,
   Switch,
@@ -182,81 +184,83 @@ export function QuickPromptDialog({
       </DialogHeader>
 
       <DialogBody className="space-y-4">
-        <Card variant="outlined" padding="compact" className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-ui-xs font-semibold text-foreground">
-              {form.editingId !== null ? 'Edit quick prompt' : 'Add quick prompt'}
-            </span>
-            {form.editingId !== null ? (
-              <Button type="button" variant="ghost" size="xs" onClick={cancelEdit} disabled={busySaving}>
-                Cancel edit
-              </Button>
-            ) : null}
-          </div>
-
-          <Field label="Chip label" htmlFor={labelFieldId} error={error}>
-            <Input
-              id={labelFieldId}
-              value={form.label}
-              onChange={(event) => setForm((prev) => ({ ...prev, label: event.target.value }))}
-              placeholder="e.g. Run tests"
-              maxLength={MAX_LABEL_LENGTH}
-              className="h-8 text-ui-sm touch-or-compact:text-ui-xl"
-            />
-          </Field>
-
-          <Field label="Prompt text" htmlFor={bodyFieldId} error={error}>
-            <Textarea
-              id={bodyFieldId}
-              value={form.prompt}
-              onChange={(event) => setForm((prev) => ({ ...prev, prompt: event.target.value }))}
-              placeholder="Prompt filled or sent when clicked…"
-              rows={3}
-              maxLength={MAX_PROMPT_LENGTH}
-              className="min-h-16 text-ui-sm touch-or-compact:text-ui-xl"
-            />
-          </Field>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2">
-              <span className="text-ui-xs text-muted-foreground">Click action</span>
-              <SegmentedControl
-                aria-label="Quick prompt click action"
-                value={form.action}
-                onValueChange={(next) => setForm((prev) => ({ ...prev, action: next }))}
-                options={[
-                  { value: 'insert', label: 'Fill composer' },
-                  { value: 'send', label: 'Send now' },
-                ]}
-              />
+        <Card variant="outlined" padding="compact">
+          <CardContent className="space-y-2 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ui-xs font-semibold text-foreground">
+                {form.editingId !== null ? 'Edit quick prompt' : 'Add quick prompt'}
+              </span>
+              {form.editingId !== null ? (
+                <Button type="button" variant="ghost" size="xs" onClick={cancelEdit} disabled={busySaving}>
+                  Cancel edit
+                </Button>
+              ) : null}
             </div>
 
-            {workspaceId !== undefined ? (
-              <div className="flex items-center gap-2">
-                <Switch
-                  id={scopeFieldId}
-                  checked={form.workspaceOnly}
-                  onCheckedChange={(checked) => setForm((prev) => ({ ...prev, workspaceOnly: checked }))}
-                />
-                <Label htmlFor={scopeFieldId} className="cursor-pointer text-ui-xs">
-                  This workspace only
-                </Label>
-              </div>
-            ) : null}
-          </div>
+            <Field label="Chip label" htmlFor={labelFieldId} error={error}>
+              <Input
+                id={labelFieldId}
+                value={form.label}
+                onChange={(event) => setForm((prev) => ({ ...prev, label: event.target.value }))}
+                placeholder="e.g. Run tests"
+                maxLength={MAX_LABEL_LENGTH}
+                className="h-8 text-ui-sm touch-or-compact:text-ui-xl"
+              />
+            </Field>
 
-          <div className="flex justify-end pt-1">
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleSubmitForm}
-              disabled={busySaving}
-              className="gap-1.5"
-            >
-              <Plus size={13} aria-hidden="true" />
-              <span>{form.editingId !== null ? 'Save prompt' : 'Add prompt'}</span>
-            </Button>
-          </div>
+            <Field label="Prompt text" htmlFor={bodyFieldId} error={error}>
+              <Textarea
+                id={bodyFieldId}
+                value={form.prompt}
+                onChange={(event) => setForm((prev) => ({ ...prev, prompt: event.target.value }))}
+                placeholder="Prompt filled or sent when clicked…"
+                rows={3}
+                maxLength={MAX_PROMPT_LENGTH}
+                className="min-h-16 text-ui-sm touch-or-compact:text-ui-xl"
+              />
+            </Field>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-2">
+                <span className="text-ui-xs text-muted-foreground">Click action</span>
+                <SegmentedControl
+                  aria-label="Quick prompt click action"
+                  value={form.action}
+                  onValueChange={(next) => setForm((prev) => ({ ...prev, action: next }))}
+                  options={[
+                    { value: 'insert', label: 'Fill composer' },
+                    { value: 'send', label: 'Send now' },
+                  ]}
+                />
+              </div>
+
+              {workspaceId !== undefined ? (
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id={scopeFieldId}
+                    checked={form.workspaceOnly}
+                    onCheckedChange={(checked) => setForm((prev) => ({ ...prev, workspaceOnly: checked }))}
+                  />
+                  <Label htmlFor={scopeFieldId} className="cursor-pointer text-ui-xs">
+                    This workspace only
+                  </Label>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSubmitForm}
+                disabled={busySaving}
+                className="gap-1.5"
+              >
+                <Plus size={13} aria-hidden="true" />
+                <span>{form.editingId !== null ? 'Save prompt' : 'Add prompt'}</span>
+              </Button>
+            </div>
+          </CardContent>
         </Card>
 
         <div className="space-y-1.5">
@@ -273,7 +277,7 @@ export function QuickPromptDialog({
             />
           ) : (
             <ScrollArea className="max-h-56 pr-0.5">
-              <div className="divide-y divide-border/60 rounded-lg border border-border bg-card/40">
+              <ListFrame>
                 {items.map((item, idx) => (
                   <div key={item.id} className="flex items-start gap-2 px-2.5 py-2">
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -355,7 +359,7 @@ export function QuickPromptDialog({
                     </div>
                   </div>
                 ))}
-              </div>
+              </ListFrame>
             </ScrollArea>
           )}
         </div>

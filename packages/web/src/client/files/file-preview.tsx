@@ -168,7 +168,7 @@ export function FilePreview({
                 <SidebarSimple size={15} weight={railCollapsed ? 'regular' : 'fill'} aria-hidden="true" />
               </Button>
             ) : null}
-            <span className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/60 text-muted-foreground @[400px]/inspector:flex">
+            <span className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted/60 text-muted-foreground @[400px]/inspector:flex">
               {fileKindIcon(file.fileKind, 14)}
             </span>
             <div className="min-w-0 flex-1">

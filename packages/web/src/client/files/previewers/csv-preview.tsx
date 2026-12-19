@@ -82,29 +82,29 @@ export function CsvPreview({
               <table className="w-full border-collapse text-left font-mono text-ui-xs">
                 <thead className="sticky top-0 z-10 bg-muted">
                   <tr className="border-b border-border">
-                    <th className="w-10 border-r border-border/60 px-2 py-1.5 text-right text-ui-2xs font-medium text-muted-foreground">
+                    <th className="w-10 border-r border-border px-2 py-1.5 text-right text-ui-2xs font-medium text-muted-foreground">
                       #
                     </th>
                     {table.headerCols.map((col) => (
                       <th
                         key={col.key}
-                        className="border-r border-border/50 px-3 py-1.5 font-semibold text-foreground"
+                        className="border-r border-border-subtle px-3 py-1.5 font-semibold text-foreground"
                       >
                         {col.label}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/50">
+                <tbody className="divide-y divide-border-subtle">
                   {table.dataRows.map((row) => (
                     <tr key={row.key} className="hover:bg-accent/30">
-                      <td className="border-r border-border/50 px-2 py-1 text-right text-ui-2xs tabular-nums text-muted-foreground">
+                      <td className="border-r border-border-subtle px-2 py-1 text-right text-ui-2xs tabular-nums text-muted-foreground">
                         {row.rowNumber}
                       </td>
                       {row.cells.map((cell) => (
                         <td
                           key={cell.key}
-                          className="max-w-72 truncate border-r border-border/40 px-3 py-1 text-foreground"
+                          className="max-w-72 truncate border-r border-border-subtle px-3 py-1 text-foreground"
                         >
                           {cell.value}
                         </td>

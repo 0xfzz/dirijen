@@ -238,7 +238,7 @@ export function CrewPreferencesForm({
     <div data-ui="crew-preferences-form" className={className ?? 'space-y-3'}>
       <div
         data-ui="crew-master-toggle"
-        className="flex items-start justify-between gap-3 rounded-lg border border-border/60 bg-card/40 px-2.5 py-2"
+        className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card/40 px-2.5 py-2"
       >
         <div className="min-w-0 space-y-0.5">
           <Label
@@ -355,7 +355,7 @@ export function CrewPreferencesForm({
       ) : (
         <p
           data-ui="crew-hidden-hint"
-          className="m-0 rounded-lg border border-dashed border-border/70 px-2.5 py-2 text-ui-2xs text-muted-foreground"
+          className="m-0 rounded-lg border border-dashed border-border px-2.5 py-2 text-ui-2xs text-muted-foreground"
         >
           Agent strip is hidden. Show it again above to adjust view, placement, scene, motion, labels, and
           when-done behavior.
@@ -378,7 +378,7 @@ export function CrewPreferencesForm({
       </PreferenceRow>
 
       {visible ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
           <div className="flex items-center gap-2">
             <Switch
               id="crew-pref-role-flair"
@@ -518,7 +518,7 @@ export function CrewCustomizePopover(_props: CrewCustomizePopoverProps) {
           <GearSix size={14} aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-[min(20rem,calc(100vw-16px))] p-3">
+      <PopoverContent side="top" align="end" className="w-80 popover-max-w-sm p-3">
         <CrewPreferencesForm
           variant="quick"
           onRequestClose={() => setOpen(false)}

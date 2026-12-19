@@ -184,7 +184,7 @@ function InlineTranscriptReferencePill({
         size="xs"
         data-file-mention={path}
         title={matchedRef.detail}
-        className={`${referenceChipVariants({ tone: 'neutral', layout: 'inline' })} mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-mono font-medium`}
+        className="inline-flex items-center rounded-md border border-border bg-secondary/75 text-foreground hover:bg-secondary transition-colors max-w-64 gap-1 px-1.5 py-0.5 align-baseline text-ui-xs leading-tight mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-mono font-medium"
       >
         {icon}
         <span className="truncate">{displayPath}</span>
@@ -196,7 +196,7 @@ function InlineTranscriptReferencePill({
           <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">{snippetLines}L</span>
         ) : null}
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-[min(26rem,calc(100vw-24px))] p-3">
+      <PopoverContent side="top" align="end" className="w-104 popover-max-w p-3">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="secondary" size="sm" className="text-ui-2xs">
@@ -323,7 +323,7 @@ function renderPlainSegment(
           data-session-id={targetSessionId}
           title={`Open session ${displayLabel}`}
           onClick={() => openSessionMention(token, matchedSession?.sessionId)}
-          className={`${referenceChipVariants({ tone: 'info', layout: 'inline' })} mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-sans font-medium touch-or-compact:min-h-9`}
+          className="inline-flex items-center rounded-md border border-info-border bg-info-soft text-foreground hover:bg-info-soft/80 transition-colors max-w-64 gap-1 px-1.5 py-0.5 align-baseline text-ui-xs leading-tight mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-sans font-medium touch-or-compact:min-h-9"
         >
           <ChatCircle size={12} className="shrink-0 text-info" aria-hidden="true" />
           <span className="truncate">{displayLabel}</span>
@@ -401,7 +401,7 @@ export function TextBlockView({
     return (
       <div
         data-block="text"
-        className="min-w-0 max-w-full text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+        className="min-w-0 max-w-full text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere"
       >
         {renderPlainWithMentions(block.text, sessionMentions, promptReferences)}
       </div>

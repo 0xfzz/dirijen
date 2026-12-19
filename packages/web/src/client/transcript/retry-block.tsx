@@ -9,7 +9,7 @@ export function RetryBlockView({ block }: { block: RetryBlock }) {
   return (
     <Alert data-block="retry" variant="warning" size="compact">
       <ArrowsClockwise size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <AlertDescription className="text-ui-sm [overflow-wrap:anywhere]">
+      <AlertDescription className="text-ui-sm wrap-anywhere">
         <span className="font-medium text-foreground">
           Retry {block.attempt}
           {block.willRetry ? '' : ' · final'}

@@ -179,7 +179,7 @@ export function SafeText({
       id={id}
       data-untrusted="text"
       className={cn(
-        'text-ui-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]',
+        'text-ui-sm whitespace-pre-wrap text-muted-foreground wrap-anywhere',
         mono ? 'font-mono text-ui-xs' : '',
         className,
       )}
@@ -224,7 +224,7 @@ function NativeDisclosure({ native }: { native: unknown }) {
           data-untrusted="text"
           data-no-swipe="true"
           tabIndex={0}
-          className="mt-1.5 max-h-48 overflow-auto overscroll-contain rounded-md bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="mt-1.5 max-h-48 overflow-auto overscroll-contain rounded-md bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap wrap-anywhere"
         >
           {text}
         </pre>
@@ -277,7 +277,7 @@ export function AttentionFrame({
       data-attention-id={request.id}
       className={cn(
         'overflow-hidden rounded-xl border bg-card',
-        dangerous ? 'border-destructive-border' : 'border-border/80',
+        dangerous ? 'border-destructive-border' : 'border-border',
       )}
     >
       <div className="flex items-center gap-2 px-3.5 pt-3 pb-2">
@@ -446,9 +446,7 @@ export function OptionList({
               data-severity={option.severity ?? 'normal'}
               className={cn(
                 'h-auto w-full flex-col items-start justify-start gap-0.5 px-3 py-2 text-left whitespace-normal touch-or-compact:min-h-10',
-                destructive
-                  ? 'border-button-destructive bg-button-destructive text-button-destructive-foreground hover:bg-button-destructive-hover'
-                  : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+                destructive ? '' : 'border-control-border bg-control hover:border-control-border-hover',
               )}
               onClick={() => answer({ kind: 'option', optionId: option.id })}
             >
@@ -457,7 +455,7 @@ export function OptionList({
                 <span
                   data-untrusted="text"
                   className={cn(
-                    'w-full text-left text-ui-xs whitespace-pre-wrap [overflow-wrap:anywhere]',
+                    'w-full text-left text-ui-xs whitespace-pre-wrap wrap-anywhere',
                     destructive ? 'text-button-destructive-foreground/85' : 'text-muted-foreground',
                   )}
                 >

@@ -70,7 +70,7 @@ export function AgentAvatarCustomizer({
       <PopoverContent align="start" className="w-72 space-y-3 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/35">
+            <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/35">
               <AgentAvatar id={id} size={44} animation="none" customization={saved} />
             </div>
             <div className="min-w-0">
@@ -112,7 +112,7 @@ export function AgentAvatarCustomizer({
                   onClick={() => patch({ body: spec.id })}
                   className={cn(
                     'h-8 px-0 touch-or-compact:h-11 coarse:before:hidden',
-                    selected && 'border-primary bg-primary/10',
+                    selected && 'border-primary bg-accent',
                   )}
                 >
                   <AgentAvatar
@@ -147,7 +147,7 @@ export function AgentAvatarCustomizer({
                   onClick={() => patch({ eye: spec.id })}
                   className={cn(
                     'h-8 px-0 touch-or-compact:h-11 coarse:before:hidden',
-                    selected && 'border-primary bg-primary/10',
+                    selected && 'border-primary bg-accent',
                   )}
                 >
                   <AgentAvatar
@@ -214,7 +214,7 @@ export function AgentAvatarCustomizer({
                   }
                   className={cn(
                     'h-7 gap-1 px-1.5 touch-or-compact:min-h-11 coarse:before:hidden',
-                    selected && 'border-primary bg-primary/10',
+                    selected && 'border-primary bg-accent',
                   )}
                 >
                   <span

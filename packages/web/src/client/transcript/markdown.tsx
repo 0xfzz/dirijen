@@ -19,7 +19,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   const lines = code.split('\n');
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-code">
-      <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-1.5">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
         <span className="font-mono text-ui-2xs font-medium text-muted-foreground">
           {language !== '' ? language : 'code'}
         </span>
@@ -75,7 +75,7 @@ function renderInlineTokens(tokens: readonly MarkdownToken[], keyPrefix: string)
         return (
           <code
             key={key}
-            className="rounded bg-inline-code-bg px-1.5 py-0.5 font-mono text-[0.88em] text-foreground [overflow-wrap:anywhere]"
+            className="rounded bg-inline-code-bg px-1.5 py-0.5 font-mono text-[0.88em] text-foreground wrap-anywhere"
           >
             {token.text}
           </code>
@@ -209,7 +209,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/60">
+            <tbody className="divide-y divide-border">
               {token.rows.map((row, rowIdx) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: table row position is identity
                 <tr key={rowIdx} className="hover:bg-muted/20">
@@ -251,7 +251,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         >
           {token.items.map((item, idx) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: list item position
-            <li key={idx} className="[overflow-wrap:anywhere]">
+            <li key={idx} className="wrap-anywhere">
               {item.task ? (
                 <>
                   <span
@@ -273,7 +273,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg wrap-anywhere"
         >
           {token.tokens.length > 0 ? renderInlineTokens(token.tokens, `${key}-p`) : token.text}
         </p>
@@ -283,7 +283,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere"
         >
           {token.raw}
         </p>
@@ -295,7 +295,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg wrap-anywhere"
         >
           {token.raw}
         </p>
@@ -304,7 +304,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg wrap-anywhere"
         >
           {token.raw}
         </p>

@@ -630,7 +630,7 @@ export function BrowserView({
         data-slot="virtual-browser-viewport"
         data-running={running ? 'true' : 'false'}
         className={cn(
-          'virtual-browser-viewport relative flex min-h-0 flex-1 items-center justify-center bg-muted/40 outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/30',
+          'virtual-browser-viewport relative flex min-h-0 flex-1 items-center justify-center bg-muted/40 outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30',
           running ? 'touch-none overflow-hidden' : 'overflow-auto',
         )}
         onPointerDown={onPointerDown}

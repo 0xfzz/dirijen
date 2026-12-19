@@ -23,14 +23,6 @@ export interface CrewDockProps extends CrewSurfaceCommonProps {
   readonly mascotTargets: readonly CrewMascotTarget[];
 }
 
-function summaryToneClass(model: CrewModel, connected: boolean): string {
-  if (!connected) return 'border-border bg-muted/60 text-muted-foreground';
-  if (model.summary.needsYou > 0) return 'border-warning-border bg-warning-soft text-warning';
-  if (model.summary.working > 0) return 'border-info-border bg-info-soft text-info';
-  if (model.summary.done > 0) return 'border-positive-border bg-positive-soft text-positive';
-  return 'border-border bg-muted/50 text-muted-foreground';
-}
-
 function useHorizontalOverflow(ref: RefObject<HTMLDivElement | null>, contentKey: string): boolean {
   const [overflowing, setOverflowing] = useState(false);
   useEffect(() => {
@@ -93,7 +85,7 @@ export function CrewDock({
       data-motion={motion}
       data-connection={connected ? 'connected' : 'disconnected'}
       className={cn(
-        'crew-dock crew-dock-peek relative flex w-full min-w-0 items-end gap-2 rounded-xl border border-border/70 bg-card/85 px-2.5 pt-2 pb-1.5 shadow-elev-2',
+        'crew-dock crew-dock-peek relative flex w-full min-w-0 items-end gap-2 rounded-xl border border-border bg-card/85 px-2.5 pt-2 pb-1.5 shadow-elev-2',
         prefs.position === 'float' && 'shadow-elev-3',
         world.className,
       )}
@@ -114,7 +106,7 @@ export function CrewDock({
           aria-label={`Open Agents panel · ${model.views.length} agent${model.views.length === 1 ? '' : 's'}`}
           title={`Agents · ${model.views.length} agent${model.views.length === 1 ? '' : 's'}`}
           onClick={() => interactions.onOpenAgentsPanel?.()}
-          className="mb-1 shrink-0 border border-border/70 bg-background/70 font-semibold text-foreground/80 hover:bg-muted/40"
+          className="mb-1 shrink-0 border border-border bg-background/70 font-semibold text-foreground/80 hover:bg-muted/40"
         >
           <UsersThree size={11} aria-hidden="true" />
           <span className="hidden @[480px]/thread:inline">Agents</span>
@@ -187,8 +179,16 @@ export function CrewDock({
           }
           onClick={openNeeds}
           className={cn(
-            'max-w-[8rem] min-w-0 shrink font-medium hover:bg-muted/40',
-            summaryToneClass(model, connected),
+            'max-w-32 min-w-0 shrink font-medium hover:bg-muted/40',
+            !connected
+              ? 'border-border bg-muted/60 text-muted-foreground'
+              : model.summary.needsYou > 0
+                ? 'border-warning-border bg-warning-soft text-warning'
+                : model.summary.working > 0
+                  ? 'border-info-border bg-info-soft text-info'
+                  : model.summary.done > 0
+                    ? 'border-positive-border bg-positive-soft text-positive'
+                    : 'border-border bg-muted/50 text-muted-foreground',
           )}
         >
           {model.summary.needsYou > 0 || !connected ? (
@@ -205,7 +205,7 @@ export function CrewDock({
             data-ui="crew-budget-cue"
             title={model.budgetCue.label}
             onClick={() => interactions.onOpenAgentsPanel?.()}
-            className="hidden max-w-[7rem] border-warning-border bg-warning-soft font-medium text-warning hover:bg-warning-soft/80 @[480px]/thread:inline-flex"
+            className="hidden max-w-28 border-warning-border bg-warning-soft font-medium text-warning hover:bg-warning-soft/80 @[480px]/thread:inline-flex"
           >
             <span className="truncate">{model.budgetCue.label}</span>
           </Button>
@@ -295,7 +295,7 @@ export function CrewPill({
         title={`Agents · ${model.views.length} agent${model.views.length === 1 ? '' : 's'}`}
         onClick={onExpand}
         className={cn(
-          'crew-pill-trigger h-auto min-h-9 gap-2 rounded-full border-border/70 bg-card/90 px-2.5 py-1 text-ui-xs shadow-elev-2 hover:bg-card',
+          'crew-pill-trigger h-auto min-h-9 gap-2 rounded-full border-border bg-card/90 px-2.5 py-1 text-ui-xs shadow-elev-2 hover:bg-card',
           needsYou && 'crew-pill-needs border-warning-border bg-warning-soft/70 text-warning',
           compact && 'min-h-10',
         )}

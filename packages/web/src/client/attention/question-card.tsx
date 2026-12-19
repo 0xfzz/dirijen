@@ -10,7 +10,16 @@
  * must not invent a choice list in that case.
  */
 
-import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Label,
+  ListFrame,
+  RadioGroup,
+  RadioGroupItem,
+  Textarea,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from 'react';
 import { useFieldFocus } from '../lib/use-field-focus.ts';
@@ -104,7 +113,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
         {questions.length === 0 ? (
           <p className="text-ui-sm text-muted-foreground">This question arrived with no prompts.</p>
         ) : (
-          <div className="divide-y divide-border/50">
+          <ListFrame variant="bare">
             {questions.map((question, qIdx) => {
               const value = values[question.id];
               const answered = isAnswered(question, value);
@@ -121,7 +130,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                         <span className="shrink-0 tabular-nums">{qIdx + 1}.</span>
                       ) : null}
                       {question.header === undefined ? null : (
-                        <span data-untrusted="text" className="min-w-0 [overflow-wrap:anywhere]">
+                        <span data-untrusted="text" className="min-w-0 wrap-anywhere">
                           {question.header}
                         </span>
                       )}
@@ -187,13 +196,11 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                               }}
                             />
                             <span className="min-w-0 flex-1">
-                              <span className="block text-ui-sm font-medium text-foreground [overflow-wrap:anywhere]">
+                              <span className="block text-ui-sm font-medium text-foreground wrap-anywhere">
                                 {option.label}
                               </span>
                               {option.detail === undefined ? null : (
-                                <SafeText className="text-ui-xs [overflow-wrap:anywhere]">
-                                  {option.detail}
-                                </SafeText>
+                                <SafeText className="text-ui-xs wrap-anywhere">{option.detail}</SafeText>
                               )}
                             </span>
                           </Label>
@@ -231,13 +238,11 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                               aria-invalid={showError ? true : undefined}
                             />
                             <span className="min-w-0 flex-1">
-                              <span className="block text-ui-sm font-medium text-foreground [overflow-wrap:anywhere]">
+                              <span className="block text-ui-sm font-medium text-foreground wrap-anywhere">
                                 {option.label}
                               </span>
                               {option.detail === undefined ? null : (
-                                <SafeText className="text-ui-xs [overflow-wrap:anywhere]">
-                                  {option.detail}
-                                </SafeText>
+                                <SafeText className="text-ui-xs wrap-anywhere">{option.detail}</SafeText>
                               )}
                             </span>
                           </Label>
@@ -258,7 +263,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                 </div>
               );
             })}
-          </div>
+          </ListFrame>
         )}
 
         <AttentionActionFooter

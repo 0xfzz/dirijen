@@ -300,7 +300,7 @@ export function ParticipantDetail({
 
   return (
     <div className="flex min-h-full min-w-0 flex-col" data-ui="coordination-participant-detail">
-      <div className="sticky top-0 z-10 border-b border-border/50 bg-sidebar/95 px-3 py-2 backdrop-blur-xs">
+      <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar/95 px-3 py-2 backdrop-blur-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <ConnectedAgentAvatar
@@ -400,7 +400,7 @@ export function ParticipantDetail({
       {dependencyPeers.length > 0 || inspectPeers.length > 0 ? (
         <div
           data-ui="coordination-participant-deps"
-          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/50 px-3 py-1.5 text-ui-2xs"
+          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-1.5 text-ui-2xs"
         >
           {dependencyPeers.length > 0 ? (
             <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -497,7 +497,7 @@ export function ParticipantDetail({
               />
             }
           >
-            <div className="space-y-2 rounded-lg border border-border/60 bg-card/40 p-2.5 text-ui-xs">
+            <div className="space-y-2 rounded-lg border border-border bg-card/40 p-2.5 text-ui-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <StatusBadge
                   tone={
@@ -642,7 +642,7 @@ export function ParticipantDetail({
       {canSend ? (
         <div
           data-ui="coordination-instruction-dock"
-          className="sticky bottom-0 z-10 shrink-0 space-y-1.5 border-t border-border/60 bg-sidebar/95 px-3 py-2 backdrop-blur-xs"
+          className="sticky bottom-0 z-10 shrink-0 space-y-1.5 border-t border-border bg-sidebar/95 px-3 py-2 backdrop-blur-xs"
         >
           {sendError !== null ? (
             <Alert variant="destructive" className="px-2.5 py-1.5 text-ui-xs">

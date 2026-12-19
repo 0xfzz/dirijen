@@ -37,7 +37,7 @@ export function FloatingMentionPill({
 
   return createPortal(
     <div
-      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) flex max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 shadow-elev-2"
+      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) flex popover-max-w items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 shadow-elev-2"
       style={
         {
           '--mention-top': `${anchor.top}px`,

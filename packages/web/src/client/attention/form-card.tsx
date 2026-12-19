@@ -523,7 +523,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                       data-untrusted="text"
                       data-no-swipe="true"
                       tabIndex={0}
-                      className="max-h-48 overflow-auto overscroll-contain font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+                      className="max-h-48 overflow-auto overscroll-contain font-mono text-ui-2xs whitespace-pre-wrap wrap-anywhere"
                     >
                       {schemaTextOf(request.schema)}
                     </pre>
@@ -654,7 +654,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                                 markTouched();
                               }}
                             />
-                            <span className="text-ui-sm [overflow-wrap:anywhere]">{option}</span>
+                            <span className="text-ui-sm wrap-anywhere">{option}</span>
                           </Label>
                         );
                       })}

@@ -133,13 +133,13 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/70">
+                <tbody className="divide-y divide-border">
                   {filteredEntries.map((entry) => (
                     <tr
                       key={`${entry.path}:${entry.size}:${entry.isDirectory ? 'd' : 'f'}`}
                       className="hover:bg-muted/30"
                     >
-                      <td className="max-w-[200px] px-3 py-1.5 font-mono text-ui-xs text-foreground @[28rem]/inspector:max-w-none">
+                      <td className="max-w-50 px-3 py-1.5 font-mono text-ui-xs text-foreground @[28rem]/inspector:max-w-none">
                         <div className="flex items-center gap-2 truncate">
                           {entry.isDirectory ? (
                             <Folder size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />

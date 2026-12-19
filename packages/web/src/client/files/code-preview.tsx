@@ -47,13 +47,6 @@ interface CodePreviewProps {
   truncated?: boolean | undefined;
 }
 
-function gutterWidthClass(lineCount: number): string {
-  if (lineCount >= 100_000) return 'w-16';
-  if (lineCount >= 10_000) return 'w-14';
-  if (lineCount >= 1_000) return 'w-12';
-  return 'w-11';
-}
-
 /**
  * Interactive line-numbered syntax-highlighted code viewer.
  *
@@ -157,7 +150,6 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
     () => lines.slice(visibleStart, visibleEnd),
     [lines, visibleEnd, visibleStart],
   );
-  const lineGutterClass = gutterWidthClass(lines.length);
   const showPerformanceNotice = stats.isLargeText || stats.hasLongLines || jsonFormattedText !== null;
 
   return (
@@ -165,7 +157,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-code"
       {...{ [MENTION_OWN_ATTRIBUTE]: '' }}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
         <div className="flex items-center gap-2 text-ui-2xs text-muted-foreground">
           <Badge variant="outline" size="sm" className="font-mono">
             {language}
@@ -240,7 +232,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       {showPerformanceNotice || jsonFormatError !== null ? (
         <div
           data-ui="code-large-file-banner"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/50 px-3 py-1 text-ui-2xs text-muted-foreground"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-1 text-ui-2xs text-muted-foreground"
         >
           <div className="flex items-center gap-1.5">
             <Lightning size={12} className="shrink-0 text-warning" aria-hidden="true" />
@@ -379,8 +371,14 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     selection.extendGutterDrag(lineNum, event.buttons, event.currentTarget);
                   }}
                   className={cn(
-                    'sticky left-0 z-10 h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border/35 bg-code px-2 py-0 font-mono text-ui-2xs leading-5 tabular-nums select-none hover:bg-accent/60 coarse:before:-inset-y-0 coarse:before:inset-x-0',
-                    lineGutterClass,
+                    'sticky left-0 z-10 h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border-subtle bg-code px-2 py-0 font-mono text-ui-2xs leading-5 tabular-nums select-none hover:bg-accent/60 coarse:before:-inset-y-0 coarse:before:inset-x-0',
+                    lines.length >= 100_000
+                      ? 'w-16'
+                      : lines.length >= 10_000
+                        ? 'w-14'
+                        : lines.length >= 1_000
+                          ? 'w-12'
+                          : 'w-11',
                     selected ? 'font-semibold text-info' : 'text-subtle-foreground',
                   )}
                 >

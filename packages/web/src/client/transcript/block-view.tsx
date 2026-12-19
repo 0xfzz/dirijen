@@ -1,7 +1,7 @@
 import type { Block, MessagePromptReference, MessageSessionMention } from '@dirijen/web-sdk';
 import type { DisplayInput } from '@dirijen/web-sdk/display';
 import { type ComponentType, memo, useMemo } from 'react';
-import { DisplayTarget } from '../display/adapter.tsx';
+import { DisplayTarget } from '../display/target.tsx';
 import { AttentionBlockView } from './attention-block.tsx';
 import { CompactionBlockView } from './compaction-block.tsx';
 import { DiffBlockView } from './diff-block.tsx';

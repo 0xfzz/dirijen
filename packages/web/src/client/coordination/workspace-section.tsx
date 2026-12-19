@@ -371,7 +371,7 @@ export function WorkspaceSection({
           ) : null}
         </div>
         <Collapsible open={diffOpen} onOpenChange={setDiffOpen}>
-          <CollapsibleContent className="space-y-1.5 rounded-lg border border-border/60 bg-background/60 p-2">
+          <CollapsibleContent className="space-y-1.5 rounded-lg border border-border bg-background/60 p-2">
             {diffLoading ? (
               <p className="m-0 text-ui-2xs text-muted-foreground">Loading worktree diff…</p>
             ) : diffError !== null ? (

@@ -21,8 +21,8 @@ export function PickaxeSprite({
       data-slot="pickaxe-arm"
       data-phase={phase}
       data-compact={compact ? 'true' : undefined}
-      className={`pickaxe-arm h-full w-full ${running ? 'opacity-100' : 'opacity-0'}`}
-      style={{ width: size, height: size }}
+      className={`pickaxe-arm h-(--pickaxe-size) w-(--pickaxe-size) ${running ? 'opacity-100' : 'opacity-0'}`}
+      style={{ '--pickaxe-size': `${size}px` } as React.CSSProperties}
     >
       <img
         src={ENCHANTED_DIAMOND_PICKAXE_GIF_DATA_URI}

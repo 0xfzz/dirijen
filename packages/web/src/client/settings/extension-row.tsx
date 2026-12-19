@@ -116,11 +116,15 @@ export function ExtensionRow({
       ) : null}
 
       {openSection === 'settings' && settingsContent ? (
-        <div className="mt-3 rounded-md bg-muted/20 px-3.5 py-3">{settingsContent}</div>
+        <div className="mt-3 rounded-md border border-border bg-surface-panel px-3.5 py-3">
+          {settingsContent}
+        </div>
       ) : null}
 
       {openSection === 'info' && infoContent ? (
-        <div className="mt-3 space-y-2.5 rounded-md bg-muted/20 px-3.5 py-3">{infoContent}</div>
+        <div className="mt-3 space-y-2.5 rounded-md border border-border bg-surface-panel px-3.5 py-3">
+          {infoContent}
+        </div>
       ) : null}
     </div>
   );

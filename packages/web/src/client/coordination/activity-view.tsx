@@ -16,6 +16,7 @@ import {
   CollapsibleTrigger,
   CopyButton,
   EmptyState,
+  ListFrame,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -153,7 +154,7 @@ function groupEntriesByDay<T>(entries: readonly T[], timestampOf: (entry: T) => 
 
 function DayHeader({ day, ts }: { readonly day: string; readonly ts: number }) {
   return (
-    <div className="sticky top-0 z-10 border-b border-border/50 bg-sidebar/95 px-3 py-1.5 text-ui-2xs font-medium text-muted-foreground backdrop-blur-xs">
+    <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar/95 px-3 py-1.5 text-ui-2xs font-medium text-muted-foreground backdrop-blur-xs">
       {`${day} · ${relativeDayLabel(ts)}`}
     </div>
   );
@@ -325,7 +326,7 @@ function GroupedActivityRow({
             aria-hidden="true"
           />
         </CollapsibleTrigger>
-        <CollapsibleContent className="space-y-2 border-t border-border/40 bg-muted/10 px-3 py-2">
+        <CollapsibleContent className="space-y-2 border-t border-border-subtle bg-muted/10 px-3 py-2">
           {primary !== undefined && onSelectParticipant !== undefined ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <ActionButton label="Open agent" onClick={() => onSelectParticipant(primary.id)} />
@@ -438,7 +439,7 @@ function RawActivityRow({
             aria-hidden="true"
           />
         </CollapsibleTrigger>
-        <CollapsibleContent className="border-t border-border/40 bg-muted/10 px-3 py-2">
+        <CollapsibleContent className="border-t border-border-subtle bg-muted/10 px-3 py-2">
           <RawEventBlock
             event={event}
             onSelectParticipant={onSelectParticipant}
@@ -488,6 +489,8 @@ function ActivityFilterSelects({
   const agentSelect = (
     <Select
       aria-label="Filter by agent"
+      searchable
+      searchPlaceholder="Search agents…"
       value={subjectFilter}
       onValueChange={onSubjectFilterChange}
       wrapperClassName={inline ? 'w-auto shrink-0' : 'w-full'}
@@ -737,7 +740,7 @@ export function ActivityView({
         {groupedItemsByDay.map((group) => (
           <div key={`${group.day}:${group.entries[0]?.firstSeq ?? 0}`}>
             <DayHeader day={group.day} ts={group.latestTs} />
-            <div className="divide-y divide-border/40">
+            <ListFrame variant="bare">
               {group.entries.map((item) => (
                 <div
                   key={item.id}
@@ -753,7 +756,7 @@ export function ActivityView({
                   />
                 </div>
               ))}
-            </div>
+            </ListFrame>
           </div>
         ))}
       </>
@@ -765,7 +768,7 @@ export function ActivityView({
         {groupedEventsByDay.map((group) => (
           <div key={`${group.day}:${group.entries[0]?.seq ?? 0}`}>
             <DayHeader day={group.day} ts={group.latestTs} />
-            <div className="divide-y divide-border/40">
+            <ListFrame variant="bare">
               {group.entries.map((event) => (
                 <div
                   key={event.seq}
@@ -782,7 +785,7 @@ export function ActivityView({
                   />
                 </div>
               ))}
-            </div>
+            </ListFrame>
           </div>
         ))}
       </>
@@ -791,7 +794,7 @@ export function ActivityView({
 
   return (
     <div data-ui="coordination-activity-view" className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 space-y-1.5 border-b border-border/60 px-2.5 py-1.5">
+      <div className="shrink-0 space-y-1.5 border-b border-border px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <SearchInput
             aria-label="Search activity"
@@ -971,7 +974,7 @@ function timestampRowOnDemand(
       <Alert variant="destructive" className="mx-3 mt-2 px-2 py-1.5 text-ui-2xs">
         <WarningCircle size={12} aria-hidden="true" />
         <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-2xs">
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{loadError}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere">{loadError}</span>
           <Button
             type="button"
             size="xs"
