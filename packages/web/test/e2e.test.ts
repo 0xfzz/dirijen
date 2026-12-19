@@ -1531,21 +1531,22 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await browser.pressKey('Escape');
     await browser.clickSelector('button[aria-label="Create conversation"]');
 
-    // 2. Session-details panel stays clamped even after expanding long MCP tools list.
+    // 2. Compact status popover hosts session details (mode/quota/MCP) and stays
+    //    clamped even after expanding long MCP tools list.
     await browser.waitFor(
       () =>
-        browser.evaluate<boolean>(`document.querySelector('[data-ui="composer-details-trigger"]') !== null`),
-      { label: 'Composer details ready in compact viewport' },
+        browser.evaluate<boolean>(`document.querySelector('[data-ui="composer-status-trigger"]') !== null`),
+      { label: 'Composer status/details meter ready in compact viewport' },
     );
-    await browser.clickSelector('[data-ui="composer-details-trigger"]');
+    await browser.clickSelector('[data-ui="composer-status-trigger"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="composer-details-panel"] [data-ui="mcp-servers-list"]') !== null`,
+          `document.querySelector('[data-ui="composer-status-panel"] [data-ui="composer-details-mcp"] [data-ui="mcp-servers-list"]') !== null`,
         ),
-      { label: 'Session-details panel opened' },
+      { label: 'Compact status panel hosts session details and MCP list' },
     );
-    // MCP starts folded in the gear panel: unfold it, then unfold a server.
+    // MCP starts folded in the status panel: unfold it, then unfold a server.
     await browser.clickSelector('button[aria-label="Toggle MCP servers list"]');
     await browser.clickSelector('button[aria-label*="Toggle details for"]');
     await browser.waitFor(

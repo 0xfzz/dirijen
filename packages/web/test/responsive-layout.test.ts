@@ -12,6 +12,7 @@ import {
   shouldSubmitPromptOnEnter,
   TOUCH_OR_COMPACT_MEDIA_QUERY,
 } from '@dirijen/web-sdk/client';
+import { buttonVariants } from '../../web-sdk/src/ui/components/ui/button.tsx';
 import { BOTTOM_SHEET_SURFACE } from '../../web-sdk/src/ui/lib/control-classes.ts';
 import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
@@ -665,7 +666,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     await browser.clickSelector('[data-ui="selection-mention"]');
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
-        `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('README.md')`,
+        `(document.querySelector('[data-ui="composer-input"]')?.textContent ?? '').includes('README.md')`,
       ),
     );
     await browser.clickSelector('button[aria-label="Back to files"]');
@@ -690,7 +691,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     await browser.clickButtonByText('Mention', { rootSelector: '[data-ui="code-mention-pill"]' });
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
-        `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('long.ts:2')`,
+        `(document.querySelector('[data-ui="composer-input"]')?.textContent ?? '').includes('long.ts:2')`,
       ),
     );
     await browser.clickSelector('button[aria-label="Close inspector"]');
@@ -825,5 +826,37 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     await browser.close();
     await booted.dispose();
     await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test('buttonVariants include >=44px coarse hit-area insets on every size variant', () => {
+  for (const size of ['default', 'sm', 'xs', 'lg', 'icon', 'icon-sm'] as const) {
+    const classes = buttonVariants({ size });
+    assert.match(classes, /coarse:before:-inset/, `Expected coarse:before:-inset* on size="${size}"`);
+  }
+});
+
+test('composer overlays are out of document flow and previewer scroll roots guard against swipe', async () => {
+  const composerSrc = await readFile(new URL('../src/client/composer/composer.tsx', import.meta.url), 'utf8');
+  assert.ok(
+    composerSrc.includes('absolute inset-x-0 bottom-full'),
+    'Expected composer overlays wrapper to use absolute bottom-full positioning',
+  );
+
+  for (const previewer of [
+    'archive-preview.tsx',
+    'binary-preview.tsx',
+    'csv-preview.tsx',
+    'image-preview.tsx',
+    'markdown-preview.tsx',
+    'pdf-preview-lazy.tsx',
+    'visual-source-preview.tsx',
+  ]) {
+    const src = await readFile(
+      new URL(`../src/client/files/previewers/${previewer}`, import.meta.url),
+      'utf8',
+    );
+    assert.ok(src.includes('data-no-swipe="true"'), `Expected data-no-swipe="true" in ${previewer}`);
+    assert.ok(src.includes('overscroll-x-contain'), `Expected overscroll-x-contain in ${previewer}`);
   }
 });

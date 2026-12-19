@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { StreamItem as CoreStreamItem } from '@dirijen/protocol';
 import { project } from '@dirijen/runtime';
 import type { Message, StreamItem } from '@dirijen/web-sdk';
+import { contextDisplay, liveContext } from '../src/client/lib/context-usage.ts';
 import { createFolder, mergeOlderMessages } from '../src/client/thread/fold.ts';
 
 test('live folder adopts main assistant across interleaved subagent messages', () => {
@@ -1038,4 +1039,33 @@ test('optimistic and submitted user messages retain structured sessionMentions a
   assert.equal(messages[0]?.id, 'msg_16');
   assert.deepEqual(messages[0]?.sessionMentions, [mention]);
   assert.equal(messages[0]?.syntheticText, true);
+});
+
+test('usage emitted during a compaction stays before the outcome so the meter clears', () => {
+  const folder = createFolder([]);
+  const item = (seq: number, event: Record<string, unknown>) =>
+    ({
+      stream: 'agent',
+      seq,
+      at: 100 + seq,
+      sessionId: 'ses_1',
+      adapterId: 'opencode',
+      parentSessionId: null,
+      event,
+    }) as unknown as StreamItem;
+
+  folder.apply(item(1, { type: 'compaction', status: 'started' }));
+  folder.apply(item(2, { type: 'usage', contextTokens: 698_951, contextWindow: 1_000_000 }));
+  folder.apply(item(3, { type: 'compaction', status: 'completed' }));
+
+  const blocks = folder.messages().flatMap((m) => m.blocks);
+  const divider = blocks.at(-1);
+  assert.equal(divider?.type, 'compaction', 'the completed divider follows mid-flight usage');
+  assert.equal(divider?.type === 'compaction' ? divider.status : undefined, 'completed');
+
+  // The session telemetry cleared contextTokens at completion; the transcript
+  // must not resurrect the pre-compaction figure through measuredContext.
+  const reading = liveContext(folder.messages(), false, { contextWindow: 1_000_000 });
+  assert.deepEqual(reading, { contextWindow: 1_000_000 });
+  assert.equal(contextDisplay(reading).compactLabel, '— / 1M');
 });

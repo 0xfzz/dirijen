@@ -526,7 +526,7 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('app.ts:2')`,
+          `(document.querySelector('[data-ui="composer-input"]')?.textContent ?? '').includes('app.ts:2')`,
         ),
       { label: 'Code line mention chip added to composer' },
     );
@@ -578,7 +578,7 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `(document.querySelectorAll('[data-ui="composer-references"] button').length >= 2)`,
+          `(document.querySelectorAll('[data-ui="composer-input"] button').length >= 2)`,
         ),
       { label: 'Both file and git diff mentions present in composer' },
     );

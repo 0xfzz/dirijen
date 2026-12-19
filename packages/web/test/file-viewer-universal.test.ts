@@ -251,7 +251,7 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('sample.pdf')`,
+        `(document.querySelector('[data-ui="composer-input"]')?.textContent ?? '').includes('sample.pdf')`,
       ),
     { label: 'Header Mention button adds PDF reference chip' },
   );
@@ -365,7 +365,7 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `(document.querySelector('[data-ui="composer-references"]')?.textContent ?? '').includes('message.eml')`,
+        `(document.querySelector('[data-ui="composer-input"]')?.textContent ?? '').includes('message.eml')`,
       ),
     { label: 'Shadow-DOM selection mention adds EML reference to composer' },
   );
