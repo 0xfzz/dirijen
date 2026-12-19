@@ -1,7 +1,7 @@
 import type { LogEntry, LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
 import { Badge, Button, CopyButton, SearchInput, SegmentedControl, StatusDot } from '@dirijen/web-sdk/ui';
 import { Trash } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useEventsApi, useLogsApi } from '../hooks/app-context.tsx';
 
@@ -27,7 +27,7 @@ function formatClock(ts: number): string {
   return `${hh}:${mm}:${ss}.${ms}`;
 }
 
-function levelVariant(level: LogLevel): 'default' | 'secondary' | 'warning-subtle' | 'destructive-subtle' {
+function levelVariant(level: LogLevel): 'outline' | 'secondary' | 'warning-subtle' | 'destructive-subtle' {
   switch (level) {
     case 'error':
       return 'destructive-subtle';
@@ -36,18 +36,94 @@ function levelVariant(level: LogLevel): 'default' | 'secondary' | 'warning-subtl
     case 'info':
       return 'secondary';
     case 'debug':
-      return 'default';
+      return 'outline';
   }
 }
 
+const serializedObjectCache = new WeakMap<object, string>();
+const eventSummaryCache = new WeakMap<object, string>();
+
+function stringifyCached(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? '';
+  const cached = serializedObjectCache.get(value);
+  if (cached !== undefined) return cached;
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? '';
+  } catch {
+    text = String(value);
+  }
+  serializedObjectCache.set(value, text);
+  return text;
+}
+
 function formatEventSummary(item: StreamItem): string {
+  const eventObject = item.event as object;
+  const cached = eventSummaryCache.get(eventObject);
+  if (cached !== undefined) return cached;
   const evt: Record<string, unknown> = { ...item.event };
   const type = typeof evt['type'] === 'string' ? evt['type'] : item.stream;
   const { type: _ignored, ...rest } = evt;
   const keys = Object.keys(rest);
-  if (keys.length === 0) return type;
-  return `${type} ${JSON.stringify(rest)}`;
+  const summary = keys.length === 0 ? type : `${type} ${stringifyCached(rest)}`;
+  eventSummaryCache.set(eventObject, summary);
+  return summary;
 }
+
+const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }) {
+  return (
+    <div className="[content-visibility:auto] [contain-intrinsic-size:auto_2.5rem]">
+      <DisplayTarget
+        input={{
+          id: `log:${entry.id}`,
+          domain: 'log.entry',
+          kind: entry.level,
+          surface: 'inspector',
+          payload: entry,
+          context: { compact: true },
+        }}
+        compact
+        fallback={
+          <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="shrink-0 text-ui-2xs text-muted-foreground">{formatClock(entry.ts)}</span>
+              <Badge variant={levelVariant(entry.level)} className="shrink-0 px-1 py-0 text-ui-2xs">
+                {entry.level}
+              </Badge>
+              <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
+                {entry.source}
+              </span>
+            </div>
+            <div className="break-words text-foreground">{entry.message}</div>
+            {entry.data === undefined ? null : (
+              <div className="break-words text-ui-2xs text-muted-foreground">
+                {stringifyCached(entry.data)}
+              </div>
+            )}
+          </div>
+        }
+      />
+    </div>
+  );
+});
+
+const EventLogRow = memo(function EventLogRow({ item }: { item: StreamItem }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40 [content-visibility:auto] [contain-intrinsic-size:auto_2.5rem]">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="shrink-0 text-ui-2xs text-muted-foreground">#{item.seq}</span>
+        <span className="shrink-0 text-ui-2xs text-muted-foreground">{formatClock(item.at)}</span>
+        <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
+          {item.stream}
+        </span>
+        {item.sessionId === undefined ? null : (
+          <span className="truncate text-ui-2xs text-muted-foreground">{item.sessionId}</span>
+        )}
+      </div>
+      <div className="break-words text-foreground">{formatEventSummary(item)}</div>
+    </div>
+  );
+});
 
 /**
  * Live Web & Core log pane rendered inside the right-side Inspector panel.
@@ -119,7 +195,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
         if (sourceFilter !== 'all' && entry.source !== sourceFilter) return false;
         if (normalizedQuery === '') return true;
         const hay =
-          `${entry.level} ${entry.source} ${entry.message} ${entry.data ? JSON.stringify(entry.data) : ''}`.toLowerCase();
+          `${entry.level} ${entry.source} ${entry.message} ${entry.data === undefined ? '' : stringifyCached(entry.data)}`.toLowerCase();
         return hay.includes(normalizedQuery);
       }),
     [entries, levelFilter, normalizedQuery, sourceFilter],
@@ -129,7 +205,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
     () =>
       eventsLog.filter((item) => {
         if (normalizedQuery === '') return true;
-        const hay = `${item.stream} ${item.sessionId ?? ''} ${JSON.stringify(item.event)}`.toLowerCase();
+        const hay = `${item.stream} ${item.sessionId ?? ''} ${stringifyCached(item.event)}`.toLowerCase();
         return hay.includes(normalizedQuery);
       }),
     [eventsLog, normalizedQuery],
@@ -147,7 +223,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
       sourceMode === 'runtime'
         ? filteredEntries.map(
             (entry) =>
-              `${formatClock(entry.ts)} [${entry.source}:${entry.level}] ${entry.message}${entry.data ? ` ${JSON.stringify(entry.data)}` : ''}`,
+              `${formatClock(entry.ts)} [${entry.source}:${entry.level}] ${entry.message}${entry.data === undefined ? '' : ` ${stringifyCached(entry.data)}`}`,
           )
         : filteredEvents.map(
             (item) =>
@@ -212,11 +288,14 @@ export function LogsPanel({ active }: LogsPanelProps) {
         }
         spellCheck={false}
         autoComplete="off"
-        className="h-7.5 compact:text-ui-xs touch-or-compact:h-9"
+        className="h-7.5 compact:text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
       />
 
       {sourceMode === 'runtime' ? (
-        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden compact:flex-wrap compact:overflow-visible">
+        <div
+          data-no-swipe="true"
+          className="flex flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] touch-pan-x [&::-webkit-scrollbar]:hidden compact:flex-wrap compact:overflow-visible"
+        >
           <SegmentedControl
             aria-label="Filter log level"
             value={levelFilter}
@@ -225,6 +304,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
               value: lvl,
               label: lvl.charAt(0).toUpperCase() + lvl.slice(1),
             }))}
+            className="shrink-0 flex-nowrap"
           />
           <SegmentedControl
             aria-label="Filter log origin"
@@ -234,13 +314,22 @@ export function LogsPanel({ active }: LogsPanelProps) {
               value: src,
               label: src.charAt(0).toUpperCase() + src.slice(1),
             }))}
+            className="shrink-0 flex-nowrap"
           />
         </div>
       ) : null}
 
       <div
         ref={listRef}
-        className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-background/60 p-1.5 font-mono text-ui-2xs"
+        data-no-swipe="true"
+        onScroll={(event) => {
+          if (!following) return;
+          const element = event.currentTarget;
+          if (element.scrollHeight - element.scrollTop - element.clientHeight > 32) {
+            setFollowing(false);
+          }
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60 p-1.5 font-mono text-ui-2xs"
       >
         {sourceMode === 'runtime' ? (
           filteredEntries.length === 0 ? (
@@ -273,39 +362,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
           ) : (
             <div className="space-y-1">
               {filteredEntries.map((entry) => (
-                <DisplayTarget
-                  key={entry.id}
-                  input={{
-                    id: `log:${entry.id}`,
-                    domain: 'log.entry',
-                    kind: entry.level,
-                    surface: 'inspector',
-                    payload: entry,
-                    context: { compact: true },
-                  }}
-                  compact
-                  fallback={
-                    <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="shrink-0 text-ui-2xs text-muted-foreground">
-                          {formatClock(entry.ts)}
-                        </span>
-                        <Badge variant={levelVariant(entry.level)} className="shrink-0 px-1 py-0 text-ui-2xs">
-                          {entry.level}
-                        </Badge>
-                        <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
-                          {entry.source}
-                        </span>
-                      </div>
-                      <div className="break-all text-foreground">{entry.message}</div>
-                      {entry.data === undefined ? null : (
-                        <div className="break-all text-ui-2xs text-muted-foreground">
-                          {JSON.stringify(entry.data)}
-                        </div>
-                      )}
-                    </div>
-                  }
-                />
+                <RuntimeLogRow key={entry.id} entry={entry} />
               ))}
             </div>
           )
@@ -335,19 +392,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
         ) : (
           <div className="space-y-1">
             {filteredEvents.map((item) => (
-              <div key={item.seq} className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="shrink-0 text-ui-2xs text-muted-foreground">#{item.seq}</span>
-                  <span className="shrink-0 text-ui-2xs text-muted-foreground">{formatClock(item.at)}</span>
-                  <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
-                    {item.stream}
-                  </span>
-                  {item.sessionId === undefined ? null : (
-                    <span className="truncate text-ui-2xs text-muted-foreground">{item.sessionId}</span>
-                  )}
-                </div>
-                <div className="break-all text-foreground">{formatEventSummary(item)}</div>
-              </div>
+              <EventLogRow key={item.seq} item={item} />
             ))}
           </div>
         )}

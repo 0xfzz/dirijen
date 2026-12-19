@@ -1,7 +1,9 @@
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code blocks are keyboard reachable
 import { Button, CopyButton, Separator, useToast } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { Fragment, memo, type ReactNode } from 'react';
 import { isFileUrl, isSafeHttpUrl, type MarkdownToken } from '@/lib/engines/markdown.ts';
+import { tokenizeCodeLine } from './code-highlight.tsx';
 import { lexMarkdownIncremental } from './markdown-cache.ts';
 
 /**
@@ -14,6 +16,7 @@ import { lexMarkdownIncremental } from './markdown-cache.ts';
  */
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
+  const lines = code.split('\n');
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-code">
       <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-1.5">
@@ -23,11 +26,20 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
         <CopyButton text={code} label="Copy code" />
       </div>
       <pre
+        tabIndex={0}
         data-scrollable-x="true"
         data-no-swipe="true"
         className="overflow-x-auto overscroll-x-contain p-3 font-mono text-ui-sm leading-relaxed text-foreground"
       >
-        <code>{code}</code>
+        <code>
+          {lines.map((line, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: code line position is identity
+            <Fragment key={index}>
+              {index > 0 ? '\n' : null}
+              {tokenizeCodeLine(line, language)}
+            </Fragment>
+          ))}
+        </code>
       </pre>
     </div>
   );
@@ -41,13 +53,14 @@ function FileChip({ label, url }: { label: string; url: string }) {
       type="button"
       variant="ghost"
       size="xs"
+      aria-label={`Copy path: ${rawPath}`}
       title={`Copy path: ${rawPath}`}
       onClick={() => {
         void copyToClipboard(rawPath).then((ok) => {
           if (ok) toast.push(`Copied ${rawPath}`, 'info');
         });
       }}
-      className="inline-flex h-auto min-h-0 max-w-full min-w-0 items-center overflow-hidden rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal leading-snug text-foreground hover:bg-accent"
+      className="inline-flex h-auto min-h-0 max-w-full min-w-0 items-center rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal leading-snug text-foreground hover:bg-accent"
     >
       <span className="truncate">{label}</span>
     </Button>
@@ -137,6 +150,7 @@ function renderInlineTokens(tokens: readonly MarkdownToken[], keyPrefix: string)
 function renderListItemTokens(tokens: readonly MarkdownToken[], keyPrefix: string): ReactNode {
   return tokens.map((token, idx) => {
     const key = `${keyPrefix}-${idx}`;
+    if (token.type === 'checkbox') return null;
     if (token.type === 'text') {
       return token.tokens && token.tokens.length > 0 ? (
         <Fragment key={key}>{renderInlineTokens(token.tokens, `${key}-li`)}</Fragment>
@@ -184,12 +198,12 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
           data-no-swipe="true"
           className="my-2 overflow-x-auto overscroll-x-contain rounded-lg border border-border"
         >
-          <table className="w-full border-collapse text-left text-ui-sm">
+          <table className="w-max min-w-full border-collapse text-left text-ui-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40">
                 {token.header.map((head, col) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: table header position is identity
-                  <th key={col} className="px-3 py-1.5 font-semibold text-foreground">
+                  <th key={col} className="min-w-28 px-3 py-1.5 align-top font-semibold text-foreground">
                     {renderInlineTokens(head.tokens, `${key}-th-${col}`)}
                   </th>
                 ))}
@@ -203,7 +217,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
                     const cell = row[col];
                     return (
                       // biome-ignore lint/suspicious/noArrayIndexKey: cell position is identity
-                      <td key={col} className="px-3 py-1.5 text-foreground">
+                      <td key={col} className="min-w-28 px-3 py-1.5 align-top text-foreground">
                         {cell ? renderInlineTokens(cell.tokens, `${key}-td-${rowIdx}-${col}`) : null}
                       </td>
                     );
@@ -231,7 +245,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         <Tag
           key={key}
           start={startAttr}
-          className={`my-1.5 space-y-1 pl-5 text-ui-md leading-[1.6] touch-or-compact:text-ui-lg ${
+          className={`my-1.5 space-y-1 pl-5 text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg ${
             token.ordered ? 'list-decimal' : 'list-disc'
           }`}
         >
@@ -239,12 +253,15 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
             // biome-ignore lint/suspicious/noArrayIndexKey: list item position
             <li key={idx} className="[overflow-wrap:anywhere]">
               {item.task ? (
-                <span
-                  aria-hidden="true"
-                  className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-ui-2xs text-foreground"
-                >
-                  {item.checked ? '✓' : ' '}
-                </span>
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-ui-2xs text-foreground"
+                  >
+                    {item.checked ? '✓' : ' '}
+                  </span>
+                  <span className="sr-only">{item.checked ? 'Checked: ' : 'Unchecked: '}</span>
+                </>
               ) : null}
               {renderListItemTokens(item.tokens, `${key}-li-${idx}`)}
             </li>
@@ -256,7 +273,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-[1.6] touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
         >
           {token.tokens.length > 0 ? renderInlineTokens(token.tokens, `${key}-p`) : token.text}
         </p>
@@ -266,7 +283,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-[1.6] whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
         >
           {token.raw}
         </p>
@@ -278,7 +295,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-[1.6] touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
         >
           {token.raw}
         </p>
@@ -287,7 +304,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       return (
         <p
           key={key}
-          className="text-ui-md leading-[1.6] touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
         >
           {token.raw}
         </p>

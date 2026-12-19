@@ -12,6 +12,7 @@ export interface InspectorPanelRenderContext {
   readonly waiting: readonly AttentionRequest[];
   readonly open: boolean;
   readonly onOpenPolicy?: (() => void) | undefined;
+  readonly onClose?: (() => void) | undefined;
 }
 
 /** A direct shortcut in the header launcher, declared by the panel that wants it. */
@@ -30,7 +31,10 @@ export interface InspectorPanelPlugin<TId extends string = RightPanelId> extends
   readonly wide?: boolean;
   /** Opt in to a one-click header shortcut; absence means "reachable only from the inspector". */
   readonly pin?: InspectorPanelPin;
-  readonly badgeCount?: (ctx: { readonly waitingCount: number }) => number;
+  readonly badgeCount?: (ctx: {
+    readonly waitingCount: number;
+    readonly coordinationPendingCount?: number | undefined;
+  }) => number;
   readonly renderIcon: (size: number) => ReactNode;
   readonly renderBody: (ctx: InspectorPanelRenderContext) => ReactNode;
 }

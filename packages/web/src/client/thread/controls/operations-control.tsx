@@ -94,7 +94,7 @@ export function OperationsControl({
               if (shellAttempted) setShellAttempted(false);
             }}
             disabled={shellBlock !== null || shellAction.pending}
-            className="h-8 compact:text-ui-sm touch-or-compact:text-base"
+            className="h-8 compact:text-ui-sm touch-or-compact:text-ui-xl"
           />
           <Button
             type="submit"
@@ -106,7 +106,7 @@ export function OperationsControl({
           </Button>
         </div>
         {shellError === null ? null : (
-          <p id={`${baseId}-shell-error`} role="alert" className="text-ui-2xs text-destructive">
+          <p id={`${baseId}-shell-error`} role="alert" className="text-ui-xs text-destructive">
             {shellError}
           </p>
         )}
@@ -134,7 +134,7 @@ export function OperationsControl({
               if (taskAttempted) setTaskAttempted(false);
             }}
             disabled={tasksBlock !== null || taskAction.pending}
-            className="h-8 compact:text-ui-sm touch-or-compact:text-base"
+            className="h-8 compact:text-ui-sm touch-or-compact:text-ui-xl"
           />
           <Button
             type="submit"
@@ -147,7 +147,7 @@ export function OperationsControl({
           </Button>
         </div>
         {taskError === null ? null : (
-          <p id={`${baseId}-task-error`} role="alert" className="text-ui-2xs text-destructive">
+          <p id={`${baseId}-task-error`} role="alert" className="text-ui-xs text-destructive">
             {taskError}
           </p>
         )}

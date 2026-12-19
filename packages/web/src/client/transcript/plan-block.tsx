@@ -1,4 +1,5 @@
 import type { Block } from '@dirijen/web-sdk';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Check, Circle, CircleNotch } from '@phosphor-icons/react';
 
 type PlanBlock = Extract<Block, { type: 'plan' }>;
@@ -37,10 +38,18 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
               <StepMarker status={step.status} />
             </span>
             <span
-              className={
-                step.status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground'
-              }
+              className={cn(
+                'min-w-0 flex-1 [overflow-wrap:anywhere]',
+                step.status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground',
+              )}
             >
+              <span className="sr-only">
+                {step.status === 'completed'
+                  ? 'Completed: '
+                  : step.status === 'in_progress'
+                    ? 'In progress: '
+                    : 'Pending: '}
+              </span>
               {step.title}
             </span>
           </li>

@@ -165,13 +165,26 @@ export function RollbackControl({
             </SelectItem>
           ))}
         </Select>
+      ) : loadRefusal !== null ? (
+        <div className="space-y-1.5">
+          <RefusalNotice refusal={loadRefusal} />
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={loading}
+            onClick={() => setNonce((value) => value + 1)}
+          >
+            Retry
+          </Button>
+        </div>
       ) : (
         <Select id={turnSelectId} aria-label="Turn to roll back to" value="" disabled>
           <SelectItem value="">{loading ? 'Reading turns…' : 'No turns yet'}</SelectItem>
         </Select>
       )}
 
-      <div className="flex items-start gap-2 text-ui-2xs text-muted-foreground">
+      <div className="flex items-start gap-2 text-ui-xs text-muted-foreground">
         <Checkbox
           id={confirmId}
           checked={confirmed}
@@ -181,7 +194,7 @@ export function RollbackControl({
         />
         <Label
           htmlFor={confirmId}
-          className="cursor-pointer text-ui-2xs font-normal leading-snug text-muted-foreground"
+          className="cursor-pointer text-ui-xs font-normal leading-snug text-muted-foreground"
         >
           {`Discard this turn and every later one from the conversation${
             chosenLabel === null ? '' : ` (“${chosenLabel}”)`
@@ -200,12 +213,12 @@ export function RollbackControl({
         <span>Roll back</span>
       </Button>
 
-      {hasTurns || blocked ? null : (
-        <p className="text-ui-2xs text-muted-foreground">No turns yet — there is nothing to roll back to.</p>
+      {hasTurns || blocked || loading || loadRefusal !== null || turns === undefined ? null : (
+        <p className="text-ui-xs text-muted-foreground">No turns yet — there is nothing to roll back to.</p>
       )}
 
       <DisabledReason reason={blockReason} />
-      <RefusalNotice refusal={action.refusal ?? loadRefusal} />
+      <RefusalNotice refusal={action.refusal} />
       <NoteLine note={action.note} />
     </form>
   );

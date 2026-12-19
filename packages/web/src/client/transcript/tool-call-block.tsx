@@ -186,14 +186,14 @@ export function ToolCallBlockView({
           className={cn(
             'group/root overflow-hidden transition-colors',
             showAsCard
-              ? cn('rounded-xl border bg-card', isFailed ? 'border-destructive/35' : 'border-border/80')
+              ? cn('rounded-xl border bg-card', isFailed ? 'border-destructive-border' : 'border-border/80')
               : 'rounded-lg data-[state=open]:border data-[state=open]:border-border/80 data-[state=open]:bg-card',
           )}
         >
           <CollapsibleTrigger
             disabled={!hasBody}
             className={cn(
-              'group/trig flex w-full items-center gap-2 text-left transition-colors',
+              'group/trig flex w-full items-center gap-2 text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
               showAsCard
                 ? 'px-3 py-2'
                 : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
@@ -249,7 +249,7 @@ export function ToolCallBlockView({
                   'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
                   showAsCard
                     ? 'touch-or-compact:opacity-60'
-                    : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
+                    : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
                 )}
                 aria-hidden="true"
               />

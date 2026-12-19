@@ -8,10 +8,10 @@ export function RetryBlockView({ block }: { block: RetryBlock }) {
   return (
     <div
       data-block="retry"
-      className="flex items-center gap-2 rounded-xl border border-warning/25 bg-warning-soft px-3 py-2 text-ui-sm"
+      className="flex items-start gap-2 rounded-xl border border-warning-border bg-warning-soft px-3 py-2 text-ui-sm"
     >
-      <ArrowsClockwise size={14} className="shrink-0 text-warning" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
+      <ArrowsClockwise size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <span className="font-medium text-foreground">
           Retry {block.attempt}
           {block.willRetry ? '' : ' · final'}

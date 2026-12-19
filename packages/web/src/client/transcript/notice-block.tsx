@@ -11,7 +11,7 @@ export function NoticeBlockView({ block }: { block: NoticeBlock }) {
     <Alert
       data-block="notice"
       variant={isWarning ? 'warning' : 'default'}
-      className={isWarning ? undefined : 'border-transparent bg-info-soft [&>svg]:text-info'}
+      className={isWarning ? undefined : 'border-info-border bg-info-soft [&>svg]:text-info'}
     >
       {isWarning ? (
         <Warning size={15} className="shrink-0 text-warning" aria-hidden="true" />

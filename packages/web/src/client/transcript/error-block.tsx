@@ -15,7 +15,11 @@ export function ErrorBlockView({ block }: { block: ErrorBlock }) {
             {block.message}
           </span>
           {block.code === undefined ? null : (
-            <Badge variant="destructive-subtle" size="sm" className="shrink-0 font-mono">
+            <Badge
+              variant="outline"
+              size="sm"
+              className="shrink-0 border-destructive-border bg-background font-mono text-destructive"
+            >
               {block.code}
             </Badge>
           )}

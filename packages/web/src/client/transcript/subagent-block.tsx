@@ -20,8 +20,8 @@ export function SubagentBlockView({ block }: { block: SubagentBlock }) {
         isRunning
           ? 'border-border/80 bg-card'
           : isFailed
-            ? 'border-destructive/35 bg-card'
-            : 'border-transparent bg-muted/25',
+            ? 'border-destructive-border bg-destructive-soft'
+            : 'border-border/60 bg-muted/25',
       )}
     >
       {isRunning ? (

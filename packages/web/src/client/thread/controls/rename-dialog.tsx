@@ -13,7 +13,7 @@ import {
   Input,
   Overridable,
 } from '@dirijen/web-sdk/ui';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { shouldShowFieldError, validateRequiredText } from '../../lib/form-validation.ts';
 import { rememberSessionTitle } from '../../sidebar/session-title.ts';
@@ -41,6 +41,7 @@ export function RenameDialog({
 }) {
   const { upsertSession } = useSessionSync();
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleFieldId = useId();
   const [title, setTitle] = useStaged(session.title ?? '');
   const [touched, setTouched] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -94,10 +95,10 @@ export function RenameDialog({
           <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
             <DialogBody>
               <div className="space-y-2">
-                <Field label="Title" htmlFor="rename-title" required error={titleError}>
+                <Field label="Title" htmlFor={titleFieldId} required error={titleError}>
                   <Input
                     ref={titleInputRef}
-                    id="rename-title"
+                    id={titleFieldId}
                     value={title}
                     required
                     onChange={(event) => setTitle(event.target.value)}

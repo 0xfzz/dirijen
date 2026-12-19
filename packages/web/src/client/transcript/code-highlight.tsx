@@ -223,13 +223,21 @@ export function FileChangeSurface({
       ) : null}
 
       <div>
-        {!showHeader && copyPayload !== '' ? (
-          <div className="flex items-center justify-end border-b border-border/40 bg-muted/25 px-2.5 py-1">
-            <CopyButton
-              text={copyPayload}
-              label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
-              className="border border-border bg-card shadow-elev-1"
-            />
+        {!showHeader ? (
+          <div className="flex items-center justify-between gap-2 rounded-t-md border border-b-0 border-border/70 bg-muted/25 px-2.5 py-1">
+            <span
+              className="min-w-0 flex-1 truncate font-mono text-ui-xs font-medium text-foreground"
+              title={entry.path}
+            >
+              {entry.path}
+            </span>
+            {copyPayload === '' ? null : (
+              <CopyButton
+                text={copyPayload}
+                label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
+                className="border border-border bg-card shadow-elev-1"
+              />
+            )}
           </div>
         ) : null}
         {entry.mode === 'write' && entry.content !== undefined ? (

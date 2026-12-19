@@ -1,5 +1,7 @@
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code blocks are keyboard reachable
 import type { Block } from '@dirijen/web-sdk';
 import { Button, Separator } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { useState } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { usageNumber } from './status.ts';
@@ -41,10 +43,17 @@ export function CompactionBlockView({
   };
 
   return (
-    <div data-block="compaction" className="space-y-1.5 py-1 text-muted-foreground">
-      <div className="flex items-center gap-2">
+    <div
+      data-block="compaction"
+      data-status={block.status}
+      className={cn(
+        'space-y-1.5 py-1',
+        block.status === 'failed' ? 'text-destructive' : 'text-muted-foreground',
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-2">
         <Separator className="flex-1" />
-        <span className="shrink-0 text-ui-2xs">
+        <span className="text-ui-2xs">
           {WORD[block.status]}
           {parts.length > 0 ? ` · ${parts.join(' · ')}` : ''}
         </span>
@@ -63,7 +72,12 @@ export function CompactionBlockView({
         <Separator className="flex-1" />
       </div>
       {recovered !== null ? (
-        <pre className="max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/40 p-2 font-mono text-ui-2xs whitespace-pre-wrap text-foreground">
+        <pre
+          role="alert"
+          tabIndex={0}
+          data-no-swipe="true"
+          className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-border/60 bg-muted/40 p-2 font-mono text-ui-2xs whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+        >
           {recovered}
         </pre>
       ) : null}

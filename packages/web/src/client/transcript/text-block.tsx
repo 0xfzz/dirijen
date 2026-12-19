@@ -7,7 +7,7 @@ import {
 } from '@dirijen/web-sdk';
 import { withDeadline } from '@dirijen/web-sdk/client';
 import { Badge, Button, Popover, PopoverContent, PopoverTrigger, renderFileGlyph } from '@dirijen/web-sdk/ui';
-import { ChatCircle, Code, GitDiff } from '@phosphor-icons/react';
+import { ChatCircle, Code, FolderSimple, GitDiff, UserSwitch } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
   findSessionMentionTokens,
@@ -15,10 +15,34 @@ import {
   type SessionMentionToken,
   sessionMentionToken,
 } from '../composer/completion-logic.ts';
+import { referenceChipVariants } from '../composer/reference-chip.ts';
+import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
 import { navigate } from '../router/use-route.ts';
 import { Markdown } from './markdown.tsx';
 
 type TextBlock = Extract<Block, { type: 'text' }>;
+
+const AGENT_MENTION_RE = /(^|[\s([{'"`,])@(spawn|agent):([\w.-]+)/g;
+
+function findAgentMentionSpans(
+  text: string,
+): Array<{ start: number; end: number; mode: 'spawn' | 'agent'; label: string }> {
+  const spans: Array<{ start: number; end: number; mode: 'spawn' | 'agent'; label: string }> = [];
+  AGENT_MENTION_RE.lastIndex = 0;
+  for (let match = AGENT_MENTION_RE.exec(text); match !== null; match = AGENT_MENTION_RE.exec(text)) {
+    const prefixLen = match[1]?.length ?? 0;
+    const mode = match[2] === 'agent' ? 'agent' : 'spawn';
+    const label = match[3] ?? '';
+    if (label === '') continue;
+    spans.push({
+      start: match.index + prefixLen,
+      end: match.index + match[0].length,
+      mode,
+      label,
+    });
+  }
+  return spans;
+}
 
 const FILE_MENTION_RE =
   /(^|[\s([{'"`,])@((?:[A-Za-z0-9._~/-]*\/[A-Za-z0-9._~/-]+|[A-Za-z0-9._-]+\.[A-Za-z0-9]{1,10}|[A-Za-z0-9._-]+(?=(?::\d+(?:-\d+)?)(?:#\d+)?))(?::\d+(?:-\d+)?)?(?:#\d+)?)(?=$|[\s)\]}'",.!?:;])/g;
@@ -119,7 +143,7 @@ function InlineTranscriptReferencePill({
       <span
         data-file-mention={path}
         title={path}
-        className="mx-0.5 inline-flex max-w-full min-w-0 items-center gap-1 overflow-hidden rounded-md border border-border/75 bg-card/90 px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground"
+        className="mx-0.5 inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-border/75 bg-card/90 px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground"
       >
         {renderFileGlyph({ name: fileLeaf(path) }, 12, 'shrink-0 text-muted-foreground')}
         <span className="truncate">@{path}</span>
@@ -133,13 +157,17 @@ function InlineTranscriptReferencePill({
       : matchedRef.range.start === matchedRef.range.end
         ? `:${matchedRef.range.start}`
         : `:${matchedRef.range.start}-${matchedRef.range.end}`;
-  const displayPath = matchedRef.relPath ? `${matchedRef.relPath}${suffix}` : matchedRef.name;
+  const rawDisplayPath = matchedRef.relPath ? `${matchedRef.relPath}${suffix}` : matchedRef.name;
+  const displayPath =
+    matchedRef.kind === 'directory' && !rawDisplayPath.endsWith('/') ? `${rawDisplayPath}/` : rawDisplayPath;
   const snippetLines = matchedRef.snippet ? matchedRef.snippet.split('\n').length : 0;
   const icon =
     matchedRef.kind === 'git-diff' ? (
       <GitDiff size={12} className="shrink-0 text-warning" aria-hidden="true" />
     ) : matchedRef.kind === 'selection' ? (
       <Code size={12} className="shrink-0 text-primary" aria-hidden="true" />
+    ) : matchedRef.kind === 'directory' ? (
+      <FolderSimple size={12} className="shrink-0 text-primary/80" aria-hidden="true" />
     ) : (
       renderFileGlyph(
         { name: fileLeaf(matchedRef.path || matchedRef.name) },
@@ -150,25 +178,23 @@ function InlineTranscriptReferencePill({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          data-file-mention={path}
-          title={matchedRef.detail}
-          className="mx-0.5 h-auto min-h-0 max-w-full min-w-0 gap-1 overflow-hidden rounded-md border border-border/80 bg-card px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground hover:bg-muted"
-        >
-          {icon}
-          <span className="truncate">{displayPath}</span>
-          {matchedRef.context ? (
-            <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
-              {matchedRef.context}
-            </Badge>
-          ) : snippetLines > 1 ? (
-            <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">{snippetLines}L</span>
-          ) : null}
-        </Button>
+      <PopoverTrigger
+        type="button"
+        variant="ghost"
+        size="xs"
+        data-file-mention={path}
+        title={matchedRef.detail}
+        className="mx-0.5 h-auto min-h-0 max-w-full min-w-0 gap-1 rounded-md border border-border/80 bg-card px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground hover:bg-muted"
+      >
+        {icon}
+        <span className="truncate">{displayPath}</span>
+        {matchedRef.context ? (
+          <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+            {matchedRef.context}
+          </Badge>
+        ) : snippetLines > 1 ? (
+          <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">{snippetLines}L</span>
+        ) : null}
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="w-[min(26rem,calc(100vw-24px))] p-3">
         <div className="space-y-2">
@@ -178,7 +204,9 @@ function InlineTranscriptReferencePill({
                 ? 'Code selection'
                 : matchedRef.kind === 'git-diff'
                   ? 'Git diff'
-                  : 'File'}
+                  : matchedRef.kind === 'directory'
+                    ? 'Folder'
+                    : 'File'}
             </Badge>
             {matchedRef.context ? (
               <Badge variant="outline" size="sm" className="font-mono text-ui-2xs">
@@ -197,7 +225,11 @@ function InlineTranscriptReferencePill({
               {matchedRef.snippet}
             </pre>
           ) : (
-            <div className="text-ui-xs text-muted-foreground">Referenced file path attached to prompt.</div>
+            <div className="text-ui-xs text-muted-foreground">
+              {matchedRef.kind === 'directory'
+                ? 'Referenced folder path attached to prompt.'
+                : 'Referenced file path attached to prompt.'}
+            </div>
           )}
         </div>
       </PopoverContent>
@@ -230,14 +262,17 @@ function renderPlainSegment(
 ): ReactNode {
   const sessionTokens = findSessionMentionTokens(segmentText);
   const fileSpans = findFileMentionSpans(segmentText);
-  if (sessionTokens.length === 0 && fileSpans.length === 0) return segmentText;
+  const agentSpans = findAgentMentionSpans(segmentText);
+  if (sessionTokens.length === 0 && fileSpans.length === 0 && agentSpans.length === 0) return segmentText;
 
   type Span =
     | { kind: 'session'; start: number; end: number; token: SessionMentionToken }
-    | { kind: 'file'; start: number; end: number; path: string; rawToken: string };
+    | { kind: 'file'; start: number; end: number; path: string; rawToken: string }
+    | { kind: 'agent'; start: number; end: number; mode: 'spawn' | 'agent'; label: string };
   const spans: Span[] = [
     ...sessionTokens.map((token): Span => ({ kind: 'session', start: token.start, end: token.end, token })),
     ...fileSpans.map((span): Span => ({ kind: 'file', ...span })),
+    ...agentSpans.map((span): Span => ({ kind: 'agent', ...span })),
   ].sort((a, b) => a.start - b.start);
 
   const nodes: ReactNode[] = [];
@@ -245,7 +280,22 @@ function renderPlainSegment(
   for (const span of spans) {
     if (span.start < cursor) continue;
     if (span.start > cursor) nodes.push(segmentText.slice(cursor, span.start));
-    if (span.kind === 'file') {
+    if (span.kind === 'agent') {
+      nodes.push(
+        <span
+          key={`am-${offsetKey}-${span.start}-${span.label}`}
+          data-agent-mention={span.mode}
+          className={referenceChipVariants({ tone: 'agent', layout: 'inline' })}
+        >
+          {span.mode === 'spawn' ? (
+            <ConnectedAgentAvatar id={span.label} size={22} animation="bounce" />
+          ) : (
+            <UserSwitch size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
+          <span className="truncate font-medium">{span.label}</span>
+        </span>,
+      );
+    } else if (span.kind === 'file') {
       const matchedRef = matchPromptReferenceForToken(span.rawToken, span.path, promptReferences);
       nodes.push(
         <InlineTranscriptReferencePill
@@ -273,7 +323,7 @@ function renderPlainSegment(
           data-session-id={targetSessionId}
           title={`Open session ${displayLabel}`}
           onClick={() => openSessionMention(token, matchedSession?.sessionId)}
-          className="mx-0.5 h-auto min-h-0 max-w-full min-w-0 gap-1 overflow-hidden rounded-md border border-info/35 bg-info/10 px-2 py-0.5 align-baseline font-sans text-ui-xs font-medium text-foreground hover:bg-info/15"
+          className="mx-0.5 h-auto min-h-0 max-w-full min-w-0 gap-1 rounded-md border border-info-border bg-info-soft px-2 py-0.5 align-baseline font-sans text-ui-xs font-medium text-foreground hover:bg-info-border/35 touch-or-compact:min-h-9"
         >
           <ChatCircle size={12} className="shrink-0 text-info" aria-hidden="true" />
           <span className="truncate">{displayLabel}</span>
@@ -351,7 +401,7 @@ export function TextBlockView({
     return (
       <div
         data-block="text"
-        className="min-w-0 max-w-full text-ui-md leading-[1.6] whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
+        className="min-w-0 max-w-full text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg [overflow-wrap:anywhere]"
       >
         {renderPlainWithMentions(block.text, sessionMentions, promptReferences)}
       </div>

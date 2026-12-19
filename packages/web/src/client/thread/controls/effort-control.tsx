@@ -13,6 +13,7 @@ import { Brain, CaretDown } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { liveEffortLabel } from '../../lib/live-values.ts';
+import { handleRovingItemFocus, handleRovingListKeyDown } from '../../lib/roving-focus.ts';
 import { useAction } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -77,6 +78,8 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
 
   const current = session.effort ?? null;
   const reported = session.activeEffort ?? null;
+  const selectedLevelIndex = current === null ? -1 : levels.findIndex((level) => level.id === current);
+  const defaultTabStop = current === null || selectedLevelIndex < 0;
 
   const apply = (value: string | null): void => {
     action.run(async () => {
@@ -103,8 +106,18 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
       {blocked ? (
         <DisabledReason reason={gate.reason} />
       ) : (
-        <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
+        <div
+          role="listbox"
+          aria-label={heading}
+          data-roving-list
+          onKeyDown={handleRovingListKeyDown}
+          className="flex max-h-56 flex-col gap-0.5 overflow-y-auto"
+        >
           <OptionListItem
+            data-roving-item
+            role="option"
+            tabIndex={defaultTabStop ? 0 : -1}
+            onFocus={handleRovingItemFocus}
             label="Harness default"
             selected={current === null}
             disabled={busy}
@@ -113,6 +126,10 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
           {levels.map((level) => (
             <OptionListItem
               key={level.id}
+              data-roving-item
+              role="option"
+              tabIndex={current === level.id ? 0 : -1}
+              onFocus={handleRovingItemFocus}
               label={level.name ?? level.id}
               description={level.detail}
               selected={current === level.id}
@@ -160,7 +177,7 @@ export function EffortChip({ client, session, adapter }: ControlProps<Pick<Sessi
             aria-label={`${heading}: ${label}`}
             title={blocked && gate.reason !== null ? gate.reason : `${heading}: ${label}`}
             className={cn(
-              'h-7 max-w-32 shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:max-w-40',
+              'hidden h-7 max-w-32 shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:max-w-40 @[480px]/thread:inline-flex',
               blocked ? 'opacity-70' : '',
             )}
           >

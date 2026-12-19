@@ -1,18 +1,21 @@
-import type { Message, Usage } from '@dirijen/web-sdk';
+import type { AdapterInfo, Message, Session, Usage } from '@dirijen/web-sdk';
 import { Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { compactionInFlight, contextDisplay, liveContext } from '../../lib/context-usage.ts';
+import { type SessionDetailsClient, SessionDetailsSections } from './session-details-sections.tsx';
+import { useQuotaSnapshot } from './use-quota-snapshot.ts';
 
 /**
  * Quiet percentage / token indicator in the composer toolbar with the full
  * breakdown inside a click popover so metrics stay 1 click away without
  * crowding the toolbar.
  *
- * This meter is the CONTEXT WINDOW only: tokens currently in context, against
- * the model's window size. Quota usage (the provider's allowance windows) is
- * a different fact and lives in the session-details (gear) panel — never
- * conflated here.
+ * The meter itself is the CONTEXT WINDOW only (tokens currently in context
+ * against the model's window size). On compact surfaces the session-details
+ * sections (approval mode, quota usage, MCP servers) are hosted in the same
+ * popover below the context/status block, while desktop keeps the dedicated
+ * gear popover.
  */
 export function ContextMeter({
   usage,
@@ -21,6 +24,7 @@ export function ContextMeter({
   compact = false,
   hasIssue = false,
   status,
+  details,
 }: {
   usage?: Usage | null;
   messages: readonly Message[];
@@ -30,7 +34,17 @@ export function ContextMeter({
   hasIssue?: boolean | undefined;
   /** Quiet secondary status hosted inside the same popover, never on the toolbar. */
   status?: ReactNode | undefined;
+  /** Session details hosted here below the compact breakpoint, hidden at >=480px. */
+  details?:
+    | {
+        readonly client: SessionDetailsClient;
+        readonly session: Session;
+        readonly adapter: AdapterInfo | undefined;
+      }
+    | undefined;
 }) {
+  const [open, setOpen] = useState(false);
+  const quota = useQuotaSnapshot(details?.client, details?.session.adapterId, open && details !== undefined);
   const reading = liveContext(messages, busy, usage);
   const view = contextDisplay(reading);
   const hasCapacity = view.hasWindow;
@@ -38,7 +52,9 @@ export function ContextMeter({
   // A compaction is invisible in the composer otherwise: the session is busy but
   // nothing is streaming, and the divider is wherever the transcript ends.
   const compacting = compactionInFlight(messages);
-  if (!hasReading && !compacting && status === undefined && !hasIssue) return null;
+  if (!hasReading && !compacting && status === undefined && !hasIssue && details === undefined) {
+    return null;
+  }
 
   const tone =
     view.level === 'critical'
@@ -65,7 +81,7 @@ export function ContextMeter({
   const accessibleTitle = hasIssue ? `${summaryTitle} · MCP servers need attention` : summaryTitle;
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         variant="ghost"
         size="xs"
@@ -106,7 +122,7 @@ export function ContextMeter({
         side="top"
         align="end"
         data-ui="composer-status-panel"
-        className="w-[min(20rem,calc(100vw-16px))] max-h-[min(70dvh,32rem)] space-y-2.5 overflow-y-auto p-3"
+        className="w-[min(20rem,calc(100vw-16px))] space-y-2.5 p-3"
       >
         {compacting ? (
           <p data-ui="composer-compacting" className="text-ui-xs text-foreground">
@@ -154,6 +170,19 @@ export function ContextMeter({
         {status === undefined ? null : (
           <div data-ui="composer-status-secondary" className="space-y-2.5 border-t border-border/60 pt-2.5">
             {status}
+          </div>
+        )}
+        {details === undefined ? null : (
+          <div data-ui="composer-status-details" className="space-y-2.5 border-t border-border/60 pt-2.5">
+            <SessionDetailsSections
+              client={details.client}
+              session={details.session}
+              adapter={details.adapter}
+              fetchedQuota={quota.quota}
+              quotaLoading={quota.loading}
+              quotaError={quota.error}
+              onRetryQuota={quota.retry}
+            />
           </div>
         )}
       </PopoverContent>

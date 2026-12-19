@@ -180,6 +180,28 @@ function McpServerRow({
     serverDetailsAvailable(server) || (compact && (subtitleParts.length > 0 || server.target !== undefined));
   const [open, setOpen] = useState(server.status === 'failed' || server.status === 'needs_auth');
 
+  const summary = (
+    <>
+      <span
+        aria-hidden="true"
+        className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground"
+      >
+        {hasDetails ? open ? <CaretDown size={11} /> : <CaretRight size={11} /> : null}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-mono text-ui-xs font-medium text-foreground">{server.name}</div>
+        {compact ? null : subtitleParts.length > 0 ? (
+          <div className="truncate text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
+        ) : null}
+        {compact || !server.target ? null : (
+          <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={server.target}>
+            {server.target}
+          </div>
+        )}
+      </div>
+    </>
+  );
+
   return (
     <li
       className={compact ? 'min-w-0 px-2.5 py-1.5' : 'min-w-0 px-3 py-2'}
@@ -188,56 +210,44 @@ function McpServerRow({
     >
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {hasDetails ? (
-              <CollapsibleTrigger
-                aria-label={`Toggle details for ${server.name}`}
-                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-              >
-                {open ? (
-                  <CaretDown size={11} aria-hidden="true" />
-                ) : (
-                  <CaretRight size={11} aria-hidden="true" />
-                )}
-              </CollapsibleTrigger>
-            ) : null}
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-mono text-ui-xs font-medium text-foreground">{server.name}</div>
-              {compact ? null : subtitleParts.length > 0 ? (
-                <div className="truncate text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
-              ) : null}
-              {compact || !server.target ? null : (
-                <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={server.target}>
-                  {server.target}
-                </div>
-              )}
-            </div>
-          </div>
+          {hasDetails ? (
+            <CollapsibleTrigger
+              aria-label={`Toggle details for ${server.name}`}
+              className="flex min-w-0 flex-1 items-start gap-1.5 rounded-md text-left hover:bg-muted/30 touch-or-compact:min-h-11"
+            >
+              {summary}
+            </CollapsibleTrigger>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-start gap-1.5">{summary}</div>
+          )}
           <Badge variant={meta.variant} size="sm" className="shrink-0">
             {meta.label}
           </Badge>
         </div>
 
         {hasDetails ? (
-          <CollapsibleContent className="mt-1.5 space-y-1.5 pl-4">
+          <CollapsibleContent className="mt-1.5 space-y-1.5 pl-5">
             {compact && subtitleParts.length > 0 ? (
-              <div className="truncate text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
+              <div className="break-words text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
             ) : null}
-            {compact && server.target ? (
-              <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={server.target}>
-                {server.target}
-              </div>
+            {server.target ? (
+              <div className="break-all font-mono text-ui-2xs text-muted-foreground">{server.target}</div>
             ) : null}
             {server.error ? (
-              <p className="rounded bg-destructive-soft px-2 py-1 font-mono text-ui-2xs text-destructive">
+              <p className="whitespace-pre-wrap rounded bg-destructive-soft px-2 py-1 font-mono text-ui-2xs text-destructive [overflow-wrap:anywhere]">
                 {server.error}
               </p>
             ) : null}
             {server.tools && server.tools.length > 0 ? (
               <div className="flex flex-wrap gap-1">
                 {server.tools.map((tool) => (
-                  <Badge key={tool} variant="outline" size="sm" className="font-mono font-normal">
-                    {tool}
+                  <Badge
+                    key={tool}
+                    variant="outline"
+                    size="sm"
+                    className="max-w-full min-w-0 overflow-hidden font-mono font-normal"
+                  >
+                    <span className="truncate">{tool}</span>
                   </Badge>
                 ))}
               </div>
@@ -334,7 +344,7 @@ export function McpServersList({
               disabled={refreshing || loading}
               aria-label="Refresh MCP servers"
               title="Refresh MCP servers"
-              className="size-6 text-muted-foreground hover:text-foreground"
+              className="size-7 text-muted-foreground touch-or-compact:size-9 hover:text-foreground"
             >
               <ArrowsClockwise
                 size={13}
@@ -357,7 +367,7 @@ export function McpServersList({
               placeholder="Filter MCP servers…"
               aria-label="Filter MCP servers"
               clearLabel="Clear MCP filter"
-              className="h-7 compact:text-ui-xs touch-or-compact:h-9"
+              className="h-7 compact:text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
             />
           ) : null}
 

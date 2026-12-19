@@ -48,14 +48,14 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
       className={cn(
         'group/root overflow-hidden transition-colors',
         showAsCard
-          ? cn('rounded-xl border bg-card', isFailed ? 'border-destructive/35' : 'border-border/80')
+          ? cn('rounded-xl border bg-card', isFailed ? 'border-destructive-border' : 'border-border/80')
           : 'rounded-lg data-[state=open]:border data-[state=open]:border-border data-[state=open]:bg-card',
       )}
     >
       <CollapsibleTrigger
         disabled={!expandable}
         className={cn(
-          'group/trig flex w-full items-center gap-2 text-left transition-colors',
+          'group/trig flex w-full items-center gap-2 text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
           showAsCard
             ? 'px-3 py-2'
             : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
@@ -103,7 +103,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
                 </p>
               </div>
             ) : null}
-            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
               <span>
                 Task ID <span className="font-mono text-foreground">{block.taskId}</span>
               </span>
@@ -119,7 +119,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
                   {isRunning && elapsedMs !== undefined ? ` · running for ${formatElapsed(elapsedMs)}` : null}
                 </span>
               ) : null}
-            </dl>
+            </div>
             {hasOutput ? (
               <pre
                 data-no-swipe="true"

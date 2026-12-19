@@ -55,7 +55,9 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
             <li key={command.name} className="group min-w-0 px-3 py-2">
               <div className="flex items-baseline justify-between gap-1.5">
                 <div className="flex min-w-0 items-baseline gap-1.5">
-                  <span className="font-mono text-ui-xs font-medium text-foreground">/{command.name}</span>
+                  <span className="min-w-0 truncate font-mono text-ui-xs font-medium text-foreground">
+                    /{command.name}
+                  </span>
                   {command.input?.hint === undefined ? null : (
                     <span className="truncate font-mono text-ui-2xs text-muted-foreground">
                       {command.input.hint}
@@ -65,11 +67,11 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
                 <CopyButton
                   text={`/${command.name}`}
                   label={`Copy /${command.name}`}
-                  className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                  className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 touch-or-compact:opacity-100"
                 />
               </div>
               {command.description === '' ? null : (
-                <p className="mt-0.5 text-ui-2xs text-muted-foreground">{command.description}</p>
+                <p className="mt-0.5 break-words text-ui-xs text-muted-foreground">{command.description}</p>
               )}
             </li>
           ))}

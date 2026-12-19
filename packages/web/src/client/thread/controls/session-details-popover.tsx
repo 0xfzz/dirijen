@@ -1,17 +1,12 @@
-import type { QuotaWindow } from '@dirijen/web-sdk';
-import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
 import { Overridable, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
 import { GearSix } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { HarnessGlyph } from '../../lib/harness-meta.tsx';
-import { mergeQuotaWindows } from '../../lib/quota.ts';
 import type { ControlProps } from './control-props.ts';
-import { McpServersList } from './mcp-servers-list.tsx';
-import { ModePickerBody } from './mode-control.tsx';
-import { QuotaUsage } from './quota-usage.tsx';
+import { type SessionDetailsClient, SessionDetailsSections } from './session-details-sections.tsx';
+import { useQuotaSnapshot } from './use-quota-snapshot.ts';
 
-export type SessionDetailsClient = Pick<SessionApi, 'setMode' | 'mcpServers'> &
-  Pick<AdapterApi, 'adapterQuota'>;
+export type { SessionDetailsClient } from './session-details-sections.tsx';
 
 /**
  * The composer's gear: the session's DETAIL panel — information about this
@@ -35,6 +30,9 @@ export type SessionDetailsClient = Pick<SessionApi, 'setMode' | 'mcpServers'> &
  * Opening it fetches quota live from the harness, so quota is visible
  * without sending a prompt; windows the session already reported during a
  * turn are the fallback for harnesses that cannot answer directly.
+ *
+ * Below the compact container breakpoint (`@[480px]/thread`) the trigger hides
+ * and `ContextMeter` hosts the same sections in its popover instead.
  */
 export function SessionDetailsPopover({
   client,
@@ -43,45 +41,7 @@ export function SessionDetailsPopover({
   hasIssue = false,
 }: ControlProps<SessionDetailsClient> & { hasIssue?: boolean | undefined }) {
   const [open, setOpen] = useState(false);
-  const [fetchedQuota, setFetchedQuota] = useState<QuotaWindow[] | undefined>(undefined);
-  const [quotaLoading, setQuotaLoading] = useState(false);
-
-  // Quota is fetched when the panel opens — asking the harness directly, no
-  // turn is sent. A harness that cannot answer falls back to what this
-  // session already reported, labelled as such below.
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    setFetchedQuota(undefined);
-    setQuotaLoading(true);
-    void client
-      .adapterQuota(session.adapterId)
-      .then((windows) => {
-        if (live) setFetchedQuota(windows);
-      })
-      .catch(() => {
-        if (live) setFetchedQuota(undefined);
-      })
-      .finally(() => {
-        if (live) setQuotaLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, open, session.adapterId]);
-
-  const reported = session.quota ?? [];
-  const liveQuota = fetchedQuota !== undefined && fetchedQuota.length > 0 ? fetchedQuota : undefined;
-  // A live reading refreshes the windows it carries; it does not erase the
-  // ones it omits. Reported windows the snapshot lacks (a secondary window
-  // the endpoint leaves null) stay visible as the last in-session reading
-  // instead of vanishing from the panel while still live on the session.
-  const shownQuota = liveQuota !== undefined ? mergeQuotaWindows([...reported, ...liveQuota]) : reported;
-  const emptyQuotaNote = quotaLoading
-    ? 'Loading quota usage…'
-    : adapter?.quota?.reportable
-      ? 'No quota windows reported right now.'
-      : "This harness doesn't report quota usage.";
+  const quota = useQuotaSnapshot(client, session.adapterId, open);
 
   return (
     <Overridable
@@ -94,9 +54,13 @@ export function SessionDetailsPopover({
             size="icon-sm"
             shape="pill"
             data-ui="composer-details-trigger"
-            aria-label="Session details: approval mode, MCP servers, quota usage"
+            aria-label={
+              hasIssue
+                ? 'Session details: approval mode, MCP servers need attention, quota usage'
+                : 'Session details: approval mode, MCP servers, quota usage'
+            }
             title="Session details — approval mode, MCP servers, quota"
-            className="relative size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9"
+            className="relative hidden size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9 @[480px]/thread:inline-flex"
           >
             <GearSix size={15} aria-hidden="true" />
             {hasIssue ? (
@@ -111,7 +75,7 @@ export function SessionDetailsPopover({
             side="top"
             align="start"
             data-ui="composer-details-panel"
-            className="max-h-[min(72dvh,36rem)] w-[min(21rem,calc(100vw-16px))] space-y-2.5 overflow-y-auto p-3"
+            className="w-[min(21rem,calc(100vw-16px))] space-y-2.5 p-3"
           >
             <div className="flex items-center gap-2">
               <HarnessGlyph adapterId={session.adapterId} size={15} className="shrink-0" />
@@ -120,34 +84,15 @@ export function SessionDetailsPopover({
                 {adapter?.name ?? session.adapterId}
               </span>
             </div>
-
-            <section data-ui="composer-details-mode" className="border-t border-border/60 pt-2.5">
-              {/* No `onApplied` close: values turn in place (see the header
-                  note), so applying a mode keeps the panel — and the quota
-                  and MCP readings beside it — open. */}
-              <ModePickerBody client={client} session={session} adapter={adapter} compact />
-            </section>
-
-            <section
-              data-ui="composer-details-quota"
-              className="space-y-1.5 border-t border-border/60 pt-2.5"
-            >
-              <h4 className="text-ui-xs font-medium text-foreground">Quota usage</h4>
-              {shownQuota.length > 0 ? (
-                <>
-                  <QuotaUsage quota={shownQuota} emptyNote={emptyQuotaNote} />
-                  {liveQuota === undefined ? (
-                    <p className="text-ui-2xs text-muted-foreground">Last reported in this session.</p>
-                  ) : null}
-                </>
-              ) : (
-                <QuotaUsage emptyNote={emptyQuotaNote} />
-              )}
-            </section>
-
-            <section data-ui="composer-details-mcp" className="border-t border-border/60 pt-2.5">
-              <McpServersList client={client} session={session} adapter={adapter} variant="popover" />
-            </section>
+            <SessionDetailsSections
+              client={client}
+              session={session}
+              adapter={adapter}
+              fetchedQuota={quota.quota}
+              quotaLoading={quota.loading}
+              quotaError={quota.error}
+              onRetryQuota={quota.retry}
+            />
           </PopoverContent>
         </Popover>
       )}

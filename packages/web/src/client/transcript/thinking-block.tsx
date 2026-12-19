@@ -8,12 +8,12 @@ type ThinkingBlock = Extract<Block, { type: 'thinking' }>;
 export function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
   return (
     <Collapsible data-block="thinking" className="min-w-0">
-      <CollapsibleTrigger className="group/trig flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-ui-sm text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground">
+      <CollapsibleTrigger className="group/trig flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-ui-sm text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground touch-or-compact:min-h-11 focus-visible:ring-inset">
         <Sparkle size={13} className="shrink-0 opacity-75" aria-hidden="true" />
         <span className="min-w-0 flex-1 font-normal">Thinking</span>
         <CaretRight
           size={12}
-          className="shrink-0 opacity-0 transition-[transform,opacity] touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-data-[state=open]/trig:opacity-100 group-data-[state=open]/trig:rotate-90"
+          className="shrink-0 opacity-0 transition-[transform,opacity] touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100 group-data-[state=open]/trig:rotate-90"
           aria-hidden="true"
         />
       </CollapsibleTrigger>

@@ -78,7 +78,12 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
             disabled={busy}
           >
             {(option.choices ?? []).map((choice) => (
-              <SelectItem key={choice.value} value={choice.value} title={choice.detail ?? undefined}>
+              <SelectItem
+                key={choice.value}
+                value={choice.value}
+                title={choice.detail ?? undefined}
+                description={choice.detail}
+              >
                 {choice.name} ({choice.value})
               </SelectItem>
             ))}
@@ -138,7 +143,7 @@ export function ConfigControl({ client, session, adapter }: ControlProps<Pick<Se
 
       {options.length === 0 ? (
         blockReason === null ? (
-          <p className="text-ui-2xs text-muted-foreground">
+          <p className="text-ui-xs text-muted-foreground">
             This harness has not advertised any configuration options yet. They arrive with its first turn.
           </p>
         ) : null

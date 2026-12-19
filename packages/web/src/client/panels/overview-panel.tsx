@@ -24,6 +24,8 @@ interface OverviewPanelProps {
   workspace: Workspace | undefined;
   waiting: readonly AttentionRequest[];
   onOpenPolicy?: (() => void) | undefined;
+  /** Hides the mobile inspector drawer after a jump switches the transcript. */
+  onClose?: (() => void) | undefined;
   /** Optional injected ports make the panel deterministic in gallery, plugins and tests. */
   client?: Pick<SessionApi, 'mcpServers' | 'exportSession'> | undefined;
   adapter?: AdapterInfo | undefined;
@@ -52,6 +54,7 @@ export function OverviewPanel({
   workspace,
   waiting,
   onOpenPolicy,
+  onClose,
   client: injectedClient,
   adapter: injectedAdapter,
   gitContext: injectedGitContext,
@@ -136,7 +139,10 @@ export function OverviewPanel({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => focusAttentionRequest(request.id)}
+                    onClick={() => {
+                      focusAttentionRequest(request.id);
+                      onClose?.();
+                    }}
                     className="h-auto w-full flex-col items-start gap-0.5 rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-left whitespace-normal hover:bg-warning-soft touch-or-compact:min-h-10"
                     aria-label={`Jump to ${kindLabel(request.kind)} request: ${request.title}`}
                   >

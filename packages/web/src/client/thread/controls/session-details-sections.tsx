@@ -1,0 +1,80 @@
+import type { AdapterInfo, QuotaWindow, Session } from '@dirijen/web-sdk';
+import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
+import { Button } from '@dirijen/web-sdk/ui';
+import { mergeQuotaWindows } from '../../lib/quota.ts';
+import { McpServersList } from './mcp-servers-list.tsx';
+import { ModePickerBody } from './mode-control.tsx';
+import { QuotaUsage } from './quota-usage.tsx';
+
+export type SessionDetailsClient = Pick<SessionApi, 'setMode' | 'mcpServers'> &
+  Pick<AdapterApi, 'adapterQuota'>;
+
+/**
+ * Shared session-detail body: approval mode, live quota usage, and MCP servers.
+ * Hosted by the desktop gear popover and, below the compact container
+ * breakpoint, inside the context/status popover so no info is lost on phones.
+ */
+export function SessionDetailsSections({
+  client,
+  session,
+  adapter,
+  fetchedQuota,
+  quotaLoading,
+  quotaError,
+  onRetryQuota,
+}: {
+  readonly client: SessionDetailsClient;
+  readonly session: Session;
+  readonly adapter: AdapterInfo | undefined;
+  readonly fetchedQuota: readonly QuotaWindow[] | undefined;
+  readonly quotaLoading: boolean;
+  readonly quotaError: string | null;
+  readonly onRetryQuota: () => void;
+}) {
+  const reported = session.quota ?? [];
+  const liveQuota = fetchedQuota !== undefined && fetchedQuota.length > 0 ? fetchedQuota : undefined;
+  // A live reading refreshes the windows it carries; it does not erase the
+  // ones it omits. Reported windows the snapshot lacks stay visible as the
+  // last in-session reading instead of vanishing while still live.
+  const shownQuota = liveQuota !== undefined ? mergeQuotaWindows([...reported, ...liveQuota]) : reported;
+  const emptyQuotaNote = quotaLoading
+    ? 'Loading quota usage…'
+    : adapter?.quota?.reportable
+      ? 'No quota windows reported right now.'
+      : "This harness doesn't report quota usage.";
+
+  return (
+    <>
+      <section data-ui="composer-details-mode" className="border-t border-border/60 pt-2.5">
+        {/* No `onApplied` close: values turn in place so the panel stays open. */}
+        <ModePickerBody client={client} session={session} adapter={adapter} compact />
+      </section>
+
+      <section data-ui="composer-details-quota" className="space-y-1.5 border-t border-border/60 pt-2.5">
+        <h4 className="text-ui-xs font-medium text-foreground">Quota usage</h4>
+        {quotaError !== null ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-destructive-soft px-2.5 py-1.5 text-ui-xs text-foreground">
+            <span className="min-w-0 flex-1 break-words text-destructive">{quotaError}</span>
+            <Button type="button" variant="outline" size="xs" onClick={onRetryQuota}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+        {shownQuota.length > 0 ? (
+          <>
+            <QuotaUsage quota={shownQuota} emptyNote={emptyQuotaNote} />
+            {liveQuota === undefined ? (
+              <p className="text-ui-2xs text-muted-foreground">Last reported in this session.</p>
+            ) : null}
+          </>
+        ) : (
+          <QuotaUsage emptyNote={emptyQuotaNote} />
+        )}
+      </section>
+
+      <section data-ui="composer-details-mcp" className="border-t border-border/60 pt-2.5">
+        <McpServersList client={client} session={session} adapter={adapter} variant="popover" />
+      </section>
+    </>
+  );
+}

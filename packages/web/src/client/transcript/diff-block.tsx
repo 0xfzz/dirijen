@@ -57,8 +57,11 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
   }, [parsedLines]);
 
   return (
-    <Collapsible data-block="diff" className="overflow-hidden rounded-lg border border-border bg-card">
-      <CollapsibleTrigger className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50">
+    <Collapsible data-block="diff" className="overflow-hidden rounded-xl border border-border bg-card">
+      <CollapsibleTrigger
+        disabled={!hasBody}
+        className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 touch-or-compact:min-h-11 focus-visible:ring-inset"
+      >
         <ChangeIcon change={change} />
         <span className="min-w-0 flex-1 truncate font-mono text-ui-sm" title={block.path}>
           {block.path}

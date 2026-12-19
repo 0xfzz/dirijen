@@ -6,11 +6,12 @@ import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { HarnessGlyph } from '../../lib/harness-meta.tsx';
-import { displayModelName, liveModelLabel } from '../../lib/live-values.ts';
+import { displayModelName, liveEffortLabel, liveModelLabel } from '../../lib/live-values.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
+import { EffortPickerBody, effortLevelsOf } from './effort-control.tsx';
 import { ModelSearchList } from './model-picker.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
 
@@ -178,7 +179,7 @@ export function ModelPickerBody({
               enterKeyHint="done"
               onChange={(event) => setFreeText(event.target.value)}
               disabled={busy || listing}
-              className="h-8 compact:text-ui-sm touch-or-compact:text-base"
+              className="h-8 compact:text-ui-sm touch-or-compact:text-ui-xl"
             />
             <Button type="submit" size="sm" disabled={busy || !canApplyFreeText}>
               Set
@@ -200,7 +201,7 @@ export function ModelPickerBody({
               Back to the listed models
             </Button>
           ) : null}
-          <p className="text-ui-2xs text-muted-foreground">
+          <p className="text-ui-xs text-muted-foreground">
             {hasChoices
               ? 'Enter any model id the CLI accepts.'
               : listable
@@ -225,7 +226,10 @@ export function ModelChip({
   client,
   session,
   adapter,
-}: ControlProps<Pick<SessionApi, 'setModel'> & Pick<AdapterApi, 'adapterModels'>>) {
+  compactMerged = false,
+}: ControlProps<Pick<SessionApi, 'setModel' | 'setEffort'> & Pick<AdapterApi, 'adapterModels'>> & {
+  readonly compactMerged?: boolean | undefined;
+}) {
   const [open, setOpen] = useState(false);
   const gate = availability(adapter, 'selectModel');
   const blocked = !gate.available;
@@ -241,6 +245,11 @@ export function ModelChip({
     session,
     defaultModel === undefined ? undefined : (defaultModel.name ?? defaultModel.id),
   );
+  const effortLevels = effortLevelsOf(session, adapter);
+  const hasEffort = effortLevels.length > 0;
+  const effortLabel = liveEffortLabel(session);
+  const modelAndEffort =
+    hasEffort && effortLabel.trim() !== '' ? `${displayLabel} · ${effortLabel}` : displayLabel;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -249,15 +258,26 @@ export function ModelChip({
         size="xs"
         shape="pill"
         data-ui="composer-model-trigger"
-        aria-label={`Model: ${displayLabel}`}
-        title={blocked && gate.reason !== null ? gate.reason : `Model: ${displayLabel}`}
+        aria-label={`Model: ${modelAndEffort}`}
+        title={blocked && gate.reason !== null ? gate.reason : `Model: ${modelAndEffort}`}
         className={cn(
-          'h-7 min-w-0 max-w-44 shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[480px]/thread:max-w-52',
+          'h-7 min-w-0 max-w-full shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[420px]/thread:max-w-44 @[480px]/thread:inline-flex @[480px]/thread:max-w-52 @[480px]/thread:flex-none',
+          'flex-1 @[480px]/thread:flex-none',
           blocked ? 'opacity-70' : '',
         )}
       >
         <HarnessGlyph adapterId={session.adapterId} size={13} className="shrink-0 text-muted-foreground/80" />
-        <span className="truncate text-foreground">{displayModelName(displayLabel)}</span>
+        <span className="min-w-0 truncate text-foreground">{displayModelName(displayLabel)}</span>
+        {hasEffort ? (
+          <>
+            <span aria-hidden="true" className="shrink-0 text-subtle-foreground @[480px]/thread:hidden">
+              ·
+            </span>
+            <span className="shrink-0 truncate text-ui-2xs font-normal text-muted-foreground @[480px]/thread:hidden">
+              {effortLabel}
+            </span>
+          </>
+        ) : null}
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
@@ -277,6 +297,16 @@ export function ModelChip({
           onRefresh={refresh}
           onApplied={() => setOpen(false)}
         />
+        {hasEffort && compactMerged ? (
+          <div data-ui="composer-model-effort" className="mt-3 border-t border-border/60 pt-2.5">
+            <EffortPickerBody
+              client={client}
+              session={session}
+              adapter={adapter}
+              onApplied={() => setOpen(false)}
+            />
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   );
