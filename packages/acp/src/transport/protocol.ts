@@ -21,7 +21,6 @@ import {
   toAttentionOptionKind,
 } from '@dirijen/protocol/adapter';
 
-export { type CompactionMarker, compactionEvents, eventsFromUpdate, type UpdateMarker } from './updates.ts';
 export { obj as asRecord };
 
 export interface AcpModels {

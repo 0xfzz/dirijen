@@ -43,8 +43,7 @@ Do **not** reinvent functionality from scratch when an existing standard or comm
 Run workspace formatting, lint, typecheck, and test checks before finishing changes:
 
 ```bash
-bun run check
-bun run test
+bun run verify
 ```
 
 Follow any package-level `AGENTS.md` and `README.md` instructions when working inside a specific workspace package.

@@ -26,6 +26,7 @@
     "@dirijen/protocol": "*"
   },
   "devDependencies": {
+    "@dirijen/adapter-example": "*",
     "fast-check": "^4.11.0",
     "typescript": "^7.1.2"
   }

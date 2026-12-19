@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx } from '@dirijen/platform';
+import type { AgentEvent } from '@dirijen/protocol/adapter';
 import { runExec } from '../src/index.ts';
 
 const alive = (pid: number): boolean => {
@@ -57,7 +58,7 @@ test('T1 — aborting a turn kills the grandchild, not just the harness', {
   const sawLine = new Promise<void>((r) => (firstLine = r));
 
   const run = (async () => {
-    const events = [];
+    const events: AgentEvent[] = [];
     try {
       for await (const event of runExec(ctx, {
         argv: ['sh', '-c', script],

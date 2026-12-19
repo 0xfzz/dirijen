@@ -1,5 +1,10 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "files": {
     "includes": [
       "packages/*/src/**",
@@ -31,54 +36,53 @@
   "linter": {
     "rules": {
       "preset": "recommended",
-      "suspicious": {
-        "noExplicitAny": "error"
-      },
       "style": {
-        "noNonNullAssertion": "error"
+        "noNonNullAssertion": "error",
+        "useNodejsImportProtocol": "error",
+        "noNamespace": "error",
+        "noEnum": "error",
+        "noParameterAssign": "error",
+        "useTemplate": "error",
+        "noUselessElse": "error",
+        "useImportType": "error",
+        "useExportType": "error",
+        "useConst": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noEvolvingTypes": "error",
+        "noImplicitAnyLet": "error",
+        "noSkippedTests": "error",
+        "noFocusedTests": "error",
+        "noImportCycles": "error"
+      },
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "noUnusedFunctionParameters": "error",
+        "noUndeclaredDependencies": "error"
+      },
+      "complexity": {
+        "useLiteralKeys": "off",
+        "noForEach": "error"
       }
     }
   },
   "overrides": [
-    {
-      "includes": [
-        "packages/protocol/**",
-        "packages/platform/**",
-        "packages/runtime/**",
-        "packages/coordination/**",
-        "packages/cli/**",
-        "packages/adapter-example/**",
-        "packages/adapter-utils/**",
-        "packages/adapter-codex/**",
-        "packages/adapter-pi/**",
-        "packages/adapter-claude/**",
-        "packages/adapter-agy/**",
-        "packages/adapter-opencode/**",
-        "packages/web-sdk/src/**",
-        "plugins/example-stats/**",
-        "plugins/pickaxe-hammer/**",
-        "plugins/quick-prompt/**",
-        "plugins/aquarium/**",
-        "plugins/virtual-browser/**",
-        "packages/exec/**",
-        "packages/acp/**",
-        "packages/web/**"
-      ],
-      "linter": {
-        "rules": {
-          "complexity": {
-            "useLiteralKeys": "off"
-          }
-        }
-      }
-    },
     {
       "includes": ["packages/*/test/**", "packages/*/examples/**"],
       "linter": {
         "rules": {
           "style": {
             "noNonNullAssertion": "off"
-          },
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/web/test/**"],
+      "linter": {
+        "rules": {
           "suspicious": {
             "noExplicitAny": "off"
           }

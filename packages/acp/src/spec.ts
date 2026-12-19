@@ -8,7 +8,7 @@
 
 import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/adapter-utils';
 import type { AgentEvent, AttentionRequestDraft, Usage } from '@dirijen/protocol/adapter';
-import type { UpdateMarker } from './transport/protocol.ts';
+import type { UpdateMarker } from './transport/updates.ts';
 
 /** How the handshake (`session/new`) reports models. */
 export interface ModelSessionSpec {

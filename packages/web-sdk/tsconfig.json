@@ -1,17 +1,5 @@
 {
-  "extends": "../../tsconfig.strictest.json",
-  "compilerOptions": {
-    "target": "ES2026",
-    "lib": ["ES2026", "DOM", "DOM.Iterable"],
-    "module": "preserve",
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "isolatedModules": true,
-    "jsx": "react-jsx",
-    "noEmit": true,
-    "skipLibCheck": true,
-    "types": ["bun"]
-  },
+  "extends": "../../tsconfig.react.json",
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx"

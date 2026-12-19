@@ -23,12 +23,11 @@ import {
   draftFromPermissionRequest,
   ELICITATION_METHOD,
   elicitationResult,
-  eventsFromUpdate,
   optionForOutcome,
   type RpcMessage,
-  type UpdateMarker,
 } from './protocol.ts';
 import type { RpcClient } from './rpc.ts';
+import { eventsFromUpdate, type UpdateMarker } from './updates.ts';
 
 export interface InboundOptions {
   /**

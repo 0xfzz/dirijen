@@ -438,10 +438,21 @@ test('login rate limiter blocks brute force and ignores spoofed X-Forwarded-For 
  * `@phosphor-icons/react` re-exports its icons with extensionless relative
  * specifiers, which `moduleResolution: nodenext` cannot follow.
  */
+async function loadResolvedTsconfigOptions(filePath: string): Promise<Record<string, unknown>> {
+  const raw = await readFile(filePath, 'utf8');
+  const config = JSON.parse(stripJsonc(raw)) as {
+    extends?: string;
+    compilerOptions?: Record<string, unknown>;
+  };
+  const inherited =
+    typeof config.extends === 'string'
+      ? await loadResolvedTsconfigOptions(join(dirname(filePath), config.extends))
+      : {};
+  return { ...inherited, ...(config.compilerOptions ?? {}) };
+}
+
 test('tsconfig keeps the module resolution the vendored icon imports require', async () => {
-  const raw = await readFile(join(HERE, '..', 'tsconfig.json'), 'utf8');
-  const config = JSON.parse(stripJsonc(raw)) as { compilerOptions?: Record<string, unknown> };
-  const options = config.compilerOptions ?? {};
+  const options = await loadResolvedTsconfigOptions(join(HERE, '..', 'tsconfig.json'));
 
   assert.equal(
     options['moduleResolution'],

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.strictest.json",
+  "compilerOptions": {
+    "target": "ES2026",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["bun"]
+  }
+}

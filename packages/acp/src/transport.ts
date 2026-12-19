@@ -33,16 +33,18 @@ import {
   type HandshakeOptions,
   resolveAcpArgv,
 } from './transport/handshake.ts';
-import type { AcpPermissionFields, AcpQuestion, RpcMessage, UpdateMarker } from './transport/protocol.ts';
+import type { AcpPermissionFields, AcpQuestion, RpcMessage } from './transport/protocol.ts';
 import {
   buildPromptContent,
   initialSessionEvents,
   openAcpProcess,
   streamPromptTurn,
 } from './transport/turn.ts';
+import type { UpdateMarker } from './transport/updates.ts';
 
 // The wire vocabulary stays importable from here, so callers need not know the layout.
 export * from './transport/protocol.ts';
+export * from './transport/updates.ts';
 
 /** How long a cancelled turn may take to unwind before the tree is stopped. */
 const CANCEL_GRACE_MS = 2000;

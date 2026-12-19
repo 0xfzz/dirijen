@@ -42,8 +42,26 @@ const colourQuestion = {
   ],
 };
 
+interface ClaudeControlReply {
+  type: string;
+  response: {
+    request_id: string;
+    response: {
+      behavior: string;
+      message?: string;
+      updatedInput?: {
+        answers?: Record<string, string | string[]>;
+        questions?: unknown;
+      };
+    };
+  };
+}
+
+/** Narrow a control reply for the assertions below without `any`. */
+const asControlReply = (reply: unknown): ClaudeControlReply => reply as ClaudeControlReply;
+
 /** The `updatedInput` our reply carries, for the assertions below. */
-const updatedInput = (reply: unknown): any => (reply as any).response.response.updatedInput;
+const updatedInput = (reply: unknown) => asControlReply(reply).response.response.updatedInput;
 
 // --- the question ------------------------------------------------------------
 
@@ -82,25 +100,25 @@ test('an option choice answers with the QUESTION TEXT as the key', () => {
   const draft = claudeControl.ask(askFrame('AskUserQuestion', colourQuestion));
   assert.ok(draft);
   // This is the shape the reference web UI sends when a question is buttons.
-  const reply = claudeReply(draft, { type: 'selected', optionId: 'q1o2' });
-  assert.equal((reply as any).type, 'control_response');
-  assert.equal((reply as any).response.request_id, 'req_1');
-  assert.equal((reply as any).response.response.behavior, 'allow');
-  assert.deepEqual(updatedInput(reply).answers, { 'Which colour should I use?': 'Blue' });
+  const reply = asControlReply(claudeReply(draft, { type: 'selected', optionId: 'q1o2' }));
+  assert.equal(reply.type, 'control_response');
+  assert.equal(reply.response.request_id, 'req_1');
+  assert.equal(reply.response.response.behavior, 'allow');
+  assert.deepEqual(updatedInput(reply)?.answers, { 'Which colour should I use?': 'Blue' });
   // The CLI validates the answer against the questions, so they must round-trip.
-  assert.deepEqual(updatedInput(reply).questions, colourQuestion.questions);
+  assert.deepEqual(updatedInput(reply)?.questions, colourQuestion.questions);
 });
 
 test('an `answers` record is accepted, keyed by question id or by prompt', () => {
   const draft = claudeControl.ask(askFrame('AskUserQuestion', colourQuestion));
   assert.ok(draft);
   const byId = claudeReply(draft, { type: 'answers', values: { q1: 'Red' } });
-  assert.deepEqual(updatedInput(byId).answers, { 'Which colour should I use?': 'Red' });
+  assert.deepEqual(updatedInput(byId)?.answers, { 'Which colour should I use?': 'Red' });
   const byPrompt = claudeReply(draft, {
     type: 'answers',
     values: { 'Which colour should I use?': ['Red', 'Blue'] },
   });
-  assert.deepEqual(updatedInput(byPrompt).answers, {
+  assert.deepEqual(updatedInput(byPrompt)?.answers, {
     'Which colour should I use?': ['Red', 'Blue'],
   });
 });
@@ -114,9 +132,9 @@ test('a refusal is a deny, not an empty answer set the model would read as a rep
     { type: 'timed_out' },
     { type: 'deferred' },
   ] as const) {
-    const reply = claudeReply(draft, outcome);
-    assert.equal((reply as any).response.response.behavior, 'deny', `denied on ${outcome.type}`);
-    assert.ok((reply as any).response.response.message, 'and it says why');
+    const reply = asControlReply(claudeReply(draft, outcome));
+    assert.equal(reply.response.response.behavior, 'deny', `denied on ${outcome.type}`);
+    assert.ok(reply.response.response.message, 'and it says why');
     assert.equal(updatedInput(reply), undefined, 'no answers were invented');
   }
 });
@@ -136,8 +154,8 @@ test('a tool approval becomes a permission draft that allow/deny answers', () =>
     draft.options?.map((option) => option.kind),
     ['allow_once', 'reject_once'],
   );
-  assert.equal((claudeReply(draft, { type: 'approved' }) as any).response.response.behavior, 'allow');
-  assert.equal((claudeReply(draft, { type: 'rejected' }) as any).response.response.behavior, 'deny');
+  assert.equal(asControlReply(claudeReply(draft, { type: 'approved' })).response.response.behavior, 'allow');
+  assert.equal(asControlReply(claudeReply(draft, { type: 'rejected' })).response.response.behavior, 'deny');
 });
 
 test('the plan tools are plans, and a UI option id still decides them', () => {
@@ -145,11 +163,11 @@ test('the plan tools are plans, and a UI option id still decides them', () => {
   assert.ok(draft);
   assert.equal(draft.kind, 'plan');
   assert.equal(
-    (claudeReply(draft, { type: 'selected', optionId: 'allow' }) as any).response.response.behavior,
+    asControlReply(claudeReply(draft, { type: 'selected', optionId: 'allow' })).response.response.behavior,
     'allow',
   );
   assert.equal(
-    (claudeReply(draft, { type: 'selected', optionId: 'deny' }) as any).response.response.behavior,
+    asControlReply(claudeReply(draft, { type: 'selected', optionId: 'deny' })).response.response.behavior,
     'deny',
   );
 });

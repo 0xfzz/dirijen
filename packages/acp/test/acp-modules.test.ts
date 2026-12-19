@@ -17,12 +17,7 @@ import {
   sessionStartedEvent,
 } from '../src/transport/handshake.ts';
 import { createInboundHandler, type InboundOptions } from '../src/transport/inbound.ts';
-import {
-  configOptionsFromAcp,
-  eventsFromUpdate,
-  type RpcMessage,
-  thoughtConfigOption,
-} from '../src/transport/protocol.ts';
+import { configOptionsFromAcp, type RpcMessage, thoughtConfigOption } from '../src/transport/protocol.ts';
 import { createRpcClient } from '../src/transport/rpc.ts';
 import {
   type AcpProcess,
@@ -30,6 +25,7 @@ import {
   streamPromptTurn,
   turnEndEvents,
 } from '../src/transport/turn.ts';
+import { eventsFromUpdate } from '../src/transport/updates.ts';
 
 type Reply = (params: Record<string, unknown>) => Record<string, unknown> | { error: unknown };
 

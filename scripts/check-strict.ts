@@ -3,6 +3,8 @@ import { join, relative } from 'node:path';
 
 const ROOT = process.cwd();
 const CAP = 50;
+// Ratchet: biome-ignore / biome-ignore-all suppressions may not grow above this baseline.
+const BIOME_IGNORE_MAX = 59;
 const DISABLED_FLAGS = [
   'exactOptionalPropertyTypes',
   'noPropertyAccessFromIndexSignature',
@@ -17,6 +19,7 @@ const CATEGORIES = [
   'ts-nocheck',
   'as-unknown-as',
   'explicit-any',
+  'biome-ignore-no-reason',
 ] as const;
 
 type Category = (typeof CATEGORIES)[number];
@@ -186,13 +189,63 @@ async function sourceFiles(): Promise<string[]> {
 async function tsconfigFiles(): Promise<string[]> {
   const nested = await Promise.all(['packages', 'plugins'].map((top) => collectFiles(join(ROOT, top))));
   const found = nested.flat().filter((file) => file.endsWith('tsconfig.json'));
-  const rootConfig = join(ROOT, 'tsconfig.json');
-  try {
-    await readFile(rootConfig, 'utf8');
-  } catch {
-    return found.sort();
-  }
-  return [rootConfig, ...found].sort();
+  const rootEntries = await readEntries(ROOT);
+  const rootConfigs = rootEntries
+    .filter((entry) => entry.isFile() && /^tsconfig(\..+)?\.json$/.test(entry.name))
+    .map((entry) => join(ROOT, entry.name));
+  return [...rootConfigs, ...found].sort();
+}
+
+async function scanBiomeIgnores(): Promise<{ count: number; noReason: Finding[] }> {
+  const tops = ['packages', 'plugins'];
+  const nested = await Promise.all(
+    tops.map(async (top) => {
+      const entries = await readEntries(join(ROOT, top));
+      const dirs = entries
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort();
+      const perPackage = await Promise.all(
+        dirs.map(async (name) => {
+          const base = join(ROOT, top, name);
+          return (
+            await Promise.all([collectFiles(join(base, 'src')), collectFiles(join(base, 'test'))])
+          ).flat();
+        }),
+      );
+      return perPackage.flat();
+    }),
+  );
+  const files = nested
+    .flat()
+    .filter((file) => /\.(ts|tsx|mts|cts)$/.test(file))
+    .sort();
+  let count = 0;
+  const noReason: Finding[] = [];
+  await Promise.all(
+    files.map(async (absPath) => {
+      let content: string;
+      try {
+        content = await readFile(absPath, 'utf8');
+      } catch {
+        return;
+      }
+      const file = relative(ROOT, absPath);
+      content.split('\n').forEach((line, index) => {
+        if (!/biome-ignore(?:-all)?\b/.test(line)) return;
+        count += 1;
+        if (!/biome-ignore(?:-all)?\s+[^:\s]+:\s*\S/.test(line)) {
+          noReason.push({
+            category: 'biome-ignore-no-reason',
+            file,
+            line: index + 1,
+            text: snippet(line),
+          });
+        }
+      });
+    }),
+  );
+  return { count, noReason };
 }
 
 async function main(): Promise<void> {
@@ -208,10 +261,11 @@ async function main(): Promise<void> {
   const sources = await sourceFiles();
   const tsconfigFindings = (await Promise.all(tsconfigs.map(scanTsconfig))).flat();
   const sourceFindings = (await Promise.all(sources.map(scanSource))).flat();
-  const all = [...tsconfigFindings, ...sourceFindings];
+  const biomeIgnores = await scanBiomeIgnores();
+  const all = [...tsconfigFindings, ...sourceFindings, ...biomeIgnores.noReason];
 
   console.log(
-    `scanned: ${tsconfigs.length} tsconfig.json file(s), ${sources.length} source file(s) under packages/*/src and plugins/*/src`,
+    `scanned: ${tsconfigs.length} tsconfig*.json file(s), ${sources.length} source file(s) under packages/*/src and plugins/*/src`,
   );
 
   let total = 0;
@@ -226,6 +280,12 @@ async function main(): Promise<void> {
       console.log(`  ... and ${list.length - CAP} more`);
     }
   }
+
+  const ratchetExceeded = biomeIgnores.count > BIOME_IGNORE_MAX;
+  console.log(
+    `biome-ignore: ${biomeIgnores.count}/${BIOME_IGNORE_MAX}${ratchetExceeded ? ' (EXCEEDED)' : ''}`,
+  );
+  if (ratchetExceeded) total += biomeIgnores.count - BIOME_IGNORE_MAX;
 
   console.log(total > 0 ? `check-strict: FAIL total=${total}` : 'check-strict: PASS total=0');
   process.exit(total > 0 ? 1 : 0);

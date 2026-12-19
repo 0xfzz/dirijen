@@ -210,7 +210,7 @@ test('opencode v2 run frames keep part.id, part.state.title, and error.message',
     }),
   ];
 
-  const events = [];
+  const events: AgentEvent[] = [];
   for (const line of v2Lines) {
     events.push(...(await mapLine(line)));
   }

@@ -22,9 +22,9 @@ import {
   commandsFromAcp,
   promptContentFrom,
   type RpcMessage,
-  type UpdateMarker,
 } from './protocol.ts';
 import { createRpcClient, type RpcClient } from './rpc.ts';
+import type { UpdateMarker } from './updates.ts';
 
 /** Parse each stdout line as a frame and hand it on; a torn or foreign line is skipped. */
 export async function pump(
@@ -240,15 +240,16 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
       // in its frame (the harness's wake text names the output, not the
       // shell). An id-less finish resolves to the oldest task still open;
       // with none open it is dropped, never queued as an anonymous finish.
-      if (event.type === 'task.finished' && event.taskId === '') {
+      let resolved = event;
+      if (resolved.type === 'task.finished' && resolved.taskId === '') {
         const oldest = openTasks.values().next().value as string | undefined;
         if (oldest === undefined) return;
-        event = { ...event, taskId: oldest };
+        resolved = { ...resolved, taskId: oldest };
       }
-      trackSubagent(openSubagents, event);
-      trackTask(openTasks, event);
-      if (event.type === 'task.finished' && event.taskId !== '') taskPids.delete(event.taskId);
-      queue.push(event);
+      trackSubagent(openSubagents, resolved);
+      trackTask(openTasks, resolved);
+      if (resolved.type === 'task.finished' && resolved.taskId !== '') taskPids.delete(resolved.taskId);
+      queue.push(resolved);
     },
   );
 
@@ -523,8 +524,8 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
         settledAt ??= Date.now();
         const held = Date.now() - settledAt;
         // Close any background task whose OS process has already exited
-        // (harnesses such as opencode resume internally without emitting a
-        // structured finish frame over ACP).
+        // (some harnesses resume internally without emitting a structured
+        // finish frame over ACP).
         const dead = proc.deadTasks?.() ?? [];
         if (dead.length > 0) {
           heldForBackground = true;

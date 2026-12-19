@@ -11,12 +11,16 @@
   "engines": {
     "bun": ">=1.5.0"
   },
+  "packageManager": "bun@1.5.0",
   "scripts": {
-    "test": "bun run check && bun run --filter '*' --if-present test",
+    "verify": "bun run check && bun run typecheck && bun run test",
+    "test": "bun run --filter '*' --if-present test",
     "typecheck": "bun run --filter '*' --if-present typecheck",
-    "lint": "biome lint packages plugins",
+    "lint": "biome lint packages plugins && bun run lint:shadcn",
+    "lint:shadcn": "oxlint packages/web/src/client packages/web-sdk/src/ui plugins",
+    "lint:ui": "bun packages/web/scripts/lint-shadcn.ts",
     "format": "biome format --write packages plugins",
-    "check": "biome check packages plugins && bun scripts/check-strict.ts",
+    "check": "biome check packages plugins && bun run lint:shadcn && bun run lint:ui && bun scripts/check-strict.ts",
     "plugin:create": "bun packages/web-sdk/scripts/create-plugin.mjs",
     "plugin:dev": "bun packages/web-sdk/scripts/dev-plugin.mjs",
     "adapter:create": "bun packages/web-sdk/scripts/create-adapter.mjs",
@@ -32,9 +36,11 @@
     "bench:compare": "bun run --cwd packages/web bench:compare"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
-    "@types/bun": "^1.5.0",
-    "fast-check": "^4.11.0",
-    "happy-dom": "^21.0.4"
+    "@biomejs/biome": "2.6.9",
+    "@shadcn/lint": "0.2.5",
+    "@types/bun": "1.5.0",
+    "fast-check": "4.11.0",
+    "happy-dom": "21.0.4",
+    "oxlint": "1.98.0"
   }
 }

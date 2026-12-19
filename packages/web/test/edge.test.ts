@@ -214,11 +214,9 @@ test('several subscribers each get the whole stream', async (t) => {
   t.after(() => b.dispose());
   const id = await newSession(b);
   const subs = [subscribe(b.server.url), subscribe(b.server.url), subscribe(b.server.url)];
-  t.after(() =>
-    subs.forEach((s) => {
-      s.close();
-    }),
-  );
+  t.after(() => {
+    for (const s of subs) s.close();
+  });
 
   await prompt(b, id);
   for (const sub of subs) await sub.waitFor((item) => item.event?.type === 'turn.completed');
