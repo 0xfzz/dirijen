@@ -2,14 +2,16 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { SEGMENTED_TRACK } from "../../lib/control-classes.ts";
 import { cn } from "../../lib/utils.ts";
+import { Badge } from "./badge.tsx";
 
 const tabsListVariants = cva(
   "inline-flex w-fit max-w-full items-center justify-start gap-0.5 overflow-x-auto text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
   {
     variants: {
       variant: {
-        solid: "rounded-lg bg-muted/75 p-0.5 dark:bg-background/70 dark:ring-1 dark:ring-border/50",
+        solid: SEGMENTED_TRACK,
         plain: "rounded-none bg-transparent p-0",
         line:
           "rounded-none border-b border-border bg-transparent px-0 [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)]",
@@ -19,13 +21,43 @@ const tabsListVariants = cva(
   },
 );
 
+const tabsTriggerVariants = cva(
+  "inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11",
+  {
+    variants: {
+      variant: {
+        solid:
+          "rounded-md text-muted-foreground hover:text-foreground data-[state=active]:bg-control data-[state=active]:text-foreground data-[state=active]:shadow-elev-1 dark:data-[state=active]:bg-secondary dark:data-[state=active]:ring-1 dark:data-[state=active]:ring-border/60",
+        plain:
+          "rounded-md text-muted-foreground hover:text-foreground data-[state=active]:text-foreground",
+        line:
+          "h-9 min-h-9 rounded-none border-b-2 border-transparent bg-transparent px-2 py-1 text-ui-xs shadow-none touch-or-compact:h-11 touch-or-compact:min-h-11 hover:bg-muted/30 data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:ring-0",
+      },
+      size: {
+        default: "min-h-7 px-2.5 py-1 text-ui-sm touch-or-compact:min-h-9",
+        sm: "min-h-7 px-2 py-0.5 text-ui-xs touch-or-compact:min-h-9",
+      },
+    },
+    defaultVariants: { variant: "solid", size: "default" },
+  },
+);
+
+type TabsVariant = NonNullable<VariantProps<typeof tabsListVariants>["variant"]>;
+type TabsSize = NonNullable<VariantProps<typeof tabsTriggerVariants>["size"]>;
+
 interface TabsContextValue {
   value: string;
   setValue: (next: string) => void;
   baseId: string;
 }
 
+interface TabsListContextValue {
+  variant: TabsVariant;
+  size: TabsSize;
+}
+
 const TabsContext = React.createContext<TabsContextValue | null>(null);
+const TabsListContext = React.createContext<TabsListContextValue>({ variant: "solid", size: "default" });
 
 interface TabsProps extends React.ComponentProps<"div"> {
   value?: string | undefined;
@@ -57,10 +89,16 @@ function Tabs({ value: controlledValue, defaultValue = "", onValueChange, classN
   );
 }
 
-type TabsListProps = React.ComponentProps<"div"> & VariantProps<typeof tabsListVariants>;
+type TabsListProps = React.ComponentProps<"div"> &
+  VariantProps<typeof tabsListVariants> &
+  VariantProps<typeof tabsTriggerVariants> & { size?: TabsSize | undefined };
 
-function TabsList({ className, onKeyDown, variant, ...props }: TabsListProps) {
+function TabsList({ className, onKeyDown, variant, size, ...props }: TabsListProps) {
   const listRef = React.useRef<HTMLDivElement>(null);
+  const listCtx = React.useMemo<TabsListContextValue>(
+    () => ({ variant: variant ?? "solid", size: size ?? "default" }),
+    [size, variant],
+  );
 
   React.useLayoutEffect(() => {
     const list = listRef.current;
@@ -110,23 +148,29 @@ function TabsList({ className, onKeyDown, variant, ...props }: TabsListProps) {
   };
 
   return (
-    <div
-      ref={listRef}
-      data-slot="tabs-list"
-      role="tablist"
-      className={cn(tabsListVariants({ variant }), className)}
-      onKeyDown={handleKeyDown}
-      {...props}
-    />
+    <TabsListContext.Provider value={listCtx}>
+      <div
+        ref={listRef}
+        data-slot="tabs-list"
+        role="tablist"
+        data-variant={listCtx.variant}
+        className={cn(tabsListVariants({ variant }), className)}
+        onKeyDown={handleKeyDown}
+        {...props}
+      />
+    </TabsListContext.Provider>
   );
 }
 
 interface TabsTriggerProps extends Omit<React.ComponentProps<"button">, "value"> {
   value: string;
+  count?: React.ReactNode;
+  badge?: React.ReactNode;
 }
 
-function TabsTrigger({ value, className, onClick, tabIndex, ...props }: TabsTriggerProps) {
+function TabsTrigger({ value, className, count, badge, onClick, children, tabIndex, ...props }: TabsTriggerProps) {
   const ctx = React.useContext(TabsContext);
+  const listCtx = React.useContext(TabsListContext);
   if (ctx === null) throw new Error("TabsTrigger must be rendered inside Tabs");
   const active = ctx.value === value;
 
@@ -140,19 +184,21 @@ function TabsTrigger({ value, className, onClick, tabIndex, ...props }: TabsTrig
       aria-controls={active ? `${ctx.baseId}-panel-${value}` : undefined}
       data-slot="tabs-trigger"
       data-state={active ? "active" : "inactive"}
-      className={cn(
-        "inline-flex min-h-7 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-ui-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 touch-or-compact:min-h-9 touch-or-compact:px-2.5 coarse:min-h-11",
-        active
-          ? "bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border/60"
-          : "text-muted-foreground hover:text-foreground",
-        className,
-      )}
+      className={cn(tabsTriggerVariants({ variant: listCtx.variant, size: listCtx.size }), className)}
       onClick={(event) => {
         onClick?.(event);
         if (!event.defaultPrevented) ctx.setValue(value);
       }}
       {...props}
-    />
+    >
+      {children}
+      {count === undefined ? null : (
+        <Badge variant="secondary" size="count" className="h-4 min-w-4 px-1 text-ui-2xs">
+          {count}
+        </Badge>
+      )}
+      {badge}
+    </button>
   );
 }
 
@@ -180,4 +226,4 @@ function TabsContent({ value, className, children, ...props }: TabsContentProps)
   );
 }
 
-export { Tabs, TabsContent, TabsList, TabsTrigger };
+export { Tabs, TabsContent, TabsList, TabsTrigger, tabsListVariants, tabsTriggerVariants };

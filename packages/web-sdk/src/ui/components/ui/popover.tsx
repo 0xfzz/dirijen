@@ -2,6 +2,7 @@
 // using --z-popover with Escape and outside-click dismissal.
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn, resolvePortalContainer } from "../../lib/utils.ts";
@@ -52,6 +53,7 @@ function Popover({ open: controlledOpen, defaultOpen = false, onOpenChange, chil
 }
 
 function PopoverTrigger({
+  asChild = false,
   variant = "ghost",
   size = "default",
   className,
@@ -75,22 +77,30 @@ function PopoverTrigger({
     [ref, setAnchor],
   );
 
+  const shared = {
+    ref: mergedRef,
+    type: "button" as const,
+    "aria-expanded": ctx.open,
+    "aria-controls": ctx.open ? ctx.contentId : undefined,
+    "data-slot": "popover-trigger",
+    className,
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+      onClick?.(event);
+      if (!event.defaultPrevented) ctx.setOpen(!ctx.open);
+    },
+  };
+
+  // `asChild` must not leak buttonVariants defaults onto the caller's element.
+  if (asChild) {
+    return (
+      <Slot {...shared} {...props}>
+        {children}
+      </Slot>
+    );
+  }
+
   return (
-    <Button
-      ref={mergedRef}
-      type="button"
-      variant={variant}
-      size={size}
-      aria-expanded={ctx.open}
-      aria-controls={ctx.open ? ctx.contentId : undefined}
-      data-slot="popover-trigger"
-      className={className}
-      onClick={(event) => {
-        onClick?.(event);
-        if (!event.defaultPrevented) ctx.setOpen(!ctx.open);
-      }}
-      {...props}
-    >
+    <Button variant={variant} size={size} {...shared} {...props}>
       {children}
     </Button>
   );

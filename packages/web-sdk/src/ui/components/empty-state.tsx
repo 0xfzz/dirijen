@@ -58,7 +58,7 @@ export function EmptyState({
           'flex shrink-0 items-center justify-center',
           isWatermark && 'text-muted-foreground/30 [&_svg]:size-7',
           isList && 'text-muted-foreground/70 [&_svg]:size-4',
-          isSheet && 'size-14 rounded-2xl border border-border/60 bg-muted/20 text-foreground [&_svg]:size-8',
+          isSheet && 'size-11 rounded-xl border border-border/60 bg-muted/20 text-foreground [&_svg]:size-6',
           variant === 'default' &&
             'size-10 rounded-xl border border-border/60 bg-muted/20 text-muted-foreground',
         )}

@@ -20,6 +20,7 @@ export interface ChoiceChipGroupProps {
   disabled?: boolean | undefined;
   showCheckWhenSelected?: boolean | undefined;
   density?: 'default' | 'compact' | undefined;
+  tone?: 'default' | 'neutral' | 'outline' | undefined;
   className?: string | undefined;
 }
 
@@ -35,14 +36,15 @@ export function ChoiceChipGroup({
   disabled = false,
   showCheckWhenSelected = false,
   density = 'default',
+  tone = 'default',
   className,
 }: ChoiceChipGroupProps) {
   return (
     <fieldset
       data-slot="choice-chip-group"
       className={cn('flex min-w-0 w-full flex-wrap items-center gap-1.5 border-0 p-0', className)}
-      aria-label={ariaLabel}
     >
+      <legend className="sr-only">{ariaLabel}</legend>
       {items.map((item) => {
         const active = item.id === selectedId;
         return (
@@ -57,13 +59,20 @@ export function ChoiceChipGroup({
             title={item.title}
             onClick={() => onSelect(item.id)}
             className={cn(
-              'min-w-0 max-w-full border border-transparent shadow-none transition-[color,background-color,transform] coarse:before:-inset-y-1.5',
+              'min-w-0 max-w-full shadow-none transition-[color,background-color,border-color,transform] coarse:before:-inset-y-1.5',
+              tone === 'outline' ? 'border border-border' : 'border border-transparent',
               density === 'compact'
                 ? 'h-7 min-h-0 gap-1 px-2.5 py-0.5 text-ui-xs font-medium'
                 : 'h-8 min-h-0 gap-1.5 px-3 py-1 text-ui-sm font-medium coarse:h-9',
               active
-                ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/85'
-                : 'bg-secondary/75 text-muted-foreground hover:bg-secondary hover:text-foreground',
+                ? tone === 'outline'
+                  ? 'border-brand bg-brand-soft text-foreground hover:bg-brand-soft/80'
+                  : 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/85'
+                : tone === 'outline'
+                  ? 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
+                  : tone === 'neutral'
+                    ? 'bg-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
+                    : 'bg-secondary/75 text-muted-foreground hover:bg-secondary hover:text-foreground',
             )}
           >
             {showCheckWhenSelected && active ? (

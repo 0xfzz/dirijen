@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { SEGMENTED_THUMB_ACTIVE, SEGMENTED_TRACK } from '../lib/control-classes.ts';
 import { cn } from '../lib/utils.ts';
 import { Button } from './ui/button.tsx';
 
@@ -79,9 +80,8 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       onKeyDown={handleKeyDown}
       className={cn(
-        fullWidth
-          ? 'grid gap-1 rounded-lg bg-muted p-1 dark:bg-background/70 dark:ring-1 dark:ring-border/50'
-          : 'inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1 dark:bg-background/70 dark:ring-1 dark:ring-border/50',
+        SEGMENTED_TRACK,
+        fullWidth ? 'grid gap-1' : 'inline-flex flex-wrap items-center gap-0.5',
         className,
       )}
       style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
@@ -107,7 +107,7 @@ export function SegmentedControl<T extends string>({
                 : `h-8 coarse:h-10 ${fullWidth ? 'px-2' : 'px-3'} py-1 text-ui-sm`,
               fullWidth ? 'w-full' : '',
               active
-                ? 'bg-control text-foreground shadow-elev-1 hover:bg-control dark:bg-secondary dark:hover:bg-secondary dark:ring-1 dark:ring-border/60'
+                ? `${SEGMENTED_THUMB_ACTIVE} hover:bg-control dark:hover:bg-secondary`
                 : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
             )}
           >

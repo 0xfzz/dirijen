@@ -176,7 +176,14 @@ function SchemaFieldRow({
           className="text-ui-xs touch-or-compact:text-ui-sm font-medium text-foreground"
         >
           {labelText}
-          {required ? <span className="ml-0.5 text-destructive">*</span> : null}
+          {required ? (
+            <>
+              <span aria-hidden="true" className="ml-0.5 text-destructive">
+                *
+              </span>
+              <span className="sr-only"> (required)</span>
+            </>
+          ) : null}
         </Label>
         {prop.description ? (
           <p id={descriptionId} className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">

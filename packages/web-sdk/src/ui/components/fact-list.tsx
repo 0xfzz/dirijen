@@ -32,11 +32,9 @@ export function FactList({
   const compact = density === 'compact';
   return (
     <dl
+      data-slot="fact-list"
       className={cn(
-        'divide-y',
-        compact
-          ? 'divide-border/50 rounded-lg border border-border/50 bg-card/35'
-          : 'divide-border/60 rounded-xl bg-card',
+        'divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60 bg-card/40',
         className,
       )}
     >
@@ -89,7 +87,7 @@ export function InspectorSection({
   className?: string;
 }) {
   return (
-    <section className={cn('space-y-2', className)}>
+    <section data-slot="inspector-section" className={cn('space-y-2', className)}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-ui-xs font-medium text-muted-foreground">{title}</h3>
         {action}

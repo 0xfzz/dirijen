@@ -6,7 +6,7 @@ export interface IconButtonProps
   extends Omit<ComponentProps<typeof Button>, 'aria-label' | 'size' | 'children'> {
   /** Accessible name, also shown in the hover tooltip. */
   label: string;
-  size?: 'icon' | 'icon-sm' | undefined;
+  size?: 'icon' | 'icon-md' | 'icon-sm' | 'icon-xs' | undefined;
   children: ReactNode;
 }
 

@@ -1,13 +1,15 @@
-import { CheckCircle, CircleNotch, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
+import { CheckCircle, CircleNotch, Clock, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
+import type { ReactNode } from 'react';
 import type { Session } from '../../contracts/index.ts';
 import { cn } from '../lib/utils.ts';
 import { Badge } from './ui/badge.tsx';
 
-export type StatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+export type StatusTone = 'neutral' | 'info' | 'pending' | 'success' | 'warning' | 'danger';
 
 const TONE_FG: Record<StatusTone, string> = {
   neutral: 'text-muted-foreground',
   info: 'text-info',
+  pending: 'text-info',
   success: 'text-positive',
   warning: 'text-warning',
   danger: 'text-destructive',
@@ -16,6 +18,7 @@ const TONE_FG: Record<StatusTone, string> = {
 const DOT_CLASS: Record<StatusTone, string> = {
   neutral: 'bg-subtle-foreground',
   info: 'bg-info',
+  pending: 'bg-info',
   success: 'bg-positive',
   warning: 'bg-warning',
   danger: 'bg-destructive',
@@ -27,6 +30,7 @@ const BADGE_VARIANT: Record<
 > = {
   neutral: 'secondary',
   info: 'info-subtle',
+  pending: 'info-subtle',
   success: 'success-subtle',
   warning: 'warning-subtle',
   danger: 'destructive-subtle',
@@ -50,11 +54,19 @@ export function sessionTone(state: Session['state']): StatusTone {
 
 /**
  * The state glyph carries what colour alone used to: a spinner while work is in
- * flight, a check when it lands, a warning when it needs a person, an octagon
- * when it failed. Idle stays quiet — no glyph, just the word, so shape *and*
- * colour *and* text all agree and the pill never depends on colour alone.
+ * flight, a clock while queued, a check when it lands, a warning when it needs a
+ * person, an octagon when it failed. Idle stays quiet — no glyph, just the word.
  */
-function StatusGlyph({ tone, pulse }: { tone: StatusTone; pulse: boolean }) {
+export function StatusGlyph({
+  tone,
+  pulse = false,
+  icon,
+}: {
+  tone: StatusTone;
+  pulse?: boolean;
+  icon?: ReactNode;
+}) {
+  if (icon !== undefined) return <span className={cn('shrink-0', TONE_FG[tone])}>{icon}</span>;
   const className = cn('shrink-0', TONE_FG[tone]);
   switch (tone) {
     case 'success':
@@ -65,6 +77,8 @@ function StatusGlyph({ tone, pulse }: { tone: StatusTone; pulse: boolean }) {
       return <WarningOctagon size={13} className={className} aria-hidden="true" />;
     case 'info':
       return <CircleNotch size={13} className={cn(className, pulse && 'animate-spin')} aria-hidden="true" />;
+    case 'pending':
+      return <Clock size={13} className={className} aria-hidden="true" />;
     default:
       return null;
   }
@@ -79,14 +93,17 @@ function StatusGlyph({ tone, pulse }: { tone: StatusTone; pulse: boolean }) {
 export function StatusDot({
   tone = 'neutral',
   pulse = false,
+  size = 'default',
   className,
 }: {
   tone?: StatusTone;
   pulse?: boolean;
+  size?: 'xs' | 'sm' | 'default';
   className?: string;
 }) {
+  const box = size === 'xs' ? 'size-1.5' : size === 'sm' ? 'size-2' : 'size-2.5';
   return (
-    <span aria-hidden="true" className={cn('relative inline-flex size-2 shrink-0', className)}>
+    <span aria-hidden="true" className={cn('relative inline-flex shrink-0', box, className)}>
       {pulse ? <span className={cn('pi-halo absolute inset-0 rounded-full', DOT_CLASS[tone])} /> : null}
       <span className={cn('relative size-full rounded-full', DOT_CLASS[tone])} />
     </span>
@@ -98,20 +115,24 @@ export function StatusBadge({
   tone = 'neutral',
   pulse = false,
   size = 'status',
+  showGlyph = true,
+  icon,
   children,
   className,
   title,
 }: {
   tone?: StatusTone;
   pulse?: boolean;
-  size?: 'status' | 'default' | 'sm';
-  children: string;
+  size?: 'status' | 'default' | 'sm' | 'xs';
+  showGlyph?: boolean;
+  icon?: ReactNode;
+  children: ReactNode;
   className?: string;
   title?: string;
 }) {
   return (
     <Badge variant={BADGE_VARIANT[tone]} size={size} title={title} className={cn(className)}>
-      <StatusGlyph tone={tone} pulse={pulse} />
+      {showGlyph ? <StatusGlyph tone={tone} pulse={pulse} icon={icon} /> : null}
       {children}
     </Badge>
   );

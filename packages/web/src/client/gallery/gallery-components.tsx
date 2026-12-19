@@ -20,6 +20,7 @@ import {
   SegmentedControl,
   StatusBadge,
   StatusDot,
+  StatusGlyph,
   sessionTone,
 } from '@dirijen/web-sdk/ui';
 import { FolderSimple, Plus, SlidersHorizontal, Sparkle, Terminal } from '@phosphor-icons/react';
@@ -492,6 +493,12 @@ export function ReusableComponentsShowcase({
                 <IconButton label="Secondary icon action" variant="secondary" size="icon-sm">
                   <Terminal size={14} aria-hidden="true" />
                 </IconButton>
+                <IconButton label="Extra small icon action" variant="ghost" size="icon-xs">
+                  <Plus size={12} aria-hidden="true" />
+                </IconButton>
+                <IconButton label="Medium icon action" variant="ghost" size="icon-md">
+                  <Plus size={16} aria-hidden="true" />
+                </IconButton>
                 <CopyButton text="bun run lint:ui" label="Copy lint command" toastMessage="Copied command" />
               </div>
 
@@ -527,6 +534,16 @@ export function ReusableComponentsShowcase({
                   { id: 'alpha', label: 'Alpha', badge: 'T1' },
                   { id: 'beta', label: 'Beta', badge: 'T1' },
                   { id: 'repo', label: 'repo', icon: <FolderSimple size={11} aria-hidden="true" /> },
+                ]}
+              />
+              <ChoiceChipGroup
+                tone="outline"
+                aria-label="Outline chips"
+                selectedId={chip}
+                onSelect={setChip}
+                items={[
+                  { id: 'alpha', label: 'Outline Alpha' },
+                  { id: 'beta', label: 'Outline Beta' },
                 ]}
               />
 
@@ -598,7 +615,7 @@ export function ReusableComponentsShowcase({
         <GallerySection
           id="status-display"
           title="StatusBadge, StatusDot, FactList, InspectorSection & EmptyState"
-          description="status-badge.tsx, fact-list.tsx, and empty-state.tsx."
+          description="status-badge.tsx, fact-list.tsx, and empty-state.tsx — including pending glyph and dot sizes."
         >
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge tone="neutral">Idle</StatusBadge>
@@ -610,9 +627,19 @@ export function ReusableComponentsShowcase({
               Waiting
             </StatusBadge>
             <StatusBadge tone={sessionTone('errored')}>Errored</StatusBadge>
+            <StatusBadge tone="pending" size="sm">
+              Queued
+            </StatusBadge>
+            <StatusBadge tone="success" size="xs">
+              Connected
+            </StatusBadge>
+            <StatusBadge tone="neutral" size="sm" icon={<Sparkle size={11} aria-hidden="true" />}>
+              Custom icon
+            </StatusBadge>
+            <StatusGlyph tone="pending" />
             <StatusDot tone="info" pulse />
-            <StatusDot tone="success" />
-            <StatusDot tone="warning" />
+            <StatusDot tone="success" size="xs" />
+            <StatusDot tone="warning" size="sm" />
           </div>
 
           <div className="grid gap-4 [&>*]:min-w-0 sm:grid-cols-2">

@@ -37,7 +37,6 @@ export function OptionListItem({
       size="sm"
       disabled={disabled}
       aria-pressed={selected}
-      aria-selected={selected}
       onClick={onClick}
       {...props}
       className={cn(

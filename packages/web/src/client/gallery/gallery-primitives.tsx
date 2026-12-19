@@ -33,7 +33,9 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   Input,
+  Kbd,
   Label,
+  ListFrame,
   Popover,
   PopoverClose,
   PopoverContent,
@@ -82,7 +84,8 @@ import {
 import { type ReactNode, useState } from 'react';
 
 const BUTTON_VARIANTS = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;
+const BUTTON_SIZES = ['2xs', 'xs', 'sm', 'default', 'lg'] as const;
+const ALERT_VARIANTS = ['default', 'info', 'success', 'warning', 'destructive'] as const;
 const BADGE_VARIANTS = [
   'default',
   'secondary',
@@ -328,7 +331,7 @@ export function PrimitivesShowcase({
         <GallerySection
           id="button"
           title="Button"
-          description="button.tsx — 6 variants, 6 sizes (including icon & icon-sm with coarse touch targets), pill shape, and asChild Slot."
+          description="button.tsx — 6 variants, 8 sizes (including icon-xs/icon-md with coarse touch targets), pill shape, and asChild Slot."
         >
           <div className="flex flex-wrap items-center gap-2">
             {BUTTON_VARIANTS.map((variant) => (
@@ -351,6 +354,15 @@ export function PrimitivesShowcase({
             </Button>
             <Button type="button" variant="ghost" size="icon-sm" aria-label="Small action">
               <Sparkle size={14} aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon-xs" aria-label="Tiny action">
+              <Sparkle size={12} aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon-md" aria-label="Medium action">
+              <Sparkle size={16} aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="secondary" size="2xs">
+              2xs
             </Button>
             <Button type="button" variant="secondary" shape="pill">
               pill shape
@@ -380,26 +392,41 @@ export function PrimitivesShowcase({
               <Badge variant="outline" size="sm">
                 size=sm
               </Badge>
-              <Badge variant="success-subtle" size="sm">
+              <Badge variant="outline" size="xs" mono>
+                size=xs mono
+              </Badge>
+              <Badge variant="success-subtle" size="sm" shape="pill">
                 compact pill
               </Badge>
               <Badge variant="info-subtle" size="status">
                 size=status
               </Badge>
+              <Badge variant="warning" size="count">
+                3
+              </Badge>
+              <Badge variant="outline" size="sm" onRemove={() => {}}>
+                Removable chip
+              </Badge>
             </div>
           </div>
 
           <div className="grid gap-2 sm:grid-cols-3">
-            <Alert variant="default">
-              <AlertDescription>Default neutral notice alert.</AlertDescription>
-            </Alert>
-            <Alert variant="warning">
+            {ALERT_VARIANTS.map((variant) => (
+              <Alert key={variant} variant={variant} size="compact">
+                <AlertDescription>{`Alert variant=${variant}`}</AlertDescription>
+              </Alert>
+            ))}
+            <Alert
+              variant="warning"
+              size="strip"
+              action={
+                <Button type="button" size="2xs" variant="ghost">
+                  Fix
+                </Button>
+              }
+            >
               <WarningCircle size={15} aria-hidden="true" />
-              <AlertDescription>Warning alert waiting on action.</AlertDescription>
-            </Alert>
-            <Alert variant="destructive">
-              <WarningCircle size={15} aria-hidden="true" />
-              <AlertDescription>Destructive error alert.</AlertDescription>
+              <AlertDescription>Strip warning alert.</AlertDescription>
             </Alert>
           </div>
 
@@ -421,6 +448,21 @@ export function PrimitivesShowcase({
             </CardFooter>
           </Card>
 
+          <Card variant="outlined" surface="inset" radius="lg" padding="compact" interactive>
+            <CardHeader>
+              <CardTitle>Compact inset card</CardTitle>
+              <CardDescription>padding=compact, radius=lg, surface=inset, interactive</CardDescription>
+            </CardHeader>
+            <CardContent className="text-ui-xs text-muted-foreground">
+              Tightened spacing for dense lists.
+            </CardContent>
+          </Card>
+
+          <ListFrame>
+            <div className="px-3 py-2 text-ui-sm">ListFrame row one</div>
+            <div className="px-3 py-2 text-ui-sm">ListFrame row two</div>
+          </ListFrame>
+
           <SvgCanvas viewBox="0 0 120 24" className="h-6 w-40 text-info" aria-hidden="true">
             <path d="M 2 18 Q 30 2 58 12 T 118 6" fill="none" stroke="currentColor" strokeWidth="2" />
           </SvgCanvas>
@@ -431,7 +473,7 @@ export function PrimitivesShowcase({
         <GallerySection
           id="form-inputs"
           title="Input, Textarea, Select & Label"
-          description="input.tsx (default & bare), textarea.tsx (default, mono, bare), select.tsx, and label.tsx."
+          description="input.tsx (default, bare, xs/sm/default sizes), textarea.tsx (default, mono, bare), select.tsx, and label.tsx."
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -446,7 +488,13 @@ export function PrimitivesShowcase({
               <div className="rounded-lg border border-border px-3">
                 <Input variant="bare" aria-label="Bare input" placeholder="Borderless bare variant…" />
               </div>
+              <Input size="sm" aria-label="Small input" placeholder="size=sm" />
+              <Input size="xs" aria-label="Extra small input" placeholder="size=xs" />
               <Input disabled aria-label="Disabled input" value="Disabled input" readOnly />
+              <div className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
+                <Kbd>⌘K</Kbd>
+                <Kbd size="md">⌘ ⇧ P</Kbd>
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -569,6 +617,20 @@ export function PrimitivesShowcase({
           title="Tabs, Collapsible, Separator, ScrollArea & Skeleton"
           description="tabs.tsx, collapsible.tsx (default & subtle), separator.tsx (horizontal & vertical), scroll-area.tsx, and skeleton.tsx."
         >
+          <div className="flex flex-wrap items-center gap-3">
+            <TabsList variant="solid" aria-label="Solid tabs preview">
+              <TabsTrigger value="solid-a">Solid</TabsTrigger>
+              <TabsTrigger value="solid-b" count={2}>
+                Count
+              </TabsTrigger>
+            </TabsList>
+            <TabsList variant="plain" size="sm" aria-label="Plain tabs preview">
+              <TabsTrigger value="plain-a">Plain</TabsTrigger>
+              <TabsTrigger value="plain-b" count={4}>
+                Badge
+              </TabsTrigger>
+            </TabsList>
+          </div>
           <Tabs value={tabVal} onValueChange={setTabVal}>
             <TabsList variant="line">
               <TabsTrigger value="first">Overview</TabsTrigger>

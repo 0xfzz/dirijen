@@ -4,12 +4,13 @@ import { cn } from '../lib/utils.ts';
 import { Button } from './ui/button.tsx';
 import { Input } from './ui/input.tsx';
 
-export interface SearchInputProps extends Omit<ComponentProps<typeof Input>, 'value' | 'onChange'> {
+export interface SearchInputProps extends Omit<ComponentProps<typeof Input>, 'value' | 'onChange' | 'size'> {
   value: string;
   onValueChange: (value: string) => void;
   clearLabel?: string | undefined;
   trailingHint?: ReactNode | undefined;
   wrapperClassName?: string | undefined;
+  size?: 'xs' | 'sm' | undefined;
 }
 
 /**
@@ -23,6 +24,7 @@ export function SearchInput({
   trailingHint,
   wrapperClassName,
   className,
+  size = 'sm',
   ...props
 }: SearchInputProps) {
   const showHint = value === '' && trailingHint !== undefined;
@@ -37,8 +39,10 @@ export function SearchInput({
       <Input
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
+        size={size}
         className={cn(
-          'h-8 border-transparent bg-secondary pl-8 shadow-none hover:border-control-border/60 hover:bg-secondary/90 focus-visible:border-ring focus-visible:bg-control compact:text-ui-sm touch-or-compact:h-9 coarse:h-11 touch-or-compact:text-ui-xl',
+          'border-transparent bg-secondary pl-8 shadow-none hover:border-control-border/60 hover:bg-secondary/90 focus-visible:border-ring focus-visible:bg-control compact:text-ui-sm touch-or-compact:h-9 coarse:h-11 touch-or-compact:text-ui-xl',
+          size === 'xs' ? 'h-7' : 'h-8',
           value !== '' || showHint ? 'pr-9' : 'pr-3',
           className,
         )}
