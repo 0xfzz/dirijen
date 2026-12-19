@@ -11,8 +11,10 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsInSimple, ArrowsOutSimple, SidebarSimple, X } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { ThreadHeaderCoordinationPill } from '../coordination/thread-header-pill.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
+import { modKeyLabel } from '../lib/platform.ts';
 import { PanelLauncher } from '../panels/panel-launcher.tsx';
 import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionStateLabel } from '../sidebar/session-title.ts';
@@ -62,6 +64,7 @@ export interface ThreadHeaderViewProps extends ThreadHeaderProps {
   readonly onConversationRefusal?: ((refusal: Refusal | null) => void) | undefined;
   readonly gitContext?: SessionGitContext | null | undefined;
   readonly onRefreshGit?: (() => void) | undefined;
+  readonly coordinationPill?: ReactNode | undefined;
 }
 
 /** Connection state: silent when live, clear badge only when reconnecting. */
@@ -102,6 +105,7 @@ export function ThreadHeaderView({
   onConversationRefusal,
   gitContext,
   onRefreshGit,
+  coordinationPill,
 }: ThreadHeaderViewProps) {
   const isCompact = compact;
   const activeTurn = session?.state === 'working' || session?.state === 'starting';
@@ -144,7 +148,9 @@ export function ThreadHeaderView({
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {sessionsOpen ? 'Hide conversations (⌘B)' : 'Show conversations (⌘B)'}
+              {sessionsOpen
+                ? `Hide conversations (${modKeyLabel()}B)`
+                : `Show conversations (${modKeyLabel()}B)`}
             </TooltipContent>
           </Tooltip>
         ) : null}
@@ -170,7 +176,7 @@ export function ThreadHeaderView({
               ) : null}
               <h1
                 className={cn(
-                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[460px]/thread:max-w-[44%]',
+                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[560px]/thread:max-w-[44%]',
                   isSplitCell ? 'text-ui-xs' : 'text-ui-sm touch-or-compact:text-ui-md',
                 )}
               >
@@ -218,6 +224,12 @@ export function ThreadHeaderView({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {coordinationPill ?? null}
+          <Slot
+            id="thread.header.coordination"
+            context={{ session, title, busy: activeTurn, waitingCount }}
+            className="flex items-center gap-1"
+          />
           <Slot
             id="thread.header.right"
             context={{ session, title, busy: activeTurn, waitingCount }}
@@ -255,6 +267,7 @@ export function ThreadHeaderView({
 
           {session === undefined ? null : (
             <ConversationActionsMenu
+              key={session.id}
               session={session}
               showShellControls={showShellControls}
               renameOpen={renameOpen}
@@ -307,6 +320,11 @@ export function ThreadHeader(props: ThreadHeaderProps) {
   // The menu owns its own action/export instances; the header only displays their
   // refusals. Creating duplicate hooks here is what made `refusal` permanently null.
   const [menuRefusal, setMenuRefusal] = useState<Refusal | null>(null);
+  const sessionId = props.session?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: switching sessions must clear stale refusal banners
+  useEffect(() => {
+    setMenuRefusal(null);
+  }, [sessionId]);
 
   return (
     <ThreadHeaderView
@@ -321,6 +339,7 @@ export function ThreadHeader(props: ThreadHeaderProps) {
       onRenameOpenChange={setRenameOpen}
       onConversationRefusal={setMenuRefusal}
       refusal={menuRefusal}
+      coordinationPill={<ThreadHeaderCoordinationPill session={props.session} />}
     />
   );
 }

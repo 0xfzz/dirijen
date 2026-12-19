@@ -3,7 +3,7 @@
  * launcher and its pin/unpin overflow menu.
  */
 
-export type BuiltInRightPanelId = 'files' | 'git' | 'overview' | 'tools' | 'logs';
+export type BuiltInRightPanelId = 'files' | 'git' | 'overview' | 'tools' | 'agents' | 'logs';
 export type RightPanelId = BuiltInRightPanelId | (string & {});
 
 export interface RightPanelMeta<TId extends string = RightPanelId> {
@@ -45,6 +45,13 @@ const PANEL_MAP: Readonly<Record<BuiltInRightPanelId, RightPanelMeta<BuiltInRigh
     sessionOnly: true,
     ariaLabel: 'Session tools',
   },
+  agents: {
+    id: 'agents',
+    title: 'Agents',
+    description: 'Live multi-agent coordination, messages, and timeline',
+    sessionOnly: true,
+    ariaLabel: 'Agent coordination',
+  },
   logs: {
     id: 'logs',
     title: 'Logs',
@@ -59,6 +66,7 @@ export const RIGHT_PANELS: readonly RightPanelMeta[] = [
   PANEL_MAP.git,
   PANEL_MAP.overview,
   PANEL_MAP.tools,
+  PANEL_MAP.agents,
   PANEL_MAP.logs,
 ];
 

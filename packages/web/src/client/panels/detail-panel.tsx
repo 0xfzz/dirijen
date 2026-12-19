@@ -14,6 +14,7 @@ import {
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsIn, ArrowsOut, X } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
+import { useCoordinationLineage } from '../coordination/use-coordination-lineage.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import { openFileSignal, openGitDiffSignal } from '../lib/shell-signals.ts';
@@ -61,6 +62,12 @@ export function DetailPanel({
   const compact = useCompactViewport();
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
   const { client } = useApp();
+  const coordinationLineage = useCoordinationLineage();
+  const sessionMeta = session !== undefined ? coordinationLineage.bySessionId.get(session.id) : undefined;
+  const coordinationPendingCount =
+    sessionMeta !== undefined
+      ? (coordinationLineage.blockedByRootId.get(sessionMeta.participant.rootId) ?? 0)
+      : 0;
   const liveRegistry = useInspectorPanelRegistry();
   const registry = explicitRegistry ?? liveRegistry;
 
@@ -111,12 +118,17 @@ export function DetailPanel({
             variant="plain"
             aria-label="Inspector sections"
             data-ui="inspector-tabs"
-            className="h-8 w-full flex-nowrap justify-start gap-0.5 overflow-x-auto overflow-y-hidden touch-pan-x [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)] touch-or-compact:h-10"
+            data-no-swipe="true"
+            className="h-8 w-full flex-nowrap justify-start gap-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)] touch-or-compact:h-10"
           >
             {registry.plugins.map((entry) => {
               const disabled = entry.sessionOnly && session === undefined;
               const isSelected = entry.id === activeTab;
-              const entryBadge = entry.badgeCount?.({ waitingCount: waiting.length }) ?? 0;
+              const entryBadge =
+                entry.badgeCount?.({
+                  waitingCount: waiting.length,
+                  coordinationPendingCount,
+                }) ?? 0;
               return (
                 <Tooltip key={entry.id}>
                   <TooltipTrigger asChild>
@@ -126,7 +138,7 @@ export function DetailPanel({
                       disabled={disabled}
                       data-ui="inspector-tab"
                       data-panel-id={entry.id}
-                      aria-label={entry.title}
+                      aria-label={entryBadge > 0 ? `${entry.title} (${entryBadge} waiting)` : entry.title}
                       className={cn(
                         'h-7 min-h-0 shrink-0 gap-1 rounded-md px-1.5 py-1 text-ui-xs shadow-none touch-or-compact:h-10 touch-or-compact:min-h-10 touch-or-compact:px-2 dark:data-[state=active]:bg-sidebar-accent',
                         isSelected
@@ -139,7 +151,7 @@ export function DetailPanel({
                       </span>
                       <span className="max-w-24 truncate">{entry.title}</span>
                       {entryBadge > 0 ? (
-                        <span className="inline-flex size-4 items-center justify-center rounded-full bg-warning text-ui-2xs font-semibold text-warning-foreground">
+                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-ui-2xs font-semibold text-warning-foreground">
                           {entryBadge}
                         </span>
                       ) : null}
@@ -222,6 +234,7 @@ export function DetailPanel({
                   waiting,
                   open,
                   onOpenPolicy,
+                  onClose,
                 }) ?? null
               }
             />

@@ -470,6 +470,19 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
         return false;
       }
 
+      if (
+        item.stream === 'plugin' &&
+        item.pluginId === 'coordination' &&
+        item.event.type === 'participant.registered'
+      ) {
+        const data = item.event.data as { sessionId?: string } | undefined;
+        const createdId = data?.sessionId;
+        if (typeof createdId === 'string' && !sessionsStore.has(createdId)) {
+          fetchCreated(createdId);
+        }
+        return false;
+      }
+
       const targetId = item.sessionId;
       if (!targetId) return false;
       const current = sessionsStore.get(targetId);

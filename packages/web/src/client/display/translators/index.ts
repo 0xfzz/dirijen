@@ -6,10 +6,12 @@
 import type { DisplayTranslator } from '@dirijen/web-sdk/display';
 import { attentionTranslator } from './attention.tsx';
 import { transcriptBlockTranslator } from './blocks.tsx';
+import { coordinationDisplayTranslators } from './coordination.tsx';
 import { filePreviewTranslator } from './files.tsx';
 
 export const builtinDisplayTranslators: readonly DisplayTranslator[] = [
   transcriptBlockTranslator,
   attentionTranslator,
   filePreviewTranslator,
+  ...coordinationDisplayTranslators,
 ];

@@ -1,7 +1,7 @@
 import { inspectorPanelExtensionPoint } from '@dirijen/web-sdk/client';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
-import { PluginErrorBoundary, ScrollArea } from '@dirijen/web-sdk/ui';
-import { FolderOpen, GitDiff, Info, SlidersHorizontal, Terminal } from '@phosphor-icons/react';
+import { PluginErrorBoundary, ScrollArea, Skeleton } from '@dirijen/web-sdk/ui';
+import { FolderOpen, GitDiff, Info, SlidersHorizontal, Terminal, UsersThree } from '@phosphor-icons/react';
 import { lazy, Suspense, useMemo } from 'react';
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 import { getRightPanelMeta, RIGHT_PANELS, type RightPanelId } from './panel-pins.ts';
@@ -18,8 +18,16 @@ const LazySessionControls = lazy(() =>
   import('../thread/controls/session-controls.tsx').then((m) => ({ default: m.SessionControls })),
 );
 const LazyLogsPanel = lazy(() => import('./logs-panel.tsx').then((m) => ({ default: m.LogsPanel })));
+const LazyAgentsPanel = lazy(() => import('./agents-panel.tsx').then((m) => ({ default: m.AgentsPanel })));
 const LazyOverviewPanel = lazy(() =>
   import('./overview-panel.tsx').then((m) => ({ default: m.OverviewPanel })),
+);
+
+const INSPECTOR_LOADING = (
+  <div className="space-y-2 p-3" role="status" aria-label="Loading inspector panel">
+    <Skeleton className="h-4 w-1/3" />
+    <Skeleton className="h-16 w-full" />
+  </div>
 );
 
 export type { InspectorPanelPlugin, InspectorPanelRegistry, InspectorPanelRenderContext };
@@ -36,7 +44,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     },
     renderIcon: (size) => <FolderOpen size={size} aria-hidden="true" />,
     renderBody: ({ session }) => (
-      <Suspense fallback={null}>
+      <Suspense fallback={INSPECTOR_LOADING}>
         <LazyFilesPanel session={session} />
       </Suspense>
     ),
@@ -51,7 +59,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     },
     renderIcon: (size) => <GitDiff size={size} aria-hidden="true" />,
     renderBody: ({ session, open }) => (
-      <Suspense fallback={null}>
+      <Suspense fallback={INSPECTOR_LOADING}>
         <LazyGitPanel session={session} active={open} />
       </Suspense>
     ),
@@ -60,13 +68,14 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     ...getRightPanelMeta('overview'),
     badgeCount: ({ waitingCount }) => waitingCount,
     renderIcon: (size) => <Info size={size} aria-hidden="true" />,
-    renderBody: ({ session, workspace, waiting, onOpenPolicy }) => (
-      <Suspense fallback={null}>
+    renderBody: ({ session, workspace, waiting, onOpenPolicy, onClose }) => (
+      <Suspense fallback={INSPECTOR_LOADING}>
         <LazyOverviewPanel
           session={session}
           workspace={workspace}
           waiting={waiting}
           onOpenPolicy={onOpenPolicy}
+          onClose={onClose}
         />
       </Suspense>
     ),
@@ -85,7 +94,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
         <ScrollArea className="h-full">
           <div className="p-3">
             {/* Keyed by session: staged values and refusals belong to one conversation. */}
-            <Suspense fallback={null}>
+            <Suspense fallback={INSPECTOR_LOADING}>
               <LazySessionControls key={session.id} client={client} session={session} messages={messages} />
             </Suspense>
           </div>
@@ -93,10 +102,21 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
       ),
   },
   {
+    ...getRightPanelMeta('agents'),
+    wide: true,
+    badgeCount: ({ coordinationPendingCount }) => coordinationPendingCount ?? 0,
+    renderIcon: (size) => <UsersThree size={size} aria-hidden="true" />,
+    renderBody: ({ session }) => (
+      <Suspense fallback={INSPECTOR_LOADING}>
+        <LazyAgentsPanel session={session} />
+      </Suspense>
+    ),
+  },
+  {
     ...getRightPanelMeta('logs'),
     renderIcon: (size) => <Terminal size={size} aria-hidden="true" />,
     renderBody: ({ open }) => (
-      <Suspense fallback={null}>
+      <Suspense fallback={INSPECTOR_LOADING}>
         <LazyLogsPanel active={open} />
       </Suspense>
     ),

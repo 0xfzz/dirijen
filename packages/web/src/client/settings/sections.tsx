@@ -7,11 +7,13 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   SquaresFour,
+  UsersThree,
   Wrench,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { HarnessesManagerContent } from '../harnesses/harnesses-manager-page.tsx';
 import { PluginsManagerContent } from '../plugins/manager-page.tsx';
+import { CoordinationCatalogPane } from './coordination-catalog-pane.tsx';
 import {
   AppearanceSettingsPane,
   GeneralSettingsPane,
@@ -33,6 +35,7 @@ export const BUILTIN_SETTINGS_SECTION_IDS = [
   'appearance',
   'harnesses',
   'tools',
+  'coordination-catalog',
   'policy',
   'recall',
   'plugins',
@@ -103,6 +106,14 @@ export function ensureBuiltinSettingsSections(): void {
     'Install skills and MCP servers across harnesses.',
     <Wrench size={15} aria-hidden="true" />,
     () => <ToolsSettingsPane />,
+  );
+  contribute(
+    'coordination-catalog',
+    38,
+    'Agent Catalog',
+    'Model-bound agent profiles and cost tiers.',
+    <UsersThree size={15} aria-hidden="true" />,
+    () => <CoordinationCatalogPane />,
   );
   contribute(
     'policy',
