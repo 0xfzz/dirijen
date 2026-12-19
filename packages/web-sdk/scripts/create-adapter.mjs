@@ -76,15 +76,15 @@ const packageJson = {
   exports: { '.': './src/index.ts' },
   files: ['assets', 'dirijen.adapter.json', 'src'],
   peerDependencies: { '@dirijen/protocol': '^0.1.0', '@dirijen/platform': '^0.1.0' },
-  engines: { node: '>=22.18' },
+  engines: { bun: '>=1.5.0' },
 };
 
 // Mirrors the host's own compiler settings, so a scaffolded harness typechecks
 // against `@dirijen/protocol`'s source the same way the shipped wrappers do.
 const tsconfig = {
   compilerOptions: {
-    target: 'ES2023',
-    lib: ['ES2023'],
+    target: 'ES2026',
+    lib: ['ES2026'],
     module: 'nodenext',
     moduleResolution: 'nodenext',
     allowImportingTsExtensions: true,

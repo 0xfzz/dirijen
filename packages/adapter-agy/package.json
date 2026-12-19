@@ -6,8 +6,7 @@
   "description": "A Dirijen wrapper for Antigravity (`agy acp`), built on @dirijen/acp.",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.5.0",
-    "node": ">=22.18"
+    "bun": ">=1.5.0"
   },
   "exports": {
     ".": "./src/index.ts"

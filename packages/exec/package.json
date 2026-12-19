@@ -6,8 +6,7 @@
   "description": "The exec (NDJSON/stdio) wrapper builder and shared adapter helper toolkit for @dirijen/protocol.",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.5.0",
-    "node": ">=22.18"
+    "bun": ">=1.5.0"
   },
   "exports": {
     ".": "./src/index.ts"

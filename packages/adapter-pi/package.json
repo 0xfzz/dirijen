@@ -6,8 +6,7 @@
   "description": "A Dirijen wrapper for Pi (`pi --mode rpc`, JSONL RPC + native session history).",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.5.0",
-    "node": ">=22.18"
+    "bun": ">=1.5.0"
   },
   "exports": {
     ".": "./src/index.ts"

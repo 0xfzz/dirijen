@@ -6,8 +6,7 @@
   "description": "The Dirijen web SDK: shared contracts, plugin manifest/lifecycle types, the Unified Display IR, and (via subpaths) the reusable UI kit and client runtime. Depended on by @dirijen/web and every plugin (dependency inversion).",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.5.0",
-    "node": ">=22.18"
+    "bun": ">=1.5.0"
   },
   "exports": {
     ".": "./src/index.ts",

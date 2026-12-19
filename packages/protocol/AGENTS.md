@@ -140,7 +140,7 @@ protocol     ─✗─ wrappers / toolkits / runtime  (test/purity.test.ts)
 ```
 
 - **Purity is proven, not promised.** `src/` typechecks under
-  `tsconfig.src.json` with `"types": []` and `lib: ["ES2023", "DOM"]` — no Node or
+  `tsconfig.src.json` with `"types": []` and `lib: ["ES2026", "DOM"]` — no Node or
   Bun globals are even visible. `test/purity.test.ts` additionally scans every
   `src/` file for non-relative imports, side-effect globals
   (`setTimeout`/`setInterval`/`fetch(`/`process.`/`Bun.`/`globalThis.`), stateful

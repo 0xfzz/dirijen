@@ -30,7 +30,7 @@ my-dirijen-muse/
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "peerDependencies": { "@dirijen/protocol": "^0.1.0" },
-  "engines": { "node": ">=22.18" }
+  "engines": { "bun": ">=1.5.0" }
 }
 ```
 

@@ -600,7 +600,7 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
       await bundler.build({
         entry: serverEntry,
         outfile: join(outDir, 'server.js'),
-        target: typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined' ? 'bun' : 'node',
+        target: 'bun',
         external,
         sourcemap: true,
       });

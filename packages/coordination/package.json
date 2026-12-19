@@ -6,8 +6,7 @@
   "description": "Composable agent-to-agent coordination primitives (participants, mailbox, journal, broker, authority, workspaces, watch, attention). Orchestrator/council/workflow are recipes over these bricks.",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.5.0",
-    "node": ">=22.18"
+    "bun": ">=1.5.0"
   },
   "exports": {
     ".": "./src/index.ts"
