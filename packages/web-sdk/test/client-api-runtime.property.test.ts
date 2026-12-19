@@ -300,9 +300,9 @@ test('client/runtime/http-transport: refresh rotation, BroadcastChannel, navigat
     assert.equal(t.tokenizedUrl('/api/file'), 'http://localhost/api/file');
 
     // Broadcast messages + proactive refresh
-    channels[0]!.listeners.forEach((fn) => {
+    for (const fn of channels[0]!.listeners) {
       fn({ data: null } as MessageEvent);
-    });
+    }
     t.setAccessToken('tok_exp', Date.now() - 1000); // triggers proactive refresh on next request
     force401Once = true;
     await t.call('GET', '/401retry');

@@ -12,11 +12,11 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { formatFileSize } from '../lib/format.ts';
-import { cn } from '../lib/utils.ts';
-import { Badge } from './ui/badge.tsx';
-import { Button } from './ui/button.tsx';
-import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from './ui/dialog.tsx';
+import { formatFileSize } from '../../lib/format.ts';
+import { cn } from '../../lib/utils.ts';
+import { Badge } from '../ui/badge.tsx';
+import { Button } from '../ui/button.tsx';
+import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from '../ui/dialog.tsx';
 
 export interface AttachmentStripItem {
   key: string;
@@ -127,12 +127,8 @@ export function AttachmentStrip({
                 data-attachment-kind="image"
                 className={cn(
                   'group/att relative rounded-xl border bg-muted/40 transition-colors duration-(--duration-fast)',
-                  item.error ? 'border-destructive/75' : 'border-border/80 hover:border-ring/60',
-                  isComposer
-                    ? 'size-[74px]'
-                    : singleHeroImage
-                      ? 'max-h-64 max-w-[300px] min-w-[112px]'
-                      : 'size-28',
+                  item.error ? 'border-destructive/75' : 'border-border hover:border-ring/60',
+                  isComposer ? 'size-18.5' : singleHeroImage ? 'max-h-64 max-w-75 min-w-28' : 'size-28',
                 )}
               >
                 <Button
@@ -209,7 +205,7 @@ export function AttachmentStrip({
               data-attachment-key={item.key}
               data-attachment-kind="file"
               className={cn(
-                'group/att flex max-w-[240px] min-w-[152px] items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 transition-colors duration-(--duration-fast)',
+                'group/att flex max-w-60 min-w-38 items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 transition-colors duration-(--duration-fast)',
                 item.error ? 'bg-destructive-soft' : 'hover:bg-accent/55',
               )}
             >
@@ -234,8 +230,10 @@ export function AttachmentStrip({
                 </div>
                 <div
                   className={cn(
-                    'truncate text-ui-xs',
-                    item.error ? 'text-destructive' : 'text-muted-foreground',
+                    'text-ui-xs',
+                    item.error
+                      ? 'line-clamp-2 break-words text-destructive'
+                      : 'truncate text-muted-foreground',
                   )}
                   title={item.error ?? subtitle}
                 >
@@ -312,7 +310,7 @@ export function AttachmentStrip({
               <img
                 src={lightbox.src}
                 alt={lightbox.name}
-                className="max-h-[calc(var(--app-viewport-height,100dvh)-8rem)] max-w-full rounded-lg border border-border/60 bg-background object-contain shadow-elev-2"
+                className="max-h-[calc(var(--app-viewport-height,100dvh)-8rem)] max-w-full rounded-lg border border-border bg-background object-contain shadow-elev-2"
               />
             </DialogBody>
           </>

@@ -1617,8 +1617,8 @@ test('DisplayRenderer renders facts with compact density when compact context is
   };
   const compactHtml = renderToStaticMarkup(createElement(DisplayRenderer, { unit, compact: true }));
   const defaultHtml = renderToStaticMarkup(createElement(DisplayRenderer, { unit }));
-  assert.match(compactHtml, /rounded-lg border border-border\/60 bg-card\/40/);
+  assert.match(compactHtml, /rounded-lg border border-border bg-card\/40/);
   assert.match(compactHtml, /px-2\.5 py-1\.5/);
-  assert.match(defaultHtml, /rounded-lg border border-border\/60 bg-card\/40/);
+  assert.match(defaultHtml, /rounded-lg border border-border bg-card\/40/);
   assert.match(defaultHtml, /px-3 py-2/);
 });

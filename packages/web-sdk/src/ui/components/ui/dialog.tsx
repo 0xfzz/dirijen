@@ -115,7 +115,7 @@ function Dialog({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className={cn("app-dialog", dialogVariants({ size }), className)}
+      className={cn(dialogVariants({ size }), className)}
       onCancel={(event) => {
         onCancel?.(event);
         if (event.defaultPrevented) return;

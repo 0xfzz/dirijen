@@ -69,6 +69,7 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 
 Exports the shared Dirijen design system:
 
-- **25 shadcn primitives (`src/ui/components/ui/`):** `AgentAvatar`, `Alert`, `Badge`, `Button`, `Card` (+ `ListFrame`), `Checkbox`, `Collapsible`, `Dialog`, `DropdownMenu`, `Input`, `Kbd`, `Label`, `Popover`, `RadioGroup`, `ScrollArea`, `Select`, `Separator`, `Sheet`, `Skeleton`, `SvgCanvas`, `Switch`, `Tabs`, `Textarea`, `Toast`, `Tooltip`.
-- **14 shared composites (`src/ui/components/`):** `AttachmentStrip`, `ChoiceChips`, `CopyButton`, `EmptyState`, `FactList`, `Field`, `FolderBrowser`, `IconButton`, `OptionListItem`, `SchemaSettingsForm`, `SearchInput`, `SegmentedControl`, `StatusBadge` (+ `StatusDot`, `StatusGlyph`, `StatusTone`), `ToastProvider` (`useToast`).
+- **Atoms — 24 primitives (`src/ui/components/ui/`):** `Alert`, `Badge`, `Button`, `Card`, `Checkbox`, `Collapsible`, `Dialog`, `DropdownMenu`, `Input`, `Kbd`, `Label`, `Popover`, `RadioGroup`, `ScrollArea`, `Select`, `Separator`, `Sheet`, `Skeleton`, `SvgCanvas`, `Switch`, `Tabs`, `Textarea`, `Toast`, `Tooltip`. (`AgentAvatar` keeps a compatibility re-export shim here; its implementation is a shared organism.)
+- **Molecules (`src/ui/components/`):** `ChoiceChips`, `CopyButton`, `EmptyState`, `FactList`, `Field`, `IconButton`, `ListFrame`, `OptionListItem`, `PaneHeading`, `SearchInput`, `SegmentedControl`, `StatusBadge` (+ `StatusDot`, `StatusGlyph`, `StatusTone`).
+- **Shared organisms (`src/ui/components/composed/`):** `AgentAvatar`, `AttachmentStrip`, `FolderBrowser`, `SchemaSettingsForm`, `ToastProvider` (`useToast`).
 - **Utilities:** `@dirijen/web-sdk/ui/utils` (`cn`, `resolvePortalContainer`) and `@dirijen/web-sdk/ui/format` (`shortPath`, `folderName`, `formatRelativeTime`, `deriveTitleFromText`, `copyToClipboard`).

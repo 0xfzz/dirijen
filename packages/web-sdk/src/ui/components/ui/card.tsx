@@ -3,8 +3,9 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "../../lib/utils.ts";
+import { ListFrame } from "../list-frame.tsx";
 
-const cardVariants = cva("rounded-xl bg-card text-card-foreground", {
+const cardVariants = cva("group/card rounded-xl bg-card text-card-foreground", {
   variants: {
     variant: {
       default: "",
@@ -13,15 +14,15 @@ const cardVariants = cva("rounded-xl bg-card text-card-foreground", {
     },
     surface: {
       default: "",
-      muted: "bg-muted/40",
-      inset: "bg-muted/30",
+      muted: "bg-surface-subtle",
+      inset: "bg-surface-panel",
     },
     radius: {
       lg: "rounded-lg",
       xl: "rounded-xl",
     },
     interactive: {
-      true: "cursor-pointer transition-colors hover:border-border hover:bg-muted/30",
+      true: "cursor-pointer transition-colors hover:border-border hover:bg-surface-subtle",
       false: "",
     },
   },
@@ -98,7 +99,11 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-content"
       className={cn(
-        padding === "none" ? "p-0" : padding === "compact" ? "p-3 pt-0" : "p-4 pt-0",
+        padding === "none"
+          ? "p-0"
+          : padding === "compact"
+            ? "p-3 group-has-[>[data-slot=card-header]]/card:pt-0"
+            : "p-4 group-has-[>[data-slot=card-header]]/card:pt-0",
         className,
       )}
       {...props}
@@ -113,21 +118,11 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="card-footer"
       className={cn(
         "flex items-center gap-2",
-        padding === "none" ? "p-0" : padding === "compact" ? "p-3 pt-0" : "p-4 pt-0",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-/** Flat hairline-framed list: one border, divider rows, never nested cards. */
-function ListFrame({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="list-frame"
-      className={cn(
-        "divide-y divide-border/60 overflow-hidden rounded-lg border border-border bg-card/40",
+        padding === "none"
+          ? "p-0"
+          : padding === "compact"
+            ? "p-3 group-has-[>[data-slot=card-header]]/card:pt-0"
+            : "p-4 group-has-[>[data-slot=card-header]]/card:pt-0",
         className,
       )}
       {...props}

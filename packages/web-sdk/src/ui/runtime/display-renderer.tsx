@@ -53,7 +53,7 @@ function TextNode({ node }: { readonly node: Extract<DisplayNode, { type: 'text'
     <p
       data-node="text"
       className={cn(
-        'text-ui-sm whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]',
+        'text-ui-sm whitespace-pre-wrap text-foreground wrap-anywhere',
         node.mono === true ? 'font-mono text-ui-xs' : '',
       )}
     >
@@ -85,7 +85,7 @@ function CodeNode({
 
   return (
     <div data-node="code" className="overflow-hidden rounded-lg border border-border bg-code">
-      <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-2.5 py-1">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1">
         <span className="truncate font-mono text-ui-2xs font-medium text-muted-foreground">
           {node.filename ?? (language !== '' ? language : 'code')}
         </span>
@@ -138,7 +138,7 @@ function DiffNode({
       ) : null}
       <pre
         className={cn(
-          'overflow-auto rounded-md border border-border/70 bg-code p-3 font-mono text-ui-xs leading-relaxed',
+          'overflow-auto rounded-md border border-border bg-code p-3 font-mono text-ui-xs leading-relaxed',
           compact ? 'max-h-48' : 'max-h-96',
         )}
       >
@@ -186,7 +186,7 @@ function TableNode({ node }: { readonly node: Extract<DisplayNode, { type: 'tabl
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border/60">{rows}</tbody>
+        <tbody className="divide-y divide-border">{rows}</tbody>
       </table>
     </section>
   );
@@ -329,10 +329,7 @@ export function DisplayNodeView({
       return activeEnhancers.renderMarkdown !== undefined ? (
         activeEnhancers.renderMarkdown(node.content)
       ) : (
-        <p
-          data-node="markdown"
-          className="text-ui-sm whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
-        >
+        <p data-node="markdown" className="text-ui-sm whitespace-pre-wrap text-foreground wrap-anywhere">
           {node.content}
         </p>
       );

@@ -3,7 +3,7 @@
 // portal matching popover and dropdown-menu tokens in both light and dark themes.
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { CaretDown, Check } from "@phosphor-icons/react";
+import { CaretDown, Check, MagnifyingGlass, X } from "@phosphor-icons/react";
 
 import { FIELD_CONTROL_SURFACE } from "../../lib/control-classes.ts";
 import { cn, resolvePortalContainer } from "../../lib/utils.ts";
@@ -113,6 +113,12 @@ export interface SelectProps {
   onChange?: ((event: { target: { value: string } }) => void) | undefined;
   options?: readonly SelectOption[] | undefined;
   placeholder?: string | undefined;
+  /**
+   * Show a search box inside the dropdown listbox. Defaults to auto-enabling
+   * when there are more than 6 options so short static lists stay compact.
+   */
+  searchable?: boolean | undefined;
+  searchPlaceholder?: string | undefined;
   disabled?: boolean | undefined;
   align?: "start" | "end" | undefined;
   className?: string | undefined;
@@ -136,6 +142,8 @@ function Select({
   onChange,
   options,
   placeholder,
+  searchable,
+  searchPlaceholder = "Search…",
   disabled = false,
   align = "start",
   className,
@@ -172,6 +180,7 @@ function Select({
   }, [children, options]);
 
   const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(-1);
   const [geometry, setGeometry] = React.useState({
     top: 0,
@@ -183,54 +192,80 @@ function Select({
 
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
+  const searchHeaderRef = React.useRef<HTMLDivElement>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
   const typeaheadRef = React.useRef<{ buffer: string; timer: ReturnType<typeof setTimeout> | null }>({
     buffer: "",
     timer: null,
   });
   const listboxId = React.useId();
 
+  const showSearch = searchable === true || (searchable === undefined && items.length > 6);
+
+  const filteredItems = React.useMemo(() => {
+    const trimmed = query.trim().toLowerCase();
+    if (!showSearch || trimmed === "") return items;
+    const tokens = trimmed.split(/\s+/);
+    return items.filter((item) => {
+      const haystack = `${item.label} ${item.value} ${item.description ?? ""}`.toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [items, query, showSearch]);
+
   const selectedItem = React.useMemo(
     () => items.find((item) => item.value === currentValue),
     [currentValue, items],
   );
+
+  const closeMenu = React.useCallback((returnFocus = false) => {
+    setOpen(false);
+    setQuery("");
+    if (returnFocus) requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+  }, []);
 
   const commitValue = React.useCallback(
     (next: string) => {
       if (controlledValue === undefined) setUncontrolledValue(next);
       onValueChange?.(next);
       onChange?.({ target: { value: next } });
-      setOpen(false);
-      requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+      closeMenu(true);
     },
-    [controlledValue, onChange, onValueChange],
+    [closeMenu, controlledValue, onChange, onValueChange],
   );
 
   const firstEnabledIndex = React.useCallback(
-    (): number => items.findIndex((item) => !item.disabled),
-    [items],
+    (): number => filteredItems.findIndex((item) => !item.disabled),
+    [filteredItems],
   );
 
   const moveActive = React.useCallback(
     (delta: 1 | -1) => {
-      if (items.length === 0) return;
+      if (filteredItems.length === 0) return;
       let next = activeIndex;
-      for (let step = 0; step < items.length; step += 1) {
-        next = next < 0 ? (delta > 0 ? 0 : items.length - 1) : (next + delta + items.length) % items.length;
-        if (!items[next]?.disabled) {
+      for (let step = 0; step < filteredItems.length; step += 1) {
+        next =
+          next < 0
+            ? delta > 0
+              ? 0
+              : filteredItems.length - 1
+            : (next + delta + filteredItems.length) % filteredItems.length;
+        if (!filteredItems[next]?.disabled) {
           setActiveIndex(next);
           return;
         }
       }
     },
-    [activeIndex, items],
+    [activeIndex, filteredItems],
   );
 
   const openMenu = React.useCallback(
     (preferred?: "first" | "last") => {
       if (disabled || items.length === 0) return;
+      setQuery("");
       const selectedIdx = items.findIndex((item) => item.value === currentValue && !item.disabled);
       let startIdx = selectedIdx;
-      if (preferred === "first" || startIdx < 0) startIdx = firstEnabledIndex();
+      if (preferred === "first" || startIdx < 0) startIdx = items.findIndex((item) => !item.disabled);
       if (preferred === "last") {
         for (let i = items.length - 1; i >= 0; i -= 1) {
           if (!items[i]?.disabled) {
@@ -242,8 +277,25 @@ function Select({
       setActiveIndex(startIdx);
       setOpen(true);
     },
-    [currentValue, disabled, firstEnabledIndex, items],
+    [currentValue, disabled, items],
   );
+
+  React.useEffect(() => {
+    if (!open || !showSearch) return;
+    const frame = requestAnimationFrame(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, showSearch]);
+
+  React.useEffect(() => {
+    if (!open || !showSearch) return;
+    setActiveIndex((prev) =>
+      query === "" && prev >= 0 && prev < filteredItems.length && !filteredItems[prev]?.disabled
+        ? prev
+        : filteredItems.findIndex((item) => !item.disabled),
+    );
+  }, [filteredItems, open, query, showSearch]);
 
   React.useLayoutEffect(() => {
     if (!open || triggerRef.current === null) return;
@@ -261,9 +313,13 @@ function Select({
       const rect = trigger.getBoundingClientRect();
       const vv = window.visualViewport;
       const currentMenu = menuRef.current;
+      const contentHeight =
+        listRef.current !== null
+          ? listRef.current.scrollHeight + (searchHeaderRef.current?.offsetHeight ?? 0) + 2
+          : (currentMenu?.scrollHeight ?? 200);
       const nextGeo = computeMenuGeometry(
         rect,
-        { width: currentMenu?.offsetWidth ?? rect.width, height: currentMenu?.scrollHeight ?? 200 },
+        { width: currentMenu?.offsetWidth ?? rect.width, height: contentHeight },
         {
           top: vv?.offsetTop ?? 0,
           left: vv?.offsetLeft ?? 0,
@@ -300,7 +356,7 @@ function Select({
         }
       }
     };
-  }, [align, items.length, open]);
+  }, [align, filteredItems.length, open]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -308,39 +364,43 @@ function Select({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      setOpen(false);
+      closeMenu(false);
     };
     const onKeyDown = (event: KeyboardEvent): void => {
+      const inSearch =
+        showSearch && searchInputRef.current !== null && event.target === searchInputRef.current;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        setOpen(false);
-        triggerRef.current?.focus({ preventScroll: true });
+        closeMenu(true);
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
         moveActive(1);
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
         moveActive(-1);
-      } else if (event.key === "Home") {
+      } else if (event.key === "Home" && !inSearch) {
         event.preventDefault();
         setActiveIndex(firstEnabledIndex());
-      } else if (event.key === "End") {
+      } else if (event.key === "End" && !inSearch) {
         event.preventDefault();
-        for (let i = items.length - 1; i >= 0; i -= 1) {
-          if (!items[i]?.disabled) {
+        for (let i = filteredItems.length - 1; i >= 0; i -= 1) {
+          if (!filteredItems[i]?.disabled) {
             setActiveIndex(i);
             break;
           }
         }
-      } else if (event.key === "Enter" || (event.key === " " && typeaheadRef.current.buffer === "")) {
-        if (activeIndex >= 0 && items[activeIndex] && !items[activeIndex].disabled) {
+      } else if (
+        event.key === "Enter" ||
+        (!inSearch && event.key === " " && typeaheadRef.current.buffer === "")
+      ) {
+        if (activeIndex >= 0 && filteredItems[activeIndex] && !filteredItems[activeIndex].disabled) {
           event.preventDefault();
-          commitValue(items[activeIndex].value);
+          commitValue(filteredItems[activeIndex].value);
         }
       } else if (event.key === "Tab") {
-        setOpen(false);
-      } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        closeMenu(false);
+      } else if (!inSearch && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         const ta = typeaheadRef.current;
         if (ta.timer !== null) clearTimeout(ta.timer);
@@ -353,14 +413,16 @@ function Select({
           ta.timer = null;
         }, 500);
         const startOffset = nextBuffer.length === 1 ? activeIndex + 1 : 0;
-        const matchIdx = items.findIndex(
+        const matchIdx = filteredItems.findIndex(
           (item, idx) =>
             !item.disabled && idx >= startOffset && item.label.toLowerCase().startsWith(nextBuffer),
         );
         const wrapIdx =
           matchIdx >= 0
             ? matchIdx
-            : items.findIndex((item) => !item.disabled && item.label.toLowerCase().startsWith(nextBuffer));
+            : filteredItems.findIndex(
+                (item) => !item.disabled && item.label.toLowerCase().startsWith(nextBuffer),
+              );
         if (wrapIdx >= 0) setActiveIndex(wrapIdx);
       }
     };
@@ -376,7 +438,7 @@ function Select({
       }
       typeaheadState.buffer = "";
     };
-  }, [activeIndex, commitValue, firstEnabledIndex, items, moveActive, open]);
+  }, [activeIndex, closeMenu, commitValue, filteredItems, firstEnabledIndex, moveActive, open, showSearch]);
 
   React.useEffect(() => {
     if (!open || activeIndex < 0 || menuRef.current === null) return;
@@ -421,7 +483,7 @@ function Select({
         data-slot="select-trigger"
         data-state={open ? "open" : "closed"}
         data-value={currentValue}
-        onClick={() => (open ? setOpen(false) : openMenu())}
+        onClick={() => (open ? closeMenu(false) : openMenu())}
         onKeyDown={(event) => {
           if (open) return;
           if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
@@ -492,56 +554,101 @@ function Select({
               data-state="open"
               style={menuStyle}
               className={cn(
-                "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 outline-none",
+                "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) flex min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-elev-2 outline-none",
                 contentClassName,
               )}
             >
-              {items.map((item, idx) => {
-                const isSelected = item.value === currentValue;
-                const isActive = idx === activeIndex;
-                return (
-                  <button
-                    key={`${idx}-${item.value}`}
-                    id={`${listboxId}-opt-${idx}`}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={isSelected}
-                    aria-disabled={item.disabled || undefined}
-                    disabled={item.disabled}
-                    title={item.title}
-                    data-slot="select-item"
-                    data-option-index={idx}
-                    data-value={item.value}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    onMouseMove={() => {
-                      if (!item.disabled && !isActive) setActiveIndex(idx);
-                    }}
-                    onClick={() => {
-                      if (!item.disabled) commitValue(item.value);
-                    }}
-                    className={cn(
-                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-ui-sm transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
-                      isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-                      isSelected && "font-medium",
-                    )}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{item.content}</span>
-                      {item.description ? (
-                        <span className="block whitespace-normal text-ui-2xs font-normal leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-                          {item.description}
+              {showSearch ? (
+                <div
+                  ref={searchHeaderRef}
+                  className="flex shrink-0 items-center gap-1.5 border-b border-border px-2.5 py-1.5"
+                >
+                  <MagnifyingGlass
+                    size={13}
+                    className="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    value={query}
+                    aria-label={searchPlaceholder}
+                    placeholder={searchPlaceholder}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setQuery(event.target.value)}
+                    className="min-w-0 flex-1 bg-transparent text-ui-xs text-foreground placeholder:text-muted-foreground outline-none touch-or-compact:h-8 touch-or-compact:text-ui-md"
+                  />
+                  {query !== "" ? (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setQuery("");
+                        searchInputRef.current?.focus({ preventScroll: true });
+                      }}
+                      className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+                    >
+                      <X size={11} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+                {filteredItems.length === 0 ? (
+                  <div className="px-2 py-3 text-center text-ui-xs text-muted-foreground">
+                    No matching options.
+                  </div>
+                ) : (
+                  filteredItems.map((item, idx) => {
+                    const isSelected = item.value === currentValue;
+                    const isActive = idx === activeIndex;
+                    return (
+                      <button
+                        key={`${idx}-${item.value}`}
+                        id={`${listboxId}-opt-${idx}`}
+                        type="button"
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={isSelected}
+                        aria-disabled={item.disabled || undefined}
+                        disabled={item.disabled}
+                        title={item.title}
+                        data-slot="select-item"
+                        data-option-index={idx}
+                        data-value={item.value}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                        }}
+                        onMouseMove={() => {
+                          if (!item.disabled && !isActive) setActiveIndex(idx);
+                        }}
+                        onClick={() => {
+                          if (!item.disabled) commitValue(item.value);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-ui-sm transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
+                          isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+                          isSelected && "font-medium",
+                        )}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{item.content}</span>
+                          {item.description ? (
+                            <span className="block whitespace-normal text-ui-2xs font-normal leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+                              {item.description}
+                            </span>
+                          ) : null}
                         </span>
-                      ) : null}
-                    </span>
-                    {isSelected ? (
-                      <Check size={14} className="shrink-0 text-foreground" aria-hidden="true" />
-                    ) : null}
-                  </button>
-                );
-              })}
+                        {isSelected ? (
+                          <Check size={14} className="shrink-0 text-foreground" aria-hidden="true" />
+                        ) : null}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>,
             resolvePortalContainer(triggerRef.current),
           )

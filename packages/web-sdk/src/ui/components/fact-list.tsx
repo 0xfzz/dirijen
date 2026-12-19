@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '../lib/utils.ts';
 import { CopyButton } from './copy-button.tsx';
+import { ListFrame } from './list-frame.tsx';
 
 export interface FactItem {
   label: string;
@@ -31,13 +32,7 @@ export function FactList({
 }) {
   const compact = density === 'compact';
   return (
-    <dl
-      data-slot="fact-list"
-      className={cn(
-        'divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60 bg-card/40',
-        className,
-      )}
-    >
+    <ListFrame as="dl" data-slot="fact-list" className={className}>
       {items.map((item) => (
         <div
           key={item.label}
@@ -63,14 +58,14 @@ export function FactList({
                 className={cn(
                   'shrink-0',
                   compact &&
-                    'h-5 min-h-0 px-1 text-muted-foreground/80 touch-or-compact:h-auto touch-or-compact:min-h-9 touch-or-compact:px-1.5',
+                    'h-5 min-h-0 px-1 text-muted-foreground touch-or-compact:h-auto touch-or-compact:min-h-9 touch-or-compact:px-1.5',
                 )}
               />
             ) : null}
           </dd>
         </div>
       ))}
-    </dl>
+    </ListFrame>
   );
 }
 

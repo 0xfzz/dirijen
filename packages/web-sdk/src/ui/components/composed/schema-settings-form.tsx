@@ -11,21 +11,22 @@
  * `onSettingsChange`, not in a generic form.
  */
 import { type ComponentProps, type FormEvent, type RefObject, useCallback, useRef, useState } from 'react';
-import type { PluginSettingProperty } from '../../plugins/manifest.ts';
-import { schemaConstraintsForProperty } from '../../shared/plugin-settings.ts';
+import type { PluginSettingProperty } from '../../../plugins/manifest.ts';
+import { schemaConstraintsForProperty } from '../../../shared/plugin-settings.ts';
 import {
   type SchemaFieldConstraints,
   shouldShowFieldError,
   validateSchemaValue,
-} from '../lib/schema-validation.ts';
-import { cn } from '../lib/utils.ts';
-import { Field } from './field.tsx';
-import { Button } from './ui/button.tsx';
-import { Input } from './ui/input.tsx';
-import { Label } from './ui/label.tsx';
-import { Select, SelectItem } from './ui/select.tsx';
-import { Switch } from './ui/switch.tsx';
-import { Textarea } from './ui/textarea.tsx';
+} from '../../lib/schema-validation.ts';
+import { cn } from '../../lib/utils.ts';
+import { Field } from '../field.tsx';
+import { ListFrame } from '../list-frame.tsx';
+import { Button } from '../ui/button.tsx';
+import { Input } from '../ui/input.tsx';
+import { Label } from '../ui/label.tsx';
+import { Select, SelectItem } from '../ui/select.tsx';
+import { Switch } from '../ui/switch.tsx';
+import { Textarea } from '../ui/textarea.tsx';
 
 /** A schema property plus the optional constraints a host may add to it. */
 export type SchemaSettingProperty = PluginSettingProperty;
@@ -301,7 +302,7 @@ export function SchemaSettingsForm({
       }}
       className={cn('space-y-3', className)}
     >
-      <div className="divide-y divide-border/60">
+      <ListFrame variant="bare">
         {entries.map(([key, prop]) => (
           <SchemaFieldRow
             key={key}
@@ -316,8 +317,8 @@ export function SchemaSettingsForm({
             onBlurOrTouch={onSettingTouch}
           />
         ))}
-      </div>
-      <div className="flex items-center gap-2 border-t border-border/60 pt-2.5">
+      </ListFrame>
+      <div className="flex items-center gap-2 border-t border-border pt-2.5">
         <Button type="submit" size="xs" variant="secondary" disabled={saving}>
           {saving ? 'Saving…' : 'Save settings'}
         </Button>

@@ -30,6 +30,7 @@ export function EmptyState({
   size = 'default',
   surface = 'plain',
   variant = 'default',
+  titleMono = false,
   shortcuts,
   children,
   className,
@@ -41,6 +42,7 @@ export function EmptyState({
   size?: 'default' | 'compact';
   surface?: 'plain' | 'card';
   variant?: EmptyStateVariant;
+  titleMono?: boolean | undefined;
   shortcuts?: readonly EmptyStateShortcut[] | undefined;
   children?: ReactNode;
   className?: string;
@@ -58,9 +60,9 @@ export function EmptyState({
           'flex shrink-0 items-center justify-center',
           isWatermark && 'text-muted-foreground/30 [&_svg]:size-7',
           isList && 'text-muted-foreground/70 [&_svg]:size-4',
-          isSheet && 'size-11 rounded-xl border border-border/60 bg-muted/20 text-foreground [&_svg]:size-6',
+          isSheet && 'size-11 rounded-xl border border-border bg-muted/20 text-foreground [&_svg]:size-6',
           variant === 'default' &&
-            'size-10 rounded-xl border border-border/60 bg-muted/20 text-muted-foreground',
+            'size-10 rounded-xl border border-border bg-muted/20 text-muted-foreground',
         )}
       >
         {icon}
@@ -81,7 +83,8 @@ export function EmptyState({
       <h2
         className={cn(
           'font-semibold tracking-tight text-foreground',
-          isSheet ? 'font-mono text-ui-sm font-medium' : 'text-ui-md',
+          isSheet ? 'text-ui-sm font-medium' : 'text-ui-md',
+          titleMono && 'font-mono',
         )}
       >
         {title}
@@ -93,10 +96,10 @@ export function EmptyState({
       data-slot="empty-state"
       data-variant={variant}
       className={cn(
-        'mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col',
+        'mx-auto flex w-full max-w-(--chat-content-max-width) flex-col',
         isList ? 'items-start px-2.5 py-4 text-left' : 'items-center text-center',
         isWatermark && 'gap-2 px-6 py-6',
-        isSheet && 'max-w-md gap-2.5 rounded-xl border border-border/60 bg-muted/15 px-6 py-8',
+        isSheet && 'max-w-md gap-2.5 rounded-xl border border-border bg-muted/15 px-6 py-8',
         variant === 'default' && (isCompact ? 'gap-2 px-4 py-6' : 'gap-2.5 px-6 py-10'),
         surface === 'card' && !isSheet && 'rounded-xl bg-card text-card-foreground',
         className,

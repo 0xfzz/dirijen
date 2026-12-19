@@ -27,7 +27,7 @@ const tabsTriggerVariants = cva(
     variants: {
       variant: {
         solid:
-          "rounded-md text-muted-foreground hover:text-foreground data-[state=active]:bg-control data-[state=active]:text-foreground data-[state=active]:shadow-elev-1 dark:data-[state=active]:bg-secondary dark:data-[state=active]:ring-1 dark:data-[state=active]:ring-border/60",
+          "rounded-md text-muted-foreground hover:text-foreground data-[state=active]:bg-control data-[state=active]:text-foreground data-[state=active]:shadow-elev-1 dark:data-[state=active]:bg-secondary dark:data-[state=active]:ring-1 dark:data-[state=active]:ring-border",
         plain:
           "rounded-md text-muted-foreground hover:text-foreground data-[state=active]:text-foreground",
         line:

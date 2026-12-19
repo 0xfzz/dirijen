@@ -13,7 +13,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "border border-transparent bg-button-primary text-button-primary-foreground shadow-elev-1 hover:bg-button-primary-hover active:bg-button-primary-active active:opacity-90 coarse:active:scale-[0.97] active:shadow-none",
+          "border border-transparent bg-button-primary text-button-primary-foreground shadow-elev-1 hover:bg-button-primary-hover active:bg-button-primary-active active:opacity-90 disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 coarse:active:scale-[0.97] active:shadow-none",
         destructive:
           "border border-transparent bg-button-destructive text-button-destructive-foreground shadow-elev-1 hover:bg-button-destructive-hover active:bg-button-destructive-active active:opacity-90 coarse:active:scale-[0.97] active:shadow-none focus-visible:ring-destructive/25 dark:focus-visible:ring-destructive/35",
         outline:
@@ -26,11 +26,12 @@ const buttonVariants = cva(
       },
       size: {
         // Coarse hit-area expansion to >= 44x44px (h-9=36+8=44, h-8=32+12=44, h-7=28+16=44, h-6=24+20=44, h-10=40+4=44, size-9=36+8=44, size-8=32+12=44, size-7=28+16=44, size-6=24+20=44)
-        default: "h-9 px-3.5 py-2 text-ui-sm touch-or-compact:text-ui-md has-[>svg]:px-3 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
-        sm: "h-8 gap-1.5 px-3 text-ui-sm has-[>svg]:px-2.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
-        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2 coarse:before:-inset-x-1",
-        "2xs": "h-6 gap-1 rounded-md px-1.5 text-ui-2xs has-[>svg]:px-1 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2.5 coarse:before:-inset-x-1",
-        lg: "h-10 px-5 text-ui-md touch-or-compact:text-ui-lg has-[>svg]:px-4 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
+        // Avoid icon-aware horizontal spacing overrides here: their higher selector specificity overrides caller `px-*` utilities.
+        default: "h-9 px-3.5 py-2 text-ui-sm touch-or-compact:text-ui-md coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
+        sm: "h-8 gap-1.5 px-3 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
+        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2 coarse:before:-inset-x-1",
+        "2xs": "h-6 gap-1 rounded-md px-2 text-ui-2xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2.5 coarse:before:-inset-x-1",
+        lg: "h-10 px-5 text-ui-md touch-or-compact:text-ui-lg coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
         icon: "size-9 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-1",
         "icon-md": "size-8 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-1.5",
         "icon-sm": "size-7 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2",
@@ -41,6 +42,10 @@ const buttonVariants = cva(
         pill: "rounded-full",
       },
     },
+    compoundVariants: [
+      { size: "xs", shape: "pill", class: "px-2.5" },
+      { size: "2xs", shape: "pill", class: "px-2.5" },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",

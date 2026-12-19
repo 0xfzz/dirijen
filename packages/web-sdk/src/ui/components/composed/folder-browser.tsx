@@ -1,15 +1,16 @@
 import { ArrowUp, Check, FolderPlus, FolderSimple, GitBranch, House, Plus, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FsDirsResponse } from '../../contracts/index.ts';
-import { cn } from '../lib/utils.ts';
-import { IconButton } from './icon-button.tsx';
-import { SearchInput } from './search-input.tsx';
-import { Alert, AlertDescription } from './ui/alert.tsx';
-import { Badge } from './ui/badge.tsx';
-import { Button } from './ui/button.tsx';
-import { Input } from './ui/input.tsx';
-import { ScrollArea } from './ui/scroll-area.tsx';
-import { Skeleton } from './ui/skeleton.tsx';
+import type { FsDirsResponse } from '../../../contracts/index.ts';
+import { cn } from '../../lib/utils.ts';
+import { IconButton } from '../icon-button.tsx';
+import { ListFrame } from '../list-frame.tsx';
+import { SearchInput } from '../search-input.tsx';
+import { Alert, AlertDescription } from '../ui/alert.tsx';
+import { Badge } from '../ui/badge.tsx';
+import { Button } from '../ui/button.tsx';
+import { Input } from '../ui/input.tsx';
+import { ScrollArea } from '../ui/scroll-area.tsx';
+import { Skeleton } from '../ui/skeleton.tsx';
 
 export interface FolderBrowserProps {
   loadDirs: (path?: string) => Promise<FsDirsResponse>;
@@ -127,7 +128,7 @@ export function FolderBrowser({
           <House size={14} aria-hidden="true" />
         </IconButton>
         <div
-          className="min-w-[8rem] flex-1 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 font-mono text-ui-xs text-muted-foreground"
+          className="min-w-32 flex-1 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 font-mono text-ui-xs text-muted-foreground"
           title={data?.path ?? initialPath ?? ''}
         >
           <span className="line-clamp-2 break-all">{data ? data.path : 'Loading…'}</span>
@@ -235,7 +236,7 @@ export function FolderBrowser({
         </div>
       ) : (
         <ScrollArea className="max-h-64 rounded-xl bg-card">
-          <ul className="divide-y divide-border/60">
+          <ListFrame as="ul" variant="bare">
             {visibleEntries.map((entry) => {
               const isPicked = selectedSet.has(entry.path);
               return (
@@ -284,7 +285,7 @@ export function FolderBrowser({
                 </li>
               );
             })}
-          </ul>
+          </ListFrame>
         </ScrollArea>
       )}
     </div>

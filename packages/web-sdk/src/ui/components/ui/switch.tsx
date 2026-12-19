@@ -7,12 +7,12 @@ import { cva } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 
 const switchVariants = cva(
-  "group/switch inline-flex shrink-0 cursor-pointer select-none items-center rounded-full border transition-[background-color,border-color,filter,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50",
+  "group/switch inline-flex shrink-0 cursor-pointer select-none items-center rounded-full border transition-[background-color,border-color,filter,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-65",
   {
     variants: {
       checked: {
         true: "border-transparent bg-primary hover:brightness-105 dark:hover:brightness-95",
-        false: "border-border/80 bg-foreground/18 hover:bg-foreground/24 dark:border-border dark:bg-foreground/20 dark:hover:bg-foreground/26",
+        false: "border-border bg-foreground/22 hover:bg-foreground/28 dark:border-border dark:bg-foreground/24 dark:hover:bg-foreground/30",
       },
       size: {
         default: "h-5 w-9",

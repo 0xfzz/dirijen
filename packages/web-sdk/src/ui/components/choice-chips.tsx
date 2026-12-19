@@ -51,7 +51,7 @@ export function ChoiceChipGroup({
           <Button
             key={item.id}
             type="button"
-            variant="ghost"
+            variant={active && tone !== 'outline' ? 'default' : 'ghost'}
             size="xs"
             shape="pill"
             disabled={disabled}
@@ -67,7 +67,7 @@ export function ChoiceChipGroup({
               active
                 ? tone === 'outline'
                   ? 'border-brand bg-brand-soft text-foreground hover:bg-brand-soft/80'
-                  : 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/85'
+                  : ''
                 : tone === 'outline'
                   ? 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
                   : tone === 'neutral'

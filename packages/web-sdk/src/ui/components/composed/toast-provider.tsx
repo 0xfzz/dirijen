@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Toast, type ToastAction, ToastViewport } from './ui/toast.tsx';
+import { Toast, type ToastAction, ToastViewport } from '../ui/toast.tsx';
 
 export type ToastVariant = 'default' | 'info' | 'success' | 'warning' | 'destructive';
 

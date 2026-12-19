@@ -74,7 +74,7 @@ function Sheet({
       node.showModal();
       if (
         document.activeElement?.closest(
-          '[data-slot="sheet-header"], [data-slot="sidebar-header"], [data-ui="inspector-header"]',
+          '[data-sheet-drag-handle]',
         ) !== null
       ) {
         node.focus({ preventScroll: true });
@@ -170,6 +170,7 @@ function SheetHeader({
   return (
     <div
       data-slot="sheet-header"
+      data-sheet-drag-handle=""
       className={cn(sheetHeaderVariants({ variant }), className)}
       {...props}
     />

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { SEGMENTED_THUMB_ACTIVE, SEGMENTED_TRACK } from '../lib/control-classes.ts';
+import { SEGMENTED_TRACK } from '../lib/control-classes.ts';
 import { cn } from '../lib/utils.ts';
 import { Button } from './ui/button.tsx';
 
@@ -81,10 +81,14 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={cn(
         SEGMENTED_TRACK,
-        fullWidth ? 'grid gap-1' : 'inline-flex flex-wrap items-center gap-0.5',
+        fullWidth ? 'grid grid-cols-(--segmented-cols) gap-1' : 'inline-flex flex-wrap items-center gap-0.5',
         className,
       )}
-      style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
+      style={
+        fullWidth
+          ? ({ '--segmented-cols': `repeat(${options.length}, minmax(0, 1fr))` } as React.CSSProperties)
+          : undefined
+      }
     >
       {options.map((option, index) => {
         const active = option.value === value;
@@ -102,12 +106,11 @@ export function SegmentedControl<T extends string>({
             onClick={() => onValueChange(option.value)}
             className={cn(
               'min-h-0 min-w-0 rounded-md font-medium transition-[color,background-color,box-shadow]',
-              size === 'xs'
-                ? `h-7 coarse:h-9 ${fullWidth ? 'px-1.5' : 'px-2.5'} py-0.5 text-ui-xs`
-                : `h-8 coarse:h-10 ${fullWidth ? 'px-2' : 'px-3'} py-1 text-ui-sm`,
+              size === 'xs' ? 'h-7 coarse:h-9 py-0.5 text-ui-xs' : 'h-8 coarse:h-10 py-1 text-ui-sm',
+              size === 'xs' ? (fullWidth ? 'px-1.5' : 'px-2.5') : fullWidth ? 'px-2' : 'px-3',
               fullWidth ? 'w-full' : '',
               active
-                ? `${SEGMENTED_THUMB_ACTIVE} hover:bg-control dark:hover:bg-secondary`
+                ? 'bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border hover:bg-control dark:hover:bg-secondary'
                 : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
             )}
           >

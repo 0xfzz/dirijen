@@ -8,11 +8,11 @@ export const FIELD_CONTROL_SURFACE =
 
 /** Shared segmented-track tokens for `TabsList variant="solid"` and `SegmentedControl`. */
 export const SEGMENTED_TRACK =
-  'rounded-lg bg-muted/75 p-0.5 dark:bg-background/70 dark:ring-1 dark:ring-border/50';
+  'rounded-lg bg-muted/75 p-0.5 dark:bg-background/70 dark:ring-1 dark:ring-border-subtle';
 
 /** Shared active-thumb fill for segmented tabs/controls. */
 export const SEGMENTED_THUMB_ACTIVE =
-  'bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border/60';
+  'bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border';
 
 export const CHOICE_CONTROL_SURFACE =
   'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover';

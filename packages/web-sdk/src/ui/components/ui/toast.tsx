@@ -28,9 +28,15 @@ const toastVariants = cva(TOAST_SURFACE, {
   defaultVariants: { variant: "default" },
 });
 
-function ToastViewport({ className, ...props }: React.ComponentProps<"div">) {
+interface ToastViewportProps extends React.ComponentProps<"div"> {
+  /** Render in normal document flow without promoting to the popover top layer (for galleries/previews). */
+  inline?: boolean | undefined;
+}
+
+function ToastViewport({ inline = false, className, ...props }: ToastViewportProps) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
+    if (inline) return;
     const node = ref.current;
     if (node === null || typeof node.showPopover !== "function") return;
     try {
@@ -45,19 +51,21 @@ function ToastViewport({ className, ...props }: React.ComponentProps<"div">) {
         // Ignore teardown errors if already detached.
       }
     };
-  }, []);
+  }, [inline]);
 
   return (
     <div
       ref={ref}
-      popover="manual"
+      popover={inline ? undefined : "manual"}
       role="region"
       aria-label="Notifications"
       data-slot="toast-viewport"
       className={cn(
-        // Top-center beneath the header clears the sidebar footer (bottom-left),
-        // composer Send control (bottom-right), and right-hand inspector/message edges.
-        "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) m-0 flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 [&>[data-slot=toast]]:pointer-events-auto",
+        inline
+          ? "flex w-full flex-col gap-2"
+          : // Top-center beneath the header clears the sidebar footer (bottom-left),
+            // composer Send control (bottom-right), and right-hand inspector/message edges.
+            "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) m-0 flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 [&>[data-slot=toast]]:pointer-events-auto",
         className,
       )}
       {...props}

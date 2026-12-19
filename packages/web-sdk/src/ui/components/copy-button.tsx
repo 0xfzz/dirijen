@@ -2,7 +2,7 @@ import { Check, Copy } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../lib/format.ts';
 import { cn } from '../lib/utils.ts';
-import { useToast } from './toast-provider.tsx';
+import { useToast } from './composed/toast-provider.tsx';
 import { Button } from './ui/button.tsx';
 
 export interface CopyButtonProps {
