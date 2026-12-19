@@ -1,0 +1,185 @@
+/**
+ * P10 — Run Store (Scoped Blackboard & Optimistic CAS).
+ *
+ * Root-scoped durable key-value/JSON store with monotonic per-key version
+ * numbers, optimistic Compare-And-Swap (`expectedVersion`), size caps, and
+ * compact journal notifications (`state.updated` / `state.deleted`).
+ */
+
+import type { JournalService } from './journal.ts';
+import type { CoordStore } from './store.ts';
+import {
+  CoordError,
+  type CoordHooksPort,
+  type CoordStateEntry,
+  type ParticipantId,
+  type StateStorePort,
+} from './types.ts';
+
+export const MAX_STATE_KEY_LENGTH = 256;
+export const MAX_STATE_VALUE_BYTES = 256 * 1024;
+export const MAX_STATE_ENTRIES_PER_ROOT = 1000;
+
+export interface StateStoreOptions {
+  readonly store: CoordStore;
+  readonly journal: JournalService;
+  readonly hooks?: CoordHooksPort;
+  readonly now?: () => number;
+}
+
+function assertValidKey(key: string): string {
+  const trimmed = key.trim();
+  if (trimmed === '' || trimmed.length > MAX_STATE_KEY_LENGTH) {
+    throw new CoordError('INVALID_STATE', `state key must be 1..${MAX_STATE_KEY_LENGTH} characters`);
+  }
+  if (/[\0\r\n]/.test(trimmed)) {
+    throw new CoordError('INVALID_STATE', 'state key must not contain control characters');
+  }
+  return trimmed;
+}
+
+function serializeValue(value: unknown): string {
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(value === undefined ? null : value);
+  } catch (error) {
+    throw new CoordError(
+      'INVALID_STATE',
+      `state value must be JSON-serializable: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (encoded === undefined) encoded = 'null';
+  if (encoded.includes('\0')) {
+    throw new CoordError('INVALID_STATE', 'state value must not contain NUL bytes');
+  }
+  if (Buffer.byteLength(encoded, 'utf8') > MAX_STATE_VALUE_BYTES) {
+    throw new CoordError('CAP_EXCEEDED', `state value exceeds ${MAX_STATE_VALUE_BYTES} bytes`);
+  }
+  return encoded;
+}
+
+export function createStateStore(opts: StateStoreOptions): StateStorePort {
+  const { store, journal, hooks } = opts;
+  const now = opts.now ?? (() => Date.now());
+
+  const get: StateStorePort['get'] = async (rootId: ParticipantId, key: string) => {
+    const validKey = assertValidKey(key);
+    return store.getStateEntry(rootId, validKey);
+  };
+
+  const put: StateStorePort['put'] = async (
+    rootId: ParticipantId,
+    key: string,
+    value: unknown,
+    putOpts = {},
+  ): Promise<CoordStateEntry> => {
+    const validKey = assertValidKey(key);
+    const valueJson = serializeValue(value);
+    const normalizedValue = JSON.parse(valueJson) as unknown;
+    if (
+      putOpts.expectedVersion !== undefined &&
+      (!Number.isInteger(putOpts.expectedVersion) || putOpts.expectedVersion < 0)
+    ) {
+      throw new CoordError('INVALID_STATE', 'expectedVersion must be a non-negative integer');
+    }
+
+    const updatedBy = putOpts.updatedBy?.trim() || `agent:${rootId}`;
+    if (hooks?.beforeStateWrite !== undefined) {
+      const decision = await hooks.beforeStateWrite({
+        rootId,
+        key: validKey,
+        value: normalizedValue,
+        updatedBy,
+        ...(putOpts.expectedVersion !== undefined ? { expectedVersion: putOpts.expectedVersion } : {}),
+      });
+      if (decision?.cancel === true) {
+        throw new CoordError('UNAUTHORISED', decision.reason ?? 'state write rejected by hook');
+      }
+    }
+    const outcome = store.transaction(() => {
+      const existing = store.getStateEntry(rootId, validKey);
+      if (existing === null && store.countStateEntriesByRoot(rootId) >= MAX_STATE_ENTRIES_PER_ROOT) {
+        throw new CoordError(
+          'CAP_EXCEEDED',
+          `run '${rootId}' reached max state entries (${MAX_STATE_ENTRIES_PER_ROOT})`,
+        );
+      }
+      return store.putStateEntry({
+        rootId,
+        key: validKey,
+        valueJson,
+        value: normalizedValue,
+        ...(putOpts.expectedVersion !== undefined ? { expectedVersion: putOpts.expectedVersion } : {}),
+        updatedBy,
+        updatedAt: now(),
+      });
+    });
+
+    if (outcome.status === 'conflict') {
+      throw new CoordError(
+        'VERSION_CONFLICT',
+        `state conflict for '${validKey}': expected version ${putOpts.expectedVersion}, found ${outcome.entry.version}`,
+      );
+    }
+
+    await journal.append({
+      type: 'state.updated',
+      rootId,
+      subjectId: validKey,
+      data: {
+        key: validKey,
+        version: outcome.entry.version,
+        updatedBy,
+      },
+    });
+    await hooks?.afterStateWrite?.({ entry: outcome.entry });
+    return outcome.entry;
+  };
+
+  const list: StateStorePort['list'] = async (rootId: ParticipantId, listOpts = {}) => {
+    return store.listStateEntries(rootId, listOpts);
+  };
+
+  const del: StateStorePort['delete'] = async (rootId: ParticipantId, key: string, delOpts = {}) => {
+    const validKey = assertValidKey(key);
+    if (
+      delOpts.expectedVersion !== undefined &&
+      (!Number.isInteger(delOpts.expectedVersion) || delOpts.expectedVersion < 0)
+    ) {
+      throw new CoordError('INVALID_STATE', 'expectedVersion must be a non-negative integer');
+    }
+    if (hooks?.beforeStateDelete !== undefined) {
+      const decision = await hooks.beforeStateDelete({
+        rootId,
+        key: validKey,
+        ...(delOpts.expectedVersion !== undefined ? { expectedVersion: delOpts.expectedVersion } : {}),
+      });
+      if (decision?.cancel === true) {
+        throw new CoordError('UNAUTHORISED', decision.reason ?? 'state delete rejected by hook');
+      }
+    }
+    const status = store.deleteStateEntry(rootId, validKey, delOpts.expectedVersion);
+    if (status === 'conflict') {
+      throw new CoordError(
+        'VERSION_CONFLICT',
+        `state conflict deleting '${validKey}' with expectedVersion=${delOpts.expectedVersion}`,
+      );
+    }
+    if (status === 'missing') {
+      await hooks?.afterStateDelete?.({ rootId, key: validKey, deleted: false });
+      return false;
+    }
+
+    const updatedBy = delOpts.updatedBy?.trim() || `agent:${rootId}`;
+    await journal.append({
+      type: 'state.deleted',
+      rootId,
+      subjectId: validKey,
+      data: { key: validKey, updatedBy },
+    });
+    await hooks?.afterStateDelete?.({ rootId, key: validKey, deleted: true });
+    return true;
+  };
+
+  return { get, put, list, delete: del };
+}

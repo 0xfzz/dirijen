@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@dirijen/protocol": "*",
+    "@dirijen/coordination": "*",
     "@dirijen/exec": "*",
     "@dirijen/runtime": "*"
   },

@@ -134,9 +134,23 @@
         "dirijen": "./src/cli.ts",
       },
       "dependencies": {
+        "@dirijen/coordination": "*",
         "@dirijen/exec": "*",
         "@dirijen/protocol": "*",
         "@dirijen/runtime": "*",
+      },
+      "devDependencies": {
+        "@types/node": "^22.20.7",
+        "fast-check": "^4.11.0",
+        "typescript": "^5.9.3",
+      },
+    },
+    "packages/coordination": {
+      "name": "@dirijen/coordination",
+      "version": "0.1.0",
+      "dependencies": {
+        "@dirijen/platform": "*",
+        "@dirijen/protocol": "*",
       },
       "devDependencies": {
         "@types/node": "^22.20.7",
@@ -392,6 +406,8 @@
     "@dirijen/adapter-utils": ["@dirijen/adapter-utils@workspace:packages/adapter-utils"],
 
     "@dirijen/cli": ["@dirijen/cli@workspace:packages/cli"],
+
+    "@dirijen/coordination": ["@dirijen/coordination@workspace:packages/coordination"],
 
     "@dirijen/exec": ["@dirijen/exec@workspace:packages/exec"],
 

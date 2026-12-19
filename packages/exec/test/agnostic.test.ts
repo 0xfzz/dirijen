@@ -257,6 +257,7 @@ test('C — no code in the generic packages names a specific harness', async () 
     new URL('../src/', import.meta.url).pathname,
     new URL('../../protocol/src/', import.meta.url).pathname,
     new URL('../../runtime/src/', import.meta.url).pathname,
+    new URL('../../coordination/src/', import.meta.url).pathname,
     new URL('../../acp/src/', import.meta.url).pathname,
     new URL('../../protocol/test/', import.meta.url).pathname,
     new URL('../../runtime/test/', import.meta.url).pathname,
@@ -287,6 +288,7 @@ test('C1 — not even a comment in the generic packages names a harness', async 
     new URL('../src/', import.meta.url).pathname,
     new URL('../../protocol/src/', import.meta.url).pathname,
     new URL('../../runtime/src/', import.meta.url).pathname,
+    new URL('../../coordination/src/', import.meta.url).pathname,
     new URL('../../acp/src/', import.meta.url).pathname,
     new URL('../../protocol/test/', import.meta.url).pathname,
     new URL('../../runtime/test/', import.meta.url).pathname,
@@ -327,6 +329,7 @@ test('C3 — dual-runtime packages (protocol, runtime, exec, acp) contain no sta
     new URL('../src/', import.meta.url).pathname,
     new URL('../../protocol/src/', import.meta.url).pathname,
     new URL('../../runtime/src/', import.meta.url).pathname,
+    new URL('../../coordination/src/', import.meta.url).pathname,
     new URL('../../acp/src/', import.meta.url).pathname,
   ];
   const offenders: string[] = [];

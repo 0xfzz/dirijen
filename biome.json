@@ -45,6 +45,7 @@
         "packages/protocol/**",
         "packages/platform/**",
         "packages/runtime/**",
+        "packages/coordination/**",
         "packages/cli/**",
         "packages/adapter-example/**",
         "packages/adapter-utils/**",

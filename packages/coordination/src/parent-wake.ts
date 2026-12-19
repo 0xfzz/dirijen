@@ -1,0 +1,347 @@
+/**
+ * Debounced wakeups for an agent session that has pending coordination asks.
+ *
+ * Escalations are created by the attention bridge without going through the
+ * broker `messages.send` wake path, so without this hook a coordinator can end
+ * its turn while a child is blocked on permission. The wake digest is sent only
+ * if at least one request is still pending when the debounce fires.
+ */
+
+import { createDirijenBlockPrompt, type Dirijen, type DirijenBlockAttributes } from '@dirijen/protocol';
+import type { CoordStore } from './store.ts';
+import type { CoordMessage, Participant, ParticipantId } from './types.ts';
+
+const DEFAULT_WAKE_DEBOUNCE_MS = 500;
+const MAX_SUMMARY_CHARS = 240;
+
+interface WakeItem {
+  readonly line: string;
+  readonly attributes?: DirijenBlockAttributes | undefined;
+  readonly eventSeq?: number;
+  readonly message?: CoordMessage | undefined;
+  readonly stillRelevant?: () => boolean;
+}
+
+interface WakeBuffer {
+  readonly timer: ReturnType<typeof setTimeout>;
+  readonly items: WakeItem[];
+  askGuidance: boolean;
+}
+
+export interface ParentWakeService {
+  /** Wake the message recipient when a question/escalation is still pending. */
+  wakeForMessage(message: CoordMessage, eventSeq?: number): void;
+  /** Append a lifecycle summary line to the recipient's debounced wake digest. */
+  wakeForParticipant(participant: Participant, summaryLine: string, eventSeq?: number): void;
+  /** Suppress pending wakes for events the participant's session already observed. */
+  markObserved(participantId: ParticipantId, eventSeqs: readonly number[]): void;
+  close(): void;
+}
+
+export interface ParentWakeOptions {
+  readonly store: CoordStore;
+  readonly dirijen?: Dirijen;
+  readonly wakeDebounceMs?: number;
+}
+
+function oneLine(text: string): string {
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  return collapsed.length > MAX_SUMMARY_CHARS ? `${collapsed.slice(0, MAX_SUMMARY_CHARS - 1)}…` : collapsed;
+}
+
+function sanitizeTagBody(text: string): string {
+  return text.replace(/<\//g, '&lt;/');
+}
+
+interface OptionPair {
+  readonly id: string;
+  readonly label: string;
+}
+
+function messageOptions(message: CoordMessage): OptionPair[] {
+  const pairs: OptionPair[] = [];
+  for (const raw of message.options ?? []) {
+    const colon = raw.indexOf(':');
+    if (colon > 0) {
+      pairs.push({ id: raw.slice(0, colon).trim(), label: raw.slice(colon + 1).trim() });
+    } else {
+      pairs.push({ id: raw.trim(), label: raw.trim() });
+    }
+  }
+  if (pairs.length > 0) return pairs;
+  const metaIds = message.meta?.['optionIds'];
+  if (Array.isArray(metaIds)) {
+    for (const item of metaIds) {
+      if (typeof item === 'string' && item.trim() !== '') {
+        pairs.push({ id: item.trim(), label: item.trim() });
+      }
+    }
+  }
+  return pairs;
+}
+
+function optionsSummary(message: CoordMessage): string | undefined {
+  const pairs = messageOptions(message);
+  if (pairs.length === 0) return undefined;
+  return pairs.map((pair) => (pair.id === pair.label ? pair.id : `${pair.id} (${pair.label})`)).join(', ');
+}
+
+function senderLabelFor(message: CoordMessage, store: CoordStore): string {
+  const sender = store.getParticipantByAddress(message.from);
+  return sender?.name?.trim() || sender?.role || message.from;
+}
+
+function isDelegatedAllowed(message: CoordMessage): boolean {
+  return message.meta?.['delegatedAllowed'] !== false;
+}
+
+function attentionKindFor(message: CoordMessage): string | undefined {
+  const value = message.meta?.['attentionKind'];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function messageEventAttributes(message: CoordMessage, store: CoordStore): DirijenBlockAttributes {
+  const attributes: Record<string, string | boolean | undefined> = {
+    kind: message.kind,
+    'message-id': message.id,
+    from: senderLabelFor(message, store),
+  };
+  if (message.kind === 'escalation') {
+    const attentionKind = attentionKindFor(message);
+    if (attentionKind !== undefined) attributes['attention-kind'] = attentionKind;
+    attributes['delegated-allowed'] = isDelegatedAllowed(message);
+  }
+  return attributes;
+}
+
+function messageEventBody(message: CoordMessage, store: CoordStore): string {
+  const sender = senderLabelFor(message, store);
+  const base = `${message.kind} ${message.id} from ${sender}: ${oneLine(message.body)}`;
+  const opts = optionsSummary(message);
+  return opts !== undefined ? `${base}\nOptions: ${opts}` : base;
+}
+
+function guidanceForMessage(message: CoordMessage, target: Participant): string {
+  const pairs = messageOptions(message);
+  const optionIds = pairs.map((pair) => pair.id);
+  const optionsHint = optionIds.length > 0 ? ` (valid options: ${optionIds.join(' | ')})` : '';
+  if (message.kind === 'escalation') {
+    const attentionKind = attentionKindFor(message);
+    if (attentionKind === 'question') {
+      const optionPart = optionIds.length > 0 ? ` (or \`--option <one of: ${optionIds.join(' | ')}>\`)` : '';
+      return `- Escalation ${message.id}: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}, or inspect the question first if you are unsure.`;
+    }
+    if (!isDelegatedAllowed(message) && target.role !== 'coordinator') {
+      return `- Escalation ${message.id} requires coordinator or human approval; you cannot approve it directly. Wait for human approval or escalate to the coordinator. Do not attempt to reply to this escalation directly.`;
+    }
+    if (optionIds.length > 0) {
+      return `- Escalation ${message.id}: run \`dirijen agent reply ${message.id} --option <optionId>\`${optionsHint}, for example \`dirijen agent reply ${message.id} --option ${optionIds[0]}\`. Inspect the request first or ask the user if you are unsure.`;
+    }
+    return `- Escalation ${message.id}: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`, or inspect the request and ask the user if you are unsure.`;
+  }
+  const optionPart = optionIds.length > 0 ? `, or \`--option <one of: ${optionIds.join(' | ')}>\`` : '';
+  return `- Question ${message.id}: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}.`;
+}
+
+function askInstructions(items: readonly WakeItem[], target: Participant): string {
+  const lines = [
+    'Check `dirijen agent status --json` and `dirijen agent inbox --unread --json`, answer every pending question/escalation with `dirijen agent reply <messageId>` (`--option <id>` for escalations, `--answer "<text>"` for questions), then finish your turn if nothing else is pending; you will be woken again on the next ask or settlement. Do not use sleep.',
+  ];
+  for (const item of items) {
+    if (item.message !== undefined) {
+      lines.push(guidanceForMessage(item.message, target));
+    }
+  }
+  return lines.join('\n');
+}
+
+function buildAskPrompt(items: readonly WakeItem[], target: Participant): string {
+  const block = createDirijenBlockPrompt('coordination_wakeup', {
+    note: 'Pending coordination request(s) require your reply.',
+    attributes: { kind: 'ask' },
+    indent: '  ',
+  });
+  for (const item of items) {
+    block.custom('event', {
+      ...(item.attributes !== undefined ? { attributes: item.attributes } : {}),
+      body: sanitizeTagBody(item.line.replace(/^- /, '')),
+    });
+  }
+  block.custom('instructions', { body: askInstructions(items, target) });
+  return block.render();
+}
+
+/**
+ * Build a complete structured ask prompt for a single coordination question or
+ * escalation. Shared by debounced parent wakeups and direct message wakes so
+ * the recipient always receives the message id, options, and reply command.
+ */
+export function buildCoordMessageWakePrompt(
+  message: CoordMessage,
+  target: Participant,
+  store: CoordStore,
+): string {
+  const item: WakeItem = {
+    line: messageEventBody(message, store),
+    attributes: messageEventAttributes(message, store),
+    message,
+  };
+  return buildAskPrompt([item], target);
+}
+
+function hasActiveChildren(store: CoordStore, participant: Participant): boolean {
+  return store
+    .listParticipants({ parentId: participant.id })
+    .some(
+      (child) =>
+        child.state === 'queued' ||
+        child.state === 'running' ||
+        child.state === 'waiting' ||
+        child.state === 'blocked',
+    );
+}
+
+function suppressesAskGuidance(store: CoordStore, target: Participant): boolean {
+  if (target.state === 'cancelled' || target.state === 'failed') return true;
+  if (
+    target.role !== 'coordinator' &&
+    target.reportSource === 'explicit_cli' &&
+    !hasActiveChildren(store, target)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
+  const { store, dirijen } = opts;
+  const wakeDebounceMs = opts.wakeDebounceMs ?? DEFAULT_WAKE_DEBOUNCE_MS;
+  const buffers = new Map<ParticipantId, WakeBuffer>();
+  const observedSeqs = new Map<ParticipantId, Set<number>>();
+  let closed = false;
+
+  const recordObserved = (participantId: ParticipantId, eventSeqs: readonly number[]): void => {
+    if (eventSeqs.length === 0) return;
+    const existing = observedSeqs.get(participantId) ?? new Set<number>();
+    for (const seq of eventSeqs) existing.add(seq);
+    // Keep the dedupe window bounded; pending debounces only live briefly.
+    while (existing.size > 256) {
+      const oldest = existing.values().next().value;
+      if (oldest === undefined) break;
+      existing.delete(oldest);
+    }
+    observedSeqs.set(participantId, existing);
+  };
+
+  const flush = (targetId: ParticipantId, buffer: WakeBuffer): void => {
+    buffers.delete(targetId);
+    if (closed || dirijen === undefined) return;
+    const observed = observedSeqs.get(targetId);
+    const active = buffer.items.filter((item) => {
+      if (item.eventSeq !== undefined && observed?.has(item.eventSeq) === true) {
+        observed.delete(item.eventSeq);
+        return false;
+      }
+      return item.stillRelevant?.() !== false;
+    });
+    if (active.length === 0) return;
+    const target = store.getParticipant(targetId);
+    if (target?.sessionId === null || target?.sessionId === undefined) return;
+    if (target.state === 'cancelled' || target.state === 'failed') return;
+
+    const askItems = active.filter((item) => item.message !== undefined);
+    const lifecycleItems = active.filter((item) => item.message === undefined);
+    const visibleItems =
+      askItems.length > 0 && suppressesAskGuidance(store, target) ? lifecycleItems : active;
+    if (visibleItems.length === 0) return;
+
+    const hasAskItems = visibleItems.some((item) => item.message !== undefined);
+    let digest: string;
+    if (hasAskItems) {
+      digest = buildAskPrompt(visibleItems, target);
+    } else {
+      const block = createDirijenBlockPrompt('coordination_wakeup', {
+        note: 'Coordination participant update.',
+        attributes: { kind: 'lifecycle' },
+        indent: '  ',
+      });
+      for (const item of visibleItems) {
+        block.custom('event', {
+          ...(item.attributes !== undefined ? { attributes: item.attributes } : {}),
+          body: sanitizeTagBody(item.line.replace(/^- /, '')),
+        });
+      }
+      block.custom('instructions', {
+        body: 'Check `dirijen agent status --json`; inspect reports/diffs and integrate or report as needed, then finish your turn.',
+      });
+      digest = block.render();
+    }
+    void dirijen.sessions.prompt(target.sessionId, digest, { await: false, onBusy: 'queue' }).catch(() => {
+      // Best-effort wakeup; the pending ask remains visible in status/inbox.
+    });
+  };
+
+  const schedule = (target: Participant, item: WakeItem, askGuidance: boolean): void => {
+    if (closed || dirijen === undefined || target.sessionId === null) return;
+    if (askGuidance && suppressesAskGuidance(store, target)) return;
+    if (item.eventSeq !== undefined && observedSeqs.get(target.id)?.has(item.eventSeq) === true) return;
+    const existing = buffers.get(target.id);
+    if (existing !== undefined) {
+      existing.items.push(item);
+      if (askGuidance) existing.askGuidance = true;
+      return;
+    }
+    const buffer: WakeBuffer = {
+      timer: setTimeout(() => {
+        const current = buffers.get(target.id);
+        if (current === buffer) flush(target.id, buffer);
+      }, wakeDebounceMs),
+      items: [item],
+      askGuidance,
+    };
+    buffers.set(target.id, buffer);
+  };
+
+  return {
+    wakeForMessage(message, eventSeq) {
+      if (message.kind !== 'question' && message.kind !== 'escalation') return;
+      const target = store.getParticipantByAddress(message.to);
+      if (target === null) return;
+      schedule(
+        target,
+        {
+          line: messageEventBody(message, store),
+          attributes: messageEventAttributes(message, store),
+          message,
+          ...(eventSeq !== undefined ? { eventSeq } : {}),
+          stillRelevant: () => {
+            const current = store.getMessage(message.id);
+            return current !== null && (current.status === 'pending' || current.status === 'delivered');
+          },
+        },
+        true,
+      );
+    },
+    wakeForParticipant(participant, summaryLine, eventSeq) {
+      schedule(
+        participant,
+        {
+          line: summaryLine,
+          attributes: { kind: 'lifecycle' },
+          ...(eventSeq !== undefined ? { eventSeq } : {}),
+        },
+        false,
+      );
+    },
+    markObserved(participantId, eventSeqs) {
+      recordObserved(participantId, eventSeqs);
+    },
+    close() {
+      closed = true;
+      for (const buffer of buffers.values()) clearTimeout(buffer.timer);
+      buffers.clear();
+    },
+  };
+}
+
+export { hasActiveChildren };

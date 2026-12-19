@@ -40,6 +40,7 @@
     "bench:compare": "bun bench/compare.ts"
   },
   "dependencies": {
+    "@dirijen/coordination": "*",
     "@dirijen/exec": "*",
     "@dirijen/platform": "*",
     "@dirijen/protocol": "*",

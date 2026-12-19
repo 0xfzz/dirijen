@@ -31,7 +31,18 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_PACKAGES = ['protocol', 'platform', 'adapter-utils', 'runtime', 'exec', 'acp', 'cli', 'web-sdk', 'web'];
+const DEFAULT_PACKAGES = [
+  'protocol',
+  'platform',
+  'adapter-utils',
+  'runtime',
+  'coordination',
+  'exec',
+  'acp',
+  'cli',
+  'web-sdk',
+  'web',
+];
 
 function parseArgs(argv) {
   const packages = [];
