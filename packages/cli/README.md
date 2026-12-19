@@ -29,14 +29,12 @@ When the package is published/installed from a registry:
 
 ```bash
 bun add -g @dirijen/cli
-# or
-npm install -g @dirijen/cli
 ```
 
 The `dirijen` executable is also the command used by the built-in recall MCP server (`dirijen recall mcp`). Install or link the CLI before applying built-in harness tools from the web UI (**Settings → Tools**).
 
 ```bash
-# List and probe loaded wrappers
+# List and probe loaded wrappers (run from packages/cli/)
 bun src/cli.ts adapters --adapter @dirijen/adapter-claude
 
 # Run a single turn
@@ -55,9 +53,16 @@ bun run conformance -- --adapter @dirijen/adapter-example
 | `dirijen models <adapter>` | List available models (`--refresh`, `--json`) |
 | `dirijen model <session> [<model>]` | Inspect or select a session's model (`default` clears it) |
 | `dirijen sessions` | List persisted sessions (blocked sessions first) |
+| `dirijen recall <query>` | Search past sessions (keyword or `--grep` regex) |
+| `dirijen recall stats` | Show recall index diagnostics |
+| `dirijen recall rebuild` | Rebuild the derived recall/FTS index |
+| `dirijen recall mcp` | Run a read-only stdio MCP recall server |
+| `dirijen sessions search <query>` | Alias for `dirijen recall` |
 | `dirijen read <id>` | Print a session's projected transcript |
+| `dirijen skills install` | Install the built-in skills into `.agents/skills/` (`--global`, `--json`) |
 | `dirijen attention` | List pending attention requests |
 | `dirijen answer <id> <req> <option>` | Answer a pending request by option id |
+| `dirijen agent …` | Coordination primitives (`catalog`, `spawn`, `ask`, `reply`, `wait`, `report`, `integrate`, …) |
 | `dirijen conformance <adapter>` | Run the cross-adapter contract conformance suite (`C1`–`C18`) |
 | `dirijen policy explain` | Explain why an intent would be allowed or denied |
 

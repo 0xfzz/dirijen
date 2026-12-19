@@ -29,10 +29,14 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 | `prompt_drafts` | Per-session unsent text & references |
 | `prompt_history` | Workspace/session prompt history |
 | `auth_config`, `auth_families` | JWT signing secret and rotating refresh-token families |
+| `attachments` | Uploaded attachment metadata and session ownership |
 | `plugins` | Discovered/installed plugin registry (`source_type`, `source_path`, `version`, `enabled`, `load_order`, `priority_override`, `granted_caps_json`, `status`, `last_error`) |
 | `plugin_settings` | Schema-validated per-plugin settings JSON |
 | `plugin_migrations` | Versioned plugin migration ledger (`plugin_id`, `version`, `applied_at`) |
 | `plugin_kv` | Scoped per-plugin KV (`global`, `workspace:<id>`, `session:<id>`), exposed to server plugins via `ctx.db` and `storage:kv`-granted client plugins via `/api/plugins/:id/kv` |
+| `adapter_harnesses` | Managed harness registry (`id`, `source_type`, `source_path`, `enabled`, `settings_json`, probe/status metadata) |
+
+Core stores sessions, attention requests, and the event log in `core_*` tables inside the same file, and `@dirijen/coordination` stores runs, participants, messages, events, leases, workspaces, catalog, and shared state in `coord_*` tables (`coord_runs`, `coord_participants`, `coord_messages`, `coord_events`, `coord_leases`, `coord_workspaces`, `coord_catalog`, `coord_state`).
 
 ## Configuration & CLI Flags
 
@@ -48,6 +52,10 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Honor `X-Forwarded-*` proxy headers |
 | `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only `layer === 'builtin'` plugins |
 | `--plugin` | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin directory / root (repeatable CLI flag or comma-separated env var) |
+| `--adapter` | `DIRIJEN_ADAPTERS` | — | Additional adapter module/specifier (repeatable CLI flag or comma-separated env var) |
+| `--adapter-dir` | `DIRIJEN_WEB_ADAPTER_DIRS` | — | Additional adapter directory / root (repeatable CLI flag or comma-separated env var) |
+| `--no-default-adapters` | `DIRIJEN_WEB_NO_DEFAULT_ADAPTERS` | `false` | Boot with zero built-in adapters |
+| `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`) |
 | `--state-dir` | `DIRIJEN_STATE_DIR` | `<cwd>/.dirijen` | SQLite & attachment state directory |
 | `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in milliseconds |
 

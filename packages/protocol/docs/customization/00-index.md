@@ -48,7 +48,7 @@ Then, by what your harness can do:
 Write a wrapper, and everything any other wrapper gets, yours gets, because it is
 the same code path:
 
-- one ordered, replayable **event stream** (28 agent event types)
+- one ordered, replayable **event stream** (29 agent event types)
 - the **session state machine** (`starting → idle → working → blocked` + `cancelled`/`exited`/`errored`/`unknown`)
 - a **transcript** (`messages()`) folded from the log, re-openable without
   re-running your harness
@@ -100,7 +100,7 @@ await createDirijen({
 
 Both register with `source: 'user'`. Core registers **nothing** by default: a
 client installs exactly the wrappers it wants (the real ones are
-`@dirijen/adapter-{claude,codex,opencode,agy}`). From `@dirijen/cli`, load a wrapper
+`@dirijen/adapter-{claude,codex,opencode,agy,pi}`). From `@dirijen/cli`, load a wrapper
 with `--adapter <module>`; its default export is an adapter, exec spec, or array of
 them.
 

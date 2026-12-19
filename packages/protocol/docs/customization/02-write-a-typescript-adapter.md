@@ -42,8 +42,8 @@ export const myAdapter = defineAdapter({
 `streaming: true`, `structured: false`, …), and fails at **import time** on an
 authoring mistake (bad id, missing `run`/`probe`).
 
-What you must produce, per turn, is core's normalized 28-event vocabulary
-([03 §2](../03-adapter-contract.md#2-the-28-frozen-agentevent-types)):
+What you must produce, per turn, is core's normalized 29-event vocabulary
+([03 §2](../03-adapter-contract.md#2-the-29-frozen-agentevent-types)):
 
 | Must | Event |
 |---|---|
@@ -279,7 +279,7 @@ Or make it able to ask: [03 — Attention](./03-attention-in-your-harness.md).
 ## 8. Checking it
 
 ```bash
-node packages/cli/src/cli.ts conformance muse --adapter ./muse-adapter.ts
+bun packages/cli/src/cli.ts conformance muse --adapter ./muse-adapter.ts
 ```
 
 Then lock it down with a replay test so a future refactor cannot silently change

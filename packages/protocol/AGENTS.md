@@ -43,9 +43,9 @@ constants, and pure helpers only — it runs nothing.
 No harness names, flags, wire formats, version quirks or vendor workarounds go in
 `@dirijen/protocol`. That covers code, types, comments, tests and fixtures. If you need
 to write `claude`, `codex`, `opencode`, `agy` or any other product name to make
-something work, the code belongs in a wrapper package. `packages/exec/test/agnostic.test.ts`
-scans `packages/protocol/src/` (and `packages/runtime/src/`
-and `packages/exec/src/`) — AST identifiers, strings, and comments — and fails if a
+something work, the code belongs in a wrapper package. `packages/exec/test/agnostic.test.ts` scans `packages/protocol/src/`, `packages/runtime/src/`,
+`packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`,
+and `packages/runtime/test/` — AST identifiers, strings, and comments — and fails if a
 harness is named anywhere there. (The guard test's own word list is excluded.)
 
 Docs may name a real harness **only as an illustration**, pointing at its wrapper
@@ -112,6 +112,7 @@ The `@dirijen/cli` binary loads them with `--adapter <module>` or `DIRIJEN_ADAPT
 | `packages/platform` | `@dirijen/platform`: concrete `createCtx` + `SqlDriver` + SQLite driver (`bun:sqlite`) |
 | `packages/adapter-utils` | `@dirijen/adapter-utils`: transport-neutral helpers & `BaseSpec` types for wrappers and toolkits |
 | `packages/runtime` | `@dirijen/runtime`: the harness-agnostic engine (sessions, bus, FSM, policy, attention, transcript, store, recall) |
+| `packages/coordination` | `@dirijen/coordination`: composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, catalog) |
 | `packages/exec` | `@dirijen/exec`: exec/NDJSON wrapper builder (`defineExecAdapter`) and shared adapter helpers |
 | `packages/acp` | `@dirijen/acp`: ACP toolkit for wrappers. Not part of the protocol |
 | `packages/cli` | `@dirijen/cli`: CLI client (`dirijen`), `runOnce`, and conformance runner |
@@ -166,7 +167,7 @@ to *run* anything, it belongs in `@dirijen/runtime`, with types here.
 ```bash
 bun run test                                                # this package: tsc (strict) + bun test test/*.test.ts
 bun run --cwd ../runtime test                               # engine tests (sessions, store, bus, …) live in @dirijen/runtime
-bun test                                                    # from the repo root: biome + every package's tests
+bun run test                                                # from the repo root: biome + every package's tests
 bun --cwd ../cli run conformance -- --adapter @dirijen/adapter-claude   # contract battery in @dirijen/cli
 ```
 
@@ -183,5 +184,5 @@ packages (`@dirijen/web`), not in the protocol or the runtime.
 
 Every wrapper depends on `contract/` and `@dirijen/protocol/adapter`. A change there
 must keep all of `packages/*` green, so run the root
-`bun test`, not just this package's. Removing or renaming a field is a contract
+`bun run test`, not just this package's. Removing or renaming a field is a contract
 change: say so in the PR, and consider `CONTRACT_VERSION`.

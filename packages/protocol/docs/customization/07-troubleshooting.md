@@ -184,7 +184,7 @@ faithfully and never invent an id from a counter.
 ## Everything else
 
 **The typecheck fails after my change**
-→ `bun test` runs `tsc --strict` first, by design. It is not noise: the first time it
+→ `bun run test` runs `tsc --strict` first, by design. It is not noise: the first time it
 ran it found a crash in the compliance path.
 
 **A test passes locally but the suite flakes**

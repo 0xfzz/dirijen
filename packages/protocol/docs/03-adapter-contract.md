@@ -1,11 +1,11 @@
 # 03 — The adapter contract (interface A)
 
-Interface A is **the only way a harness gets in**. `core/` defines this port and
+Interface A is **the only way a harness gets in**. `@dirijen/protocol` defines this port and
 depends on nothing concrete; it **never** imports wrapper packages or transport
 builders (`@dirijen/exec`, `@dirijen/acp`). That is the mechanical form of the rule
 *"no vendor-specific logic in core."*
 
-A PR that branches on `adapter.id` inside `core/` is rejected in review — and by a
+A PR that branches on `adapter.id` inside `@dirijen/protocol` or `@dirijen/runtime` is rejected in review — and by a
 test ([§7](#7-the-harness-agnosticism-guarantee)).
 
 ---
@@ -57,7 +57,7 @@ implements `interrupt()` and core waits `interruptGraceMs` before closing.)
 
 `run` is an **async generator**, not callbacks or an emitter — a caller consumes
 harness output with `for await`, with backpressure and cancellation for free.
-`EventEmitter` is banned in `core/` (and tested).
+`EventEmitter` is banned in `@dirijen/protocol` (and tested).
 
 `permissionModes()` is optional and usually **derived**: wrapper builders derive it
 from `spec.permissions.modes`, so a spec that declares a mapping gets it for free.
@@ -150,7 +150,7 @@ machine-generated prompts. Core records this in the footer and does not enforce 
 
 ---
 
-## 2. The 28 frozen `AgentEvent` types
+## 2. The 29 frozen `AgentEvent` types
 
 This is the whole vocabulary a harness speaks (`AGENT_EVENT_TYPES` in `src/contract/events.ts`).
 
@@ -170,7 +170,8 @@ This is the whole vocabulary a harness speaks (`AGENT_EVENT_TYPES` in `src/contr
 | `commands` | `commands: Command[]` — the catalogue, a **replacement** list |
 | `session.info` | `sessionId?`, `title?` |
 | `config` | `options: ConfigOption[]` — a **replacement** list |
-| `suggestions` | `prompts: string[]` — a **replacement** list |
+| `mcp.servers` | `servers: McpServerStatus[]` — observed MCP server statuses |
+| `suggestions` | `items: string[]` — a **replacement** list |
 | `task.started` | `taskId`, `title?`, `kind?` |
 | `task.updated` | `taskId`, `output?` |
 | `task.finished` | `taskId`, `status` |
@@ -213,7 +214,7 @@ and it is why an unknown event is a normal occurrence rather than a bug.
 starting · idle · working · blocked · cancelled · exited · errored · unknown
 ```
 
-The 8 states and transitions are data in `core/fsm.ts`; the model is in
+The 8 states and transitions are data in `packages/runtime/src/fsm.ts`; the model is in
 [05 — Lifecycle & attention](./05-lifecycle-and-attention.md).
 
 ---
@@ -251,8 +252,8 @@ import time**, not at the first turn:
 
 This is the port every wrapper gets, and **every wrapper gets the same one**: core
 ships none of its own, so no wrapper can depend on a private hook another could
-not use. Proof: `test/third-party-adapter.test.ts` runs an adapter from a
-**separate npm package** that imports only `@dirijen/protocol/adapter`.
+not use. Proof: `packages/runtime/test/third-party-adapter.test.ts` runs an adapter from a
+**separate package** that imports only `@dirijen/protocol/adapter`.
 
 ---
 
@@ -308,7 +309,7 @@ generation guard) is in
 > *A contract without tests drifts.*
 
 `dirijen conformance --adapter <module>` (via `@dirijen/cli`, or
-`node ../cli/src/conformance/run.ts --adapter <module>`) runs a contract battery
+`bun ../cli/src/cli.ts conformance --adapter <module>`) runs a contract battery
 against any adapter — spec or code. Checks that need a live harness report an
 honest `skip`, never a silent pass: *a green tick that never ran is worse than an
 honest gap.*
@@ -322,9 +323,9 @@ reports C2–C5/C9 as honest `skip`s pending a live harness run), while
 | **C1** | `probe()` resolves a binary and a parseable version | offline ✅ |
 | C2 | `run()` emits `session.started` first, with a non-empty `sessionId` | live / fixture |
 | C3 | exactly one `turn.completed` per turn, with a `stopReason` | live / fixture |
-| C4 | every emitted event validates against `AGENT_EVENT_TYPES` (28 types) | conformance (skip offline) / wrapper fixtures |
+| C4 | every emitted event validates against `AGENT_EVENT_TYPES` (29 types) | conformance (skip offline) / wrapper fixtures |
 | C5 | unmappable input becomes `raw` and does not throw | conformance (skip offline) / wrapper fixtures |
-| C7 | `permissions` maps modes cleanly or returns `[]` | `test/permissions.test.ts` & spec validation |
+| C7 | `permissions` maps modes cleanly or returns `[]` | `packages/runtime/test/permissions.test.ts` & spec validation |
 | **C8** | the `auth` footer is present and well-formed | conformance offline ✅ |
 | C9 | a fixture replay produces **byte-identical** normalized output via `replayMapLine` | `packages/adapter-*/test/fixture-*.test.ts` |
 | C10 | `--permission ask` with no answerer **denies rather than hangs** | live runs |
@@ -350,11 +351,11 @@ protocol, runtime, platform, or `@dirijen/exec`. That is not a promise, it is th
 |---|---|
 | **`packages/exec/test/agnostic.test.ts` A** | A harness with a *different envelope* (`kind` not `type`, nested `body`), a *different resume flag* (`--continue-with`), and *JSON-encoded stdin* runs correctly, declared **only** in the spec. |
 | **`packages/exec/test/agnostic.test.ts` E** | A hand-written `AgentAdapter` (T2) registers and runs with no spec, producing the **same** normalized transcript. |
-| **`packages/exec/test/agnostic.test.ts` C** | No code under `packages/protocol/src/`, `packages/runtime/src/`, or `packages/exec/src/` may name a harness. Walks the **TypeScript AST**, so identifiers (`isClaude`), template parts and folded concatenation (`'cla' + 'ude'`) are caught. |
-| **`packages/exec/test/agnostic.test.ts` C1** | Not even a **comment** under `packages/protocol/src/`, `packages/runtime/src/`, or `packages/exec/src/` may name a harness. |
+| **`packages/exec/test/agnostic.test.ts` C** | No code under `packages/protocol/src/`, `packages/runtime/src/`, `packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`, or `packages/runtime/test/` may name a harness. Walks the **TypeScript AST**, so identifiers (`isClaude`), template parts and folded concatenation (`'cla' + 'ude'`) are caught. |
+| **`packages/exec/test/agnostic.test.ts` C1** | Not even a **comment** in those 7 directories may name a harness. |
 | **`packages/protocol/test/purity.test.ts`** | `protocol/src/` has no `node:*`/`bun:*`/package imports, no side-effect globals, no stateful classes outside `errors.ts`, and no `EventEmitter`/`any` in `contract/`; it typechecks with `"types": []`. |
 | **`packages/runtime/test/boundaries.test.ts`** | The runtime never imports wrappers or `@dirijen/exec` / `@dirijen/acp` / `@dirijen/cli`; the protocol has zero dependencies, `platform` depends only on `@dirijen/protocol`, `runtime` depends only on `@dirijen/protocol` + `@dirijen/platform`, and wrappers/toolkits never depend on or import `@dirijen/runtime` in `src/`. |
-| **`test/third-party-adapter.test.ts`** | An adapter in a **separate package** imports only `@dirijen/protocol/adapter` and runs unchanged. |
+| **`packages/runtime/test/third-party-adapter.test.ts`** | An adapter in a **separate package** imports only `@dirijen/protocol/adapter` and runs unchanged. |
 
 Audited result:
 
@@ -363,8 +364,9 @@ harness names in generic code:        (none)
 hardcoded CLI flags in generic code:  (none)
 ```
 
-All of `packages/protocol/src/`, `packages/runtime/src/`,
-and `packages/exec/src/` is generic. A harness name
+All of `packages/protocol/src/`, `packages/runtime/src/`, `packages/exec/src/`,
+`packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`,
+and `packages/runtime/test/` is generic. A harness name
 may appear **only** in its wrapper's package.
 
 ### The boundary rule

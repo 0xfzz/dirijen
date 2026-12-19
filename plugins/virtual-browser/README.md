@@ -4,7 +4,7 @@ A lightweight virtual browser inside Dirijen: a real headless Chromium runs
 **on the Dirijen host** and its page is streamed into the UI, so you can see
 and drive the host machine's `localhost` dev servers (Vite, Next, a plain
 static server, …) even when you open Dirijen remotely — e.g. through
-`https://ai.0xfzz.my.id`, where a direct `http://localhost` iframe would be
+`https://dirijen.example.com`, where a direct `http://localhost` iframe would be
 blocked as mixed content anyway.
 
 Two surfaces share **one** browser session on the server:
@@ -42,7 +42,7 @@ The server looks for an executable in this order:
 4. Fixed app paths (`/usr/bin/chromium`, `/Applications/Google Chrome.app`, …).
 
 If none is found, opening the browser shows an error explaining how to fix
-it (e.g. `npx playwright install chromium`).
+it (e.g. `bunx playwright install chromium`).
 
 ## Controls
 

@@ -254,6 +254,8 @@ packages/adapter-claude/     Claude Code — exec + stdio control channel (long-
 packages/adapter-codex/      Codex       — app-server (`createCodexAppServer`) & exec (`codexSpec`)
 packages/adapter-opencode/   OpenCode    — ACP (`createOpencodeAdapter`) & exec (`opencodeSpec`)
 packages/adapter-agy/        Antigravity — ACP (T0, via @dirijen/acp)
+packages/adapter-pi/         Pi          — JSONL RPC (`pi --mode rpc`)
+packages/adapter-example/    Example     — minimal hand-written adapter (T2)
 ```
 
 `replayMapLine(spec)` (from `@dirijen/exec`) is the **pure** mapper for a spec — the

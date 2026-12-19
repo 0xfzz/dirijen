@@ -12,8 +12,7 @@ config must satisfy live in the plan's §4.6 and are exercised by
   siblings for the shell and lazy chunks; `static.ts` streams them
   zero-copy with per-variant ETags. There is no runtime compression cache
   on that path.
-- **Immutable caching.** `/chunks/` is content-addressed or build-scoped and served with `Cache-Control: public, max-age=31536000, immutable`.
-  served `public, max-age=31536000, immutable`. The shell (`/`, `app.js`,
+- **Immutable caching.** `/chunks/` is content-addressed or build-scoped and served with `Cache-Control: public, max-age=31536000, immutable`. The shell (`/`, `app.js`,
   `globals.css`) and `/icons/` (stable URLs) are `no-cache` + ETag
   revalidation, and every shell URL in `index.html` carries a
   `?v=<content-hash>` key.
@@ -32,8 +31,8 @@ Front the origin with a proxy or CDN that provides:
   the client supports it). Do not enable HTTP/2 server push — browsers
   removed it; the shell uses `<link rel="preload">` instead.
 - **Brotli/gzip passthrough** is already handled by the origin for
-  precompressed assets; a CDN may additionally cache `/chunks/*`,
-  `/chunks/*`, `/icons/*` as immutable. Never cache `/`, `app.js`,
+  precompressed assets; a CDN may additionally cache `/chunks/*` and
+  `/icons/*` as immutable. Never cache `/`, `app.js`,
   `globals.css` (beyond normal revalidation), or anything under `/api/`.
 - **SSE must not be buffered.** For `/api/events` disable response
   buffering and compression transforms, e.g. nginx:

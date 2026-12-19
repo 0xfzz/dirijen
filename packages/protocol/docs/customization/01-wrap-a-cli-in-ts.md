@@ -44,7 +44,7 @@ Put this on your `PATH` so it *is* the binary, exactly like a real CLI:
 
 ```bash
 mkdir -p ~/bin && cat > ~/bin/muse <<'EOF'
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { createInterface } from 'node:readline';
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('muse 1.0.0'); process.exit(0); }
@@ -207,7 +207,7 @@ so a mistake fails loudly, naming the field. Then (using `@dirijen/cli`):
 ```bash
 dirijen conformance muse --adapter ./muse-spec.ts
 # or from repo root:
-node packages/cli/src/cli.ts conformance muse --adapter ./muse-spec.ts
+bun packages/cli/src/cli.ts conformance muse --adapter ./muse-spec.ts
 ```
 
 And lock down the mapping with a recorded fixture so a future refactor cannot

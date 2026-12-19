@@ -10,7 +10,7 @@ import { createDirijen } from '@dirijen/runtime';            // the engine
 import type { Session, Message, AttentionRequest } from '@dirijen/protocol';
 ```
 
-The package exports three entrypoints:
+The package exports two entrypoints (listed alongside the companion runtime and platform packages):
 
 | Import | For | Contents |
 |---|---|---|
@@ -338,7 +338,7 @@ That is what a transcript is rebuilt from (FR-9).
 
 ### The runtime event types
 
-Where the 28 `AgentEvent`s are what a **harness** emits, these 15 `RuntimeEvent`s
+Where the 29 `AgentEvent`s are what a **harness** emits, these 20 `RuntimeEvent`s
 are the runtime's own bookkeeping. They arrive on the `runtime` stream of
 `subscribe`, and `history()` replays them too (the store appends them next to the
 agent events, so their order is faithful):
@@ -357,10 +357,14 @@ agent events, so their order is faithful):
 | `session.mode` | `setMode` changed the autonomy mode (`{ permissionMode: string \| null }`) |
 | `session.effort` | `setEffort` changed the thinking/effort selection (`{ effort: string \| null }`) |
 | `session.commands` | the command catalogue was (re)advertised (`{ commands: Command[] }`) |
+| `session.mcpServers` | MCP server connection statuses changed (`{ servers: McpServerStatus[] }`) |
 | `session.config` | a configuration option changed (`{ key, value }`) |
 | `attention.answered` | a request was answered |
 | `attention.expired` | a request timed out |
 | `stream.lagged` | the bus dropped items for a slow consumer |
+| `adapter.registered` | a harness adapter was registered at runtime |
+| `adapter.unregistered` | a harness adapter was unregistered at runtime |
+| `adapter.probed` | a harness adapter probe completed |
 
 ---
 
@@ -401,7 +405,7 @@ Core opens no listeners and ships no CLI. Those consumers live in dedicated
 workspace packages built on `@dirijen/protocol`:
 
 - **`@dirijen/cli`** (`packages/cli`): `runOnce(opts)`, `runConformance()`, and the
-  `dirijen` CLI (`adapters`, `run`, `models`, `model`, `sessions`, `read`, `attention`,
-  `answer`, `conformance`, `policy explain`). Load wrappers with `--adapter <module>`
+  `dirijen` CLI (`adapters`, `run`, `models`, `model`, `sessions`, `recall`, `read`,
+  `skills install`, `attention`, `answer`, `agent`, `conformance`, `policy explain`). Load wrappers with `--adapter <module>`
   or `DIRIJEN_ADAPTERS=<module>,<module>`.
 - **`@dirijen/web`** (`packages/web`): HTTP + SSE server (`dirijen-web`) and React chat UI.

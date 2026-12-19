@@ -24,10 +24,10 @@ No harness names, flags, wire formats, version quirks or vendor workarounds go i
 `@dirijen/runtime`. That covers code, types, comments, tests and fixtures. If you
 need to write `claude`, `codex`, `opencode`, `agy` or any other product name to
 make something work, the code belongs in a wrapper package.
-`packages/exec/test/agnostic.test.ts` scans `packages/runtime/src/` (and
-`packages/protocol/src/` and `packages/exec/src/`) — AST
-identifiers, strings, and comments — and fails if a harness is named anywhere
-there. (The guard test's own word list is excluded.)
+`packages/exec/test/agnostic.test.ts` scans `packages/runtime/src/`, `packages/protocol/src/`,
+`packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`,
+and `packages/runtime/test/` — AST identifiers, strings, and comments — and fails if a
+harness is named anywhere there. (The guard test's own word list is excluded.)
 
 Docs may name a real harness **only as an illustration**, pointing at its wrapper
 package. They must never imply that the runtime supports it.
@@ -104,15 +104,15 @@ stream, one session model, one transcript), it doesn't belong here.
 ```bash
 bun run test        # this package: tsc (strict) + bun test test/*.test.ts
 bun run demo        # examples/demo.ts — the whole loop, no CLI installed (--attention for the attention round-trip)
-bun run bench       # bench/bus.bench.ts + transcript.bench.ts + store.bench.ts
+bun run bench       # bench/bus.bench.ts + transcript.bench.ts + store.bench.ts + recall.bench.ts
 bun run --cwd ../protocol test   # contract/purity tests live in @dirijen/protocol
-bun test            # from the repo root: biome + every package's tests
+bun run test        # from the repo root: biome + every package's tests
 ```
 
 ## When you change behaviour here
 
 Every wrapper and host runs on this engine, so a change here must keep all of
-`packages/*` green: run the root `bun test`, not just this package's. If the
+`packages/*` green: run the root `bun run test`, not just this package's. If the
 change needs a new event, field, or state, that is a contract change — define it
 in `@dirijen/protocol` first, bump/consider `CONTRACT_VERSION` there, and only
 then implement it here.

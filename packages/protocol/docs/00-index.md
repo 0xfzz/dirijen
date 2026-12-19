@@ -7,7 +7,7 @@ The detail lives here. The [README](../README.md) is the concept and
 |---|---|
 | [01 — Concepts](./01-concepts.md) | The mental model: the protocol and its wrappers, the four unifications, the three wrapper tiers, the five patterns, the source layout. **Start here.** |
 | [02 — API reference](./02-api.md) | Interface B — the `Dirijen` surface returned by `@dirijen/runtime`'s `createDirijen`, `adapters` (including `models`), `sessions`, `attention`, `policy`, `events`, error codes. |
-| [03 — The adapter contract](./03-adapter-contract.md) | Interface A — the `AgentAdapter` port every wrapper implements, the 28 frozen events, capabilities, auth, attention capabilities, tier T0/T1/T2, conformance, and the harness-agnosticism guarantee. |
+| [03 — The adapter contract](./03-adapter-contract.md) | Interface A — the `AgentAdapter` port every wrapper implements, the 29 frozen events, capabilities, auth, attention capabilities, tier T0/T1/T2, conformance, and the harness-agnosticism guarantee. |
 | [04 — Exec specs (T1, `@dirijen/exec`)](./04-adapters.md) | Every exec spec key, with examples. How a wrapper describes an NDJSON CLI in one typed `@dirijen/exec` spec. |
 | [05 — Lifecycle & attention](./05-lifecycle-and-attention.md) | The 8-state FSM, the attention model, blocking vs turn-ending, the generation guard, no-answer policy, the policy engine. |
 | [06 — Models](./06-models.md) | Listing, selecting, validating, refusing and recording models — declared per harness. |
@@ -19,5 +19,5 @@ The detail lives here. The [README](../README.md) is the concept and
 
 - **Verified** means it was run against the real binary and the version is named.
 - Paths are relative to `packages/protocol/` unless a doc names another package
-  (`packages/runtime/` for the engine and its `platform/` OS/SQLite bindings).
+  (`packages/runtime/` for the engine and `packages/platform/` for OS/SQLite bindings).
 - `ch. N §N` refers to the design PRDs, which are kept outside this repository.

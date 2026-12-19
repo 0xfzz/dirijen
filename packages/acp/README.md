@@ -23,14 +23,14 @@ export const mySpec: AcpAdapterSpec = {
 export default defineAcpAdapter(mySpec);
 ```
 
-`AcpAdapterSpec` extends `@dirijen/exec`'s `BaseSpec` with what only ACP needs:
+`AcpAdapterSpec` extends `@dirijen/adapter-utils`'s `BaseSpec` with what only ACP needs:
 the command `argv`, in-band models (`models.session` / `models.set`), `modes`,
 `fork` (e.g., `session/fork` or an extension method), `cancel`, and the
 question/permission readers on `attention`. Session resume runs over JSON-RPC
 (`session/resume` or `session/load` per `initialize` capabilities), not a CLI
 `resumeArgv`.
 
-Three more slots cover what a harness does **beyond** ACP v1, all as data:
+Four more slots cover what a harness does **beyond** ACP v1, all as data:
 
 - `markers` — a list of functions that recognise a vendor `session/update`
   (`compaction.marker` is the first one) and return typed events instead of
@@ -58,7 +58,7 @@ options) stays in **its** wrapper's spec. `src/transport/` holds none.
 `@dirijen/adapter-agy` and `@dirijen/adapter-opencode` (`opencodeAcpSpec`) are
 worked examples.
 
-Depends on `@dirijen/protocol` (using `@dirijen/protocol/adapter`) and `@dirijen/exec`.
+Depends on `@dirijen/protocol` (using `@dirijen/protocol/adapter`), `@dirijen/adapter-utils`, and `@dirijen/platform`.
 
 ```bash
 bun run test     # tsc (strict) + bun test: negotiation, handshake models, RPC/inbound/handshake, native sessions, and long-lived sessions

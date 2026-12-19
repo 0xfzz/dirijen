@@ -4,12 +4,13 @@ A lightweight Dirijen Web plugin that adds a miniature interactive aquarium to t
 
 ## Features
 
-- **Three species with distinct movement & states:**
+- **Four species with distinct movement & states:**
   - **Fish:** Swim fluidly with smooth steering, turning flips, and wagging tails.
   - **Crabs:** Scuttle along the sandy seabed floor with animated legs and reactive pincers.
   - **Jellyfish:** Glide via rhythmic bell contractions and trailing tentacles.
+  - **Seahorses:** Drift gently upright along the reef flora with curled tails.
 - **Lush swaying underwater flora:**
-  - Kelp stalks with leaves, seagrass clusters, branching reef coral, sea anemones, and seabed pebbles frame the seabed behind the creatures.
+  - Kelp stalks with leaves, seagrass clusters, branching reef coral, sea fans, sea anemones, and seabed pebbles frame the seabed behind the creatures.
 - **Persistent shared state across sessions:**
   - All sessions and panes share one continuous aquarium state (preserving creature positions, hunger levels, active pellets, and sea plants) with lightweight local storage snapshots across reloads.
 - **Hunger & interactive feeding:**

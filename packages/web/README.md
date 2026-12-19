@@ -3,12 +3,12 @@
 The Dirijen **web chat UI**: a browser app for driving coding-agent harnesses (Claude
 Code, Codex, OpenCode, Antigravity, and Pi), plus the `Bun.serve` + `Hono` server that feeds it.
 
-It is a *consumer* of [`@dirijen/protocol`](../core), exactly as an orchestrator would be.
+It is a *consumer* of [`@dirijen/protocol`](../protocol), exactly as an orchestrator would be.
 It adds no harness knowledge of its own.
 
 ## The three jobs
 
-In the PRD's order (`prds/07-prd/09-architecture.md` §9.2), and nothing else:
+In order ([`ARCHITECTURE.md`](../../ARCHITECTURE.md)), and nothing else:
 
 1. **host one core instance** — `createDirijen()` once per server;
 2. **expose core over HTTP + SSE** — a *mechanical* 1:1 mapping of interface B onto
@@ -79,8 +79,8 @@ packages/web/
 ├─ bench/                     local benchmark suites (`bun run bench`: bundle, server, state-sse, engines, browser, memory)
 ├─ scripts/dev-fixture.ts     local dev launcher backed by test/fixtures/spec.ts
 ├─ scripts/lint-shadcn.ts     enforces shadcn primitives, tokens, icons, and gallery coverage
-├─ src/server/                Hono router (`router.ts`, `wire.ts`, `routes/*`), `http-server.ts`, `client-state.ts`, `state/*` (`workspace-service`, `pane-service`, `sqlite-db`), `files/*`, `git/*`, `plugins/*`, log-buffer, transcript-markdown
-├─ src/client/                React app: `main.tsx`, `shell.tsx`, `attention/`, `auth/`, `composer/`, `display/`, `files/` (with `previewers/` + Flyfish universal viewer), `gallery/`, `git/`, `hooks/`, `lib/`, `panels/`, `plugins/`, `pwa/`, `sidebar/`, `styles/`, `theme/`, `thread/` (with multi-pane tabs/grid + CWD/git context bar), `transcript/`
+├─ src/server/                Hono router (`router.ts`, `wire.ts`, `routes/*`), `http-server.ts`, `auth/`, `harnesses/`, `harness-registry.ts`, `builtin-tools.ts`, `caches.ts`, `policy-file.ts`, `security-headers.ts`, `static.ts`, `client-state.ts`, `state/*` (`workspace-service`, `pane-service`, `sqlite-db`), `files/*`, `git/*`, `plugins/*`, `shared/`, log-buffer, transcript-markdown
+├─ src/client/                React app: `main.tsx`, `shell.tsx`, `assets/`, `attention/`, `auth/`, `components/`, `composer/`, `coordination/`, `display/`, `files/` (with `previewers/` + Flyfish universal viewer), `gallery/`, `git/`, `harnesses/`, `hooks/`, `lib/`, `panels/`, `plugins/`, `pwa/`, `router/`, `settings/`, `sidebar/`, `styles/`, `theme/`, `thread/` (with multi-pane tabs/grid + CWD/git context bar), `transcript/`
 ├─ public/                    build output (`index.html`, `app.js`, `app.js.map`, `globals.css`, `theme-init.js`, `manifest.webmanifest`, `sw.js`, `icons/`, `chunks/`, `file-viewer/`), served at runtime
 └─ test/                      lint:ui + build + tsc + unit/server/wire-parity/perf-guard/git-file/multi-pane/responsive/Chromium CDP E2E tests
 ```
@@ -115,12 +115,12 @@ never cached. Registration is skipped for the `--watch` build.
 
 ## Interface C & UI surfaces
 
-100 HTTP/SSE routes mounted across 16 route modules through `src/server/wire.ts` and `src/server/routes/*`.
+141 HTTP/SSE routes mounted across 18 route modules through `src/server/wire.ts` and `src/server/routes/*`.
 Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
 which explicitly exempts utility/client-owned routes for `/api/health`, `/api/auth/*`,
 `/api/logs*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`,
 drafts/history, and `/api/plugins/*`, adding `POST /api/plugins/:id/reload` and `GET/PUT/DELETE /api/plugins/:id/kv`;
-the nine harness control-plane routes in `/api/adapters/*` are held to the same rule one level up —
+harness control-plane routes in `/api/adapters/*` (19 total) are held to the same rule one level up —
 each must call the host's `AdapterHarnessManager`). Notable additions beyond basic session CRUD include
 `POST /api/auth/{login,refresh,logout}` and `GET /api/auth/status`, `GET/POST/PATCH/DELETE /api/panes*`,
 `POST /api/sessions/resume-native` (`importNative`), `GET /api/sessions/:id/history` (`nativeHistory`),
@@ -154,7 +154,7 @@ Key UI workflows in `src/client/`:
 
 Visually consistent with the reference `pi-web-minimal` UI (`pi-workflow-extensions/web`),
 and deliberately **not** dependent on it. The tokens (`src/client/styles/globals.css`),
-the 22 shadcn primitives, the theme module and its pre-paint script are copied so the
+the 25 shadcn primitives, the theme module and its pre-paint script are copied so the
 two apps share a design language without sharing a codebase. `bun run lint:ui` enforces
 strict use of `@dirijen/web-sdk/ui` primitives, semantic CSS tokens, `@phosphor-icons/react`
 icons, and gallery coverage across `src/client/`.
@@ -181,7 +181,7 @@ and `packages/runtime` have none).
 bun run lint:ui    # enforce shadcn primitives, tokens, and icons
 bun run build      # rebuild public/ before running browser tests
 bun run typecheck
-# Run individual node:test integration/E2E suites or pure bun:test suites:
+# Run individual integration/E2E suites with bun test:
 bun test --timeout 60000 test/e2e.test.ts
 DIRIJEN_REQUIRE_E2E=1 bun test --timeout 60000 test/e2e.test.ts
 ```
@@ -207,9 +207,10 @@ parity guard.
 |---|---|
 | [`docs/00-index.md`](./docs/00-index.md) | Documentation index for `@dirijen/web`. |
 | [`docs/01-architecture.md`](./docs/01-architecture.md) | Microkernel composition, boundaries (`R1`–`R4`), server modules, and client feature layout. |
-| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (108 routes across 16 modules), SSE framing, wire parity, and plugin routing. |
+| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (141 routes across 18 modules), SSE framing, wire parity, and plugin routing. |
 | [`docs/03-security-and-ops.md`](./docs/03-security-and-ops.md) | Auth (`scrypt`, HS256 JWT, rotating refresh), CSP/headers, SQLite schema, CLI/env flags, and testing. |
 | [`docs/04-ui-and-design-system.md`](./docs/04-ui-and-design-system.md) | Design system tokens, `@layer dirijen-plugins`, `lint-shadcn.ts`, `/__ui-gallery`, Display IR, and `/plugins`. |
+| [`docs/05-remote-deployment.md`](./docs/05-remote-deployment.md) | Latency-first proxy/CDN contract for remote access and single-request bootstrap. |
 
 ## Deliberately not here
 

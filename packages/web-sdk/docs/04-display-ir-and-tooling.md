@@ -4,8 +4,8 @@
 
 Plugins render rich, theme-consistent content across host surfaces without re-implementing layout, badges, collapsibles, or error containment by emitting declarative `DisplayUnit` trees from a `DisplayTranslator`.
 
-- **Domains (`DisplayDomain`):** `'transcript.block'`, `'transcript.message'`, `'attention.request'`, `'file.preview'`, `'git.change'`, `'tool.change'`, `'sidebar.session'`, `'sidebar.workspace'`, `'inspector.section'`, `'log.entry'`, and custom `'plugin.<name>'`.
-- **Surfaces (`DisplaySurface`):** `'transcript'`, `'attention'`, `'inspector'`, `'sidebar'`, `'file-preview'`, `'modal'`, `'toast'`, `'status-bar'`.
+- **Domains (`DisplayDomain`):** `'transcript.block'`, `'transcript.message'`, `'attention.request'`, `'file.preview'`, `'git.change'`, `'tool.change'`, `'sidebar.session'`, `'sidebar.workspace'`, `'inspector.section'`, `'settings.harness'`, `'settings.plugin'`, `'log.entry'`, `'coordination.participant'`, `'coordination.message'`, `'coordination.run'`, `'coordination.state'`, `'coordination.channel'`, `'coordination.workspace'`, and custom `'plugin.<name>'`.
+- **Surfaces (`DisplaySurface`):** `'transcript'`, `'attention'`, `'inspector'`, `'sidebar'`, `'file-preview'`, `'modal'`, `'toast'`, `'status-bar'`, `'crew-stage'`, `'crew-dock'`.
 - **Translator Chain (`DisplayAdapter`):** Translators filter by `domains`, `kinds`, `surfaces`, and optional `match(input)`, sort by `priority` descending then `id` ascending (`orderTranslators`), and receive `(input, next, sdk)`. Calling `next(modified?)` delegates down the chain (default priority `0` belongs to built-in host translators). Inside `SessionPane`, `@dirijen/web`'s `DisplaySessionProvider` enriches `input.context.session` when omitted. Any throwing translator is skipped safely so rendering degrades to the next link.
 - **`DisplayUnit` & `DisplayNode`:**
   - Envelope: `title`, `subtitle`, `tone` (`'neutral' | 'info' | 'success' | 'warning' | 'danger'`), `collapsible`, `badge`, `body`, `actions` (invoking `onSelect(ctx)`), `meta`.

@@ -242,5 +242,5 @@ That is how `agy` is supported (`packages/adapter-agy/src/agy.ts`), verified by
 | C15 | an answer from inside the session is rejected |
 | C16 | `cancelled` and `rejected` stay distinguishable |
 
-`test/attention.test.ts` drives C12–C16 against a fake harness. A worked,
+`packages/runtime/test/attention.test.ts` drives C12–C16 against a fake harness. A worked,
 **verified** live loop (agy) is in [`@dirijen/adapter-agy`'s README](../../../adapter-agy/README.md).

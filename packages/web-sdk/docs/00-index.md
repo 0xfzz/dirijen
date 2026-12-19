@@ -25,5 +25,5 @@ Reference manual for the shared contract surface, plugin lifecycle, generalized 
 | `@dirijen/web-sdk/client/hooks` / `/*` | `src/client/hooks/*.ts` | No (React layout & viewport hooks) |
 | `@dirijen/web-sdk/client/runtime/responsive` | `src/client/runtime/responsive.ts` | Yes (viewport breakpoint constants & media queries) |
 | `@dirijen/web-sdk/client/plugins/react` | `src/client/plugins/react-context.ts` | No (`PluginProvider`, `usePluginSdk`, `ScopeProvider`, `useScope`, `useHostStore`, `useExtensionContributions`, `usePluginSettings`, `usePluginStorage`) |
-| `@dirijen/web-sdk/server` | `src/server/index.ts` | Yes (Node/Hono server context, lifecycle FSM, resolver, typed hooks / `executeHookedOperation`, valibot `v`) |
+| `@dirijen/web-sdk/server` | `src/server/index.ts` | Yes (Bun/Hono server context, lifecycle FSM, resolver, typed hooks / `executeHookedOperation`, valibot `v`) |
 | `@dirijen/web-sdk/dev` | `src/dev/index.ts` | Yes (`Bun.build` bundler, Tailwind compilation, `watchPlugin`, AST UI linter) |

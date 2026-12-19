@@ -48,7 +48,7 @@ Instead of per-widget escape hatches, Dirijen organizes host extensibility aroun
 
 ## Discovery & Load-Order Resolution (`src/plugins/resolver.ts`)
 
-1. The host scans 4 precedence tiers (highest precedence wins on duplicate IDs): `builtin` &rarr; CLI `--plugin` / `DIRIJEN_WEB_PLUGIN_DIRS` &rarr; workspace (`./plugins`, `./.dirijen/plugins`) &rarr; user (`~/.dirijen/plugins`).
+1. The host scans 4 precedence tiers (highest precedence wins on duplicate IDs): `builtin` &rarr; CLI `--plugin` / `DIRIJEN_WEB_PLUGIN_DIRS` &rarr; workspace (`./plugins`, `./.ansambel/plugins`) &rarr; user (`~/.dirijen/plugins`).
 2. `resolvePluginOrder()` orders plugins purely from manifest data without executing plugin code:
    - Layer rank tiers (`LAYER_RANK`: `kernel: 0`, `builtin: 1`, `harness: 2`, `user: 3`, `override: 4`).
    - Kahn topological sort over `requires` (hard) and `after` / `before` (soft).

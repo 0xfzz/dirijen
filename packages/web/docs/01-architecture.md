@@ -34,13 +34,14 @@ Neither `@dirijen/web` nor external plugins import each other. Both depend inwar
 | Path | Responsibility |
 |---|---|
 | `src/server/wire.ts`, `router.ts`, `http.ts` | Hono app composition, error serialization (`HttpError` re-exported from `@dirijen/web-sdk/server`), and route-module mounting (`WireModule`) |
-| `src/server/routes/*.ts` | 16 cohesive REST/SSE route modules (108 routes total) plus schema/hook helpers (`session-schemas.ts`, `hook-seams.ts`) |
+| `src/server/routes/*.ts` | 18 cohesive REST/SSE route modules (141 routes total, incl. `coordination.ts` and `recall.ts`) plus helper modules (`coordination-mentions.ts`, `hook-seams.ts`, `native-session-search.ts`, `prompt-context.ts`, `session-schemas.ts`) |
+| `src/server/harnesses/` | Multi-tier harness discovery, managed install storage, and hot-reload manager |
 | `src/server/files/` | Session-scoped file access (`files.ts`, `files-policy.ts`), `fs-safety.ts` containment guards, and `attachments.ts` |
 | `src/server/git/` | Hardened git CLI runner (`git-runner.ts`), Changes panel service (`git-panel.ts`), and worktree management (`git-worktree.ts`) |
 | `src/server/plugins/` | Four-tier `discovery.ts`, `manager.ts`, `scoped-db.ts`, SQLite lifecycle `store.ts`, and `events.ts` SSE bridge |
 | `src/server/state/` | `sqlite-db.ts`, normalized stores (`store.ts`, `workspace-service.ts`, `pane-service.ts`, `attachment-correlator.ts`) |
-| `src/server/auth.ts`, `security-headers.ts`, `static.ts` | Scrypt/JWT/refresh-token auth, CSRF guard, CSP/security headers, and confined static serving |
-| `src/server/client-state.ts`, `harness-registry.ts`, `log-buffer.ts`, `transcript-markdown.ts` | Client-owned persistence, harness registry, 1,000-entry stderr ring buffer, and markdown export |
+| `src/server/auth/` & `src/server/auth.ts`, `security-headers.ts`, `static.ts` | Scrypt/JWT/refresh-token auth, CSRF guard, CSP/security headers, and confined static serving |
+| `src/server/builtin-tools.ts`, `caches.ts`, `client-state.ts`, `harness-registry.ts`, `log-buffer.ts`, `transcript-markdown.ts` | Built-in harness tool registry, shared caches, client-owned persistence, harness registry, 1,000-entry stderr ring buffer, and markdown export |
 
 ## Client Structure (`src/client/`)
 
@@ -49,7 +50,7 @@ The React application builds with `build.mjs` (`Bun.build` + `@tailwindcss/cli`)
 | Path | Responsibility |
 |---|---|
 | `src/client/main.tsx` | Host module shim (`globalThis.__DIRIJEN_HOST__`), auth/bootstrap sequencing (`bootstrapPlugins` + live `plugin.lifecycle` hot-reload), top-level page routing (`/` chat shell + self-hosted `/plugins` & `/__ui-gallery` + plugin `overlayPage` contributions), `<Overridable id="app.login">` and `<Overridable id="app.root">` |
-| `src/client/shell.tsx` | Responsive three-pane layout (`sidebar`, `thread`, `panels`), `<ScopeProvider scope={{ kind: 'app' }}>`, global `KeybindingRegistry` shortcuts (`use-shell-shortcuts.ts`), `<Slot id="shell.banner">`, `<Overridable>` layout regions |
+| `src/client/shell.tsx` | Responsive three-pane layout (`sidebar`, `thread`, `panels`), `<ScopeProvider scope={{ kind: 'app' }}>`, global `KeybindingRegistry` shortcuts (`hooks/use-shell-effects.ts`), `<Slot id="shell.banner">`, `<Overridable>` layout regions |
 | `src/client/composer/` | Prompt input (`composer.tsx`), `<ScopeProvider scope={{ kind: 'textBuffer' }}>` with `TextBufferCapabilityToken`, self-hosted slash/`@file` completion providers (`ExtensionPoints.completionProvider`), `<ActionBar>` / `<ActionMenuItems>` menus, `<Overridable id="composer.root">`, `<Slot>` composer slots, `sdk.composer.loadPrompt` dispatch, and `composer.interceptSubmit` execution |
 | `src/client/sidebar/` | Workspace-grouped session list with OKLab workspace surface accents (`workspace-tone.ts`), `Panes` (`sidebar.view` extension point), `<ActionMenuItems>` action/footer/session menus, drag-and-drop reassignment, workspace/worktree dialogs, session filter/sort plugin extensions |
 | `src/client/thread/` | `thread-pane.tsx` & `session-pane.tsx` (`<ScopeProvider>` + `HostStore` sync), `workspace-pane-bar.tsx`, `pane-grid.tsx`, `pane-slot-cell.tsx`, `split-candidates.ts`, `use-pane-swipe.ts`, `cwd-context-pill.tsx`, `panes.ts`, `pane-template-registry.ts`, `thread-header.tsx` (`<ActionMenuItems location="thread.header.menu" />`), `transcript-view.tsx`, inline attention strip, onboarding, event folding (`fold.ts`), `controls/`, `new-session/` |
@@ -57,6 +58,8 @@ The React application builds with `build.mjs` (`Bun.build` + `@tailwindcss/cli`)
 | `src/client/files/`, `src/client/git/` | File tree & self-hosted `ExtensionPoints.filePreviewer` registry (`previewers/`: code/JSON, CSV, Markdown, media, image, archive, email, hex, lazy `pdfjs-dist` behind `universal-viewer-port.ts`) and Git diff/history panels |
 | `src/client/transcript/`, `src/client/attention/` | Transcript block renderers + tool file-change extractors, interactive attention cards |
 | `src/client/display/` | Built-in `DisplayTranslator` adapters across all `DisplayDomain`s, `DisplaySessionProvider` (`session` propagation into `DisplayTarget` context), and `DisplayRenderEnhancers` wiring (`renderer.tsx`) |
-| `src/client/plugins/` | Runtime client plugin loader (`bootstrap.ts` with `?rev=` cache-busting & SSE `plugin.lifecycle` hot-reload/enable/disable/reorder, lazy `host-globals.ts` `__DIRIJEN_HOST__` + `@phosphor-icons/react/lib/context` bridge, `builtin-extensions.tsx`, `?safeMode=1`, `?plugins=`) and self-hosted `/plugins` Manager overlay page (`manager-page.tsx`) |
+| `src/client/coordination/`, `src/client/harnesses/`, `src/client/settings/` | Multi-agent coordination views (activity, crew stage/dock, participant tree/detail, runs, state), Settings → Harnesses control plane, and Settings dialogs/panes |
+| `src/client/router/`, `src/client/components/` | Client path router and shared app-level components |
+| `src/client/plugins/` | Runtime client plugin loader (`bootstrap.ts` with `?rev=` cache-busting & SSE `plugin.lifecycle` hot-reload/enable/disable/reorder, lazy `host-globals.ts` `__DIRIJEN_HOST__` + `@phosphor-icons/react/lib/context` bridge, `plugin-card.tsx`, `plugin-install-card.tsx`, `plugin-settings-schema.ts`, `use-plugins-manager.ts`, `?safeMode=1`, `?plugins=`) and self-hosted `/plugins` Manager overlay page (`manager-page.tsx`); built-in pages and extractors register in `main.tsx` and `transcript/change-extractors/extractors.ts` |
 | `src/client/hooks/`, `lib/`, `theme/`, `gallery/` | App state sync, `event-hub.ts`, `use-git-context.ts`, shared client utilities & cached/lazy engines (`marked`, `diff`, `papaparse`, `@speed-highlight/core`), themes, `/__ui-gallery` |
 | `bench/` | Local benchmark suites (`bun run bench`) & performance guard tests (`test/perf-regression-guards.test.ts`) |

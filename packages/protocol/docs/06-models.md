@@ -226,7 +226,7 @@ learnings.
 
 Synthetic harnesses that share **no** conventions with each other or with any
 real one, driven through the same code. A fake `defineAdapter` fixture lives in
-core's `test/models.test.ts` (testing selection, per-turn override, `MODEL_UNKNOWN`,
+core's `packages/runtime/test/models.test.ts` (testing selection, per-turn override, `MODEL_UNKNOWN`,
 `MODEL_UNSUPPORTED`, and persistence across restart), while `macp` lives in `@dirijen/acp`'s
 `test/models.test.ts`:
 

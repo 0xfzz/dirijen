@@ -46,10 +46,12 @@ await dirijen.close();
 | `@dirijen/platform` | concrete `createCtx`, `SqlDriver`, and runtime-portable SQLite drivers |
 | `@dirijen/adapter-utils` | shared helper utilities and `BaseSpec` types for wrappers and toolkits |
 | `@dirijen/runtime` | the harness-agnostic engine (`createDirijen`, sessions, FSM, bus, attention, policy, transcript, store, recall) |
+| `@dirijen/coordination` | composable multi-agent coordination primitives |
 | `@dirijen/exec` | wrapper-side toolkit and `defineExecAdapter` builder for stdio/NDJSON CLIs |
 | `@dirijen/acp` | wrapper-side toolkit for harnesses that speak ACP. **Not** part of the protocol |
 | `@dirijen/cli` | CLI client (`dirijen`), `runOnce`, and contract conformance runner |
 | `@dirijen/web` | web chat UI (`dirijen-web`), HTTP + SSE server, and React app |
+| `@dirijen/web-sdk` | shared contracts, Display IR, UI kit, and plugin SDK for `@dirijen/web` |
 | `@dirijen/adapter-claude` | wraps Claude Code (exec spec + stdio control channel) |
 | `@dirijen/adapter-codex` | wraps Codex (`codex app-server` and one-shot `codex exec`) |
 | `@dirijen/adapter-opencode` | wraps OpenCode (`opencode acp` and one-shot `opencode run`) |
@@ -141,7 +143,7 @@ The `packages/runtime/test/*.property.test.ts` files are executable invariants, 
 | [AGENTS.md](./AGENTS.md) | **the boundary**: what belongs in the protocol and what doesn't |
 | [01 — Concepts](./docs/01-concepts.md) | the mental model, the patterns, the source layout |
 | [02 — API reference](./docs/02-api.md) | interface B: every method, the event stream, error codes |
-| [03 — The adapter contract](./docs/03-adapter-contract.md) | interface A, the 28 frozen events, conformance, harness agnosticism |
+| [03 — The adapter contract](./docs/03-adapter-contract.md) | interface A, the 29 frozen events, conformance, harness agnosticism |
 | [04 — Exec specs (T1, `@dirijen/exec`)](./docs/04-adapters.md) | every spec key, with examples |
 | [05 — Lifecycle & attention](./docs/05-lifecycle-and-attention.md) | the state machine, attention, the policy engine |
 | [06 — Models](./docs/06-models.md) | listing, selecting, validating, recording |

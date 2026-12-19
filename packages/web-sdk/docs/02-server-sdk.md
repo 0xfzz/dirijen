@@ -50,7 +50,10 @@ Handlers have signature `(payload, next) => Promise<payload>`. Calling `next(mod
 | `attachment.beforeUpload`, `attachment.afterUpload`, `attachment.beforeDelete`, `attachment.afterDelete` | Attachment upload and deletion (`routes/attachments.ts`) |
 | `policy.beforeUpdate`, `policy.afterUpdate` | Runtime approval policy updates (`POST /api/policy`, `POST /api/policy/load`) |
 | `fs.beforeCreateDir`, `fs.afterCreateDir` | Server directory creation (`POST /api/fs/dirs`) |
-| `plugin.beforeInstall`, `plugin.afterInstall`, `plugin.beforeEnable`, `plugin.afterEnable`, `plugin.beforeDisable`, `plugin.afterDisable`, `plugin.beforeReorder`, `plugin.afterReorder`, `plugin.beforeUpdateSettings`, `plugin.afterUpdateSettings`, `plugin.beforeUninstall`, `plugin.afterUninstall` | Plugin control-plane lifecycle (`routes/plugins.ts`) |
+| `plugin.beforeInstall`, `plugin.afterInstall`, `plugin.beforeEnable`, `plugin.afterEnable`, `plugin.beforeDisable`, `plugin.afterDisable`, `plugin.beforeReload`, `plugin.afterReload`, `plugin.beforeReorder`, `plugin.afterReorder`, `plugin.beforeUpdateSettings`, `plugin.afterUpdateSettings`, `plugin.beforeUninstall`, `plugin.afterUninstall` | Plugin control-plane lifecycle (`routes/plugins.ts`) |
+| `adapter.before*`, `adapter.after*` (`Install`, `Enable`, `Disable`, `Reload`, `Probe`, `Login`, `UpdateSettings`, `Uninstall`, `IntegrationInstall`) | Managed harness & built-in tool control-plane lifecycle (`routes/adapters.ts`) |
+| `sessions.beforeSearch`, `sessions.afterSearch`, `sessions.beforeRecall`, `sessions.afterRecall`, `sessions.beforeView`, `sessions.afterView`, `recall.beforeInject`, `recall.afterInject` | Session search, recall, view shaping, and prompt-recall injection (`routes/sessions.ts`, `routes/recall.ts`) |
+| `coord.before*`, `coord.after*` (`Spawn`, `Message`, `Integrate`, `Cancel`, `RunCreate`, `StateWrite`, `StateDelete`, `CatalogUpsert`, `CatalogRemove`), `coord.onSettled`, `coord.beforeEscalate`, `coord.onRunClosed` | Multi-agent coordination lifecycle (`routes/coordination.ts`) |
 | `messages.beforeRespond` | Message list response shaping (`GET /api/sessions/:id/messages`) |
 | `events.onPublish` | SSE stream item publication (`GET /api/events`) |
 | `plugin.<id>.<event>` | Plugin-defined namespaced custom hooks |

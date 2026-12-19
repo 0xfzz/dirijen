@@ -57,7 +57,7 @@ Everything in this package serves these four, and nothing else:
 | # | Unified | Why it must be core's, not the caller's |
 |---|---|---|
 | 1 | **One contract** (interface A) | Adding a harness is a new adapter, never a change here. See [03](./03-adapter-contract.md). |
-| 2 | **One event stream** | One ordered, replayable `AsyncIterable` of 28 frozen event types, whatever the transport. |
+| 2 | **One event stream** | One ordered, replayable `AsyncIterable` of 29 frozen event types, whatever the transport. |
 | 3 | **One session model** | A single 8-state FSM (`starting`, `idle`, `working`, `blocked`, `cancelled`, `exited`, `errored`, `unknown`) with one set of legal operations. |
 | 4 | **One transcript** | `messages()` folds the event log into a chat thread — a *projection*, so a UI can reopen it without re-running the harness. |
 
@@ -99,7 +99,8 @@ Plus two habits that matter as much as the patterns:
 wrapper packages ─▶ @dirijen/protocol/adapter        (never protocol internals)
 runtime ─▶ @dirijen/protocol                         (types and pure helpers only)
 protocol ─✗─ node:*, bun:*, any package import   ← packages/protocol/test/purity.test.ts
-protocol/src/, runtime/src/ & exec/src/ ─✗─ any harness name or comment
+protocol/src/, runtime/src/, exec/src/, coordination/src/, acp/src/,
+protocol/test/ & runtime/test/ ─✗─ any harness name or comment
                                                     ← packages/exec/test/agnostic.test.ts
 ```
 
@@ -145,10 +146,12 @@ src/
 │   attention.ts        AttentionRequest / 7 kinds / 8 outcomes / Acceptance
 │   commands.ts         slash commands as metadata + name validation
 │   ctx.ts              AdapterCtx *interface* (the injected-I/O port)
-│   events.ts           the 28 frozen AgentEvent types & 15 RuntimeEvent types
+│   events.ts           the 29 frozen AgentEvent types & 20 RuntimeEvent types
 │   index.ts            barrel export of contract types
+│   integrations.ts     built-in harness integration types
 │   mcp.ts              McpServerStatus + mergeMcpStatus
 │   message.ts          the transcript shapes (Message / 13-variant Block)
+│   recall.ts           session recall/search/view types
 │   state.ts            the 8-state HarnessState union
 │   version.ts          CONTRACT_VERSION
 │
@@ -156,14 +159,16 @@ src/
 ├─ errors.ts           DirijenError codes and typed classes
 ├─ ids.ts              branded-id guards (`as*`/`is*`) + `isRecord`
 ├─ permissions.ts      the canonical permission-mode catalog
+├─ prompt-block.ts     prompt block helpers
 └─ index.ts            interface B types (what clients import)
 ```
 
 The lifecycle that *runs* this contract — sessions, the FSM, the bus, the store,
-`project`, attention routing, policy — lives in
-[`packages/runtime/src/`](../../runtime/src): `sessions/`, `fsm.ts`, `bus.ts`,
-`store.ts`, `transcript.ts`, `policy.ts`, `attention.ts`, `runtime.ts`,
-`facade.ts`, and `registry.ts`. The concrete `AdapterCtx` implementation
+`project`, attention routing, policy, recall — lives in
+[`packages/runtime/src/`](../../runtime/src): `sessions/`, `views/`, `fsm.ts`, `bus.ts`,
+`store.ts`, `store-migrate.ts`, `store-validators.ts`, `transcript.ts`, `policy.ts`,
+`attention.ts`, `recall.ts`, `recall-runtime.ts`, `redact.ts`, `ring-buffer.ts`,
+`defaults.ts`, `runtime.ts`, `facade.ts`, and `registry.ts`. The concrete `AdapterCtx` implementation
 (`createCtx`, `ctx/{env,fs,process,process-info}.ts`) and the SQLite drivers
 behind the interfaces above live in
 [`packages/platform/src/`](../../platform/src).

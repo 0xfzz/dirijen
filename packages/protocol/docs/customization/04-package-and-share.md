@@ -130,11 +130,11 @@ export const museAdapter = createMuseAdapter({ binary: '/opt/muse/bin/muse' });
 
 ## 5. Working on the two packages together
 
-In this repo, npm **workspaces** do the linking:
+In this repo, Bun **workspaces** do the linking:
 
 ```jsonc
 // package.json (repository root)
-{ "workspaces": ["packages/*"] }
+{ "workspaces": ["packages/*", "plugins/*"] }
 ```
 
 which creates `node_modules/@dirijen/protocol -> ../../packages/protocol`. So
@@ -153,7 +153,7 @@ const dirijen = await createDirijen({ adapters: [exampleAdapter] });
 The same pattern outside a monorepo:
 
 ```bash
-npm link ../my-dirijen-muse      # or: "dependencies": { "@me/dirijen-muse": "file:../…" }
+bun link ../my-dirijen-muse      # or: "dependencies": { "@me/dirijen-muse": "file:../…" }
 ```
 
 ---

@@ -77,7 +77,7 @@ Then open **Settings → Harnesses → Install**.
 
 ## Plugins
 
-Workspace plugins live under [`plugins/`](plugins), including `example-stats`, `pickaxe-hammer`, `quick-prompt`, and `virtual-browser`. Scaffold a new one with:
+Workspace plugins live under [`plugins/`](plugins), including `aquarium`, `example-stats`, `pickaxe-hammer`, `quick-prompt`, and `virtual-browser`. Scaffold a new one with:
 
 ```bash
 bun run plugin:create -- <id>

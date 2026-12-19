@@ -10,26 +10,29 @@ packages/web-sdk/
 ├─ tsconfig.json
 ├─ docs/                reference manual ([`00-index.md`](./docs/00-index.md))
 ├─ scripts/
+│  ├─ create-adapter.mjs scaffold CLI (`bun run adapter:create` from repo root)
+│  ├─ dev-adapter.mjs   adapter dev validation/watch CLI (`bun run adapter:dev`)
 │  ├─ create-plugin.mjs scaffold CLI (`bun run plugin:create` from repo root)
 │  └─ dev-plugin.mjs    dev watch/rebuild + live host reload CLI (`bun run plugin:dev`)
 ├─ template/            starter TSX/TS plugin template copied by `create-plugin.mjs`
 ├─ test/                unit tests (`bun run typecheck && bun test test/*.test.ts`)
 └─ src/
    ├─ index.ts          isomorphic contracts, Display IR types, manifest vocabulary, `createExtensionPoint`
-   ├─ contracts/        shared wire & domain types (`api.ts`, `plugins.ts`, `adapters.ts`, `file-kind.ts`, `git-types.ts`, `prompt-reference.ts`)
+   ├─ adapters/         adapter manifest schema and helpers
+   ├─ contracts/        shared wire & domain types (`api.ts`, `plugins.ts`, `adapters.ts`, `coordination.ts`, `coordination-mentions.ts`, `file-kind.ts`, `git-types.ts`, `prompt-block.ts`, `prompt-reference.ts`)
    ├─ shared/           `ExtensionPoint` registry (`extension-registry.ts`), `HttpError`, settings validation
    ├─ display/          Display IR types & translator adapter registry
    ├─ plugins/          manifest schema, trust policy, lifecycle FSM, topological load-order resolver
-   ├─ server/           Node/Hono plugin server context, `ctx.log`, `ServerHookPipeline` / `executeHookedOperation`, HTTP errors, settings, SSE
+   ├─ server/           Bun/Hono plugin server context, `ctx.log`, `ServerHookPipeline` / `executeHookedOperation`, HTTP errors, settings, SSE
    ├─ dev/              `buildPlugin()` / `watchPlugin()` (standalone Tailwind v4 CSS + `__DIRIJEN_HOST__` shim + `@layer`) and `lintPluginUi()`
    ├─ client/
-   │  ├─ api/           segmented interface-C HTTP/SSE API ports (`panes.ts`, `plugins.ts`, `sessions.ts`, `workspaces.ts`, ...)
+   │  ├─ api/           segmented interface-C HTTP/SSE API ports (`coordination.ts`, `panes.ts`, `plugins.ts`, `sessions.ts`, `workspaces.ts`, ...)
    │  ├─ hooks/         React viewport & layout hooks (`@dirijen/web-sdk/client/hooks`, `@dirijen/web-sdk/client/hooks/*`)
    │  ├─ plugins/       `ClientPluginSdk`, `ExtensionPoints`, `ScopeTree`, `CommandBus`, `KeybindingRegistry`, `ActionContribution`, `HostStore`, `PluginStorage`
    │  └─ runtime/       transport, error formatting, storage, viewport & shell layout persistence
    └─ ui/
-      ├─ components/    13 shared composites + `ui/` (22 shadcn primitives)
-      ├─ lib/           `utils.ts` (`cn`, `resolvePortalContainer`) & `format.ts`
+      ├─ components/    14 shared composites + `ui/` (25 shadcn primitives)
+      ├─ lib/           `utils.ts` (`cn`, `resolvePortalContainer`), `format.ts`, `control-classes.ts`, & `schema-validation.ts`
       ├─ styles/        `plugin-tokens.css` (standalone `@theme` & variant mappings for external plugin CSS builds)
       └─ runtime/       `DisplayRenderer`, `<Slot />`, `<Overridable />`, `<ActionBar />`, `<ActionMenuItems />`, `<ScopeProvider />`, `PluginErrorBoundary`
 ```

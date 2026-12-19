@@ -7,7 +7,7 @@ The two things every harness has and nobody agrees on: **what state am I in?** a
 
 ## 1. The state machine
 
-Eight states. Transitions are **data** in `core/fsm.ts` — not nested `if`s — and an
+Eight states. Transitions are **data** in `packages/runtime/src/fsm.ts` — not nested `if`s — and an
 illegal transition throws in dev and logs in prod, so a bug in an adapter shouts
 during development and degrades quietly on a user's machine.
 
@@ -237,7 +237,7 @@ Unanswered attention applies `onNoAnswer` **immediately**:
 
 Answering without a human. Two jobs, kept separate:
 
-1. **Decide intent** — "is this an allow or a deny?" (`core/policy.ts`)
+1. **Decide intent** — "is this an allow or a deny?" (`packages/runtime/src/policy.ts`)
 2. **Bind to a native option** — map the decision onto a concrete
    `AttentionOption` via its harness-native id (the router; the adapter's business)
 
@@ -306,7 +306,7 @@ When nothing matches and a wildcard was refused, the `reason` names **why**
 
 | Concern | File |
 |---|---|
-| states, transitions | `core/fsm.ts` |
-| the router: idempotency, generation, first-wins | `core/attention.ts` |
-| rules, restrictiveness, chaining guard | `core/policy.ts` |
-| promptable guards, `endedState` / attention binding, turn loop | `core/session/guards.ts`, `core/session/turn.ts`, `core/sessions.ts` |
+| states, transitions | `packages/runtime/src/fsm.ts` |
+| the router: idempotency, generation, first-wins | `packages/runtime/src/attention.ts` |
+| rules, restrictiveness, chaining guard | `packages/runtime/src/policy.ts` |
+| promptable guards, `endedState` / attention binding, turn loop | `packages/runtime/src/sessions/session/guards.ts`, `packages/runtime/src/sessions/session/turn.ts`, `packages/runtime/src/sessions/sessions.ts` |

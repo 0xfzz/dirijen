@@ -45,7 +45,7 @@ skip C11   non-structured adapter declares onNoAnswer
 skip C2–C5, C9 event contract and fixture replay
         needs a live run; record real output and replay with replayMapLine
 skip C12–C17 attention and lifecycle
-        covered by packages/runtime/test/attention.test.ts (run `bun test`)
+        covered by packages/runtime/test/attention.test.ts (run `bun run test`)
 
 2/2 passed, 3 skipped
 ```
@@ -132,7 +132,7 @@ recorder command exists yet; `tee`/`>` is the recorder.)
 **2. Write a replay agent** — it pretends to be your CLI:
 
 ```js
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // test/harness/replay.mjs
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -153,7 +153,7 @@ import { defineExecAdapter } from '@dirijen/exec';
 const replaySpec = {
   ...museSpec,
   id: 'muse-replay',
-  launch: { ...museSpec.launch, argv: ['node', REPLAY, FIXTURE] },
+  launch: { ...museSpec.launch, argv: ['bun', REPLAY, FIXTURE] },
 };
 ```
 
@@ -203,10 +203,10 @@ id, a dangling flag, EPIPE — was invisible to fixtures and obvious here.
 ## 6. The CI shape
 
 ```bash
-bun test          # tsc --strict first, then bun test
+bun run test      # tsc --strict first, then bun test
 ```
 
-`bun test` runs the **typecheck before the tests**, on purpose: the code had never
+`bun run test` runs the **typecheck before the tests**, on purpose: the code had never
 been typechecked once, and the very first `tsc` run found ten real errors, including
 a crash in one of the guard clauses. A green test run over untyped code is not green.
 

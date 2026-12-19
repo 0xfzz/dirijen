@@ -10,13 +10,13 @@ import { type AdapterSpec, defineExecAdapter, str } from '@dirijen/exec';
 export const mySpec: AdapterSpec = {
   id: 'mytool',
   name: 'My Tool',
-  argv: ['mytool', '--json'],
+  launch: { argv: ['mytool', '--json'] },
   probe: { binary: 'mytool' },
   auth: { allowed: ['api-key'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
   attention: { structured: false },
   rules: [
-    { when: (line) => line.type === 'text', emit: 'text.delta', map: (line) => ({ text: str(line.text) ?? '' }) },
-    { when: (line) => line.type === 'done', emit: 'turn.completed', map: () => ({ stopReason: 'end_turn' }) },
+    { event: 'text.delta', when: (line) => line.type === 'text', set: { text: (line) => str(line.text) ?? '' } },
+    { event: 'turn.completed', when: (line) => line.type === 'done', set: { stopReason: () => 'end_turn' } },
   ],
 };
 
@@ -29,7 +29,7 @@ export default defineExecAdapter(mySpec);
 - **Subprocess transport (`runExec`, `openExecSession`)**: spawns children with synced `PWD`, bounded stdout/stderr framing, idle timeouts, and clean process-tree teardown.
 - **Offline fixture testing (`replayMapLine`)**: feeds recorded `.ndjson` lines through a spec's `rules` without spawning a subprocess.
 - **Typed field & MCP helpers**: `get`, `str`, `num`, `obj`, `isRecord`, `uniqueModels`, `permissionModesFrom`, `pageNewestFirst`, and shared JSON/JSONC MCP config + secret-redaction helpers (`readJsonConfig`, `stripJsonc`, `normalizeMcpStatus`, `sanitizeMcpTarget`, `mcpStatusesFromRecord`).
-- **Harness-agnostic guard (`test/agnostic.test.ts`)**: scans `packages/protocol/src/`, `packages/runtime/src/`, and `packages/exec/src/` to ensure no concrete harness names leak into any of them.
+- **Harness-agnostic guard (`test/agnostic.test.ts`)**: scans `packages/protocol/src/`, `packages/runtime/src/`, `packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`, and `packages/runtime/test/` to ensure no concrete harness names leak into any of them.
 
 Depends on `@dirijen/protocol` (importing only `@dirijen/protocol/adapter`).
 

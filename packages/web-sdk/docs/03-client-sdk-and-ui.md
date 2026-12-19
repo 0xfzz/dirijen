@@ -61,7 +61,7 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 
 `@dirijen/web-sdk/client` is deliberately React-component-free so headless scripts and Bun tests can import the wire clients directly:
 
-- **`api/` (`WireClient`):** Typed HTTP/SSE ports (`adapters`, `attachments`, `attention`, `auth`, `events`, `files`, `git`, `logs`, `panes`, `policy`, `sessions`, `system`, `workspaces`).
+- **`api/` (`WireClient`):** Typed HTTP/SSE ports (`adapters`, `attachments`, `attention`, `auth`, `coordination`, `events`, `files`, `git`, `logs`, `panes`, `plugins`, `policy`, `sessions`, `system`, `workspaces`).
 - **`runtime/`:** `createHttpTransport`, `WireError`, `describeError`, `createBrowserStorage`, `responsive` (`isCompactViewport`), `shell-layout` persistence.
 - **`hooks/*` (`@dirijen/web-sdk/client/hooks` / `@dirijen/web-sdk/client/hooks/*`):** React hooks (`useCompactViewport`, `useTouchOrCompact`, `useContainerSplit`, `useKeyboardCollapseViewport`, `useShellLayout`, `useVisualViewportSync`).
 
@@ -69,6 +69,6 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 
 Exports the shared Dirijen design system:
 
-- **22 shadcn primitives (`src/ui/components/ui/`):** `Alert`, `Badge`, `Button`, `Card`, `Checkbox`, `Collapsible`, `Dialog`, `DropdownMenu`, `Input`, `Label`, `Popover`, `RadioGroup`, `ScrollArea`, `Select`, `Separator`, `Sheet`, `Skeleton`, `Switch`, `Tabs`, `Textarea`, `Toast`, `Tooltip`.
-- **13 shared composites (`src/ui/components/`):** `AttachmentStrip`, `ChoiceChips`, `CopyButton`, `EmptyState`, `FactList`, `Field`, `FolderBrowser`, `IconButton`, `OptionListItem`, `SearchInput`, `SegmentedControl`, `StatusBadge`, `ToastProvider` (`useToast`).
+- **25 shadcn primitives (`src/ui/components/ui/`):** `AgentAvatar`, `Alert`, `Badge`, `Button`, `Card` (+ `ListFrame`), `Checkbox`, `Collapsible`, `Dialog`, `DropdownMenu`, `Input`, `Kbd`, `Label`, `Popover`, `RadioGroup`, `ScrollArea`, `Select`, `Separator`, `Sheet`, `Skeleton`, `SvgCanvas`, `Switch`, `Tabs`, `Textarea`, `Toast`, `Tooltip`.
+- **14 shared composites (`src/ui/components/`):** `AttachmentStrip`, `ChoiceChips`, `CopyButton`, `EmptyState`, `FactList`, `Field`, `FolderBrowser`, `IconButton`, `OptionListItem`, `SchemaSettingsForm`, `SearchInput`, `SegmentedControl`, `StatusBadge` (+ `StatusDot`, `StatusGlyph`, `StatusTone`), `ToastProvider` (`useToast`).
 - **Utilities:** `@dirijen/web-sdk/ui/utils` (`cn`, `resolvePortalContainer`) and `@dirijen/web-sdk/ui/format` (`shortPath`, `folderName`, `formatRelativeTime`, `deriveTitleFromText`, `copyToClipboard`).
