@@ -251,10 +251,11 @@ export function UniversalPreview({
       ) : null}
 
       <div
-        ref={containerRef}
+        ref={fallbackZoom.attachContainer}
         data-ui="universal-preview-surface"
+        data-no-swipe="true"
         {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto overscroll-x-contain"
       >
         <ViewerErrorBoundary
           resetKey={sourceKey}

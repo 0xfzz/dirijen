@@ -51,7 +51,14 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                 variant={showInstallPanel ? 'secondary' : 'outline'}
                 size="sm"
                 data-ui="plugins-toggle-install"
-                onClick={() => setInstallOpen((prev) => !prev)}
+                onClick={() => {
+                  if (showInstallPanel) {
+                    setInstallOpen(false);
+                    manager.resetInstall();
+                  } else {
+                    setInstallOpen(true);
+                  }
+                }}
                 className="gap-1.5"
               >
                 <Plus size={14} aria-hidden="true" />
@@ -102,18 +109,29 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
               installError={manager.installError}
               overwriteInstall={manager.overwriteInstall}
               preview={manager.preview}
+              previewing={manager.previewing}
               installing={manager.installing}
               onInstallPathChange={manager.updateInstallPath}
               onInstallBlur={() => manager.setInstallTouched(true)}
               onOverwriteChange={manager.setOverwriteInstall}
               onRunInstall={manager.runInstall}
-              onClose={() => setInstallOpen(false)}
+              onClose={() => {
+                setInstallOpen(false);
+                manager.resetInstall();
+              }}
             />
           ) : null}
 
           <Slot id="plugins.above" context={{ manager }} />
 
-          {manager.loading ? <p className="text-ui-sm text-muted-foreground">Loading…</p> : null}
+          {manager.loading && manager.plugins.length > 0 ? (
+            <p role="status" className="text-ui-2xs text-muted-foreground">
+              Refreshing plugins…
+            </p>
+          ) : null}
+          {manager.loading && manager.plugins.length === 0 ? (
+            <p className="text-ui-sm text-muted-foreground">Loading plugins…</p>
+          ) : null}
 
           {!manager.loading && manager.plugins.length === 0 ? (
             <div className="flex">
@@ -151,6 +169,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                   attempted={manager.attemptedSettings[plugin.id] === true}
                   saving={manager.savingSettingsId === plugin.id}
                   saved={manager.savedSettingsId === plugin.id}
+                  busy={manager.busyId === plugin.id}
                   onMove={manager.movePlugin}
                   onUninstall={manager.uninstall}
                   onToggle={manager.toggle}
@@ -171,7 +190,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
 
 export function PluginsManagerPage({ onBack }: { onBack?: () => void }) {
   return (
-    <div className="min-h-dvh bg-background pt-[env(safe-area-inset-top)] text-foreground">
+    <div className="min-h-dvh bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground">
       <div className="mx-auto max-w-3xl space-y-4 p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">

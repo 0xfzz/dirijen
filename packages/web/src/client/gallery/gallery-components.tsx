@@ -31,7 +31,7 @@ import { QuestionCard } from '../attention/question-card.tsx';
 import { DisplayAdapterProvider, DisplayTarget, defaultDisplayAdapter } from '../display/adapter.tsx';
 import { DisplayRenderer } from '../display/renderer.tsx';
 import { BlockView } from '../transcript/block-view.tsx';
-import { GallerySection } from './gallery-primitives.tsx';
+import { GalleryEmptyState, GallerySection } from './gallery-primitives.tsx';
 
 const SAMPLE_BLOCKS: ReadonlyArray<{ id: string; block: Block }> = [
   {
@@ -425,12 +425,28 @@ export function DisplayShowcase({ matches }: { matches: (text: string) => boolea
   );
 }
 
-export function ReusableComponentsShowcase({ matches }: { matches: (text: string) => boolean }) {
+export function ReusableComponentsShowcase({
+  matches,
+  query = '',
+  onClearFilter,
+}: {
+  matches: (text: string) => boolean;
+  query?: string | undefined;
+  onClearFilter?: (() => void) | undefined;
+}) {
   const [search, setSearch] = useState('');
   const [segment, setSegment] = useState<'all' | 'active' | 'archived'>('all');
   const [chip, setChip] = useState('alpha');
   const [optionId, setOptionId] = useState('alpha-model-1');
   const [pickedFolders, setPickedFolders] = useState<string[]>(['/home/user/projects/api']);
+  const hasMatch =
+    matches('field icon button copy search segmented choice chips option list') ||
+    matches('attachment strip image file preview lightbox') ||
+    matches('folder browser directory git worktree picker') ||
+    matches('status badge dot empty state fact list inspector section');
+  if (!hasMatch) {
+    return <GalleryEmptyState query={query} onClear={onClearFilter} />;
+  }
 
   return (
     <div className="space-y-4">
@@ -440,7 +456,7 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
           title="Reusable Host Controls"
           description="Shared components built strictly from shadcn primitives: Field, IconButton, CopyButton, SearchInput, SegmentedControl, ChoiceChipGroup, OptionListItem."
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 [&>*]:min-w-0 sm:grid-cols-2">
             <div className="space-y-3">
               <Field
                 label="Project path (Field with hint)"
@@ -461,11 +477,7 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
                 value={search}
                 onValueChange={setSearch}
                 placeholder="Search items…"
-                trailingHint={
-                  <kbd className="rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground">
-                    ⌘K
-                  </kbd>
-                }
+                trailingHint={<Kbd className="touch-or-compact:hidden">⌘K</Kbd>}
               />
             </div>
 
@@ -603,7 +615,7 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
             <StatusDot tone="warning" />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 [&>*]:min-w-0 sm:grid-cols-2">
             <InspectorSection title="Session facts">
               <FactList
                 items={[
@@ -658,7 +670,23 @@ export function ReusableComponentsShowcase({ matches }: { matches: (text: string
   );
 }
 
-export function ComposedShowcase({ matches }: { matches: (text: string) => boolean }) {
+export function ComposedShowcase({
+  matches,
+  query = '',
+  onClearFilter,
+}: {
+  matches: (text: string) => boolean;
+  query?: string | undefined;
+  onClearFilter?: (() => void) | undefined;
+}) {
+  const hasMatch =
+    matches('display renderer adapter translator plugin unit node') ||
+    matches('transcript blocks markdown tool diff plan compaction error usage') ||
+    matches('attention permission question feedback banner');
+  if (!hasMatch) {
+    return <GalleryEmptyState query={query} onClear={onClearFilter} />;
+  }
+
   return (
     <div className="space-y-4">
       {matches('transcript blocks markdown tool diff plan compaction error usage') ? (
@@ -681,7 +709,7 @@ export function ComposedShowcase({ matches }: { matches: (text: string) => boole
           title="Composed Attention Cards"
           description="Permission, Question, and FeedbackBanner cards composed from Card, Alert, RadioGroup, Checkbox, and Button."
         >
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 [&>*]:min-w-0 lg:grid-cols-2">
             <PermissionCard request={SAMPLE_PERMISSION} gates={SAMPLE_GATES} answer={() => {}} busy={false} />
             <div className="space-y-3">
               <QuestionCard request={SAMPLE_QUESTION} gates={SAMPLE_GATES} answer={() => {}} busy={false} />

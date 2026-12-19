@@ -84,13 +84,15 @@ export function MarkdownPreview({
           </div>
         ) : (
           <div
-            ref={renderedRef}
-            className="min-h-0 flex-1 overflow-auto px-5 py-4"
-            style={zoomStyleForScale(zoom.scale)}
+            ref={zoom.attachContainer}
+            data-no-swipe="true"
+            className="min-h-0 flex-1 overflow-auto overscroll-x-contain px-5 py-4"
             {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
             data-ui="files-markdown-rendered"
           >
-            <Markdown text={text} />
+            <div style={zoomStyleForScale(zoom.scale)} className="min-w-0">
+              <Markdown text={text} />
+            </div>
           </div>
         )
       ) : (

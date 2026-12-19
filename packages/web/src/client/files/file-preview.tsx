@@ -79,11 +79,13 @@ export function FilePreview({
   const mentionLabel = referencePath(root, file.path);
   const [textData, setTextData] = useState<SessionFilesTextData | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
+  const [readNonce, setReadNonce] = useState(0);
   const [copiedPath, setCopiedPath] = useState(false);
 
   const adapter = registry.resolve(file);
   const wantsText = adapter.wantsText;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: readNonce re-runs the file read after Retry
   useEffect(() => {
     if (!wantsText) {
       setTextData(null);
@@ -106,7 +108,7 @@ export function FilePreview({
     return () => {
       cancelled = true;
     };
-  }, [client, file.path, sessionId, wantsText]);
+  }, [client, file.path, readNonce, sessionId, wantsText]);
 
   const inlineUrl = client.sessionFileDownloadUrl(sessionId, file.path, false);
   const downloadUrl = client.sessionFileDownloadUrl(sessionId, file.path, true);
@@ -166,7 +168,7 @@ export function FilePreview({
                 <SidebarSimple size={15} weight={railCollapsed ? 'regular' : 'fill'} aria-hidden="true" />
               </Button>
             ) : null}
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/60 text-muted-foreground">
+            <span className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/60 text-muted-foreground @[400px]/inspector:flex">
               {fileKindIcon(file.fileKind, 14)}
             </span>
             <div className="min-w-0 flex-1">
@@ -174,7 +176,11 @@ export function FilePreview({
                 <span className="truncate text-ui-sm font-semibold text-foreground" title={file.path}>
                   {file.name}
                 </span>
-                <Badge variant="secondary" size="sm" className="shrink-0">
+                <Badge
+                  variant="secondary"
+                  size="sm"
+                  className="hidden shrink-0 @[400px]/inspector:inline-flex"
+                >
                   {kindLabel(file.fileKind)}
                 </Badge>
               </div>
@@ -270,7 +276,17 @@ export function FilePreview({
         ) : wantsText && textError !== null ? (
           <div className="p-4">
             <Alert variant="destructive">
-              <AlertDescription>{textError}</AlertDescription>
+              <AlertDescription className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 break-words">{textError}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setReadNonce((value) => value + 1)}
+                >
+                  Retry
+                </Button>
+              </AlertDescription>
             </Alert>
           </div>
         ) : (

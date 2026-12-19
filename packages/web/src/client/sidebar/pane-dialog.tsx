@@ -4,6 +4,7 @@ import {
   Button,
   Dialog,
   DialogBody,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -126,6 +127,7 @@ export function PaneDialog({
     setAttempted(true);
     if (rawNameError !== null) {
       setRefusal(null);
+      requestAnimationFrame(() => document.getElementById('pane-name')?.focus());
       return;
     }
 
@@ -183,16 +185,20 @@ export function PaneDialog({
       fallback={() => (
         <Dialog open={open} onOpenChange={onOpenChange}>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Columns size={16} aria-hidden="true" />
-              <span>{isEditing ? `Edit pane · ${pane.name}` : 'New pane'}</span>
-            </DialogTitle>
-            <DialogDescription>
-              Pick a name and grid template. You can combine conversations from any workspace inside one pane.
-            </DialogDescription>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <DialogTitle className="flex items-center gap-2">
+                <Columns size={16} aria-hidden="true" />
+                <span>{isEditing ? `Edit pane · ${pane.name}` : 'New pane'}</span>
+              </DialogTitle>
+              <DialogDescription>
+                Pick a name and grid template. You can combine conversations from any workspace inside one
+                pane.
+              </DialogDescription>
+            </div>
+            <DialogClose />
           </DialogHeader>
 
-          <form onSubmit={handleSubmit} noValidate>
+          <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
             <DialogBody className="space-y-4">
               <RefusalNotice refusal={refusal} />
 

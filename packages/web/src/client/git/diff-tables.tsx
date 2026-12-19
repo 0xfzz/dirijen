@@ -101,6 +101,7 @@ function DiffLineButton({
     <div
       className={cn(
         'flex h-auto min-h-0 w-full items-stretch justify-start gap-0 text-left font-mono text-ui-xs font-normal leading-5 whitespace-normal',
+        variant === 'split' && 'min-w-0 overflow-hidden',
         rowToneCls,
       )}
       data-ui={variant === 'unified' ? 'git-panel-diff-row' : undefined}
@@ -119,7 +120,7 @@ function DiffLineButton({
           if (event.button === 0) event.preventDefault();
         }}
         onClick={(event) => onRowClick(row.key, event)}
-        className="h-auto min-h-0 w-10 shrink-0 justify-end rounded-none self-stretch border-r border-border/40 px-0 py-0 pr-2 text-right font-mono text-ui-2xs font-normal leading-5 tabular-nums text-subtle-foreground select-none hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/80 touch-or-compact:w-11 touch-or-compact:py-0.5"
+        className="h-auto min-h-0 w-10 shrink-0 justify-end rounded-none self-stretch border-r border-border/40 px-0 py-0 pr-2 text-right font-mono text-ui-2xs font-normal leading-5 tabular-nums text-subtle-foreground select-none hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/80 coarse:before:-inset-y-0 coarse:before:inset-x-0 touch-or-compact:w-11 touch-or-compact:py-0.5"
       >
         {lineNumber ?? '\u00a0'}
       </Button>
@@ -136,7 +137,11 @@ function DiffLineButton({
         className={cn(
           'min-w-0 flex-1 leading-5 text-foreground select-text',
           variant === 'unified' ? 'pr-3' : 'pr-2',
-          wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+          wrap
+            ? 'whitespace-pre-wrap break-words'
+            : variant === 'split'
+              ? 'whitespace-pre'
+              : 'whitespace-pre',
         )}
       >
         {renderDiffTextWithHighlight(row.text, language, wordSpan, row.kind)}
@@ -459,7 +464,7 @@ export function GitDiffHeader({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className="flex items-center gap-0.5 border-l border-border/70 pl-1.5">
+        <div className="hidden items-center gap-0.5 border-l border-border/70 pl-1.5 compact:flex">
           <Button
             type="button"
             variant="ghost"

@@ -33,6 +33,7 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
+import { handleRovingItemFocus, handleRovingListKeyDown } from '@/lib/roving-focus.ts';
 import { useFilesApi } from '../hooks/app-context.tsx';
 import { type FileRef, fileKindIcon } from './file-preview.tsx';
 
@@ -155,6 +156,8 @@ export function FileBrowser({
 
   const searching = query.trim() !== '';
   const crumbs = breadcrumbParts(path);
+  const searchHasActive = matches.some((match) => match.path === selectedPath);
+  const listingHasActive = listing?.entries.some((entry) => entry.path === selectedPath) ?? false;
 
   const openEntryFile = (entry: SessionDirEntry): void => {
     onOpenFile({
@@ -272,16 +275,12 @@ export function FileBrowser({
           aria-label="Search filenames"
           clearLabel="Clear file search"
           wrapperClassName="min-w-0 flex-1"
-          className="h-8 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-base"
+          className="h-8 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
         />
       </div>
 
       {searching ? (
-        <div
-          className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5"
-          role="listbox"
-          aria-label="Search results"
-        >
+        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
           {searchPending ? (
             <div className="flex items-center justify-center gap-2 px-3 py-6 text-ui-xs text-muted-foreground">
               <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
@@ -304,9 +303,16 @@ export function FileBrowser({
               }
             />
           ) : (
-            <div className="space-y-0.5">
-              {matches.map((match) => {
+            <div
+              data-roving-list
+              role="listbox"
+              aria-label="Search results"
+              onKeyDown={handleRovingListKeyDown}
+              className="space-y-0.5"
+            >
+              {matches.map((match, idx) => {
                 const active = selectedPath === match.path;
+                const isInitialTabStop = active || (!searchHasActive && idx === 0);
                 const kind = classifyFile(match.name);
                 return (
                   <div
@@ -322,6 +328,9 @@ export function FileBrowser({
                       size="sm"
                       role="option"
                       aria-selected={active}
+                      data-roving-item
+                      tabIndex={isInitialTabStop ? 0 : -1}
+                      onFocus={handleRovingItemFocus}
                       onClick={() => onOpenFile({ path: match.path, name: match.name, fileKind: kind })}
                       className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent touch-or-compact:min-h-11"
                       title={match.path}
@@ -359,7 +368,7 @@ export function FileBrowser({
           )}
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5" role="listbox" aria-label="Files">
+        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
           {loading ? (
             <div className="flex items-center justify-center gap-2 px-3 py-8 text-ui-xs text-muted-foreground">
               <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
@@ -391,8 +400,14 @@ export function FileBrowser({
               }
             />
           ) : listing !== null ? (
-            <div className="space-y-0.5">
-              {listing.entries.map((entry) => {
+            <div
+              data-roving-list
+              role="listbox"
+              aria-label="Files"
+              onKeyDown={handleRovingListKeyDown}
+              className="space-y-0.5"
+            >
+              {listing.entries.map((entry, idx) => {
                 if (entry.kind === 'directory') {
                   return (
                     <Button
@@ -402,6 +417,9 @@ export function FileBrowser({
                       size="sm"
                       role="option"
                       aria-selected={false}
+                      data-roving-item
+                      tabIndex={!listingHasActive && idx === 0 ? 0 : -1}
+                      onFocus={handleRovingItemFocus}
                       onClick={() => onPathChange(entry.path)}
                       className="h-auto min-h-8 w-full justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-accent/55 touch-or-compact:min-h-11"
                       title={entry.path}
@@ -434,6 +452,9 @@ export function FileBrowser({
                         size="sm"
                         role="option"
                         aria-selected={active}
+                        data-roving-item
+                        tabIndex={active || (!listingHasActive && idx === 0) ? 0 : -1}
+                        onFocus={handleRovingItemFocus}
                         onClick={() => openEntryFile(entry)}
                         className="h-auto min-h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent touch-or-compact:min-h-11"
                         title={entry.path}

@@ -6,6 +6,7 @@ export interface PluginInstallCardProps {
   readonly installError: string | null;
   readonly overwriteInstall: boolean;
   readonly preview: PluginInstallPreview | null;
+  readonly previewing?: boolean | undefined;
   readonly installing: boolean;
   readonly onInstallPathChange: (value: string) => void;
   readonly onInstallBlur: () => void;
@@ -19,6 +20,7 @@ export function PluginInstallCard({
   installError,
   overwriteInstall,
   preview,
+  previewing = false,
   installing,
   onInstallPathChange,
   onInstallBlur,
@@ -48,6 +50,7 @@ export function PluginInstallCard({
               emptyTagLabel: 'No elevated capabilities',
             }
       }
+      previewing={previewing}
       installing={installing}
       onInstallPathChange={onInstallPathChange}
       onInstallBlur={onInstallBlur}

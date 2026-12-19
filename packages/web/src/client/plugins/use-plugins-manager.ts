@@ -24,6 +24,7 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
   const resetSettingsDrafts = settings.reset;
   const [savingSettingsId, setSavingSettingsId] = useState<string | null>(null);
   const [savedSettingsId, setSavedSettingsId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const browserSafeMode = isBrowserSafeMode();
 
@@ -78,6 +79,7 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
   const toggle = useCallback(
     async (plugin: PluginSnapshot, enabled: boolean): Promise<void> => {
       setError(null);
+      setBusyId(plugin.id);
       try {
         if (!enabled) disposePluginClient(plugin.id);
         const body = enabled ? await pluginsApi.enable(plugin.id) : await pluginsApi.disable(plugin.id);
@@ -85,6 +87,8 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
         await refresh();
       } catch (err) {
         setError(describeError(err));
+      } finally {
+        setBusyId(null);
       }
     },
     [pluginsApi, refresh],
@@ -99,11 +103,14 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
       if (moved === undefined) return;
       ordered.splice(nextIndex, 0, moved);
       setError(null);
+      setBusyId(moved.id);
       try {
         await pluginsApi.reorder(ordered.map((p) => p.id));
         await refresh();
       } catch (err) {
         setError(describeError(err));
+      } finally {
+        setBusyId(null);
       }
     },
     [plugins, pluginsApi, refresh],
@@ -112,12 +119,15 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
   const uninstall = useCallback(
     async (plugin: PluginSnapshot): Promise<void> => {
       setError(null);
+      setBusyId(plugin.id);
       try {
         disposePluginClient(plugin.id);
         await pluginsApi.uninstall(plugin.id);
         await refresh();
       } catch (err) {
         setError(describeError(err));
+      } finally {
+        setBusyId(null);
       }
     },
     [pluginsApi, refresh],
@@ -180,16 +190,19 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
     attemptedSettings: settings.attempted,
     savingSettingsId,
     savedSettingsId,
+    busyId,
     installPath: installer.installPath,
     installError: installer.installError,
     overwriteInstall: installer.overwriteInstall,
     preview: installer.preview,
+    previewing: installer.previewing,
     installing: installer.installing,
     toggle,
     movePlugin,
     uninstall,
     saveSettings,
     runInstall: installer.runInstall,
+    resetInstall: installer.reset,
     setSettingValue,
     markSettingTouched,
     updateInstallPath: installer.updateInstallPath,

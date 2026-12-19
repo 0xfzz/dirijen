@@ -74,6 +74,15 @@ export function useLocalInstallController<TPreview>(options: LocalInstallControl
     [installPath, overwriteInstall, onClearError, onError, onInstall, onPreview, onSuccessToast],
   );
 
+  const reset = useCallback((): void => {
+    setPreview(null);
+    setInstallPath('');
+    setInstallTouched(false);
+    setInstallAttempted(false);
+    setOverwriteInstall(false);
+    onClearError();
+  }, [onClearError]);
+
   return {
     installPath,
     installTouched,
@@ -86,6 +95,7 @@ export function useLocalInstallController<TPreview>(options: LocalInstallControl
     setInstallTouched,
     setOverwriteInstall,
     setPreview,
+    reset,
     runInstall,
   };
 }

@@ -45,9 +45,35 @@ export function useCodeFind({
   const activeMatchLine = matchLineNumbers[safeMatchIdx] ?? null;
 
   useEffect(() => {
+    if (findOpen) {
+      pendingFocusFindRef.current = false;
+      requestAnimationFrame(() => findInputRef.current?.focus());
+    }
+  }, [findOpen]);
+
+  useEffect(() => {
     if (activeMatchLine === null) return;
     scrollToLine(activeMatchLine);
   }, [activeMatchLine, scrollToLine]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        event.key.toLowerCase() !== 'f' ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setFindOpen(true);
+      pendingFocusFindRef.current = true;
+      requestAnimationFrame(() => findInputRef.current?.focus());
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const toggleFind = useCallback((): void => {
     setFindOpen((prev) => {
@@ -131,15 +157,21 @@ export function CodeFindBar({
             event.preventDefault();
             onStepMatch(event.shiftKey ? -1 : 1);
           } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
             onClose();
           }
         }}
         placeholder="Find text in file…"
         aria-label="Find text in file"
-        className="h-7 min-w-0 flex-1 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-base"
+        className="h-7 min-w-0 flex-1 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
       />
       {query.trim() === '' ? null : (
-        <span className="shrink-0 text-right font-mono text-ui-2xs tabular-nums text-muted-foreground">
+        <span
+          role="status"
+          aria-live="polite"
+          className="shrink-0 text-right font-mono text-ui-2xs tabular-nums text-muted-foreground"
+        >
           {matchCount === 0
             ? '0 hits'
             : `${safeMatchIdx + 1}/${matchCount.toLocaleString()}${matchCapped ? '+' : ''}`}

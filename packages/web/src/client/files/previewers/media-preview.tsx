@@ -42,7 +42,10 @@ export function MediaPreview({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/20 p-4 compact:p-6">
+    <div
+      data-no-swipe="true"
+      className="flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-x-contain bg-muted/20 p-4 compact:p-6"
+    >
       {kind === 'audio' ? (
         <div className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-elev-1">
           <div className="mb-3 truncate text-ui-sm font-medium text-foreground">{file.name}</div>

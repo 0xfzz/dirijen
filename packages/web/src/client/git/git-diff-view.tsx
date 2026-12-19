@@ -317,7 +317,8 @@ export function GitDiffView({
 
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-auto bg-code px-3 py-3"
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-code px-3 py-3"
         data-ui="git-diff-scroll"
       >
         {note !== '' ? (
@@ -465,16 +466,18 @@ export function GitDiffView({
                     </div>
 
                     {effectiveView === 'unified' ? (
-                      <UnifiedDiffTable
-                        rows={allRows}
-                        selectedRows={selectedRows}
-                        wordHighlightByKey={wordHighlightByKey}
-                        language={language}
-                        wrap={wrap}
-                        onRowPress={onRowPress}
-                        onRowEnter={onRowEnter}
-                        onRowClick={onRowClick}
-                      />
+                      <div data-no-swipe="true" className="overflow-x-auto overscroll-x-contain">
+                        <UnifiedDiffTable
+                          rows={allRows}
+                          selectedRows={selectedRows}
+                          wordHighlightByKey={wordHighlightByKey}
+                          language={language}
+                          wrap={wrap}
+                          onRowPress={onRowPress}
+                          onRowEnter={onRowEnter}
+                          onRowClick={onRowClick}
+                        />
+                      </div>
                     ) : (
                       <SplitDiffTable
                         pairs={splitPairs}
@@ -595,22 +598,24 @@ export function GitDiffView({
               type="button"
               variant={wrap ? 'secondary' : 'ghost'}
               size="xs"
+              aria-label={wrap ? 'Disable line wrap' : 'Wrap long lines'}
               onClick={() => setWrap((prev) => !prev)}
               className="h-10 gap-1 px-2.5"
               aria-pressed={wrap}
             >
               <TextAlignLeft size={14} aria-hidden="true" />
-              <span>Wrap</span>
+              <span className="hidden @[24rem]/inspector:inline">Wrap</span>
             </Button>
             <Button
               type="button"
               variant="outline"
               size="xs"
+              aria-label={`Mention ${gitFileName(file.path)}`}
               onClick={mentionWholeFile}
               className="h-10 gap-1 px-2.5"
             >
               <At size={14} aria-hidden="true" />
-              <span>Mention</span>
+              <span className="hidden @[24rem]/inspector:inline">Mention</span>
             </Button>
           </div>
         </div>

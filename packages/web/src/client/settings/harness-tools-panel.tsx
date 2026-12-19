@@ -103,6 +103,7 @@ export function HarnessToolsPanel() {
   ): Promise<void> => {
     if (app === null) return;
     setInstalling(key);
+    let failureMessage: string | null = null;
     try {
       const response = await app.client.installAdapterIntegrations(body);
       const failures = response.results.filter((result) => !result.ok);
@@ -110,11 +111,13 @@ export function HarnessToolsPanel() {
         const message = `${failures.length} tool install${failures.length === 1 ? '' : 's'} failed.`;
         setError(message);
         toast.push(message, 'destructive');
+        failureMessage = message;
       } else {
         toast.push(successMessage, 'success');
         setError(null);
       }
       await refresh();
+      if (failureMessage !== null) setError(failureMessage);
     } catch (caught) {
       const message = describeError(caught);
       setError(message);
@@ -364,7 +367,7 @@ export function HarnessToolsPanel() {
                                   : `Reapplied ${integration.title} on ${row.displayName}.`,
                               )
                             }
-                            className="h-6 gap-1 px-1.5 text-ui-2xs"
+                            className="h-7 gap-1 px-1.5 text-ui-2xs touch-or-compact:h-9"
                           >
                             <DownloadSimple size={11} aria-hidden="true" />
                             <span>

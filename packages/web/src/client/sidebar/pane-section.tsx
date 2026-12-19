@@ -1,5 +1,7 @@
 import { MAX_WORKSPACE_PANE_SESSIONS, type Pane } from '@dirijen/web-sdk';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Collapsible,
   CollapsibleContent,
@@ -15,6 +17,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, Columns, DotsThree, PencilSimple, Trash, X } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { PaneTemplatePreview } from '../thread/pane-template-preview.tsx';
 import { defaultTemplateForCount, getPaneTemplateSlotCount } from '../thread/panes.ts';
 import { sessionListTitle } from './session-title.ts';
@@ -57,6 +60,7 @@ function PaneCard({
   const { dropActive, dropProps } = useSessionDropTarget((payload) => {
     onAssignSessionToPane(payload.sessionId, pane.id);
   });
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const template = pane.settings?.template ?? defaultTemplateForCount(Math.max(2, pane.sessionIds.length));
   const slotCount = getPaneTemplateSlotCount(template, MAX_WORKSPACE_PANE_SESSIONS);
@@ -75,7 +79,7 @@ function PaneCard({
     >
       <div
         className={cn(
-          'group/pane flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors',
+          'group/pane flex min-h-8 items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors touch-or-compact:min-h-9',
           isActive
             ? 'bg-sidebar-accent text-foreground'
             : 'text-foreground/90 hover:bg-sidebar-accent/55 hover:text-foreground',
@@ -83,7 +87,7 @@ function PaneCard({
       >
         <CollapsibleTrigger
           aria-label={`Toggle ${pane.name}`}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-foreground [&[data-state=open]>svg]:rotate-90"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/75 transition-colors touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground [&[data-state=open]>svg]:rotate-90"
         >
           <CaretRight size={12} className="transition-transform" aria-hidden="true" />
         </CollapsibleTrigger>
@@ -110,8 +114,8 @@ function PaneCard({
           className="flex shrink-0 items-center"
         />
 
-        <div className="relative flex h-6 min-w-7 shrink-0 items-center justify-end">
-          <span className="font-mono text-ui-2xs text-muted-foreground/80 tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0">
+        <div className="relative flex h-6 min-w-7 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
+          <span className="font-mono text-ui-2xs text-muted-foreground/80 tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0 touch-or-compact:opacity-0">
             {`${sessions.length}/${slotCount}`}
           </span>
           <DropdownMenu>
@@ -121,7 +125,7 @@ function PaneCard({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Pane menu for ${pane.name}`}
-                className="absolute inset-0 size-6 text-muted-foreground opacity-0 transition-opacity group-hover/pane:opacity-100 group-focus-within/pane:opacity-100 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-foreground"
+                className="absolute inset-0 size-6 text-muted-foreground opacity-0 transition-opacity group-hover/pane:opacity-100 group-focus-within/pane:opacity-100 focus-visible:opacity-100 touch-or-compact:opacity-100 touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
               >
                 <DotsThree size={14} aria-hidden="true" />
               </Button>
@@ -141,7 +145,7 @@ function PaneCard({
                 <span>Edit pane…</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={() => onDeletePane(pane)}>
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmingDelete(true)}>
                 <Trash size={13} className="shrink-0" aria-hidden="true" />
                 <span>Delete pane</span>
               </DropdownMenuItem>
@@ -149,6 +153,30 @@ function PaneCard({
           </DropdownMenu>
         </div>
       </div>
+
+      {confirmingDelete ? (
+        <Alert variant="destructive" className="mx-1.5 mt-1 px-2 py-1.5 text-ui-xs">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs">
+            <span className="min-w-0 flex-1">Delete pane “{pane.name}”?</span>
+            <span className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="destructive"
+                size="xs"
+                onClick={() => {
+                  setConfirmingDelete(false);
+                  onDeletePane(pane);
+                }}
+              >
+                Confirm
+              </Button>
+              <Button type="button" variant="ghost" size="xs" onClick={() => setConfirmingDelete(false)}>
+                Cancel
+              </Button>
+            </span>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       <CollapsibleContent className="mt-0.5">
         {sessions.length > 0 ? (
@@ -160,7 +188,7 @@ function PaneCard({
                 <li
                   key={session.id}
                   className={cn(
-                    'group/panerow relative flex h-8 items-center gap-1 rounded-md px-1.5 transition-colors',
+                    'group/panerow relative flex h-8 items-center gap-1 rounded-md px-1.5 transition-colors touch-or-compact:min-h-11',
                     isSelected
                       ? 'bg-sidebar-accent text-foreground'
                       : 'text-foreground/85 hover:bg-sidebar-accent/50 hover:text-foreground',
@@ -183,15 +211,15 @@ function PaneCard({
                   >
                     <span className="min-w-0 flex-1 truncate text-left text-ui-xs">{label}</span>
                   </Button>
-                  <div className="relative flex h-6 min-w-16 shrink-0 items-center justify-end">
-                    <span className="max-w-16 truncate text-ui-2xs text-muted-foreground/75 transition-opacity group-hover/panerow:opacity-0 group-focus-within/panerow:opacity-0">
+                  <div className="relative flex h-6 min-w-16 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
+                    <span className="max-w-16 truncate text-ui-2xs text-muted-foreground/75 transition-opacity group-hover/panerow:opacity-0 group-focus-within/panerow:opacity-0 touch-or-compact:opacity-0">
                       {workspaceName}
                     </span>
                     <IconButton
                       label={`Remove ${label} from ${pane.name}`}
                       size="icon-sm"
                       onClick={() => onRemoveSessionFromPane(session.id, pane.id)}
-                      className="absolute inset-0 ml-auto size-6 text-muted-foreground opacity-0 transition-opacity group-hover/panerow:opacity-100 group-focus-within/panerow:opacity-100 focus-visible:opacity-100 hover:text-destructive"
+                      className="absolute inset-0 ml-auto size-6 text-muted-foreground opacity-0 transition-opacity group-hover/panerow:opacity-100 group-focus-within/panerow:opacity-100 focus-visible:opacity-100 touch-or-compact:opacity-100 touch-or-compact:size-9 hover:text-destructive"
                     >
                       <X size={12} aria-hidden="true" />
                     </IconButton>
@@ -201,7 +229,7 @@ function PaneCard({
             })}
           </ul>
         ) : (
-          <p className="px-2 py-1.5 text-ui-2xs text-muted-foreground/80">
+          <p className="px-2 py-1.5 text-ui-xs text-muted-foreground/80">
             Empty grid — drag sessions from workspaces or click a slot
           </p>
         )}

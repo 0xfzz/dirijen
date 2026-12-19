@@ -3,7 +3,7 @@ import { Button } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, FilePdf, SpinnerGap } from '@phosphor-icons/react';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import * as pdfjsLib from 'pdfjs-dist';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
 import { useZoomScale, ZoomToolbarControls } from './zoom.tsx';
@@ -148,8 +148,37 @@ export interface PdfPreviewLazyProps {
 export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }: PdfPreviewLazyProps) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const zoom = useZoomScale({ containerRef, minScale: 0.5, maxScale: 3, step: 0.25 });
+  const { attachContainer, setScale } = zoom;
+  const attachScrollRoot = useCallback(
+    (node: HTMLDivElement | null) => {
+      attachContainer(node);
+      setScrollRoot(node);
+    },
+    [attachContainer],
+  );
+  const fittedDocRef = useRef<PDFDocumentProxy | null>(null);
+
+  // Fit the first page to the available width on narrow phones/panels so the
+  // initial view never forces horizontal panning line by line.
+  useEffect(() => {
+    if (doc === null || scrollRoot === null || fittedDocRef.current === doc) return;
+    let cancelled = false;
+    void doc.getPage(1).then((page) => {
+      if (cancelled) return;
+      const pageWidth = page.getViewport({ scale: 1 }).width;
+      const available = Math.max(160, scrollRoot.clientWidth - 24);
+      fittedDocRef.current = doc;
+      if (pageWidth > 0 && available < pageWidth) {
+        setScale(available / pageWidth);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, scrollRoot, setScale]);
 
   useEffect(() => {
     let active = true;
@@ -220,7 +249,11 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
       </div>
 
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto bg-muted/20 p-3 compact:p-4">
+      <div
+        ref={attachScrollRoot}
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-muted/20 p-3 compact:p-4"
+      >
         <div className="flex min-w-max flex-col gap-4">
           {pageNumbers.map((pageNumber) => (
             <PdfPageCanvas
@@ -228,7 +261,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
               doc={doc}
               pageNumber={pageNumber}
               scale={zoom.scale}
-              scrollRoot={containerRef.current}
+              scrollRoot={scrollRoot}
             />
           ))}
         </div>

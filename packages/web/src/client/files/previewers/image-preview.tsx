@@ -1,6 +1,7 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Button } from '@dirijen/web-sdk/ui';
-import { useRef, useState } from 'react';
+import { SpinnerGap } from '@phosphor-icons/react';
+import { useEffect, useRef, useState } from 'react';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
 import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
@@ -19,9 +20,16 @@ export interface ImagePreviewProps {
  */
 export function ImagePreview({ url, name, file, downloadUrl, mentionLabel }: ImagePreviewProps) {
   const [errored, setErrored] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [fitToFrame, setFitToFrame] = useState(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const zoom = useZoomScale({ containerRef });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset decode state whenever the preview URL changes
+  useEffect(() => {
+    setErrored(false);
+    setLoading(true);
+  }, [url]);
 
   if (errored) {
     if (file) {
@@ -64,14 +72,25 @@ export function ImagePreview({ url, name, file, downloadUrl, mentionLabel }: Ima
       </div>
 
       <div
-        ref={containerRef}
-        className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/20 p-4 compact:p-6"
+        ref={zoom.attachContainer}
+        data-no-swipe="true"
+        className="flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-x-contain bg-muted/20 p-4 compact:p-6"
       >
-        <div style={zoomStyleForScale(zoom.scale)} className="flex items-center justify-center">
+        {loading ? (
+          <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+            <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
+            <span>Loading image…</span>
+          </div>
+        ) : null}
+        <div style={zoomStyleForScale(zoom.scale)} className="m-auto flex items-center justify-center">
           <img
             src={url}
             alt={name}
-            onError={() => setErrored(true)}
+            onLoad={() => setLoading(false)}
+            onError={() => {
+              setLoading(false);
+              setErrored(true);
+            }}
             className={
               fitToFrame
                 ? 'max-h-[75vh] max-w-full rounded-lg border border-border bg-background object-contain shadow-elev-1'

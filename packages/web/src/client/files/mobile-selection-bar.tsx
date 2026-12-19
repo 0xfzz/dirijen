@@ -54,11 +54,12 @@ export function MobileSelectionBar({
           size="xs"
           onClick={onToggleRangeExtend}
           className="h-9 gap-1 px-2 text-ui-xs"
+          aria-label={rangeExtending ? 'Pick end line' : 'Extend range'}
           aria-pressed={rangeExtending}
           title="Tap a second line number to select a range"
         >
           <ArrowsOutLineVertical size={13} aria-hidden="true" />
-          <span>{rangeExtending ? 'Pick end…' : 'Extend'}</span>
+          <span className="max-compact:hidden">{rangeExtending ? 'Pick end…' : 'Extend'}</span>
         </Button>
 
         {selectedText !== '' ? (
@@ -91,6 +92,7 @@ export function MobileSelectionBar({
           size="xs"
           shape="pill"
           data-ui={mentionButtonDataUi}
+          aria-label="Mention selection"
           onClick={() => {
             mentionInComposer(reference);
             toast.push(`Added ${reference.name} to prompt`, 'info');
@@ -99,7 +101,7 @@ export function MobileSelectionBar({
           className="h-9 gap-1 px-3"
         >
           <At size={13} aria-hidden="true" />
-          <span>Mention</span>
+          <span className="max-compact:hidden">Mention</span>
         </Button>
 
         <Button

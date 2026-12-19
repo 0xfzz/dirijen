@@ -46,6 +46,7 @@ export function FilesPanel({ session }: FilesPanelProps) {
     }
     setBrowserPath('');
     setSearchQuery('');
+    setRailCollapsed(false);
   }, [session?.id]);
 
   useEffect(() => {
@@ -125,6 +126,13 @@ export function FilesPanel({ session }: FilesPanelProps) {
               variant="watermark"
               icon={<FolderOpen size={28} aria-hidden="true" />}
               title="Select a file to preview"
+              action={
+                railCollapsed && canSplit ? (
+                  <Button type="button" variant="outline" size="sm" onClick={() => setRailCollapsed(false)}>
+                    Show file browser
+                  </Button>
+                ) : undefined
+              }
               shortcuts={[{ label: 'Mention lines in chat', keys: ['@'] }]}
             >
               {dirtyQuickPicks.length === 0 ? null : (
@@ -172,7 +180,10 @@ export function FilesPanel({ session }: FilesPanelProps) {
             ? () => openGitDiffSignal.request({ sessionId: session.id, path: selected.path })
             : undefined
         }
-        onBack={() => setSelected(null)}
+        onBack={() => {
+          setSelected(null);
+          setRailCollapsed(false);
+        }}
       />
     );
 

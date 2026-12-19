@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Input } from '@dirijen/web-sdk/ui';
+import { SearchInput } from '@dirijen/web-sdk/ui';
 import { FileArchive, File as FileIcon, Folder, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_ARCHIVE_FETCH_BYTES, type ParsedArchive, readArchiveEntries } from './archive-reader.ts';
@@ -92,13 +92,13 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
           {filteredEntries.length}
           {filteredEntries.length !== archive.entries.length ? ` / ${archive.entries.length}` : ''} entries
         </span>
-        <Input
-          type="search"
+        <SearchInput
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onValueChange={setQuery}
           placeholder="Filter entries…"
           aria-label="Filter archive entries"
-          className="h-7 w-40 max-w-full text-ui-xs sm:w-52"
+          clearLabel="Clear entry filter"
+          className="h-7 w-40 max-w-full text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl @[28rem]/inspector:w-52"
         />
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
       </div>
@@ -109,7 +109,11 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
         </div>
       ) : null}
 
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3">
+      <div
+        ref={zoom.attachContainer}
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain p-3"
+      >
         <div style={zoomStyleForScale(zoom.scale)} className="min-w-0">
           {filteredEntries.length === 0 ? (
             <div className="py-8 text-center text-ui-sm text-muted-foreground">
@@ -118,11 +122,13 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
           ) : (
             <div className="overflow-x-auto rounded-lg border border-border bg-card">
               <table className="w-full border-collapse text-left text-ui-xs">
-                <thead className="border-b border-border bg-muted/40 text-ui-2xs uppercase tracking-wider text-muted-foreground">
+                <thead className="sticky top-0 z-10 border-b border-border bg-muted text-ui-2xs uppercase tracking-wider text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 font-medium">Entry</th>
                     <th className="px-3 py-2 text-right font-medium">Size</th>
-                    <th className="hidden px-3 py-2 text-right font-medium sm:table-cell">Compressed</th>
+                    <th className="hidden px-3 py-2 text-right font-medium @[28rem]/inspector:table-cell">
+                      Compressed
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
@@ -131,7 +137,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
                       key={`${entry.path}:${entry.size}:${entry.isDirectory ? 'd' : 'f'}`}
                       className="hover:bg-muted/30"
                     >
-                      <td className="max-w-[200px] px-3 py-1.5 font-mono text-ui-xs text-foreground sm:max-w-none">
+                      <td className="max-w-[200px] px-3 py-1.5 font-mono text-ui-xs text-foreground @[28rem]/inspector:max-w-none">
                         <div className="flex items-center gap-2 truncate">
                           {entry.isDirectory ? (
                             <Folder size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -148,7 +154,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
                       <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground">
                         {entry.isDirectory ? '—' : formatBytes(entry.size)}
                       </td>
-                      <td className="hidden whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground sm:table-cell">
+                      <td className="hidden whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground @[28rem]/inspector:table-cell">
                         {entry.compressedSize !== null && !entry.isDirectory
                           ? formatBytes(entry.compressedSize)
                           : '—'}

@@ -35,6 +35,8 @@ export interface ZoomScaleController {
   readonly zoomOut: () => void;
   readonly resetZoom: () => void;
   readonly setScale: (next: number) => void;
+  /** Callback ref that reliably binds wheel/pinch listeners whenever the element mounts. */
+  readonly attachContainer: (node: HTMLElement | null) => void;
 }
 
 const INTERACTIVE_TARGET_SELECTOR =
@@ -74,6 +76,15 @@ export function useZoomScale(options: UseZoomScaleOptions = {}): ZoomScaleContro
   const enabled = options.enabled ?? true;
   const containerRef = options.containerRef;
 
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+  const attachContainer = useCallback(
+    (node: HTMLElement | null) => {
+      if (containerRef !== undefined) containerRef.current = node;
+      setContainer(node);
+    },
+    [containerRef],
+  );
+
   const [scale, setScaleState] = useState<number>(() => clampScale(initialScale, minScale, maxScale));
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
@@ -98,7 +109,7 @@ export function useZoomScale(options: UseZoomScaleOptions = {}): ZoomScaleContro
   }, [initialScale, maxScale, minScale]);
 
   useEffect(() => {
-    const el = containerRef?.current;
+    const el = container;
     if (!el || !enabled) return;
 
     let pinch: { distance: number; scale: number } | null = null;
@@ -148,7 +159,7 @@ export function useZoomScale(options: UseZoomScaleOptions = {}): ZoomScaleContro
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchEnd);
     };
-  }, [containerRef, enabled, maxScale, minScale]);
+  }, [container, enabled, maxScale, minScale]);
 
   return useMemo(
     () => ({
@@ -161,8 +172,9 @@ export function useZoomScale(options: UseZoomScaleOptions = {}): ZoomScaleContro
       zoomOut,
       resetZoom,
       setScale,
+      attachContainer,
     }),
-    [initialScale, maxScale, minScale, resetZoom, scale, setScale, zoomIn, zoomOut],
+    [attachContainer, initialScale, maxScale, minScale, resetZoom, scale, setScale, zoomIn, zoomOut],
   );
 }
 

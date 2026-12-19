@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Badge, Button } from '@dirijen/web-sdk/ui';
+import { Badge, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { EnvelopeSimple, Paperclip, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_EMAIL_FETCH_BYTES, type ParsedEmail, parseEml } from './eml-parser.ts';
@@ -81,29 +81,25 @@ export function EmailPreview({ file, url, downloadUrl, mentionLabel }: EmailPrev
         <EnvelopeSimple size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 truncate text-ui-2xs font-medium text-foreground">{email.subject}</span>
         {hasPlain && hasHtml ? (
-          <div className="flex items-center gap-1 rounded-md border border-border bg-background p-0.5">
-            <Button
-              type="button"
-              size="xs"
-              variant={mode === 'plain' ? 'secondary' : 'ghost'}
-              onClick={() => setMode('plain')}
-            >
-              Plain
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant={mode === 'html' ? 'secondary' : 'ghost'}
-              onClick={() => setMode('html')}
-            >
-              HTML
-            </Button>
-          </div>
+          <SegmentedControl
+            size="xs"
+            aria-label="Email body format"
+            value={mode}
+            onValueChange={(next) => setMode(next === 'plain' ? 'plain' : 'html')}
+            options={[
+              { value: 'plain', label: 'Plain' },
+              { value: 'html', label: 'HTML' },
+            ]}
+          />
         ) : null}
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
       </div>
 
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3 compact:p-4">
+      <div
+        ref={zoom.attachContainer}
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain p-3 compact:p-4"
+      >
         <div style={zoomStyleForScale(zoom.scale)} className="mx-auto max-w-4xl space-y-3">
           <div className="rounded-lg border border-border bg-card p-3 text-ui-xs shadow-elev-1">
             <div className="break-words text-ui-sm font-semibold text-foreground">{email.subject}</div>

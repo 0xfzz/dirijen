@@ -1,4 +1,13 @@
-import { Badge, Button, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  Kbd,
+  SearchInput,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@dirijen/web-sdk/ui';
 import { ArrowLeft, Check } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ThemeControl } from '../theme/theme-control.tsx';
@@ -9,6 +18,7 @@ import { HarnessMarksSection, WorkspaceShowcase } from './gallery-workspace.tsx'
 type GalleryTab = 'all' | 'foundations' | 'primitives' | 'components' | 'composed' | 'workspace';
 
 export const GALLERY_PRIMITIVE_FILES = [
+  'agent-avatar',
   'alert',
   'badge',
   'button',
@@ -18,6 +28,7 @@ export const GALLERY_PRIMITIVE_FILES = [
   'dialog',
   'dropdown-menu',
   'input',
+  'kbd',
   'label',
   'popover',
   'radio-group',
@@ -43,6 +54,7 @@ export const GALLERY_COMPONENT_FILES = [
   'folder-browser',
   'icon-button',
   'option-item',
+  'schema-settings-form',
   'search-input',
   'segmented-control',
   'status-badge',
@@ -57,6 +69,7 @@ export const GALLERY_WORKSPACE_SECTIONS = [
   'headers',
   'inspector',
   'attention',
+  'coordination',
 ] as const;
 
 export function GalleryPage({ onBack }: { onBack: () => void }) {
@@ -151,11 +164,7 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
               clearLabel="Clear gallery filter"
               wrapperClassName="min-w-0 flex-1 compact:w-52 compact:flex-none"
               className="h-7.5 compact:text-ui-xs touch-or-compact:h-9"
-              trailingHint={
-                <kbd className="rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-ui-2xs text-muted-foreground touch-or-compact:hidden">
-                  ⌘K
-                </kbd>
-              }
+              trailingHint={<Kbd className="touch-or-compact:hidden">⌘K</Kbd>}
             />
             <ThemeControl labelClassName="hidden wide:inline" />
           </div>
@@ -179,9 +188,13 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
 
           <TabsContent value="all" className="space-y-6">
             <FoundationsSection />
-            <PrimitivesShowcase matches={matches} />
-            <ReusableComponentsShowcase matches={matches} />
-            <ComposedShowcase matches={matches} />
+            <PrimitivesShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
+            <ReusableComponentsShowcase
+              matches={matches}
+              query={filter}
+              onClearFilter={() => setFilter('')}
+            />
+            <ComposedShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
             <WorkspaceShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
           </TabsContent>
 
@@ -191,15 +204,19 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
           </TabsContent>
 
           <TabsContent value="primitives">
-            <PrimitivesShowcase matches={matches} />
+            <PrimitivesShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
           </TabsContent>
 
           <TabsContent value="components">
-            <ReusableComponentsShowcase matches={matches} />
+            <ReusableComponentsShowcase
+              matches={matches}
+              query={filter}
+              onClearFilter={() => setFilter('')}
+            />
           </TabsContent>
 
           <TabsContent value="composed">
-            <ComposedShowcase matches={matches} />
+            <ComposedShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
           </TabsContent>
 
           <TabsContent value="workspace">

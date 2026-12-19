@@ -1,6 +1,7 @@
 import type { PluginSnapshot } from '@dirijen/web-sdk/contracts';
-import { Badge, IconButton, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
+import { Badge, Button, IconButton, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
 import { ArrowDown, ArrowUp, Trash } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { ExtensionRow, type ExtensionStatusTone } from '../settings/extension-row.tsx';
 import { schemaEntriesOf } from './plugin-settings-schema.ts';
@@ -21,6 +22,7 @@ export interface PluginCardProps {
   readonly attempted: boolean;
   readonly saving: boolean;
   readonly saved: boolean;
+  readonly busy?: boolean | undefined;
   readonly onMove: (index: number, delta: -1 | 1) => Promise<void>;
   readonly onUninstall: (plugin: PluginSnapshot) => Promise<void>;
   readonly onToggle: (plugin: PluginSnapshot, enabled: boolean) => Promise<void>;
@@ -38,6 +40,7 @@ export function PluginCard({
   attempted,
   saving,
   saved,
+  busy = false,
   onMove,
   onUninstall,
   onToggle,
@@ -47,6 +50,7 @@ export function PluginCard({
 }: PluginCardProps) {
   const schemaProps = schemaEntriesOf(plugin);
   const requiredKeys = plugin.settingsSchema?.required ?? [];
+  const [confirmingUninstall, setConfirmingUninstall] = useState(false);
   const capCount = plugin.capabilities.length;
   const infoLabel = capCount > 0 ? `${capCount} ${capCount === 1 ? 'capability' : 'capabilities'}` : 'Info';
 
@@ -76,7 +80,7 @@ export function PluginCard({
                 label="Move priority up"
                 size="icon-sm"
                 variant="ghost"
-                disabled={index === 0}
+                disabled={busy || index === 0}
                 onClick={() => void onMove(index, -1)}
               >
                 <ArrowUp size={14} aria-hidden="true" />
@@ -85,26 +89,54 @@ export function PluginCard({
                 label="Move priority down"
                 size="icon-sm"
                 variant="ghost"
-                disabled={index === totalCount - 1}
+                disabled={busy || index === totalCount - 1}
                 onClick={() => void onMove(index, 1)}
               >
                 <ArrowDown size={14} aria-hidden="true" />
               </IconButton>
               {plugin.layer !== 'builtin' ? (
-                <IconButton
-                  label={`Uninstall ${plugin.displayName}`}
-                  size="icon-sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive"
-                  onClick={() => void onUninstall(plugin)}
-                >
-                  <Trash size={14} aria-hidden="true" />
-                </IconButton>
+                confirmingUninstall ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmingUninstall(false);
+                        void onUninstall(plugin);
+                      }}
+                    >
+                      Confirm uninstall
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => setConfirmingUninstall(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <IconButton
+                    label={`Uninstall ${plugin.displayName}`}
+                    size="icon-sm"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
+                    disabled={busy}
+                    onClick={() => setConfirmingUninstall(true)}
+                  >
+                    <Trash size={14} aria-hidden="true" />
+                  </IconButton>
+                )
               ) : null}
               <Switch
                 checked={plugin.enabled}
                 aria-label={`Toggle ${plugin.displayName}`}
                 className="ml-1"
+                disabled={busy}
                 onCheckedChange={(value) => void onToggle(plugin, value)}
               />
             </>

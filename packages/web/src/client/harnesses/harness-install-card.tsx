@@ -68,7 +68,8 @@ export function HarnessInstallCard({
               emptyTagLabel: 'No declared capabilities',
             }
       }
-      installing={installing || previewing}
+      previewing={previewing}
+      installing={installing}
       onInstallPathChange={onInstallPathChange}
       onInstallBlur={onInstallBlur}
       onOverwriteChange={onOverwriteChange}

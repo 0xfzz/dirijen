@@ -1,3 +1,4 @@
+import type { Session } from '@dirijen/web-sdk';
 import {
   Button,
   Collapsible,
@@ -10,9 +11,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   IconButton,
+  Overridable,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, DotsThree, GitBranch, PencilSimple, Plus } from '@phosphor-icons/react';
+import { Fragment, type ReactNode } from 'react';
+import {
+  type SessionCoordinationMeta,
+  useCoordinationLineage,
+} from '../coordination/use-coordination-lineage.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { hasDraggedSessionType } from './session-drag.ts';
 import { SessionRowItem } from './session-row.tsx';
@@ -58,6 +65,7 @@ export function WorkspaceGroupSection({
     onEditWorkspace !== undefined ||
     (onCreateWorktree !== undefined && latestSessionCwd !== '');
 
+  const coordinationLineage = useCoordinationLineage();
   const { dropActive: isDropTarget, dropProps } = useSessionDropTarget(
     (payload) => {
       if (payload.sourceWorkspaceId !== ws.id) {
@@ -92,7 +100,7 @@ export function WorkspaceGroupSection({
       )}
     >
       <div className="group/ws-header relative flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 select-none">
-        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left transition-colors hover:text-foreground [&[data-state=open]_.ws-caret]:rotate-90">
+        <CollapsibleTrigger className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left transition-colors hover:text-foreground touch-or-compact:min-h-9 [&[data-state=open]_.ws-caret]:rotate-90">
           <CaretRight
             size={11}
             className="ws-caret shrink-0 text-muted-foreground/65 transition-transform duration-(--duration-fast)"
@@ -121,7 +129,7 @@ export function WorkspaceGroupSection({
             Drop here
           </span>
         ) : (
-          <div className="relative flex h-6 shrink-0 items-center justify-end">
+          <div className="relative flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9">
             <span
               className={cn(
                 'pointer-events-none absolute right-0.5 text-ui-2xs text-muted-foreground/65 tabular-nums transition-opacity',
@@ -139,7 +147,7 @@ export function WorkspaceGroupSection({
                     label={`New chat in ${ws.name}`}
                     size="icon-sm"
                     onClick={() => onCreateInWorkspace(latestSessionCwd, ws.id)}
-                    className="size-6 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                    className="size-6 text-muted-foreground touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
                   >
                     <Plus size={12} aria-hidden="true" />
                   </IconButton>
@@ -154,7 +162,7 @@ export function WorkspaceGroupSection({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`Workspace menu for ${ws.name}`}
-                        className="size-6 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                        className="size-6 text-muted-foreground touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
                       >
                         <DotsThree size={14} aria-hidden="true" />
                       </Button>
@@ -200,19 +208,84 @@ export function WorkspaceGroupSection({
 
       <CollapsibleContent className="mt-0.5 ml-3 border-l border-sidebar-border/60 pl-1.5">
         {visibleSessions.length > 0 ? (
-          <ul className="space-y-0.5">
-            {visibleSessions.map((session) => (
-              <SessionRowItem
-                key={session.id}
-                session={session}
-                workspace={ws}
-                attentionCount={attentionBySession.get(session.id) ?? 0}
-                selected={session.id === selectedId}
-                inOpenPane={openPaneIds?.has(session.id)}
-                showSubBadge={group.hasMultipleFolders}
-              />
-            ))}
-          </ul>
+          (() => {
+            const visibleIds = new Set(visibleSessions.map((s) => s.id));
+            const parentByChild = new Map<string, string>();
+            for (const s of visibleSessions) {
+              const explicit =
+                typeof s.parentSessionId === 'string' && visibleIds.has(s.parentSessionId)
+                  ? s.parentSessionId
+                  : undefined;
+              const virtualParent = coordinationLineage.parentSessionBySessionId.get(s.id);
+              const parent =
+                explicit ??
+                (virtualParent !== undefined && visibleIds.has(virtualParent) ? virtualParent : undefined);
+              if (parent !== undefined && parent !== s.id) parentByChild.set(s.id, parent);
+            }
+            // Break accidental cycles from stale lineage events.
+            for (const [child, parent] of parentByChild) {
+              let cursor: string | undefined = parent;
+              let steps = 0;
+              while (cursor !== undefined && steps < 8) {
+                if (cursor === child) {
+                  parentByChild.delete(child);
+                  break;
+                }
+                cursor = parentByChild.get(cursor);
+                steps += 1;
+              }
+            }
+            const childrenByParent = new Map<string, Session[]>();
+            const topLevel: Session[] = [];
+            for (const s of visibleSessions) {
+              const parentId = parentByChild.get(s.id);
+              if (parentId !== undefined) {
+                const list = childrenByParent.get(parentId) ?? [];
+                list.push(s);
+                childrenByParent.set(parentId, list);
+              } else {
+                topLevel.push(s);
+              }
+            }
+            const renderNode = (session: Session, depth: number): ReactNode => {
+              const children = childrenByParent.get(session.id) ?? [];
+              const coordinationMeta: SessionCoordinationMeta | undefined =
+                coordinationLineage.bySessionId.get(session.id);
+              return (
+                <Fragment key={session.id}>
+                  <SessionRowItem
+                    session={session}
+                    workspace={ws}
+                    attentionCount={attentionBySession.get(session.id) ?? 0}
+                    selected={session.id === selectedId}
+                    inOpenPane={openPaneIds?.has(session.id)}
+                    showSubBadge={group.hasMultipleFolders}
+                    {...(coordinationMeta !== undefined ? { coordinationMeta } : {})}
+                  />
+                  {children.length > 0 ? (
+                    <li className="list-none">
+                      <Overridable
+                        id="sidebar.session-children"
+                        props={{ session, workspace: ws, children }}
+                        fallback={() => (
+                          <ul
+                            className={
+                              depth < 4
+                                ? 'mt-0.5 ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-1.5'
+                                : 'mt-0.5 space-y-0.5'
+                            }
+                          >
+                            {children.map((child) => renderNode(child, depth + 1))}
+                          </ul>
+                        )}
+                      />
+                    </li>
+                  ) : null}
+                </Fragment>
+              );
+            };
+            return <ul className="space-y-0.5">{topLevel.map((s) => renderNode(s, 0))}</ul>;
+          })()
         ) : onCreateInWorkspace !== undefined && view === 'active' ? (
           <Button
             type="button"

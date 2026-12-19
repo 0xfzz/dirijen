@@ -13,7 +13,8 @@ import {
   GitCommit,
   SpinnerGap,
 } from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { handleRovingItemFocus, handleRovingListKeyDown } from '@/lib/roving-focus.ts';
 import { DiffStats } from '@/transcript/code-highlight.tsx';
 import {
   type GitPanelFileGroup,
@@ -151,6 +152,24 @@ export function GitFileList({
       .filter((g) => g.files.length > 0);
   }, [groupedFiles, statusFilter]);
 
+  useEffect(() => {
+    if (statusFilter !== 'all' && statusCounts[statusFilter] === 0) setStatusFilter('all');
+  }, [statusCounts, statusFilter]);
+
+  const visibleFilePaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const group of visibleGroups) {
+      if (group.directory !== '' && collapsedDirs.has(group.directory)) continue;
+      for (const file of group.files) paths.add(file.path);
+    }
+    return paths;
+  }, [collapsedDirs, visibleGroups]);
+  const hasActiveVisible = selectedPath !== null && visibleFilePaths.has(selectedPath);
+  const firstGroup = visibleGroups[0];
+  const firstDir = firstGroup !== undefined && firstGroup.directory !== '' ? firstGroup.directory : undefined;
+  const firstRootFile =
+    firstGroup !== undefined && firstGroup.directory === '' ? firstGroup.files[0]?.path : undefined;
+
   const toggleDir = (dir: string): void => {
     setCollapsedDirs((prev) => {
       const next = new Set(prev);
@@ -216,7 +235,7 @@ export function GitFileList({
             placeholder="Filter changed files…"
             aria-label="Filter changed files"
             clearLabel="Clear changed file filter"
-            className="h-7.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:text-base"
+            className="h-7.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:text-ui-xl"
           />
         </div>
       ) : null}
@@ -312,8 +331,19 @@ export function GitFileList({
           ) : (
             <EmptyState variant="list" title="No changes in this commit" />
           )
+        ) : visibleGroups.length === 0 ? (
+          <EmptyState
+            variant="list"
+            title="No files match this status filter"
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={() => setStatusFilter('all')}>
+                Reset status filter
+              </Button>
+            }
+          />
         ) : (
-          <div className="space-y-3">
+          // biome-ignore lint/a11y/noStaticElementInteractions: roving tabindex container handles arrow-key navigation across child buttons
+          <div data-roving-list onKeyDown={handleRovingListKeyDown} className="space-y-3">
             {snapshot.message !== null ? (
               <Alert variant="warning">
                 <AlertDescription className="text-ui-2xs">{snapshot.message}</AlertDescription>
@@ -328,6 +358,9 @@ export function GitFileList({
                       type="button"
                       variant="ghost"
                       size="xs"
+                      data-roving-item
+                      tabIndex={!hasActiveVisible && group.directory === firstDir ? 0 : -1}
+                      onFocus={handleRovingItemFocus}
                       onClick={() => toggleDir(group.directory)}
                       aria-expanded={!isCollapsed}
                       className="h-auto min-h-0 w-full justify-start gap-1 rounded px-1.5 py-1 text-left font-mono text-ui-2xs font-normal text-muted-foreground hover:bg-accent/40 hover:text-foreground touch-or-compact:min-h-9"
@@ -361,6 +394,11 @@ export function GitFileList({
                               type="button"
                               variant="ghost"
                               size="sm"
+                              data-roving-item
+                              tabIndex={
+                                activeRow || (!hasActiveVisible && file.path === firstRootFile) ? 0 : -1
+                              }
+                              onFocus={handleRovingItemFocus}
                               onClick={() => onSelectFile(file.path)}
                               title={file.path}
                               className="h-auto min-h-8 min-w-0 flex-1 justify-between gap-2 rounded-lg px-2 py-1.5 text-left font-normal hover:bg-transparent touch-or-compact:min-h-11"

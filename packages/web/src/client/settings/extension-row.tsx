@@ -103,7 +103,7 @@ export function ExtensionRow({
           </div>
         </div>
         {actions ? (
-          <div className="flex shrink-0 items-center gap-1 max-compact:ml-auto">{actions}</div>
+          <div className="flex shrink-0 items-center gap-1 coarse:gap-3 max-compact:ml-auto">{actions}</div>
         ) : null}
       </div>
 

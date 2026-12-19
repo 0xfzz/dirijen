@@ -306,7 +306,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       ) : null}
 
       <div
-        ref={containerRef}
+        ref={zoom.attachContainer}
         onScroll={handleScroll}
         data-no-swipe="true"
         className="min-h-0 flex-1 overflow-auto overscroll-x-contain font-mono text-ui-xs leading-5"
@@ -379,7 +379,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     selection.extendGutterDrag(lineNum, event.buttons, event.currentTarget);
                   }}
                   className={cn(
-                    'h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border/35 px-2 py-0 font-mono text-ui-2xs leading-5 tabular-nums select-none hover:bg-accent/60',
+                    'sticky left-0 z-10 h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border/35 bg-code px-2 py-0 font-mono text-ui-2xs leading-5 tabular-nums select-none hover:bg-accent/60 coarse:before:-inset-y-0 coarse:before:inset-x-0',
                     lineGutterClass,
                     selected ? 'font-semibold text-info' : 'text-subtle-foreground',
                   )}

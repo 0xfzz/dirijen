@@ -7,7 +7,7 @@ import { useVirtualCodeWindow } from '../use-virtual-code-window.ts';
 import { formatBytes } from './registry-types.ts';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
-import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
+import { useZoomScale, ZoomToolbarControls } from './zoom.tsx';
 
 const HEX_PREFIX_LIMIT_BYTES = 64 * 1024;
 const BYTES_PER_ROW = 16;
@@ -94,11 +94,13 @@ export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: Binar
   }, [file.size, url]);
 
   const rows = useMemo(() => (bytes ? formatHexRows(bytes) : []), [bytes]);
+  const lineHeightPx = Math.max(14, Math.round(LINE_HEIGHT_PX * zoom.scale));
+  const codeFontSizePx = Math.max(9, Math.round(12 * zoom.scale));
   const useVirtual = rows.length >= VIRTUALIZE_LINE_THRESHOLD;
   const { virtualWindow, handleScroll } = useVirtualCodeWindow({
     containerRef,
     lineCount: rows.length,
-    lineHeightPx: LINE_HEIGHT_PX,
+    lineHeightPx,
     useVirtual,
     useWrappedChunk: false,
   });
@@ -151,19 +153,23 @@ export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: Binar
       ) : null}
 
       <div
-        ref={containerRef}
+        ref={zoom.attachContainer}
+        data-no-swipe="true"
         onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-auto bg-card/30 p-3 font-mono text-ui-xs select-text"
+        style={
+          zoom.scale !== 1 ? { fontSize: `${codeFontSizePx}px`, lineHeight: `${lineHeightPx}px` } : undefined
+        }
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-card/30 p-3 font-mono text-ui-xs select-text"
       >
-        <div style={zoomStyleForScale(zoom.scale)} className="min-w-max">
+        <div className="min-w-max">
           {virtualWindow && virtualWindow.topSpacerPx > 0 ? (
             <div style={{ height: virtualWindow.topSpacerPx }} aria-hidden="true" />
           ) : null}
           {visibleRows.map((row) => (
             <div
               key={row.offsetHex}
-              style={{ height: LINE_HEIGHT_PX }}
-              className="flex items-center gap-4 whitespace-pre leading-5 hover:bg-muted/40"
+              style={{ height: lineHeightPx, lineHeight: `${lineHeightPx}px` }}
+              className="flex items-center gap-4 whitespace-pre hover:bg-muted/40"
             >
               <span className="text-muted-foreground">{row.offsetHex}</span>
               <span className="text-foreground">{row.hexBytes}</span>

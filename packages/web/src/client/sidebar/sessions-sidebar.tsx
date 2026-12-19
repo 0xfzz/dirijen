@@ -46,6 +46,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { modKeyLabel } from '../lib/platform.ts';
 import { focusSearchSignal } from '../lib/shell-signals.ts';
 import { PaneTemplatePreview } from '../thread/pane-template-preview.tsx';
 import { paneBlueprintLabel, sidebarPaneBlueprints } from '../thread/pane-template-registry.ts';
@@ -268,7 +269,8 @@ export function SessionsSidebar({
     <SidebarActionsProvider value={sidebarScopeValue}>
       <aside
         aria-label="Conversations"
-        className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground pt-[env(safe-area-inset-top)]"
+        data-ui="sessions-sidebar"
+        className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground"
       >
         <div
           data-slot="sidebar-header"
@@ -339,6 +341,7 @@ export function SessionsSidebar({
           onValueChange={(next) => {
             const matched = sidebarViews.find((tab) => tab.id === next);
             setNavView(matched ? matched.id : 'workspaces');
+            if (next !== 'workspaces') setView('active');
           }}
           className="min-h-0 flex-1 flex-col gap-0 touch-or-compact:gap-0"
         >
@@ -364,10 +367,22 @@ export function SessionsSidebar({
               ref={filterRef}
               value={filter}
               onValueChange={setFilter}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                const rows = Array.from(
+                  document.querySelectorAll<HTMLElement>(
+                    '[data-ui="sessions-sidebar"] [data-ui="sidebar-session-row"]',
+                  ),
+                );
+                if (rows.length === 0) return;
+                event.preventDefault();
+                const target = event.key === 'ArrowDown' ? rows[0] : rows[rows.length - 1];
+                target?.focus();
+              }}
               placeholder="Search chats…"
               aria-label="Filter conversations"
               clearLabel="Clear filter"
-              trailingHint={<Kbd className="hidden wide:inline-flex">⌘K</Kbd>}
+              trailingHint={<Kbd className="hidden wide:inline-flex">{`${modKeyLabel()}K`}</Kbd>}
               className="bg-background/60 compact:text-ui-md"
             />
 
@@ -624,7 +639,7 @@ export function SessionsSidebar({
                   <GearSix size={15} className="shrink-0" aria-hidden="true" />
                   <span className="truncate">Settings</span>
                 </span>
-                <Kbd className="hidden wide:inline-flex">⌘,</Kbd>
+                <Kbd className="hidden wide:inline-flex">{`${modKeyLabel()},`}</Kbd>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

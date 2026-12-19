@@ -21,7 +21,15 @@ import type {
   SessionGitContext,
   Workspace,
 } from '@dirijen/web-sdk';
-import type { BootstrapResponse, EventStream, WireClient } from '@dirijen/web-sdk/client';
+import type {
+  BootstrapResponse,
+  CatalogProfileDto,
+  CoordJournalEventDto,
+  CoordMessageDto,
+  CoordParticipantDto,
+  EventStream,
+  WireClient,
+} from '@dirijen/web-sdk/client';
 import type { EventHub, EventHubStatus } from '../hooks/event-hub.ts';
 
 export const GALLERY_SESSION_ID = 'ses_gallery_main';
@@ -377,6 +385,100 @@ export function createGalleryMockClient(): WireClient {
 
   const client: WireClient = {
     baseUrl: '/gallery',
+    coordinationCatalog: async () => ({ entries: [] }),
+    coordinationCatalogGet: async () => ({ entry: null, profile: null }),
+    coordinationCatalogRecommend: async () => ({ recommendations: [] }),
+    discoverCoordinationCatalog: async () => ({ adapters: [] }),
+    upsertCoordinationCatalog: async () => {
+      throw new Error('Not supported in gallery');
+    },
+    removeCoordinationCatalog: async () => ({ removed: false }),
+    coordinationRuns: async () => ({ runs: [] }),
+    createCoordinationRun: async () => {
+      throw new Error('Not supported in gallery');
+    },
+    getCoordinationRun: async (rootId: string) => ({
+      sessionId: null,
+      rootId,
+      selfParticipant: null,
+      participants: [],
+      messages: [],
+      stateEntries: [],
+      events: [],
+      headSeq: 0,
+      truncated: false,
+      pendingAnswerCount: 0,
+    }),
+    updateCoordinationRun: async () => {
+      throw new Error('Not supported in gallery');
+    },
+    closeCoordinationRun: async () => {
+      throw new Error('Not supported in gallery');
+    },
+    coordinationStateList: async () => ({ entries: [] }),
+    coordinationStateGet: async () => ({ entry: null }),
+    coordinationStatePut: async () => {
+      throw new Error('Not supported in gallery');
+    },
+    coordinationStateDelete: async () => ({ deleted: false }),
+    coordinationParticipants: async () => ({ participants: [] }),
+    coordinationParticipant: async (id: string) => {
+      throw new Error(`Not supported in gallery: ${id}`);
+    },
+    coordinationParticipantDiff: async () => ({
+      worktreePath: '/workspace',
+      branch: 'main',
+      baseCommit: '000000',
+      stat: '',
+      patch: '',
+      untracked: [],
+    }),
+    coordinationRun: async (sessionId: string) => ({
+      sessionId,
+      rootId: null,
+      selfParticipant: null,
+      participants: [],
+      messages: [],
+      stateEntries: [],
+      events: [],
+      headSeq: 0,
+      truncated: false,
+      pendingAnswerCount: 0,
+    }),
+    cancelCoordinationParticipant: async () => ({ participant: null }),
+    integrateCoordinationParticipant: async () => ({ status: 'integrated' }),
+    coordinationMessages: async () => ({ messages: [] }),
+    coordinationJournal: async () => ({ headSeq: 0, events: [], truncated: false }),
+    appendCoordinationRecipeEvent: async () => {
+      throw new Error('Not supported in gallery');
+    },
+    replyCoordinationMessage: async (id: string, body: { answer?: string }) => ({
+      message: {
+        id: `reply_${id}`,
+        seq: 2,
+        from: 'agent:p_root',
+        to: 'agent:p_gallery',
+        kind: 'answer',
+        status: 'answered',
+        body: body.answer ?? '',
+        ...(body.answer !== undefined ? { answer: body.answer } : {}),
+        createdAt: 0,
+        resolvedAt: 0,
+      },
+    }),
+    sendCoordinationMessage: async () => ({
+      message: {
+        id: 'msg_gallery',
+        seq: 1,
+        from: 'agent:p_gallery',
+        to: 'agent:p_root',
+        kind: 'instruction',
+        status: 'pending',
+        body: '',
+        createdAt: 0,
+        resolvedAt: null,
+      },
+    }),
     authStatus: async () => ({ authEnabled: false, authenticated: true }),
     login: async () => ({
       accessToken: 'gallery-token',
@@ -677,3 +779,148 @@ export function createGalleryEventHub(): EventHub {
     },
   };
 }
+
+export const GALLERY_COORDINATION_CATALOG: readonly CatalogProfileDto[] = [
+  {
+    id: 'scout',
+    title: 'Scout',
+    adapterId: 'alpha',
+    model: 'alpha-mini',
+    costTier: 'economy',
+    capabilities: ['explore', 'search'],
+    goodFor: 'Fast codebase search and file triage',
+    source: 'workspace',
+    ready: true,
+  },
+  {
+    id: 'implementer',
+    title: 'Implementer',
+    adapterId: 'alpha',
+    model: 'alpha-pro',
+    costTier: 'standard',
+    capabilities: ['implement', 'tests'],
+    goodFor: 'Feature implementation and test verification',
+    source: 'user',
+    ready: true,
+  },
+  {
+    id: 'architect',
+    title: 'Architect',
+    adapterId: 'beta',
+    model: 'beta-frontier',
+    costTier: 'frontier',
+    capabilities: ['design', 'review'],
+    goodFor: 'Deep architectural review',
+    source: 'db',
+    ready: true,
+  },
+];
+
+export const GALLERY_COORDINATION_PARTICIPANTS: readonly CoordParticipantDto[] = [
+  {
+    id: 'part_coord',
+    address: 'agent:part_coord',
+    rootId: 'part_coord',
+    parentId: null,
+    depth: 0,
+    role: 'coordinator',
+    name: 'Coordinator',
+    sessionId: GALLERY_SESSION_ID,
+    adapterId: 'alpha',
+    model: 'alpha-pro',
+    cwd: GALLERY_CWD,
+    state: 'running',
+    turnCount: 2,
+    costTier: 'standard',
+    createdAt: CREATED_AT,
+    updatedAt: CREATED_AT + 12_000,
+  },
+  {
+    id: 'part_impl',
+    address: 'agent:part_impl',
+    rootId: 'part_coord',
+    parentId: 'part_coord',
+    depth: 1,
+    role: 'implementer',
+    name: 'Implementer',
+    profileId: 'implementer',
+    sessionId: 'ses_gallery_impl',
+    adapterId: 'alpha',
+    model: 'alpha-pro',
+    cwd: '/workspace/.dirijen/worktrees/impl',
+    state: 'blocked',
+    turnCount: 3,
+    costTier: 'standard',
+    workspace: {
+      id: 'ws_impl',
+      participantId: 'part_impl',
+      rootCwd: GALLERY_CWD,
+      worktreePath: '/workspace/.dirijen/worktrees/impl',
+      branch: 'coord/impl',
+      baseCommit: 'd9d6391a1234',
+      createdAt: CREATED_AT + 2_000,
+      integratedAt: null,
+    },
+    createdAt: CREATED_AT + 2_000,
+    updatedAt: CREATED_AT + 15_000,
+  },
+  {
+    id: 'part_scout',
+    address: 'agent:part_scout',
+    rootId: 'part_coord',
+    parentId: 'part_coord',
+    depth: 1,
+    role: 'scout',
+    name: 'Scout',
+    profileId: 'scout',
+    sessionId: 'ses_gallery_scout',
+    adapterId: 'alpha',
+    model: 'alpha-mini',
+    cwd: GALLERY_CWD,
+    state: 'completed',
+    turnCount: 1,
+    costTier: 'economy',
+    report: {
+      outcome: 'succeeded',
+      summary: 'Mapped routes and test harnesses in packages/web.',
+    },
+    reportSource: 'explicit_cli',
+    createdAt: CREATED_AT + 1_000,
+    updatedAt: CREATED_AT + 9_000,
+  },
+];
+
+export const GALLERY_COORDINATION_MESSAGES: readonly CoordMessageDto[] = [
+  {
+    id: 'cmsg_gallery_ask',
+    rootId: 'part_coord',
+    from: 'agent:part_impl',
+    to: 'agent:part_coord',
+    kind: 'question',
+    status: 'pending',
+    body: 'Should pagination cursors be opaque base64 strings or signed tokens?',
+    options: ['Opaque', 'Signed'],
+    seq: 3,
+    createdAt: CREATED_AT + 14_000,
+    resolvedAt: null,
+  },
+];
+
+export const GALLERY_COORDINATION_EVENTS: readonly CoordJournalEventDto[] = [
+  {
+    seq: 1,
+    rootId: 'part_coord',
+    subjectId: 'part_impl',
+    type: 'participant.spawned',
+    data: { role: 'implementer', workspaceMode: 'isolated' },
+    ts: CREATED_AT + 2_000,
+  },
+  {
+    seq: 2,
+    rootId: 'part_coord',
+    subjectId: 'part_impl',
+    type: 'participant.prompted',
+    data: { turn: 1 },
+    ts: CREATED_AT + 3_000,
+  },
+];

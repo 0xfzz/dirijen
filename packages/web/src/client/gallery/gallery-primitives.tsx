@@ -31,6 +31,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  EmptyState,
   Input,
   Label,
   Popover,
@@ -54,6 +55,7 @@ import {
   SheetHeader,
   SheetTitle,
   Skeleton,
+  SvgCanvas,
   Switch,
   Tabs,
   TabsContent,
@@ -218,9 +220,11 @@ export function FoundationsSection() {
           <div className="text-ui-xs font-medium text-muted-foreground">Typography &amp; Radius</div>
           <div className="font-mono text-ui-sm text-foreground">Monospace stack · /api/sessions · 128k</div>
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Badge variant="outline">rounded-sm (4px)</Badge>
-            <Badge variant="outline">rounded-md (8px)</Badge>
-            <Badge variant="outline">rounded-lg (12px)</Badge>
+            <Badge variant="outline">rounded-ui-sm (4px)</Badge>
+            <Badge variant="outline">rounded-md (6px)</Badge>
+            <Badge variant="outline">rounded-lg (8px)</Badge>
+            <Badge variant="outline">rounded-ui-md (8px)</Badge>
+            <Badge variant="outline">rounded-ui-lg (12px)</Badge>
             <Badge variant="outline">rounded-2xl (16px)</Badge>
           </div>
         </div>
@@ -256,7 +260,46 @@ export function FoundationsSection() {
   );
 }
 
-export function PrimitivesShowcase({ matches }: { matches: (text: string) => boolean }) {
+export function GalleryEmptyState({
+  query,
+  onClear,
+  hint = 'Nothing in this gallery tab matches this filter.',
+}: {
+  readonly query: string;
+  readonly onClear?: (() => void) | undefined;
+  readonly hint?: string | undefined;
+}) {
+  return (
+    <EmptyState
+      variant="list"
+      title={`No matches for "${query}"`}
+      hint={hint}
+      action={
+        onClear === undefined ? undefined : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onClear}
+            className="min-h-8 px-2 text-muted-foreground touch-or-compact:min-h-10"
+          >
+            Clear search
+          </Button>
+        )
+      }
+    />
+  );
+}
+
+export function PrimitivesShowcase({
+  matches,
+  query = '',
+  onClearFilter,
+}: {
+  matches: (text: string) => boolean;
+  query?: string | undefined;
+  onClearFilter?: (() => void) | undefined;
+}) {
   const toast = useToast();
   const [checkedA, setCheckedA] = useState(true);
   const [checkedB, setCheckedB] = useState(false);
@@ -267,6 +310,17 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
   const [tabVal, setTabVal] = useState('first');
   const [dialogSize, setDialogSize] = useState<'default' | 'wide' | null>(null);
   const [sheetSide, setSheetSide] = useState<'left' | 'right' | 'bottom' | 'responsive' | null>(null);
+  const hasMatch =
+    matches('button variants sizes shape asChild') ||
+    matches('badge alert card status variants svg canvas') ||
+    matches('input textarea select label form') ||
+    matches('schema settings form generated json-schema') ||
+    matches('checkbox radio switch selection controls') ||
+    matches('tabs collapsible separator scroll area skeleton disclosure') ||
+    matches('dialog sheet popover dropdown menu tooltip toast overlays');
+  if (!hasMatch) {
+    return <GalleryEmptyState query={query} onClear={onClearFilter} />;
+  }
 
   return (
     <div className="space-y-4">
@@ -308,7 +362,7 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
         </GallerySection>
       ) : null}
 
-      {matches('badge alert card status variants') ? (
+      {matches('badge alert card status variants svg canvas') ? (
         <GallerySection
           id="badge-alert-card"
           title="Badge, Alert & Card"
@@ -366,6 +420,10 @@ export function PrimitivesShowcase({ matches }: { matches: (text: string) => boo
               </Button>
             </CardFooter>
           </Card>
+
+          <SvgCanvas viewBox="0 0 120 24" className="h-6 w-40 text-info" aria-hidden="true">
+            <path d="M 2 18 Q 30 2 58 12 T 118 6" fill="none" stroke="currentColor" strokeWidth="2" />
+          </SvgCanvas>
         </GallerySection>
       ) : null}
 

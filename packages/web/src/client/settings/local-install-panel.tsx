@@ -21,6 +21,7 @@ export interface LocalInstallPanelProps {
   readonly installError: string | null;
   readonly overwriteInstall: boolean;
   readonly preview: LocalInstallPreview | null;
+  readonly previewing?: boolean | undefined;
   readonly installing: boolean;
   readonly onInstallPathChange: (value: string) => void;
   readonly onInstallBlur: () => void;
@@ -43,6 +44,7 @@ export function LocalInstallPanel({
   installError,
   overwriteInstall,
   preview,
+  previewing = false,
   installing,
   onInstallPathChange,
   onInstallBlur,
@@ -90,6 +92,7 @@ export function LocalInstallPanel({
             enterKeyHint="go"
             spellCheck={false}
             autoComplete="off"
+            className="touch-or-compact:text-ui-xl"
           />
         </Field>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -109,12 +112,12 @@ export function LocalInstallPanel({
               type="button"
               variant="outline"
               size="sm"
-              disabled={installing}
+              disabled={installing || previewing}
               onClick={() => void onRunInstall(true, focusInput)}
             >
-              Preview
+              {previewing ? 'Previewing…' : 'Preview'}
             </Button>
-            <Button type="submit" size="sm" disabled={installing} className="gap-1.5">
+            <Button type="submit" size="sm" disabled={installing || previewing} className="gap-1.5">
               <Plus size={14} aria-hidden="true" />
               <span>{installing ? 'Installing…' : 'Install'}</span>
             </Button>

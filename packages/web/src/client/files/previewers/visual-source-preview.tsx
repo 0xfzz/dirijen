@@ -57,7 +57,11 @@ function HtmlSandboxPreview({
       <div className="flex shrink-0 items-center justify-end border-b border-border bg-card/80 px-3 py-1">
         <ZoomToolbarControls zoom={zoom} />
       </div>
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3">
+      <div
+        ref={zoom.attachContainer}
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain p-3"
+      >
         <div style={zoomStyleForScale(zoom.scale)} className="h-full min-h-[420px]">
           <iframe
             title={title}
@@ -87,7 +91,11 @@ function PatchRenderedPreview({ text, mentionLabel }: { text: string; mentionLab
         <span className="text-ui-2xs text-muted-foreground">{files.length} changed file(s)</span>
         <ZoomToolbarControls zoom={zoom} />
       </div>
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3">
+      <div
+        ref={zoom.attachContainer}
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain p-3"
+      >
         <div style={zoomStyleForScale(zoom.scale)} className="space-y-4">
           {files.length === 0 ? (
             <div className="py-6 text-center text-ui-sm text-muted-foreground">No patch hunks found.</div>
@@ -177,7 +185,11 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
         <span className="text-ui-2xs text-muted-foreground">{parsed.length} cell(s)</span>
         <ZoomToolbarControls zoom={zoom} />
       </div>
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3 compact:p-4">
+      <div
+        ref={zoom.attachContainer}
+        data-no-swipe="true"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain p-3 compact:p-4"
+      >
         <div style={zoomStyleForScale(zoom.scale)} className="mx-auto max-w-4xl space-y-3">
           {parsed.map(({ cell, key, labelNumber }) => {
             const source = joinNotebookField(cell.source);

@@ -1,6 +1,7 @@
 import type { ManagedAdapterSnapshot } from '@dirijen/web-sdk/contracts';
 import { Badge, Button, IconButton, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, MagnifyingGlass, Trash } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import { schemaEntriesFrom } from '../plugins/plugin-settings-schema.ts';
@@ -80,6 +81,7 @@ export function HarnessCard({
 }: HarnessCardProps) {
   const schemaProps = schemaEntriesFrom(harness.settingsSchema);
   const requiredKeys = harness.settingsSchema?.required ?? [];
+  const [confirmingUninstall, setConfirmingUninstall] = useState(false);
   const probe = harness.probe;
   const capabilityCount = harness.adapterInfo ? Object.values(harness.adapterInfo.capabilities) : [];
   const enabledCapabilities = capabilityCount.filter((value) => value === true).length;
@@ -129,21 +131,49 @@ export function HarnessCard({
               >
                 <ArrowsClockwise size={14} className={busy ? 'animate-spin' : ''} aria-hidden="true" />
               </IconButton>
-              <IconButton
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                label={`Uninstall ${harness.displayName}`}
-                title="Remove this harness from the host"
-                disabled={busy}
-                onClick={() => void onUninstall(harness)}
-              >
-                <Trash size={14} aria-hidden="true" />
-              </IconButton>
+              {confirmingUninstall ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="xs"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirmingUninstall(false);
+                      void onUninstall(harness);
+                    }}
+                  >
+                    Confirm uninstall
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={busy}
+                    onClick={() => setConfirmingUninstall(false)}
+                  >
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <IconButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  label={`Uninstall ${harness.displayName}`}
+                  title="Remove this harness from the host"
+                  className="text-muted-foreground hover:text-destructive"
+                  disabled={busy}
+                  onClick={() => setConfirmingUninstall(true)}
+                >
+                  <Trash size={14} aria-hidden="true" />
+                </IconButton>
+              )}
               <Switch
                 checked={harness.enabled}
                 aria-label={`Toggle ${harness.displayName}`}
                 className="ml-1"
+                disabled={busy}
                 onCheckedChange={(value) => void onToggle(harness, value)}
               />
             </>

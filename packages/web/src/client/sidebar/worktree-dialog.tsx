@@ -157,13 +157,21 @@ export function WorktreeDialog({
                     </Select>
                   </Field>
                 ) : gitRoots[0] ? (
-                  <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-ui-xs text-muted-foreground">
+                  <div className="break-words rounded-md border border-border bg-muted/30 px-3 py-2 text-ui-xs text-muted-foreground">
                     Repository:{' '}
-                    <span className="font-mono text-foreground" title={gitRoots[0].cwd}>
+                    <span className="break-all font-mono text-foreground" title={gitRoots[0].cwd}>
                       {shortPath(gitRoots[0].cwd, 3)}
                     </span>
                   </div>
-                ) : null}
+                ) : (
+                  <p
+                    role="status"
+                    className="rounded-md border border-warning-border bg-warning-soft px-3 py-2 text-ui-xs text-foreground"
+                  >
+                    No Git repository folder is associated with this workspace. Open a folder inside a
+                    repository first.
+                  </p>
+                )}
 
                 <Field label="New branch name" htmlFor="worktree-branch" required error={branchError}>
                   <Input
@@ -210,7 +218,7 @@ export function WorktreeDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={pending || !workspace}>
+              <Button type="submit" disabled={pending || !workspace || gitRoots.length === 0}>
                 {pending ? 'Creating…' : 'Create worktree'}
               </Button>
             </DialogFooter>

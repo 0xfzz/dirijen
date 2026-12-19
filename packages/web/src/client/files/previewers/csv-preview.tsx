@@ -25,7 +25,9 @@ export function CsvPreview({
   });
   const delimiter: ',' | '\t' = filename.toLowerCase().endsWith('.tsv') ? '\t' : ',';
   const table = useMemo(() => {
-    const rawRows = parseCsvRows(text, { delimiter, maxRows: 500 });
+    const allRows = parseCsvRows(text, { delimiter, maxRows: 501 });
+    const truncated = allRows.length > 500;
+    const rawRows = truncated ? allRows.slice(0, 500) : allRows;
     const rawHeader = rawRows[0] ?? [];
     const headerCols = rawHeader.map((label, pos) => ({ key: `h-${pos + 1}`, label }));
     const dataRows = rawRows.slice(1).map((cells, rPos) => ({
@@ -36,7 +38,7 @@ export function CsvPreview({
         value: cells[cPos] ?? '',
       })),
     }));
-    return { headerCols, dataRows };
+    return { headerCols, dataRows, truncated };
   }, [text, delimiter]);
 
   return (
@@ -62,48 +64,56 @@ export function CsvPreview({
       {mode === 'source' ? (
         <CodePreview key={filename} text={text} filename={filename} mentionLabel={mentionLabel} />
       ) : (
-        <div
-          ref={tableContainerRef}
-          data-no-swipe="true"
-          className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-background"
-          style={zoomStyleForScale(zoom.scale)}
-          {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
-        >
-          <table className="w-full border-collapse text-left font-mono text-ui-xs">
-            <thead className="sticky top-0 z-10 bg-muted">
-              <tr className="border-b border-border">
-                <th className="w-10 border-r border-border/60 px-2 py-1.5 text-right text-ui-2xs font-medium text-muted-foreground">
-                  #
-                </th>
-                {table.headerCols.map((col) => (
-                  <th
-                    key={col.key}
-                    className="border-r border-border/50 px-3 py-1.5 font-semibold text-foreground"
-                  >
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/50">
-              {table.dataRows.map((row) => (
-                <tr key={row.key} className="hover:bg-accent/30">
-                  <td className="border-r border-border/50 px-2 py-1 text-right text-ui-2xs tabular-nums text-muted-foreground">
-                    {row.rowNumber}
-                  </td>
-                  {row.cells.map((cell) => (
-                    <td
-                      key={cell.key}
-                      className="max-w-72 truncate border-r border-border/40 px-3 py-1 text-foreground"
-                    >
-                      {cell.value}
-                    </td>
+        <>
+          {table.truncated ? (
+            <div className="shrink-0 border-b border-border bg-warning-soft px-3 py-1 text-ui-2xs text-foreground">
+              Showing first 500 rows — switch to Source to inspect the full file.
+            </div>
+          ) : null}
+          <div
+            ref={zoom.attachContainer}
+            data-no-swipe="true"
+            className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-background"
+            {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
+          >
+            <div style={zoomStyleForScale(zoom.scale)} className="min-w-max">
+              <table className="w-full border-collapse text-left font-mono text-ui-xs">
+                <thead className="sticky top-0 z-10 bg-muted">
+                  <tr className="border-b border-border">
+                    <th className="w-10 border-r border-border/60 px-2 py-1.5 text-right text-ui-2xs font-medium text-muted-foreground">
+                      #
+                    </th>
+                    {table.headerCols.map((col) => (
+                      <th
+                        key={col.key}
+                        className="border-r border-border/50 px-3 py-1.5 font-semibold text-foreground"
+                      >
+                        {col.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {table.dataRows.map((row) => (
+                    <tr key={row.key} className="hover:bg-accent/30">
+                      <td className="border-r border-border/50 px-2 py-1 text-right text-ui-2xs tabular-nums text-muted-foreground">
+                        {row.rowNumber}
+                      </td>
+                      {row.cells.map((cell) => (
+                        <td
+                          key={cell.key}
+                          className="max-w-72 truncate border-r border-border/40 px-3 py-1 text-foreground"
+                        >
+                          {cell.value}
+                        </td>
+                      ))}
+                    </tr>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

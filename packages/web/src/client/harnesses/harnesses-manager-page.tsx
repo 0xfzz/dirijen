@@ -73,7 +73,14 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
                 variant={showInstallPanel ? 'secondary' : 'outline'}
                 size="sm"
                 data-ui="harnesses-toggle-install"
-                onClick={() => setInstallOpen((prev) => !prev)}
+                onClick={() => {
+                  if (showInstallPanel) {
+                    setInstallOpen(false);
+                    manager.setPreview(null);
+                  } else {
+                    setInstallOpen(true);
+                  }
+                }}
                 className="gap-1.5"
               >
                 <Plus size={14} aria-hidden="true" />
@@ -110,7 +117,13 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
 
           <Slot id="harnesses.above" context={{ manager }} />
 
-          {manager.loading ? (
+          {manager.loading && manager.harnesses.length > 0 ? (
+            <p role="status" className="text-ui-2xs text-muted-foreground">
+              Refreshing harnesses…
+            </p>
+          ) : null}
+
+          {manager.loading && manager.harnesses.length === 0 ? (
             <p className="text-ui-xs text-muted-foreground">Loading harnesses…</p>
           ) : manager.harnesses.length === 0 ? (
             <EmptyState

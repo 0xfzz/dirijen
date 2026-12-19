@@ -153,6 +153,13 @@ export function GitPanel({ session, active }: GitPanelProps) {
               variant="watermark"
               icon={<GitDiff size={28} aria-hidden="true" />}
               title={workingTreeClean ? 'No diff to display' : 'Select a changed file'}
+              action={
+                railCollapsed && canSplit ? (
+                  <Button type="button" variant="outline" size="sm" onClick={() => setRailCollapsed(false)}>
+                    Show changed files
+                  </Button>
+                ) : undefined
+              }
               shortcuts={workingTreeClean ? undefined : [{ label: 'Mention file', keys: ['@'] }]}
             >
               {workingTreeClean || filteredFiles.length === 0 ? null : (
@@ -212,7 +219,10 @@ export function GitPanel({ session, active }: GitPanelProps) {
             files={filteredFiles}
             selectedIndex={selectedIndex}
             onSelectFile={setSelectedPath}
-            onBack={() => setSelectedPath(null)}
+            onBack={() => {
+              setSelectedPath(null);
+              setRailCollapsed(false);
+            }}
             onPrev={() => {
               const prev = filteredFiles[selectedIndex - 1];
               if (prev !== undefined) setSelectedPath(prev.path);
@@ -237,6 +247,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
             setMode(next);
             setSelectedPath(null);
             setSelectingCommit(false);
+            setRailCollapsed(false);
           }}
           options={[
             { value: 'uncommitted', label: 'Uncommitted' },
@@ -248,6 +259,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
           variant="ghost"
           size="xs"
           onClick={refreshAll}
+          aria-label="Refresh git status"
           title="Refresh git status and history"
           className="gap-1 text-muted-foreground hover:text-foreground"
         >
