@@ -51,3 +51,44 @@ export function takePendingMentions(): PromptReference[] {
   if (queue.length === 0) return [];
   return queue.splice(0, queue.length);
 }
+
+export interface PendingMentionRequest {
+  readonly id: number;
+  readonly kind: 'trigger' | 'insert';
+  readonly trigger?: '@' | undefined;
+  readonly mentionKind?: 'agent-profile' | 'agent-session' | undefined;
+  readonly profileId?: string | undefined;
+  readonly sessionId?: string | undefined;
+  readonly label?: string | undefined;
+}
+
+const requestListeners = new Set<Listener>();
+const requestQueue: PendingMentionRequest[] = [];
+let nextRequestId = 1;
+
+/** Ask the mounted composer to open the files/folders `@` palette. */
+export function requestComposerMentionTrigger(trigger: '@'): void {
+  requestQueue.push({ id: nextRequestId++, kind: 'trigger', trigger });
+  for (const listener of requestListeners) listener();
+}
+
+/** Ask the mounted composer to insert a specific delegation mention or open its picker. */
+export function requestComposerMention(
+  kind: 'agent-profile' | 'agent-session',
+  payload: { readonly profileId?: string; readonly sessionId?: string; readonly label?: string } = {},
+): void {
+  requestQueue.push({ id: nextRequestId++, kind: 'insert', mentionKind: kind, ...payload });
+  for (const listener of requestListeners) listener();
+}
+
+export function subscribeMentionRequests(listener: Listener): () => void {
+  requestListeners.add(listener);
+  return () => {
+    requestListeners.delete(listener);
+  };
+}
+
+export function takePendingMentionRequests(): PendingMentionRequest[] {
+  if (requestQueue.length === 0) return [];
+  return requestQueue.splice(0, requestQueue.length);
+}
