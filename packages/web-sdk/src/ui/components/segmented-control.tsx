@@ -103,8 +103,8 @@ export function SegmentedControl<T extends string>({
             className={cn(
               'min-h-0 min-w-0 rounded-md font-medium transition-[color,background-color,box-shadow]',
               size === 'xs'
-                ? 'h-7 coarse:h-9 px-2.5 py-0.5 text-ui-xs'
-                : 'h-8 coarse:h-10 px-3 py-1 text-ui-sm',
+                ? `h-7 coarse:h-9 ${fullWidth ? 'px-1.5' : 'px-2.5'} py-0.5 text-ui-xs`
+                : `h-8 coarse:h-10 ${fullWidth ? 'px-2' : 'px-3'} py-1 text-ui-sm`,
               fullWidth ? 'w-full' : '',
               active
                 ? 'bg-control text-foreground shadow-elev-1 hover:bg-control dark:bg-secondary dark:hover:bg-secondary dark:ring-1 dark:ring-border/60'

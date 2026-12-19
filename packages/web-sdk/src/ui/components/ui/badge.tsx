@@ -24,8 +24,8 @@ const badgeVariants = cva(
         outline: "border-border text-foreground",
       },
       size: {
-        default: "px-2 py-0.5 text-ui-xs",
-        sm: "h-5 px-1.5 py-0 text-ui-xs leading-none",
+        default: "gap-1 px-2 py-0.5 text-ui-xs",
+        sm: "h-5 gap-1 px-1.5 py-0 text-ui-xs leading-none",
         status: "h-6 gap-1.5 rounded-full px-2.5 py-0 text-ui-xs leading-none",
       },
     },

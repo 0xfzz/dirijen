@@ -57,7 +57,7 @@ export function ChoiceChipGroup({
             title={item.title}
             onClick={() => onSelect(item.id)}
             className={cn(
-              'min-w-0 max-w-full overflow-hidden border border-transparent shadow-none transition-[color,background-color,transform] coarse:before:-inset-y-1.5',
+              'min-w-0 max-w-full border border-transparent shadow-none transition-[color,background-color,transform] coarse:before:-inset-y-1.5',
               density === 'compact'
                 ? 'h-7 min-h-0 gap-1 px-2.5 py-0.5 text-ui-xs font-medium'
                 : 'h-8 min-h-0 gap-1.5 px-3 py-1 text-ui-sm font-medium coarse:h-9',

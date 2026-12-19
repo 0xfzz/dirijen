@@ -62,6 +62,16 @@ type TabsListProps = React.ComponentProps<"div"> & VariantProps<typeof tabsListV
 function TabsList({ className, onKeyDown, variant, ...props }: TabsListProps) {
   const listRef = React.useRef<HTMLDivElement>(null);
 
+  React.useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list === null) return;
+    const triggers = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([disabled])')];
+    if (triggers.length === 0) return;
+    if (triggers.some((el) => el.tabIndex === 0)) return;
+    const first = triggers[0];
+    if (first !== undefined) first.tabIndex = 0;
+  });
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
@@ -127,11 +137,11 @@ function TabsTrigger({ value, className, onClick, tabIndex, ...props }: TabsTrig
       id={`${ctx.baseId}-tab-${value}`}
       tabIndex={tabIndex ?? (active ? 0 : -1)}
       aria-selected={active}
-      aria-controls={`${ctx.baseId}-panel-${value}`}
+      aria-controls={active ? `${ctx.baseId}-panel-${value}` : undefined}
       data-slot="tabs-trigger"
       data-state={active ? "active" : "inactive"}
       className={cn(
-        "inline-flex min-h-7 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-ui-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 touch-or-compact:min-h-9 touch-or-compact:px-2.5",
+        "inline-flex min-h-7 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-ui-sm font-medium transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 touch-or-compact:min-h-9 touch-or-compact:px-2.5 coarse:min-h-11",
         active
           ? "bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border/60"
           : "text-muted-foreground hover:text-foreground",
@@ -160,6 +170,7 @@ function TabsContent({ value, className, children, ...props }: TabsContentProps)
       role="tabpanel"
       id={`${ctx.baseId}-panel-${value}`}
       aria-labelledby={`${ctx.baseId}-tab-${value}`}
+      tabIndex={0}
       data-slot="tabs-content"
       className={cn("min-w-0 outline-none", className)}
       {...props}

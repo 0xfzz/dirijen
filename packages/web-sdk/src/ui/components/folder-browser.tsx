@@ -193,6 +193,7 @@ export function FolderBrowser({
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.preventDefault();
+                event.stopPropagation();
                 setCreating(false);
                 setNewName('');
               }
@@ -202,9 +203,14 @@ export function FolderBrowser({
             spellCheck={false}
             autoComplete="off"
             disabled={creatingBusy}
-            className="h-8 min-w-0 flex-1 text-ui-xs touch-or-compact:text-base"
+            className="h-8 min-w-0 flex-1 text-ui-xs touch-or-compact:text-ui-xl coarse:h-11"
           />
-          <Button type="submit" size="sm" disabled={newName.trim() === '' || creatingBusy}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={newName.trim() === '' || creatingBusy}
+            className="coarse:h-11"
+          >
             {creatingBusy ? 'Creating…' : 'Create'}
           </Button>
         </form>

@@ -1,3 +1,4 @@
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: horizontally scrollable tables and preformatted blocks must be keyboard reachable
 import { CaretRight } from '@phosphor-icons/react';
 import { Fragment, type ReactNode } from 'react';
 import { languageFromPath } from '../../contracts/file-kind.ts';
@@ -113,7 +114,7 @@ function DiffNode({
     return (
       <div data-node="diff" className="space-y-1.5">
         {node.path !== undefined ? (
-          <div className="font-mono text-ui-2xs text-muted-foreground" title={node.path}>
+          <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={node.path}>
             {node.path}
           </div>
         ) : null}
@@ -131,7 +132,7 @@ function DiffNode({
   return (
     <div data-node="diff" className="space-y-1.5">
       {node.path !== undefined ? (
-        <div className="font-mono text-ui-2xs text-muted-foreground" title={node.path}>
+        <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={node.path}>
           {node.path}
         </div>
       ) : null}
@@ -168,12 +169,18 @@ function TableNode({ node }: { readonly node: Extract<DisplayNode, { type: 'tabl
   }
 
   return (
-    <div data-node="table" className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full border-collapse text-left text-ui-sm">
+    <section
+      data-node="table"
+      data-no-swipe="true"
+      aria-label="Table"
+      tabIndex={0}
+      className="overflow-x-auto overscroll-x-contain rounded-lg border border-border outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
+    >
+      <table className="w-full min-w-max border-collapse text-left text-ui-sm">
         <thead>
           <tr className="border-b border-border bg-muted/40">
             {node.columns.map((column) => (
-              <th key={column} className="px-3 py-1.5 font-semibold text-foreground">
+              <th key={column} scope="col" className="px-3 py-1.5 font-semibold text-foreground">
                 {column}
               </th>
             ))}
@@ -181,7 +188,7 @@ function TableNode({ node }: { readonly node: Extract<DisplayNode, { type: 'tabl
         </thead>
         <tbody className="divide-y divide-border/60">{rows}</tbody>
       </table>
-    </div>
+    </section>
   );
 }
 
@@ -270,13 +277,18 @@ function MediaNode({ node }: { readonly node: Extract<DisplayNode, { type: 'medi
     );
   }
   return (
-    <iframe
-      data-node="media"
-      data-media="pdf"
-      src={node.url}
-      title={node.name}
-      className="h-96 w-full rounded-lg border border-border bg-background"
-    />
+    <div data-node="media" data-media="pdf" className="space-y-2">
+      <iframe
+        src={node.url}
+        title={node.name}
+        className="h-96 max-h-[70dvh] w-full rounded-lg border border-border bg-background"
+      />
+      <Button asChild variant="outline" size="xs" className="touch-or-compact:min-h-11">
+        <a href={node.url} download={node.name}>
+          Download PDF
+        </a>
+      </Button>
+    </div>
   );
 }
 
@@ -329,7 +341,7 @@ export function DisplayNodeView({
     case 'diff':
       return <DiffNode node={node} compact={ctx.compact} />;
     case 'facts':
-      return <FactList items={node.items} />;
+      return <FactList items={node.items} density={ctx.compact ? 'compact' : 'default'} />;
     case 'table':
       return <TableNode node={node} />;
     case 'status':

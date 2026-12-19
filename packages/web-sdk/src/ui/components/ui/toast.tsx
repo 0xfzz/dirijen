@@ -28,15 +28,36 @@ const toastVariants = cva(TOAST_SURFACE, {
   defaultVariants: { variant: "default" },
 });
 
-function ToastViewport({ className, ...props }: React.ComponentProps<"output">) {
+function ToastViewport({ className, ...props }: React.ComponentProps<"div">) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const node = ref.current;
+    if (node === null || typeof node.showPopover !== "function") return;
+    try {
+      if (!node.matches(":popover-open")) node.showPopover();
+    } catch {
+      // Fallback when the popover API is unavailable or already detached.
+    }
+    return () => {
+      try {
+        if (node.matches(":popover-open")) node.hidePopover();
+      } catch {
+        // Ignore teardown errors if already detached.
+      }
+    };
+  }, []);
+
   return (
-    <output
+    <div
+      ref={ref}
+      popover="manual"
+      role="region"
+      aria-label="Notifications"
       data-slot="toast-viewport"
-      aria-live="polite"
       className={cn(
         // Top-center beneath the header clears the sidebar footer (bottom-left),
         // composer Send control (bottom-right), and right-hand inspector/message edges.
-        "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 [&>[data-slot=toast]]:pointer-events-auto",
+        "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) m-0 flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 [&>[data-slot=toast]]:pointer-events-auto",
         className,
       )}
       {...props}
@@ -72,7 +93,7 @@ function Toast({ variant, className, action, onDismiss, children, ...props }: To
       {...props}
     >
       {icon}
-      <span className="min-w-0 flex-1 select-none">{children}</span>
+      <span className="min-w-0 flex-1 select-text">{children}</span>
       {action !== undefined ? (
         <Button
           type="button"

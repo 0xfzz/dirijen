@@ -126,7 +126,7 @@ export function AttachmentStrip({
                 data-attachment-key={item.key}
                 data-attachment-kind="image"
                 className={cn(
-                  'group/att relative overflow-hidden rounded-xl border bg-muted/40 transition-colors duration-(--duration-fast)',
+                  'group/att relative rounded-xl border bg-muted/40 transition-colors duration-(--duration-fast)',
                   item.error ? 'border-destructive/75' : 'border-border/80 hover:border-ring/60',
                   isComposer
                     ? 'size-[74px]'
@@ -142,7 +142,7 @@ export function AttachmentStrip({
                   aria-label={`Preview ${item.name}`}
                   title={item.name}
                   className={cn(
-                    'h-full w-full rounded-none p-0 hover:bg-transparent focus-visible:ring-inset',
+                    'h-full w-full overflow-hidden rounded-[inherit] p-0 hover:bg-transparent focus-visible:ring-inset',
                     singleHeroImage ? 'block' : '',
                   )}
                 >
@@ -167,14 +167,14 @@ export function AttachmentStrip({
 
                 {item.error ? (
                   <div
-                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-destructive/90 px-1.5 py-0.5 text-ui-xs font-medium text-destructive-foreground"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 rounded-b-xl bg-destructive/90 px-1.5 py-0.5 text-ui-xs font-medium text-destructive-foreground"
                     title={item.error}
                   >
                     <WarningCircle size={12} aria-hidden="true" />
                     <span className="truncate">Failed</span>
                   </div>
                 ) : (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-image-overlay-bg px-2 py-1 text-ui-xs text-on-overlay opacity-0 transition-opacity duration-(--duration-fast) group-hover/att:opacity-100">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 rounded-b-xl bg-image-overlay-bg px-2 py-1 text-ui-xs text-on-overlay opacity-0 transition-opacity duration-(--duration-fast) group-hover/att:opacity-100 group-focus-within/att:opacity-100">
                     <span className="truncate font-medium">{item.name}</span>
                     {!isComposer ? (
                       <ArrowsOutSimple size={12} className="shrink-0" aria-hidden="true" />
@@ -312,7 +312,7 @@ export function AttachmentStrip({
               <img
                 src={lightbox.src}
                 alt={lightbox.name}
-                className="max-h-[70vh] max-w-full rounded-lg border border-border/60 bg-background object-contain shadow-elev-2"
+                className="max-h-[calc(var(--app-viewport-height,100dvh)-8rem)] max-w-full rounded-lg border border-border/60 bg-background object-contain shadow-elev-2"
               />
             </DialogBody>
           </>

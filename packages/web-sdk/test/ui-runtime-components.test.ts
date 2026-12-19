@@ -4,6 +4,7 @@ import * as fc from 'fast-check';
 import { Window } from 'happy-dom';
 import { act, createElement, Fragment, useRef } from 'react';
 import type { Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { registerActionContribution } from '../src/client/plugins/actions.ts';
 import { registerCommand } from '../src/client/plugins/command-bus.ts';
 import { createClientPluginSdk } from '../src/client/plugins/context.ts';
@@ -1443,4 +1444,181 @@ test('ui/components/* & ui/components/ui/*: render & exercise all SDK components
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav });
     }
   });
+});
+
+test('T03: Popover Escape inside Dialog closes only Popover, focuses trigger, and merges caller ref', async () => {
+  const win = new Window({ url: 'http://localhost/' });
+  const g = globalThis as Record<string, unknown>;
+  const prevWin = g.window;
+  const prevDoc = g.document;
+  const prevNode = g.Node;
+  const prevEl = g.HTMLElement;
+  const prevRaf = g.requestAnimationFrame;
+  g.window = win;
+  g.document = win.document;
+  g.Node = win.Node;
+  g.HTMLElement = win.HTMLElement;
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  };
+  try {
+    const { createRoot } = await import('react-dom/client');
+    const { useState } = await import('react');
+    const host = win.document.createElement('div');
+    win.document.body.appendChild(host);
+    let dialogOpenState = true;
+    let popoverOpenState = false;
+    let triggerNode: HTMLButtonElement | null = null;
+
+    // biome-ignore lint/correctness/noComponentHookFactories: single-use test harness
+    function Harness() {
+      const [dlgOpen, setDlgOpen] = useState(true);
+      const [popOpen, setPopOpen] = useState(true);
+      dialogOpenState = dlgOpen;
+      popoverOpenState = popOpen;
+      return createElement(
+        Dialog,
+        { open: dlgOpen, onOpenChange: setDlgOpen },
+        createElement(
+          Popover,
+          { open: popOpen, onOpenChange: setPopOpen },
+          createElement(
+            PopoverTrigger,
+            {
+              ref: (el: HTMLButtonElement | null) => {
+                triggerNode = el;
+              },
+            },
+            'Open Popover',
+          ),
+          createElement(PopoverContent, null, createElement('span', null, 'Pop Body')),
+        ),
+      );
+    }
+
+    const root: Root = createRoot(host);
+    await act(async () => {
+      root.render(createElement(Harness));
+    });
+    assert.ok(triggerNode !== null, 'caller ref should be merged on PopoverTrigger');
+    assert.equal(popoverOpenState, true);
+    assert.equal(dialogOpenState, true);
+
+    await act(async () => {
+      win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    assert.equal(popoverOpenState, false, 'Escape should close popover');
+    assert.equal(dialogOpenState, true, 'Escape on popover should not close parent Dialog');
+    assert.equal(win.document.activeElement, triggerNode, 'Focus should return to PopoverTrigger');
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    g.window = prevWin;
+    g.document = prevDoc;
+    g.Node = prevNode;
+    g.HTMLElement = prevEl;
+    g.requestAnimationFrame = prevRaf;
+  }
+});
+
+test('T04: Dialog and Sheet ignore drag-out backdrop click when pointerdown started inside content', async () => {
+  const win = new Window({ url: 'http://localhost/' });
+  const g = globalThis as Record<string, unknown>;
+  const prevWin = g.window;
+  const prevDoc = g.document;
+  const prevEl = g.HTMLElement;
+  const prevRaf = g.requestAnimationFrame;
+  g.window = win;
+  g.document = win.document;
+  g.HTMLElement = win.HTMLElement;
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  };
+  try {
+    const { createRoot } = await import('react-dom/client');
+    const { useState } = await import('react');
+    const host = win.document.createElement('div');
+    win.document.body.appendChild(host);
+    let dlgOpenState = true;
+    let shOpenState = true;
+
+    // biome-ignore lint/correctness/noComponentHookFactories: single-use test harness
+    function Harness() {
+      const [dlgOpen, setDlgOpen] = useState(true);
+      const [shOpen, setShOpen] = useState(true);
+      dlgOpenState = dlgOpen;
+      shOpenState = shOpen;
+      return createElement(
+        Fragment,
+        null,
+        createElement(
+          Dialog,
+          { open: dlgOpen, onOpenChange: setDlgOpen },
+          createElement('div', { id: 'dlg-inner' }, 'Body'),
+        ),
+        createElement(
+          Sheet,
+          { open: shOpen, onOpenChange: setShOpen },
+          createElement('div', { id: 'sh-inner' }, 'SheetBody'),
+        ),
+      );
+    }
+
+    const root: Root = createRoot(host);
+    await act(async () => {
+      root.render(createElement(Harness));
+    });
+
+    const dlg = host.querySelector('[data-slot="dialog"]') as HTMLDialogElement;
+    const dlgInner = host.querySelector('#dlg-inner') as HTMLElement;
+    const sh = host.querySelector('[data-slot="sheet"]') as HTMLDialogElement;
+    const shInner = host.querySelector('#sh-inner') as HTMLElement;
+
+    // Drag from inner content onto backdrop -> must NOT close
+    await act(async () => {
+      dlgInner.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }));
+      dlg.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      shInner.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }));
+      sh.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    });
+    assert.equal(dlgOpenState, true);
+    assert.equal(shOpenState, true);
+
+    // Pointerdown + click directly on backdrop -> MUST close
+    await act(async () => {
+      dlg.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }));
+      dlg.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      sh.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }));
+      sh.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    });
+    assert.equal(dlgOpenState, false);
+    assert.equal(shOpenState, false);
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    g.window = prevWin;
+    g.document = prevDoc;
+    g.HTMLElement = prevEl;
+    g.requestAnimationFrame = prevRaf;
+  }
+});
+
+test('DisplayRenderer renders facts with compact density when compact context is active', () => {
+  const unit = {
+    id: 'facts-unit',
+    sourcePluginId: 'builtin',
+    body: { type: 'facts' as const, items: [{ label: 'Branch', value: 'main' }] },
+  };
+  const compactHtml = renderToStaticMarkup(createElement(DisplayRenderer, { unit, compact: true }));
+  const defaultHtml = renderToStaticMarkup(createElement(DisplayRenderer, { unit }));
+  assert.match(compactHtml, /rounded-lg border border-border\/50 bg-card\/35/);
+  assert.match(compactHtml, /px-2\.5 py-1\.5/);
+  assert.match(defaultHtml, /rounded-xl bg-card/);
+  assert.match(defaultHtml, /px-3 py-2/);
 });

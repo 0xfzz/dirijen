@@ -10,7 +10,7 @@
  * and `array` of strings. Anything richer belongs inside the owner's own
  * `onSettingsChange`, not in a generic form.
  */
-import { type FormEvent, type RefObject, useCallback, useRef, useState } from 'react';
+import { type ComponentProps, type FormEvent, type RefObject, useCallback, useRef, useState } from 'react';
 import type { PluginSettingProperty } from '../../plugins/manifest.ts';
 import { schemaConstraintsForProperty } from '../../shared/plugin-settings.ts';
 import {
@@ -58,24 +58,24 @@ function parseArrayLines(raw: string): string[] {
     .filter((line) => line.length > 0);
 }
 
-function ArrayLinesInput({
-  id,
-  required,
-  value,
-  onChange,
-  onBlur,
-}: {
+type ArrayLinesInputProps = Omit<
+  ComponentProps<typeof Textarea>,
+  'id' | 'required' | 'value' | 'onChange' | 'onBlur'
+> & {
   readonly id: string;
   readonly required: boolean;
   readonly value: unknown;
   readonly onChange: (next: string[]) => void;
   readonly onBlur: () => void;
-}) {
+};
+
+function ArrayLinesInput({ id, required, value, onChange, onBlur, ...props }: ArrayLinesInputProps) {
   const [focusedText, setFocusedText] = useState<string | null>(null);
   const committedText = Array.isArray(value) ? value.map(String).join('\n') : '';
 
   return (
     <Textarea
+      {...props}
       id={id}
       variant="mono"
       rows={3}
@@ -121,6 +121,7 @@ function SchemaFieldRow({
   onBlurOrTouch,
 }: SchemaFieldRowProps) {
   const fieldId = `${entityId}-setting-${settingKey}`;
+  const descriptionId = prop.description ? `${fieldId}-description` : undefined;
   const labelText = prop.title ?? settingKey;
   const rawFieldErr = validateSchemaValue(schemaConstraintsFor(prop, required), rawValue);
   const fieldErr = shouldShowFieldError(touched, attempted, rawFieldErr);
@@ -136,13 +137,14 @@ function SchemaFieldRow({
             {labelText}
           </Label>
           {prop.description ? (
-            <p className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">
+            <p id={descriptionId} className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">
               {prop.description}
             </p>
           ) : null}
         </div>
         <Switch
           id={fieldId}
+          aria-describedby={descriptionId}
           checked={Boolean(rawValue)}
           className="mt-0.5 shrink-0"
           onCheckedChange={(checked) => {
@@ -167,7 +169,7 @@ function SchemaFieldRow({
           : 'text';
 
   return (
-    <div className="flex flex-col justify-between gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-4">
+    <div className="flex flex-col justify-between gap-2 py-2.5 first:pt-0 last:pb-0 compact:flex-row compact:items-start compact:gap-4">
       <div className="min-w-0 flex-1 space-y-0.5">
         <Label
           htmlFor={fieldId}
@@ -177,20 +179,24 @@ function SchemaFieldRow({
           {required ? <span className="ml-0.5 text-destructive">*</span> : null}
         </Label>
         {prop.description ? (
-          <p className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">{prop.description}</p>
+          <p id={descriptionId} className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">
+            {prop.description}
+          </p>
         ) : null}
       </div>
-      <div className="w-full shrink-0 sm:w-56">
+      <div className="w-full min-w-0 shrink-0 compact:w-56">
         <Field
           label={labelText}
+          hideLabel
           htmlFor={fieldId}
           required={required}
           error={fieldErr}
-          className="[&>label]:sr-only"
+          className="min-w-0"
         >
           {isEnum && prop.enum !== undefined ? (
             <Select
               id={fieldId}
+              aria-describedby={descriptionId}
               required={required}
               value={rawValue !== undefined ? String(rawValue) : String(prop.enum[0])}
               onValueChange={(next) => {
@@ -207,6 +213,7 @@ function SchemaFieldRow({
           ) : prop.type === 'array' ? (
             <ArrayLinesInput
               id={fieldId}
+              aria-describedby={descriptionId}
               required={required}
               value={rawValue}
               onChange={(next) => onValueChange(entityId, settingKey, next)}
@@ -215,6 +222,7 @@ function SchemaFieldRow({
           ) : (
             <Input
               id={fieldId}
+              aria-describedby={descriptionId}
               type={inputType}
               inputMode={prop.type === 'integer' ? 'numeric' : isNumeric ? 'decimal' : undefined}
               step={prop.type === 'integer' ? 1 : undefined}
@@ -293,7 +301,7 @@ export function SchemaSettingsForm({
             entityId={entityId}
             settingKey={key}
             prop={prop}
-            rawValue={currentSettings[key] ?? prop.default}
+            rawValue={Object.hasOwn(currentSettings, key) ? currentSettings[key] : prop.default}
             required={requiredKeys.includes(key)}
             touched={touchedSettings[key] === true}
             attempted={attempted}
@@ -306,7 +314,11 @@ export function SchemaSettingsForm({
         <Button type="submit" size="xs" variant="secondary" disabled={saving}>
           {saving ? 'Saving…' : 'Save settings'}
         </Button>
-        {saved ? <span className="text-ui-2xs text-positive">Saved</span> : null}
+        {saved ? (
+          <span role="status" aria-live="polite" className="text-ui-xs text-positive">
+            Saved
+          </span>
+        ) : null}
       </div>
     </form>
   );

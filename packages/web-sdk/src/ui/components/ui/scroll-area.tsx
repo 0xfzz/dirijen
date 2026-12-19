@@ -17,7 +17,7 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        className="size-full overscroll-contain outline-none [&>div]:!block [&>div]:min-w-0"
+        className="size-full overflow-x-hidden overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&>div]:!block [&>div]:min-w-0"
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
@@ -37,7 +37,7 @@ function ScrollBar({
       data-slot="scroll-area-scrollbar"
       orientation={orientation}
       className={cn(
-        "flex touch-none select-none p-px opacity-55 transition-opacity duration-(--duration-fast) hover:opacity-100 group-hover/scroll:opacity-100",
+        "flex touch-none select-none p-px opacity-55 transition-opacity duration-(--duration-fast) hover:opacity-100 group-hover/scroll:opacity-100 touch-or-compact:hidden",
         orientation === "vertical" && "h-full w-2 border-transparent",
         orientation === "horizontal" && "h-2 flex-col border-transparent",
         className,

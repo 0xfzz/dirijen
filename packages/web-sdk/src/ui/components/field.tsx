@@ -41,6 +41,8 @@ export interface FieldProps {
   error?: string | null | undefined;
   required?: boolean | undefined;
   htmlFor?: string | undefined;
+  /** Hide the visual label while keeping id/description wiring (for custom label layouts). */
+  hideLabel?: boolean | undefined;
   className?: string | undefined;
   children: ReactNode;
 }
@@ -55,7 +57,16 @@ const NATIVE_CONTROL_TAGS = new Set(['input', 'textarea', 'select']);
  * direct control child and exposes the same attributes via `useFieldControl()`
  * for composite layouts (such as an input paired with an inline button).
  */
-export function Field({ label, hint, error, required = false, htmlFor, className, children }: FieldProps) {
+export function Field({
+  label,
+  hint,
+  error,
+  required = false,
+  htmlFor,
+  hideLabel = false,
+  className,
+  children,
+}: FieldProps) {
   const generatedId = useId();
   const controlId = htmlFor ?? generatedId;
   const hasError = error !== undefined && error !== null && error !== '';
@@ -75,13 +86,16 @@ export function Field({ label, hint, error, required = false, htmlFor, className
   const canInjectDirectChild =
     isValidElement<FieldChildProps>(children) &&
     (typeof children.type !== 'string' || NATIVE_CONTROL_TAGS.has(children.type));
+  const childProps = canInjectDirectChild ? (children.props as FieldChildProps) : undefined;
+  const mergedDescribedBy =
+    [childProps?.['aria-describedby'], describedBy]
+      .filter((part): part is string => part !== undefined && part !== '')
+      .join(' ') || undefined;
 
   const content = canInjectDirectChild
     ? cloneElement(children as ReactElement<FieldChildProps>, {
-        id: (children.props as FieldChildProps).id ?? controlId,
-        ...(describedBy === undefined
-          ? {}
-          : { 'aria-describedby': (children.props as FieldChildProps)['aria-describedby'] ?? describedBy }),
+        id: childProps?.id ?? controlId,
+        ...(mergedDescribedBy === undefined ? {} : { 'aria-describedby': mergedDescribedBy }),
         ...(hasError ? { 'aria-invalid': true } : {}),
         ...(required ? { 'aria-required': true } : {}),
       })
@@ -90,20 +104,22 @@ export function Field({ label, hint, error, required = false, htmlFor, className
   return (
     <FieldControlContext.Provider value={fieldControlProps}>
       <div className={cn('space-y-1.5', className)}>
-        <Label
-          htmlFor={controlId}
-          className="flex items-center gap-1 text-ui-sm touch-or-compact:text-ui-md font-medium text-foreground"
-        >
-          <span>{label}</span>
-          {required ? (
-            <>
-              <span aria-hidden="true" className="text-destructive">
-                *
-              </span>
-              <span className="sr-only">(required)</span>
-            </>
-          ) : null}
-        </Label>
+        {hideLabel ? null : (
+          <Label
+            htmlFor={controlId}
+            className="flex items-center gap-1 text-ui-sm touch-or-compact:text-ui-md font-medium text-foreground"
+          >
+            <span>{label}</span>
+            {required ? (
+              <>
+                <span aria-hidden="true" className="text-destructive">
+                  *
+                </span>
+                <span className="sr-only">(required)</span>
+              </>
+            ) : null}
+          </Label>
+        )}
         {content}
         {hasHint ? (
           <p id={hintId} className="text-ui-xs leading-snug text-muted-foreground">

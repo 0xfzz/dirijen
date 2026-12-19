@@ -12,6 +12,14 @@ import { BOTTOM_SHEET_SURFACE } from "../../lib/control-classes.ts";
 import { cn } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
+interface DialogContextValue {
+  close: () => void;
+  titleId: string;
+  descriptionId: string;
+}
+
+const DialogContext = React.createContext<DialogContextValue | null>(null);
+
 const dialogVariants = cva(
   `m-auto flex flex-col overflow-hidden border border-border bg-card p-0 text-card-foreground shadow-elev-3 outline-none backdrop:bg-scrim ${BOTTOM_SHEET_SURFACE.formGuard} touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:w-full touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:shadow-elev-sheet`,
   {
@@ -45,10 +53,15 @@ function Dialog({
 }: DialogProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
   const returnFocusRef = React.useRef<HTMLElement | null>(null);
+  const titleId = React.useId();
+  const descriptionId = React.useId();
   const onOpenChangeRef = React.useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const dismissibleRef = React.useRef(dismissible);
   dismissibleRef.current = dismissible;
+  const close = React.useCallback(() => {
+    onOpenChangeRef.current(false);
+  }, []);
 
   React.useLayoutEffect(() => {
     const node = ref.current;
@@ -62,11 +75,19 @@ function Dialog({
         node.focus({ preventScroll: true });
       }
     }
-    const handleBackdropClick = (event: MouseEvent): void => {
-      if (dismissibleRef.current && event.target === node) onOpenChangeRef.current(false);
+    let pointerDownTarget: EventTarget | null = null;
+    const handlePointerDown = (event: PointerEvent): void => {
+      pointerDownTarget = event.target;
     };
+    const handleBackdropClick = (event: MouseEvent): void => {
+      const startedOnBackdrop = pointerDownTarget === node;
+      pointerDownTarget = null;
+      if (dismissibleRef.current && event.target === node && startedOnBackdrop) onOpenChangeRef.current(false);
+    };
+    node.addEventListener("pointerdown", handlePointerDown);
     node.addEventListener("click", handleBackdropClick);
     return () => {
+      node.removeEventListener("pointerdown", handlePointerDown);
       node.removeEventListener("click", handleBackdropClick);
       if (node.open) node.close();
       const target = returnFocusRef.current;
@@ -76,6 +97,11 @@ function Dialog({
       }
     };
   }, [open]);
+
+  const context = React.useMemo(
+    () => ({ close, titleId, descriptionId }),
+    [close, titleId, descriptionId],
+  );
 
   if (!open) return null;
 
@@ -87,6 +113,8 @@ function Dialog({
       data-modal-root
       data-state="open"
       aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       className={cn("app-dialog", dialogVariants({ size }), className)}
       onCancel={(event) => {
         onCancel?.(event);
@@ -96,16 +124,18 @@ function Dialog({
       }}
       {...props}
     >
-      {children !== undefined ? (
-        <div
-          aria-hidden="true"
-          data-slot="dialog-grabber"
-          className="hidden shrink-0 justify-center pt-2 pb-0.5 touch-or-compact:flex"
-        >
-          <span className="h-1 w-9 rounded-full bg-border" />
-        </div>
-      ) : null}
-      {children}
+      <DialogContext.Provider value={context}>
+        {children !== undefined ? (
+          <div
+            aria-hidden="true"
+            data-slot="dialog-grabber"
+            className="hidden shrink-0 justify-center pt-2 pb-0.5 touch-or-compact:flex"
+          >
+            <span className="h-1 w-9 rounded-full bg-border" />
+          </div>
+        ) : null}
+        {children}
+      </DialogContext.Provider>
     </dialog>
   );
 }
@@ -121,8 +151,10 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<"h2">) {
+  const ctx = React.useContext(DialogContext);
   return (
     <h2
+      id={ctx?.titleId}
       data-slot="dialog-title"
       className={cn("m-0 min-w-0 flex-1 select-none truncate text-ui-xl font-semibold text-foreground", className)}
       {...props}
@@ -131,8 +163,10 @@ function DialogTitle({ className, ...props }: React.ComponentProps<"h2">) {
 }
 
 function DialogDescription({ className, ...props }: React.ComponentProps<"p">) {
+  const ctx = React.useContext(DialogContext);
   return (
     <p
+      id={ctx?.descriptionId}
       data-slot="dialog-description"
       className={cn("m-0 text-ui-sm text-muted-foreground", className)}
       {...props}
@@ -144,7 +178,10 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-body"
-      className={cn("flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain p-4 touch-or-compact:p-3", className)}
+      className={cn(
+        "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] touch-or-compact:p-3 touch-or-compact:pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+        className,
+      )}
       {...props}
     />
   );
@@ -168,6 +205,7 @@ function DialogClose({
   onClick,
   ...props
 }: Omit<React.ComponentProps<typeof Button>, "children" | "aria-label"> & { label?: string | undefined }) {
+  const ctx = React.useContext(DialogContext);
   return (
     <Button
       type="button"
@@ -176,7 +214,10 @@ function DialogClose({
       aria-label={label}
       title={label}
       data-slot="dialog-close"
-      onClick={onClick}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) ctx?.close();
+      }}
       {...props}
     >
       <X size={15} aria-hidden="true" />

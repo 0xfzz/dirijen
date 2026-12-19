@@ -1,9 +1,10 @@
 import { Check } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '../lib/utils.ts';
 import { Button } from './ui/button.tsx';
 
-export interface OptionListItemProps {
+export interface OptionListItemProps
+  extends Omit<ComponentProps<typeof Button>, 'children' | 'label' | 'onClick'> {
   label: string;
   description?: string | undefined;
   descriptionMono?: boolean | undefined;
@@ -27,6 +28,7 @@ export function OptionListItem({
   onClick,
   trailing,
   className,
+  ...props
 }: OptionListItemProps) {
   return (
     <Button
@@ -34,7 +36,10 @@ export function OptionListItem({
       variant="ghost"
       size="sm"
       disabled={disabled}
+      aria-pressed={selected}
+      aria-selected={selected}
       onClick={onClick}
+      {...props}
       className={cn(
         'h-auto min-h-9 w-full select-none items-start justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal whitespace-normal touch-or-compact:min-h-11 touch-or-compact:py-2',
         selected ? 'bg-accent font-medium text-foreground' : 'text-foreground',

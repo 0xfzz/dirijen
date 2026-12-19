@@ -25,12 +25,13 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-3.5 py-2 text-ui-sm touch-or-compact:text-ui-md has-[>svg]:px-3 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
-        sm: "h-8 gap-1.5 px-3 text-ui-sm has-[>svg]:px-2.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
-        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
-        lg: "h-10 px-5 text-ui-md touch-or-compact:text-ui-lg has-[>svg]:px-4",
-        icon: "size-9 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
-        "icon-sm": "size-7 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
+        // Coarse hit-area expansion to >= 44x44px (h-9=36+8=44, h-8=32+12=44, h-7=28+16=44, h-10=40+4=44, size-9=36+8=44, size-7=28+16=44)
+        default: "h-9 px-3.5 py-2 text-ui-sm touch-or-compact:text-ui-md has-[>svg]:px-3 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
+        sm: "h-8 gap-1.5 px-3 text-ui-sm has-[>svg]:px-2.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
+        xs: "h-7 gap-1 rounded-md px-2 text-ui-xs has-[>svg]:px-1.5 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2 coarse:before:-inset-x-1",
+        lg: "h-10 px-5 text-ui-md touch-or-compact:text-ui-lg has-[>svg]:px-4 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
+        icon: "size-9 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-1",
+        "icon-sm": "size-7 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2",
       },
       shape: {
         default: "",

@@ -17,7 +17,7 @@ function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
 }
 
 const itemVariants = cva(
-  "relative flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
+  "relative flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md coarse:min-h-11",
   {
     variants: {
       variant: {
@@ -93,7 +93,7 @@ function Content({
       collisionPadding={collisionPadding}
       collisionBoundary={collisionBoundary ?? modalBoundary}
       className={cn(
-        "z-(--z-popover) min-w-36 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) min-w-36 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
         className,
       )}
       {...props}
@@ -136,7 +136,7 @@ function SubTrigger({
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       className={cn(
-        "flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent data-[state=open]:bg-accent touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
+        "flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-ui-sm outline-none focus:bg-accent data-[state=open]:bg-accent touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md coarse:min-h-11",
         className,
       )}
       {...props}
@@ -148,15 +148,22 @@ function SubContent({
   className,
   sideOffset = 2,
   collisionPadding = 8,
+  collisionBoundary,
   ...props
 }: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>) {
+  const modalAwareContainer = React.useContext(PortalContainerContext);
+  const modalBoundary =
+    modalAwareContainer !== null && modalAwareContainer.hasAttribute("data-modal-root")
+      ? modalAwareContainer
+      : undefined;
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
+      collisionBoundary={collisionBoundary ?? modalBoundary}
       className={cn(
-        "z-(--z-popover) min-w-36 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
+        "z-(--z-popover) min-w-36 max-w-[calc(100vw-16px)] max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height,calc(var(--app-viewport-height,100dvh)-24px)))] overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter)",
         className,
       )}
       {...props}

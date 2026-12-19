@@ -33,14 +33,35 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(1);
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
-  const dismiss = useCallback((id: number) => {
+  const clearTimer = useCallback((id: number) => {
     const timer = timers.current.get(id);
     if (timer !== undefined) {
       clearTimeout(timer);
       timers.current.delete(id);
     }
-    setItems((current) => current.filter((item) => item.id !== id));
   }, []);
+
+  const dismiss = useCallback(
+    (id: number) => {
+      clearTimer(id);
+      setItems((current) => current.filter((item) => item.id !== id));
+    },
+    [clearTimer],
+  );
+
+  const armTimer = useCallback(
+    (id: number) => {
+      clearTimer(id);
+      timers.current.set(
+        id,
+        setTimeout(() => {
+          timers.current.delete(id);
+          setItems((current) => current.filter((item) => item.id !== id));
+        }, AUTO_DISMISS_MS),
+      );
+    },
+    [clearTimer],
+  );
 
   const push = useCallback(
     (message: string, variant: ToastVariant = 'default', action?: ToastAction) => {
@@ -67,10 +88,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         }
         return [...kept, { id, message, variant, action }];
       });
-      const timer = setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
-      timers.current.set(id, timer);
+      armTimer(id);
     },
-    [dismiss],
+    [armTimer],
   );
 
   useEffect(() => {
@@ -88,7 +108,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <ToastViewport>
         {items.map((item) => (
-          <Toast key={item.id} variant={item.variant} action={item.action} onDismiss={() => dismiss(item.id)}>
+          <Toast
+            key={item.id}
+            variant={item.variant}
+            action={item.action}
+            onDismiss={() => dismiss(item.id)}
+            onMouseEnter={() => clearTimer(item.id)}
+            onMouseLeave={() => armTimer(item.id)}
+            onFocus={() => clearTimer(item.id)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) armTimer(item.id);
+            }}
+          >
             {item.message}
           </Toast>
         ))}

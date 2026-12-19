@@ -13,13 +13,13 @@
   --breakpoint-wide: 900px;
 }
 
-@custom-variant coarse (@media (pointer: coarse));
-@custom-variant short-landscape (@media (max-height: 500px) and (orientation: landscape));
 @custom-variant touch-or-compact {
   @media (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
     @slot;
   }
 }
+@custom-variant short-landscape (@media (max-height: 500px) and (orientation: landscape));
+@custom-variant coarse (@media (pointer: coarse));
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);

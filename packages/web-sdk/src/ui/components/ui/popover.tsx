@@ -56,16 +56,28 @@ function PopoverTrigger({
   size = "default",
   className,
   onClick,
+  ref,
   children,
   ...props
 }: React.ComponentProps<typeof Button>) {
   const ctx = React.useContext(PopoverContext);
   const setAnchor = React.useContext(PopoverSetAnchorContext);
   if (ctx === null || setAnchor === null) throw new Error("PopoverTrigger must be rendered inside Popover");
+  const mergedRef = React.useCallback(
+    (node: HTMLButtonElement | null) => {
+      setAnchor(node);
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref != null) {
+        ref.current = node;
+      }
+    },
+    [ref, setAnchor],
+  );
 
   return (
     <Button
-      ref={setAnchor}
+      ref={mergedRef}
       type="button"
       variant={variant}
       size={size}
@@ -85,13 +97,13 @@ function PopoverTrigger({
 }
 
 const popoverContentVariants = cva(
-  "fixed inset-auto m-0 top-(--popover-top) left-(--popover-left) z-(--z-popover) min-w-52 max-w-(--popover-max-w,calc(100vw-16px)) max-h-(--popover-max-h,calc(var(--app-viewport-height,100dvh)-16px)) overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-elev-2 outline-none",
+  "fixed inset-auto m-0 top-(--popover-top) left-(--popover-left) z-(--z-popover) min-w-52 max-w-(--popover-max-w,calc(100vw-16px)) max-h-(--popover-max-h,calc(var(--app-viewport-height,100dvh)-16px)) overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground shadow-elev-2 outline-none",
   {
     variants: {
       variant: {
         default: "p-3",
         compact: "p-2",
-        menu: "flex max-h-64 flex-col gap-0.5 overflow-y-auto p-1.5",
+        menu: "flex flex-col gap-0.5 p-1.5",
       },
     },
     defaultVariants: { variant: "default" },
@@ -127,9 +139,8 @@ function computePopoverPosition({
 }: PopoverGeometry): { top: number; left: number; maxWidth: number; maxHeight: number } {
   const margin = 8;
   const maxWidth = Math.max(128, viewport.width - margin * 2);
-  const maxHeight = Math.max(96, viewport.height - margin * 2);
+  const viewportMaxHeight = Math.max(96, viewport.height - margin * 2);
   const effectiveWidth = Math.min(content.width, maxWidth);
-  const effectiveHeight = Math.min(content.height, maxHeight);
 
   const rawLeft = align === "end" ? anchor.right - effectiveWidth : anchor.left;
   const maxLeft = Math.max(viewport.left + margin, viewport.left + viewport.width - effectiveWidth - margin);
@@ -140,7 +151,10 @@ function computePopoverPosition({
   const roomAbove = anchor.top - viewport.top - sideOffset - margin;
   const openAbove =
     side === "top"
-    || (side === "auto" && effectiveHeight > roomBelow && roomAbove >= roomBelow);
+    || (side === "auto" && content.height > roomBelow && roomAbove >= roomBelow);
+  const availableRoom = openAbove ? roomAbove : roomBelow;
+  const maxHeight = Math.max(96, Math.min(viewportMaxHeight, availableRoom));
+  const effectiveHeight = Math.min(content.height, maxHeight);
 
   const rawTop = openAbove
     ? anchor.top - sideOffset - effectiveHeight
@@ -229,7 +243,11 @@ function PopoverContent({
   React.useEffect(() => {
     if (!ctx.open) return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") ctx.setOpen(false);
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      ctx.setOpen(false);
+      anchorEl?.focus({ preventScroll: true });
     };
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
@@ -237,11 +255,11 @@ function PopoverContent({
       if (contentRef.current?.contains(target) || anchorEl?.contains(target)) return;
       ctx.setOpen(false);
     };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
     return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
     };
   }, [anchorEl, ctx]);
 
@@ -254,6 +272,7 @@ function PopoverContent({
     "--popover-max-h": `${position.maxHeight}px`,
   } as React.CSSProperties;
 
+  const { style, ...contentProps } = props;
   return createPortal(
     <div
       ref={contentRef}
@@ -261,9 +280,9 @@ function PopoverContent({
       popover="manual"
       data-slot="popover-content"
       data-state="open"
-      style={styleVars}
+      {...contentProps}
+      style={{ ...style, ...styleVars }}
       className={cn(popoverContentVariants({ variant }), className)}
-      {...props}
     >
       {children}
     </div>,
@@ -278,6 +297,7 @@ function PopoverClose({
   ...props
 }: React.ComponentProps<typeof Button>) {
   const ctx = React.useContext(PopoverContext);
+  const anchorEl = React.useContext(PopoverAnchorContext);
   if (ctx === null) throw new Error("PopoverClose must be rendered inside Popover");
   return (
     <Button
@@ -287,7 +307,10 @@ function PopoverClose({
       data-slot="popover-close"
       onClick={(event) => {
         onClick?.(event);
-        if (!event.defaultPrevented) ctx.setOpen(false);
+        if (!event.defaultPrevented) {
+          ctx.setOpen(false);
+          requestAnimationFrame(() => anchorEl?.focus({ preventScroll: true }));
+        }
       }}
       {...props}
     />

@@ -20,16 +20,39 @@ export interface FactItem {
  * Compact horizontal key-value list for metadata inspection.
  * Keeps labels scannable without burning vertical space.
  */
-export function FactList({ items, className }: { items: readonly FactItem[]; className?: string }) {
+export function FactList({
+  items,
+  className,
+  density = 'default',
+}: {
+  items: readonly FactItem[];
+  className?: string;
+  density?: 'default' | 'compact';
+}) {
+  const compact = density === 'compact';
   return (
-    <dl className={cn('divide-y divide-border/60 rounded-xl bg-card', className)}>
+    <dl
+      className={cn(
+        'divide-y',
+        compact
+          ? 'divide-border/50 rounded-lg border border-border/50 bg-card/35'
+          : 'divide-border/60 rounded-xl bg-card',
+        className,
+      )}
+    >
       {items.map((item) => (
-        <div key={item.label} className="flex items-center justify-between gap-3 px-3 py-2">
-          <dt className="shrink-0 text-ui-xs text-muted-foreground">{item.label}</dt>
+        <div
+          key={item.label}
+          className={cn('flex items-center justify-between gap-3', compact ? 'px-2.5 py-1.5' : 'px-3 py-2')}
+        >
+          <dt className={cn('shrink-0 text-muted-foreground', compact ? 'text-ui-2xs' : 'text-ui-xs')}>
+            {item.label}
+          </dt>
           <dd
             title={item.hint ?? item.value}
             className={cn(
-              'flex min-w-0 items-center justify-end gap-1.5 text-right text-ui-sm text-foreground',
+              'flex min-w-0 items-center justify-end gap-1.5 text-right text-foreground',
+              compact ? 'text-ui-xs' : 'text-ui-sm',
               item.mono !== false ? 'font-mono' : '',
             )}
           >
@@ -38,7 +61,12 @@ export function FactList({ items, className }: { items: readonly FactItem[]; cla
               <CopyButton
                 text={item.copyValue ?? item.value}
                 label={`Copy ${item.label}`}
-                className="shrink-0"
+                iconSize={compact ? 11 : 12}
+                className={cn(
+                  'shrink-0',
+                  compact &&
+                    'h-5 min-h-0 px-1 text-muted-foreground/80 touch-or-compact:h-auto touch-or-compact:min-h-9 touch-or-compact:px-1.5',
+                )}
               />
             ) : null}
           </dd>

@@ -61,30 +61,37 @@ export function CopyButton({
   };
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      onClick={handleCopy}
-      className={cn(
-        'h-7 min-h-0 gap-1 px-2 py-0.5 font-sans text-ui-xs font-normal text-muted-foreground hover:text-foreground',
-        className,
-      )}
-    >
-      {copied ? (
-        <>
-          <Check size={iconSize} className="text-positive" aria-hidden="true" />
-          <span>{copiedText}</span>
-        </>
-      ) : (
-        <>
-          <Copy size={iconSize} aria-hidden="true" />
-          <span>{idleText}</span>
-        </>
-      )}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        disabled={disabled}
+        aria-label={copied ? `${label} (${copiedText})` : label}
+        title={label}
+        onClick={handleCopy}
+        className={cn(
+          'h-7 min-h-0 gap-1 px-2 py-0.5 font-sans text-ui-xs font-normal text-muted-foreground hover:text-foreground',
+          className,
+        )}
+      >
+        {copied ? (
+          <>
+            <Check size={iconSize} className="text-positive" aria-hidden="true" />
+            <span>{copiedText}</span>
+          </>
+        ) : (
+          <>
+            <Copy size={iconSize} aria-hidden="true" />
+            <span>{idleText}</span>
+          </>
+        )}
+      </Button>
+      {toastMessage === undefined ? (
+        <span role="status" aria-live="polite" className="sr-only">
+          {copied ? copiedText : ''}
+        </span>
+      ) : null}
+    </>
   );
 }

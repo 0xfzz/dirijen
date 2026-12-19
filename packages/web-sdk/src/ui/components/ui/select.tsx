@@ -13,6 +13,7 @@ export interface SelectOption {
   label: string;
   disabled?: boolean | undefined;
   title?: string | undefined;
+  description?: string | undefined;
 }
 
 export interface SelectItemProps {
@@ -20,6 +21,7 @@ export interface SelectItemProps {
   label?: string | undefined;
   disabled?: boolean | undefined;
   title?: string | undefined;
+  description?: string | undefined;
   children?: React.ReactNode;
 }
 
@@ -34,6 +36,7 @@ interface ParsedOption {
   content: React.ReactNode;
   disabled: boolean;
   title?: string | undefined;
+  description?: string | undefined;
 }
 
 function textContentOf(node: React.ReactNode): string {
@@ -62,6 +65,7 @@ function collectItems(children: React.ReactNode, out: ParsedOption[]): void {
         content: props.children ?? props.label ?? props.value,
         disabled: Boolean(props.disabled),
         title: props.title,
+        description: props.description,
       });
     }
   });
@@ -84,12 +88,12 @@ function computeMenuGeometry(
   const left = Math.max(viewport.left + margin, Math.min(rawLeft, maxLeft));
 
   const vpBottom = viewport.top + viewport.height;
-  const roomBelow = Math.max(96, vpBottom - triggerRect.bottom - sideOffset - margin);
-  const roomAbove = Math.max(96, triggerRect.top - viewport.top - sideOffset - margin);
+  const roomBelow = vpBottom - triggerRect.bottom - sideOffset - margin;
+  const roomAbove = triggerRect.top - viewport.top - sideOffset - margin;
   const measuredHeight = menuSize.height > 0 ? menuSize.height : 200;
   const openAbove = measuredHeight > roomBelow && roomAbove > roomBelow;
 
-  const maxHeight = Math.min(264, openAbove ? roomAbove : roomBelow);
+  const maxHeight = Math.min(264, Math.max(96, openAbove ? roomAbove : roomBelow));
   const clampedHeight = Math.min(measuredHeight, maxHeight);
   const rawTop = openAbove
     ? triggerRect.top - sideOffset - clampedHeight
@@ -112,6 +116,7 @@ export interface SelectProps {
   disabled?: boolean | undefined;
   align?: "start" | "end" | undefined;
   className?: string | undefined;
+  wrapperClassName?: string | undefined;
   contentClassName?: string | undefined;
   title?: string | undefined;
   "aria-label"?: string | undefined;
@@ -134,6 +139,7 @@ function Select({
   disabled = false,
   align = "start",
   className,
+  wrapperClassName,
   contentClassName,
   title,
   "aria-label": ariaLabel,
@@ -157,6 +163,7 @@ function Select({
           content: opt.label,
           disabled: Boolean(opt.disabled),
           title: opt.title,
+          description: opt.description,
         });
       }
     }
@@ -326,7 +333,7 @@ function Select({
             break;
           }
         }
-      } else if (event.key === "Enter" || event.key === " ") {
+      } else if (event.key === "Enter" || (event.key === " " && typeaheadRef.current.buffer === "")) {
         if (activeIndex >= 0 && items[activeIndex] && !items[activeIndex].disabled) {
           event.preventDefault();
           commitValue(items[activeIndex].value);
@@ -334,6 +341,7 @@ function Select({
       } else if (event.key === "Tab") {
         setOpen(false);
       } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
         const ta = typeaheadRef.current;
         if (ta.timer !== null) clearTimeout(ta.timer);
         const char = event.key.toLowerCase();
@@ -390,7 +398,10 @@ function Select({
   } as React.CSSProperties;
 
   return (
-    <div data-slot="select" className="relative flex w-full min-w-0 items-center">
+    <div
+      data-slot="select"
+      className={cn("relative flex min-w-0 items-center", wrapperClassName ?? "w-full")}
+    >
       <button
         ref={triggerRef}
         id={id}
@@ -419,6 +430,22 @@ function Select({
           } else if (event.key === "ArrowUp") {
             event.preventDefault();
             openMenu("last");
+          } else if (
+            event.key.length === 1 &&
+            event.key !== " " &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !disabled &&
+            items.length > 0
+          ) {
+            event.preventDefault();
+            const needle = event.key.toLowerCase();
+            const matchIdx = items.findIndex(
+              (item) => !item.disabled && item.label.toLowerCase().startsWith(needle),
+            );
+            setActiveIndex(matchIdx >= 0 ? matchIdx : firstEnabledIndex());
+            setOpen(true);
           }
         }}
         className={cn(
@@ -426,8 +453,20 @@ function Select({
           className,
         )}
       >
-        <span className={cn("min-w-0 flex-1 truncate", isMutedDisplay && "text-muted-foreground")}>
-          {displayLabel}
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2",
+            isMutedDisplay && "text-muted-foreground",
+          )}
+        >
+          {(() => {
+            const content = isMutedDisplay ? displayLabel : (selectedItem?.content ?? displayLabel);
+            return typeof content === "string" || typeof content === "number" ? (
+              <span className="min-w-0 truncate">{content}</span>
+            ) : (
+              content
+            );
+          })()}
         </span>
         <CaretDown
           size={13}
@@ -448,11 +487,12 @@ function Select({
               popover="manual"
               tabIndex={-1}
               aria-label={ariaLabel}
+              aria-labelledby={ariaLabelledBy}
               data-slot="select-content"
               data-state="open"
               style={menuStyle}
               className={cn(
-                "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 outline-none",
+                "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elev-2 outline-none",
                 contentClassName,
               )}
             >
@@ -465,6 +505,7 @@ function Select({
                     id={`${listboxId}-opt-${idx}`}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={isSelected}
                     aria-disabled={item.disabled || undefined}
                     disabled={item.disabled}
@@ -472,8 +513,11 @@ function Select({
                     data-slot="select-item"
                     data-option-index={idx}
                     data-value={item.value}
-                    onMouseEnter={() => {
-                      if (!item.disabled) setActiveIndex(idx);
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                    }}
+                    onMouseMove={() => {
+                      if (!item.disabled && !isActive) setActiveIndex(idx);
                     }}
                     onClick={() => {
                       if (!item.disabled) commitValue(item.value);
@@ -484,7 +528,14 @@ function Select({
                       isSelected && "font-medium",
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate">{item.content}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{item.content}</span>
+                      {item.description ? (
+                        <span className="block whitespace-normal text-ui-2xs font-normal leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+                          {item.description}
+                        </span>
+                      ) : null}
+                    </span>
                     {isSelected ? (
                       <Check size={14} className="shrink-0 text-foreground" aria-hidden="true" />
                     ) : null}

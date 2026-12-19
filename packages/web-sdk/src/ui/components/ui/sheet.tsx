@@ -9,6 +9,14 @@ import { BOTTOM_SHEET_SURFACE } from "../../lib/control-classes.ts";
 import { cn } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
+interface SheetContextValue {
+  close: () => void;
+  titleId: string;
+  descriptionId: string;
+}
+
+const SheetContext = React.createContext<SheetContextValue | null>(null);
+
 const sheetVariants = cva(
   `flex flex-col overflow-hidden bg-card p-0 text-card-foreground shadow-elev-sheet outline-none backdrop:bg-scrim ${BOTTOM_SHEET_SURFACE.formGuard}`,
   {
@@ -19,9 +27,9 @@ const sheetVariants = cva(
         responsive:
           `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0`,
         right:
-          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] touch-or-compact:w-full max-w-none rounded-none border-l border-border shadow-elev-panel",
+          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] touch-or-compact:w-full max-w-none rounded-none border-l border-border pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] shadow-elev-panel",
         left:
-          "top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-r border-border shadow-elev-3",
+          "top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-r border-border pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] shadow-elev-3",
       },
     },
     defaultVariants: { side: "bottom" },
@@ -48,10 +56,15 @@ function Sheet({
 }: SheetProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
   const returnFocusRef = React.useRef<HTMLElement | null>(null);
+  const titleId = React.useId();
+  const descriptionId = React.useId();
   const onOpenChangeRef = React.useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const dismissibleRef = React.useRef(dismissible);
   dismissibleRef.current = dismissible;
+  const close = React.useCallback(() => {
+    onOpenChangeRef.current(false);
+  }, []);
 
   React.useLayoutEffect(() => {
     const node = ref.current;
@@ -67,11 +80,19 @@ function Sheet({
         node.focus({ preventScroll: true });
       }
     }
-    const handleBackdropClick = (event: MouseEvent): void => {
-      if (dismissibleRef.current && event.target === node) onOpenChangeRef.current(false);
+    let pointerDownTarget: EventTarget | null = null;
+    const handlePointerDown = (event: PointerEvent): void => {
+      pointerDownTarget = event.target;
     };
+    const handleBackdropClick = (event: MouseEvent): void => {
+      const startedOnBackdrop = pointerDownTarget === node;
+      pointerDownTarget = null;
+      if (dismissibleRef.current && event.target === node && startedOnBackdrop) onOpenChangeRef.current(false);
+    };
+    node.addEventListener("pointerdown", handlePointerDown);
     node.addEventListener("click", handleBackdropClick);
     return () => {
+      node.removeEventListener("pointerdown", handlePointerDown);
       node.removeEventListener("click", handleBackdropClick);
       if (node.open) node.close();
       const target = returnFocusRef.current;
@@ -81,6 +102,11 @@ function Sheet({
       }
     };
   }, [open]);
+
+  const context = React.useMemo(
+    () => ({ close, titleId, descriptionId }),
+    [close, titleId, descriptionId],
+  );
 
   if (!open) return null;
 
@@ -96,6 +122,8 @@ function Sheet({
       data-state="open"
       data-side={resolvedSide}
       aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       className={cn(sheetVariants({ side }), className)}
       onCancel={(event) => {
         onCancel?.(event);
@@ -105,19 +133,21 @@ function Sheet({
       }}
       {...props}
     >
-      {showGrabber ? (
-        <div
-          aria-hidden="true"
-          data-slot="sheet-grabber"
-          className={cn(
-            "shrink-0 justify-center pt-2 pb-0.5",
-            resolvedSide === "responsive" ? "hidden touch-or-compact:flex" : "flex",
-          )}
-        >
-          <span className="h-1 w-9 rounded-full bg-border" />
-        </div>
-      ) : null}
-      {children}
+      <SheetContext.Provider value={context}>
+        {showGrabber ? (
+          <div
+            aria-hidden="true"
+            data-slot="sheet-grabber"
+            className={cn(
+              "shrink-0 justify-center pt-2 pb-0.5",
+              resolvedSide === "responsive" ? "hidden touch-or-compact:flex" : "flex",
+            )}
+          >
+            <span className="h-1 w-9 rounded-full bg-border" />
+          </div>
+        ) : null}
+        {children}
+      </SheetContext.Provider>
     </dialog>
   );
 }
@@ -147,8 +177,10 @@ function SheetHeader({
 }
 
 function SheetTitle({ className, ...props }: React.ComponentProps<"h2">) {
+  const ctx = React.useContext(SheetContext);
   return (
     <h2
+      id={ctx?.titleId}
       data-slot="sheet-title"
       className={cn("m-0 min-w-0 flex-1 select-none truncate text-ui-xl font-semibold text-foreground", className)}
       {...props}
@@ -157,8 +189,10 @@ function SheetTitle({ className, ...props }: React.ComponentProps<"h2">) {
 }
 
 function SheetDescription({ className, ...props }: React.ComponentProps<"p">) {
+  const ctx = React.useContext(SheetContext);
   return (
     <p
+      id={ctx?.descriptionId}
       data-slot="sheet-description"
       className={cn("m-0 text-ui-sm text-muted-foreground", className)}
       {...props}
@@ -170,7 +204,10 @@ function SheetBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-body"
-      className={cn("min-h-0 flex-auto overflow-y-auto overscroll-contain p-4 touch-or-compact:p-3", className)}
+      className={cn(
+        "min-h-0 flex-auto overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] touch-or-compact:p-3 touch-or-compact:pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+        className,
+      )}
       {...props}
     />
   );
@@ -194,6 +231,7 @@ function SheetClose({
   onClick,
   ...props
 }: Omit<React.ComponentProps<typeof Button>, "children" | "aria-label"> & { label?: string | undefined }) {
+  const ctx = React.useContext(SheetContext);
   return (
     <Button
       type="button"
@@ -202,7 +240,10 @@ function SheetClose({
       aria-label={label}
       title={label}
       data-slot="sheet-close"
-      onClick={onClick}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) ctx?.close();
+      }}
       {...props}
     >
       <X size={15} aria-hidden="true" />
