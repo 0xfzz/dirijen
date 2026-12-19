@@ -51,6 +51,15 @@ export function toHttpError(error: unknown): never {
   throw error;
 }
 
+/** Run one coordination route body, mapping `CoordError` to its HTTP status. */
+export async function runCoordRoute<T>(body: () => Promise<T>): Promise<T> {
+  try {
+    return await body();
+  } catch (error) {
+    return toHttpError(error);
+  }
+}
+
 const catalogQuerySchema = v.object({
   cwd: v.optional(v.string()),
   onlyReady: v.optional(v.string()),
@@ -226,7 +235,7 @@ export function createCoordinationRoutesModule(
     register(app) {
       app.get('/api/coordination/catalog', async (c) => {
         const q = parseQuery(c, catalogQuerySchema);
-        try {
+        return runCoordRoute(async () => {
           if (q.discover === 'true' || q.discover === '1') {
             return c.json({ adapters: await service.catalog.discoverAdapterModels() });
           }
@@ -239,9 +248,7 @@ export function createCoordinationRoutesModule(
             ...(q.maxCostTier !== undefined ? { maxCostTier: q.maxCostTier as CostTier } : {}),
           });
           return c.json({ entries });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.post('/api/coordination/catalog/recommend', async (c) => {
@@ -271,12 +278,10 @@ export function createCoordinationRoutesModule(
       app.get('/api/coordination/catalog/:id', async (c) => {
         const id = c.req.param('id');
         const cwd = c.req.query('cwd');
-        try {
+        return runCoordRoute(async () => {
           const profile = await service.catalog.get(id, cwd !== undefined ? { cwd } : undefined);
           return c.json({ entry: profile, profile });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.put('/api/coordination/catalog/:id', async (c) => {
@@ -293,7 +298,7 @@ export function createCoordinationRoutesModule(
           throw new HttpError(400, 'INVALID_BODY', 'hook modified catalog body into an invalid shape');
         }
         const body = reparsed.output;
-        try {
+        return runCoordRoute(async () => {
           const entry = await service.catalog.upsert(
             {
               id,
@@ -316,9 +321,7 @@ export function createCoordinationRoutesModule(
           );
           const after = await runAfterHook(hooks, 'coord.afterCatalogUpsert', { entry });
           return c.json({ entry: after.entry });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.delete('/api/coordination/catalog/:id', async (c) => {
@@ -335,16 +338,14 @@ export function createCoordinationRoutesModule(
           },
           { status: 403, code: 'UNAUTHORISED', reason: 'catalog removal rejected by hook' },
         );
-        try {
+        return runCoordRoute(async () => {
           const removed = await service.catalog.remove(id, {
             ...(scope === 'user' || scope === 'workspace' || scope === 'db' ? { scope } : {}),
             ...(cwd !== undefined ? { cwd } : {}),
           });
           const after = await runAfterHook(hooks, 'coord.afterCatalogRemove', { id, removed });
           return c.json({ removed: after.removed });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.get('/api/coordination/participants', async (c) => {
@@ -382,7 +383,7 @@ export function createCoordinationRoutesModule(
         const id = c.req.param('id') as ParticipantId;
         const statParam = c.req.query('stat');
         const stat = statParam === undefined ? true : statParam === '1' || statParam === 'true';
-        try {
+        return runCoordRoute(async () => {
           const participant = await service.participants.get(id);
           if (!participant) {
             throw new HttpError(404, 'PARTICIPANT_NOT_FOUND', `no participant '${id}'`);
@@ -404,9 +405,7 @@ export function createCoordinationRoutesModule(
             patch: diffResult.patch,
             untracked: diffResult.untracked,
           });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.get('/api/coordination/runs', async (c) => {
@@ -423,7 +422,7 @@ export function createCoordinationRoutesModule(
 
       app.post('/api/coordination/runs', async (c) => {
         const body = await parseJsonBody(c, createRunSchema);
-        try {
+        return runCoordRoute(async () => {
           const run = await service.runs.create({
             cwd: body.cwd,
             ...(body.id !== undefined ? { id: body.id as ParticipantId } : {}),
@@ -434,9 +433,7 @@ export function createCoordinationRoutesModule(
             ...(body.meta !== undefined ? { meta: body.meta } : {}),
           });
           return c.json({ run }, 201);
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.get('/api/coordination/runs/:rootId', async (c) => {
@@ -452,7 +449,7 @@ export function createCoordinationRoutesModule(
       app.patch('/api/coordination/runs/:rootId', async (c) => {
         const rootId = c.req.param('rootId') as ParticipantId;
         const body = await parseJsonBody(c, updateRunSchema);
-        try {
+        return runCoordRoute(async () => {
           const run = await service.runs.update(rootId, {
             ...(body.kind !== undefined ? { kind: body.kind } : {}),
             ...(body.title !== undefined ? { title: body.title } : {}),
@@ -461,15 +458,13 @@ export function createCoordinationRoutesModule(
             ...(body.meta !== undefined ? { meta: body.meta } : {}),
           });
           return c.json({ run });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.post('/api/coordination/runs/:rootId/close', async (c) => {
         const rootId = c.req.param('rootId') as ParticipantId;
         const body = await parseJsonBody(c, closeRunSchema);
-        try {
+        return runCoordRoute(async () => {
           const run = await service.runs.close(
             rootId,
             (body.state ?? 'completed') as Exclude<CoordRunState, 'active'>,
@@ -479,9 +474,7 @@ export function createCoordinationRoutesModule(
             },
           );
           return c.json({ run });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.post('/api/coordination/runs/:rootId/events', async (c) => {
@@ -494,7 +487,7 @@ export function createCoordinationRoutesModule(
             `recipe events must use the '${RECIPE_EVENT_PREFIX}*' prefix`,
           );
         }
-        try {
+        return runCoordRoute(async () => {
           const event = await service.journal.append({
             type: body.type,
             rootId,
@@ -502,9 +495,7 @@ export function createCoordinationRoutesModule(
             ...(body.data !== undefined ? { data: body.data } : {}),
           });
           return c.json({ event }, 201);
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.get('/api/coordination/sessions/:sessionId/run', async (c) => {
@@ -542,27 +533,23 @@ export function createCoordinationRoutesModule(
       app.get('/api/coordination/runs/:rootId/state/:key', async (c) => {
         const rootId = c.req.param('rootId') as ParticipantId;
         const key = c.req.param('key');
-        try {
+        return runCoordRoute(async () => {
           const entry = await service.state.get(rootId, key);
           return c.json({ entry });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.put('/api/coordination/runs/:rootId/state/:key', async (c) => {
         const rootId = c.req.param('rootId') as ParticipantId;
         const key = c.req.param('key');
         const body = await parseJsonBody(c, putStateSchema);
-        try {
+        return runCoordRoute(async () => {
           const entry = await service.state.put(rootId, key, body.value, {
             ...(body.expectedVersion !== undefined ? { expectedVersion: body.expectedVersion } : {}),
             ...(body.updatedBy !== undefined ? { updatedBy: body.updatedBy } : {}),
           });
           return c.json({ entry });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.delete('/api/coordination/runs/:rootId/state/:key', async (c) => {
@@ -571,15 +558,13 @@ export function createCoordinationRoutesModule(
         const expectedVersionRaw = c.req.query('expectedVersion');
         const expectedVersion = expectedVersionRaw !== undefined ? Number(expectedVersionRaw) : undefined;
         const updatedBy = c.req.query('updatedBy');
-        try {
+        return runCoordRoute(async () => {
           const deleted = await service.state.delete(rootId, key, {
             ...(expectedVersion !== undefined && Number.isFinite(expectedVersion) ? { expectedVersion } : {}),
             ...(updatedBy !== undefined ? { updatedBy } : {}),
           });
           return c.json({ deleted });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.get('/api/coordination/journal', async (c) => {
@@ -622,7 +607,7 @@ export function createCoordinationRoutesModule(
         if (!answer) {
           throw new HttpError(400, 'INVALID_STATE', "missing 'answer' or 'option'");
         }
-        try {
+        return runCoordRoute(async () => {
           const msg = service.store.getMessage(id);
           if (!msg) throw new CoordError('MESSAGE_NOT_FOUND', `no message '${id}'`);
           if (msg.kind === 'escalation') {
@@ -639,26 +624,22 @@ export function createCoordinationRoutesModule(
             ...(body.detail !== undefined ? { detail: body.detail } : {}),
           });
           return c.json({ message: reply });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.post('/api/coordination/participants/:id/cancel', async (c) => {
         const id = c.req.param('id') as ParticipantId;
         const body = await parseJsonBody(c, cancelBodySchema);
-        try {
+        return runCoordRoute(async () => {
           await service.participants.cancel(id, body.reason, { cascade: body.cascade === true });
           return c.json({ participant: await service.participants.get(id) });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.post('/api/coordination/participants/:id/integrate', async (c) => {
         const id = c.req.param('id') as ParticipantId;
         const body = await parseJsonBody(c, integrateBodySchema);
-        try {
+        return runCoordRoute(async () => {
           const result = await service.integrateWorkspace(id, {
             strategy: body.strategy as IntegrateStrategy,
             ...(body.keepConflict !== undefined ? { keepConflict: body.keepConflict } : {}),
@@ -666,14 +647,12 @@ export function createCoordinationRoutesModule(
             ...(body.dryRun !== undefined ? { dryRun: body.dryRun } : {}),
           });
           return c.json(result);
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
 
       app.post('/api/coordination/send', async (c) => {
         const body = await parseJsonBody(c, sendBodySchema);
-        try {
+        return runCoordRoute(async () => {
           const kind = body.kind ?? 'instruction';
           const sender =
             body.fromSessionId !== undefined
@@ -744,9 +723,7 @@ export function createCoordinationRoutesModule(
             }
           }
           return c.json({ message });
-        } catch (error) {
-          toHttpError(error);
-        }
+        });
       });
     },
   };
