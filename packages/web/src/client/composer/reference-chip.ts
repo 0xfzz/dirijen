@@ -14,7 +14,7 @@ export const referenceChipVariants = cva('inline-flex items-center rounded-md bo
       warning: 'border-warning-border bg-warning-soft text-foreground hover:bg-warning-soft/85',
     },
     layout: {
-      inline: 'max-w-[16rem] gap-1 px-1.5 py-0.5 align-baseline text-ui-xs leading-tight',
+      inline: 'max-w-60 gap-1 py-0.5 pr-1.5 pl-2 align-baseline text-ui-xs leading-tight',
       bar: 'max-w-full gap-1.5 px-2 py-1 text-ui-xs',
     },
   },

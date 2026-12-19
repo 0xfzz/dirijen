@@ -5,17 +5,14 @@ import {
   registerCommand,
   resolveScopedCapability,
   ShellActionCapabilityToken,
-  type ShellLayout,
   TextBufferCapabilityToken,
   updateHostStoreState,
 } from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { useShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
-import { Overridable, ScopeProvider, Sheet, Slot, useToast } from '@dirijen/web-sdk/ui';
+import { useShellLayout as usePersistedShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
+import { Overridable, ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Group, Panel, useGroupRef } from 'react-resizable-panels';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
-import { ResizeHandle } from './components/resize-handle.tsx';
 import { toggleCrewStripVisible } from './coordination/lifecycle/preferences.ts';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
@@ -35,7 +32,9 @@ import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
 import { useInspectorPanelRegistry } from './panels/registry.tsx';
 import type { Route } from './router/route.ts';
 import type { SettingsSectionId } from './settings/settings-dialog.tsx';
+import { useShellLayout } from './shell/use-shell-layout.ts';
 import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
+import { WorkspaceShellTemplate } from './templates/index.ts';
 
 const LazyShellDialogs = lazy(() =>
   import('./shell-dialogs.tsx').then((mod) => ({ default: mod.ShellDialogs })),
@@ -55,29 +54,6 @@ import {
 } from './thread/panes.ts';
 import type { PaneThreadSnapshot } from './thread/session-pane.tsx';
 import { type PaneActions, ThreadPane } from './thread/thread-pane.tsx';
-
-/** Panel ids double as the persisted-split keys, so a saved layout survives. */
-const PANEL_IDS = { sessions: 'sessions', main: 'main', detail: 'detail' } as const;
-
-const DEFAULT_SIZES = { sessions: 20, detail: 38 } as const;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function resolveGroupLayout(
-  saved: ShellLayout | null,
-  showSessions: boolean,
-  showDetail: boolean,
-): ShellLayout {
-  const s = showSessions ? clamp(saved?.[PANEL_IDS.sessions] ?? DEFAULT_SIZES.sessions, 14, 34) : 0;
-  const d = showDetail ? clamp(saved?.[PANEL_IDS.detail] ?? DEFAULT_SIZES.detail, 20, 72) : 0;
-  const m = Math.max(20, 100 - s - d);
-  const out: Record<string, number> = { [PANEL_IDS.main]: m };
-  if (showSessions) out[PANEL_IDS.sessions] = s;
-  if (showDetail) out[PANEL_IDS.detail] = d;
-  return out;
-}
 
 interface ShellProps {
   /** Current location: `/session/<id>`, `/pane/<id>`, or home. */
@@ -114,7 +90,7 @@ export function Shell({
   const toast = useToast();
   const compact = useCompactViewport();
   const status = useEventStatus(events);
-  const { layout, remember } = useShellLayout();
+  const { layout, remember } = usePersistedShellLayout();
 
   const sessionsState = useSessions(client, events);
 
@@ -178,10 +154,22 @@ export function Shell({
     [currentPaneState, sessionById],
   );
 
-  const [sessionsOpen, setSessionsOpen] = useState(!compact);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const {
+    sessionsOpen,
+    setSessionsOpen,
+    detailOpen,
+    setDetailOpen,
+    detailMaximized,
+    setDetailMaximized,
+    groupRef,
+    defaultLayout,
+    onLayoutChanged,
+    onResetSessions,
+    onKeyboardSessionsStep,
+    onResetDetail,
+    onKeyboardDetailStep,
+  } = useShellLayout({ compact, layout, remember });
   const [detailTab, setDetailTab] = useState<InspectorTab>('overview');
-  const [detailMaximized, setDetailMaximized] = useState(false);
   const [newSessionDraft, setNewSessionDraft] = useState<NewSessionDraft>({ nonce: 0, tab: 'new' });
   const [workspaceDialog, setWorkspaceDialog] = useState<{
     open: boolean;
@@ -226,7 +214,7 @@ export function Shell({
       setDetailTab(tab);
       setDetailOpen(true);
     },
-    [compact],
+    [compact, setDetailOpen, setSessionsOpen, setDetailMaximized],
   );
 
   // Crossing wide -> compact closes both drawers so nothing stays trapped open.
@@ -240,7 +228,7 @@ export function Shell({
       setDetailMaximized(false);
     }
     prevCompactRef.current = compact;
-  }, [compact]);
+  }, [compact, setDetailOpen, setSessionsOpen, setDetailMaximized]);
 
   usePruneStalePanes({
     loading: sessionsState.loading,
@@ -400,7 +388,15 @@ export function Shell({
     return () => {
       for (const dispose of disposers.reverse()) dispose();
     };
-  }, [hasOpenGallery, hasOpenPlugins, openDetailDrawer, session?.id, session?.workspaceId]);
+  }, [
+    hasOpenGallery,
+    hasOpenPlugins,
+    openDetailDrawer,
+    session?.id,
+    session?.workspaceId,
+    setDetailOpen,
+    setDetailMaximized,
+  ]);
 
   useShellTitle(session, title, waitingCount);
   const liveAnnouncement = useShellAnnouncements(session, title, waitingCount, status.connected);
@@ -411,7 +407,7 @@ export function Shell({
     }
     setDetailMaximized(false);
     setSessionsOpen(true);
-  }, [compact]);
+  }, [compact, setDetailOpen, setDetailMaximized, setSessionsOpen]);
 
   const openSearchFromShortcut = useCallback(() => {
     openSessionsDrawer();
@@ -444,7 +440,7 @@ export function Shell({
       return;
     }
     openSessionsDrawer();
-  }, [openSessionsDrawer, sessionsOpen]);
+  }, [openSessionsDrawer, sessionsOpen, setSessionsOpen]);
 
   const openSettingsShortcut = useCallback(() => {
     setSettingsDialog({ open: true, tab: 'general' });
@@ -469,13 +465,6 @@ export function Shell({
     return out;
   }, [allSessions, sessionsState.serverCwd]);
 
-  const rememberLayout = useCallback(
-    (next: Record<string, number>) => {
-      remember({ ...(layout ?? {}), ...next });
-    },
-    [layout, remember],
-  );
-
   const openNewSession = useCallback(
     (tab: 'new' | 'resume' = 'new', cwd?: string, workspaceId?: string) => {
       setNewSessionDraft((prev) => ({
@@ -487,7 +476,7 @@ export function Shell({
       onSelect(null);
       if (compact) setSessionsOpen(false);
     },
-    [compact, onSelect],
+    [compact, onSelect, setSessionsOpen],
   );
 
   const archiveSession = useCallback(
@@ -589,7 +578,16 @@ export function Shell({
       }
       openDetailDrawer(targetTab);
     },
-    [compact, detailOpen, effectiveDetailTab, openDetailDrawer, panelRegistry],
+    [
+      compact,
+      detailOpen,
+      effectiveDetailTab,
+      openDetailDrawer,
+      panelRegistry,
+      setSessionsOpen,
+      setDetailOpen,
+      setDetailMaximized,
+    ],
   );
 
   const toggleSessions = useCallback((): void => {
@@ -602,7 +600,16 @@ export function Shell({
       setDetailMaximized(false);
     }
     openSessionsDrawer();
-  }, [detailOpen, effectiveDetailTab, openSessionsDrawer, panelRegistry, sessionsOpen]);
+  }, [
+    detailOpen,
+    effectiveDetailTab,
+    openSessionsDrawer,
+    panelRegistry,
+    sessionsOpen,
+    setSessionsOpen,
+    setDetailOpen,
+    setDetailMaximized,
+  ]);
 
   const paneManager = usePaneManager({
     client,
@@ -738,7 +745,7 @@ export function Shell({
       setDetailOpen(false);
     }
     onOpenGallery?.();
-  }, [compact, onOpenGallery]);
+  }, [compact, onOpenGallery, setSessionsOpen, setDetailOpen]);
 
   const sidebarActions = useMemo<SidebarActions>(
     () => ({
@@ -794,6 +801,7 @@ export function Shell({
       paneManager.openCreatePaneDialog,
       paneManager.openEditPaneDialog,
       sessionsState.refresh,
+      setSessionsOpen,
     ],
   );
 
@@ -905,29 +913,7 @@ export function Shell({
     setSessionsOpen(false);
     setDetailOpen(false);
     setDetailMaximized(false);
-  }, [anyDialogOpen, compact]);
-
-  const groupRef = useGroupRef();
-  const groupSig = `${sessionsOpen ? 's' : ''}-${detailOpen ? 'd' : ''}`;
-  const prevGroupSigRef = useRef<string | null>(null);
-
-  // Keep `<Group id="dirijen-shell">` stably mounted across panel/width toggles so
-  // switching between normal and wide inspector tabs never remounts `mainPane` or
-  // orphans a previous ResizeObserver tree inside `react-resizable-panels`.
-  useEffect(() => {
-    if (compact || (detailOpen && detailMaximized)) return;
-    if (prevGroupSigRef.current === null) {
-      prevGroupSigRef.current = groupSig;
-      return;
-    }
-    if (prevGroupSigRef.current === groupSig) return;
-    prevGroupSigRef.current = groupSig;
-    try {
-      groupRef.current?.setLayout(resolveGroupLayout(layout, sessionsOpen, detailOpen));
-    } catch {
-      // Panels settle on next commit if layout update races mount.
-    }
-  }, [compact, detailMaximized, detailOpen, groupRef, groupSig, layout, sessionsOpen]);
+  }, [anyDialogOpen, compact, setDetailMaximized, setDetailOpen, setSessionsOpen]);
 
   return (
     <SessionSyncProvider sync={sessionSync}>
@@ -941,184 +927,76 @@ export function Shell({
         <output aria-live="polite" aria-atomic="true" className="sr-only">
           {liveAnnouncement}
         </output>
-        <div
-          data-slot="app-shell"
-          className="fixed inset-x-0 top-(--app-viewport-top,0px) flex h-(--app-viewport-height,100dvh) w-full flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] text-foreground"
-        >
-          <Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />
-          <Overridable
-            id="shell.layout"
-            props={{ compact, sessionsOpen, detailOpen }}
-            fallback={() =>
-              compact ? (
+        <Overridable
+          id="shell.layout"
+          props={{ compact, sessionsOpen, detailOpen }}
+          fallback={() => (
+            <WorkspaceShellTemplate
+              compact={compact}
+              sessionsOpen={sessionsOpen}
+              detailOpen={detailOpen}
+              detailMaximized={detailMaximized}
+              onSessionsOpenChange={setSessionsOpen}
+              onDetailOpenChange={setDetailOpen}
+              sidebar={sidebar}
+              main={mainPane}
+              inspector={detail}
+              banner={<Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />}
+              overlay={
                 <>
-                  <div className="min-h-0 flex-1">{mainPane}</div>
-                  <Sheet
-                    open={sessionsOpen}
-                    onOpenChange={(open) => {
-                      if (open) setDetailOpen(false);
-                      setSessionsOpen(open);
-                    }}
-                    side="left"
-                    aria-label="Conversations"
-                  >
-                    <div className="h-full min-h-0">{sidebar}</div>
-                  </Sheet>
-                  <Sheet
-                    open={detailOpen}
-                    onOpenChange={(open) => {
-                      if (open) setSessionsOpen(false);
-                      setDetailOpen(open);
-                    }}
-                    side="right"
-                    aria-label="Inspector"
-                  >
-                    <div className="h-full min-h-0">{detail}</div>
-                  </Sheet>
-                </>
-              ) : detailOpen && detailMaximized ? (
-                <>
-                  <div className="hidden">{mainPane}</div>
-                  <div className="min-h-0 flex-1">{detail}</div>
-                </>
-              ) : (
-                <Group
-                  groupRef={groupRef}
-                  id="dirijen-shell"
-                  orientation="horizontal"
-                  className="min-h-0 flex-1"
-                  defaultLayout={resolveGroupLayout(layout, sessionsOpen, detailOpen)}
-                  onLayoutChanged={(next, meta) => {
-                    if (meta.isUserInteraction) rememberLayout(meta.requestedLayout ?? next);
-                  }}
-                >
-                  {sessionsOpen ? (
-                    <>
-                      <Panel
-                        id={PANEL_IDS.sessions}
-                        defaultSize={`${DEFAULT_SIZES.sessions}`}
-                        minSize={220}
-                        maxSize="34"
-                        className="min-w-0"
-                      >
-                        {sidebar}
-                      </Panel>
-                      <ResizeHandle
-                        ariaLabel="Resize sessions sidebar"
-                        hasCustomSizes={layout?.[PANEL_IDS.sessions] !== undefined}
-                        onResetSizes={() => {
-                          const next = resolveGroupLayout(
-                            { ...(layout ?? {}), [PANEL_IDS.sessions]: DEFAULT_SIZES.sessions },
-                            sessionsOpen,
-                            detailOpen,
-                          );
-                          groupRef.current?.setLayout(next);
-                          rememberLayout(next);
+                  {dialogsEverOpenedRef.current ? (
+                    <Suspense fallback={null}>
+                      <LazyShellDialogs
+                        client={client}
+                        allSessions={allSessions}
+                        selectedId={selectedId}
+                        activeSessionId={session?.id}
+                        currentPaneState={currentPaneState}
+                        paneCount={sessionsState.panes.length}
+                        workspaceDialog={workspaceDialog}
+                        onWorkspaceDialogOpenChange={(open) =>
+                          setWorkspaceDialog((prev) => ({ ...prev, open }))
+                        }
+                        paneDialog={paneManager.paneDialog}
+                        onPaneDialogOpenChange={(open) =>
+                          paneManager.setPaneDialog((prev) => ({ ...prev, open }))
+                        }
+                        worktreeTarget={worktreeTarget}
+                        onClearWorktreeTarget={() => setWorktreeTarget(null)}
+                        renameTarget={renameTarget}
+                        onClearRenameTarget={() => setRenameTarget(null)}
+                        deleteTarget={deleteTarget}
+                        onClearDeleteTarget={() => setDeleteTarget(null)}
+                        settingsDialog={settingsDialog}
+                        onSettingsOpenChange={(open) => {
+                          setSettingsDialog((prev) => ({ ...prev, open }));
+                          if (!open && initialSettingsTab !== undefined) onCloseSettings?.();
                         }}
-                        onKeyboardStep={(deltaPct) => {
-                          const api = groupRef.current;
-                          if (!api) return false;
-                          const cur = api.getLayout();
-                          const s = cur[PANEL_IDS.sessions] ?? DEFAULT_SIZES.sessions;
-                          const m = cur[PANEL_IDS.main] ?? 50;
-                          const maxS = Math.min(34, s + m - 20);
-                          const nextS = clamp(s + deltaPct, 14, Math.max(14, maxS));
-                          const nextM = m - (nextS - s);
-                          const updated = { ...cur, [PANEL_IDS.sessions]: nextS, [PANEL_IDS.main]: nextM };
-                          api.setLayout(updated);
-                          rememberLayout(updated);
-                          return true;
-                        }}
+                        onSettingsSectionChange={(tab) => setSettingsDialog((prev) => ({ ...prev, tab }))}
+                        onLogout={onLogout}
+                        onOpenGallery={onOpenGallery === undefined ? undefined : openGallery}
+                        onSelect={onSelect}
+                        onOpenPane={paneManager.handleOpenPane}
+                        onOpenNewSession={openNewSession}
+                        commitPaneState={commitPaneState}
+                        sessionsActions={sessionsState}
                       />
-                    </>
+                    </Suspense>
                   ) : null}
-
-                  <Panel id={PANEL_IDS.main} minSize="22" className="min-w-0">
-                    {mainPane}
-                  </Panel>
-
-                  {detailOpen ? (
-                    <>
-                      <ResizeHandle
-                        ariaLabel="Resize inspector panel"
-                        hasCustomSizes={layout?.[PANEL_IDS.detail] !== undefined}
-                        onResetSizes={() => {
-                          const next = resolveGroupLayout(
-                            { ...(layout ?? {}), [PANEL_IDS.detail]: DEFAULT_SIZES.detail },
-                            sessionsOpen,
-                            detailOpen,
-                          );
-                          groupRef.current?.setLayout(next);
-                          rememberLayout(next);
-                        }}
-                        onKeyboardStep={(deltaPct) => {
-                          const api = groupRef.current;
-                          if (!api) return false;
-                          const cur = api.getLayout();
-                          const d = cur[PANEL_IDS.detail] ?? DEFAULT_SIZES.detail;
-                          const m = cur[PANEL_IDS.main] ?? 50;
-                          const maxD = Math.min(72, d + m - 20);
-                          const nextD = clamp(d - deltaPct, 20, Math.max(20, maxD));
-                          const nextM = m - (nextD - d);
-                          const updated = { ...cur, [PANEL_IDS.detail]: nextD, [PANEL_IDS.main]: nextM };
-                          api.setLayout(updated);
-                          rememberLayout(updated);
-                          return true;
-                        }}
-                      />
-                      <Panel
-                        id={PANEL_IDS.detail}
-                        defaultSize={`${DEFAULT_SIZES.detail}`}
-                        minSize="20"
-                        maxSize="72"
-                        className="min-w-0"
-                      >
-                        {detail}
-                      </Panel>
-                    </>
-                  ) : null}
-                </Group>
-              )
-            }
-          />
-        </div>
-
-        {dialogsEverOpenedRef.current ? (
-          <Suspense fallback={null}>
-            <LazyShellDialogs
-              client={client}
-              allSessions={allSessions}
-              selectedId={selectedId}
-              activeSessionId={session?.id}
-              currentPaneState={currentPaneState}
-              paneCount={sessionsState.panes.length}
-              workspaceDialog={workspaceDialog}
-              onWorkspaceDialogOpenChange={(open) => setWorkspaceDialog((prev) => ({ ...prev, open }))}
-              paneDialog={paneManager.paneDialog}
-              onPaneDialogOpenChange={(open) => paneManager.setPaneDialog((prev) => ({ ...prev, open }))}
-              worktreeTarget={worktreeTarget}
-              onClearWorktreeTarget={() => setWorktreeTarget(null)}
-              renameTarget={renameTarget}
-              onClearRenameTarget={() => setRenameTarget(null)}
-              deleteTarget={deleteTarget}
-              onClearDeleteTarget={() => setDeleteTarget(null)}
-              settingsDialog={settingsDialog}
-              onSettingsOpenChange={(open) => {
-                setSettingsDialog((prev) => ({ ...prev, open }));
-                if (!open && initialSettingsTab !== undefined) onCloseSettings?.();
-              }}
-              onSettingsSectionChange={(tab) => setSettingsDialog((prev) => ({ ...prev, tab }))}
-              onLogout={onLogout}
-              onOpenGallery={onOpenGallery === undefined ? undefined : openGallery}
-              onSelect={onSelect}
-              onOpenPane={paneManager.handleOpenPane}
-              onOpenNewSession={openNewSession}
-              commitPaneState={commitPaneState}
-              sessionsActions={sessionsState}
+                  <SelectionMentionAction />
+                </>
+              }
+              layout={layout}
+              defaultLayout={defaultLayout}
+              groupRef={groupRef}
+              onLayoutChanged={onLayoutChanged}
+              onResetSessions={onResetSessions}
+              onKeyboardSessionsStep={onKeyboardSessionsStep}
+              onResetDetail={onResetDetail}
+              onKeyboardDetailStep={onKeyboardDetailStep}
             />
-          </Suspense>
-        ) : null}
-        <SelectionMentionAction />
+          )}
+        />
       </AttentionSlotProvider>
     </SessionSyncProvider>
   );

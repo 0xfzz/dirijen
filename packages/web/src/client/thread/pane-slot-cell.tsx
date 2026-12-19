@@ -58,7 +58,7 @@ export function EmptyPaneSlot({
             <div
               aria-hidden="true"
               data-ui="pane-drop-overlay"
-              className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-brand-soft/85 p-4 text-center ring-2 ring-inset ring-brand backdrop-blur-[1px]"
+              className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-brand-soft/85 p-4 text-center ring-2 ring-inset ring-brand backdrop-blur-xs"
             >
               <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
                 <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />
@@ -129,10 +129,7 @@ export function EmptyPaneSlot({
                   <CaretDown size={11} className="shrink-0 text-muted-foreground/75" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="center"
-                className="max-h-72 w-[min(18rem,calc(100vw-24px))] overflow-y-auto"
-              >
+              <DropdownMenuContent align="center" className="max-h-72 w-72 popover-max-w overflow-y-auto">
                 <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
                   {`Assign conversation to Slot ${slotIndex + 1}`}
                 </DropdownMenuLabel>
@@ -191,7 +188,7 @@ export function FilledDropCell({
         <div
           aria-hidden="true"
           data-ui="pane-drop-overlay"
-          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-brand-soft/80 p-4 text-center ring-2 ring-inset ring-brand backdrop-blur-[1px]"
+          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-brand-soft/80 p-4 text-center ring-2 ring-inset ring-brand backdrop-blur-xs"
         >
           <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
             <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />

@@ -21,6 +21,7 @@ import {
   IconButton,
   Input,
   Label,
+  ListFrame,
   OptionListItem,
   Popover,
   PopoverContent,
@@ -338,10 +339,10 @@ export function OnboardingState({
   return (
     <div
       data-thread-container=""
-      className="@container/thread mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 py-6 @[520px]/thread:px-6 @[520px]/thread:py-10"
+      className="@container/thread mx-auto w-full max-w-(--chat-content-max-width) px-4 py-6 @[520px]/thread:px-6 @[520px]/thread:py-10"
     >
       <div className="mb-5 text-center select-none">
-        <h2 className="text-ui-2xl font-semibold tracking-tight text-foreground">
+        <h2 className="text-balance text-ui-2xl font-semibold tracking-tight text-foreground">
           What would you like to work on?
         </h2>
         <p className="mt-1 text-ui-sm text-muted-foreground">
@@ -387,7 +388,7 @@ export function OnboardingState({
             }}
           >
             {showTitleInput || title.trim() !== '' ? (
-              <div className="flex items-center gap-2 border-b border-border/50 px-3.5 py-2 @[520px]/thread:px-4">
+              <div className="flex items-center gap-2 border-b border-border-subtle px-3.5 py-2 @[520px]/thread:px-4">
                 <PencilSimple size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                 <Input
                   ref={titleInputRef}
@@ -414,7 +415,7 @@ export function OnboardingState({
             ) : null}
 
             {refusal === null ? null : (
-              <div className="border-b border-border/50 px-3.5 py-2.5 @[520px]/thread:px-4">
+              <div className="border-b border-border-subtle px-3.5 py-2.5 @[520px]/thread:px-4">
                 <RefusalNotice refusal={refusal} />
               </div>
             )}
@@ -477,7 +478,7 @@ export function OnboardingState({
             </div>
 
             <div className="flex flex-nowrap items-center justify-between gap-1.5 px-2 pt-1 pb-2 @[520px]/thread:gap-2 @[520px]/thread:px-2.5">
-              <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1">
+              <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -605,7 +606,7 @@ export function OnboardingState({
                           }}
                         >
                           <span
-                            className="flex size-[14px] shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                            className="flex size-3.5 shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
                             aria-hidden="true"
                           >
                             /
@@ -672,7 +673,7 @@ export function OnboardingState({
                         {previewMcp.length}
                       </Badge>
                     </PopoverTrigger>
-                    <PopoverContent align="end" side="top" className="w-[min(20rem,calc(100vw-16px))] p-3">
+                    <PopoverContent align="end" side="top" className="w-80 popover-max-w-sm p-3">
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-ui-xs font-medium text-muted-foreground">Configured MCP</span>
@@ -680,7 +681,7 @@ export function OnboardingState({
                             {previewMcp.length}
                           </Badge>
                         </div>
-                        <ul className="max-h-56 divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50">
+                        <ListFrame as="ul" maxHeight="sm" className="bg-background/50">
                           {previewMcp.map((srv) => (
                             <li
                               key={srv.name}
@@ -694,7 +695,7 @@ export function OnboardingState({
                               </Badge>
                             </li>
                           ))}
-                        </ul>
+                        </ListFrame>
                       </div>
                     </PopoverContent>
                   </Popover>
@@ -831,7 +832,7 @@ export function OnboardingState({
           {previewMcp.length === 0 ? (
             <p className="text-ui-xs text-muted-foreground">No MCP servers configured for this harness.</p>
           ) : (
-            <ul className="divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50">
+            <ListFrame as="ul" className="overflow-y-auto bg-background/50">
               {previewMcp.map((srv) => (
                 <li key={srv.name} className="flex items-center justify-between gap-2 px-3 py-2">
                   <span className="truncate font-mono text-ui-xs text-foreground">{srv.name}</span>
@@ -840,7 +841,7 @@ export function OnboardingState({
                   </Badge>
                 </li>
               ))}
-            </ul>
+            </ListFrame>
           )}
         </DialogBody>
       </Dialog>

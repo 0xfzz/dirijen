@@ -24,6 +24,8 @@ export interface ModePillProps {
   readonly modes: readonly PermissionMode[];
   readonly onModeChange: (next: string) => void;
   readonly onFreeModeChange: (next: string) => void;
+  /** Optional DOM id prefix when multiple pills coexist (e.g. gallery previews). */
+  readonly idPrefix?: string | undefined;
 }
 
 /**
@@ -39,6 +41,7 @@ export function ModePill({
   modes,
   onModeChange,
   onFreeModeChange,
+  idPrefix = 'new-session',
 }: ModePillProps) {
   const activeMode = usesFreeMode ? freeMode.trim() : mode;
   const activeOption = modes.find((choice) => choice.id === activeMode);
@@ -50,7 +53,7 @@ export function ModePill({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        id="new-session-mode-pill"
+        id={`${idPrefix}-mode-pill`}
         variant="ghost"
         size="xs"
         shape="pill"
@@ -66,7 +69,7 @@ export function ModePill({
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="start" className="w-[min(19rem,calc(100vw-24px))] space-y-2 p-3">
+      <PopoverContent side="top" align="start" className="w-76 popover-max-w space-y-2 p-3">
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor="new-session-mode-input" className="text-ui-xs font-medium text-foreground">
             Approval mode

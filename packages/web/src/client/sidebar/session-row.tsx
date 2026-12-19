@@ -239,7 +239,7 @@ export function SessionRowItem({
                 ) : null}
               </span>
               {coordinationMeta !== undefined && coordinationMeta.participant.role !== 'coordinator' ? (
-                <span className="flex w-full min-w-0 items-center gap-1 pl-5.5 text-ui-2xs text-muted-foreground/80">
+                <span className="flex w-full min-w-0 items-center gap-1 pl-5.5 text-ui-2xs text-muted-foreground">
                   {coordinationMeta.participant.workspace !== undefined ? (
                     <GitBranch size={11} className="shrink-0 opacity-75" aria-label="Isolated worktree" />
                   ) : null}
@@ -252,7 +252,7 @@ export function SessionRowItem({
                   ) : null}
                 </span>
               ) : showSubBadge && subLabel !== '' ? (
-                <span className="flex w-full items-center gap-1 pl-5.5 text-ui-2xs text-muted-foreground/75">
+                <span className="flex w-full items-center gap-1 pl-5.5 text-ui-2xs text-muted-foreground">
                   <FolderSimple size={11} className="shrink-0 opacity-75" aria-hidden="true" />
                   <span className="truncate">{subLabel}</span>
                 </span>
@@ -260,11 +260,11 @@ export function SessionRowItem({
             </Button>
 
             {time !== '' || hasMenu ? (
-              <div className="relative mr-1 flex h-6 min-w-7 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
+              <div className="relative mr-1 flex h-6 min-w-fit shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
                 {time !== '' ? (
                   <span
                     className={cn(
-                      'pointer-events-none absolute right-1 text-ui-2xs text-muted-foreground/65 tabular-nums transition-opacity',
+                      'pointer-events-none px-1 whitespace-nowrap text-ui-2xs text-muted-foreground tabular-nums transition-opacity',
                       hasMenu
                         ? 'touch-or-compact:hidden group-hover/row:opacity-0 group-focus-within/row:opacity-0'
                         : '',
@@ -274,7 +274,7 @@ export function SessionRowItem({
                   </span>
                 ) : null}
                 {hasMenu ? (
-                  <div className="opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+                  <div className="absolute right-0 opacity-0 transition-opacity touch-or-compact:static touch-or-compact:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button

@@ -22,16 +22,13 @@ import {
 
 export { GalleryViewportFrame, HarnessMarksSection };
 
+export const HARNESS_MARKS_KEYWORDS = 'harness brand glyph badge alpha beta gamma delta epsilon agent';
+
 const WORKSPACE_SECTIONS: readonly {
   readonly id: string;
   readonly keywords: string;
   readonly render: () => ReactNode;
 }[] = [
-  {
-    id: 'harness-brand-marks',
-    keywords: 'harness brand glyph badge alpha beta gamma delta epsilon agent',
-    render: () => <HarnessMarksSection />,
-  },
   {
     id: 'composer',
     keywords: 'composer references context meter autocomplete past prompts queue steer stop',
@@ -69,24 +66,30 @@ const WORKSPACE_SECTIONS: readonly {
   },
 ];
 
+export const WORKSPACE_KEYWORDS = WORKSPACE_SECTIONS.map((section) => section.keywords).join(' ');
+
 /** All live workspace surfaces under one deterministic provider stack. */
 export function WorkspaceShowcase({
   matches,
   query = '',
   onClearFilter,
+  hideEmpty = false,
 }: {
   matches: (text: string) => boolean;
   /** The current filter text, shown by the empty state. */
   query?: string;
   /** Clears the gallery filter; without it the empty state is informational only. */
   onClearFilter?: (() => void) | undefined;
+  hideEmpty?: boolean | undefined;
 }) {
   const visible = WORKSPACE_SECTIONS.filter((section) => matches(section.keywords));
 
   return (
     <GalleryProviders>
       {visible.length === 0 ? (
-        <WorkspaceEmptyState query={query} onClear={onClearFilter} />
+        hideEmpty ? null : (
+          <WorkspaceEmptyState query={query} onClear={onClearFilter} />
+        )
       ) : (
         <div className="space-y-4">
           {visible.map((section) => (

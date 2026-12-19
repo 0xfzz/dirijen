@@ -44,7 +44,7 @@ export function ComposerTargetStrip({
     <div
       data-ui="composer-target-strip"
       data-no-swipe="true"
-      className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain select-none scrollbar-none [&::-webkit-scrollbar]:hidden"
     >
       <span className="shrink-0 text-ui-xs text-muted-foreground/80">To</span>
       {compact ? (
@@ -102,7 +102,7 @@ export function ComposerTargetStrip({
           <DropdownMenuPortal>
             <DropdownMenuContent
               align="start"
-              className="max-h-72 w-[min(18rem,calc(100vw-24px))] overflow-y-auto"
+              className="max-h-72 w-72 popover-max-w overflow-y-auto"
               onCloseAutoFocus={(event) => {
                 const editor = resolveScopedCapability(TextBufferCapabilityToken, { surface: 'composer' });
                 if (editor !== undefined) {

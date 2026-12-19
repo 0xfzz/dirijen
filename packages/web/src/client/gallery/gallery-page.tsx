@@ -1,21 +1,37 @@
-import {
-  Badge,
-  Button,
-  Kbd,
-  SearchInput,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@dirijen/web-sdk/ui';
-import { ArrowLeft, Check } from '@phosphor-icons/react';
+import { Badge, Kbd, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger } from '@dirijen/web-sdk/ui';
+import { Check } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { StandalonePageTemplate } from '../templates/index.ts';
 import { ThemeControl } from '../theme/theme-control.tsx';
-import { ComposedShowcase, ReusableComponentsShowcase } from './gallery-components.tsx';
-import { FoundationsSection, PrimitivesShowcase } from './gallery-primitives.tsx';
-import { HarnessMarksSection, WorkspaceShowcase } from './gallery-workspace.tsx';
+import {
+  COMPOSED_KEYWORDS,
+  ComposedShowcase,
+  REUSABLE_KEYWORDS,
+  ReusableComponentsShowcase,
+} from './gallery-components.tsx';
+import {
+  FOUNDATIONS_KEYWORDS,
+  FoundationsSection,
+  GalleryEmptyState,
+  PRIMITIVES_KEYWORDS,
+  PrimitivesShowcase,
+} from './gallery-primitives.tsx';
+import { TEMPLATES_KEYWORDS, TemplatesShowcase } from './gallery-templates.tsx';
+import {
+  HARNESS_MARKS_KEYWORDS,
+  HarnessMarksSection,
+  WORKSPACE_KEYWORDS,
+  WorkspaceShowcase,
+} from './gallery-workspace.tsx';
 
-type GalleryTab = 'all' | 'foundations' | 'primitives' | 'components' | 'composed' | 'workspace';
+type GalleryTab =
+  | 'all'
+  | 'foundations'
+  | 'primitives'
+  | 'components'
+  | 'composed'
+  | 'templates'
+  | 'workspace';
 
 export const GALLERY_PRIMITIVE_FILES = [
   'agent-avatar',
@@ -26,6 +42,7 @@ export const GALLERY_PRIMITIVE_FILES = [
   'checkbox',
   'collapsible',
   'dialog',
+  'dirijen-mark',
   'dropdown-menu',
   'input',
   'kbd',
@@ -62,7 +79,6 @@ export const GALLERY_COMPONENT_FILES = [
 ] as const;
 
 export const GALLERY_WORKSPACE_SECTIONS = [
-  'harness-brand-marks',
   'composer',
   'onboarding',
   'sidebar',
@@ -125,105 +141,136 @@ export function GalleryPage({ onBack }: { onBack: () => void }) {
     return (keywords: string) => query === '' || keywords.toLowerCase().includes(query);
   }, [filter]);
 
+  const matchesFoundations = matches(FOUNDATIONS_KEYWORDS);
+  const matchesHarnessMarks = matches(HARNESS_MARKS_KEYWORDS);
+  const matchesAnyAll =
+    matchesFoundations ||
+    matches(PRIMITIVES_KEYWORDS) ||
+    matches(REUSABLE_KEYWORDS) ||
+    matches(COMPOSED_KEYWORDS) ||
+    matches(TEMPLATES_KEYWORDS) ||
+    matches(WORKSPACE_KEYWORDS);
+
   return (
-    <div
-      data-slot="ui-gallery"
-      className="flex min-h-dvh flex-col bg-background pt-[env(safe-area-inset-top)] text-foreground"
+    <StandalonePageTemplate
+      slot="ui-gallery"
+      title="UI Component Gallery"
+      onBack={onBack}
+      backLabel="Back to workspace"
+      backShortLabel="Back"
+      stickyHeader
+      maxWidth="5xl"
+      mainId="gallery-main"
+      skipLabel="Skip to gallery content"
+      meta={
+        <Badge variant="success-subtle" size="status" className="hidden gap-1 wide:inline-flex">
+          <Check size={12} aria-hidden="true" />
+          <span>
+            {GALLERY_PRIMITIVE_FILES.length} primitives · {GALLERY_COMPONENT_FILES.length} shared ·{' '}
+            {GALLERY_WORKSPACE_SECTIONS.length} workspace
+          </span>
+        </Badge>
+      }
+      actions={
+        <>
+          <SearchInput
+            id="gallery-filter"
+            ref={filterRef}
+            aria-label="Filter gallery"
+            value={filter}
+            onValueChange={setFilter}
+            placeholder="Filter components…"
+            clearLabel="Clear gallery filter"
+            wrapperClassName="min-w-0 flex-1 compact:w-52 compact:flex-none"
+            className="h-7.5 compact:text-ui-xs touch-or-compact:h-9"
+            trailingHint={<Kbd className="touch-or-compact:hidden">⌘K</Kbd>}
+          />
+          <ThemeControl labelClassName="hidden wide:inline" />
+        </>
+      }
     >
-      <a
-        href="#gallery-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-ui-sm focus:font-medium focus:text-foreground focus:shadow-elev-2 focus:outline-none"
-      >
-        Skip to gallery content
-      </a>
-      <header className="sticky top-0 z-(--z-sticky) border-b border-border bg-background">
-        <div className="mx-auto flex min-h-12 w-full max-w-5xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 compact:flex-nowrap compact:gap-3 compact:px-4">
-          <div className="flex min-w-0 flex-1 items-center gap-2 compact:gap-2.5">
-            <Button type="button" variant="ghost" size="xs" onClick={onBack} className="shrink-0 gap-1.5">
-              <ArrowLeft size={14} aria-hidden="true" />
-              <span className="hidden wide:inline">Back to workspace</span>
-              <span className="wide:hidden">Back</span>
-            </Button>
-            <h1 className="min-w-0 truncate text-ui-lg font-semibold">UI Component Gallery</h1>
-            <Badge variant="success-subtle" size="status" className="hidden gap-1 wide:inline-flex">
-              <Check size={12} aria-hidden="true" />
-              <span>
-                {GALLERY_PRIMITIVE_FILES.length} primitives · {GALLERY_COMPONENT_FILES.length} shared ·{' '}
-                {GALLERY_WORKSPACE_SECTIONS.length} workspace
-              </span>
-            </Badge>
-          </div>
-          <div className="flex w-full shrink-0 items-center gap-1.5 compact:w-auto compact:gap-2">
-            <SearchInput
-              id="gallery-filter"
-              ref={filterRef}
-              aria-label="Filter gallery"
-              value={filter}
-              onValueChange={setFilter}
-              placeholder="Filter components…"
-              clearLabel="Clear gallery filter"
-              wrapperClassName="min-w-0 flex-1 compact:w-52 compact:flex-none"
-              className="h-7.5 compact:text-ui-xs touch-or-compact:h-9"
-              trailingHint={<Kbd className="touch-or-compact:hidden">⌘K</Kbd>}
-            />
-            <ThemeControl labelClassName="hidden wide:inline" />
-          </div>
-        </div>
-      </header>
+      <Tabs value={tab} onValueChange={(next) => setTab(next as GalleryTab)}>
+        <TabsList className="w-full flex-nowrap justify-start overflow-x-auto scrollbar-none scroll-fade-r compact:w-auto">
+          <TabsTrigger value="all">All</TabsTrigger>
+          <TabsTrigger value="foundations">Foundations</TabsTrigger>
+          <TabsTrigger value="primitives">Primitives ({GALLERY_PRIMITIVE_FILES.length})</TabsTrigger>
+          <TabsTrigger value="components">Reusable ({GALLERY_COMPONENT_FILES.length})</TabsTrigger>
+          <TabsTrigger value="composed">Composed</TabsTrigger>
+          <TabsTrigger value="templates">Templates</TabsTrigger>
+          <TabsTrigger value="workspace">Workspace ({GALLERY_WORKSPACE_SECTIONS.length})</TabsTrigger>
+        </TabsList>
 
-      <main
-        id="gallery-main"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-3 py-4 outline-none sm:px-4 sm:py-6"
-      >
-        <Tabs value={tab} onValueChange={(next) => setTab(next as GalleryTab)}>
-          <TabsList className="flex-wrap">
-            <TabsTrigger value="all">All</TabsTrigger>
-            <TabsTrigger value="foundations">Foundations</TabsTrigger>
-            <TabsTrigger value="primitives">Primitives ({GALLERY_PRIMITIVE_FILES.length})</TabsTrigger>
-            <TabsTrigger value="components">Reusable ({GALLERY_COMPONENT_FILES.length})</TabsTrigger>
-            <TabsTrigger value="composed">Composed</TabsTrigger>
-            <TabsTrigger value="workspace">Workspace ({GALLERY_WORKSPACE_SECTIONS.length})</TabsTrigger>
-          </TabsList>
+        <TabsContent value="all" className="space-y-6">
+          {matchesAnyAll ? (
+            <>
+              {matchesFoundations ? <FoundationsSection /> : null}
+              <PrimitivesShowcase
+                matches={matches}
+                query={filter}
+                onClearFilter={() => setFilter('')}
+                hideEmpty
+              />
+              <ReusableComponentsShowcase
+                matches={matches}
+                query={filter}
+                onClearFilter={() => setFilter('')}
+                hideEmpty
+              />
+              <ComposedShowcase
+                matches={matches}
+                query={filter}
+                onClearFilter={() => setFilter('')}
+                hideEmpty
+              />
+              <TemplatesShowcase
+                matches={matches}
+                query={filter}
+                onClearFilter={() => setFilter('')}
+                hideEmpty
+              />
+              <WorkspaceShowcase
+                matches={matches}
+                query={filter}
+                onClearFilter={() => setFilter('')}
+                hideEmpty
+              />
+            </>
+          ) : (
+            <GalleryEmptyState query={filter} onClear={() => setFilter('')} />
+          )}
+        </TabsContent>
 
-          <TabsContent value="all" className="space-y-6">
-            <FoundationsSection />
-            <PrimitivesShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
-            <ReusableComponentsShowcase
-              matches={matches}
-              query={filter}
-              onClearFilter={() => setFilter('')}
-            />
-            <ComposedShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
-            <WorkspaceShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
-          </TabsContent>
+        <TabsContent value="foundations" className="space-y-6">
+          {matchesFoundations || matchesHarnessMarks ? (
+            <>
+              {matchesFoundations ? <FoundationsSection /> : null}
+              {matchesHarnessMarks ? <HarnessMarksSection /> : null}
+            </>
+          ) : (
+            <GalleryEmptyState query={filter} onClear={() => setFilter('')} />
+          )}
+        </TabsContent>
 
-          <TabsContent value="foundations" className="space-y-6">
-            <FoundationsSection />
-            <HarnessMarksSection />
-          </TabsContent>
+        <TabsContent value="primitives">
+          <PrimitivesShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
+        </TabsContent>
 
-          <TabsContent value="primitives">
-            <PrimitivesShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
-          </TabsContent>
+        <TabsContent value="components">
+          <ReusableComponentsShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
+        </TabsContent>
 
-          <TabsContent value="components">
-            <ReusableComponentsShowcase
-              matches={matches}
-              query={filter}
-              onClearFilter={() => setFilter('')}
-            />
-          </TabsContent>
+        <TabsContent value="composed">
+          <ComposedShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
+        </TabsContent>
 
-          <TabsContent value="composed">
-            <ComposedShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
-          </TabsContent>
+        <TabsContent value="templates">
+          <TemplatesShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
+        </TabsContent>
 
-          <TabsContent value="workspace">
-            <WorkspaceShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
-          </TabsContent>
-        </Tabs>
-      </main>
-    </div>
+        <TabsContent value="workspace">
+          <WorkspaceShowcase matches={matches} query={filter} onClearFilter={() => setFilter('')} />
+        </TabsContent>
+      </Tabs>
+    </StandalonePageTemplate>
   );
 }

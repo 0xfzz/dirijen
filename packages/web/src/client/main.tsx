@@ -37,6 +37,7 @@ import { registerServiceWorker } from './pwa/register.ts';
 import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
 import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
 import { Shell } from './shell.tsx';
+import { ensureBuiltinSidebarViews } from './sidebar/builtin-views.ts';
 import { initTheme } from './theme/index.ts';
 
 const LazyGalleryPage = lazy(() =>
@@ -92,6 +93,7 @@ function ensureBuiltinOverlayPages(): void {
 }
 
 ensureBuiltinOverlayPages();
+ensureBuiltinSidebarViews();
 
 function renderOverlayPage(pageId: string, onBack: () => void): ReactNode {
   const contribution = overlayPageExtensionPoint.find(pageId);

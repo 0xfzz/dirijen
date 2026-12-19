@@ -261,7 +261,7 @@ export function SessionPane({
 
       {thread.error === null ? null : (
         <div className="shrink-0 border-b border-destructive/40 px-4 py-2 max-compact:px-3">
-          <Alert variant="destructive" className="mx-auto max-w-[var(--chat-content-max-width)] py-2">
+          <Alert variant="destructive" className="mx-auto max-w-(--chat-content-max-width) py-2">
             <AlertDescription className="text-ui-sm">{thread.error}</AlertDescription>
           </Alert>
         </div>
@@ -303,7 +303,7 @@ export function SessionPane({
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
           <Alert
             variant="warning"
-            className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center justify-between gap-2 px-3 py-1.5 text-ui-xs"
+            className="mx-auto w-full max-w-(--chat-content-max-width) items-center justify-between gap-2 px-3 py-1.5 text-ui-xs"
           >
             <WarningCircle size={15} className="mt-0 shrink-0 text-warning" aria-hidden="true" />
             <AlertDescription className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-ui-xs">
@@ -328,7 +328,7 @@ export function SessionPane({
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
           <Alert
             variant="destructive"
-            className="mx-auto w-full max-w-[var(--chat-content-max-width)] items-center gap-1.5 px-3 py-1.5 text-ui-xs"
+            className="mx-auto w-full max-w-(--chat-content-max-width) items-center gap-1.5 px-3 py-1.5 text-ui-xs"
           >
             <WarningCircle size={14} className="mt-0 shrink-0 text-destructive" aria-hidden="true" />
             <AlertDescription className="text-ui-xs text-muted-foreground">

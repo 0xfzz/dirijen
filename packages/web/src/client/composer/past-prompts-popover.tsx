@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  ListFrame,
   Overridable,
   Popover,
   PopoverContent,
@@ -156,7 +157,7 @@ function PastPromptsPanel({
       <div
         ref={listRef}
         aria-live="polite"
-        className="max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-background/60"
+        className="max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60"
       >
         {loading ? (
           <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">Loading…</div>
@@ -180,12 +181,7 @@ function PastPromptsPanel({
             title={query.trim() !== '' ? 'No matching prompts.' : 'No past prompts recorded yet.'}
           />
         ) : (
-          <div
-            id="past-prompts-listbox"
-            role="listbox"
-            aria-label="Past prompts"
-            className="divide-y divide-border/40"
-          >
+          <ListFrame variant="bare" id="past-prompts-listbox" role="listbox" aria-label="Past prompts">
             {items.map((item, index) => {
               const time = item.createdAt > 0 ? formatRelativeTime(item.createdAt) : '';
               const active = index === activeIndex;
@@ -218,7 +214,7 @@ function PastPromptsPanel({
                 </div>
               );
             })}
-          </div>
+          </ListFrame>
         )}
       </div>
     </div>
@@ -251,7 +247,7 @@ export function PastPromptsPopover({
         <ClockCounterClockwise size={14} aria-hidden="true" />
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="start" className="w-[min(24rem,calc(100vw-24px))] p-2.5">
+      <PopoverContent side="top" align="start" className="w-96 popover-max-w p-2.5">
         <PastPromptsPanel
           client={client}
           session={session}

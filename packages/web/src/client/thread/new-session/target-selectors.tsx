@@ -62,6 +62,8 @@ export interface TargetSelectorsProps {
   readonly folder: FolderTargetController;
   /** Branch of a recent session in the selected folder, when one is known. */
   readonly branch?: string | null | undefined;
+  /** Optional DOM id prefix when multiple selectors coexist (e.g. gallery previews). */
+  readonly idPrefix?: string | undefined;
 }
 
 function FolderPickerBody({
@@ -164,7 +166,7 @@ function FolderPickerBody({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border pt-2">
         <Button
           type="button"
           variant="outline"
@@ -278,7 +280,7 @@ function WorkspacePickerBody({
           />
         ))}
       </div>
-      <div className="border-t border-border/60 pt-2">
+      <div className="border-t border-border pt-2">
         <Button
           type="button"
           variant="ghost"
@@ -300,7 +302,12 @@ function WorkspacePickerBody({
  * the compact container breakpoint the two pills collapse into one combined
  * context trigger whose popover edits folder, branch visibility, and workspace.
  */
-export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsProps) {
+export function TargetSelectors({
+  workspace,
+  folder,
+  branch,
+  idPrefix = 'new-session',
+}: TargetSelectorsProps) {
   const [combinedOpen, setCombinedOpen] = useState(false);
   const trimmedCwd = folder.cwd.trim();
   const folderLabel = trimmedCwd === '' ? 'Select folder' : folderName(trimmedCwd);
@@ -350,7 +357,7 @@ export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsPr
         <PopoverContent
           side="bottom"
           align="start"
-          className="max-h-[min(32rem,var(--popover-max-h,calc(var(--app-viewport-height,100dvh)-16px)))] w-[min(25rem,calc(100vw-24px))] space-y-3 overflow-y-auto overscroll-contain p-3 @[480px]/thread:hidden"
+          className="max-h-128 popover-max-h w-100 popover-max-w space-y-3 overflow-y-auto overscroll-contain p-3 @[480px]/thread:hidden"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-ui-xs font-semibold text-foreground">Workspace &amp; folder</span>
@@ -370,7 +377,7 @@ export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsPr
               onNewWorktree={triggerNewWorktree}
             />
           </div>
-          <div className="space-y-2.5 border-t border-border/60 pt-2.5">
+          <div className="space-y-2.5 border-t border-border pt-2.5">
             <WorkspacePickerBody
               workspace={workspace}
               showNewWorkspaceInput={showNewWorkspaceInput}
@@ -388,7 +395,7 @@ export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsPr
         }}
       >
         <PopoverTrigger
-          id="new-session-folder-trigger"
+          id={`${idPrefix}-folder-trigger`}
           variant="ghost"
           size="xs"
           aria-label={`Working folder: ${folderLabel}`}
@@ -414,7 +421,7 @@ export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsPr
         <PopoverContent
           side="bottom"
           align="start"
-          className="max-h-[min(28rem,var(--popover-max-h,calc(var(--app-viewport-height,100dvh)-16px)))] w-[min(30rem,calc(100vw-24px))] space-y-2.5 overflow-y-auto overscroll-contain p-3"
+          className="max-h-112 popover-max-h w-120 popover-max-w space-y-2.5 overflow-y-auto overscroll-contain p-3"
         >
           <FolderPickerBody
             folder={folder}
@@ -428,7 +435,7 @@ export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsPr
 
       <Popover open={workspace.popoverOpen} onOpenChange={workspace.onPopoverOpenChange}>
         <PopoverTrigger
-          id="new-session-workspace-trigger"
+          id={`${idPrefix}-workspace-trigger`}
           variant="ghost"
           size="xs"
           aria-label={`Workspace: ${workspaceLabel}`}
@@ -445,7 +452,7 @@ export function TargetSelectors({ workspace, folder, branch }: TargetSelectorsPr
         <PopoverContent
           side="bottom"
           align="start"
-          className="max-h-[min(28rem,var(--popover-max-h,calc(var(--app-viewport-height,100dvh)-16px)))] w-[min(19rem,calc(100vw-24px))] space-y-2.5 overflow-y-auto overscroll-contain p-3"
+          className="max-h-112 popover-max-h w-76 popover-max-w space-y-2.5 overflow-y-auto overscroll-contain p-3"
         >
           <WorkspacePickerBody
             workspace={workspace}

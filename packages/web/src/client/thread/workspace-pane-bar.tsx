@@ -184,7 +184,7 @@ export function WorkspacePaneBar({
           <div
             data-ui="workspace-pane-bar"
             {...(compact ? barSwipeHandlers : undefined)}
-            className="flex h-9 shrink-0 touch-pan-y items-center gap-1 overflow-x-clip overscroll-x-contain border-b border-border/60 bg-background px-2 select-none touch-or-compact:h-11 @[420px]/workspace:gap-1.5 @[520px]/workspace:px-2.5"
+            className="flex h-9 shrink-0 touch-pan-y items-center gap-1 overflow-x-clip overscroll-x-contain border-b border-border bg-background px-2 select-none touch-or-compact:h-11 @[420px]/workspace:gap-1.5 @[520px]/workspace:px-2.5"
           >
             <Tooltip>
               <TooltipTrigger asChild>
@@ -258,10 +258,7 @@ export function WorkspacePaneBar({
                       />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="start"
-                    className="w-[min(18rem,calc(100vw-24px))] overflow-y-auto"
-                  >
+                  <DropdownMenuContent align="start" className="w-72 popover-max-w overflow-y-auto">
                     <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
                       {savedPaneName ? `${savedPaneName} · Open panes` : 'Open panes'}
                     </DropdownMenuLabel>
@@ -313,7 +310,7 @@ export function WorkspacePaneBar({
                           />
                         </DropdownMenuItem>
                         {mobileAddOpen ? (
-                          <div className="max-h-48 overflow-y-auto border-t border-border/60 pl-2">
+                          <div className="max-h-48 overflow-y-auto border-t border-border pl-2">
                             <SplitCandidateMenuItems
                               candidates={addableSessions}
                               onSelect={(sid) => {
@@ -380,7 +377,7 @@ export function WorkspacePaneBar({
                   </span>
                   <span
                     data-ui={panes.length >= MAX_OPEN_PANES ? 'pane-limit-badge' : 'pane-count-badge'}
-                    className="shrink-0 font-mono text-ui-2xs text-muted-foreground/80 tabular-nums"
+                    className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums"
                   >
                     {`${panes.length}/${MAX_OPEN_PANES}`}
                   </span>
@@ -411,10 +408,7 @@ export function WorkspacePaneBar({
                           : 'No more sessions available'}
                       </TooltipContent>
                     </Tooltip>
-                    <DropdownMenuContent
-                      align="start"
-                      className="w-[min(16rem,calc(100vw-24px))] overflow-y-auto"
-                    >
+                    <DropdownMenuContent align="start" className="w-64 popover-max-w overflow-y-auto">
                       <SplitCandidateMenuItems candidates={addableSessions} onSelect={onAddPane} />
                     </DropdownMenuContent>
                   </DropdownMenu>

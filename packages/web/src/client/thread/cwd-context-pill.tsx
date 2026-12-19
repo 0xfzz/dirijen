@@ -69,7 +69,7 @@ export function SessionCwdContextBarView({
         data-ui="session-cwd-path"
         onClick={() => copyText(cwd, 'folder path')}
         title={`Copy folder path: ${cwd}`}
-        className="min-w-8 shrink justify-start gap-1 overflow-hidden font-mono font-normal text-muted-foreground/85 hover:bg-muted/50 hover:text-foreground"
+        className="min-w-8 shrink justify-start gap-1 overflow-hidden font-mono font-normal text-muted-foreground hover:bg-muted/50 hover:text-foreground"
       >
         <FolderSimple size={11} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
         <span className="min-w-0 truncate">{folderName(cwd)}</span>
@@ -77,7 +77,7 @@ export function SessionCwdContextBarView({
 
       {branchLabel !== null ? (
         <>
-          <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">
+          <span aria-hidden="true" className="shrink-0 text-muted-foreground">
             ·
           </span>
           <Popover>
@@ -97,7 +97,7 @@ export function SessionCwdContextBarView({
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                className="min-w-0 max-w-[55%] shrink justify-start gap-1 overflow-hidden bg-muted/45 px-1.5 font-mono font-normal text-foreground/90 hover:bg-muted/80 hover:text-foreground"
+                className="min-w-0 max-w-11/20 shrink justify-start gap-1 overflow-hidden bg-muted/45 px-1.5 font-mono font-normal text-foreground/90 hover:bg-muted/80 hover:text-foreground"
               >
                 <GitBranch size={11} className="shrink-0 text-brand" aria-hidden="true" />
                 <span className="min-w-8 max-w-full shrink truncate font-medium">{branchLabel}</span>
@@ -106,7 +106,7 @@ export function SessionCwdContextBarView({
                     {priorityTokens.length > 0 ? (
                       <span
                         data-ui="session-git-tokens"
-                        className="hidden shrink-0 items-center gap-1 text-muted-foreground/80 @[460px]/thread:inline-flex short-landscape:hidden"
+                        className="hidden shrink-0 items-center gap-1 text-muted-foreground @[460px]/thread:inline-flex short-landscape:hidden"
                       >
                         {priorityTokens.map((token) => (
                           <span
@@ -123,7 +123,7 @@ export function SessionCwdContextBarView({
                     {shaToken !== undefined ? (
                       <span
                         data-ui="session-git-sha"
-                        className="hidden shrink-0 font-mono text-muted-foreground/70 @[640px]/thread:inline short-landscape:hidden"
+                        className="hidden shrink-0 font-mono text-muted-foreground @[640px]/thread:inline short-landscape:hidden"
                       >
                         {shaToken}
                       </span>
@@ -136,7 +136,7 @@ export function SessionCwdContextBarView({
               align="start"
               sideOffset={6}
               data-ui="session-git-popover"
-              className="w-[min(24rem,calc(100vw-16px))] space-y-2.5 p-3"
+              className="w-96 popover-max-w-sm space-y-2.5 p-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-ui-xs font-semibold text-foreground">

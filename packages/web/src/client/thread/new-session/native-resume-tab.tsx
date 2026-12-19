@@ -1,5 +1,5 @@
 import type { AdapterInfo, AdapterNativeResponse } from '@dirijen/web-sdk';
-import { Button, EmptyState, SearchInput, SegmentedControl, Skeleton } from '@dirijen/web-sdk/ui';
+import { Button, EmptyState, ListFrame, SearchInput, SegmentedControl, Skeleton } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime, shortPath } from '@dirijen/web-sdk/ui/format';
 import { ClockCounterClockwise } from '@phosphor-icons/react';
 
@@ -124,7 +124,7 @@ export function NativeResumeTab({
               : {})}
         />
       ) : (
-        <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+        <ListFrame as="ul" maxHeight="md">
           {filteredPast.map((native) => {
             const targetCwd = (native.cwd && native.cwd.trim() !== '' ? native.cwd : cwd).trim();
             return (
@@ -161,7 +161,7 @@ export function NativeResumeTab({
               </li>
             );
           })}
-        </ul>
+        </ListFrame>
       )}
     </>
   );

@@ -109,7 +109,7 @@ export function ComposerReferencesBar({
   return (
     <ul
       aria-label="Mentioned references"
-      className="m-0 flex list-none flex-wrap items-center gap-1.5 border-b border-border/40 bg-muted/15 px-3.5 pt-2.5 pb-2"
+      className="m-0 flex list-none flex-wrap items-center gap-1.5 border-b border-border-subtle bg-muted/15 px-3.5 pt-2.5 pb-2"
       data-ui="composer-references"
     >
       {references.map((ref, index) => {
@@ -404,7 +404,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
     >
       <div
         data-no-swipe="true"
-        className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1"
+        className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto overscroll-x-contain scrollbar-none [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1"
       >
         {session !== undefined || commands.length > 0 ? (
           <DropdownMenu>
@@ -503,7 +503,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                         }}
                       >
                         <span
-                          className="flex size-[15px] shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                          className="flex size-3.75 shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
                           aria-hidden="true"
                         >
                           /
@@ -575,7 +575,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     }}
                   >
                     <span
-                      className="flex size-[15px] shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                      className="flex size-3.75 shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
                       aria-hidden="true"
                     >
                       /

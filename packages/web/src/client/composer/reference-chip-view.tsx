@@ -150,7 +150,7 @@ export function ReferenceChipView({
             onMouseDown={stopInInline ? (event) => event.stopPropagation() : undefined}
             onClick={stopInInline ? (event) => event.stopPropagation() : undefined}
             className={cn(
-              'h-auto min-h-0 font-normal hover:bg-transparent',
+              'h-auto min-h-0 min-w-0 font-normal hover:bg-transparent',
               layout === 'inline' ? 'gap-1 px-0 py-0' : 'gap-1.5 px-0.5 py-0.5',
             )}
             title={triggerTitle ?? `${displayPath} — click to inspect, or drag to move`}
@@ -158,7 +158,8 @@ export function ReferenceChipView({
             <ReferenceKindIcon refItem={refItem} layout={layout} />
             <span
               className={cn(
-                'max-w-44 truncate font-medium text-foreground',
+                'min-w-0 truncate font-medium text-foreground',
+                layout === 'inline' ? 'max-w-36' : 'max-w-44',
                 isSession ? 'font-sans' : 'font-mono',
               )}
             >
@@ -174,7 +175,11 @@ export function ReferenceChipView({
               )
             ) : null}
             {refItem.context ? (
-              <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+              <Badge
+                variant="outline"
+                size="sm"
+                className={cn('shrink-0 font-mono text-ui-2xs', layout === 'inline' && 'px-1 py-0')}
+              >
                 {refItem.context}
               </Badge>
             ) : null}
@@ -195,7 +200,7 @@ export function ReferenceChipView({
             ) : null}
           </Button>
         </PopoverTrigger>
-        <PopoverContent side="top" align="start" className="w-[min(25rem,calc(100vw-24px))] p-3">
+        <PopoverContent side="top" align="start" className="w-100 popover-max-w p-3">
           {isTarget ? (
             <Suspense fallback={null}>
               <LazyTargetConfigFields
@@ -244,7 +249,7 @@ export function ReferenceChipView({
                     : 'Referenced file path is attached as structured context on send.'}
                 </div>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/50 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border-subtle pt-2">
                 <div className="flex items-center gap-1">
                   {onMoveStep !== undefined && totalCount > 1 ? (
                     <>
@@ -303,7 +308,7 @@ export function ReferenceChipView({
                   variant="ghost"
                   size="xs"
                   onClick={() => onRemove(refItem.id)}
-                  className="h-6 px-2 text-ui-2xs text-destructive touch-or-compact:min-h-11 hover:bg-destructive/10 hover:text-destructive"
+                  className="h-6 px-2 text-ui-2xs text-destructive touch-or-compact:min-h-11 hover:bg-destructive-soft hover:text-destructive"
                 >
                   Remove
                 </Button>
@@ -322,7 +327,10 @@ export function ReferenceChipView({
           if (stopInInline) event.stopPropagation();
           onRemove(refItem.id);
         }}
-        className="ml-2 size-5 shrink-0 rounded-full p-0 text-muted-foreground coarse:size-6 coarse:before:-inset-2.5 hover:text-foreground"
+        className={cn(
+          'shrink-0 rounded-full p-0 text-muted-foreground coarse:size-6 coarse:before:-inset-2.5 hover:text-foreground',
+          layout === 'inline' ? 'size-4' : 'ml-0.5 size-5',
+        )}
       >
         <X size={10} aria-hidden="true" />
       </Button>

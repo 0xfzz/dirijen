@@ -16,6 +16,7 @@ import {
   InspectorSection,
   Kbd,
   OptionListItem,
+  SchemaSettingsForm,
   SearchInput,
   SegmentedControl,
   StatusBadge,
@@ -32,7 +33,7 @@ import { QuestionCard } from '../attention/question-card.tsx';
 import { DisplayAdapterProvider, DisplayTarget, defaultDisplayAdapter } from '../display/adapter.tsx';
 import { DisplayRenderer } from '../display/renderer.tsx';
 import { BlockView } from '../transcript/block-view.tsx';
-import { GalleryEmptyState, GallerySection } from './gallery-primitives.tsx';
+import { GALLERY_SCHEMA_FORM_ENTRIES, GalleryEmptyState, GallerySection } from './gallery-primitives.tsx';
 
 const SAMPLE_BLOCKS: ReadonlyArray<{ id: string; block: Block }> = [
   {
@@ -41,7 +42,10 @@ const SAMPLE_BLOCKS: ReadonlyArray<{ id: string; block: Block }> = [
   },
   {
     id: 'thinking-complete',
-    block: { type: 'thinking', text: 'Checking reusable components and dark-mode contrast parity.' },
+    block: {
+      type: 'thinking',
+      text: 'Completed: checked reusable components and dark-mode contrast parity.',
+    },
   },
   { id: 'thinking-streaming', block: { type: 'thinking', text: 'Mapping the remaining transcript states…' } },
   {
@@ -235,7 +239,7 @@ const SAMPLE_BLOCKS: ReadonlyArray<{ id: string; block: Block }> = [
 ];
 
 const GALLERY_PREVIEW_SVG =
-  'data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 80 80%22><rect width=%2280%22 height=%2280%22 rx=%2212%22 fill=%22%23eef2ff%22/><path d=%22M18 56 34 32l12 15 8-10 9 19z%22 fill=%22%236366f1%22/><circle cx=%2258%22 cy=%2224%22 r=%226%22 fill=%22%23f59e0b%22/></svg>';
+  'data:image/svg+xml;charset=utf-8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 80 80%22><rect width=%2280%22 height=%2280%22 rx=%2212%22 fill=%22%23c7d2fe%22/><path d=%22M18 56 34 32l12 15 8-10 9 19z%22 fill=%22%234f46e5%22/><circle cx=%2258%22 cy=%2224%22 r=%226%22 fill=%22%23d97706%22/></svg>';
 
 const SAMPLE_ATTACHMENTS: readonly AttachmentStripItem[] = [
   {
@@ -426,14 +430,24 @@ export function DisplayShowcase({ matches }: { matches: (text: string) => boolea
   );
 }
 
+export const REUSABLE_KEYWORDS = [
+  'field icon button copy search segmented choice chips option list',
+  'schema settings form generated json-schema',
+  'attachment strip image file preview lightbox',
+  'folder browser directory git worktree picker',
+  'status badge dot empty state fact list inspector section',
+].join(' ');
+
 export function ReusableComponentsShowcase({
   matches,
   query = '',
   onClearFilter,
+  hideEmpty = false,
 }: {
   matches: (text: string) => boolean;
   query?: string | undefined;
   onClearFilter?: (() => void) | undefined;
+  hideEmpty?: boolean | undefined;
 }) {
   const [search, setSearch] = useState('');
   const [segment, setSegment] = useState<'all' | 'active' | 'archived'>('all');
@@ -442,11 +456,12 @@ export function ReusableComponentsShowcase({
   const [pickedFolders, setPickedFolders] = useState<string[]>(['/home/user/projects/api']);
   const hasMatch =
     matches('field icon button copy search segmented choice chips option list') ||
+    matches('schema settings form generated json-schema') ||
     matches('attachment strip image file preview lightbox') ||
     matches('folder browser directory git worktree picker') ||
     matches('status badge dot empty state fact list inspector section');
   if (!hasMatch) {
-    return <GalleryEmptyState query={query} onClear={onClearFilter} />;
+    return hideEmpty ? null : <GalleryEmptyState query={query} onClear={onClearFilter} />;
   }
 
   return (
@@ -568,6 +583,30 @@ export function ReusableComponentsShowcase({
         </GallerySection>
       ) : null}
 
+      {matches('schema settings form generated json-schema') ? (
+        <GallerySection
+          id="schema-settings-form"
+          title="SchemaSettingsForm"
+          description="schema-settings-form.tsx — the one JSON-schema settings form shared by plugin and harness rows (string, number, integer, boolean, and enum fields)."
+        >
+          <div className="max-w-xl">
+            <SchemaSettingsForm
+              entityId="gallery-schema-form"
+              entries={GALLERY_SCHEMA_FORM_ENTRIES}
+              requiredKeys={['binary']}
+              currentSettings={{ binary: '/opt/my-agent', extraArgs: ['--fast'] }}
+              touchedSettings={{}}
+              attempted={false}
+              saving={false}
+              saved={false}
+              onSave={async () => undefined}
+              onSettingChange={() => undefined}
+              onSettingTouch={() => undefined}
+            />
+          </div>
+        </GallerySection>
+      ) : null}
+
       {matches('attachment strip image file preview lightbox') ? (
         <GallerySection
           id="attachments"
@@ -642,7 +681,7 @@ export function ReusableComponentsShowcase({
             <StatusDot tone="warning" size="sm" />
           </div>
 
-          <div className="grid gap-4 [&>*]:min-w-0 sm:grid-cols-2">
+          <div className="max-w-xl">
             <InspectorSection title="Session facts">
               <FactList
                 items={[
@@ -653,43 +692,50 @@ export function ReusableComponentsShowcase({
                 ]}
               />
             </InspectorSection>
+          </div>
 
-            <div className="space-y-4">
+          <div className="grid gap-4 [&>*]:min-w-0 sm:grid-cols-2">
+            <div className="rounded-lg border border-border">
               <EmptyState
                 icon={<SlidersHorizontal size={18} aria-hidden="true" />}
                 title="Nothing here yet"
                 hint="Default variant: plain surface, proportional title, one clear action."
               />
-              <div className="rounded-lg border border-border/60">
-                <EmptyState
-                  variant="list"
-                  title='No matches for "auth"'
-                  hint="List variant: quiet source-list row for narrow rails and filters."
-                />
-              </div>
-              <div className="rounded-lg border border-border/60 bg-background">
-                <EmptyState
-                  variant="watermark"
-                  icon={<SlidersHorizontal size={28} aria-hidden="true" />}
-                  title="Select a file to preview"
-                  shortcuts={[{ label: 'Mention lines in chat', keys: ['@'] }]}
-                />
-              </div>
+            </div>
+            <div className="rounded-lg border border-border">
+              <EmptyState
+                variant="list"
+                title='No matches for "auth"'
+                hint="List variant: quiet source-list row for narrow rails and filters."
+              />
+            </div>
+            <div className="rounded-lg border border-border bg-background">
+              <EmptyState
+                variant="watermark"
+                icon={<SlidersHorizontal size={28} aria-hidden="true" />}
+                title="Select a file to preview"
+                shortcuts={[{ label: 'Mention lines in chat', keys: ['@'] }]}
+              />
+            </div>
+            <div className="flex items-center justify-center rounded-lg border border-border p-3">
               <EmptyState
                 variant="sheet"
                 icon={<SlidersHorizontal size={32} aria-hidden="true" />}
                 title="notes.md"
+                titleMono
                 hint="Sheet variant: hairline pedestal for files and first-run setup."
               />
-              <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-                <Kbd>@</Kbd>
-                <span>mention file</span>
-                <Kbd>⌘K</Kbd>
-                <span>search</span>
-                <Kbd>⇧Tab</Kbd>
-                <span>cycle mode</span>
-              </div>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-ui-xs text-muted-foreground">
+            <span className="font-medium">Shortcuts:</span>
+            <Kbd>@</Kbd>
+            <span>mention file</span>
+            <Kbd>⌘K</Kbd>
+            <span>search</span>
+            <Kbd>⇧Tab</Kbd>
+            <span>cycle mode</span>
           </div>
         </GallerySection>
       ) : null}
@@ -697,21 +743,29 @@ export function ReusableComponentsShowcase({
   );
 }
 
+export const COMPOSED_KEYWORDS = [
+  'display renderer adapter translator plugin unit node',
+  'transcript blocks markdown tool diff plan compaction error usage',
+  'attention permission question feedback banner',
+].join(' ');
+
 export function ComposedShowcase({
   matches,
   query = '',
   onClearFilter,
+  hideEmpty = false,
 }: {
   matches: (text: string) => boolean;
   query?: string | undefined;
   onClearFilter?: (() => void) | undefined;
+  hideEmpty?: boolean | undefined;
 }) {
   const hasMatch =
     matches('display renderer adapter translator plugin unit node') ||
     matches('transcript blocks markdown tool diff plan compaction error usage') ||
     matches('attention permission question feedback banner');
   if (!hasMatch) {
-    return <GalleryEmptyState query={query} onClear={onClearFilter} />;
+    return hideEmpty ? null : <GalleryEmptyState query={query} onClear={onClearFilter} />;
   }
 
   return (
@@ -737,9 +791,13 @@ export function ComposedShowcase({
           description="Permission, Question, and FeedbackBanner cards composed from Card, Alert, RadioGroup, Checkbox, and Button."
         >
           <div className="grid gap-4 [&>*]:min-w-0 lg:grid-cols-2">
-            <PermissionCard request={SAMPLE_PERMISSION} gates={SAMPLE_GATES} answer={() => {}} busy={false} />
             <div className="space-y-3">
-              <QuestionCard request={SAMPLE_QUESTION} gates={SAMPLE_GATES} answer={() => {}} busy={false} />
+              <PermissionCard
+                request={SAMPLE_PERMISSION}
+                gates={SAMPLE_GATES}
+                answer={() => {}}
+                busy={false}
+              />
               <FeedbackBanner
                 feedback={{
                   ok: true,
@@ -748,6 +806,9 @@ export function ComposedShowcase({
                   body: 'Decision recorded as allow_once.',
                 }}
               />
+            </div>
+            <div className="space-y-3">
+              <QuestionCard request={SAMPLE_QUESTION} gates={SAMPLE_GATES} answer={() => {}} busy={false} />
             </div>
           </div>
         </GallerySection>

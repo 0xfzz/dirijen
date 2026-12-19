@@ -53,7 +53,7 @@ export function createSessionMentionProvider(
       return (
         <>
           <span className="flex min-w-0 items-center gap-2">
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/50 bg-muted/60 text-muted-foreground">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-muted/60 text-muted-foreground">
               <ChatCircle size={14} aria-hidden="true" />
             </span>
             <span className="min-w-0">

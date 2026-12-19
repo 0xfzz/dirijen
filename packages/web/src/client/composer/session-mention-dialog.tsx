@@ -10,6 +10,7 @@ import {
   DialogClose,
   DialogHeader,
   DialogTitle,
+  ListFrame,
   Overridable,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
@@ -244,7 +245,7 @@ function SessionMentionPanel({
       <div
         ref={listRef}
         aria-live="polite"
-        className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-background/60"
+        className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60"
       >
         {loading && displayedHits.length === 0 ? (
           <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">Loading sessions…</div>
@@ -267,11 +268,11 @@ function SessionMentionPanel({
             No matching sessions found.
           </div>
         ) : (
-          <div
+          <ListFrame
+            variant="bare"
             id="session-mention-listbox"
             role="listbox"
             aria-label="Sessions to mention"
-            className="divide-y divide-border/40"
           >
             {displayedHits.map((hit, index) => {
               const isNative = hit.sessionId.startsWith('native:');
@@ -344,7 +345,7 @@ function SessionMentionPanel({
                 </div>
               );
             })}
-          </div>
+          </ListFrame>
         )}
       </div>
     </div>

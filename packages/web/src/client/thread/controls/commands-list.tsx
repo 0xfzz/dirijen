@@ -1,4 +1,4 @@
-import { Badge, CopyButton, EmptyState, SearchInput } from '@dirijen/web-sdk/ui';
+import { Badge, CopyButton, EmptyState, ListFrame, SearchInput } from '@dirijen/web-sdk/ui';
 import { useMemo, useState } from 'react';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
@@ -50,7 +50,7 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
       ) : visible.length === 0 ? (
         <EmptyState variant="list" title="No matching commands." />
       ) : (
-        <ul className="max-h-72 divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50">
+        <ListFrame as="ul" maxHeight="lg" className="bg-background/50">
           {visible.map((command) => (
             <li key={command.name} className="group min-w-0 px-3 py-2">
               <div className="flex items-baseline justify-between gap-1.5">
@@ -75,7 +75,7 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
               )}
             </li>
           ))}
-        </ul>
+        </ListFrame>
       )}
     </div>
   );

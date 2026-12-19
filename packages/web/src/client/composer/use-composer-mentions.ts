@@ -87,8 +87,12 @@ export function useComposerMentions(
         if (target === null) return;
         const domEl = 'value' in target ? target : target.element;
         if (domEl !== null && domEl.offsetParent !== null) {
+          // If the editor is already focused, the layout effect has applied the
+          // pending caret. Do not overwrite a caret that moved due to typing
+          // between the state commit and this animation frame.
+          const alreadyFocused = domEl.ownerDocument.activeElement === domEl;
           target.focus();
-          if (caret !== undefined) target.setSelectionRange(caret, caret);
+          if (!alreadyFocused && caret !== undefined) target.setSelectionRange(caret, caret);
         }
       });
     },

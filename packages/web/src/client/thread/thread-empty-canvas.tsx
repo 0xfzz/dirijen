@@ -68,7 +68,7 @@ export function ThreadEmptyCanvas({
         </div>
       )}
 
-      <div className="w-full overflow-hidden rounded-xl border border-border/60 bg-muted/10">
+      <div className="w-full overflow-hidden rounded-xl border border-border bg-muted/10">
         {starters.map((starter) => (
           <Button
             key={starter.id}
@@ -79,7 +79,7 @@ export function ThreadEmptyCanvas({
             data-ui="transcript-starter"
             data-starter-id={starter.id}
             onClick={() => selectStarter(starter.prompt)}
-            className="h-auto min-h-9 w-full justify-between gap-3 rounded-none border-b border-border/50 px-3.5 py-2.5 text-left font-normal last:border-b-0 hover:bg-accent/50 touch-or-compact:min-h-11"
+            className="h-auto min-h-9 w-full justify-between gap-3 rounded-none border-b border-border-subtle px-3.5 py-2.5 text-left font-normal last:border-b-0 hover:bg-accent/50 touch-or-compact:min-h-11"
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate text-ui-sm font-medium text-foreground">{starter.title}</span>

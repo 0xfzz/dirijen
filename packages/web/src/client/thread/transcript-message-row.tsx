@@ -58,8 +58,6 @@ import {
 const EMPTY_DIFFS_MAP = new Map<string, DiffBlock[]>();
 const ACTIVITY_WINDOW_SIZE = 40;
 
-const MESSAGE_ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: 'auto 96px' } as const;
-
 function ActivityGroup({
   blocks,
   diffsByToolId,
@@ -97,7 +95,7 @@ function ActivityGroup({
       className={cn(
         'overflow-hidden transition-colors',
         running || failed > 0
-          ? cn('rounded-xl border bg-card', failed > 0 ? 'border-destructive/35' : 'border-border/80')
+          ? cn('rounded-xl border bg-card', failed > 0 ? 'border-destructive/35' : 'border-border')
           : 'min-w-0',
       )}
     >
@@ -135,8 +133,8 @@ function ActivityGroup({
       <CollapsibleContent
         className={cn(
           running || failed > 0
-            ? 'space-y-1.5 border-t border-border/50 p-2'
-            : 'mt-1 ml-2 space-y-1 border-l border-border/70 py-0.5 pl-3',
+            ? 'space-y-1.5 border-t border-border-subtle p-2'
+            : 'mt-1 ml-2 space-y-1 border-l border-border py-0.5 pl-3',
         )}
       >
         {canFilterThoughts ? (
@@ -265,7 +263,7 @@ function PromptReferencesStrip({ references }: { references: readonly MessagePro
               size="xs"
               data-ui="message-prompt-reference"
               title={ref.detail}
-              className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
+              className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
             >
               {icon}
               <span className="min-w-0 max-w-full truncate font-mono font-medium text-foreground">
@@ -281,7 +279,7 @@ function PromptReferencesStrip({ references }: { references: readonly MessagePro
                 </Badge>
               ) : null}
             </PopoverTrigger>
-            <PopoverContent side="top" align="end" className="w-[min(26rem,calc(100vw-24px))] p-3">
+            <PopoverContent side="top" align="end" className="w-104 popover-max-w p-3">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant="secondary" size="sm" className="text-ui-2xs">
@@ -306,7 +304,7 @@ function PromptReferencesStrip({ references }: { references: readonly MessagePro
                   <pre
                     data-no-swipe="true"
                     tabIndex={0}
-                    className="max-h-60 overflow-auto overscroll-contain rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground [overflow-wrap:anywhere]"
+                    className="max-h-60 overflow-auto overscroll-contain rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground wrap-anywhere"
                   >
                     {ref.snippet}
                   </pre>
@@ -342,7 +340,7 @@ function SessionMentionsStrip({ mentions }: { mentions: readonly MessageSessionM
           data-session-id={mention.sessionId}
           title={`Open session ${mention.title} (${mention.sessionId})`}
           onClick={() => navigate({ kind: 'session', sessionId: mention.sessionId })}
-          className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
+          className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
         >
           <ChatCircle size={13} className="shrink-0 text-info" aria-hidden="true" />
           <span className="min-w-0 max-w-full truncate font-medium text-foreground">{mention.title}</span>
@@ -426,11 +424,10 @@ export const MessageRow = memo(function MessageRow({
       data-message-id={message.id}
       data-role={message.role}
       data-agent-id={message.agentId ?? undefined}
-      style={MESSAGE_ROW_STYLE}
       className={
         isUser && coordinationWakeup === null
-          ? 'group flex min-w-0 justify-end'
-          : 'group flex min-w-0 justify-start'
+          ? 'group flex min-w-0 justify-end [content-visibility:auto] [contain-intrinsic-size:auto_96px]'
+          : 'group flex min-w-0 justify-start [content-visibility:auto] [contain-intrinsic-size:auto_96px]'
       }
     >
       <DisplayTarget
@@ -457,7 +454,7 @@ export const MessageRow = memo(function MessageRow({
               className={[
                 'min-w-0',
                 isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
-                isSubagent ? 'border-l border-border/70 pl-3' : '',
+                isSubagent ? 'border-l border-border pl-3' : '',
               ].join(' ')}
             >
               {isSubagent ? (

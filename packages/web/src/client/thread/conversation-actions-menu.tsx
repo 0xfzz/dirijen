@@ -212,7 +212,7 @@ export function ConversationActionsMenu({
         <DropdownMenuPortal>
           <DropdownMenuContent
             align="end"
-            className="w-[min(15rem,calc(100vw-16px))] overflow-y-auto overscroll-contain"
+            className="w-60 popover-max-w-sm overflow-y-auto overscroll-contain"
           >
             <DropdownMenuItem onSelect={() => onRenameOpenChange(true)}>
               <span

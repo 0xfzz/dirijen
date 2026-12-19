@@ -190,7 +190,7 @@ export function EffortChip({ client, session, adapter }: ControlProps<Pick<Sessi
             side="top"
             align="start"
             data-ui="composer-effort-panel"
-            className="w-[min(16rem,calc(100vw-16px))] p-3"
+            className="w-64 popover-max-w-sm p-3"
           >
             <EffortPickerBody
               client={client}

@@ -76,7 +76,7 @@ export function SessionDetailsPopover({
             side="top"
             align="start"
             data-ui="composer-details-panel"
-            className="w-[min(21rem,calc(100vw-16px))] space-y-2.5 p-3"
+            className="w-84 popover-max-w-sm space-y-2.5 p-3"
           >
             <div className="flex items-center gap-2">
               <HarnessGlyph adapterId={session.adapterId} size={15} className="shrink-0" />

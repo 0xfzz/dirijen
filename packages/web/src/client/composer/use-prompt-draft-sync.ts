@@ -137,8 +137,13 @@ export function usePromptDraftSync({
       requestAnimationFrame(() => {
         const current = textareaRef.current;
         if (current !== null) {
+          // The layout effect already applied the pending caret offset when the
+          // editor was focused. Re-applying it here would overwrite a caret that
+          // moved because the user typed before this frame ran.
+          const element = isTextarea(current) ? current : current.element;
+          const alreadyFocused = element?.ownerDocument.activeElement === element;
           focusSurface(current);
-          setSurfaceSelection(current, nextCaret, nextCaret);
+          if (!alreadyFocused) setSurfaceSelection(current, nextCaret, nextCaret);
           resizeTextarea(current);
         }
       });

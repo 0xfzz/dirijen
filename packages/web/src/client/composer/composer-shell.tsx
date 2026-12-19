@@ -41,7 +41,7 @@ export function ComposerShell({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={cn(
-        'relative overflow-hidden rounded-2xl border shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/15',
+        'relative overflow-hidden rounded-2xl border shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/15',
         dragOver ? 'border-ring' : 'border-control-border',
         className,
       )}
@@ -60,7 +60,7 @@ export function ComposerShell({
       <div className="relative">
         <div
           data-ui="composer-tray"
-          className="flex flex-wrap items-center gap-1.5 rounded-t-2xl border-b border-border/50 bg-(--composer-tray-surface,color-mix(in_oklab,var(--muted)_35%,transparent)) px-3 py-1.5 empty:hidden"
+          className="flex flex-wrap items-center gap-1.5 rounded-t-2xl border-b border-border-subtle bg-(--composer-tray-surface,color-mix(in_oklab,var(--muted)_35%,transparent)) px-3 py-1.5 empty:hidden"
         >
           {tray}
           <Slot

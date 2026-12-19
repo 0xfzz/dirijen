@@ -33,6 +33,8 @@ export interface AssistantModelPopoverProps {
   readonly onFreeModelChange: (next: string) => void;
   readonly onModelQueryChange: (query: string) => void;
   readonly mcpServers?: readonly McpServerStatus[] | undefined;
+  /** Optional DOM id prefix when multiple pickers coexist (e.g. gallery previews). */
+  readonly idPrefix?: string | undefined;
 }
 
 /**
@@ -55,6 +57,7 @@ export function AssistantModelPopover({
   onFreeModelChange,
   onModelQueryChange,
   mcpServers = [],
+  idPrefix = 'new-session',
 }: AssistantModelPopoverProps) {
   const touchOrCompact = useTouchOrCompact();
   const activeAdapter = adapters.find((a) => a.id === adapterId);
@@ -69,7 +72,7 @@ export function AssistantModelPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        id="new-session-assistant-model"
+        id={`${idPrefix}-assistant-model`}
         variant="ghost"
         size="xs"
         shape="pill"
@@ -93,7 +96,7 @@ export function AssistantModelPopover({
         <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="start" className="w-[min(22rem,calc(100vw-24px))] space-y-3 p-3">
+      <PopoverContent side="top" align="start" className="w-88 popover-max-w space-y-3 p-3">
         <div className="space-y-1.5">
           <div className="text-ui-xs font-medium text-foreground">Assistant</div>
           {adapters.length <= 6 ? (
@@ -113,6 +116,8 @@ export function AssistantModelPopover({
             <Select
               id="new-session-adapter"
               aria-label="Assistant"
+              searchable
+              searchPlaceholder="Search assistants…"
               value={adapterId}
               onValueChange={onAdapterChange}
             >
@@ -125,7 +130,7 @@ export function AssistantModelPopover({
           )}
         </div>
 
-        <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+        <div className="space-y-1.5 border-t border-border pt-2.5">
           <Label htmlFor="new-session-model-input" className="text-ui-xs font-medium text-foreground">
             Model
           </Label>
@@ -180,7 +185,7 @@ export function AssistantModelPopover({
           )}
         </div>
 
-        <div data-ui="new-session-mcp-summary" className="space-y-1.5 border-t border-border/60 pt-2.5">
+        <div data-ui="new-session-mcp-summary" className="space-y-1.5 border-t border-border pt-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-ui-xs font-medium text-foreground">MCP servers</span>
             <Badge variant="secondary" size="sm" className="font-mono">

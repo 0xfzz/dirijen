@@ -877,7 +877,7 @@ export function TranscriptView({
       >
         <div
           ref={innerRef}
-          className={`mx-auto w-full max-w-[var(--chat-content-max-width)] px-4 pt-6 pb-16 max-compact:px-3 ${
+          className={`mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-6 pb-16 max-compact:px-3 ${
             messages.length === 0 && !loading ? 'flex min-h-full flex-col' : isVirtual ? '' : 'space-y-6'
           }`}
         >

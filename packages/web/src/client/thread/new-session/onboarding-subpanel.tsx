@@ -1,5 +1,5 @@
 import type { AdapterInfo, AdapterNativeResponse } from '@dirijen/web-sdk';
-import { Button, EmptyState, IconButton, Overridable, Slot } from '@dirijen/web-sdk/ui';
+import { Button, EmptyState, IconButton, ListFrame, Overridable, Slot } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, CaretRight, Terminal, X } from '@phosphor-icons/react';
 import { STARTER_PROMPTS } from '../thread-starters.ts';
 import { NativeResumeTab } from './native-resume-tab.tsx';
@@ -103,8 +103,8 @@ export function OnboardingSubpanel({
         id="onboarding.subpanel"
         props={{ activeSubpanel, adapter, adapterId, canResume, cwd, onClose }}
         fallback={() => (
-          <section className="mt-3 overflow-hidden rounded-xl border border-border/80 bg-card/80">
-            <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
+          <section className="mt-3 overflow-hidden rounded-xl border border-border bg-card/80">
+            <div className="flex items-center justify-between border-b border-border bg-muted/20 px-3 py-2">
               <h3 className="text-ui-xs font-medium text-foreground">
                 Resume past {adapter?.name ?? adapterId} conversation
               </h3>
@@ -144,8 +144,8 @@ export function OnboardingSubpanel({
         id="onboarding.subpanel"
         props={{ activeSubpanel, adapter, adapterId, canResume, cwd, onSelectStarter, onClose }}
         fallback={() => (
-          <section className="mt-3 overflow-hidden rounded-xl border border-border/80 bg-card/80">
-            <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-3 py-2">
+          <section className="mt-3 overflow-hidden rounded-xl border border-border bg-card/80">
+            <div className="flex items-center justify-between border-b border-border bg-muted/20 px-3 py-2">
               <h3 className="text-ui-xs font-medium text-foreground">Starter prompts</h3>
               <IconButton
                 label="Close starter prompts"
@@ -156,7 +156,7 @@ export function OnboardingSubpanel({
                 <X size={12} aria-hidden="true" />
               </IconButton>
             </div>
-            <div className="divide-y divide-border/50">
+            <ListFrame variant="bare">
               {STARTER_PROMPTS.map((item) => (
                 <Button
                   key={item.id}
@@ -176,7 +176,7 @@ export function OnboardingSubpanel({
                 </Button>
               ))}
               <Slot id="onboarding.starters.below" context={{ onSelectStarter, adapterId, cwd }} />
-            </div>
+            </ListFrame>
           </section>
         )}
       />

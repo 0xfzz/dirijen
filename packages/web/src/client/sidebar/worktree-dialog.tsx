@@ -148,7 +148,14 @@ export function WorktreeDialog({
 
                 {gitRoots.length > 1 ? (
                   <Field label="Repository folder" htmlFor="worktree-repo" required>
-                    <Select id="worktree-repo" value={repoCwd} onValueChange={setRepoCwd} disabled={pending}>
+                    <Select
+                      id="worktree-repo"
+                      searchable
+                      searchPlaceholder="Search repositories…"
+                      value={repoCwd}
+                      onValueChange={setRepoCwd}
+                      disabled={pending}
+                    >
                       {gitRoots.map((root) => (
                         <SelectItem key={root.cwd} value={root.cwd} title={root.cwd}>
                           {root.label} ({shortPath(root.cwd, 2)})

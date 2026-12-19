@@ -12,7 +12,15 @@ import type {
   PromptReference,
   SessionGitContext,
 } from '@dirijen/web-sdk';
-import { AgentAvatar, Badge, Button, Card, CardContent, SegmentedControl } from '@dirijen/web-sdk/ui';
+import {
+  AgentAvatar,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  ListFrame,
+  SegmentedControl,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { type ReactNode, useState } from 'react';
 import { describeAcceptance } from '../attention/acceptance.ts';
@@ -48,6 +56,7 @@ import type { FileRef } from '../files/file-preview.tsx';
 import { GitDiffView } from '../git/git-diff-view.tsx';
 import { GitFileList } from '../git/git-file-list.tsx';
 import { groupGitPanelFiles } from '../git/git-panel-view.ts';
+import { parseGitPatches } from '../git/patch-parser.ts';
 import { HarnessCard } from '../harnesses/harness-card.tsx';
 import { AppProvider, SessionSyncProvider } from '../hooks/app-context.tsx';
 import { HarnessBadge, HarnessGlyph } from '../lib/harness-meta.tsx';
@@ -112,7 +121,7 @@ type ViewportMode = (typeof VIEWPORTS)[number]['value'];
 /** Constrain a preview to a real container query width without resizing the browser. */
 export function GalleryViewportFrame({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<ViewportMode>('desktop');
-  const width = mode === 'tablet' ? 'max-w-[720px]' : mode === 'mobile' ? 'max-w-[390px]' : 'max-w-none';
+  const width = mode === 'tablet' ? 'max-w-180' : mode === 'mobile' ? 'max-w-97.5' : 'max-w-none';
 
   return (
     <div className="space-y-3">
@@ -121,9 +130,9 @@ export function GalleryViewportFrame({ children }: { children: ReactNode }) {
         value={mode}
         onValueChange={setMode}
         options={VIEWPORTS}
-        className="w-full flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden compact:w-auto"
+        className="hidden flex-nowrap overflow-x-auto scrollbar-none compact:inline-flex"
       />
-      <div className="w-full overflow-x-auto rounded-xl border border-border bg-background p-3">
+      <div className="isolate w-full overflow-x-auto rounded-xl border border-border bg-background p-3">
         <div
           data-thread-container=""
           className={cn('@container/thread @container/gallery-viewport mx-auto w-full', width)}
@@ -342,6 +351,24 @@ const GIT_FILE: GitPanelFileRow = {
 
 const GIT_FILES: readonly GitPanelFileRow[] = [GIT_FILE];
 
+const GIT_PATCH_TEXT = `diff --git a/src/index.ts b/src/index.ts
+index 1111111..2222222 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -1,6 +1,8 @@
+ import { createApp } from './app.ts';
+ 
+-export function start() {
+-  return createApp();
++export function start(port = 8787) {
++  const app = createApp();
++  app.listen(port);
++  return app;
+ }
+`;
+
+const GIT_PARSED_PATCH = parseGitPatches(GIT_PATCH_TEXT)[0];
+
 /** One provider stack for every live workspace preview. */
 export function GalleryProviders({ children }: { children: ReactNode }) {
   return (
@@ -368,7 +395,7 @@ export function HarnessMarksSection() {
       <div className="grid gap-3 sm:grid-cols-2">
         {['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'agent'].map((id) => (
           <Card key={id} className="min-w-0 overflow-hidden">
-            <CardContent className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3">
+            <CardContent className="flex min-w-0 flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <HarnessGlyph adapterId={id} size={22} />
                 {[13, 16, 22].map((size) => (
@@ -380,7 +407,9 @@ export function HarnessMarksSection() {
                   />
                 ))}
               </div>
-              <Badge variant="outline">{id}</Badge>
+              <Badge variant="outline" className="self-start sm:self-auto">
+                {id}
+              </Badge>
             </CardContent>
           </Card>
         ))}
@@ -470,6 +499,7 @@ export function OnboardingSection() {
       <GalleryViewportFrame>
         <div className="space-y-3">
           <TargetSelectors
+            idPrefix="gallery-target-selectors"
             branch="main"
             workspace={{
               list: [...GALLERY_WORKSPACES],
@@ -534,6 +564,7 @@ export function OnboardingSection() {
             </Button>
           </div>
           <AssistantModelPopover
+            idPrefix="gallery-assistant-model"
             open={assistantOpen}
             onOpenChange={setAssistantOpen}
             adapters={[...GALLERY_ADAPTERS]}
@@ -550,6 +581,7 @@ export function OnboardingSection() {
             onModelQueryChange={noAnswer}
           />
           <ModePill
+            idPrefix="gallery-mode-pill"
             open={modeOpen}
             onOpenChange={setModeOpen}
             usesFreeMode={false}
@@ -624,7 +656,7 @@ export function SidebarSection() {
             onRemoveSessionFromPane={noAnswer}
             onNavigated={noAnswer}
           />
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 pt-2 pb-1">
             {templates.map((template) => (
               <div key={template} className="flex items-center gap-1.5">
                 <PaneTemplatePreview template={template} size="md" />
@@ -726,11 +758,9 @@ export function InspectorSectionPreview() {
             tab="overview"
             onSelectTab={noAnswer}
           />
-          <OverviewPanel
-            session={GALLERY_SESSION}
-            workspace={GALLERY_WORKSPACE}
-            waiting={[...GALLERY_ATTENTION_REQUESTS]}
-          />
+          <div className="rounded-lg border border-border bg-card/40">
+            <OverviewPanel session={undefined} workspace={undefined} waiting={[]} />
+          </div>
           <FileBrowser
             sessionId={GALLERY_SESSION_ID}
             root={GALLERY_CWD}
@@ -748,7 +778,7 @@ export function InspectorSectionPreview() {
             commitCount={1}
             snapshot={{
               files: GIT_FILES,
-              patches: '',
+              patches: GIT_PATCH_TEXT,
               fragments: [],
               loading: false,
               message: null,
@@ -767,7 +797,7 @@ export function InspectorSectionPreview() {
           />
           <GitDiffView
             file={GIT_FILE}
-            patch={undefined}
+            patch={GIT_PARSED_PATCH}
             fragment={undefined}
             patchLoading={false}
             scope={{ sessionId: GALLERY_SESSION_ID, mode: 'uncommitted' }}
@@ -780,7 +810,7 @@ export function InspectorSectionPreview() {
             onNext={noAnswer}
             onPrev={noAnswer}
           />
-          <div className="divide-y divide-border/70 rounded-lg border border-border/70 px-4 py-1">
+          <ListFrame className="px-4 py-1">
             <PluginCard
               plugin={pluginSnapshot}
               index={0}
@@ -813,7 +843,7 @@ export function InspectorSectionPreview() {
               onSettingChange={(_id, key, value) => setHarnessSettings((prev) => ({ ...prev, [key]: value }))}
               onSettingTouch={(_id, key) => setTouched((prev) => ({ ...prev, [key]: true }))}
             />
-          </div>
+          </ListFrame>
         </div>
       </GalleryViewportFrame>
     </GallerySection>
@@ -980,7 +1010,7 @@ export function CoordinationSection() {
           {['architect', 'reviewer', 'builder', 'helper', 'greeter'].map((agentId) => (
             <div
               key={agentId}
-              className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/60 px-2 py-1"
+              className="flex items-center gap-1.5 rounded-lg border border-border bg-card/60 px-2 py-1"
             >
               <AgentAvatar id={agentId} size={18} animation="idle" />
               <AgentAvatarCustomizer id={agentId} title={agentId} size={20} />
@@ -1009,12 +1039,12 @@ export function CoordinationSection() {
         </div>
 
         <GalleryViewportFrame>
-          <div className="flex h-[26rem] flex-col overflow-hidden bg-sidebar">
+          <div className="flex h-104 flex-col overflow-hidden bg-sidebar">
             <RunView run={galleryRun} sessionId={GALLERY_SESSION_ID} onOpenInbox={() => {}} />
           </div>
         </GalleryViewportFrame>
 
-        <div className="space-y-3 rounded-xl border border-border/70 bg-background p-3">
+        <div className="space-y-3 rounded-xl border border-border bg-background p-3">
           <div className="text-ui-xs font-semibold text-foreground">Agents · Dock</div>
           <CrewDock
             model={crewModel}
@@ -1031,7 +1061,7 @@ export function CoordinationSection() {
             onExpand={noAnswer}
             mascotTargets={crewTargets}
           />
-          <div className="text-ui-xs font-semibold text-foreground">Agents · Stage</div>
+          <div className="pt-2 text-ui-xs font-semibold text-foreground">Agents · Stage</div>
           <CrewWorld
             model={crewModel}
             visible={crewVisible}

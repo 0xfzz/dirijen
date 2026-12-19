@@ -568,7 +568,7 @@ function MentionRow({ entry }: { readonly entry: MentionPaletteEntry }) {
     const name = isDirectory ? `${item.file.name.replace(/[\\/]+$/, '')}/` : item.file.name;
     return (
       <span className="flex min-w-0 items-center gap-2">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/50 bg-muted/60 text-muted-foreground">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-muted/60 text-muted-foreground">
           {isDirectory ? (
             <FolderSimple size={14} className="text-primary/80" aria-hidden="true" />
           ) : (
@@ -624,7 +624,7 @@ export function MentionPalette({
   const sourceById = new Map(pluginSources.map((source) => [source.id, source]));
   const ariaLabel = 'Workspace files';
   const maxHeightStyle = {
-    maxHeight:
+    '--mention-max-h':
       maxHeightPx !== undefined
         ? `${maxHeightPx}px`
         : 'min(22rem, calc(var(--app-viewport-height, 100dvh) - 9rem))',
@@ -638,7 +638,7 @@ export function MentionPalette({
       data-query={palette.query}
       data-ui="composer-mention-palette"
       style={maxHeightStyle}
-      className="mb-2 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-elev-3"
+      className="mb-2 max-h-(--mention-max-h) overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-elev-3"
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1 text-ui-xs font-medium text-muted-foreground">
         <span className="flex items-center gap-1.5">

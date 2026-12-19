@@ -118,7 +118,7 @@ export function ContextMeter({
         side="top"
         align="end"
         data-ui="composer-status-panel"
-        className="w-[min(20rem,calc(100vw-16px))] space-y-2.5 p-3"
+        className="w-80 popover-max-w-sm space-y-2.5 p-3"
       >
         {compacting ? (
           <p data-ui="composer-compacting" className="text-ui-xs text-foreground">
@@ -136,8 +136,8 @@ export function ContextMeter({
             {view.hasPercent ? (
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
                 <div
-                  className={cn('h-full rounded-full transition-[width] duration-300', fill)}
-                  style={{ width: `${view.fillPercent}%` }}
+                  className={cn('h-full w-(--meter-w) rounded-full transition-[width] duration-300', fill)}
+                  style={{ '--meter-w': `${view.fillPercent}%` } as React.CSSProperties}
                 />
               </div>
             ) : null}
@@ -164,12 +164,12 @@ export function ContextMeter({
           <p className="text-ui-xs text-muted-foreground">No context usage reported yet.</p>
         )}
         {status === undefined ? null : (
-          <div data-ui="composer-status-secondary" className="space-y-2.5 border-t border-border/60 pt-2.5">
+          <div data-ui="composer-status-secondary" className="space-y-2.5 border-t border-border pt-2.5">
             {status}
           </div>
         )}
         {details === undefined ? null : (
-          <div data-ui="composer-status-details" className="space-y-2.5 border-t border-border/60 pt-2.5">
+          <div data-ui="composer-status-details" className="space-y-2.5 border-t border-border pt-2.5">
             <SessionDetailsSections
               client={details.client}
               session={details.session}

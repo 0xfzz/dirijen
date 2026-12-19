@@ -92,10 +92,12 @@ function QuotaRow({ window }: { window: QuotaWindow }) {
             >
               <div
                 className={cn(
-                  'h-full rounded-full transition-[width] duration-300',
+                  'h-full w-(--quota-w) rounded-full transition-[width] duration-300',
                   quotaFillClass(quotaLevel(window)),
                 )}
-                style={{ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }}
+                style={
+                  { '--quota-w': `${Math.min(100, Math.max(0, window.usedPercent))}%` } as React.CSSProperties
+                }
               />
             </div>
           )}

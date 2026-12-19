@@ -45,12 +45,12 @@ export function SessionDetailsSections({
 
   return (
     <>
-      <section data-ui="composer-details-mode" className="border-t border-border/60 pt-2.5">
+      <section data-ui="composer-details-mode" className="border-t border-border pt-2.5">
         {/* No `onApplied` close: values turn in place so the panel stays open. */}
         <ModePickerBody client={client} session={session} adapter={adapter} compact />
       </section>
 
-      <section data-ui="composer-details-quota" className="space-y-1.5 border-t border-border/60 pt-2.5">
+      <section data-ui="composer-details-quota" className="space-y-1.5 border-t border-border pt-2.5">
         <h4 className="text-ui-xs font-medium text-foreground">Quota usage</h4>
         {quotaError !== null ? (
           <Alert
@@ -79,7 +79,7 @@ export function SessionDetailsSections({
         )}
       </section>
 
-      <section data-ui="composer-details-mcp" className="border-t border-border/60 pt-2.5">
+      <section data-ui="composer-details-mcp" className="border-t border-border pt-2.5">
         <McpServersList client={client} session={session} adapter={adapter} variant="popover" />
       </section>
     </>

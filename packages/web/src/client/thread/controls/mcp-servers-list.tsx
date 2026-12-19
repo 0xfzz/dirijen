@@ -7,6 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   EmptyState,
+  ListFrame,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -162,35 +163,49 @@ function serverDetailsAvailable(server: McpServerStatus): boolean {
   return Boolean(server.error || (server.tools && server.tools.length > 0));
 }
 
-function McpServerRow({
-  server,
-  compact = false,
-}: {
-  server: McpServerStatus;
-  compact?: boolean | undefined;
-}) {
-  const meta = MCP_STATUS_UI[server.status];
-  const subtitleParts = [
+function mcpSubtitleParts(server: McpServerStatus): string[] {
+  return [
     server.transport,
     server.scope,
     server.tools && server.tools.length > 0 ? `${server.tools.length} tools` : undefined,
-  ].filter(Boolean);
+  ].filter((part): part is string => Boolean(part));
+}
+
+function hasExpandableDetails(server: McpServerStatus, compact: boolean): boolean {
+  return (
+    serverDetailsAvailable(server) ||
+    (compact && (mcpSubtitleParts(server).length > 0 || server.target !== undefined))
+  );
+}
+
+function McpServerRow({
+  server,
+  compact = false,
+  showCaretGutter = true,
+}: {
+  server: McpServerStatus;
+  compact?: boolean | undefined;
+  showCaretGutter?: boolean | undefined;
+}) {
+  const meta = MCP_STATUS_UI[server.status];
+  const subtitleParts = mcpSubtitleParts(server);
   // In compact (popover) rows the subtitle/target lines move into the
   // expandable detail, so a server with only those facts still gets a toggle.
-  const hasDetails =
-    serverDetailsAvailable(server) || (compact && (subtitleParts.length > 0 || server.target !== undefined));
+  const hasDetails = hasExpandableDetails(server, compact);
   const [open, setOpen] = useState(server.status === 'failed' || server.status === 'needs_auth');
 
   const summary = (
     <>
-      <span
-        aria-hidden="true"
-        className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground"
-      >
-        {hasDetails ? (
-          <CaretRight size={11} className={cn('transition-transform', open && 'rotate-90')} />
-        ) : null}
-      </span>
+      {showCaretGutter ? (
+        <span
+          aria-hidden="true"
+          className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground"
+        >
+          {hasDetails ? (
+            <CaretRight size={11} className={cn('transition-transform', open && 'rotate-90')} />
+          ) : null}
+        </span>
+      ) : null}
       <div className="min-w-0 flex-1">
         <div className="truncate font-mono text-ui-xs font-medium text-foreground">{server.name}</div>
         {compact ? null : subtitleParts.length > 0 ? (
@@ -237,7 +252,7 @@ function McpServerRow({
               <div className="break-all font-mono text-ui-2xs text-muted-foreground">{server.target}</div>
             ) : null}
             {server.error ? (
-              <p className="whitespace-pre-wrap rounded bg-destructive-soft px-2 py-1 font-mono text-ui-2xs text-destructive [overflow-wrap:anywhere]">
+              <p className="whitespace-pre-wrap rounded bg-destructive-soft px-2 py-1 font-mono text-ui-2xs text-destructive wrap-anywhere">
                 {server.error}
               </p>
             ) : null}
@@ -388,16 +403,23 @@ export function McpServersList({
           ) : visible.length === 0 ? (
             <EmptyState variant="list" title="No matching MCP servers." />
           ) : (
-            <ul
-              className={cn(
-                listMaxHeight,
-                'divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-background/50',
-              )}
-            >
-              {visible.map((server) => (
-                <McpServerRow key={server.name} server={server} compact={variant === 'popover'} />
-              ))}
-            </ul>
+            (() => {
+              const showCaretGutter = visible.some((server) =>
+                hasExpandableDetails(server, variant === 'popover'),
+              );
+              return (
+                <ListFrame as="ul" className={cn(listMaxHeight, 'overflow-y-auto bg-background/50')}>
+                  {visible.map((server) => (
+                    <McpServerRow
+                      key={server.name}
+                      server={server}
+                      compact={variant === 'popover'}
+                      showCaretGutter={showCaretGutter}
+                    />
+                  ))}
+                </ListFrame>
+              );
+            })()
           )}
         </CollapsibleContent>
       </Collapsible>

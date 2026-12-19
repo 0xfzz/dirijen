@@ -97,14 +97,16 @@ export function WorkspaceGroupSection({
       className={cn(
         'group/ws mb-3 transition-colors last:mb-0',
         isDropTarget ? 'rounded-lg bg-sidebar-accent/45 ring-2 ring-primary/60' : '',
-        isDropAvailable && !isDropTarget ? 'rounded-lg ring-1 ring-dashed ring-border' : '',
+        isDropAvailable && !isDropTarget
+          ? 'rounded-lg outline-1 outline-dashed outline-border -outline-offset-1'
+          : '',
       )}
     >
       <div className="group/ws-header relative flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 select-none">
-        <CollapsibleTrigger className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left transition-colors hover:text-foreground touch-or-compact:min-h-9 [&[data-state=open]_.ws-caret]:rotate-90">
+        <CollapsibleTrigger className="group/ws-trigger flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left transition-colors hover:text-foreground touch-or-compact:min-h-9">
           <CaretRight
             size={11}
-            className="ws-caret shrink-0 text-muted-foreground/65 transition-transform duration-(--duration-fast)"
+            className="shrink-0 text-muted-foreground/65 transition-transform duration-(--duration-fast) group-data-[state=open]/ws-trigger:rotate-90"
             aria-hidden="true"
           />
           <DisplayTarget
@@ -118,7 +120,7 @@ export function WorkspaceGroupSection({
             }}
             compact
             fallback={
-              <span className="min-w-0 flex-1 truncate text-ui-xs font-semibold tracking-[0.01em] text-foreground/80">
+              <span className="min-w-0 flex-1 truncate text-ui-xs font-semibold text-foreground/80">
                 {ws.name}
               </span>
             }
@@ -133,7 +135,7 @@ export function WorkspaceGroupSection({
           <div className="relative flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9">
             <span
               className={cn(
-                'pointer-events-none absolute right-0.5 text-ui-2xs text-muted-foreground/65 tabular-nums transition-opacity',
+                'pointer-events-none absolute right-0.5 text-ui-2xs text-muted-foreground tabular-nums transition-opacity',
                 hasActions
                   ? 'touch-or-compact:hidden group-hover/ws-header:opacity-0 group-focus-within/ws-header:opacity-0'
                   : '',
@@ -299,7 +301,7 @@ export function WorkspaceGroupSection({
             <span>New chat</span>
           </Button>
         ) : (
-          <div className="px-2 py-1 text-ui-2xs text-muted-foreground/70">No conversations yet</div>
+          <div className="px-2 py-1 text-ui-2xs text-muted-foreground">No conversations yet</div>
         )}
       </CollapsibleContent>
     </Collapsible>

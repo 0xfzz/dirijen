@@ -72,7 +72,7 @@ export function SessionControlsBody({
         <Collapsible
           open={showUnsupported}
           onOpenChange={setShowUnsupported}
-          className="rounded-lg border border-border/70 bg-muted/20"
+          className="rounded-lg border border-border bg-muted/20"
         >
           <CollapsibleTrigger className="group/unsupported flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-ui-xs font-medium text-muted-foreground hover:text-foreground">
             <span>Not declared by this harness ({unsupported.length})</span>
@@ -82,7 +82,7 @@ export function SessionControlsBody({
               aria-hidden="true"
             />
           </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-4 border-t border-border/60 p-3">
+          <CollapsibleContent className="space-y-4 border-t border-border p-3">
             {unsupported.map((section, index) => (
               <div key={section.key} className="space-y-4">
                 {index > 0 ? <Separator /> : null}

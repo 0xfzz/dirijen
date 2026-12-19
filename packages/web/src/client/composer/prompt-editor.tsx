@@ -82,7 +82,7 @@ function InlineMentionChip({
           tone: isTarget ? 'agent' : refItem.kind === 'git-diff' ? 'warning' : 'neutral',
           layout: 'inline',
         }),
-        'mx-0.5 max-w-full cursor-grab py-[1px] leading-snug select-none active:cursor-grabbing',
+        'mx-1 cursor-grab leading-snug select-none active:cursor-grabbing',
       )}
     >
       <ReferenceChipView

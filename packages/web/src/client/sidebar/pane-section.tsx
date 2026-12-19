@@ -115,7 +115,7 @@ function PaneCard({
         />
 
         <div className="relative flex h-6 min-w-7 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
-          <span className="font-mono text-ui-2xs text-muted-foreground/80 tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0 touch-or-compact:opacity-0">
+          <span className="font-mono text-ui-2xs text-muted-foreground tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0 touch-or-compact:opacity-0">
             {`${sessions.length}/${slotCount}`}
           </span>
           <DropdownMenu>
@@ -211,15 +211,15 @@ function PaneCard({
                   >
                     <span className="min-w-0 flex-1 truncate text-left text-ui-xs">{label}</span>
                   </Button>
-                  <div className="relative flex h-6 min-w-16 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
-                    <span className="max-w-16 truncate text-ui-2xs text-muted-foreground/75 transition-opacity group-hover/panerow:opacity-0 group-focus-within/panerow:opacity-0 touch-or-compact:opacity-0">
+                  <div className="flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
+                    <span className="max-w-28 truncate text-ui-2xs text-muted-foreground group-hover/panerow:hidden group-focus-within/panerow:hidden touch-or-compact:hidden">
                       {workspaceName}
                     </span>
                     <IconButton
                       label={`Remove ${label} from ${pane.name}`}
                       size="icon-sm"
                       onClick={() => onRemoveSessionFromPane(session.id, pane.id)}
-                      className="absolute inset-0 ml-auto size-6 text-muted-foreground opacity-0 transition-opacity group-hover/panerow:opacity-100 group-focus-within/panerow:opacity-100 focus-visible:opacity-100 touch-or-compact:opacity-100 touch-or-compact:size-9 hover:text-destructive"
+                      className="hidden size-6 text-muted-foreground group-hover/panerow:inline-flex group-focus-within/panerow:inline-flex focus-visible:inline-flex touch-or-compact:inline-flex touch-or-compact:size-9 hover:text-destructive"
                     >
                       <X size={12} aria-hidden="true" />
                     </IconButton>
@@ -229,7 +229,7 @@ function PaneCard({
             })}
           </ul>
         ) : (
-          <p className="px-2 py-1.5 text-ui-xs text-muted-foreground/80">
+          <p className="px-2 py-1.5 text-ui-xs text-muted-foreground">
             Empty grid — drag sessions from workspaces or click a slot
           </p>
         )}

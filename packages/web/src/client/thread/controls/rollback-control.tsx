@@ -152,6 +152,8 @@ export function RollbackControl({
         <Select
           id={turnSelectId}
           aria-label="Turn to roll back to"
+          searchable
+          searchPlaceholder="Search turns…"
           value={chosen}
           onValueChange={(next) => {
             setSelected(next);

@@ -11,6 +11,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  ListFrame,
   Overridable,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
@@ -177,7 +178,7 @@ function SpawnAgentPanel({
       <div
         ref={listRef}
         aria-live="polite"
-        className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-background/60"
+        className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60"
       >
         {loading && displayed.length === 0 ? (
           <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">Loading Agent Catalog…</div>
@@ -210,11 +211,11 @@ function SpawnAgentPanel({
             ) : null}
           </div>
         ) : (
-          <div
+          <ListFrame
+            variant="bare"
             id="spawn-agent-listbox"
             role="listbox"
             aria-label="Catalog agents to spawn"
-            className="divide-y divide-border/40"
           >
             {displayed.map((profile, index) => {
               const active = index === activeIndex;
@@ -278,7 +279,7 @@ function SpawnAgentPanel({
                 </Button>
               );
             })}
-          </div>
+          </ListFrame>
         )}
       </div>
     </div>

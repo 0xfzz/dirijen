@@ -52,13 +52,11 @@ export function RefusalNotice({
     <Alert variant="destructive" className={cn('py-2', className)}>
       <WarningCircle size={14} aria-hidden="true" />
       <AlertDescription className="space-y-1 text-ui-sm">
-        <div className="space-y-1 font-medium text-foreground [overflow-wrap:anywhere]">
-          {refusal.message}
-        </div>
+        <div className="space-y-1 font-medium text-foreground wrap-anywhere">{refusal.message}</div>
         {refusal.hint === null ? null : (
-          <div className="text-muted-foreground [overflow-wrap:anywhere]">{refusal.hint}</div>
+          <div className="text-muted-foreground wrap-anywhere">{refusal.hint}</div>
         )}
-        <div className="font-mono text-ui-xs text-subtle-foreground [overflow-wrap:anywhere]">
+        <div className="font-mono text-ui-xs text-subtle-foreground wrap-anywhere">
           {refusal.code === null ? 'no core code' : refusal.code}
           {refusal.status === null ? '' : ` · HTTP ${refusal.status}`}
         </div>

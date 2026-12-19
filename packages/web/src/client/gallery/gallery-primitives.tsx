@@ -20,6 +20,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DirijenMark,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -36,6 +37,7 @@ import {
   Kbd,
   Label,
   ListFrame,
+  PaneHeading,
   Popover,
   PopoverClose,
   PopoverContent,
@@ -43,7 +45,6 @@ import {
   RadioGroup,
   RadioGroupItem,
   type SchemaSettingEntry,
-  SchemaSettingsForm,
   ScrollArea,
   ScrollBar,
   Select,
@@ -104,6 +105,7 @@ const TOAST_VARIANTS = ['default', 'info', 'success', 'warning', 'destructive'] 
 const TOKEN_SWATCHES = [
   { name: '--background', className: 'bg-background text-foreground border-border' },
   { name: '--card', className: 'bg-card text-card-foreground border-border' },
+  { name: '--popover', className: 'bg-popover text-popover-foreground border-border' },
   { name: '--secondary', className: 'bg-secondary text-secondary-foreground border-border' },
   { name: '--muted', className: 'bg-muted text-muted-foreground border-border' },
   { name: '--primary', className: 'bg-primary text-primary-foreground border-transparent' },
@@ -136,7 +138,7 @@ const INTENT_SWATCHES = [
 ] as const;
 
 /** A small schema fixture so the shared settings form has something real to render. */
-const SCHEMA_FORM_ENTRIES: SchemaSettingEntry[] = [
+export const GALLERY_SCHEMA_FORM_ENTRIES: SchemaSettingEntry[] = [
   ['binary', { type: 'string', title: 'Executable path', description: 'When the harness is not on PATH.' }],
   ['extraArgs', { type: 'array', items: { type: 'string' }, title: 'Additional arguments' }],
   ['timeoutMs', { type: 'integer', title: 'Turn timeout (ms)', default: 60000 }],
@@ -151,6 +153,9 @@ const ELEVATION = [
   { token: '--elev-3', use: 'Dialogs, sheets, toasts', className: 'shadow-elev-3' },
 ] as const;
 
+export const FOUNDATIONS_KEYWORDS =
+  'foundations tokens palette colors intent typography radius elevation separation shadow';
+
 export function GallerySection({
   id,
   title,
@@ -164,8 +169,8 @@ export function GallerySection({
 }) {
   return (
     <Card id={id} data-gallery-section={id}>
-      <CardHeader className="border-b border-border/60 pb-3">
-        <CardTitle className="text-ui-lg font-semibold">{title}</CardTitle>
+      <CardHeader className="border-b border-border pb-3">
+        <h2 className="text-ui-xl font-semibold leading-tight text-card-foreground">{title}</h2>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">{children}</CardContent>
@@ -220,16 +225,19 @@ export function FoundationsSection() {
           <div className="text-ui-xl font-semibold text-foreground">ui-xl (16px) · Dialog titles</div>
         </div>
         <div className="space-y-2">
-          <div className="text-ui-xs font-medium text-muted-foreground">Typography &amp; Radius</div>
+          <div className="text-ui-xs font-medium text-muted-foreground">Monospace &amp; Radius</div>
           <div className="font-mono text-ui-sm text-foreground">Monospace stack · /api/sessions · 128k</div>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Badge variant="outline">rounded-ui-sm (4px)</Badge>
             <Badge variant="outline">rounded-md (6px)</Badge>
-            <Badge variant="outline">rounded-lg (8px)</Badge>
-            <Badge variant="outline">rounded-ui-md (8px)</Badge>
+            <Badge variant="outline">rounded-ui-md / lg (8px)</Badge>
             <Badge variant="outline">rounded-ui-lg (12px)</Badge>
             <Badge variant="outline">rounded-2xl (16px)</Badge>
           </div>
+          <p className="text-ui-2xs text-muted-foreground">
+            Prefer semantic <span className="font-mono">rounded-ui-md</span> (8px) — Tailwind{' '}
+            <span className="font-mono">rounded-lg</span> resolves to the same value.
+          </p>
         </div>
       </div>
 
@@ -254,9 +262,11 @@ export function FoundationsSection() {
       <div className="space-y-1">
         <div className="text-ui-xs font-medium text-muted-foreground">Separation rule</div>
         <p className="text-ui-sm text-foreground">
-          One mechanism per surface — fill, border, or shadow, never two. Base surfaces separate by fill
-          contrast; a border is for adjacent surfaces that share a fill, or a whisper hairline; only genuinely
-          floating surfaces add an elevation rung. No semantic text is smaller than the 11px floor.
+          Prefer one separation mechanism per neutral surface — fill, border, or shadow. Base surfaces
+          separate by fill contrast; borders separate adjacent matching fills or act as whisper hairlines;
+          only floating surfaces add an elevation rung. Semantic intent alerts and badges may pair a soft tint
+          with a matching hairline border to make severity unmistakable. No semantic text is smaller than the
+          11px floor.
         </p>
       </div>
     </GallerySection>
@@ -294,14 +304,25 @@ export function GalleryEmptyState({
   );
 }
 
+export const PRIMITIVES_KEYWORDS = [
+  'button variants sizes shape asChild',
+  'badge alert card status variants svg canvas',
+  'input textarea select label form',
+  'checkbox radio switch selection controls',
+  'tabs collapsible separator scroll area skeleton disclosure',
+  'dialog sheet popover dropdown menu tooltip toast overlays',
+].join(' ');
+
 export function PrimitivesShowcase({
   matches,
   query = '',
   onClearFilter,
+  hideEmpty = false,
 }: {
   matches: (text: string) => boolean;
   query?: string | undefined;
   onClearFilter?: (() => void) | undefined;
+  hideEmpty?: boolean | undefined;
 }) {
   const toast = useToast();
   const [checkedA, setCheckedA] = useState(true);
@@ -315,14 +336,13 @@ export function PrimitivesShowcase({
   const [sheetSide, setSheetSide] = useState<'left' | 'right' | 'bottom' | 'responsive' | null>(null);
   const hasMatch =
     matches('button variants sizes shape asChild') ||
-    matches('badge alert card status variants svg canvas') ||
+    matches('badge alert card status variants svg canvas dirijen brand mark logo') ||
     matches('input textarea select label form') ||
-    matches('schema settings form generated json-schema') ||
     matches('checkbox radio switch selection controls') ||
     matches('tabs collapsible separator scroll area skeleton disclosure') ||
     matches('dialog sheet popover dropdown menu tooltip toast overlays');
   if (!hasMatch) {
-    return <GalleryEmptyState query={query} onClear={onClearFilter} />;
+    return hideEmpty ? null : <GalleryEmptyState query={query} onClear={onClearFilter} />;
   }
 
   return (
@@ -349,6 +369,7 @@ export function PrimitivesShowcase({
                 {`size=${size}`}
               </Button>
             ))}
+            <span className="text-ui-2xs text-muted-foreground">icon / sm / xs / md</span>
             <Button type="button" variant="outline" size="icon" aria-label="Add item">
               <Plus size={15} aria-hidden="true" />
             </Button>
@@ -374,7 +395,7 @@ export function PrimitivesShowcase({
         </GallerySection>
       ) : null}
 
-      {matches('badge alert card status variants svg canvas') ? (
+      {matches('badge alert card status variants svg canvas dirijen brand mark logo') ? (
         <GallerySection
           id="badge-alert-card"
           title="Badge, Alert & Card"
@@ -441,7 +462,7 @@ export function PrimitivesShowcase({
               Single-mechanism separation: tonal fill by default, hairline outline when resting on a matching
               surface.
             </CardContent>
-            <CardFooter className="border-t border-border/60 pt-3">
+            <CardFooter className="border-t border-border pt-3">
               <Button type="button" size="xs" variant="outline">
                 Footer action
               </Button>
@@ -463,9 +484,44 @@ export function PrimitivesShowcase({
             <div className="px-3 py-2 text-ui-sm">ListFrame row two</div>
           </ListFrame>
 
-          <SvgCanvas viewBox="0 0 120 24" className="h-6 w-40 text-info" aria-hidden="true">
-            <path d="M 2 18 Q 30 2 58 12 T 118 6" fill="none" stroke="currentColor" strokeWidth="2" />
-          </SvgCanvas>
+          <div className="space-y-2 rounded-lg border border-border bg-surface-panel p-3">
+            <PaneHeading
+              title="PaneHeading (pane)"
+              description="Shared heading rhythm used across settings panes and embedded managers."
+            />
+            <PaneHeading
+              as="h2"
+              size="section"
+              title="PaneHeading (section)"
+              description="Compact nested section heading with optional action."
+              action={
+                <Button type="button" size="xs" variant="outline">
+                  Action
+                </Button>
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-ui-xs font-medium text-muted-foreground">
+              DirijenMark (inverted header brand tile)
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <DirijenMark size={20} />
+              <DirijenMark size={22} />
+              <DirijenMark size={28} />
+              <DirijenMark size={36} />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-ui-xs font-medium text-muted-foreground">
+              SvgCanvas (sparkline primitive)
+            </div>
+            <SvgCanvas viewBox="0 0 120 24" className="h-6 w-40 text-info" aria-hidden="true">
+              <path d="M 2 18 Q 30 2 58 12 T 118 6" fill="none" stroke="currentColor" strokeWidth="2" />
+            </SvgCanvas>
+          </div>
         </GallerySection>
       ) : null}
 
@@ -491,7 +547,8 @@ export function PrimitivesShowcase({
               <Input size="sm" aria-label="Small input" placeholder="size=sm" />
               <Input size="xs" aria-label="Extra small input" placeholder="size=xs" />
               <Input disabled aria-label="Disabled input" value="Disabled input" readOnly />
-              <div className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
+              <div className="flex items-center gap-1.5 pt-1 text-ui-xs text-muted-foreground">
+                <span>Kbd:</span>
                 <Kbd>⌘K</Kbd>
                 <Kbd size="md">⌘ ⇧ P</Kbd>
               </div>
@@ -522,28 +579,6 @@ export function PrimitivesShowcase({
               </div>
             </div>
           </div>
-        </GallerySection>
-      ) : null}
-
-      {matches('schema settings form generated json-schema') ? (
-        <GallerySection
-          id="schema-settings-form"
-          title="SchemaSettingsForm"
-          description="schema-settings-form.tsx — the one JSON-schema settings form shared by plugin and harness rows (string, number, integer, boolean, and enum fields)."
-        >
-          <SchemaSettingsForm
-            entityId="gallery-schema-form"
-            entries={SCHEMA_FORM_ENTRIES}
-            requiredKeys={['binary']}
-            currentSettings={{ binary: '/opt/my-agent', extraArgs: ['--fast'] }}
-            touchedSettings={{}}
-            attempted={false}
-            saving={false}
-            saved={false}
-            onSave={async () => undefined}
-            onSettingChange={() => undefined}
-            onSettingTouch={() => undefined}
-          />
         </GallerySection>
       ) : null}
 
@@ -666,7 +701,7 @@ export function PrimitivesShowcase({
             </TabsContent>
             <TabsContent value="second">
               <ScrollArea className="h-28 rounded-lg border border-border p-3">
-                <div className="w-[460px] space-y-1 text-ui-xs text-muted-foreground">
+                <div className="w-115 space-y-1 text-ui-xs text-muted-foreground">
                   {['#1', '#2', '#3', '#4', '#5', '#6', '#7', '#8'].map((rowLabel) => (
                     <div key={rowLabel} className="flex items-center gap-2">
                       <Badge variant="outline" size="sm">
@@ -804,7 +839,7 @@ export function PrimitivesShowcase({
                 </Button>
               ))}
             </div>
-            <ToastViewport className="static top-auto left-auto grid w-full max-w-none translate-x-0 items-stretch gap-2 sm:grid-cols-2">
+            <ToastViewport inline className="grid w-full items-stretch gap-2 sm:grid-cols-2">
               {TOAST_VARIANTS.map((variant) => (
                 <Toast
                   key={variant}

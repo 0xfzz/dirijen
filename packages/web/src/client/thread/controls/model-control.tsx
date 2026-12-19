@@ -285,7 +285,7 @@ export function ModelChip({
         side="top"
         align="start"
         data-ui="composer-model-panel"
-        className="w-[min(18rem,calc(100vw-16px))] p-3"
+        className="w-72 popover-max-w-sm p-3"
       >
         <ModelPickerBody
           client={client}
@@ -298,7 +298,7 @@ export function ModelChip({
           onApplied={() => setOpen(false)}
         />
         {hasEffort && compactMerged ? (
-          <div data-ui="composer-model-effort" className="mt-3 border-t border-border/60 pt-2.5">
+          <div data-ui="composer-model-effort" className="mt-3 border-t border-border pt-2.5">
             <EffortPickerBody
               client={client}
               session={session}

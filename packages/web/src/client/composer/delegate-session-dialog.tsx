@@ -11,6 +11,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  ListFrame,
   Overridable,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
@@ -242,7 +243,7 @@ function DelegateSessionPanel({
       <div
         ref={listRef}
         aria-live="polite"
-        className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-background/60"
+        className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60"
       >
         {loading && candidates.length === 0 ? (
           <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">Loading sessions…</div>
@@ -270,11 +271,11 @@ function DelegateSessionPanel({
             </span>
           </div>
         ) : (
-          <div
+          <ListFrame
+            variant="bare"
             id="delegate-session-listbox"
             role="listbox"
             aria-label="Sessions to delegate to"
-            className="divide-y divide-border/40"
           >
             {candidates.map((candidate, index) => {
               const active = index === activeIndex;
@@ -346,7 +347,7 @@ function DelegateSessionPanel({
                 </Button>
               );
             })}
-          </div>
+          </ListFrame>
         )}
       </div>
     </div>

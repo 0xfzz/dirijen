@@ -125,8 +125,8 @@ export function ThreadHeaderView({
         className={cn(
           'flex shrink-0 items-center gap-1.5 overflow-hidden border-b bg-background px-2 select-none transition-colors duration-(--duration-fast) @[440px]/thread:px-3',
           isSplitCell
-            ? cn('h-9 border-border/70', isFocusedPane ? 'bg-background' : 'bg-muted/20')
-            : 'h-10 border-border/60 touch-or-compact:h-11',
+            ? cn('h-9 border-border', isFocusedPane ? 'bg-background' : 'bg-muted/20')
+            : 'h-10 border-border touch-or-compact:h-11',
         )}
       >
         {showShellControls && onToggleSessions !== undefined ? (
@@ -168,7 +168,7 @@ export function ThreadHeaderView({
                   title={`Pane ${paneNumber} (Alt+${paneNumber})`}
                   className={cn(
                     'inline-flex shrink-0 items-center justify-center font-mono text-ui-2xs font-semibold tabular-nums',
-                    isFocusedPane ? 'text-brand' : 'text-muted-foreground/70',
+                    isFocusedPane ? 'text-brand' : 'text-muted-foreground',
                   )}
                 >
                   {paneNumber}
@@ -176,7 +176,7 @@ export function ThreadHeaderView({
               ) : null}
               <h1
                 className={cn(
-                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[560px]/thread:max-w-[44%]',
+                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[560px]/thread:max-w-11/25',
                   isSplitCell ? 'text-ui-xs' : 'text-ui-sm touch-or-compact:text-ui-md',
                 )}
               >
@@ -204,7 +204,7 @@ export function ThreadHeaderView({
               {compactSplitCell ? null : (
                 <div
                   className={cn(
-                    'hidden min-w-0 flex-[2] overflow-hidden',
+                    'hidden min-w-0 flex-2 overflow-hidden',
                     isSplitCell ? '@[460px]/thread:block' : '@[520px]/thread:block',
                   )}
                 >

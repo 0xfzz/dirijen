@@ -32,7 +32,7 @@ export function createSlashCommandProvider(commands: readonly Command[]): Comple
         <span
           className={
             command.description
-              ? 'flex min-w-0 max-w-[60%] shrink-0 items-baseline gap-1.5 overflow-hidden'
+              ? 'flex min-w-0 max-w-3/5 shrink-0 items-baseline gap-1.5 overflow-hidden'
               : 'flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden'
           }
         >
@@ -70,7 +70,7 @@ export function createWorkspaceFileProvider(
       return (
         <>
           <span className="flex min-w-0 items-center gap-2">
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/50 bg-muted/60 text-muted-foreground">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-muted/60 text-muted-foreground">
               {isDirectory ? (
                 <FolderSimple size={14} className="text-primary/80" aria-hidden="true" />
               ) : (

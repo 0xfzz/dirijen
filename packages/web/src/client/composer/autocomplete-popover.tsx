@@ -45,11 +45,17 @@ export function AutocompletePopover<TItem>({
       role="listbox"
       aria-label={provider.ariaLabel}
       data-query={dataQuery}
-      style={maxHeightPx !== undefined ? { maxHeight: `${maxHeightPx}px` } : undefined}
+      style={
+        maxHeightPx !== undefined
+          ? ({ '--autocomplete-max-h': `${maxHeightPx}px` } as React.CSSProperties)
+          : undefined
+      }
       className={cn(
         'mb-2 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-elev-3',
         provider.maxHeightClass ?? 'max-h-60',
-        'max-h-[min(16rem,calc(var(--app-viewport-height,100dvh)-9rem))]',
+        maxHeightPx !== undefined
+          ? 'max-h-(--autocomplete-max-h)'
+          : 'max-h-[min(16rem,calc(var(--app-viewport-height,100dvh)-9rem))]',
       )}
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1 text-ui-xs font-medium text-muted-foreground">
