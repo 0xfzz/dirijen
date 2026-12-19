@@ -1,4 +1,4 @@
-import { MAX_WORKSPACE_PANE_SESSIONS, type Session, type Workspace } from '@dirijen/web-sdk';
+import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type Session, type Workspace } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   ActionMenuItems,
@@ -13,6 +13,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  IconButton,
   Slot,
   StatusBadge,
   StatusDot,
@@ -33,6 +34,7 @@ import {
   UserSwitch,
   WarningCircle,
   WarningOctagon,
+  X,
 } from '@phosphor-icons/react';
 import type { SessionCoordinationMeta } from '../coordination/use-coordination-lineage.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
@@ -50,6 +52,12 @@ interface SessionRowItemProps {
   readonly inOpenPane?: boolean | undefined;
   readonly showSubBadge: boolean;
   readonly coordinationMeta?: SessionCoordinationMeta | undefined;
+  /** Overrides the default secondary folder label (e.g. workspace name in a cross-workspace pane). */
+  readonly subLabel?: string | undefined;
+  /** Overrides the default "open session" click behavior (e.g. focus a session inside a pane). */
+  readonly onActivate?: (() => void) | undefined;
+  /** Adds pane-specific removal actions when this row is rendered inside a pane tree. */
+  readonly paneMembership?: { readonly pane: Pane; readonly onRemove: () => void } | undefined;
 }
 
 function SessionLiveState({
@@ -104,6 +112,9 @@ export function SessionRowItem({
   inOpenPane = false,
   showSubBadge,
   coordinationMeta,
+  subLabel: subLabelOverride,
+  onActivate,
+  paneMembership,
 }: SessionRowItemProps) {
   const {
     workspaces,
@@ -128,7 +139,7 @@ export function SessionRowItem({
   const showStateWord = session.state !== 'idle';
   const title = sessionListTitle(session);
   const time = formatRelativeTime(session.updatedAt ?? session.createdAt);
-  const subLabel = folderName(session.cwd);
+  const subLabel = subLabelOverride ?? folderName(session.cwd);
   const tooltipSummary = [
     title,
     harness.label,
@@ -204,13 +215,21 @@ export function SessionRowItem({
                   : undefined
               }
               onClick={(event) => {
-                if ((event.metaKey || event.ctrlKey || event.altKey) && onOpenInPane !== undefined) {
+                if (
+                  onActivate === undefined &&
+                  (event.metaKey || event.ctrlKey || event.altKey) &&
+                  onOpenInPane !== undefined
+                ) {
                   event.preventDefault();
                   onOpenInPane(session.id);
                   onNavigated?.();
                   return;
                 }
-                onSelect(session.id);
+                if (onActivate !== undefined) {
+                  onActivate();
+                } else {
+                  onSelect(session.id);
+                }
                 onNavigated?.();
               }}
               className={cn(
@@ -260,7 +279,12 @@ export function SessionRowItem({
             </Button>
 
             {time !== '' || hasMenu ? (
-              <div className="relative mr-1 flex h-6 min-w-fit shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
+              <div
+                className={cn(
+                  'relative mr-1 flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9',
+                  paneMembership !== undefined ? 'min-w-12 touch-or-compact:min-w-20' : 'min-w-fit',
+                )}
+              >
                 {time !== '' ? (
                   <span
                     className={cn(
@@ -274,7 +298,22 @@ export function SessionRowItem({
                   </span>
                 ) : null}
                 {hasMenu ? (
-                  <div className="absolute right-0 opacity-0 transition-opacity touch-or-compact:static touch-or-compact:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+                  <div
+                    className={cn(
+                      'absolute right-0 flex items-center opacity-0 transition-opacity touch-or-compact:static touch-or-compact:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100',
+                      paneMembership !== undefined ? 'touch-or-compact:gap-0.5' : '',
+                    )}
+                  >
+                    {paneMembership === undefined ? null : (
+                      <IconButton
+                        label={`Remove ${title} from ${paneMembership.pane.name}`}
+                        size="icon-sm"
+                        onClick={paneMembership.onRemove}
+                        className="size-6 text-muted-foreground touch-or-compact:size-9 hover:text-destructive"
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </IconButton>
+                    )}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -288,6 +327,15 @@ export function SessionRowItem({
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-52">
+                        {paneMembership === undefined ? null : (
+                          <>
+                            <DropdownMenuItem onSelect={paneMembership.onRemove}>
+                              <X size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <span>Remove from {paneMembership.pane.name}</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
+                        )}
                         <DropdownMenuItem
                           data-ui="session-mention-in-active"
                           onSelect={() => {

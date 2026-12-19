@@ -463,7 +463,7 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
   // The Panes list lives behind the sidebar's Panes tab.
   await selectSidebarView(browser, 'panes');
 
-  // Verify the Panes tab renders the top-level Pane A tree.
+  // Verify the Panes tab renders the top-level Pane A tree using the shared sidebar session rows.
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
@@ -471,20 +471,32 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
           const paneTree = document.querySelector('[data-ui="pane-tree"][data-pane-id="pane_a"]');
           if (!paneTree) return false;
           const text = paneTree.textContent ?? '';
-          return text.includes('Pane A') && text.includes('Session A') && text.includes('Session B');
+          const rows = [...paneTree.querySelectorAll('[data-session-id]')];
+          return (
+            text.includes('Pane A') &&
+            text.includes('Session A') &&
+            text.includes('Session B') &&
+            rows.length === 2 &&
+            rows.every((row) =>
+              row.querySelector('[data-ui="sidebar-session-row"]') !== null &&
+              row.querySelector('img') !== null,
+            )
+          );
         })()`,
       ),
-    { label: 'Sidebar renders top-level Pane A tree alongside Workspaces' },
+    { label: 'Sidebar renders top-level Pane A tree with shared session rows' },
   );
 
-  // Click Pane A -> opens 2 panes side-by-side with 1 shared composer.
-  await browser.clickSelector('[data-ui="pane-open"][data-pane-id="pane_a"]');
+  // Clicking a pane member row opens the pane focused on that session.
+  await browser.clickSelector(
+    '[data-ui="pane-tree"] [data-session-id] button[data-ui="sidebar-session-row"]',
+  );
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelectorAll('section[aria-label="Message composer"]').length === 1`,
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelectorAll('section[aria-label="Message composer"]').length === 1 && document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s1.id}"]')?.getAttribute('data-pane-active') === 'true'`,
       ),
-    { label: 'Opening Pane A renders 2 panes and exactly 1 composer' },
+    { label: 'Clicking a pane session row opens the pane focused on that session' },
   );
 
   // Desktop condenses the target strip to a dropdown; select Session B there.

@@ -11,23 +11,25 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  IconButton,
   Overridable,
   Slot,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretRight, Columns, DotsThree, PencilSimple, Trash, X } from '@phosphor-icons/react';
+import { CaretRight, Columns, DotsThree, PencilSimple, Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { PaneTemplatePreview } from '../thread/pane-template-preview.tsx';
 import { defaultTemplateForCount, getPaneTemplateSlotCount } from '../thread/panes.ts';
-import { sessionListTitle } from './session-title.ts';
+import { SessionRowItem } from './session-row.tsx';
 import { useSessionDropTarget } from './use-session-drop.ts';
 import type { TopLevelPaneEntry } from './workspace-grouping.ts';
+
+const EMPTY_ATTENTION: ReadonlyMap<string, number> = new Map();
 
 interface PaneSectionProps {
   readonly entries: readonly TopLevelPaneEntry[];
   readonly activePaneId?: string | null | undefined;
   readonly selectedId?: string | null | undefined;
+  readonly attentionBySession?: ReadonlyMap<string, number> | undefined;
   readonly onOpenPane: (pane: Pane, focusSessionId?: string) => void;
   readonly onEditPane: (pane: Pane) => void;
   readonly onDeletePane: (pane: Pane) => void;
@@ -40,6 +42,7 @@ function PaneCard({
   entry: { pane, sessions },
   isActive,
   selectedId,
+  attentionBySession,
   onOpenPane,
   onEditPane,
   onDeletePane,
@@ -50,6 +53,7 @@ function PaneCard({
   readonly entry: TopLevelPaneEntry;
   readonly isActive: boolean;
   readonly selectedId?: string | null | undefined;
+  readonly attentionBySession: ReadonlyMap<string, number>;
   readonly onOpenPane: (pane: Pane, focusSessionId?: string) => void;
   readonly onEditPane: (pane: Pane) => void;
   readonly onDeletePane: (pane: Pane) => void;
@@ -181,52 +185,22 @@ function PaneCard({
       <CollapsibleContent className="mt-0.5">
         {sessions.length > 0 ? (
           <ul className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-1.5">
-            {sessions.map(({ session, workspaceName }) => {
-              const label = sessionListTitle(session);
-              const isSelected = session.id === selectedId;
-              return (
-                <li
-                  key={session.id}
-                  className={cn(
-                    'group/panerow relative flex h-8 items-center gap-1 rounded-md px-1.5 transition-colors touch-or-compact:min-h-11',
-                    isSelected
-                      ? 'bg-sidebar-accent text-foreground'
-                      : 'text-foreground/85 hover:bg-sidebar-accent/50 hover:text-foreground',
-                  )}
-                >
-                  <Slot
-                    id="sidebar.session.overlay"
-                    context={{ session }}
-                    className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-md"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => {
-                      onOpenPane(pane, session.id);
-                      onNavigated?.();
-                    }}
-                    className="h-7 min-w-0 flex-1 justify-start px-0.5 font-normal text-inherit hover:bg-transparent hover:text-inherit"
-                  >
-                    <span className="min-w-0 flex-1 truncate text-left text-ui-xs">{label}</span>
-                  </Button>
-                  <div className="flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
-                    <span className="max-w-28 truncate text-ui-2xs text-muted-foreground group-hover/panerow:hidden group-focus-within/panerow:hidden touch-or-compact:hidden">
-                      {workspaceName}
-                    </span>
-                    <IconButton
-                      label={`Remove ${label} from ${pane.name}`}
-                      size="icon-sm"
-                      onClick={() => onRemoveSessionFromPane(session.id, pane.id)}
-                      className="hidden size-6 text-muted-foreground group-hover/panerow:inline-flex group-focus-within/panerow:inline-flex focus-visible:inline-flex touch-or-compact:inline-flex touch-or-compact:size-9 hover:text-destructive"
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </IconButton>
-                  </div>
-                </li>
-              );
-            })}
+            {sessions.map(({ session, workspace, workspaceName }) => (
+              <SessionRowItem
+                key={session.id}
+                session={session}
+                workspace={workspace}
+                attentionCount={attentionBySession.get(session.id) ?? 0}
+                selected={session.id === selectedId}
+                showSubBadge
+                subLabel={workspaceName}
+                onActivate={() => onOpenPane(pane, session.id)}
+                paneMembership={{
+                  pane,
+                  onRemove: () => onRemoveSessionFromPane(session.id, pane.id),
+                }}
+              />
+            ))}
           </ul>
         ) : (
           <p className="px-2 py-1.5 text-ui-xs text-muted-foreground">
@@ -248,6 +222,7 @@ export function PaneSection({
   entries,
   activePaneId,
   selectedId,
+  attentionBySession,
   onOpenPane,
   onEditPane,
   onDeletePane,
@@ -264,6 +239,7 @@ export function PaneSection({
         entries,
         activePaneId,
         selectedId,
+        attentionBySession,
         onOpenPane,
         onEditPane,
         onDeletePane,
@@ -279,6 +255,7 @@ export function PaneSection({
               entry={entry}
               isActive={activePaneId === entry.pane.id}
               selectedId={selectedId}
+              attentionBySession={attentionBySession ?? EMPTY_ATTENTION}
               onOpenPane={onOpenPane}
               onEditPane={onEditPane}
               onDeletePane={onDeletePane}

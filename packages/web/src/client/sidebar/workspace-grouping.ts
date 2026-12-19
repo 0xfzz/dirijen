@@ -5,6 +5,7 @@ export interface TopLevelPaneEntry {
   readonly pane: Pane;
   readonly sessions: ReadonlyArray<{
     readonly session: Session;
+    readonly workspace: Workspace;
     readonly workspaceName: string;
   }>;
 }
@@ -100,18 +101,24 @@ export function groupTopLevelPanes(
   const needle = query.trim().toLowerCase();
   const sessionById = new Map<string, Session>();
   for (const s of sessions) sessionById.set(s.id, s);
-  const wsNameById = new Map<string, string>();
-  for (const ws of workspaces) wsNameById.set(ws.id, ws.name);
+  const workspaceById = new Map<string, Workspace>();
+  for (const ws of workspaces) workspaceById.set(ws.id, ws);
 
   const out: TopLevelPaneEntry[] = [];
   for (const pane of panes) {
-    const resolved: Array<{ session: Session; workspaceName: string }> = [];
+    const resolved: Array<{ session: Session; workspace: Workspace; workspaceName: string }> = [];
     for (const sid of pane.sessionIds) {
       const match = sessionById.get(sid);
       if (!match) continue;
+      const workspace = workspaceById.get(match.workspaceId) ?? {
+        id: match.workspaceId,
+        name: 'Workspace',
+        createdAt: 0,
+      };
       resolved.push({
         session: match,
-        workspaceName: wsNameById.get(match.workspaceId) ?? 'Workspace',
+        workspace,
+        workspaceName: workspace.name,
       });
     }
 

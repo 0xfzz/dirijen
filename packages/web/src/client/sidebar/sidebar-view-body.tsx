@@ -314,6 +314,7 @@ export function SidebarViewBody({ model }: { readonly model: SidebarModel }) {
                   entries={paneEntries}
                   activePaneId={activePaneId}
                   selectedId={selectedId}
+                  attentionBySession={attentionBySession}
                   onOpenPane={onOpenPane}
                   onEditPane={onEditPane}
                   onDeletePane={onDeletePane}

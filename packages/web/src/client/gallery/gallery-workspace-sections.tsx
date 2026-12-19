@@ -644,6 +644,7 @@ export function SidebarSection() {
                 pane: SIDEBAR_ACTIONS.panes[0] as NonNullable<typeof SIDEBAR_ACTIONS.panes>[number],
                 sessions: GALLERY_SESSIONS.slice(0, 2).map((session) => ({
                   session,
+                  workspace: GALLERY_WORKSPACE,
                   workspaceName: GALLERY_WORKSPACE.name,
                 })),
               },
