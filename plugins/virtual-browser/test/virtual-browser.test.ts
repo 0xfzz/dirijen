@@ -133,6 +133,16 @@ test('virtual browser serves frames, forwards input, navigates history, and stop
     return;
   }
 
+  // GitHub-hosted runners restrict unprivileged user namespaces, so Chromium's
+  // sandbox cannot start there. The web e2e harness also launches with
+  // --no-sandbox; opt in explicitly for this trusted local test page.
+  const previousNoSandbox = process.env['DIRIJEN_VIRTUAL_BROWSER_NO_SANDBOX'];
+  process.env['DIRIJEN_VIRTUAL_BROWSER_NO_SANDBOX'] = '1';
+  t.after(() => {
+    if (previousNoSandbox === undefined) delete process.env['DIRIJEN_VIRTUAL_BROWSER_NO_SANDBOX'];
+    else process.env['DIRIJEN_VIRTUAL_BROWSER_NO_SANDBOX'] = previousNoSandbox;
+  });
+
   const target = await startTargetPage();
   t.after(async () => {
     await target.close();
