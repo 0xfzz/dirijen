@@ -96,6 +96,8 @@ export interface StartOptions {
   httpServer?: HttpServerAdapter;
   /** `--safe-mode`: boot only `layer === 'builtin'` plugins (PRD §8.3). */
   safeMode?: boolean;
+  /** Maximum time a plugin `onLoad`/`onStart` hook may run before quarantine. */
+  pluginHookTimeoutMs?: number;
   /** Explicit CLI/config plugin directories (each a plugin root or a dir of plugin roots). */
   pluginDirs?: string[];
   /** Override the discovered plugin sources entirely (embedding / tests). */
@@ -265,6 +267,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       defaultTurnTimeoutMs: turnTimeoutMs,
       sources: pluginSources,
       safeMode: opts.safeMode ?? false,
+      ...(opts.pluginHookTimeoutMs !== undefined
+        ? { pluginHookTimeoutMs: opts.pluginHookTimeoutMs }
+        : {}),
       harnessProviders: registeredAdapters.map((a) => ({
         id: a.id,
         displayName: a.name,
@@ -512,7 +517,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
         unsubscribeCoordJournal?.();
         await coordHost?.close();
         await coordService?.close();
-        wire.dispose();
+        await wire.dispose();
         await pluginManager?.manager.shutdown();
         await harnessManager?.dispose();
         await serverHandle.close();

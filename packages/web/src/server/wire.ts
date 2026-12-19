@@ -220,7 +220,7 @@ function isSpaFallbackCandidate(pathname: string): boolean {
 }
 
 /** Build the Hono application for `Interface C` routes (useful for direct app tests or node wrapping). */
-export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void } {
+export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promise<void> } {
   const logBuffer = deps.logBuffer ?? new LogBuffer();
   const auth = deps.auth ?? createDisabledAuthService();
   const paneEvents = deps.paneEvents ?? deps.clientState.paneEvents;
@@ -313,7 +313,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
 
 export interface FetchWire {
   fetch(req: Request, env?: Record<string, unknown>): Promise<Response>;
-  dispose(): void;
+  dispose(): Promise<void>;
 }
 
 /** Create a runtime-neutral Web Fetch handler backed by the modular Hono router + optional static asset root. */

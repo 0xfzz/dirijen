@@ -3,6 +3,7 @@
  */
 
 import type { LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
+import { Cause, Duration, Effect, Exit, Scope } from 'effect';
 import { HttpError } from '../http.ts';
 import type { LogBuffer } from '../log-buffer.ts';
 import { createSseResponse, parseOptionalIntQuery, type WireModule, type WireServices } from '../router.ts';
@@ -70,54 +71,122 @@ function parseLogFilters(query: Record<string, string | undefined>): {
   };
 }
 
+export interface EventLogBridgeOptions {
+  /** Maximum time an `attention.onRequest` hook dispatch may run. */
+  readonly hookTimeoutMs?: number;
+}
+
+const DEFAULT_EVENT_HOOK_TIMEOUT_MS = 5_000;
+
+type PermissionStreamItem = Extract<StreamItem, { stream: 'agent' }>;
+type PermissionRequest = Extract<PermissionStreamItem['event'], { type: 'permission.request' }>['request'];
+
+function logBridgeFailure(logBuffer: LogBuffer, message: string, cause: Cause.Cause<unknown>): void {
+  if (Cause.hasInterruptsOnly(cause)) return;
+  logBuffer.push({
+    level: 'error',
+    source: 'web',
+    message,
+    data: { cause: Cause.pretty(cause) },
+  });
+}
+
 /**
  * Mirror core session/runtime events into `logBuffer` so the web Logs panel
  * reflects harness activity even without separate stderr output.
+ *
+ * The subscription runs as a scoped fiber: hook dispatches are child fibers
+ * bounded by `hookTimeoutMs`, stream/loop defects are logged explicitly, and
+ * the returned disposer closes the scope (cancelling the fiber and closing the
+ * async iterator) instead of leaving a detached fire-and-forget loop behind.
  */
 export function attachEventLogBridge(
   dirijen: WireServices['dirijen'],
   logBuffer: LogBuffer,
   hooks?: WireServices['hooks'],
-): () => void {
-  const iterator = dirijen.events.subscribe({})[Symbol.asyncIterator]();
-  let stopped = false;
+  options: EventLogBridgeOptions = {},
+): () => Promise<void> {
+  const hookTimeoutMs = Math.max(0, Math.floor(options.hookTimeoutMs ?? DEFAULT_EVENT_HOOK_TIMEOUT_MS));
+  const scope = Scope.makeUnsafe();
 
-  void (async () => {
-    try {
-      while (!stopped) {
-        const next = await iterator.next();
-        if (next.done || stopped) break;
-        const item = next.value;
-        if (item.stream === 'agent' && item.event.type === 'permission.request' && hooks !== undefined) {
-          void hooks.run('attention.onRequest', {
-            sessionId: item.sessionId,
-            request: item.event.request,
-          });
+  const runAttentionHook = (sessionId: string, request: PermissionRequest): Effect.Effect<void> =>
+    Effect.tryPromise({
+      try: async () => {
+        if (hooks !== undefined) {
+          await hooks.run('attention.onRequest', { sessionId, request });
         }
-        if (item.stream === 'agent' && item.event.type === 'error') {
-          logBuffer.push({
-            level: 'error',
-            source: 'core',
-            message: `session ${item.sessionId}: ${item.event.message}`,
-            data: { sessionId: item.sessionId, ...(item.event.code ? { code: item.event.code } : {}) },
-          });
-        } else if (item.stream === 'runtime' && item.event.type === 'prompt.submitted') {
-          logBuffer.push({
-            level: 'info',
-            source: 'core',
-            message: `prompt submitted on ${item.sessionId}`,
-            data: { sessionId: item.sessionId, turnId: item.event.turnId },
-          });
-        }
+      },
+      catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(hookTimeoutMs),
+        orElse: () => Effect.fail(new Error(`attention.onRequest hook timed out after ${hookTimeoutMs}ms`)),
+      }),
+      Effect.catchCause((cause) =>
+        Effect.sync(() => {
+          logBridgeFailure(logBuffer, 'event bridge attention.onRequest hook failed', cause);
+        }),
+      ),
+    );
+
+  const loop = Effect.gen(function* () {
+    const iterator = yield* Effect.acquireRelease(
+      Effect.sync(() => dirijen.events.subscribe({})[Symbol.asyncIterator]()),
+      (it) =>
+        Effect.sync(() => {
+          try {
+            // Do not await: an async generator suspended on a pending `next()`
+            // would otherwise hold Scope.close() open indefinitely.
+            void it.return?.()?.catch(() => undefined);
+          } catch {
+            // Closing an already-finished subscription is best-effort.
+          }
+        }),
+    );
+    for (;;) {
+      const next = yield* Effect.tryPromise({
+        try: () => iterator.next(),
+        catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+      });
+      if (next.done) break;
+      const item = next.value;
+      if (item.stream === 'agent' && item.event.type === 'permission.request' && hooks !== undefined) {
+        yield* Effect.forkScoped(runAttentionHook(item.sessionId, item.event.request));
       }
-    } catch {
-      // Closed when server shuts down.
+      if (item.stream === 'agent' && item.event.type === 'error') {
+        logBuffer.push({
+          level: 'error',
+          source: 'core',
+          message: `session ${item.sessionId}: ${item.event.message}`,
+          data: { sessionId: item.sessionId, ...(item.event.code ? { code: item.event.code } : {}) },
+        });
+      } else if (item.stream === 'runtime' && item.event.type === 'prompt.submitted') {
+        logBuffer.push({
+          level: 'info',
+          source: 'core',
+          message: `prompt submitted on ${item.sessionId}`,
+          data: { sessionId: item.sessionId, turnId: item.event.turnId },
+        });
+      }
     }
-  })();
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.sync(() => {
+        logBridgeFailure(logBuffer, 'event log bridge stopped unexpectedly', cause);
+      }),
+    ),
+  );
 
+  Effect.runSync(Effect.forkScoped(loop.pipe(Effect.scoped)).pipe(Scope.provide(scope)));
+
+  let disposed = false;
   return () => {
-    stopped = true;
-    void iterator.return?.();
+    if (disposed) return Promise.resolve();
+    disposed = true;
+    return Effect.runPromise(Scope.close(scope, Exit.void)).then(
+      () => undefined,
+      () => undefined,
+    );
   };
 }
 

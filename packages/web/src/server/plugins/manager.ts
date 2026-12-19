@@ -36,6 +36,7 @@ import {
   PluginLifecycleManager,
   resolvePluginOrder,
 } from '@dirijen/web-sdk/server';
+import { Cause, Duration, Effect, Exit, Option, Scope } from 'effect';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import type { AuthService } from '../auth.ts';
 import type { ClientState } from '../client-state.ts';
@@ -47,6 +48,7 @@ import type { LogBuffer } from '../log-buffer.ts';
 import { importContainedModule, resolveContainedEntry } from '../shared/module-loader.ts';
 import { registerBlockFormatter, toMarkdown } from '../transcript-markdown.ts';
 import { discoverPlugins, type PluginSource } from './discovery.ts';
+import { type PluginBootHook, PluginBootHookError, PluginBootTimeoutError } from './errors.ts';
 import { createPluginEventBus, type PluginEventBus } from './events.ts';
 import { createPluginAuthService, createPluginClientState } from './readonly-ports.ts';
 import { createPluginScopedDb } from './scoped-db.ts';
@@ -79,6 +81,8 @@ export interface PluginManagerOptions {
   readonly priorityOverrides?: ReadonlyMap<string, number>;
   /** Optional instance-scoped plugin event bus (defaults to a fresh bus). */
   readonly pluginEvents?: PluginEventBus;
+  /** Maximum time a plugin `onLoad`/`onStart` hook may run before quarantine. */
+  readonly pluginHookTimeoutMs?: number;
 }
 
 export interface PluginRouteMountStage {
@@ -229,6 +233,21 @@ async function dispatchHonoStages(
   return undefined;
 }
 
+const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 15_000;
+
+function makeIdempotentDispose(dispose: () => void): () => void {
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    try {
+      dispose();
+    } catch {
+      // Cleanup from a failed/timed-out third-party plugin is best-effort.
+    }
+  };
+}
+
 export async function createPluginManager(options: PluginManagerOptions): Promise<PluginManager> {
   const discovered = await discoverPlugins(options.sources);
   const store = createSqlitePluginLifecycleStore(options.db);
@@ -267,6 +286,130 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
   const providers: PluginHarnessProvider[] = (options.harnessProviders ?? []).map((p) => ({
     id: String(p.id),
   }));
+  const pluginHookTimeoutMs = Math.max(
+    0,
+    Math.floor(options.pluginHookTimeoutMs ?? DEFAULT_PLUGIN_HOOK_TIMEOUT_MS),
+  );
+
+  // One child scope per plugin activation. Registrations add idempotent
+  // disposers to both the lifecycle manager (normal stop) and this scope
+  // (immediate rollback on a failed/timed-out boot). A closed scope rejects
+  // late registrations from a promise that outlived its timeout.
+  const activationStates = new Map<string, { open: boolean; scope: Scope.Closeable }>();
+
+  const closeActivation = async (pluginId: string): Promise<void> => {
+    const state = activationStates.get(pluginId);
+    if (state === undefined) return;
+    state.open = false;
+    await Effect.runPromise(Scope.close(state.scope, Exit.void)).catch(() => undefined);
+  };
+
+  const assertActivationOpen = (pluginId: string): void => {
+    const state = activationStates.get(pluginId);
+    if (state !== undefined && !state.open) {
+      throw new HttpError(409, 'INVALID_STATE', `plugin '${pluginId}' is no longer booting`);
+    }
+  };
+
+  /** Run one third-party boot stage in a bounded Effect and quarantine on failure. */
+  const runTimedStage = async <A>(
+    pluginId: string,
+    hook: PluginBootHook,
+    work: () => A | Promise<A>,
+  ): Promise<A> => {
+    const program = Effect.tryPromise({
+      try: async () => await work(),
+      catch: (cause) =>
+        new PluginBootHookError({
+          pluginId,
+          hook,
+          cause,
+          message: `plugin '${pluginId}' ${hook} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        }),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(pluginHookTimeoutMs),
+        orElse: () =>
+          Effect.fail(
+            new PluginBootTimeoutError({
+              pluginId,
+              hook,
+              timeoutMs: pluginHookTimeoutMs,
+              message: `plugin '${pluginId}' ${hook} timed out after ${pluginHookTimeoutMs}ms`,
+            }),
+          ),
+      }),
+    );
+    const exit = await Effect.runPromiseExit(program);
+    if (Exit.isSuccess(exit)) return exit.value;
+    await closeActivation(pluginId);
+    const expected = Cause.findErrorOption(exit.cause);
+    if (Option.isSome(expected)) {
+      const failure = expected.value;
+      options.logBuffer.push({
+        level: 'warn',
+        source: 'web',
+        message: `plugin '${pluginId}' ${hook} quarantined`,
+        data: {
+          reason: failure._tag,
+          hook: failure.hook,
+          ...(failure._tag === 'PluginBootTimeoutError' ? { timeoutMs: failure.timeoutMs } : {}),
+        },
+      });
+      throw failure;
+    }
+    options.logBuffer.push({
+      level: 'error',
+      source: 'web',
+      message: `plugin '${pluginId}' ${hook} crashed`,
+      data: { cause: Cause.pretty(exit.cause) },
+    });
+    throw Cause.squash(exit.cause);
+  };
+
+  /** Import a plugin module and wrap its boot hooks in isolated, bounded Effects. */
+  const loadTimedPluginModule = async (plugin: ResolvedPlugin): Promise<PluginServerModule | null> => {
+    await closeActivation(plugin.id);
+    const scope = await Effect.runPromise(Scope.make());
+    activationStates.set(plugin.id, { open: true, scope });
+    let module: PluginServerModule | null;
+    try {
+      module = await runTimedStage(plugin.id, 'load', () => loadServerModule(plugin));
+    } catch (error) {
+      await closeActivation(plugin.id);
+      throw error;
+    }
+    if (module === null) {
+      await closeActivation(plugin.id);
+      return null;
+    }
+
+    const originalOnLoad = module.onLoad;
+    const originalOnStart = module.onStart;
+    const originalOnStop = module.onStop;
+    return {
+      ...(originalOnLoad
+        ? {
+            onLoad: (ctx: PluginServerContext) =>
+              runTimedStage(plugin.id, 'onLoad', () => originalOnLoad.call(module, ctx)),
+          }
+        : {}),
+      ...(originalOnStart
+        ? {
+            onStart: (ctx: PluginServerContext) =>
+              runTimedStage(plugin.id, 'onStart', () => originalOnStart.call(module, ctx)),
+          }
+        : {}),
+      onStop: async (ctx: PluginServerContext) => {
+        try {
+          if (originalOnStop) await originalOnStop.call(module, ctx);
+        } finally {
+          await closeActivation(plugin.id);
+        }
+      },
+      ...(module.onSettingsChange ? { onSettingsChange: module.onSettingsChange } : {}),
+    };
+  };
 
   let manager: PluginLifecycleManager;
 
@@ -274,6 +417,17 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     const assertCap = (cap: PluginCapability, action: string): void => {
       const granted = manager.get(pluginId).grantedCaps;
       assertPluginCapability(pluginId, granted, cap, action);
+    };
+
+    const registerCleanup = (dispose: () => void): (() => void) => {
+      assertActivationOpen(pluginId);
+      const once = makeIdempotentDispose(dispose);
+      manager.onDispose(pluginId, once);
+      const state = activationStates.get(pluginId);
+      if (state !== undefined) {
+        Effect.runSync(Scope.addFinalizer(state.scope, Effect.sync(once)));
+      }
+      return once;
     };
 
     const rawScopedDb = createPluginScopedDb(options.db, pluginId);
@@ -298,6 +452,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
 
     const pluginHooks: ServerHookPipeline = {
       use(name, handler, hookOpts) {
+        assertActivationOpen(pluginId);
         if (!name.startsWith(`plugin.${pluginId}.`)) {
           assertCap('hooks:core', `register core hook '${name}'`);
         }
@@ -305,8 +460,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
           id: hookOpts?.id ?? `${pluginId}:${name}`,
           ...(hookOpts?.priority !== undefined ? { priority: hookOpts.priority } : {}),
         });
-        manager.onDispose(pluginId, dispose);
-        return dispose;
+        return registerCleanup(dispose);
       },
       run: hooks.run.bind(hooks),
       names: hooks.names.bind(hooks),
@@ -342,18 +496,25 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
         getManaged: (id) =>
           options.harnesses ? options.harnesses.get(id).catch(() => null) : Promise.resolve(null),
         registerProvider(provider) {
+          assertActivationOpen(pluginId);
           assertCap('harness:provider', 'register a harness provider');
           providers.push(provider);
           // The contribution is registered with CORE now (source `'plugin'`), and
           // the same disposer unregisters it on disable/reload/uninstall.
-          const disposeHarness = options.harnesses?.registerPluginProvider(pluginId, provider);
+          let disposeHarness: (() => void) | undefined;
+          try {
+            disposeHarness = options.harnesses?.registerPluginProvider(pluginId, provider);
+          } catch (error) {
+            const idx = providers.indexOf(provider);
+            if (idx >= 0) providers.splice(idx, 1);
+            throw error;
+          }
           const dispose = (): void => {
             const idx = providers.indexOf(provider);
             if (idx >= 0) providers.splice(idx, 1);
             disposeHarness?.();
           };
-          manager.onDispose(pluginId, dispose);
-          return dispose;
+          return registerCleanup(dispose);
         },
       },
       events: {
@@ -404,19 +565,20 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
         transcriptMarkdown: Object.freeze<PluginTranscriptMarkdown>({
           toMarkdown,
           registerFormatter: (type, formatter, fmtOpts) => {
+            assertActivationOpen(pluginId);
             assertCap('display:translate', `register transcript markdown formatter '${type}'`);
             const dispose = registerBlockFormatter(type, formatter, {
               layer: manager.get(pluginId).layer as 'user' | 'builtin',
               priority: fmtOpts?.priority ?? 10,
               pluginId,
             });
-            manager.onDispose(pluginId, dispose);
-            return dispose;
+            return registerCleanup(dispose);
           },
         }),
       },
       routes: {
         mount(path, subApp) {
+          assertActivationOpen(pluginId);
           const normalized = normalizePrefix(path);
           // A catch-all prefix would shadow every non-control-plane host route.
           // It is never needed for a plugin's own namespace and cannot be
@@ -447,12 +609,13 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
             app: wrapPluginSubApp(subApp),
           };
           stagedRoutes.push(stage);
-          manager.onDispose(pluginId, () => {
+          registerCleanup(() => {
             const idx = stagedRoutes.indexOf(stage);
             if (idx >= 0) stagedRoutes.splice(idx, 1);
           });
         },
         use(path, middleware) {
+          assertActivationOpen(pluginId);
           const normalized = normalizePrefix(path);
           if (isProtectedControlPlanePath(normalized, pluginId)) {
             throw new HttpError(
@@ -468,7 +631,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
           );
           const stage: PluginMiddlewareStage = { pluginId, path: normalized, middleware };
           stagedMiddleware.push(stage);
-          manager.onDispose(pluginId, () => {
+          registerCleanup(() => {
             const idx = stagedMiddleware.indexOf(stage);
             if (idx >= 0) stagedMiddleware.splice(idx, 1);
           });
@@ -480,7 +643,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
   manager = new PluginLifecycleManager([...resolution.order, ...resolution.errors], {
     contextFor,
     store,
-    loadServerModule,
+    loadServerModule: loadTimedPluginModule,
     hostApiVersion: `${CONTRACT_VERSION}.0.0`,
     safeMode: options.safeMode === true,
     onSettingsUpdated: pluginEvents.publishSettingsUpdated,
