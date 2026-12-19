@@ -16,6 +16,14 @@ import type {
   RunOptions,
 } from '@dirijen/protocol/adapter';
 import { DirijenError, ModelError } from '@dirijen/protocol/adapter';
+import { Cause, Effect, Exit, Option } from 'effect';
+import {
+  AcpHandshakeError,
+  type AcpHandshakeFailure,
+  AcpModelRejectedError,
+  AcpModelUnsupportedError,
+  AcpResumeError,
+} from '../errors.ts';
 import type { ModeLaunchSpec } from '../spec.ts';
 import {
   ACP_PROTOCOL_VERSION,
@@ -325,92 +333,176 @@ export function sessionStartedEvent(established: EstablishedSession, cwd: string
   } satisfies AgentEvent;
 }
 
-export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): Promise<EstablishedSession> {
-  const init = await rpc.request('initialize', {
-    protocolVersion: ACP_PROTOCOL_VERSION,
-    clientCapabilities: {
-      fs: { readTextFile: true, writeTextFile: true },
-      // ACP compaction updates are ID-addressed and replayable; opting in gives
-      // us real start/outcome frames instead of a vendor-specific info marker.
-      session: { compaction: {} },
-      // A form channel: only when this wrapper declared how to show one, because
-      // the agent blocks on the answer.
-      ...(opts.elicitation ? { elicitation: opts.elicitation } : {}),
-      // Extensions the wrapper's spec asked for, in the agent's own vocabulary.
-      ...(opts.clientMeta ? { _meta: opts.clientMeta } : {}),
-    },
+function handshakeFailureToError(error: AcpHandshakeFailure): Error {
+  switch (error._tag) {
+    case 'AcpHandshakeError':
+      if (error.cause instanceof DirijenError) return error.cause;
+      return new DirijenError(
+        'ADAPTER_FAILED',
+        error.cause instanceof Error ? error.cause.message : String(error.cause),
+      );
+    case 'AcpResumeError':
+      if (error.cause instanceof DirijenError) return error.cause;
+      return new DirijenError(
+        'ADAPTER_FAILED',
+        error.cause instanceof Error ? error.cause.message : String(error.cause),
+      );
+    case 'AcpModelUnsupportedError':
+      if (error.cause instanceof ModelError) return error.cause;
+      return new ModelError(
+        'MODEL_UNSUPPORTED',
+        error.cause instanceof Error ? error.cause.message : String(error.cause),
+      );
+    case 'AcpModelRejectedError':
+      if (error.cause instanceof ModelError) return error.cause;
+      return new ModelError(
+        'MODEL_REJECTED',
+        error.cause instanceof Error ? error.cause.message : String(error.cause),
+      );
+  }
+}
+
+/** Effect pipeline for ACP session setup; expected failures stay typed. */
+export function establishSessionEffect(
+  rpc: RpcClient,
+  opts: HandshakeOptions,
+): Effect.Effect<EstablishedSession, AcpHandshakeFailure> {
+  return Effect.gen(function* () {
+    const init = yield* Effect.tryPromise({
+      try: () =>
+        rpc.request('initialize', {
+          protocolVersion: ACP_PROTOCOL_VERSION,
+          clientCapabilities: {
+            fs: { readTextFile: true, writeTextFile: true },
+            // ACP compaction updates are ID-addressed and replayable; opting in gives
+            // us real start/outcome frames instead of a vendor-specific info marker.
+            session: { compaction: {} },
+            // A form channel: only when this wrapper declared how to show one, because
+            // the agent blocks on the answer.
+            ...(opts.elicitation ? { elicitation: opts.elicitation } : {}),
+            // Extensions the wrapper's spec asked for, in the agent's own vocabulary.
+            ...(opts.clientMeta ? { _meta: opts.clientMeta } : {}),
+          },
+        }),
+      catch: (cause) => new AcpHandshakeError({ phase: 'initialize', cause }),
+    });
+    const negotiated = negotiatedCapabilities(init.result);
+    yield* Effect.try({
+      try: () => {
+        assertMcpTransports(opts.mcpServers, negotiated);
+      },
+      catch: (cause) => new AcpHandshakeError({ phase: 'initialize', cause }),
+    });
+
+    const reply = yield* Effect.tryPromise({
+      try: () => openSession(rpc, opts, negotiated, mcpServersToAcp(opts.mcpServers)),
+      catch: (cause) =>
+        opts.resume || opts.fork
+          ? new AcpResumeError({ phase: opts.fork ? 'fork' : 'resume', cause })
+          : new AcpHandshakeError({ phase: 'openSession', cause }),
+    });
+    const result = asRecord(reply.result);
+    const sessionId = String(result?.['sessionId'] ?? opts.resume ?? opts.fork ?? '');
+    if (!sessionId) {
+      return yield* Effect.fail(
+        new AcpHandshakeError({
+          phase: 'openSession',
+          cause: new DirijenError('ADAPTER_FAILED', 'ACP session could not be established'),
+        }),
+      );
+    }
+
+    const offered = opts.models?.fromHandshake?.(reply.result) ?? { available: [] };
+
+    // The generic config options, with the spec's exclusions. The thought
+    // option among them is this model's effort setting: its id is what every
+    // later effort switch is addressed to, and a model switch may repoint it.
+    const map = opts.mapConfigOptions ?? defaultMapConfigOptions;
+    let configOptions = map(reply.result);
+    let thoughtOption = thoughtConfigOption(configOptions);
+    const adopt = (source: unknown): void => {
+      const adopted = adoptedConfigOptions(source, map);
+      if (adopted !== undefined) {
+        configOptions = adopted;
+        thoughtOption = thoughtConfigOption(adopted);
+      }
+    };
+
+    const modelReply = yield* Effect.tryPromise({
+      try: () => applyModel(rpc, opts, sessionId),
+      catch: (cause) => {
+        const model = opts.model ?? '';
+        return cause instanceof ModelError && cause.code === 'MODEL_UNSUPPORTED'
+          ? new AcpModelUnsupportedError({ model, cause })
+          : new AcpModelRejectedError({ model, cause });
+      },
+    });
+    adopt(modelReply);
+    if (opts.model !== undefined && adoptedConfigOptions(modelReply, map) === undefined) {
+      // The switch answered with no refreshed options (some harnesses answer
+      // `{}`): the thought option still in hand describes the PREVIOUS model —
+      // its id and levels may not exist on this one. Drop it rather than
+      // address the effort switch to a stale option; a later
+      // `config_options_update` re-teaches it when the harness sends one.
+      thoughtOption = undefined;
+      configOptions = configOptions.filter((option) => option.category !== 'thought');
+    }
+
+    // Effort after model: which levels exist is a property of the model just
+    // applied. No thought option advertised — or one whose choices do not
+    // include the requested level (a selection learned under another model) —
+    // means this model has no such adjustable level here: leave it (flagged
+    // for a notice), never fail the turn. A level the option DOES advertise
+    // but the harness rejects still fails setup loudly, in `applyEffort`.
+    let effortUnsupported = false;
+    if (opts.effort !== undefined) {
+      const offeredLevels = thoughtOption?.choices;
+      const notOffered =
+        offeredLevels !== undefined &&
+        offeredLevels.length > 0 &&
+        !offeredLevels.some((choice) => choice.value === opts.effort);
+      const effortOptionId = thoughtOption?.id;
+      const effort = opts.effort;
+      if (effortOptionId !== undefined && !notOffered) {
+        const effortResult = yield* Effect.tryPromise({
+          try: () => applyEffort(rpc, sessionId, effort, effortOptionId),
+          catch: (cause) => new AcpHandshakeError({ phase: 'effort', cause }),
+        });
+        adopt(effortResult);
+      } else {
+        effortUnsupported = true;
+      }
+    }
+
+    // The modes the agent offers, in ITS vocabulary: the only honest source, since
+    // our canonical ids (`ask`, `bypass`) are not ones an agent will accept.
+    const offeredModes = modesFromSession(result?.['modes']);
+    yield* Effect.tryPromise({
+      try: () => applyMode(rpc, opts, sessionId, offeredModes),
+      catch: (cause) => new AcpHandshakeError({ phase: 'mode', cause }),
+    });
+    const rawCurrent = asRecord(result?.['modes'])?.['currentModeId'];
+
+    return {
+      sessionId,
+      result,
+      negotiated,
+      activeModel: opts.model ?? offered.current,
+      availableModels: offered.available,
+      offeredModes,
+      ...(opts.extraModes && opts.extraModes.length > 0 ? { extraModes: opts.extraModes } : {}),
+      currentMode: typeof rawCurrent === 'string' ? rawCurrent : undefined,
+      configOptions,
+      ...(thoughtOption?.id !== undefined ? { thoughtOptionId: thoughtOption.id } : {}),
+      effortUnsupported,
+    };
   });
-  const negotiated = negotiatedCapabilities(init.result);
-  assertMcpTransports(opts.mcpServers, negotiated);
+}
 
-  const reply = await openSession(rpc, opts, negotiated, mcpServersToAcp(opts.mcpServers));
-  const result = asRecord(reply.result);
-  const sessionId = String(result?.['sessionId'] ?? opts.resume ?? opts.fork ?? '');
-  if (!sessionId) throw new DirijenError('ADAPTER_FAILED', 'ACP session could not be established');
-
-  const offered = opts.models?.fromHandshake?.(reply.result) ?? { available: [] };
-
-  // The generic config options, with the spec's exclusions. The thought
-  // option among them is this model's effort setting: its id is what every
-  // later effort switch is addressed to, and a model switch may repoint it.
-  const map = opts.mapConfigOptions ?? defaultMapConfigOptions;
-  let configOptions = map(reply.result);
-  let thoughtOption = thoughtConfigOption(configOptions);
-  const adopt = (source: unknown): void => {
-    const adopted = adoptedConfigOptions(source, map);
-    if (adopted !== undefined) {
-      configOptions = adopted;
-      thoughtOption = thoughtConfigOption(adopted);
-    }
-  };
-
-  const modelReply = await applyModel(rpc, opts, sessionId);
-  adopt(modelReply);
-  if (opts.model !== undefined && adoptedConfigOptions(modelReply, map) === undefined) {
-    // The switch answered with no refreshed options (some harnesses answer
-    // `{}`): the thought option still in hand describes the PREVIOUS model —
-    // its id and levels may not exist on this one. Drop it rather than
-    // address the effort switch to a stale option; a later
-    // `config_options_update` re-teaches it when the harness sends one.
-    thoughtOption = undefined;
-    configOptions = configOptions.filter((option) => option.category !== 'thought');
-  }
-
-  // Effort after model: which levels exist is a property of the model just
-  // applied. No thought option advertised — or one whose choices do not
-  // include the requested level (a selection learned under another model) —
-  // means this model has no such adjustable level here: leave it (flagged
-  // for a notice), never fail the turn. A level the option DOES advertise
-  // but the harness rejects still fails setup loudly, in `applyEffort`.
-  let effortUnsupported = false;
-  if (opts.effort !== undefined) {
-    const offered = thoughtOption?.choices;
-    const notOffered =
-      offered !== undefined && offered.length > 0 && !offered.some((c) => c.value === opts.effort);
-    if (thoughtOption !== undefined && !notOffered) {
-      adopt(await applyEffort(rpc, sessionId, opts.effort, thoughtOption.id));
-    } else {
-      effortUnsupported = true;
-    }
-  }
-
-  // The modes the agent offers, in ITS vocabulary: the only honest source, since
-  // our canonical ids (`ask`, `bypass`) are not ones an agent will accept.
-  const offeredModes = modesFromSession(result?.['modes']);
-  await applyMode(rpc, opts, sessionId, offeredModes);
-  const rawCurrent = asRecord(result?.['modes'])?.['currentModeId'];
-
-  return {
-    sessionId,
-    result,
-    negotiated,
-    activeModel: opts.model ?? offered.current,
-    availableModels: offered.available,
-    offeredModes,
-    ...(opts.extraModes && opts.extraModes.length > 0 ? { extraModes: opts.extraModes } : {}),
-    currentMode: typeof rawCurrent === 'string' ? rawCurrent : undefined,
-    configOptions,
-    ...(thoughtOption?.id !== undefined ? { thoughtOptionId: thoughtOption.id } : {}),
-    effortUnsupported,
-  };
+export async function establishSession(rpc: RpcClient, opts: HandshakeOptions): Promise<EstablishedSession> {
+  const exit = await Effect.runPromiseExit(establishSessionEffect(rpc, opts));
+  if (Exit.isSuccess(exit)) return exit.value;
+  const expected = Cause.findErrorOption(exit.cause);
+  if (Option.isSome(expected)) throw handshakeFailureToError(expected.value);
+  throw Cause.squash(exit.cause);
 }
