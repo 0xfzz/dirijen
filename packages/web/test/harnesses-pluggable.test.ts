@@ -614,4 +614,49 @@ test('discoverHarnesses falls back to host root for builtin adapters when launch
   const discovered = await discoverHarnesses([], { cwd: externalCwd });
   const builtins = discovered.filter((entry) => entry.source === 'builtin');
   assert.ok(builtins.length > 0, 'shipped builtin adapters must still be discovered outside the host repo');
+  assert.ok(
+    builtins.every((entry) => entry.manifest !== null),
+    'builtin discovery must only include adapter-* packages that declare a manifest (skipping utility libraries)',
+  );
+  assert.equal(
+    builtins.some((entry) => entry.id === 'utils'),
+    false,
+    'shared helper package adapter-utils must not be discovered as a harness',
+  );
+});
+
+test('discoverHarnesses skips builtin adapter-* packages without a manifest', async (t) => {
+  const fakeRoot = await mkdtemp(join(tmpdir(), 'dirijen-builtin-manifest-'));
+  t.after(() => rm(fakeRoot, { recursive: true, force: true }));
+
+  const helperDir = join(fakeRoot, 'packages', 'adapter-helpers');
+  const validDir = join(fakeRoot, 'packages', 'adapter-valid');
+  await mkdir(join(helperDir, 'src'), { recursive: true });
+  await mkdir(join(validDir, 'src'), { recursive: true });
+  await writeFile(
+    join(helperDir, 'package.json'),
+    JSON.stringify({ name: '@dirijen/adapter-helpers', main: './src/index.ts' }),
+  );
+  await writeFile(join(helperDir, 'src', 'index.ts'), 'export const helper = () => 1;\n');
+  await writeFile(
+    join(validDir, 'package.json'),
+    JSON.stringify({ name: '@dirijen/adapter-valid', main: './src/index.ts' }),
+  );
+  await writeFile(
+    join(validDir, 'dirijen.adapter.json'),
+    JSON.stringify({
+      id: 'valid',
+      displayName: 'Valid Harness',
+      contractVersion: 2,
+      entry: './src/index.ts',
+    }),
+  );
+  await writeFile(join(validDir, 'src', 'index.ts'), 'export const createAdapter = () => null;\n');
+
+  const discovered = await discoverHarnesses([], { cwd: fakeRoot });
+  const builtins = discovered.filter((entry) => entry.source === 'builtin');
+  assert.deepEqual(
+    builtins.map((entry) => entry.id),
+    ['valid'],
+  );
 });

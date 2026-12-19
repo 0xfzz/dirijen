@@ -225,10 +225,18 @@ function isWrapperPackageName(name: string): boolean {
   return name.startsWith('adapter-');
 }
 
-/** A package that ships as documentation/sample, never as a registerable wrapper. */
-async function isExamplePackage(dir: string): Promise<boolean> {
-  const pkg = await readJson(join(dir, 'package.json'));
-  return isRecord(pkg) && pkg['dirijenExample'] === true;
+/**
+ * A shipped `adapter-*` package is a registerable wrapper only when it declares
+ * a valid adapter manifest (`dirijen.adapter.json` or `package.json#dirijenAdapter`)
+ * and does not opt out via `"dirijenExample": true`.
+ *
+ * Checking for a manifest keeps shared library packages (e.g. helper toolkits
+ * under `packages/adapter-*`) from being discovered as broken harnesses.
+ */
+async function isBuiltinAdapterPackage(dir: string): Promise<boolean> {
+  const { manifest, pkg } = await readAdapterManifest(dir);
+  if (pkg?.['dirijenExample'] === true) return false;
+  return manifest !== null;
 }
 
 /**
@@ -244,14 +252,14 @@ async function builtinCandidates(root: string): Promise<string[]> {
   for (const entry of await readdir(packages, { withFileTypes: true }).catch(() => [])) {
     if (!entry.isDirectory() || !isWrapperPackageName(entry.name)) continue;
     const dir = join(packages, entry.name);
-    if (await isExamplePackage(dir)) continue;
+    if (!(await isBuiltinAdapterPackage(dir))) continue;
     dirs.push(dir);
   }
   const scoped = join(root, 'node_modules', '@dirijen');
   for (const entry of await readdir(scoped, { withFileTypes: true }).catch(() => [])) {
     if (!isWrapperPackageName(entry.name)) continue;
     const dir = join(scoped, entry.name);
-    if (await isExamplePackage(dir)) continue;
+    if (!(await isBuiltinAdapterPackage(dir))) continue;
     dirs.push(dir);
   }
   return dirs;
