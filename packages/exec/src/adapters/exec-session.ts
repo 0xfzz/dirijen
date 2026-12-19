@@ -14,21 +14,15 @@ import {
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/protocol/adapter';
+import { Cause, Duration, Effect, Exit, Option, Scope } from 'effect';
+import { type ExecControlFailure, ExecControlRefusedError, ExecControlTimeoutError } from '../errors.ts';
 import type { ExecAdapterSpec, Line } from '../spec.ts';
 import { type ExecProcess, openExecProcess } from '../transport/exec-process.ts';
 import { safeMapLine } from '../transport/spawn-exec.ts';
-import {
-  buildLaunch,
-  compileRules,
-  type Launch,
-  mcpServerConfig,
-  removeStagedFiles,
-  stageJsonFile,
-} from './common.ts';
+import { buildLaunch, compileRules, mcpServerConfig, removeStagedFiles, stageJsonFile } from './common.ts';
 
 /** How long a control request waits for its answer before the operation fails. */
 const CONTROL_REPLY_MS = 10_000;
-const CONTROL_TIMEOUT = Symbol('control-timeout');
 
 export interface OpenExecSessionOptions {
   /** Override how long control requests (`setModel`, `setMode`) wait for a reply. */
@@ -44,28 +38,44 @@ export async function openExecSession(
   const frames = spec.session;
   if (!frames) throw new DirijenError('ADAPTER_INVALID', `adapter '${spec.id}' declares no session`);
 
-  // A payload flag that takes a FILE is staged before the argv is built and removed
-  // on `close()`, exactly as the one-turn `run()` path does. Inline JSON would put the
-  // MCP document — env secrets included — on the command line, visible in `ps`.
-  const stagedPaths: string[] = [];
-  const staged: { mcpConfig?: string } = {};
-  if (spec.launch.mcpConfig?.file === 'json' && launch.mcpServers?.length) {
-    staged.mcpConfig = await stageJsonFile(ctx, { mcpServers: mcpServerConfig(launch.mcpServers) }, 'mcp');
-    stagedPaths.push(staged.mcpConfig);
-  }
+  // One scope owns both cleanup obligations (staged MCP config + child process).
+  // Acquisition failures close it immediately; `close()` closes it later in
+  // reverse order (process stopped, then staged secrets removed).
+  const scope = await Effect.runPromise(Scope.make());
+  const closeScope = (): Promise<void> => Effect.runPromise(Scope.close(scope, Exit.void));
 
-  let built: Launch;
+  let staged: { mcpConfig?: string };
   let process: ExecProcess;
   try {
-    built = buildLaunch(spec, { ...launch, prompt: '' }, staged, 'session');
-    process = openExecProcess(ctx, {
-      argv: built.argv,
-      cwd: launch.cwd,
-      ...(launch.env !== undefined ? { env: launch.env } : {}),
-      onStderr: (line) => ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
-    });
+    staged = {};
+    if (spec.launch.mcpConfig?.file === 'json' && launch.mcpServers?.length) {
+      const path = await Effect.runPromise(
+        Effect.acquireRelease(
+          Effect.tryPromise(() =>
+            stageJsonFile(ctx, { mcpServers: mcpServerConfig(launch.mcpServers ?? []) }, 'mcp'),
+          ),
+          (stagedPath) => Effect.promise(() => removeStagedFiles(ctx, [stagedPath])),
+        ).pipe(Scope.provide(scope)),
+      );
+      staged.mcpConfig = path;
+    }
+
+    const built = buildLaunch(spec, { ...launch, prompt: '' }, staged, 'session');
+    process = await Effect.runPromise(
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          openExecProcess(ctx, {
+            argv: built.argv,
+            cwd: launch.cwd,
+            ...(launch.env !== undefined ? { env: launch.env } : {}),
+            onStderr: (line) => ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
+          }),
+        ),
+        (opened) => Effect.promise(() => opened.stop()),
+      ).pipe(Scope.provide(scope)),
+    );
   } catch (error) {
-    await removeStagedFiles(ctx, stagedPaths);
+    await closeScope().catch(() => undefined);
     throw error;
   }
 
@@ -98,31 +108,62 @@ export async function openExecSession(
     process.write(JSON.stringify(frame(id)));
     const answered = frames.response;
     if (!answered) return;
-    const deadline = ctx.clock.now() + controlTimeoutMs;
-    while (ctx.clock.now() < deadline) {
-      const remaining = deadline - ctx.clock.now();
-      if (remaining <= 0) break;
-      const ac = new AbortController();
-      let line: string | null | typeof CONTROL_TIMEOUT;
-      try {
-        line = await Promise.race<string | null | typeof CONTROL_TIMEOUT>([
-          nextLine(),
-          ctx.sleep(remaining, ac.signal).then(
-            () => CONTROL_TIMEOUT,
-            () => CONTROL_TIMEOUT,
-          ),
-        ]);
-      } finally {
-        ac.abort();
+
+    const waitForAnswer = Effect.gen(function* () {
+      for (;;) {
+        const line = yield* Effect.tryPromise({
+          try: () => nextLine(),
+          catch: () =>
+            new ExecControlTimeoutError({
+              harnessName: spec.name,
+              label,
+              timeoutMs: controlTimeoutMs,
+            }),
+        });
+        if (line === null) {
+          return yield* Effect.fail(
+            new ExecControlTimeoutError({
+              harnessName: spec.name,
+              label,
+              timeoutMs: controlTimeoutMs,
+            }),
+          );
+        }
+        const parsed = safeParse(line);
+        if (parsed === undefined) continue;
+        const verdict = answered(parsed, id);
+        if (verdict === true) return;
+        if (verdict === false) {
+          return yield* Effect.fail(new ExecControlRefusedError({ harnessName: spec.name, label }));
+        }
       }
-      if (line === CONTROL_TIMEOUT || line === null) break;
-      const parsed = safeParse(line);
-      if (parsed === undefined) continue;
-      const verdict = answered(parsed, id);
-      if (verdict === true) return;
-      if (verdict === false) throw new DirijenError('INVALID_STATE', `${spec.name} refused ${label}`);
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(controlTimeoutMs),
+        orElse: () =>
+          Effect.fail(
+            new ExecControlTimeoutError({
+              harnessName: spec.name,
+              label,
+              timeoutMs: controlTimeoutMs,
+            }),
+          ),
+      }),
+    );
+
+    const exit = await Effect.runPromiseExit(waitForAnswer);
+    if (Exit.isSuccess(exit)) return;
+    const expected = Cause.findErrorOption(exit.cause);
+    if (Option.isSome(expected)) {
+      const failure: ExecControlFailure = expected.value;
+      switch (failure._tag) {
+        case 'ExecControlTimeoutError':
+          throw new DirijenError('INVALID_STATE', `${spec.name} did not answer ${label} in time`);
+        case 'ExecControlRefusedError':
+          throw new DirijenError('INVALID_STATE', `${spec.name} refused ${label}`);
+      }
     }
-    throw new DirijenError('INVALID_STATE', `${spec.name} did not answer ${label} in time`);
+    throw Cause.squash(exit.cause);
   };
 
   return {
@@ -193,8 +234,7 @@ export async function openExecSession(
     },
 
     async close() {
-      await process.stop();
-      await removeStagedFiles(ctx, stagedPaths);
+      await closeScope();
     },
   };
 }
