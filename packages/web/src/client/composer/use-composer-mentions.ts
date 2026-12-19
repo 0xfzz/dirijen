@@ -14,10 +14,13 @@ function findExistingReference(
   references: readonly PromptReference[],
   incoming: PromptReference,
 ): PromptReference | undefined {
-  if (incoming.kind === 'session') {
+  if (incoming.kind === 'agent-profile') {
+    return undefined;
+  }
+  if (incoming.kind === 'session' || incoming.kind === 'agent-session') {
     const incomingId = incoming.sessionId?.trim();
     if (!incomingId) return undefined;
-    return references.find((item) => item.kind === 'session' && item.sessionId === incomingId);
+    return references.find((item) => item.kind === incoming.kind && item.sessionId === incomingId);
   }
   return references.find(
     (item) =>
@@ -134,10 +137,27 @@ export function useComposerMentions(
    * token is inserted at the caret.
    */
   const registerPromptReference = useCallback(
-    (incoming: PromptReference): void => {
-      if (findExistingReference(referencesRef.current, incoming) !== undefined) return;
+    (incoming: PromptReference): PromptReference => {
+      const existing = findExistingReference(referencesRef.current, incoming);
+      if (existing !== undefined) return existing;
       const nextRef = uniqueReference(referencesRef.current, incoming);
       updateReferences([...referencesRef.current, nextRef]);
+      return nextRef;
+    },
+    [updateReferences],
+  );
+
+  const updatePromptReference = useCallback(
+    (id: string, updater: (reference: PromptReference) => PromptReference): void => {
+      const current = referencesRef.current;
+      const index = current.findIndex((item) => item.id === id);
+      if (index < 0) return;
+      const existing = current[index];
+      if (existing === undefined) return;
+      const updated = updater(existing);
+      const next = [...current];
+      next[index] = { ...updated, id: existing.id, token: existing.token };
+      updateReferences(next);
     },
     [updateReferences],
   );
@@ -260,6 +280,7 @@ export function useComposerMentions(
     addPromptReference,
     insertReferenceAt,
     registerPromptReference,
+    updatePromptReference,
     removePromptReference,
     pruneMissingReferences,
     reorderPromptReferences,

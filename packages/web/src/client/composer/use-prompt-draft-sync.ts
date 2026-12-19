@@ -128,11 +128,11 @@ export function usePromptDraftSync({
 
   const focusWithCaret = useCallback(
     (nextText: string, nextCaret: number): void => {
+      commitDraftText(nextText);
       const el = textareaRef.current;
       if (el !== null && !isTextarea(el)) {
         el.setSelectionRange(nextCaret, nextCaret);
       }
-      commitDraftText(nextText);
       setCursorPos(nextCaret);
       requestAnimationFrame(() => {
         const current = textareaRef.current;
@@ -268,7 +268,12 @@ export function usePromptDraftSync({
         return true;
       }
 
-      if (event.key === 'ArrowDown' && historyIndexRef.current >= 0) {
+      if (
+        event.key === 'ArrowDown' &&
+        historyIndexRef.current >= 0 &&
+        caret === text.length &&
+        selEnd === text.length
+      ) {
         event.preventDefault();
         const nextIdx = historyIndexRef.current - 1;
         historyIndexRef.current = nextIdx;

@@ -1,5 +1,5 @@
 import type { TextBufferCapability } from '@dirijen/web-sdk/client';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 
 /**
  * What a text buffer surface must provide for the shared capability.
@@ -37,20 +37,24 @@ function selectionOf(
 
 /** One `TextBufferCapability` implementation for every composer-shaped surface. */
 export function useTextBufferCapability(binding: TextBufferBinding): TextBufferCapability {
-  const { text, element, getSelection, setText, submit } = binding;
+  const latestRef = useRef(binding);
+  latestRef.current = binding;
 
   return useMemo<TextBufferCapability>(
     () => ({
       getSnapshot: () => {
+        const { text, element, getSelection } = latestRef.current;
         const { start, end } = selectionOf(text, element, getSelection);
         return { text, selectionStart: start, selectionEnd: end };
       },
-      replace: (next) => setText(next, next.length),
+      replace: (next) => latestRef.current.setText(next, next.length),
       insertAtCursor: (chunk) => {
+        const { text, element, getSelection, setText } = latestRef.current;
         const { start, end } = selectionOf(text, element, getSelection);
         setText(`${text.slice(0, start)}${chunk}${text.slice(end)}`, start + chunk.length);
       },
       append: (chunk) => {
+        const { text, setText } = latestRef.current;
         // A multi-line chunk needs a newline, not a space: pasting a block prompt
         // after existing text would otherwise merge the first line into it.
         const needsBreak = text.trim() !== '' && !/[\s\n]$/.test(text);
@@ -58,9 +62,9 @@ export function useTextBufferCapability(binding: TextBufferBinding): TextBufferC
         const next = `${text}${separator}${chunk}`;
         setText(next, next.length);
       },
-      submit,
-      focus: () => element?.focus(),
+      submit: (opts) => latestRef.current.submit(opts),
+      focus: () => latestRef.current.element?.focus(),
     }),
-    [text, element, getSelection, setText, submit],
+    [],
   );
 }

@@ -1,6 +1,8 @@
 import type { AdapterInfo, AdapterNativeResponse, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi, WireClient } from '@dirijen/web-sdk/client';
 import {
+  Alert,
+  AlertDescription,
   Badge,
   Button,
   Dialog,
@@ -13,7 +15,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime, shortPath } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { useEffect, useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import { sessionKnownTitle } from '../sidebar/session-title.ts';
 import {
@@ -87,11 +89,17 @@ function SessionMentionPanel({
   const [baseHits, setBaseHits] = useState<SessionSearchHit[]>([]);
   const [searchHits, setSearchHits] = useState<SessionSearchHit[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retryNonce forces a re-fetch
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setSearchHits(null);
+    setError(null);
     let live = true;
     setLoading(true);
 
@@ -131,11 +139,16 @@ function SessionMentionPanel({
       setBaseHits(merged);
     };
 
-    void loadAll();
+    void loadAll().catch((err: unknown) => {
+      if (live) {
+        setLoading(false);
+        setError(err instanceof Error ? err.message : 'Could not load sessions.');
+      }
+    });
     return () => {
       live = false;
     };
-  }, [client, open]);
+  }, [client, open, retryNonce]);
 
   useEffect(() => {
     if (!open) return;
@@ -172,27 +185,95 @@ function SessionMentionPanel({
   const displayedHits =
     query.trim() === '' ? baseHits : (searchHits ?? filterLocalHits(baseHits, query.trim()));
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset active option when the result set or query changes
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [displayedHits.length, query]);
+
+  useEffect(() => {
+    if (activeIndex >= displayedHits.length) setActiveIndex(Math.max(0, displayedHits.length - 1));
+  }, [activeIndex, displayedHits.length]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll active option into view
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
+
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'ArrowDown' && displayedHits.length > 0) {
+      event.preventDefault();
+      setActiveIndex((prev) => Math.min(displayedHits.length - 1, prev + 1));
+      return;
+    }
+    if (event.key === 'ArrowUp' && displayedHits.length > 0) {
+      event.preventDefault();
+      setActiveIndex((prev) => Math.max(0, prev - 1));
+      return;
+    }
+    if (event.key === 'Enter') {
+      const hit = displayedHits[activeIndex];
+      if (hit !== undefined) {
+        const reference = buildSessionPromptReference(hit);
+        if (reference !== null) {
+          event.preventDefault();
+          onSelect(reference);
+        }
+      }
+    }
+  };
+
   return (
     <div className="space-y-2.5">
       <SearchInput
         value={query}
         onValueChange={setQuery}
+        onKeyDown={handleSearchKeyDown}
         placeholder="Search sessions across harnesses…"
         aria-label="Search sessions to mention"
+        aria-autocomplete="list"
+        aria-controls="session-mention-listbox"
+        aria-activedescendant={
+          displayedHits[activeIndex] !== undefined
+            ? `session-mention-option-${displayedHits[activeIndex].sessionId}`
+            : undefined
+        }
         clearLabel="Clear session search"
-        className="h-8 text-ui-xs"
+        className="h-8 text-ui-xs touch-or-compact:text-ui-xl"
       />
 
-      <div className="max-h-72 overflow-y-auto rounded-lg border border-border/60 bg-background/60">
+      <div
+        ref={listRef}
+        aria-live="polite"
+        className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-background/60"
+      >
         {loading && displayedHits.length === 0 ? (
           <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">Loading sessions…</div>
+        ) : error !== null ? (
+          <Alert variant="destructive" className="py-2">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">
+              <span className="min-w-0 flex-1 break-words">{error}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setRetryNonce((value) => value + 1)}
+              >
+                Retry
+              </Button>
+            </AlertDescription>
+          </Alert>
         ) : displayedHits.length === 0 ? (
           <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">
             No matching sessions found.
           </div>
         ) : (
-          <ul className="divide-y divide-border/40">
-            {displayedHits.map((hit) => {
+          <div
+            id="session-mention-listbox"
+            role="listbox"
+            aria-label="Sessions to mention"
+            className="divide-y divide-border/40"
+          >
+            {displayedHits.map((hit, index) => {
               const isNative = hit.sessionId.startsWith('native:');
               const label =
                 hit.title?.trim() || (isNative ? hit.nativeId?.trim() : undefined) || hit.sessionId;
@@ -200,20 +281,29 @@ function SessionMentionPanel({
               const subDetail = hit.snippets?.[0]?.excerpt.trim() || (hit.cwd ? shortPath(hit.cwd, 3) : '');
               const age = formatRelativeTime(hit.updatedAt);
               const isActive = activeSession !== undefined && hit.sessionId === activeSession.id;
+              const active = index === activeIndex;
               return (
-                <li key={hit.sessionId}>
+                <div key={hit.sessionId}>
                   <Button
+                    id={`session-mention-option-${hit.sessionId}`}
                     type="button"
                     variant="ghost"
                     size="sm"
+                    role="option"
+                    aria-selected={active}
+                    data-active={active ? 'true' : undefined}
                     data-ui="session-mention-option"
                     data-session-id={hit.sessionId}
+                    onMouseMove={() => {
+                      if (!active) setActiveIndex(index);
+                    }}
                     onClick={() => {
                       const reference = buildSessionPromptReference(hit);
                       if (reference !== null) onSelect(reference);
                     }}
                     className={cn(
                       'h-auto w-full items-center justify-between gap-2 rounded-none px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-accent/50',
+                      active ? 'bg-accent/50' : '',
                     )}
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -251,10 +341,10 @@ function SessionMentionPanel({
                       {age !== '' ? <span className="text-ui-2xs text-muted-foreground">{age}</span> : null}
                     </span>
                   </Button>
-                </li>
+                </div>
               );
             })}
-          </ul>
+          </div>
         )}
       </div>
     </div>
@@ -273,10 +363,10 @@ export function SessionMentionDialog({
       id="dialog.mentionSession"
       props={{ open, onOpenChange, client, activeSession, onSelectSession }}
       fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Mention session">
+        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Recall session">
           <DialogHeader>
-            <DialogTitle className="flex-1">Mention session</DialogTitle>
-            <DialogClose label="Close mention session" onClick={() => onOpenChange(false)} />
+            <DialogTitle className="flex-1">Recall session</DialogTitle>
+            <DialogClose label="Close recall session" onClick={() => onOpenChange(false)} />
           </DialogHeader>
           <DialogBody>
             <SessionMentionPanel

@@ -1,5 +1,6 @@
 import {
   composePromptTitle,
+  type MessageCoordinationTarget,
   type MessagePromptReference,
   type MessageSessionMention,
   orderPromptReferences,
@@ -14,6 +15,7 @@ import { useToast } from '@dirijen/web-sdk/ui';
 import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
 import { useCallback, useState } from 'react';
 import { useSessionSync } from '../hooks/app-context.tsx';
+import { extractCoordinationTargets } from '../lib/preflight.ts';
 import { rememberSessionTitle } from '../sidebar/session-title.ts';
 import { type Refusal, refusalOf } from '../thread/controls/refusal.tsx';
 import { sessionReferenceOf } from './completion-logic.ts';
@@ -24,6 +26,7 @@ export interface OptimisticPromptMeta {
   readonly displayText?: string | undefined;
   readonly sessionMentions?: readonly MessageSessionMention[] | undefined;
   readonly promptReferences?: readonly MessagePromptReference[] | undefined;
+  readonly coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   readonly syntheticText?: boolean | undefined;
 }
 
@@ -33,7 +36,14 @@ function extractPromptReferences(
 ): MessagePromptReference[] {
   const out: MessagePromptReference[] = [];
   for (const ref of references) {
-    if (ref.kind === 'session') continue;
+    if (
+      ref.kind !== 'file' &&
+      ref.kind !== 'directory' &&
+      ref.kind !== 'selection' &&
+      ref.kind !== 'git-diff'
+    ) {
+      continue;
+    }
     const rel = relativeReferencePath(ref.path, cwd);
     out.push({
       id: ref.id,
@@ -237,7 +247,9 @@ export function useComposerSubmit({
           const orderedRefs = orderPromptReferences(titleSeedText, nextReferences);
           const sessionMentions = extractSessionMentions(orderedRefs);
           const promptReferences = extractPromptReferences(orderedRefs, session?.cwd);
-          const hasAnyMention = sessionMentions.length > 0 || promptReferences.length > 0;
+          const coordinationTargets = extractCoordinationTargets(orderedRefs);
+          const hasAnyMention =
+            sessionMentions.length > 0 || promptReferences.length > 0 || coordinationTargets.length > 0;
           const hasOnlySyntheticMentionText =
             titleSeedText.trim() === '' && nextAttachments.length === 0 && hasAnyMention;
           const optimisticMeta: OptimisticPromptMeta | undefined = hasAnyMention
@@ -245,6 +257,7 @@ export function useComposerSubmit({
                 displayText: titleSeedText.trim(),
                 ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
                 ...(promptReferences.length > 0 ? { promptReferences } : {}),
+                ...(coordinationTargets.length > 0 ? { coordinationTargets } : {}),
                 ...(hasOnlySyntheticMentionText ? { syntheticText: true } : {}),
               }
             : undefined;

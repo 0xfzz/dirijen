@@ -7,21 +7,18 @@ import {
   relativeReferencePath,
   type Session,
 } from '@dirijen/web-sdk';
-import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
+import type { AdapterApi, CoordinationApi, SessionApi } from '@dirijen/web-sdk/client';
+import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   ActionBar,
   ActionMenuItems,
-  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  renderFileGlyph,
   Slot,
   Tooltip,
   TooltipContent,
@@ -29,23 +26,21 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
   At,
   ChatCircle,
   ClockCounterClockwise,
-  Code,
   DotsSixVertical,
-  GitDiff,
   Paperclip,
   Plus,
+  Robot,
   ShieldCheck,
   Stop,
-  X,
+  UserSwitch,
 } from '@phosphor-icons/react';
-import { type DragEvent, type ReactNode, type RefObject, useState } from 'react';
+import { type DragEvent, type ReactNode, type RefObject, useRef, useState } from 'react';
 import { declaredDefaultMode, liveModeLabel } from '../lib/live-values.ts';
+import { modKeyLabel } from '../lib/platform.ts';
 import type { Availability } from '../thread/controls/capability.ts';
 import { ContextMeter } from '../thread/controls/context-meter.tsx';
 import { EffortChip } from '../thread/controls/effort-control.tsx';
@@ -54,13 +49,14 @@ import { ModeDialog } from '../thread/controls/mode-control.tsx';
 import { ModelChip } from '../thread/controls/model-control.tsx';
 import { SessionDetailsPopover } from '../thread/controls/session-details-popover.tsx';
 import { useThreadMessages } from '../thread/thread-snapshot-store.ts';
-import {
-  isSessionPromptReference,
-  type SessionPromptReference,
-  sessionReferenceOf,
-} from './completion-logic.ts';
+import { useThreadCompact } from '../thread/use-thread-compact.ts';
+import { isSessionPromptReference, type SessionPromptReference } from './completion-logic.ts';
+import { DelegateSessionDialog } from './delegate-session-dialog.tsx';
 import { PastPromptsDialog } from './past-prompts-popover.tsx';
+import { referenceChipVariants } from './reference-chip.ts';
+import { ReferenceChipView } from './reference-chip-view.tsx';
 import { SessionMentionDialog, type SessionMentionDialogClient } from './session-mention-dialog.tsx';
+import { SpawnAgentDialog } from './spawn-agent-dialog.tsx';
 import type { DraftSurfaceTarget } from './use-prompt-draft-sync.ts';
 
 export type BusyBehaviour = 'queue' | 'steer';
@@ -78,58 +74,12 @@ export function readDraggedReferenceId(dataTransfer: DataTransfer | null | undef
   return raw.trim() !== '' ? raw.trim() : null;
 }
 
-function referenceKindLabel(kind: PromptReference['kind']): string {
-  switch (kind) {
-    case 'session':
-      return 'Session';
-    case 'selection':
-      return 'Code';
-    case 'git-diff':
-      return 'Diff';
-    case 'file':
-      return 'File';
-  }
-}
-
-function referenceFileLeaf(path: string): string {
-  const parts = path.split(/[\\/]/).filter((part) => part !== '');
-  return parts[parts.length - 1] ?? path;
-}
-
-function referenceLineCountLabel(ref: PromptReference): string | null {
-  if (ref.range !== undefined) {
-    const count = ref.range.end - ref.range.start + 1;
-    return count > 1 ? `${count}L` : null;
-  }
-  if (ref.kind === 'selection' && ref.snippet) {
-    const count = ref.snippet.split('\n').length;
-    return count > 1 ? `${count}L` : 'snippet';
-  }
-  return null;
-}
-
-function ReferenceKindIcon({ refItem }: { readonly refItem: PromptReference }) {
-  if (isSessionPromptReference(refItem)) {
-    return <ChatCircle size={13} className="shrink-0 text-info" aria-hidden="true" />;
-  }
-  if (refItem.kind === 'git-diff') {
-    return <GitDiff size={13} className="shrink-0 text-warning" aria-hidden="true" />;
-  }
-  if (refItem.kind === 'selection') {
-    return <Code size={13} className="shrink-0 text-primary" aria-hidden="true" />;
-  }
-  return renderFileGlyph(
-    { name: referenceFileLeaf(refItem.path || refItem.name) },
-    13,
-    'shrink-0 text-muted-foreground',
-  );
-}
-
 export function ComposerReferencesBar({
   references,
   cwd,
   promptText = '',
   onRemove,
+  onUpdateReference,
   onReorder,
   onMoveStep,
   onPlaceInText,
@@ -139,6 +89,9 @@ export function ComposerReferencesBar({
   cwd?: string | undefined;
   promptText?: string | undefined;
   onRemove: (id: string) => void;
+  onUpdateReference?:
+    | ((id: string, updater: (reference: PromptReference) => PromptReference) => void)
+    | undefined;
   onReorder?: ((draggedId: string, targetId: string, placement: 'before' | 'after') => void) | undefined;
   onMoveStep?: ((id: string, delta: -1 | 1) => void) | undefined;
   onPlaceInText?: ((id: string) => void) | undefined;
@@ -158,12 +111,12 @@ export function ComposerReferencesBar({
       data-ui="composer-references"
     >
       {references.map((ref, index) => {
+        const isTarget = ref.kind === 'agent-session' || ref.kind === 'agent-profile';
         const isSession = isSessionPromptReference(ref);
-        const relPath = isSession ? ref.detail : relativeReferencePath(ref.path, cwd);
+        const relPath = isTarget ? ref.detail : isSession ? ref.detail : relativeReferencePath(ref.path, cwd);
         const displayPath = ref.range
           ? `${relPath}${ref.range.start === ref.range.end ? `:${ref.range.start}` : `:${ref.range.start}-${ref.range.end}`}`
           : relPath;
-        const lineCountBadge = referenceLineCountLabel(ref);
         const inlineInText = findReferenceTokenIndex(promptText, ref.token) >= 0;
         const isDropBefore = dropTarget?.id === ref.id && dropTarget.placement === 'before';
         const isDropAfter = dropTarget?.id === ref.id && dropTarget.placement === 'after';
@@ -189,6 +142,7 @@ export function ComposerReferencesBar({
         const handleDrop = (event: DragEvent<HTMLLIElement>): void => {
           if (onReorder === undefined || !hasDraggedReferenceType(event.dataTransfer)) return;
           event.preventDefault();
+          event.stopPropagation();
           const incomingId = readDraggedReferenceId(event.dataTransfer) ?? draggedId;
           const rect = event.currentTarget.getBoundingClientRect();
           const placement = event.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
@@ -216,14 +170,11 @@ export function ComposerReferencesBar({
               setDropTarget(null);
             }}
             className={cn(
-              'group/chip relative inline-flex max-w-full items-center gap-1 rounded-lg border py-0.5 pr-1 pl-1.5 text-ui-xs transition-[border-color,background-color,opacity] duration-(--duration-fast)',
-              isSession
-                ? 'border-info/30 bg-info/8 hover:border-info/50 hover:bg-info/12'
-                : ref.kind === 'git-diff'
-                  ? 'border-warning/35 bg-warning/8 hover:border-warning/55 hover:bg-warning/12'
-                  : ref.kind === 'selection'
-                    ? 'border-primary/30 bg-primary/8 hover:border-primary/50 hover:bg-primary/12'
-                    : 'border-border/80 bg-card hover:border-control-border-hover hover:bg-muted/60',
+              referenceChipVariants({
+                tone: isTarget ? 'agent' : ref.kind === 'git-diff' ? 'warning' : 'neutral',
+                layout: 'bar',
+              }),
+              'group/chip relative rounded-lg py-0.5 pr-1 pl-1.5',
               canDrag ? 'cursor-grab active:cursor-grabbing' : '',
               draggedId === ref.id ? 'opacity-45' : '',
             )}
@@ -247,167 +198,24 @@ export function ComposerReferencesBar({
                 aria-hidden="true"
               />
             ) : null}
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  className="h-auto min-h-0 gap-1.5 px-0.5 py-0.5 font-normal hover:bg-transparent"
-                  title={
-                    canDrag
-                      ? `${displayPath} — click to inspect, or drag to reorder / drop into prompt`
-                      : displayPath
-                  }
-                >
-                  <ReferenceKindIcon refItem={ref} />
-                  <span
-                    className={cn(
-                      'max-w-44 truncate font-medium text-foreground',
-                      isSession ? 'font-sans' : 'font-mono',
-                    )}
-                  >
-                    {ref.name}
-                  </span>
-                  {lineCountBadge ? (
-                    <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
-                      {lineCountBadge}
-                    </Badge>
-                  ) : null}
-                  {ref.context ? (
-                    <Badge variant="outline" size="sm" className="shrink-0 font-mono">
-                      {ref.context}
-                    </Badge>
-                  ) : null}
-                  {inlineInText ? (
-                    <Badge
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0 border-primary/35 px-1 font-mono text-ui-2xs text-primary"
-                      title="Placed inline inside the prompt"
-                    >
-                      @
-                    </Badge>
-                  ) : null}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent side="top" align="start" className="w-[min(25rem,calc(100vw-24px))] p-3">
-                <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="secondary" size="sm" className="shrink-0 text-ui-2xs">
-                          {referenceKindLabel(ref.kind)}
-                        </Badge>
-                        {lineCountBadge ? (
-                          <span className="font-mono text-ui-2xs text-muted-foreground">
-                            {lineCountBadge}
-                          </span>
-                        ) : null}
-                        {ref.context ? (
-                          <span className="truncate font-mono text-ui-2xs text-muted-foreground">
-                            {ref.context}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div
-                        className="truncate font-mono text-ui-xs font-medium text-foreground"
-                        title={ref.detail}
-                      >
-                        {displayPath}
-                      </div>
-                    </div>
-                  </div>
-                  {ref.snippet ? (
-                    <pre className="max-h-56 overflow-auto rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground">
-                      {ref.snippet}
-                    </pre>
-                  ) : sessionReferenceOf(ref) !== null ? (
-                    <div className="text-ui-xs text-muted-foreground">
-                      Session context is attached cleanly on send without cluttering your message bubble.
-                    </div>
-                  ) : (
-                    <div className="text-ui-xs text-muted-foreground">
-                      File path is attached as structured context on send.
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/50 pt-2">
-                    <div className="flex items-center gap-1">
-                      {onMoveStep !== undefined && references.length > 1 ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon-sm"
-                            aria-label={`Move ${ref.name} earlier`}
-                            disabled={index === 0}
-                            onClick={() => onMoveStep(ref.id, -1)}
-                            className="size-6"
-                            title="Move earlier"
-                          >
-                            <ArrowLeft size={12} aria-hidden="true" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon-sm"
-                            aria-label={`Move ${ref.name} later`}
-                            disabled={index === references.length - 1}
-                            onClick={() => onMoveStep(ref.id, 1)}
-                            className="size-6"
-                            title="Move later"
-                          >
-                            <ArrowRight size={12} aria-hidden="true" />
-                          </Button>
-                        </>
-                      ) : null}
-                      {inlineInText && onRemoveFromText !== undefined ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => onRemoveFromText(ref.id)}
-                          className="h-6 gap-1 px-2 text-ui-2xs"
-                        >
-                          <span>Tray only</span>
-                        </Button>
-                      ) : onPlaceInText !== undefined ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => onPlaceInText(ref.id)}
-                          className="h-6 gap-1 px-2 text-ui-2xs"
-                          title="Insert @mention at current cursor (or drag chip into prompt)"
-                        >
-                          <At size={11} aria-hidden="true" />
-                          <span>Place in prompt</span>
-                        </Button>
-                      ) : null}
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => onRemove(ref.id)}
-                      className="h-6 px-2 text-ui-2xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-              </PopoverContent>
-            </Popover>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Remove ${ref.name}`}
-              onClick={() => onRemove(ref.id)}
-              className="size-4 shrink-0 rounded-full p-0 text-muted-foreground touch-or-compact:size-5 coarse:min-h-6 coarse:min-w-6 coarse:size-6 coarse:before:hidden hover:text-foreground"
-            >
-              <X size={10} aria-hidden="true" />
-            </Button>
+            <ReferenceChipView
+              refItem={ref}
+              layout="bar"
+              cwd={cwd}
+              inlineInText={inlineInText}
+              triggerTitle={
+                canDrag
+                  ? `${displayPath} — click to inspect, or drag to reorder / drop into prompt`
+                  : displayPath
+              }
+              index={index}
+              totalCount={references.length}
+              onRemove={onRemove}
+              onUpdateReference={onUpdateReference}
+              onPlaceInText={onPlaceInText}
+              onRemoveFromText={onRemoveFromText}
+              onMoveStep={onMoveStep}
+            />
           </li>
         );
       })}
@@ -418,7 +226,10 @@ export function ComposerReferencesBar({
 export interface ComposerToolbarSessionContext {
   readonly client: Pick<AdapterApi, 'adapter' | 'adapterModels' | 'adapterQuota'> &
     Pick<SessionApi, 'setModel' | 'setMode' | 'setEffort' | 'mcpServers' | 'promptHistory'> &
-    SessionMentionDialogClient;
+    SessionMentionDialogClient & {
+      readonly coordinationCatalog?: CoordinationApi['coordinationCatalog'] | undefined;
+      readonly coordinationParticipants?: CoordinationApi['coordinationParticipants'] | undefined;
+    };
   readonly session: Session | undefined;
   readonly adapter: AdapterInfo | undefined;
   readonly messages?: readonly Message[] | undefined;
@@ -434,6 +245,8 @@ export interface ComposerToolbarSubmission {
   readonly uploadingAny: boolean;
   readonly hasAttachmentErrors: boolean;
   readonly steer: Availability;
+  readonly delegationCount?: number | undefined;
+  readonly coordinationBlocked?: boolean | undefined;
   readonly onSend: (onBusy?: BusyBehaviour) => void;
   readonly onStop: () => void;
 }
@@ -449,6 +262,8 @@ export interface ComposerToolbarDraftControls {
   readonly onTriggerSlash: () => void;
   readonly onSelectPastPrompt: (text: string) => void;
   readonly onSelectSessionReference?: ((reference: SessionPromptReference) => void) | undefined;
+  readonly onAddReference?: ((reference: PromptReference) => void) | undefined;
+  readonly onOpenCatalog?: (() => void) | undefined;
 }
 
 interface ComposerToolbarProps {
@@ -458,19 +273,25 @@ interface ComposerToolbarProps {
 }
 
 function ComposerContextMeter({
+  client,
+  adapter,
   session,
   messages: explicitMessages,
   busy,
   compact,
   hasIssue,
   status,
+  compactDetails,
 }: {
+  readonly client: ComposerToolbarSessionContext['client'];
+  readonly adapter: AdapterInfo | undefined;
   readonly session: Session | undefined;
   readonly messages?: readonly Message[] | undefined;
   readonly busy: boolean;
   readonly compact: boolean;
   readonly hasIssue: boolean;
   readonly status: ReactNode;
+  readonly compactDetails: boolean;
 }) {
   const liveMessages = useThreadMessages(session?.id, explicitMessages === undefined);
   return (
@@ -481,6 +302,7 @@ function ComposerContextMeter({
       compact={compact}
       hasIssue={hasIssue}
       status={status}
+      {...(session !== undefined && compactDetails ? { details: { client, session, adapter } } : {})}
     />
   );
 }
@@ -496,6 +318,8 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
     uploadingAny,
     hasAttachmentErrors,
     steer,
+    delegationCount,
+    coordinationBlocked,
     onSend,
     onStop,
   } = submission;
@@ -510,11 +334,18 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
     onTriggerSlash,
     onSelectPastPrompt,
     onSelectSessionReference,
+    onAddReference,
+    onOpenCatalog,
   } = draftControls;
 
+  const [spawnAgentOpen, setSpawnAgentOpen] = useState(false);
+  const [delegateSessionOpen, setDelegateSessionOpen] = useState(false);
   const [sessionMentionOpen, setSessionMentionOpen] = useState(false);
   const [pastPromptsOpen, setPastPromptsOpen] = useState(false);
   const [modeDialogOpen, setModeDialogOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const compactThread = useThreadCompact(toolbarRef);
+  const touchOrCompact = useTouchOrCompact();
   const mcpIssueCount = useMcpIssueCount(client, session);
   const modeLabel = liveModeLabel(session, declaredDefaultMode(session?.availableModes));
   const showFollowUpActions = hasContent || sending === 'queue' || sending === 'steer';
@@ -565,10 +396,14 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
 
   return (
     <div
+      ref={toolbarRef}
       data-ui="composer-toolbar"
       className="flex flex-nowrap items-center justify-between gap-1.5 px-2 pt-1 pb-2 touch-or-compact:gap-1.5 @[520px]/thread:gap-2 @[520px]/thread:px-2.5"
     >
-      <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1">
+      <div
+        data-no-swipe="true"
+        className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1"
+      >
         {session !== undefined || commands.length > 0 ? (
           <DropdownMenu>
             <Tooltip>
@@ -584,7 +419,9 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     data-ui="composer-add-menu"
                     className={cn(
                       'text-muted-foreground hover:text-foreground',
-                      draftCount > 0 ? 'gap-1 px-2' : 'size-7 touch-or-compact:size-9',
+                      draftCount > 0
+                        ? 'gap-1 px-2 touch-or-compact:min-h-9'
+                        : 'size-7 touch-or-compact:size-9',
                     )}
                   >
                     <Plus size={14} aria-hidden="true" />
@@ -596,65 +433,124 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
               </TooltipTrigger>
               <TooltipContent>Attach, mention, history, or commands</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent
-              side="top"
-              align="start"
-              className="w-60"
-              onCloseAutoFocus={(event) => {
-                if (focusTextareaOnMenuCloseRef.current) {
-                  focusTextareaOnMenuCloseRef.current = false;
-                  event.preventDefault();
-                  textareaRef.current?.focus();
-                }
-              }}
-            >
-              {session === undefined ? null : (
-                <>
-                  <DropdownMenuItem
-                    disabled={!imagesAvail.available || sending !== null}
-                    onSelect={() => {
-                      fileInputRef.current?.click();
-                    }}
-                  >
-                    <Paperclip size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-ui-sm leading-tight">Attach files or images</div>
-                      {!imagesAvail.available && imagesAvail.reason ? (
-                        <div className="truncate text-ui-2xs text-muted-foreground">{imagesAvail.reason}</div>
-                      ) : null}
-                    </div>
-                    {draftCount > 0 ? (
-                      <span className="rounded-full bg-secondary px-1.5 py-0.5 text-ui-2xs font-medium text-secondary-foreground">
-                        {draftCount}
-                      </span>
-                    ) : null}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={sending !== null}
-                    onSelect={() => {
-                      focusTextareaOnMenuCloseRef.current = true;
-                      onTriggerMention();
-                    }}
-                  >
-                    <At size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="flex-1 text-ui-sm">Mention file</span>
-                    <span className="font-mono text-ui-2xs text-muted-foreground">@</span>
-                  </DropdownMenuItem>
-                  {onSelectSessionReference === undefined ? null : (
+            <DropdownMenuPortal>
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                className="w-60"
+                onCloseAutoFocus={(event) => {
+                  if (focusTextareaOnMenuCloseRef.current) {
+                    focusTextareaOnMenuCloseRef.current = false;
+                    event.preventDefault();
+                    textareaRef.current?.focus();
+                  }
+                }}
+              >
+                {session !== undefined ? (
+                  <>
                     <DropdownMenuItem
-                      data-ui="composer-mention-session-item"
-                      disabled={sending !== null}
-                      onSelect={() => setSessionMentionOpen(true)}
+                      disabled={!imagesAvail.available || sending !== null}
+                      onSelect={() => {
+                        fileInputRef.current?.click();
+                      }}
                     >
-                      <ChatCircle size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span className="flex-1 text-ui-sm">Mention session</span>
+                      <Paperclip size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-ui-sm leading-tight">Attach files or images</div>
+                        {!imagesAvail.available && imagesAvail.reason ? (
+                          <div className="truncate text-ui-2xs text-muted-foreground">
+                            {imagesAvail.reason}
+                          </div>
+                        ) : null}
+                      </div>
+                      {draftCount > 0 ? (
+                        <span className="rounded-full bg-secondary px-1.5 py-0.5 text-ui-2xs font-medium text-secondary-foreground">
+                          {draftCount}
+                        </span>
+                      ) : null}
                     </DropdownMenuItem>
-                  )}
-                </>
-              )}
-              {commands.length > 0 ? (
-                <>
-                  {session !== undefined ? <DropdownMenuSeparator /> : null}
+                    <DropdownMenuItem
+                      disabled={sending !== null}
+                      onSelect={() => {
+                        focusTextareaOnMenuCloseRef.current = true;
+                        onTriggerMention();
+                      }}
+                    >
+                      <At size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="flex-1 text-ui-sm">Mention file or folder</span>
+                      <span className="font-mono text-ui-2xs text-muted-foreground">@</span>
+                    </DropdownMenuItem>
+                    {commands.length > 0 ? (
+                      <DropdownMenuItem
+                        disabled={sending !== null}
+                        onSelect={() => {
+                          focusTextareaOnMenuCloseRef.current = true;
+                          onTriggerSlash();
+                        }}
+                      >
+                        <span
+                          className="flex size-[15px] shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                          aria-hidden="true"
+                        >
+                          /
+                        </span>
+                        <span className="flex-1 text-ui-sm">Slash commands</span>
+                        <span className="font-mono text-ui-2xs text-muted-foreground">{commands.length}</span>
+                      </DropdownMenuItem>
+                    ) : null}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      data-ui="composer-spawn-mention-item"
+                      disabled={sending !== null}
+                      onSelect={() => setSpawnAgentOpen(true)}
+                    >
+                      <Robot size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="flex-1 text-ui-sm">Spawn agent…</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      data-ui="composer-attach-mention-item"
+                      disabled={sending !== null}
+                      onSelect={() => setDelegateSessionOpen(true)}
+                    >
+                      <UserSwitch size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="flex-1 text-ui-sm">Delegate to session…</span>
+                    </DropdownMenuItem>
+                    {onSelectSessionReference === undefined ? null : (
+                      <DropdownMenuItem
+                        data-ui="composer-mention-session-item"
+                        disabled={sending !== null}
+                        onSelect={() => setSessionMentionOpen(true)}
+                      >
+                        <ChatCircle size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="flex-1 text-ui-sm">Recall session…</span>
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      data-ui="composer-past-prompts-item"
+                      disabled={sending !== null}
+                      onSelect={() => setPastPromptsOpen(true)}
+                    >
+                      <ClockCounterClockwise
+                        size={15}
+                        className="shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span className="flex-1 text-ui-sm">Past prompts</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      data-ui="composer-mode-item"
+                      disabled={sending !== null}
+                      onSelect={() => setModeDialogOpen(true)}
+                    >
+                      <ShieldCheck size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="flex-1 text-ui-sm">Approval mode</span>
+                      <span className="max-w-24 truncate font-mono text-ui-2xs text-muted-foreground">
+                        {modeLabel}
+                      </span>
+                    </DropdownMenuItem>
+                  </>
+                ) : commands.length > 0 ? (
                   <DropdownMenuItem
                     disabled={sending !== null}
                     onSelect={() => {
@@ -671,49 +567,36 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     <span className="flex-1 text-ui-sm">Slash commands</span>
                     <span className="font-mono text-ui-2xs text-muted-foreground">{commands.length}</span>
                   </DropdownMenuItem>
-                </>
-              ) : null}
-              {session !== undefined ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    data-ui="composer-past-prompts-item"
-                    disabled={sending !== null}
-                    onSelect={() => setPastPromptsOpen(true)}
-                  >
-                    <ClockCounterClockwise
-                      size={15}
-                      className="shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 text-ui-sm">Past prompts</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-ui="composer-mode-item"
-                    disabled={sending !== null}
-                    onSelect={() => setModeDialogOpen(true)}
-                  >
-                    <ShieldCheck size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="flex-1 text-ui-sm">Approval mode</span>
-                    <span className="max-w-24 truncate font-mono text-ui-2xs text-muted-foreground">
-                      {modeLabel}
-                    </span>
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-              <ActionMenuItems
-                location="composer.addMenu"
-                scope={
-                  session
-                    ? { workspaceId: session.workspaceId, sessionId: session.id, surface: 'composer' }
-                    : { surface: 'composer' }
-                }
-              />
-            </DropdownMenuContent>
+                ) : null}
+                <ActionMenuItems
+                  location="composer.addMenu"
+                  scope={
+                    session
+                      ? { workspaceId: session.workspaceId, sessionId: session.id, surface: 'composer' }
+                      : { surface: 'composer' }
+                  }
+                />
+              </DropdownMenuContent>
+            </DropdownMenuPortal>
           </DropdownMenu>
         ) : null}
         {session === undefined ? null : (
           <>
+            <SpawnAgentDialog
+              open={spawnAgentOpen}
+              onOpenChange={setSpawnAgentOpen}
+              client={client}
+              cwd={session.cwd}
+              onAddReference={(reference) => onAddReference?.(reference)}
+              {...(onOpenCatalog !== undefined ? { onOpenCatalog } : {})}
+            />
+            <DelegateSessionDialog
+              open={delegateSessionOpen}
+              onOpenChange={setDelegateSessionOpen}
+              client={client}
+              activeSession={session}
+              onAddReference={(reference) => onAddReference?.(reference)}
+            />
             <SessionMentionDialog
               open={sessionMentionOpen}
               onOpenChange={setSessionMentionOpen}
@@ -737,7 +620,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
               session={session}
               adapter={adapter}
             />
-            <ModelChip client={client} session={session} adapter={adapter} />
+            <ModelChip client={client} session={session} adapter={adapter} compactMerged={compactThread} />
             <EffortChip client={client} session={session} adapter={adapter} />
             <SessionDetailsPopover
               client={client}
@@ -764,12 +647,15 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
 
       <div className="flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1.5">
         <ComposerContextMeter
+          client={client}
+          adapter={adapter}
           session={session}
           messages={messages}
           busy={busy}
           compact={busy && showFollowUpActions}
           hasIssue={mcpIssueCount > 0}
           status={secondaryStatus}
+          compactDetails={compactThread}
         />
         {busy ? (
           <Button
@@ -793,16 +679,28 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
             variant={hasContent ? 'default' : 'secondary'}
             onClick={() => onSend()}
             disabled={!canSubmit}
-            aria-label="Send prompt"
+            aria-label={
+              coordinationBlocked
+                ? 'Fix handoff issues before sending'
+                : delegationCount !== undefined && delegationCount > 0
+                  ? `Send & delegate ${delegationCount}`
+                  : 'Send prompt'
+            }
             className="size-8 shrink-0 touch-or-compact:size-9"
             title={
-              uploadingAny
-                ? 'Waiting for uploads to finish…'
-                : hasAttachmentErrors
-                  ? 'Remove failed attachments before sending'
-                  : sending === 'send'
-                    ? 'Sending…'
-                    : 'Send message (Enter)'
+              coordinationBlocked
+                ? 'Fix handoff issues before sending'
+                : uploadingAny
+                  ? 'Waiting for uploads to finish…'
+                  : hasAttachmentErrors
+                    ? 'Remove failed attachments before sending'
+                    : sending === 'send'
+                      ? 'Sending…'
+                      : delegationCount !== undefined && delegationCount > 0
+                        ? `Send & delegate ${delegationCount}${touchOrCompact ? '' : ` (${modKeyLabel()}Enter)`}`
+                        : touchOrCompact
+                          ? 'Send message'
+                          : `Send message (${modKeyLabel()}Enter)`
             }
           >
             <ArrowUp size={15} aria-hidden="true" />

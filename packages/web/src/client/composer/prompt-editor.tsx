@@ -2,12 +2,10 @@ import {
   moveReferenceToken,
   type PromptReference,
   type PromptTextSegment,
-  relativeReferencePath,
   segmentPromptText,
 } from '@dirijen/web-sdk';
-import { Badge, Button, Popover, PopoverContent, PopoverTrigger, renderFileGlyph } from '@dirijen/web-sdk/ui';
+import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ChatCircle, Code, GitDiff, X } from '@phosphor-icons/react';
 import {
   type ClipboardEvent,
   type CSSProperties,
@@ -22,8 +20,9 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { isSessionPromptReference, sessionReferenceOf } from './completion-logic.ts';
 import { hasDraggedReferenceType, REFERENCE_DRAG_MIME, readDraggedReferenceId } from './composer-toolbar.tsx';
+import { referenceChipVariants } from './reference-chip.ts';
+import { ReferenceChipView } from './reference-chip-view.tsx';
 
 export interface PromptSurfaceHandle {
   readonly element: HTMLElement | null;
@@ -45,72 +44,26 @@ interface DropIndicator {
   readonly height: number;
 }
 
-function fileLeaf(path: string): string {
-  const parts = path.split(/[\\/]/).filter((part) => part !== '');
-  return parts[parts.length - 1] ?? path;
-}
-
-function referenceKindLabel(kind: PromptReference['kind']): string {
-  switch (kind) {
-    case 'session':
-      return 'Session';
-    case 'selection':
-      return 'Code selection';
-    case 'git-diff':
-      return 'Git diff';
-    case 'file':
-      return 'File';
-  }
-}
-
-function lineCountBadgeOf(ref: PromptReference): string | null {
-  if (ref.range !== undefined) {
-    const count = ref.range.end - ref.range.start + 1;
-    return count > 1 ? `${count}L` : null;
-  }
-  if (ref.kind === 'selection' && ref.snippet) {
-    const count = ref.snippet.split('\n').length;
-    return count > 1 ? `${count}L` : null;
-  }
-  return null;
-}
-
-function InlineChipGlyph({ refItem }: { readonly refItem: PromptReference }) {
-  if (isSessionPromptReference(refItem)) {
-    return <ChatCircle size={12} className="shrink-0 text-info" aria-hidden="true" />;
-  }
-  if (refItem.kind === 'git-diff') {
-    return <GitDiff size={12} className="shrink-0 text-warning" aria-hidden="true" />;
-  }
-  if (refItem.kind === 'selection') {
-    return <Code size={12} className="shrink-0 text-primary" aria-hidden="true" />;
-  }
-  return renderFileGlyph(
-    { name: fileLeaf(refItem.path || refItem.name) },
-    12,
-    'shrink-0 text-muted-foreground',
-  );
-}
-
 function InlineMentionChip({
   refItem,
   cwd,
   onRemove,
+  onRemoveFromText,
+  onUpdateReference,
   onDragChipStart,
   onDragChipEnd,
 }: {
   readonly refItem: PromptReference;
   readonly cwd?: string | undefined;
   readonly onRemove: (id: string) => void;
+  readonly onRemoveFromText?: ((id: string) => void) | undefined;
+  readonly onUpdateReference?:
+    | ((id: string, updater: (reference: PromptReference) => PromptReference) => void)
+    | undefined;
   readonly onDragChipStart: (id: string) => void;
   readonly onDragChipEnd: () => void;
 }) {
-  const isSession = isSessionPromptReference(refItem);
-  const relPath = isSession ? refItem.detail : relativeReferencePath(refItem.path, cwd);
-  const displayPath = refItem.range
-    ? `${relPath}${refItem.range.start === refItem.range.end ? `:${refItem.range.start}` : `:${refItem.range.start}-${refItem.range.end}`}`
-    : relPath;
-  const lineCountBadge = lineCountBadgeOf(refItem);
+  const isTarget = refItem.kind === 'agent-session' || refItem.kind === 'agent-profile';
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: draggable chip wrapper groups preview and remove controls
@@ -125,94 +78,22 @@ function InlineMentionChip({
       }}
       onDragEnd={onDragChipEnd}
       className={cn(
-        'mx-0.5 inline-flex max-w-full cursor-grab items-center gap-1 rounded-md border px-1.5 py-[1px] align-baseline text-ui-xs leading-snug select-none transition-colors active:cursor-grabbing',
-        isSession
-          ? 'border-info/40 bg-info/12 text-foreground hover:border-info/60'
-          : refItem.kind === 'git-diff'
-            ? 'border-warning/40 bg-warning/12 text-foreground hover:border-warning/60'
-            : refItem.kind === 'selection'
-              ? 'border-primary/35 bg-primary/10 text-foreground hover:border-primary/55'
-              : 'border-border bg-muted/75 text-foreground hover:border-control-border-hover hover:bg-muted',
+        referenceChipVariants({
+          tone: isTarget ? 'agent' : refItem.kind === 'git-diff' ? 'warning' : 'neutral',
+          layout: 'inline',
+        }),
+        'mx-0.5 max-w-full cursor-grab py-[1px] leading-snug select-none active:cursor-grabbing',
       )}
     >
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
-            className="h-auto min-h-0 gap-1 px-0 py-0 font-normal hover:bg-transparent"
-            title={`${displayPath} — click to inspect, or drag to move`}
-          >
-            <InlineChipGlyph refItem={refItem} />
-            <span
-              className={cn(
-                'max-w-44 truncate font-medium text-foreground',
-                isSession ? 'font-sans' : 'font-mono',
-              )}
-            >
-              {refItem.name}
-            </span>
-            {lineCountBadge ? (
-              <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">{lineCountBadge}</span>
-            ) : null}
-            {refItem.context ? (
-              <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
-                {refItem.context}
-              </Badge>
-            ) : null}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent side="top" align="start" className="w-[min(25rem,calc(100vw-24px))] p-3">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="secondary" size="sm" className="text-ui-2xs">
-                {referenceKindLabel(refItem.kind)}
-              </Badge>
-              {lineCountBadge ? (
-                <span className="font-mono text-ui-2xs text-muted-foreground">{lineCountBadge}</span>
-              ) : null}
-              {refItem.context ? (
-                <span className="truncate font-mono text-ui-2xs text-muted-foreground">
-                  {refItem.context}
-                </span>
-              ) : null}
-            </div>
-            <div className="truncate font-mono text-ui-xs font-medium text-foreground" title={refItem.detail}>
-              {displayPath}
-            </div>
-            {refItem.snippet ? (
-              <pre className="max-h-56 overflow-auto rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground">
-                {refItem.snippet}
-              </pre>
-            ) : sessionReferenceOf(refItem) !== null ? (
-              <div className="text-ui-xs text-muted-foreground">
-                Session context is attached cleanly on send without cluttering your message bubble.
-              </div>
-            ) : (
-              <div className="text-ui-xs text-muted-foreground">
-                Referenced file path is attached cleanly to the prompt context on send.
-              </div>
-            )}
-          </div>
-        </PopoverContent>
-      </Popover>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Remove ${refItem.name}`}
-        onMouseDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onRemove(refItem.id);
-        }}
-        className="size-3.5 shrink-0 rounded-full p-0 text-muted-foreground touch-or-compact:size-4 coarse:min-h-6 coarse:min-w-6 coarse:size-6 coarse:before:hidden hover:text-foreground"
-      >
-        <X size={10} aria-hidden="true" />
-      </Button>
+      <ReferenceChipView
+        refItem={refItem}
+        layout="inline"
+        cwd={cwd}
+        inlineInText
+        onRemove={onRemove}
+        onRemoveFromText={onRemoveFromText}
+        onUpdateReference={onUpdateReference}
+      />
     </span>
   );
 }
@@ -399,9 +280,16 @@ interface PromptEditorProps {
   readonly onCursorChange: (caret: number) => void;
   readonly onMoveReference: (referenceId: string, caret: number) => void;
   readonly onRemoveReference: (referenceId: string) => void;
+  readonly onRemoveFromText?: ((referenceId: string) => void) | undefined;
+  readonly onUpdateReference?:
+    | ((id: string, updater: (reference: PromptReference) => PromptReference) => void)
+    | undefined;
   readonly onDropSession?: ((event: DragEvent<HTMLElement>, caret: number) => void) | undefined;
   readonly onPaste?: ((event: ClipboardEvent<HTMLDivElement>) => void) | undefined;
   readonly onKeyDown?: ((event: KeyboardEvent<HTMLDivElement>) => void) | undefined;
+  readonly comboboxExpanded?: boolean | undefined;
+  readonly comboboxControls?: string | undefined;
+  readonly comboboxActiveDescendant?: string | undefined;
 }
 
 export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(function PromptEditor(
@@ -417,9 +305,14 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
     onCursorChange,
     onMoveReference,
     onRemoveReference,
+    onRemoveFromText,
+    onUpdateReference,
     onDropSession,
     onPaste,
     onKeyDown,
+    comboboxExpanded = false,
+    comboboxControls,
+    comboboxActiveDescendant,
   },
   forwardedRef,
 ) {
@@ -437,6 +330,7 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
   const segmentsRef = useRef(segments);
   segmentsRef.current = segments;
 
+  const touchOrCompact = useTouchOrCompact();
   const readSelectionRange = useCallback((): { start: number; end: number } => {
     const root = editorRef.current;
     if (!root) return { start: text.length, end: text.length };
@@ -521,12 +415,14 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
       getSelectionRange: readSelectionRange,
       setSelectionRange(start: number, end = start) {
         const root = editorRef.current;
+        const target = { start, end };
+        pendingSelectionRef.current = target;
         if (root && domChildrenMatchSegments(root, textRef.current, segmentsRef.current)) {
-          pendingSelectionRef.current = null;
           setDomSelectionRange(root, start, end);
-          return;
+          queueMicrotask(() => {
+            if (pendingSelectionRef.current === target) pendingSelectionRef.current = null;
+          });
         }
-        pendingSelectionRef.current = { start, end };
       },
       offsetFromPoint(clientX: number, clientY: number) {
         return pointToCharOffsetAndRect(clientX, clientY).offset;
@@ -677,7 +573,13 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
       }
     }
 
-    if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing) {
+    // On touch/compact, plain Enter inserts a newline cleanly instead of letting
+    // contentEditable split DOM blocks and trigger a full replaceChildren teardown.
+    if (
+      event.key === 'Enter' &&
+      !event.nativeEvent.isComposing &&
+      (event.shiftKey || (touchOrCompact && !event.metaKey && !event.ctrlKey))
+    ) {
       event.preventDefault();
       insertPlainTextAtSelection('\n');
     }
@@ -725,12 +627,33 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
     }
   };
 
+  const focusEditorAtEnd = (event: { preventDefault: () => void }): void => {
+    event.preventDefault();
+    const root = editorRef.current;
+    if (root === null) return;
+    root.focus();
+    const end = textRef.current.length;
+    pendingSelectionRef.current = { start: end, end };
+    setDomSelectionRange(root, end, end);
+    onCursorChange(end);
+  };
+
   return (
-    <div ref={containerRef} className="relative">
-      {text === '' && references.length === 0 ? (
+    // biome-ignore lint/a11y/noStaticElementInteractions: padding wrapper delegates click-to-focus to the contentEditable combobox textbox
+    <div
+      ref={containerRef}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) focusEditorAtEnd(event);
+      }}
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) focusEditorAtEnd(event);
+      }}
+      className="relative cursor-text px-3.5 pt-2.5 pb-1 @[520px]/thread:px-4 @[520px]/thread:pt-3"
+    >
+      {text === '' ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 select-none text-muted-foreground text-ui-md touch-or-compact:text-base"
+          className="pointer-events-none absolute top-2.5 left-3.5 select-none text-muted-foreground text-ui-md touch-or-compact:text-ui-xl @[520px]/thread:top-3 @[520px]/thread:left-4"
         >
           {placeholder}
         </span>
@@ -748,16 +671,18 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
           className="pointer-events-none absolute top-(--drop-top) left-(--drop-left) h-(--drop-height) z-10 w-0.5 rounded-full bg-primary"
         />
       ) : null}
-      {/* biome-ignore lint/a11y/useSemanticElements: rich inline mention chip editor cannot use native textarea */}
       <div
         ref={editorRef}
         contentEditable
         suppressContentEditableWarning
         tabIndex={0}
-        role="textbox"
-        aria-multiline="true"
+        role="combobox"
+        aria-expanded={comboboxExpanded}
+        aria-controls={comboboxControls}
+        aria-autocomplete="list"
+        aria-activedescendant={comboboxActiveDescendant}
         aria-label={ariaLabel}
-        data-ui="composer-references"
+        data-ui="composer-input"
         data-prompt-text={text}
         enterKeyHint={enterKeyHint as 'enter' | 'send' | undefined}
         onInput={handleInput}
@@ -769,7 +694,7 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
         onDragLeave={() => setDropIndicator(null)}
         onDrop={handleDrop}
         className={cn(
-          'max-h-48 min-h-6 w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none text-ui-md touch-or-compact:text-base @[520px]/thread:min-h-8',
+          'max-h-48 min-h-6 w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none text-ui-md touch-or-compact:text-ui-xl short-landscape:max-h-24 @[520px]/thread:min-h-8',
           className,
         )}
       />
@@ -780,6 +705,8 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
             refItem={entry.ref}
             cwd={cwd}
             onRemove={onRemoveReference}
+            onRemoveFromText={onRemoveFromText}
+            onUpdateReference={onUpdateReference}
             onDragChipStart={(id) => {
               draggedChipIdRef.current = id;
             }}

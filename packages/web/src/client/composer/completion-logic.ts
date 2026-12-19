@@ -298,7 +298,7 @@ export function sessionReferenceOf(
     readonly adapterId?: unknown;
     readonly excerpt?: unknown;
   };
-  if (reference.kind !== 'session' && typeof candidate.sessionId !== 'string') return null;
+  if (reference.kind !== 'session') return null;
   if (typeof candidate.sessionId !== 'string' || candidate.sessionId.trim() === '') return null;
   return {
     sessionId: candidate.sessionId,

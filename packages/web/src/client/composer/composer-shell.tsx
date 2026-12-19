@@ -86,8 +86,10 @@ export function useComposerAutoGrow(
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null) return;
+    const shortLandscape = typeof window !== 'undefined' && window.innerHeight <= 500;
+    const effectiveMax = shortLandscape ? Math.min(maxHeight, 96) : maxHeight;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(maxHeight, Math.max(24, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(effectiveMax, Math.max(24, el.scrollHeight))}px`;
   }, [maxHeight, ref, value]);
 }
 

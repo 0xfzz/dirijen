@@ -10,6 +10,8 @@ interface AutocompletePopoverProps<TItem> {
   readonly activeIndex: number;
   readonly loading: boolean;
   readonly dataQuery?: string | undefined;
+  readonly listboxId?: string | undefined;
+  readonly maxHeightPx?: number | undefined;
   readonly onHoverIndex: (index: number) => void;
   readonly onSelect: (item: TItem) => void;
 }
@@ -20,6 +22,8 @@ export function AutocompletePopover<TItem>({
   activeIndex,
   loading,
   dataQuery,
+  listboxId,
+  maxHeightPx,
   onHoverIndex,
   onSelect,
 }: AutocompletePopoverProps<TItem>) {
@@ -37,16 +41,18 @@ export function AutocompletePopover<TItem>({
   return (
     <div
       ref={listRef}
+      id={listboxId}
       role="listbox"
       aria-label={provider.ariaLabel}
       data-query={dataQuery}
+      style={maxHeightPx !== undefined ? { maxHeight: `${maxHeightPx}px` } : undefined}
       className={cn(
-        'mb-2 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-elev-3',
+        'mb-2 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-elev-3',
         provider.maxHeightClass ?? 'max-h-60',
         'max-h-[min(16rem,calc(var(--app-viewport-height,100dvh)-9rem))]',
       )}
     >
-      <div className="flex items-center justify-between gap-2 px-2 py-1 text-ui-2xs font-medium text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 px-2 py-1 text-ui-xs font-medium text-muted-foreground">
         <span>{provider.label}</span>
         {loading ? (
           <SpinnerGap size={12} className="shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
@@ -62,8 +68,10 @@ export function AutocompletePopover<TItem>({
           return (
             <Button
               key={provider.keyOf(item)}
+              id={listboxId === undefined ? undefined : `${listboxId}-opt-${index}`}
               type="button"
               role="option"
+              tabIndex={-1}
               variant="ghost"
               size="sm"
               aria-selected={selected}
@@ -74,7 +82,9 @@ export function AutocompletePopover<TItem>({
                 event.preventDefault();
               }}
               onClick={() => onSelect(item)}
-              onMouseEnter={() => onHoverIndex(index)}
+              onMouseMove={() => {
+                if (!selected) onHoverIndex(index);
+              }}
               className={cn(
                 'h-auto w-full items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-left font-normal',
                 selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',

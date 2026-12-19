@@ -1,6 +1,7 @@
 import type { Command, FsFileEntry, Session } from '@dirijen/web-sdk';
 import type { SystemApi } from '@dirijen/web-sdk/client';
 import { Badge, renderFileGlyph } from '@dirijen/web-sdk/ui';
+import { FolderSimple } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
   type CompletionApplyResult,
@@ -63,15 +64,21 @@ export function createWorkspaceFileProvider(
   return {
     ...createWorkspaceFileProviderLogic(client, session, onQueryResolved, onSelect),
     renderItem: (file) => {
-      const parent = parentDirOf(file.relPath);
+      const parent = parentDirOf(file.relPath.replace(/[\\/]+$/, ''));
+      const isDirectory = file.kind === 'directory';
+      const name = isDirectory ? `${file.name.replace(/[\\/]+$/, '')}/` : file.name;
       return (
         <>
           <span className="flex min-w-0 items-center gap-2">
             <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/50 bg-muted/60 text-muted-foreground">
-              {renderFileGlyph({ name: file.name }, 14)}
+              {isDirectory ? (
+                <FolderSimple size={14} className="text-primary/80" aria-hidden="true" />
+              ) : (
+                renderFileGlyph({ name: file.name }, 14)
+              )}
             </span>
             <span className="flex min-w-0 items-baseline gap-1.5">
-              <span className="shrink-0 text-ui-xs font-medium text-foreground">{file.name}</span>
+              <span className="shrink-0 text-ui-xs font-medium text-foreground">{name}</span>
               {parent !== '' ? (
                 <span className="min-w-0 truncate font-mono text-ui-2xs text-muted-foreground">{parent}</span>
               ) : null}
