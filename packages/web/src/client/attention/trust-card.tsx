@@ -58,7 +58,7 @@ export function TrustCard({ request, gates, answer, busy }: KindCardProps) {
         busy={busy}
         showPersistenceCaption={false}
       />
-      <p className="text-ui-2xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
+      <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
       <AttentionActionFooter
         request={request}
         gates={gates}

@@ -1,5 +1,6 @@
 import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '@dirijen/web-sdk/client';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { cn } from '@dirijen/web-sdk/ui/utils';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Group, type Layout, Panel, useGroupRef } from 'react-resizable-panels';
 import { ResizeHandle } from './resize-handle.tsx';
 
@@ -78,10 +79,15 @@ export function ResizableSplitPane({
   className,
 }: ResizableSplitPaneProps) {
   const groupRef = useGroupRef();
-  const effectiveMaxPrimary = Math.min(maxPrimaryPct, 100 - minSecondaryPct);
+  const clampedMinSecondary = Math.min(minSecondaryPct, Math.max(0, 100 - minPrimaryPct));
+  const effectiveMaxPrimary = Math.max(minPrimaryPct, Math.min(maxPrimaryPct, 100 - clampedMinSecondary));
   const [savedPrimaryPct, setSavedPrimaryPct] = useState<number | null>(() =>
     loadPrimaryPct(storageKey, minPrimaryPct, effectiveMaxPrimary),
   );
+
+  useEffect(() => {
+    setSavedPrimaryPct(loadPrimaryPct(storageKey, minPrimaryPct, effectiveMaxPrimary));
+  }, [effectiveMaxPrimary, minPrimaryPct, storageKey]);
 
   const activePrimaryPct = clampPct(savedPrimaryPct ?? defaultPrimaryPct, minPrimaryPct, effectiveMaxPrimary);
 
@@ -137,17 +143,7 @@ export function ResizableSplitPane({
   );
 
   if (primaryCollapsed) {
-    return (
-      <div
-        className={
-          className
-            ? `flex min-h-0 flex-1 flex-col overflow-hidden ${className}`
-            : 'flex min-h-0 flex-1 flex-col overflow-hidden'
-        }
-      >
-        {secondary}
-      </div>
-    );
+    return <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', className)}>{secondary}</div>;
   }
 
   return (
@@ -155,7 +151,7 @@ export function ResizableSplitPane({
       groupRef={groupRef}
       id={groupId}
       orientation={orientation}
-      className={className ? `min-h-0 flex-1 ${className}` : 'min-h-0 flex-1'}
+      className={cn('min-h-0 flex-1', className)}
       defaultLayout={defaultLayout}
       onLayoutChanged={(next, meta) => {
         if (!meta.isUserInteraction) return;

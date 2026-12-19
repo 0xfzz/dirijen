@@ -9,11 +9,11 @@ import { type KeyboardEvent, useRef, useState } from 'react';
 import { Separator } from 'react-resizable-panels';
 
 const H_SEP_CLASS =
-  'group/sep relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-y-0 before:-inset-x-1.5 touch-or-compact:before:-inset-x-2.5 before:z-10 before:content-[""]';
+  'group/sep relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-y-0 before:-inset-x-1.5 coarse:before:-inset-x-[22px] before:z-10 before:content-[""]';
 const V_SEP_CLASS =
-  'group/sep relative flex h-px shrink-0 cursor-row-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-x-0 before:-inset-y-1.5 touch-or-compact:before:-inset-y-2.5 before:z-10 before:content-[""]';
+  'group/sep relative flex h-px shrink-0 cursor-row-resize items-center justify-center bg-border transition-colors hover:bg-brand/70 active:bg-brand focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand before:absolute before:inset-x-0 before:-inset-y-1.5 coarse:before:-inset-y-[22px] before:z-10 before:content-[""]';
 const V_SEP_TOUCH_CLASS =
-  'group/sep relative flex h-5 shrink-0 cursor-row-resize items-center justify-center border-y border-border/50 bg-muted/30 transition-colors active:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand/20';
+  'group/sep relative flex h-5 shrink-0 cursor-row-resize items-center justify-center border-y border-border/50 bg-muted/30 transition-colors active:bg-brand/15 focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 data-[separator=active]:bg-brand/20 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-3 coarse:before:z-10 coarse:before:content-[""]';
 
 export interface ResizeHandleProps {
   /** Split direction: `'vertical'` stacks panes top/bottom; `'horizontal'` places them left/right. */
@@ -95,7 +95,7 @@ export function ResizeHandle({
         if (
           prev !== null &&
           now - prev.time < 320 &&
-          Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 12
+          Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 24
         ) {
           lastTapRef.current = null;
           onResetSizes();
@@ -120,13 +120,19 @@ export function ResizeHandle({
             ? compact
               ? 'pointer-events-none z-20 h-1 w-9 rounded-full bg-muted-foreground/40 transition-all group-data-[separator=active]/sep:w-12 group-data-[separator=active]/sep:bg-brand'
               : 'pointer-events-none z-20 h-0.5 w-8 rounded-full bg-brand opacity-0 transition-opacity group-hover/sep:opacity-100 group-focus-visible/sep:opacity-100 group-data-[separator=active]/sep:opacity-100'
-            : 'pointer-events-none z-20 h-8 w-0.5 rounded-full bg-brand opacity-0 transition-opacity group-hover/sep:opacity-100 group-focus-visible/sep:opacity-100 group-data-[separator=active]/sep:opacity-100'
+            : compact
+              ? 'pointer-events-none z-20 h-8 w-1 rounded-full bg-muted-foreground/40 transition-colors group-data-[separator=active]/sep:bg-brand'
+              : 'pointer-events-none z-20 h-8 w-0.5 rounded-full bg-brand opacity-0 transition-opacity group-hover/sep:opacity-100 group-focus-visible/sep:opacity-100 group-data-[separator=active]/sep:opacity-100'
         }
       />
       {onResetSizes !== undefined ? (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
-            <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
+            <span
+              aria-hidden="true"
+              tabIndex={-1}
+              className="pointer-events-none absolute inset-0 outline-none"
+            />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center">
             <DropdownMenuItem disabled={!hasCustomSizes} onSelect={onResetSizes}>

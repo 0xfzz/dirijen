@@ -43,7 +43,11 @@ export function SplitCandidateMenuItems({ candidates, itemDataUi, onSelect }: Sp
                     title={`Harness id: ${candidate.adapterId}`}
                     className="inline-flex shrink-0 items-center gap-1 text-ui-2xs text-muted-foreground"
                   >
-                    <HarnessLabel adapterId={candidate.adapterId} size={12} />
+                    <HarnessLabel
+                      adapterId={candidate.adapterId}
+                      size={12}
+                      className="max-w-20 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate"
+                    />
                   </span>
                 </div>
               </DropdownMenuItem>

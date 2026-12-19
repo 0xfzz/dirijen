@@ -2,6 +2,8 @@ import type { AdapterSummary, AttentionRequest, PaneTemplateId, Session } from '
 import { PaneGridCapabilityToken } from '@dirijen/web-sdk/client';
 import { useKeyboardCollapseViewport } from '@dirijen/web-sdk/client/hooks/use-keyboard-collapse-viewport';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Overridable,
   ScopeProvider,
@@ -11,7 +13,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Composer } from '../composer/composer.tsx';
-import { useApp } from '../hooks/app-context.tsx';
+import { useApp, useSessionSync } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import { sessionNeedsWarmup } from '../hooks/use-sessions.ts';
 import { appendOptimisticUserMessage } from '../hooks/use-thread.ts';
@@ -116,9 +118,17 @@ export function ThreadPane({
     sessionsOpen = false,
     activePanel = null,
   } = shellState;
-  const { onAssignSlotSession, onChangeSizes, onResetSizes, onFocusPane } = actions;
+  const {
+    onAssignSlotSession,
+    onChangeSizes,
+    onResetSizes,
+    onFocusPane,
+    onSelectSession,
+    onToggleMaximizePane,
+  } = actions;
 
   const { client, events } = useApp();
+  const { upsertSession } = useSessionSync();
   const toast = useToast();
   const [snapshotsBySession, setSnapshotsBySession] = useState<Readonly<Record<string, PaneThreadSnapshot>>>(
     {},
@@ -130,6 +140,7 @@ export function ThreadPane({
   const [composerFocused, setComposerFocused] = useState(false);
   const [authDrift, setAuthDrift] = useState<{ fromLabel: string; toLabel: string } | null>(null);
   const lastActiveIdRef = useRef<string | undefined>(activeSession?.id);
+  const lastSyncedMobilePageRef = useRef<number | null>(null);
   const preparedIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -238,6 +249,16 @@ export function ThreadPane({
 
   // Sync mobile page when focus shifts explicitly to a session on another 2-pane page.
   useEffect(() => {
+    if (maximizedSession === undefined || onToggleMaximizePane === undefined) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      onToggleMaximizePane(maximizedSession.id);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [maximizedSession, onToggleMaximizePane]);
+
+  useEffect(() => {
     const nextId = activeSession?.id;
     if (nextId === lastActiveIdRef.current) return;
     lastActiveIdRef.current = nextId;
@@ -291,6 +312,38 @@ export function ThreadPane({
 
   const mobilePagesForHooks = mobilePageCount(normalizedCells.length, mobilePerPage);
   const safeMobilePageForHooks = clampMobilePage(mobilePage, normalizedCells.length, mobilePerPage);
+
+  // A swipe or pager change reveals a different page; bind the shared
+  // workspace (header, actions, composer) to the first session now visible.
+  // Only react when the page actually changes — active-session changes already
+  // sync the page above, and focusing the first session from a stale page would
+  // ping-pong focus during keyboard collapse views.
+  useEffect(() => {
+    if (!compact || !isGridView) return;
+    const previousPage = lastSyncedMobilePageRef.current;
+    lastSyncedMobilePageRef.current = safeMobilePageForHooks;
+    if (previousPage === null || previousPage === safeMobilePageForHooks) return;
+    if (keyboardCollapsed && activeSession !== undefined) return;
+    const pageSessions = visibleMobileSlice(normalizedCells, safeMobilePageForHooks, mobilePerPage)
+      .map((cell) => cell.session)
+      .filter((candidate): candidate is Session => candidate !== null && candidate !== undefined);
+    if (pageSessions.length === 0) return;
+    if (activeSession !== undefined && pageSessions.some((candidate) => candidate.id === activeSession.id)) {
+      return;
+    }
+    const first = pageSessions[0];
+    if (first !== undefined) onFocusPane(first.id);
+  }, [
+    activeSession,
+    compact,
+    isGridView,
+    keyboardCollapsed,
+    mobilePerPage,
+    normalizedCells,
+    onFocusPane,
+    safeMobilePageForHooks,
+  ]);
+
   const canSwipeMobile =
     compact &&
     mobilePagesForHooks > 1 &&
@@ -347,7 +400,7 @@ export function ThreadPane({
           aria-label="Workspace"
           className="@container/workspace flex h-full min-h-0 flex-col bg-background outline-none"
         >
-          <div className="@container/thread flex min-h-0 flex-1 flex-col">
+          <div data-thread-container="" className="@container/thread flex min-h-0 flex-1 flex-col">
             <Overridable
               id="thread.header"
               props={{ session: undefined, title: hasSessions ? 'Dirijen' : 'Welcome', compact }}
@@ -378,9 +431,16 @@ export function ThreadPane({
           normalizedCells.findIndex((c) => c.session?.id === activeSession.id),
         )
       : 0;
+  const maximizedSlotIndex =
+    maximizedSession !== undefined
+      ? Math.max(
+          0,
+          normalizedCells.findIndex((c) => c.session?.id === maximizedSession.id),
+        )
+      : 0;
   const visibleCells: readonly GridSlotEntry[] =
     maximizedSession !== undefined
-      ? [{ slotIndex: 0, session: maximizedSession }]
+      ? [{ slotIndex: maximizedSlotIndex, session: maximizedSession }]
       : keyboardFocusedPane && activeSession !== undefined
         ? [{ slotIndex: activeSlotIndex, session: activeSession }]
         : compact && isGridView
@@ -431,6 +491,7 @@ export function ThreadPane({
         isMaximized={isFullscreenCell}
         paneNumber={isGridView ? cell.slotIndex + 1 : undefined}
         slotIndex={cell.slotIndex}
+        hideHeader={compact && isGridView && visibleCells.length === 1 && !isFullscreenCell}
         splitCandidates={isGridView ? undefined : splitCandidates}
         onSnapshotChange={handleSnapshotChange}
       />
@@ -514,7 +575,7 @@ export function ThreadPane({
         >
           {maximizedSession !== undefined ? (
             <div data-ui="pane-fullscreen" className="flex min-h-0 flex-1 flex-col">
-              {renderGridCell({ slotIndex: 0, session: maximizedSession }, true)}
+              {renderGridCell({ slotIndex: maximizedSlotIndex, session: maximizedSession }, true)}
             </div>
           ) : (
             <LayoutRenderer
@@ -531,6 +592,7 @@ export function ThreadPane({
         </div>
 
         <div
+          data-thread-container=""
           className="@container/thread shrink-0 bg-background"
           onFocusCapture={() => setComposerFocused(true)}
           onBlurCapture={(event) => {
@@ -549,36 +611,43 @@ export function ThreadPane({
               }}
             >
               {authDrift ? (
-                <div className="mx-auto mb-1.5 flex max-w-3xl items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-ui-xs text-foreground">
-                  <span>
-                    Account changed ({authDrift.fromLabel} → {authDrift.toLabel}). Resume may fail under the
-                    active credentials.
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => {
-                      void client
-                        .createSession({
-                          adapterId: activeSession.adapterId,
-                          cwd: activeSession.cwd,
-                          workspaceId: activeSession.workspaceId,
-                        })
-                        .then((created) => {
-                          onFocusPane(created.id);
-                          setAuthDrift(null);
-                        })
-                        .catch((err: unknown) => {
-                          toast.push(
-                            err instanceof Error ? err.message : 'Failed to create new session',
-                            'destructive',
-                          );
-                        });
-                    }}
+                <div className="px-4 max-compact:px-3">
+                  <Alert
+                    variant="warning"
+                    className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-content-max-width)] flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-ui-xs"
                   >
-                    Start New Session
-                  </Button>
+                    <AlertDescription className="text-ui-xs text-foreground">
+                      Account changed ({authDrift.fromLabel} → {authDrift.toLabel}). Resume may fail under the
+                      active credentials.
+                    </AlertDescription>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => {
+                        void client
+                          .createSession({
+                            adapterId: activeSession.adapterId,
+                            cwd: activeSession.cwd,
+                            workspaceId: activeSession.workspaceId,
+                          })
+                          .then((created) => {
+                            upsertSession(created);
+                            if (onSelectSession !== undefined) onSelectSession(created.id);
+                            else onFocusPane(created.id);
+                            setAuthDrift(null);
+                          })
+                          .catch((err: unknown) => {
+                            toast.push(
+                              err instanceof Error ? err.message : 'Failed to create new session',
+                              'destructive',
+                            );
+                          });
+                      }}
+                    >
+                      Start New Session
+                    </Button>
+                  </Alert>
                 </div>
               ) : null}
               <Composer

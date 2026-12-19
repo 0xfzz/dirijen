@@ -1,5 +1,7 @@
-import type { AdapterSummary, Model } from '@dirijen/web-sdk';
+import type { AdapterSummary, McpServerStatus, Model } from '@dirijen/web-sdk';
+import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
+  Badge,
   Button,
   ChoiceChipGroup,
   Input,
@@ -30,6 +32,7 @@ export interface AssistantModelPopoverProps {
   readonly onModelChange: (next: string) => void;
   readonly onFreeModelChange: (next: string) => void;
   readonly onModelQueryChange: (query: string) => void;
+  readonly mcpServers?: readonly McpServerStatus[] | undefined;
 }
 
 /**
@@ -51,7 +54,9 @@ export function AssistantModelPopover({
   onModelChange,
   onFreeModelChange,
   onModelQueryChange,
+  mcpServers = [],
 }: AssistantModelPopoverProps) {
+  const touchOrCompact = useTouchOrCompact();
   const activeAdapter = adapters.find((a) => a.id === adapterId);
   const harness = useHarnessMeta(adapterId);
   const adapterLabel = activeAdapter?.name ?? harness.label;
@@ -73,7 +78,7 @@ export function AssistantModelPopover({
             ? `Assistant and model: ${adapterLabel}, ${modelLabel}`
             : `Assistant and model: ${adapterLabel}`
         }
-        className="h-7 max-w-52 gap-1.5 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[480px]/thread:max-w-64"
+        className="h-7 min-w-0 max-w-full flex-1 gap-1.5 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[480px]/thread:max-w-64 @[480px]/thread:flex-none"
       >
         <HarnessGlyph adapterId={adapterId} size={13} className="shrink-0 text-muted-foreground/80" />
         <span className="min-w-0 truncate text-foreground">{adapterLabel}</span>
@@ -149,7 +154,7 @@ export function AssistantModelPopover({
                 placeholder="Harness default"
                 spellCheck={false}
                 autoComplete="off"
-                className="h-8 text-ui-xs touch-or-compact:text-base"
+                className="h-8 text-ui-xs touch-or-compact:text-ui-xl"
               />
               {freeModel.trim() !== '' ? (
                 <Button type="button" variant="ghost" size="xs" onClick={() => onFreeModelChange('')}>
@@ -169,9 +174,32 @@ export function AssistantModelPopover({
                 onOpenChange(false);
               }}
               allowDirectCustom
-              autoFocusSearch
+              autoFocusSearch={!touchOrCompact}
               maxListClassName="max-h-48"
             />
+          )}
+        </div>
+
+        <div data-ui="new-session-mcp-summary" className="space-y-1.5 border-t border-border/60 pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ui-xs font-medium text-foreground">MCP servers</span>
+            <Badge variant="secondary" size="sm" className="font-mono">
+              {mcpServers.length}
+            </Badge>
+          </div>
+          {mcpServers.length === 0 ? (
+            <p className="text-ui-2xs text-muted-foreground">No MCP servers configured for this harness.</p>
+          ) : (
+            <ul className="max-h-28 space-y-1 overflow-y-auto">
+              {mcpServers.map((server) => (
+                <li key={server.name} className="flex items-center justify-between gap-2 text-ui-2xs">
+                  <span className="truncate font-mono text-foreground">{server.name}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {server.scope ?? server.transport ?? server.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </PopoverContent>

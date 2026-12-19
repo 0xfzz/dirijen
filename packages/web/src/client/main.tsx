@@ -331,8 +331,14 @@ function App() {
           ) : authPhase === 'checking' || events === null ? (
             <div
               data-slot="auth-booting"
-              className="min-h-dvh bg-background pt-[env(safe-area-inset-top)] text-foreground"
-            />
+              className="flex min-h-dvh items-center justify-center gap-2 bg-background pt-[env(safe-area-inset-top)] text-ui-sm text-muted-foreground"
+            >
+              <span
+                className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
+                aria-hidden="true"
+              />
+              <span>Checking session…</span>
+            </div>
           ) : (
             <AppProvider services={{ client, events }}>
               <Overridable

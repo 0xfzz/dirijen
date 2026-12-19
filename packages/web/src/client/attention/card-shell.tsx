@@ -1,3 +1,5 @@
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable pre regions are keyboard reachable
+// biome-ignore-all lint/a11y/useSemanticElements: attention cards use explicit text and frame roles
 /**
  * The chrome every attention card shares: the frame, the untrusted-text
  * renderer, the option list, the decision controls, and the lifecycle notes
@@ -208,7 +210,7 @@ function NativeDisclosure({ native }: { native: unknown }) {
     <Collapsible className="text-ui-2xs text-muted-foreground">
       <CollapsibleTrigger
         variant="subtle"
-        className="group/trig mb-0 inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
+        className="group/trig mb-0 inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
       >
         <CaretRight
           size={11}
@@ -220,7 +222,9 @@ function NativeDisclosure({ native }: { native: unknown }) {
       <CollapsibleContent>
         <pre
           data-untrusted="text"
-          className="mt-1.5 max-h-48 overflow-auto rounded-md border border-border bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+          data-no-swipe="true"
+          tabIndex={0}
+          className="mt-1.5 max-h-48 overflow-auto overscroll-contain rounded-md border border-border bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {text}
         </pre>
@@ -412,7 +416,7 @@ export function OptionList({
                 size="sm"
                 disabled={busy}
                 data-severity={option.severity ?? 'normal'}
-                className="touch-or-compact:min-h-10"
+                className="h-auto max-w-full whitespace-normal text-left touch-or-compact:min-h-10"
                 onClick={() => answer({ kind: 'option', optionId: option.id })}
               >
                 <span className="font-medium">{optionControlLabel(option, gates)}</span>
@@ -431,6 +435,7 @@ export function OptionList({
         {offered.map((option) => {
           const reject = isReject(option);
           const variant = reject ? 'outline' : isDangerousAffirmative(option) ? 'destructive' : 'outline';
+          const destructive = variant === 'destructive';
           return (
             <Button
               key={option.id}
@@ -439,14 +444,22 @@ export function OptionList({
               size="sm"
               disabled={busy}
               data-severity={option.severity ?? 'normal'}
-              className="h-auto w-full flex-col items-start justify-start gap-0.5 border-control-border bg-control px-3 py-2 text-left whitespace-normal hover:border-control-border-hover hover:bg-control-hover touch-or-compact:min-h-10"
+              className={cn(
+                'h-auto w-full flex-col items-start justify-start gap-0.5 px-3 py-2 text-left whitespace-normal touch-or-compact:min-h-10',
+                destructive
+                  ? 'border-button-destructive bg-button-destructive text-button-destructive-foreground hover:bg-button-destructive-hover'
+                  : 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover',
+              )}
               onClick={() => answer({ kind: 'option', optionId: option.id })}
             >
               <span className="w-full text-left font-medium">{optionControlLabel(option, gates)}</span>
               {option.detail === undefined ? null : (
                 <span
                   data-untrusted="text"
-                  className="w-full text-left text-ui-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]"
+                  className={cn(
+                    'w-full text-left text-ui-xs whitespace-pre-wrap [overflow-wrap:anywhere]',
+                    destructive ? 'text-button-destructive-foreground/85' : 'text-muted-foreground',
+                  )}
                 >
                   {option.detail}
                 </span>

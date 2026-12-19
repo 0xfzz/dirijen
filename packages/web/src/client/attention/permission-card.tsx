@@ -43,7 +43,7 @@ export function PermissionCard({ request, gates, answer, busy }: KindCardProps) 
       <AttentionActionFooter request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
 
       {hasRejectAlways && !hasRejectOnce ? (
-        <p className="text-ui-2xs text-muted-foreground">
+        <p className="text-ui-xs text-muted-foreground">
           “Decline” records no rule; “Reject” above may be remembered by the harness.
         </p>
       ) : null}

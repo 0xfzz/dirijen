@@ -5,7 +5,7 @@ const BODY_IGNORED_SELECTOR =
   'pre, code, table, [data-scrollable-x], [data-no-swipe], input, textarea, select, [role="separator"], [role="slider"], [contenteditable="true"], [contenteditable=""]';
 
 const BAR_IGNORED_SELECTOR =
-  '[data-scrollable-x], [data-no-swipe], [aria-haspopup="menu"], [data-slot="dropdown-menu-trigger"], input, textarea, select, [role="separator"], [role="slider"], [contenteditable="true"], [contenteditable=""]';
+  '[data-scrollable-x], [data-no-swipe], input, textarea, select, [role="separator"], [role="slider"], [contenteditable="true"], [contenteditable=""]';
 
 export type PaneSwipeVariant = 'bar' | 'body';
 
@@ -57,10 +57,11 @@ function shouldIgnoreSwipeStart(
   boundary: HTMLElement,
   variant: PaneSwipeVariant,
 ): boolean {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!(target instanceof Element)) return false;
   const selector = variant === 'bar' ? BAR_IGNORED_SELECTOR : BODY_IGNORED_SELECTOR;
   if (target.closest(selector) !== null) return true;
-  if (variant === 'body' && hasHorizontalScrollableAncestor(target, boundary)) {
+  const element = target instanceof HTMLElement ? target : target.parentElement;
+  if (variant === 'body' && element !== null && hasHorizontalScrollableAncestor(element, boundary)) {
     return true;
   }
   return false;

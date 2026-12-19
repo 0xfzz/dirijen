@@ -52,7 +52,7 @@ export function SessionCwdContextBarView({
   return (
     <div
       data-ui="session-cwd-context"
-      className="flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden text-ui-2xs text-muted-foreground"
+      className="flex min-w-0 max-w-full items-center gap-1.5 text-ui-2xs text-muted-foreground"
     >
       <Button
         type="button"
@@ -61,7 +61,7 @@ export function SessionCwdContextBarView({
         data-ui="session-cwd-path"
         onClick={() => copyText(cwd, 'folder path')}
         title={`Copy folder path: ${cwd}`}
-        className="h-4 min-h-0 min-w-8 shrink justify-start gap-1 overflow-hidden rounded px-0.5 py-0 font-mono text-ui-2xs font-normal text-muted-foreground/85 coarse:before:-inset-y-2 hover:bg-muted/50 hover:text-foreground"
+        className="h-4 min-h-0 min-w-8 shrink justify-start gap-1 overflow-hidden rounded px-0.5 py-0 font-mono text-ui-2xs font-normal text-muted-foreground/85 coarse:before:-inset-x-[6px] coarse:before:-inset-y-[14px] hover:bg-muted/50 hover:text-foreground"
       >
         <FolderSimple size={11} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
         <span className="min-w-0 truncate">{folderName(cwd)}</span>
@@ -89,7 +89,7 @@ export function SessionCwdContextBarView({
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                className="h-4 min-h-0 min-w-0 max-w-[55%] shrink justify-start gap-1 overflow-hidden rounded bg-muted/45 px-1.5 py-0 font-mono text-ui-2xs font-normal text-foreground/90 coarse:before:-inset-y-2 hover:bg-muted/80 hover:text-foreground"
+                className="h-4 min-h-0 min-w-0 max-w-[55%] shrink justify-start gap-1 overflow-hidden rounded bg-muted/45 px-1.5 py-0 font-mono text-ui-2xs font-normal text-foreground/90 coarse:before:-inset-y-[14px] hover:bg-muted/80 hover:text-foreground"
               >
                 <GitBranch size={11} className="shrink-0 text-brand" aria-hidden="true" />
                 <span className="min-w-8 max-w-full shrink truncate font-medium">{branchLabel}</span>
@@ -139,7 +139,7 @@ export function SessionCwdContextBarView({
                   label="Refresh git status"
                   size="icon-sm"
                   onClick={onRefresh ?? (() => {})}
-                  className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+                  className="size-6 rounded-md text-muted-foreground touch-or-compact:size-9 hover:text-foreground"
                 >
                   <ArrowsClockwise size={12} aria-hidden="true" />
                 </IconButton>
@@ -154,7 +154,7 @@ export function SessionCwdContextBarView({
                       variant="ghost"
                       size="xs"
                       onClick={() => copyText(cwd, 'folder path')}
-                      className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground"
+                      className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground coarse:before:hidden touch-or-compact:min-h-11 hover:text-foreground"
                     >
                       <Copy size={11} aria-hidden="true" />
                       <span>Copy</span>
@@ -191,8 +191,9 @@ export function SessionCwdContextBarView({
                           type="button"
                           variant="ghost"
                           size="xs"
+                          aria-label="Copy branch name"
                           onClick={() => copyText(gitContext.branch ?? '', 'branch name')}
-                          className="h-4 px-1 text-ui-2xs text-muted-foreground hover:text-foreground"
+                          className="h-4 px-1 text-ui-2xs text-muted-foreground coarse:before:hidden touch-or-compact:h-11 touch-or-compact:w-11 touch-or-compact:p-0 hover:text-foreground"
                         >
                           <Copy size={10} aria-hidden="true" />
                         </Button>

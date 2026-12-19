@@ -67,7 +67,11 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
     if (!complete) {
       const firstMissing = questions.find((question) => !isAnswered(question, values[question.id]));
       if (firstMissing !== undefined) {
-        focusField(`${cardId}-${firstMissing.id}-control`);
+        focusField(
+          firstMissing.options !== undefined
+            ? `${cardId}-${firstMissing.id}-control-opt-0`
+            : `${cardId}-${firstMissing.id}-control`,
+        );
       }
       return;
     }
@@ -117,7 +121,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                         <span className="shrink-0 tabular-nums">{qIdx + 1}.</span>
                       ) : null}
                       {question.header === undefined ? null : (
-                        <span data-untrusted="text" className="min-w-0">
+                        <span data-untrusted="text" className="min-w-0 [overflow-wrap:anywhere]">
                           {question.header}
                         </span>
                       )}
@@ -188,11 +192,13 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                               }}
                             />
                             <span className="min-w-0 flex-1">
-                              <span className="block text-ui-sm font-medium text-foreground">
+                              <span className="block text-ui-sm font-medium text-foreground [overflow-wrap:anywhere]">
                                 {option.label}
                               </span>
                               {option.detail === undefined ? null : (
-                                <SafeText className="text-ui-xs">{option.detail}</SafeText>
+                                <SafeText className="text-ui-xs [overflow-wrap:anywhere]">
+                                  {option.detail}
+                                </SafeText>
                               )}
                             </span>
                           </Label>
@@ -235,11 +241,13 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                               aria-invalid={showError ? true : undefined}
                             />
                             <span className="min-w-0 flex-1">
-                              <span className="block text-ui-sm font-medium text-foreground">
+                              <span className="block text-ui-sm font-medium text-foreground [overflow-wrap:anywhere]">
                                 {option.label}
                               </span>
                               {option.detail === undefined ? null : (
-                                <SafeText className="text-ui-xs">{option.detail}</SafeText>
+                                <SafeText className="text-ui-xs [overflow-wrap:anywhere]">
+                                  {option.detail}
+                                </SafeText>
                               )}
                             </span>
                           </Label>
@@ -249,7 +257,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                   )}
 
                   {showError ? (
-                    <p id={errorId} role="alert" className="text-ui-2xs text-destructive">
+                    <p id={errorId} role="alert" className="text-ui-xs text-destructive">
                       {question.options === undefined
                         ? 'Please enter an answer.'
                         : question.multi === true
@@ -280,7 +288,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
                 Send answer
               </Button>
             ) : (
-              <p className="text-ui-2xs text-muted-foreground">
+              <p className="text-ui-xs text-muted-foreground">
                 This harness does not accept question answers, so they are not offered.
               </p>
             )

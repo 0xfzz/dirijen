@@ -13,6 +13,7 @@
  * rendered as a text node.
  */
 
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable pre regions are keyboard reachable
 import {
   Badge,
   Button,
@@ -28,16 +29,18 @@ import {
   SelectItem,
   Switch,
   Textarea,
+  useFieldControl,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
-import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, type RefObject, useId, useRef, useState } from 'react';
 import {
   type SchemaFieldConstraints,
   shouldShowFieldError,
   validateJsonInput,
   validateSchemaValue,
 } from '../lib/form-validation.ts';
+import { modKeyLabel } from '../lib/platform.ts';
 import { useFieldFocus } from '../lib/use-field-focus.ts';
 import { canOffer } from './capabilities.ts';
 import {
@@ -265,6 +268,10 @@ function FieldControl({
   onChange: (next: FieldValue) => void;
   onBlur: () => void;
 }) {
+  const fieldControl = useFieldControl();
+  const ariaInvalid = fieldControl?.['aria-invalid'] ?? (invalid ? true : undefined);
+  const ariaDescribedBy = fieldControl?.['aria-describedby'];
+
   if (field.kind === 'enum') {
     return (
       <Select
@@ -274,6 +281,8 @@ function FieldControl({
         required={field.required}
         placeholder="Select an option…"
         aria-label={field.label}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
         onValueChange={(next) => {
           onChange(next);
           onBlur();
@@ -303,6 +312,8 @@ function FieldControl({
         value={typeof value === 'string' ? value : ''}
         disabled={disabled}
         placeholder={field.placeholder}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
       />
@@ -313,9 +324,10 @@ function FieldControl({
     <Textarea
       id={controlId}
       value={typeof value === 'string' ? value : ''}
+      aria-describedby={ariaDescribedBy}
       disabled={disabled}
       required={field.required}
-      aria-invalid={invalid || undefined}
+      aria-invalid={ariaInvalid}
       placeholder={field.kind === 'array' ? 'One item per line' : (field.placeholder ?? '')}
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
@@ -340,6 +352,83 @@ function schemaTextOf(schema: unknown): string | null {
   } catch {
     return String(schema);
   }
+}
+
+function RawJsonControl({
+  raw,
+  onRawChange,
+  onRawBlur,
+  rawTouched,
+  attempted,
+  rawJsonError,
+  formRef,
+  busy,
+  canSubmit,
+}: {
+  raw: string;
+  onRawChange: (value: string) => void;
+  onRawBlur: () => void;
+  rawTouched: boolean;
+  attempted: boolean;
+  rawJsonError: string | null;
+  formRef: RefObject<HTMLFormElement | null>;
+  busy: boolean;
+  canSubmit: boolean;
+}) {
+  const fieldControl = useFieldControl();
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-ui-2xs text-muted-foreground">{`${modKeyLabel()}↵ to submit`}</span>
+        <span className="flex items-center gap-1.5">
+          {rawTouched || attempted ? (
+            <Badge
+              variant={rawJsonError === null ? 'success-subtle' : 'destructive-subtle'}
+              size="sm"
+              className="shrink-0"
+            >
+              {rawJsonError === null ? 'Valid JSON' : 'Invalid JSON'}
+            </Badge>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={busy || !canSubmit || rawJsonError !== null}
+            className="touch-or-compact:min-h-10"
+            onClick={() => {
+              try {
+                onRawChange(JSON.stringify(JSON.parse(raw), null, 2));
+              } catch {
+                // The validity pill already says why Format is unavailable.
+              }
+            }}
+          >
+            Format
+          </Button>
+        </span>
+      </div>
+      <Textarea
+        id={fieldControl?.id}
+        aria-describedby={fieldControl?.['aria-describedby']}
+        aria-invalid={rawJsonError !== null ? true : undefined}
+        aria-required={fieldControl?.['aria-required']}
+        variant="mono"
+        value={raw}
+        required
+        onChange={(event) => onRawChange(event.target.value)}
+        onBlur={onRawBlur}
+        onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            formRef.current?.requestSubmit();
+          }
+        }}
+        placeholder='{ "field": "value" }'
+        disabled={busy || !canSubmit}
+      />
+    </div>
+  );
 }
 
 export function FormCard({ request, gates, answer, busy }: KindCardProps) {
@@ -387,7 +476,11 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
 
     const firstInvalid = parsed.fields.find((field) => fieldErrors.get(field.key) !== null);
     if (firstInvalid !== undefined) {
-      focusField(`${formId}-${firstInvalid.key}`);
+      focusField(
+        firstInvalid.kind === 'multi-enum'
+          ? `${formId}-${firstInvalid.key}-opt-0`
+          : `${formId}-${firstInvalid.key}`,
+      );
       return;
     }
 
@@ -403,7 +496,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
               <Collapsible className="text-ui-2xs text-muted-foreground">
                 <CollapsibleTrigger
                   variant="subtle"
-                  className="group/trig inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground"
+                  className="group/trig inline-flex items-center gap-1 px-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
                 >
                   <CaretRight
                     size={11}
@@ -424,7 +517,9 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                     </div>
                     <pre
                       data-untrusted="text"
-                      className="max-h-48 overflow-auto font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+                      data-no-swipe="true"
+                      tabIndex={0}
+                      className="max-h-48 overflow-auto overscroll-contain font-mono text-ui-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
                     >
                       {schemaTextOf(request.schema)}
                     </pre>
@@ -439,54 +534,17 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
               hint="This schema cannot be drawn as controls directly. Enter a valid JSON object matching the expected fields."
               error={visibleJsonError}
             >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-ui-2xs text-muted-foreground">⌘↵ to submit</span>
-                  <span className="flex items-center gap-1.5">
-                    {rawTouched || attempted ? (
-                      <Badge
-                        variant={rawJsonError === null ? 'success-subtle' : 'destructive-subtle'}
-                        size="sm"
-                        className="shrink-0"
-                      >
-                        {rawJsonError === null ? 'Valid JSON' : 'Invalid JSON'}
-                      </Badge>
-                    ) : null}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      disabled={busy || !canSubmit || rawJsonError !== null}
-                      className="touch-or-compact:min-h-10"
-                      onClick={() => {
-                        try {
-                          setRaw(JSON.stringify(JSON.parse(raw), null, 2));
-                        } catch {
-                          // The validity pill already says why Format is unavailable.
-                        }
-                      }}
-                    >
-                      Format
-                    </Button>
-                  </span>
-                </div>
-                <Textarea
-                  id={`${formId}-json`}
-                  variant="mono"
-                  value={raw}
-                  required
-                  onChange={(event) => setRaw(event.target.value)}
-                  onBlur={() => setRawTouched(true)}
-                  onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
-                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                      event.preventDefault();
-                      formRef.current?.requestSubmit();
-                    }
-                  }}
-                  placeholder='{ "field": "value" }'
-                  disabled={busy || !canSubmit}
-                />
-              </div>
+              <RawJsonControl
+                raw={raw}
+                onRawChange={setRaw}
+                onRawBlur={() => setRawTouched(true)}
+                rawTouched={rawTouched}
+                attempted={attempted}
+                rawJsonError={rawJsonError}
+                formRef={formRef}
+                busy={busy}
+                canSubmit={canSubmit}
+              />
             </Field>
           </div>
         ) : (
@@ -594,7 +652,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                                 markTouched();
                               }}
                             />
-                            <span className="text-ui-sm">{option}</span>
+                            <span className="text-ui-sm [overflow-wrap:anywhere]">{option}</span>
                           </Label>
                         );
                       })}

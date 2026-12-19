@@ -2,6 +2,7 @@ import type { AdapterInfo } from '@dirijen/web-sdk';
 import {
   Button,
   Input,
+  Kbd,
   Label,
   OptionListItem,
   Popover,
@@ -43,7 +44,7 @@ export function ModePill({
   const activeOption = modes.find((choice) => choice.id === activeMode);
   const label =
     activeMode === ''
-      ? (declaredDefaultMode(modes) ?? 'harness default')
+      ? (declaredDefaultMode(modes) ?? 'Harness default')
       : (activeOption?.name ?? activeMode);
 
   return (
@@ -53,12 +54,10 @@ export function ModePill({
         variant="ghost"
         size="xs"
         shape="pill"
-        aria-label={`Permission mode: ${label}`}
-        title={
-          modes.length > 0 ? `Permission mode: ${label} (Shift+Tab to cycle)` : `Permission mode: ${label}`
-        }
+        aria-label={`Approval mode: ${label}`}
+        title={modes.length > 0 ? `Approval mode: ${label} (Shift+Tab to cycle)` : `Approval mode: ${label}`}
         className={cn(
-          'h-7 max-w-36 gap-1 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground',
+          'hidden h-7 max-w-36 gap-1 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[480px]/thread:inline-flex',
           activeMode !== '' ? 'text-foreground' : '',
         )}
       >
@@ -70,13 +69,9 @@ export function ModePill({
       <PopoverContent side="top" align="start" className="w-[min(19rem,calc(100vw-24px))] space-y-2 p-3">
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor="new-session-mode-input" className="text-ui-xs font-medium text-foreground">
-            Permission mode
+            Approval mode
           </Label>
-          {modes.length > 0 ? (
-            <kbd className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-ui-2xs leading-none text-muted-foreground touch-or-compact:hidden">
-              ⇧Tab
-            </kbd>
-          ) : null}
+          {modes.length > 0 ? <Kbd className="touch-or-compact:hidden">⇧Tab</Kbd> : null}
         </div>
         {usesFreeMode ? (
           <div className="flex items-center gap-1.5">
@@ -93,7 +88,7 @@ export function ModePill({
               placeholder="Harness default"
               spellCheck={false}
               autoComplete="off"
-              className="h-8 text-ui-xs touch-or-compact:text-base"
+              className="h-8 text-ui-xs touch-or-compact:text-ui-xl"
             />
             {freeMode.trim() !== '' ? (
               <Button type="button" variant="ghost" size="xs" onClick={() => onFreeModeChange('')}>

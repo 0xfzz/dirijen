@@ -64,7 +64,7 @@ const CARDS = {
 function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
   return (
     <AttentionFrame request={request} tone="danger">
-      <p className="text-ui-2xs text-destructive">
+      <p className="text-ui-xs text-destructive">
         This harness does not emit “{kindLabel(request.kind)}” requests, so there is nothing here it can
         accept an answer for.
       </p>
@@ -77,7 +77,7 @@ function ExpiredCard({ request }: { request: AttentionRequest }) {
   return (
     <AttentionFrame request={request}>
       <ExpiryNote request={request} now={Date.now()} />
-      <p className="text-ui-2xs text-muted-foreground">This request can no longer be answered.</p>
+      <p className="text-ui-xs text-muted-foreground">This request can no longer be answered.</p>
       <Badge variant="outline" className="w-fit">
         expired
       </Badge>

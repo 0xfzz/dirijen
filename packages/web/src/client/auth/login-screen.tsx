@@ -16,7 +16,7 @@ import {
   useFieldControl,
 } from '@dirijen/web-sdk/ui';
 import { Eye, EyeSlash, LockKey, SignIn, WarningCircle } from '@phosphor-icons/react';
-import { type FormEvent, type RefObject, useRef, useState } from 'react';
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { shouldShowFieldError, validateRequiredText } from '../lib/form-validation.ts';
 
 interface LoginScreenProps {
@@ -34,6 +34,7 @@ function PassphraseInput({
   onChange,
   onBlur,
   onToggleReveal,
+  describedBy,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
   value: string;
@@ -43,12 +44,15 @@ function PassphraseInput({
   onChange: (next: string) => void;
   onBlur: () => void;
   onToggleReveal: () => void;
+  describedBy?: string | undefined;
 }) {
   const fieldProps = useFieldControl();
+  const describedByValue =
+    [fieldProps?.['aria-describedby'], describedBy].filter(Boolean).join(' ') || undefined;
   return (
     <div
       id="dirijen-passphrase-field"
-      className="flex items-center rounded-lg border border-control-border bg-control pr-1 transition-[color,background-color,border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover hover:bg-control-hover has-[[aria-invalid=true]]:border-destructive focus-within:border-ring focus-within:bg-control-hover focus-within:ring-[3px] focus-within:ring-ring/20"
+      className="flex items-center rounded-lg border border-control-border bg-control pr-1 transition-[color,background-color,border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover hover:bg-control-hover has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:focus-within:ring-destructive/20 focus-within:border-ring focus-within:bg-control-hover focus-within:ring-[3px] focus-within:ring-ring/20"
     >
       <Input
         ref={inputRef}
@@ -61,6 +65,7 @@ function PassphraseInput({
         required
         disabled={disabled}
         aria-invalid={invalid || fieldProps?.['aria-invalid'] || undefined}
+        aria-describedby={describedByValue}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
@@ -71,6 +76,8 @@ function PassphraseInput({
         label={reveal ? 'Hide passphrase' : 'Show passphrase'}
         size="icon-sm"
         type="button"
+        aria-pressed={reveal}
+        disabled={disabled}
         onClick={onToggleReveal}
         className="size-7 shrink-0 touch-or-compact:size-9 text-muted-foreground hover:text-foreground"
       >
@@ -96,6 +103,12 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
   const [notice, setNotice] = useState<string | null>(
     sessionExpired ? 'Your session expired or was revoked. Sign in again to continue.' : null,
   );
+
+  useEffect(() => {
+    if (!submitting && authError !== null) {
+      passphraseInputRef.current?.focus();
+    }
+  }, [authError, submitting]);
 
   const requiredError = validateRequiredText(password, 'Passphrase');
   const fieldError = shouldShowFieldError(touched, attempted, requiredError);
@@ -140,9 +153,10 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
       <main
         id="main-content"
         data-slot="auth-login-screen"
-        className="flex flex-1 items-center justify-center px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))]"
+        className="flex flex-1 items-center justify-center overflow-y-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
       >
-        <Card variant="outlined" className="w-full max-w-sm">
+        <h1 className="sr-only">Sign in to Dirijen</h1>
+        <Card variant="outlined" className="my-auto w-full max-w-sm">
           <CardHeader className="gap-2 pb-3">
             <div className="flex items-center gap-2.5">
               <span className="inline-flex size-8 items-center justify-center rounded-lg bg-muted text-foreground">
@@ -157,7 +171,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
           <form noValidate onSubmit={(event) => void handleSubmit(event)}>
             <CardContent className="space-y-3">
               {bannerMessage === null ? null : (
-                <Alert variant={bannerVariant}>
+                <Alert id="login-banner-error" variant={bannerVariant}>
                   <WarningCircle size={16} aria-hidden="true" />
                   <AlertDescription>{bannerMessage}</AlertDescription>
                 </Alert>
@@ -169,6 +183,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
                   disabled={submitting}
                   reveal={reveal}
                   invalid={authError !== null}
+                  describedBy={bannerMessage !== null ? 'login-banner-error' : undefined}
                   onChange={(next) => {
                     setPassword(next);
                     if (authError !== null) setAuthError(null);

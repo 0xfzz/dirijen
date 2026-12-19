@@ -88,7 +88,7 @@ export function EmptyPaneSlot({
                       data-ui="empty-slot-quick-pick"
                       data-session-id={candidate.id}
                       onClick={() => onAssignSession(slotIndex, candidate.id)}
-                      className="h-7 w-full justify-between gap-2 rounded-md px-2 text-left font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                      className="h-7 w-full justify-between gap-2 rounded-md px-2 text-left font-normal text-muted-foreground touch-or-compact:h-11 coarse:before:hidden hover:bg-muted/60 hover:text-foreground"
                     >
                       <span className="min-w-0 flex-1 truncate text-ui-xs text-foreground/90">
                         {candidate.title}
@@ -114,7 +114,7 @@ export function EmptyPaneSlot({
                   data-ui="empty-pane-slot-trigger"
                   data-slot-index={slotIndex}
                   className={cn(
-                    'h-7 w-full justify-start gap-1.5 rounded-md px-2 text-ui-xs font-normal',
+                    'h-7 w-full justify-start gap-1.5 rounded-md px-2 text-ui-xs font-normal touch-or-compact:h-11 coarse:before:hidden',
                     quickPicks.length > 0
                       ? 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                       : 'justify-center font-medium text-foreground',
@@ -139,7 +139,7 @@ export function EmptyPaneSlot({
                 <DropdownMenuSeparator />
                 {candidates.length === 0 ? (
                   <div className="px-2 py-3 text-center text-ui-xs text-muted-foreground">
-                    No unassigned conversations available in this workspace.
+                    No unassigned conversations available.
                   </div>
                 ) : (
                   <SplitCandidateMenuItems

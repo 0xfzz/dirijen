@@ -1,5 +1,7 @@
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: transcript scroller is keyboard focusable
+// biome-ignore-all lint/a11y/useSemanticElements: transcript scroller uses an explicit region role
 import type { Message, Session } from '@dirijen/web-sdk';
-import { Button, Overridable, Skeleton, Slot } from '@dirijen/web-sdk/ui';
+import { Button, Overridable, Skeleton } from '@dirijen/web-sdk/ui';
 import { ArrowDown, CircleNotch } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type RunningBackgroundTask, runningBackgroundTasks } from './running-tasks.ts';
@@ -111,6 +113,7 @@ export function TranscriptView({
   const layoutSettlingRef = useRef(false);
   const layoutRafRef = useRef<number | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
+  const prevSessionIdRef = useRef<string | null>(session?.id ?? null);
   const prevFirstMsgIdRef = useRef<string | null>(null);
   const pendingExpandHeightRef = useRef<number | null>(null);
 
@@ -237,12 +240,27 @@ export function TranscriptView({
     }
   }, []);
 
+  const currentSessionId = session?.id ?? null;
   const firstMsgId = messages[0]?.id ?? null;
-  if (firstMsgId !== prevFirstMsgIdRef.current) {
+  if (currentSessionId !== prevSessionIdRef.current) {
+    prevSessionIdRef.current = currentSessionId;
     prevFirstMsgIdRef.current = firstMsgId;
     pendingExpandHeightRef.current = null;
     if (visibleLimit !== initialVisibleCount) {
       setVisibleLimit(initialVisibleCount);
+    }
+  } else if (firstMsgId !== prevFirstMsgIdRef.current) {
+    const prevFirstId = prevFirstMsgIdRef.current;
+    prevFirstMsgIdRef.current = firstMsgId;
+    const prependedCount = prevFirstId !== null ? messages.findIndex((m) => m.id === prevFirstId) : -1;
+    if (prependedCount > 0) {
+      // Older messages were prepended: expand visibleLimit so they stay visible.
+      setVisibleLimit((prev) => prev + prependedCount);
+    } else {
+      pendingExpandHeightRef.current = null;
+      if (visibleLimit !== initialVisibleCount) {
+        setVisibleLimit(initialVisibleCount);
+      }
     }
   }
 
@@ -508,6 +526,14 @@ export function TranscriptView({
     autoFollowRef.current = true;
     pinnedRef.current = true;
     setPinned(true);
+    pendingFocusMessageIdRef.current = null;
+    pendingTaskJumpRef.current = null;
+    updateVirtualFocus(null);
+    updateVirtualStartFloor(null);
+    updateVirtualScroll({
+      scrollTop: Number.POSITIVE_INFINITY,
+      viewportHeight: virtualScrollRef.current.viewportHeight,
+    });
     const node = scrollerRef.current;
     if (node === null) return;
 
@@ -544,7 +570,7 @@ export function TranscriptView({
     } else {
       jumpingRef.current = false;
     }
-  }, [cancelJump, snapToBottom]);
+  }, [cancelJump, snapToBottom, updateVirtualFocus, updateVirtualScroll, updateVirtualStartFloor]);
 
   const onScroll = useCallback((): void => {
     const node = scrollerRef.current;
@@ -844,7 +870,10 @@ export function TranscriptView({
         ref={scrollerRef}
         onScroll={onScroll}
         data-slot="transcript"
-        className="h-full overflow-y-auto overscroll-contain"
+        role="region"
+        tabIndex={0}
+        aria-label="Conversation transcript"
+        className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
       >
         <div
           ref={innerRef}
@@ -866,7 +895,6 @@ export function TranscriptView({
               </Button>
             </div>
           ) : null}
-          <Slot id="transcript.above" context={{ messages, busy }} />
           {loading && messages.length === 0 ? (
             <Overridable
               id="transcript.loading"
@@ -932,9 +960,8 @@ export function TranscriptView({
               <MessageRow key={message.id} message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
             ))
           )}
-          <Slot id="transcript.below" context={{ messages, busy }} />
           {busy ? (
-            <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+            <div role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
               <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
               <span>Working…</span>
             </div>
@@ -954,6 +981,9 @@ export function TranscriptView({
             shape="pill"
             onMouseDown={(event) => {
               // Keep composer focus intact so tapping Jump to latest doesn't trigger keyboard-dismiss churn.
+              event.preventDefault();
+            }}
+            onPointerDown={(event) => {
               event.preventDefault();
             }}
             onClick={jumpToLatest}

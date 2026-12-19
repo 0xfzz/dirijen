@@ -126,9 +126,9 @@ export function useShellShortcuts({
           handler: (ctx) => {
             const idx = typeof ctx.args === 'number' ? ctx.args : -1;
             const { currentPaneState: paneState, commitPaneState: commit } = latestRef.current;
-            if (idx >= 0 && idx < paneState.paneIds.length) {
-              const targetId = paneState.paneIds[idx];
-              if (targetId !== undefined) commit(focusPane(paneState, targetId));
+            if (idx >= 0) {
+              const targetId = paneState.slots?.[idx] ?? paneState.paneIds[idx];
+              if (targetId !== undefined && targetId !== null) commit(focusPane(paneState, targetId));
             }
           },
         },
@@ -170,7 +170,12 @@ export function useShellShortcuts({
             key: `alt+${slotIdx + 1}`,
             args: slotIdx,
             allowInInput: true,
-            when: () => slotIdx < latestRef.current.currentPaneState.paneIds.length,
+            when: () =>
+              slotIdx <
+              Math.max(
+                latestRef.current.currentPaneState.slots?.length ?? 0,
+                latestRef.current.currentPaneState.paneIds.length,
+              ),
           },
           { pluginId: 'host', layer: 'builtin' },
         ),

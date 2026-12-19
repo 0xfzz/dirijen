@@ -17,6 +17,7 @@ export interface PaneActions {
   readonly onResetSizes?: (() => void) | undefined;
   readonly onToggleMaximizePane?: ((sessionId: string) => void) | undefined;
   readonly onToggleSessions?: (() => void) | undefined;
+  readonly onSelectSession?: ((sessionId: string) => void) | undefined;
   readonly onTogglePanel?: ((panel: RightPanelId) => void) | undefined;
   readonly onDeleteSession?: ((session: Session) => void) | undefined;
 }

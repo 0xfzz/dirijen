@@ -1,10 +1,13 @@
 import type { Session } from '@dirijen/web-sdk';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   ActionMenuItems,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -119,6 +122,7 @@ export function ConversationActionsMenu({
   onRefusal,
 }: ConversationActionsMenuProps) {
   const { onCreateNamedPane, onOpenInPane, onDeleteSession } = usePaneActions();
+  const compact = useCompactViewport();
   const client = useSessionApi();
   const adapterApi = useAdapterApi();
   const { upsertSession } = useSessionSync();
@@ -205,145 +209,179 @@ export function ConversationActionsMenu({
           </TooltipTrigger>
           <TooltipContent>Conversation &amp; pane actions</TooltipContent>
         </Tooltip>
-        <DropdownMenuContent align="end" className="w-[min(15rem,calc(100vw-16px))]">
-          <DropdownMenuItem onSelect={() => onRenameOpenChange(true)}>
-            <span
-              className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-              aria-hidden="true"
-            >
-              <PencilSimple size={14} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">Rename…</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            data-ui="conversation-mention-in-active"
-            onSelect={() => {
-              mentionSessionInActiveComposer(session, sessionKnownTitle(session));
-            }}
+        <DropdownMenuPortal>
+          <DropdownMenuContent
+            align="end"
+            className="w-[min(15rem,calc(100vw-16px))] overflow-y-auto overscroll-contain"
           >
-            <span
-              className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-              aria-hidden="true"
+            <DropdownMenuItem onSelect={() => onRenameOpenChange(true)}>
+              <span
+                className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                aria-hidden="true"
+              >
+                <PencilSimple size={14} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">Rename…</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              data-ui="conversation-mention-in-active"
+              onSelect={() => {
+                mentionSessionInActiveComposer(session, sessionKnownTitle(session));
+              }}
             >
-              <At size={14} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">Mention in active session</span>
-          </DropdownMenuItem>
-          {effectiveToggleMaximize !== undefined ||
-          (showShellControls &&
-            (effectiveCreateNamedPane !== undefined ||
-              (effectiveSplitWithSession !== undefined &&
-                splitCandidates !== undefined &&
-                splitCandidates.length > 0))) ? (
-            <>
-              <DropdownMenuSeparator />
-              {effectiveToggleMaximize !== undefined ? (
-                <DropdownMenuItem data-ui="pane-fullscreen-toggle" onSelect={effectiveToggleMaximize}>
-                  <span
-                    className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    {isMaximizedPane ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">
-                    {isMaximizedPane ? 'Restore split panes' : 'Expand pane fullscreen'}
-                  </span>
-                </DropdownMenuItem>
-              ) : null}
-              {showShellControls && effectiveCreateNamedPane !== undefined ? (
-                <DropdownMenuItem data-ui="new-pane-trigger" onSelect={effectiveCreateNamedPane}>
-                  <span
-                    className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    <Columns size={14} />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">New pane…</span>
-                </DropdownMenuItem>
-              ) : showShellControls &&
-                effectiveSplitWithSession !== undefined &&
-                splitCandidates !== undefined &&
-                splitCandidates.length > 0 ? (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger data-ui="split-pane-trigger">
+              <span
+                className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                aria-hidden="true"
+              >
+                <At size={14} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">Mention in active session</span>
+            </DropdownMenuItem>
+            {effectiveToggleMaximize !== undefined ||
+            (showShellControls && effectiveCreateNamedPane !== undefined) ||
+            (showShellControls &&
+              effectiveSplitWithSession !== undefined &&
+              splitCandidates !== undefined &&
+              splitCandidates.length > 0) ? (
+              <>
+                <DropdownMenuSeparator />
+                {effectiveToggleMaximize !== undefined ? (
+                  <DropdownMenuItem data-ui="pane-fullscreen-toggle" onSelect={effectiveToggleMaximize}>
+                    <span
+                      className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                      aria-hidden="true"
+                    >
+                      {isMaximizedPane ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">
+                      {isMaximizedPane ? 'Restore split panes' : 'Expand pane fullscreen'}
+                    </span>
+                  </DropdownMenuItem>
+                ) : null}
+                {showShellControls && effectiveCreateNamedPane !== undefined ? (
+                  <DropdownMenuItem data-ui="new-pane-trigger" onSelect={effectiveCreateNamedPane}>
                     <span
                       className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
                       aria-hidden="true"
                     >
                       <Columns size={14} />
                     </span>
-                    <span className="min-w-0 flex-1 truncate">Add to pane…</span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
-                    <SplitCandidateMenuItems
-                      candidates={splitCandidates}
-                      onSelect={effectiveSplitWithSession}
-                    />
+                    <span className="min-w-0 flex-1 truncate">New pane…</span>
+                  </DropdownMenuItem>
+                ) : null}
+                {showShellControls &&
+                effectiveSplitWithSession !== undefined &&
+                splitCandidates !== undefined &&
+                splitCandidates.length > 0 ? (
+                  compact ? (
+                    <>
+                      <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                        Add to pane…
+                      </DropdownMenuLabel>
+                      <SplitCandidateMenuItems
+                        candidates={splitCandidates}
+                        onSelect={effectiveSplitWithSession}
+                      />
+                    </>
+                  ) : (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger data-ui="split-pane-trigger">
+                        <span
+                          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                          aria-hidden="true"
+                        >
+                          <Columns size={14} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">Add to pane…</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuPortal>
+                        <DropdownMenuSubContent className="w-60 overflow-y-auto overscroll-contain">
+                          <SplitCandidateMenuItems
+                            candidates={splitCandidates}
+                            onSelect={effectiveSplitWithSession}
+                          />
+                        </DropdownMenuSubContent>
+                      </DropdownMenuPortal>
+                    </DropdownMenuSub>
+                  )
+                ) : null}
+              </>
+            ) : null}
+            <DropdownMenuSeparator />
+            <MenuItem
+              icon={<GitBranch size={14} />}
+              label="Fork conversation"
+              reason={forkReason}
+              pending={forkAction.pending}
+              onSelect={fork}
+            />
+            <MenuItem
+              icon={<Sparkle size={14} />}
+              label="Compact history"
+              reason={compactReason}
+              pending={compactAction.pending}
+              onSelect={compactHistory}
+            />
+            <DropdownMenuSeparator />
+            {compact ? (
+              <>
+                <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">Export…</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => exp.load('json')}>
+                  <span>JSON…</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => exp.load('markdown')}>
+                  <span>Markdown…</span>
+                </DropdownMenuItem>
+              </>
+            ) : (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <span
+                    className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                    aria-hidden="true"
+                  >
+                    <Export size={14} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">Export…</span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuPortal>
+                  <DropdownMenuSubContent className="w-40">
+                    <DropdownMenuItem onSelect={() => exp.load('json')}>
+                      <span>JSON…</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => exp.load('markdown')}>
+                      <span>Markdown…</span>
+                    </DropdownMenuItem>
                   </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              ) : null}
-            </>
-          ) : null}
-          <DropdownMenuSeparator />
-          <MenuItem
-            icon={<GitBranch size={14} />}
-            label="Fork conversation"
-            reason={forkReason}
-            pending={forkAction.pending}
-            onSelect={fork}
-          />
-          <MenuItem
-            icon={<Sparkle size={14} />}
-            label="Compact history"
-            reason={compactReason}
-            pending={compactAction.pending}
-            onSelect={compactHistory}
-          />
-          <DropdownMenuSeparator />
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <span
-                className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                aria-hidden="true"
-              >
-                <Export size={14} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">Export…</span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-40">
-              <DropdownMenuItem onSelect={() => exp.load('json')}>
-                <span>JSON…</span>
+                </DropdownMenuPortal>
+              </DropdownMenuSub>
+            )}
+            <DropdownMenuSeparator />
+            <MenuItem
+              icon={<Archive size={14} />}
+              label={archived ? 'Restore to active' : 'Archive'}
+              reason={null}
+              pending={archiveAction.pending}
+              onSelect={archive}
+            />
+            {onDeleteSession !== undefined ? (
+              <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
+                <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                  <Trash size={14} />
+                </span>
+                <span className="truncate">Delete…</span>
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => exp.load('markdown')}>
-                <span>Markdown…</span>
-              </DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSeparator />
-          <MenuItem
-            icon={<Archive size={14} />}
-            label={archived ? 'Restore to active' : 'Archive'}
-            reason={null}
-            pending={archiveAction.pending}
-            onSelect={archive}
-          />
-          {onDeleteSession !== undefined ? (
-            <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
-              <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-                <Trash size={14} />
-              </span>
-              <span className="truncate">Delete…</span>
-            </DropdownMenuItem>
-          ) : null}
-          <ActionMenuItems
-            location="thread.header.menu"
-            scope={{
-              workspaceId: session.workspaceId,
-              sessionId: session.id,
-              surface: 'thread.header',
-            }}
-          />
-        </DropdownMenuContent>
+            ) : null}
+            <ActionMenuItems
+              location="thread.header.menu"
+              scope={{
+                workspaceId: session.workspaceId,
+                sessionId: session.id,
+                surface: 'thread.header',
+              }}
+            />
+          </DropdownMenuContent>
+        </DropdownMenuPortal>
       </DropdownMenu>
       <RenameDialog
         key={session.id}

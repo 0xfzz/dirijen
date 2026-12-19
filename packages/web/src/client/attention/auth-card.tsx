@@ -52,7 +52,7 @@ function SignInLink({ request }: { request: AttentionRequest }) {
     );
   }
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
       <div className="flex min-w-0 items-center gap-2.5">
         <Globe size={15} weight="duotone" className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="min-w-0">
@@ -92,7 +92,7 @@ export function AuthCard({ request, gates, answer, busy }: KindCardProps) {
   return (
     <AttentionFrame request={request}>
       <SignInLink request={request} />
-      <p className="text-ui-2xs text-muted-foreground">
+      <p className="text-ui-xs text-muted-foreground">
         Finish signing in on that page, then approve here so the harness picks the session up.
       </p>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />

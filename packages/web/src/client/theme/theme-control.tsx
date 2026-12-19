@@ -90,10 +90,10 @@ export function ThemeControl({
               variant="ghost"
               size="xs"
               className={cn(
-                'app-theme-toggle size-7 gap-1.5 rounded-md px-0 text-muted-foreground coarse:before:-inset-x-0.5 hover:text-foreground',
+                'app-theme-toggle h-7 min-w-7 gap-1.5 rounded-md px-1.5 text-muted-foreground coarse:before:-inset-x-2 hover:text-foreground',
                 triggerClassName,
               )}
-              aria-label={`Theme: ${preference}`}
+              aria-label={`Theme: ${themeLabel(preference)}`}
             >
               <ThemeIcon preference={preference} />
               <span className={labelClassName}>{themeLabel(preference)}</span>
@@ -104,7 +104,12 @@ export function ThemeControl({
       </Tooltip>
       <DropdownMenuContent align="end" className="w-48">
         {THEME_OPTIONS.map((option) => (
-          <DropdownMenuItem key={option.value} onSelect={() => choose(option.value)}>
+          <DropdownMenuItem
+            key={option.value}
+            role="menuitemradio"
+            aria-checked={preference === option.value}
+            onSelect={() => choose(option.value)}
+          >
             <div className="flex flex-1 items-center gap-2.5">
               <span className="shrink-0 text-muted-foreground">
                 <ThemeIcon preference={option.value} size={15} />
@@ -125,11 +130,13 @@ export function ThemeControl({
             {registeredThemes.map((theme) => (
               <DropdownMenuItem
                 key={theme.id}
+                role="menuitemradio"
+                aria-checked={registeredThemeId === theme.id}
                 onSelect={() => chooseRegistered(registeredThemeId === theme.id ? null : theme.id)}
               >
-                <div className="flex flex-1 items-center gap-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <div className="min-w-0 flex-1">
-                    <div className="text-ui-sm font-medium">{theme.name}</div>
+                    <div className="truncate text-ui-sm font-medium">{theme.name}</div>
                     <div className="text-ui-xs text-muted-foreground">Plugin theme</div>
                   </div>
                   {registeredThemeId === theme.id ? (

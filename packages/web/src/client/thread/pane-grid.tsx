@@ -1,6 +1,6 @@
 import type { PaneLayoutNode, PaneLayoutSplitNode, PaneTemplateId } from '@dirijen/web-sdk';
 import { getPaneTemplatesSnapshot, subscribePaneTemplates } from '@dirijen/web-sdk/client';
-import { Fragment, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Group, type Layout, type LayoutChangedMeta, Panel, useGroupRef } from 'react-resizable-panels';
 import { ResizeHandle } from '../components/resize-handle.tsx';
 import type { GridSlotEntry } from './pane-slot-cell.tsx';
@@ -57,6 +57,17 @@ function resolveGroupLayout(
     }
   }
   return out;
+}
+
+function degradeTemplateForNarrow(
+  template: PaneTemplateId,
+  cellCount: number,
+  containerWidth: number,
+): PaneTemplateId {
+  if (containerWidth <= 0) return template;
+  if (template === 'cols-2' && cellCount <= 2 && containerWidth < 560) return 'rows-2';
+  if (template === 'cols-3' && cellCount <= 3 && containerWidth < 760) return 'top-2-bottom-1';
+  return template;
 }
 
 function resolveSplitLayoutNode(
@@ -165,6 +176,15 @@ function SplitGroup({
     >
       {activeChildren.map((child, idx) => {
         const minSize = String(child.minSize ?? 18);
+        const previous = idx > 0 ? activeChildren[idx - 1] : undefined;
+        const before =
+          previous?.type === 'slot'
+            ? `slot ${previous.slotIndex + 1}`
+            : (previous?.id ?? (vertical ? 'upper pane' : 'left pane'));
+        const after =
+          child.type === 'slot'
+            ? `slot ${child.slotIndex + 1}`
+            : (child.id ?? (vertical ? 'lower pane' : 'right pane'));
         return (
           <Fragment key={child.id}>
             {idx > 0 ? (
@@ -172,6 +192,7 @@ function SplitGroup({
                 vertical={vertical}
                 compact={compact}
                 hasCustomSizes={hasCustomSizes}
+                ariaLabel={`Resize ${vertical ? 'rows' : 'columns'} between ${before} and ${after}`}
                 onResetSizes={onResetSizes}
                 onKeyboardStep={(deltaPct) => adjustSiblingPair(idx, deltaPct)}
               />
@@ -202,17 +223,35 @@ export function PaneResizableGrid({
   renderCell,
 }: PaneLayoutRendererProps) {
   useSyncExternalStore(subscribePaneTemplates, getPaneTemplatesSnapshot, getPaneTemplatesSnapshot);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (element === null) return;
+    const update = (): void => {
+      setContainerWidth((previous) => (previous === element.clientWidth ? previous : element.clientWidth));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const count = cells.length;
   const first = cells[0];
+  const effectiveTemplate = compact ? template : degradeTemplateForNarrow(template, count, containerWidth);
   if (count <= 1 || first === undefined) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">{first !== undefined ? renderCell(first) : null}</div>
+      <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {first !== undefined ? renderCell(first) : null}
+      </div>
     );
   }
 
-  const topologyKeyPrefix = `${compact ? (template === 'rows-2' ? 'mobile-rows-2' : 'mobile') : template}:${count}`;
-  const rootNode = resolveSplitLayoutNode(cells, template, compact);
+  const topologyKeyPrefix = `${compact ? (template === 'rows-2' ? 'mobile-rows-2' : 'mobile') : effectiveTemplate}:${count}:${effectiveTemplate === template ? 'base' : 'degraded'}`;
+  const rootNode = resolveSplitLayoutNode(cells, effectiveTemplate, compact);
 
   const renderSplit = (node: PaneLayoutSplitNode, depthKey: string, root: boolean): ReactNode => {
     const activeChildren = node.children.filter((child) =>
@@ -254,8 +293,16 @@ export function PaneResizableGrid({
 
   if (rootNode.type === 'slot') {
     const singleCell = cells[rootNode.slotIndex] ?? first;
-    return <div className="flex min-h-0 flex-1 flex-col">{renderCell(singleCell)}</div>;
+    return (
+      <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {renderCell(singleCell)}
+      </div>
+    );
   }
 
-  return renderSplit(rootNode, 'root', true);
+  return (
+    <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {renderSplit(rootNode, 'root', true)}
+    </div>
+  );
 }

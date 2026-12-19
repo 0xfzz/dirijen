@@ -221,6 +221,7 @@ export function appendOptimisticUserMessage(
     readonly displayText?: string | undefined;
     readonly sessionMentions?: readonly NonNullable<Message['sessionMentions']>[number][] | undefined;
     readonly promptReferences?: readonly NonNullable<Message['promptReferences']>[number][] | undefined;
+    readonly coordinationTargets?: readonly NonNullable<Message['coordinationTargets']>[number][] | undefined;
     readonly syntheticText?: boolean | undefined;
   },
 ): OptimisticUserMessage | null {

@@ -46,6 +46,7 @@ function cloneMessageShell(message: Message): Message {
     ...(message.attachments ? { attachments: message.attachments.slice() } : {}),
     ...(message.sessionMentions ? { sessionMentions: message.sessionMentions.slice() } : {}),
     ...(message.promptReferences ? { promptReferences: message.promptReferences.slice() } : {}),
+    ...(message.coordinationTargets ? { coordinationTargets: message.coordinationTargets.slice() } : {}),
   };
 }
 
@@ -164,12 +165,15 @@ export function createFolder(seed: readonly Message[]): Folder {
         const syntheticMatches =
           (text.trim() === 'See attached.' ||
             text.trim() === 'See referenced session.' ||
-            text.trim() === 'See referenced context.') &&
+            text.trim() === 'See referenced context.' ||
+            text.trim() === 'See delegation mentions.' ||
+            text.trim() === 'See delegation targets.') &&
           localText.trim() === '' &&
           (localFingerprint !== '' ||
             serverFingerprint !== '' ||
             (candidate.sessionMentions?.length ?? 0) > 0 ||
-            (candidate.promptReferences?.length ?? 0) > 0);
+            (candidate.promptReferences?.length ?? 0) > 0 ||
+            (candidate.coordinationTargets?.length ?? 0) > 0);
         if (!textMatches && !attachmentsMatch && !syntheticMatches) continue;
       }
       messages.splice(i, 1);
@@ -291,6 +295,8 @@ export function createFolder(seed: readonly Message[]): Folder {
 
   type CompactionBlock = Extract<Block, { type: 'compaction' }>;
 
+  type OpenedCompaction = { message: Message; index: number; blockIndex: number; block: CompactionBlock };
+
   /**
    * The compaction still waiting for its outcome: the newest compaction block,
    * and only while it is `started`.
@@ -299,15 +305,15 @@ export function createFolder(seed: readonly Message[]): Folder {
    * dividers per compaction ("Compacting context" then "Context compacted"), and
    * a compaction that failed left the "compacting" line standing above the error.
    */
-  function openCompaction(): CompactionBlock | undefined {
+  function openCompaction(): OpenedCompaction | undefined {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const blocks = messages[index]?.blocks ?? [];
+      const message = messages[index];
+      const blocks = message?.blocks ?? [];
       for (let at = blocks.length - 1; at >= 0; at -= 1) {
         const block = blocks[at] as AnyBlock | undefined;
         if (block?.type !== 'compaction') continue;
-        return block.status === 'started'
-          ? touchBlockAt<CompactionBlock>(touchMessage(index), at)
-          : undefined;
+        if (message === undefined || block.status !== 'started') return undefined;
+        return { message, index, blockIndex: at, block: block as CompactionBlock };
       }
     }
     return undefined;
@@ -397,6 +403,7 @@ export function createFolder(seed: readonly Message[]): Folder {
           attachments?: Message['attachments'];
           sessionMentions?: Message['sessionMentions'];
           promptReferences?: Message['promptReferences'];
+          coordinationTargets?: Message['coordinationTargets'];
           syntheticText?: boolean;
         };
         removeLocalMatching(event.text, event.clientRequestId, enriched.attachments);
@@ -416,6 +423,9 @@ export function createFolder(seed: readonly Message[]): Folder {
         if (Array.isArray(enriched.promptReferences) && enriched.promptReferences.length > 0) {
           message.promptReferences = enriched.promptReferences;
         }
+        if (Array.isArray(enriched.coordinationTargets) && enriched.coordinationTargets.length > 0) {
+          message.coordinationTargets = enriched.coordinationTargets;
+        }
         if (enriched.syntheticText) {
           message.syntheticText = true;
         }
@@ -428,6 +438,7 @@ export function createFolder(seed: readonly Message[]): Folder {
           attachments?: Message['attachments'];
           sessionMentions?: Message['sessionMentions'];
           promptReferences?: Message['promptReferences'];
+          coordinationTargets?: Message['coordinationTargets'];
           syntheticText?: boolean;
         };
         removeLocalMatching(event.text, event.clientRequestId, enrichedSteer.attachments);
@@ -442,6 +453,12 @@ export function createFolder(seed: readonly Message[]): Folder {
         }
         if (Array.isArray(enrichedSteer.promptReferences) && enrichedSteer.promptReferences.length > 0) {
           message.promptReferences = enrichedSteer.promptReferences;
+        }
+        if (
+          Array.isArray(enrichedSteer.coordinationTargets) &&
+          enrichedSteer.coordinationTargets.length > 0
+        ) {
+          message.coordinationTargets = enrichedSteer.coordinationTargets;
         }
         if (enrichedSteer.syntheticText) {
           message.syntheticText = true;
@@ -684,9 +701,18 @@ export function createFolder(seed: readonly Message[]): Folder {
         // The outcome lands on the block the start opened, not under it.
         const started = event.status === 'started' ? undefined : openCompaction();
         if (started !== undefined) {
-          started.status = event.status;
-          if (event.tokensBefore !== undefined) started.tokensBefore = event.tokensBefore;
-          if (event.tokensAfter !== undefined) started.tokensAfter = event.tokensAfter;
+          const message = touchMessage(started.index);
+          const block = touchBlockAt<CompactionBlock>(message, started.blockIndex);
+          block.status = event.status;
+          if (event.tokensBefore !== undefined) block.tokensBefore = event.tokensBefore;
+          if (event.tokensAfter !== undefined) block.tokensAfter = event.tokensAfter;
+          // A usage reading emitted while the compaction was in flight measures
+          // the pre-compaction context. The outcome is the newest fact, so move
+          // the divider after it; otherwise the meter resurrects that reading.
+          if (started.blockIndex < message.blocks.length - 1) {
+            message.blocks.splice(started.blockIndex, 1);
+            message.blocks.push(block);
+          }
           return;
         }
         assistantFor(where).blocks.push({
@@ -804,6 +830,9 @@ export function createFolder(seed: readonly Message[]): Folder {
         readonly displayText?: string | undefined;
         readonly sessionMentions?: readonly NonNullable<Message['sessionMentions']>[number][] | undefined;
         readonly promptReferences?: readonly NonNullable<Message['promptReferences']>[number][] | undefined;
+        readonly coordinationTargets?:
+          | readonly NonNullable<Message['coordinationTargets']>[number][]
+          | undefined;
         readonly syntheticText?: boolean | undefined;
       },
     ): string {
@@ -816,6 +845,7 @@ export function createFolder(seed: readonly Message[]): Folder {
       const visibleText = meta?.displayText ?? text;
       const mentions = meta?.sessionMentions ?? [];
       const promptRefs = meta?.promptReferences ?? [];
+      const targets = meta?.coordinationTargets ?? [];
       const message: Message = {
         id,
         sessionId,
@@ -826,6 +856,7 @@ export function createFolder(seed: readonly Message[]): Folder {
         ...(attachments !== undefined && attachments.length > 0 ? { attachments: attachments.slice() } : {}),
         ...(mentions.length > 0 ? { sessionMentions: mentions.slice() } : {}),
         ...(promptRefs.length > 0 ? { promptReferences: promptRefs.slice() } : {}),
+        ...(targets.length > 0 ? { coordinationTargets: targets.slice() } : {}),
         ...(meta?.syntheticText ? { syntheticText: true } : {}),
         ...(clientRequestId !== undefined && clientRequestId !== '' ? { clientRequestId } : {}),
       };
