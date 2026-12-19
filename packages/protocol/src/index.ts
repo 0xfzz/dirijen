@@ -193,3 +193,15 @@ export {
   isTurnId,
 } from './ids.ts';
 export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './permissions.ts';
+export {
+  createDirijenBlockPrompt,
+  createDirijenCustomBlock,
+  type DirijenBlockAttributes,
+  type DirijenBlockAttributeValue,
+  type DirijenBlockPrompt,
+  type DirijenBlockPromptOptions,
+  type DirijenCustomBlock,
+  type DirijenCustomBlockData,
+  type DirijenCustomBlockOptions,
+  type DirijenPromptBlockData,
+} from './prompt-block.ts';

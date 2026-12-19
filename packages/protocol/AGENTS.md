@@ -67,7 +67,7 @@ When a harness can't express something the protocol needs, there are two options
 | Consumer types (`Dirijen`, `Session`, `Turn`, `Message`, …) and the session/attention *shapes* | Running sessions, turns, interrupt, resume or fork — that is `@dirijen/runtime` |
 | Attention kinds/outcomes and policy *types* | The attention router and policy engine — `@dirijen/runtime` |
 | Constants, branded-id guards (`as*`/`is*`), permission-mode ids, typed errors (`DirijenError` family), `assertNever` | Persistence, the ordered bus, SQLite, recall, and SQLite drivers — `@dirijen/runtime` |
-| Pure helpers: `defineAdapter`, `normalizeLaunchEnv`, `withLaunchEnv`, `mergeMcpStatus`, `toAttentionOptionKind`, `isCommandName`, `validCommands`, `toDirijenEvent` | The `AdapterCtx` *implementation* (`createCtx`), `SqlDriver` port, and SQLite drivers — `@dirijen/platform` |
+| Pure helpers: `defineAdapter`, `normalizeLaunchEnv`, `withLaunchEnv`, `mergeMcpStatus`, `toAttentionOptionKind`, `isCommandName`, `validCommands`, `toDirijenEvent`, `createDirijenBlockPrompt`, `createDirijenCustomBlock` | The `AdapterCtx` *implementation* (`createCtx`), `SqlDriver` port, and SQLite drivers — `@dirijen/platform` |
 | The `AdapterCtx` *interface* used for injection | Shared adapter utilities (`@dirijen/adapter-utils`), transport builders (`@dirijen/exec`, `@dirijen/acp`), and wrapper packaging |
 | — | UI, HTTP servers, listeners, CLI/conformance runner, orchestration (`@dirijen/web`, `@dirijen/cli`) |
 

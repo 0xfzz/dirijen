@@ -17,6 +17,18 @@ export * from './contract/mcp.ts';
 export * from './contract/message.ts';
 export * from './contract/state.ts';
 export * from './contract/version.ts';
+export {
+  createDirijenBlockPrompt,
+  createDirijenCustomBlock,
+  type DirijenBlockAttributes,
+  type DirijenBlockAttributeValue,
+  type DirijenBlockPrompt,
+  type DirijenBlockPromptOptions,
+  type DirijenCustomBlock,
+  type DirijenCustomBlockData,
+  type DirijenCustomBlockOptions,
+  type DirijenPromptBlockData,
+} from './prompt-block.ts';
 
 import type { AgentAdapter, Capabilities } from './contract/adapter.ts';
 import type { AttentionCapabilities } from './contract/attention.ts';

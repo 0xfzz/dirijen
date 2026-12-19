@@ -348,7 +348,7 @@ test('pi adapter — non-image files pass as path/text references and only raste
       ],
     });
     assert.match(t1.text, /imgs:0\|/);
-    assert.match(t1.text, /<attached_files/);
+    assert.match(t1.text, /<dirijen_attached_files/);
     assert.match(t1.text, /name="flow\.drawio"/);
     assert.match(t1.text, /name="icon\.svg"/);
     assert.ok(t1.text.includes(drawioPath));
