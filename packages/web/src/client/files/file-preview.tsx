@@ -218,7 +218,9 @@ export function FilePreview({
                   <GitDiff size={13} aria-hidden="true" />
                   <span className="hidden compact:inline">Diff</span>
                   {dirtyStatus !== undefined ? (
-                    <span className="font-mono text-ui-2xs text-warning">{dirtyStatus}</span>
+                    <Badge variant="warning-subtle" size="xs" mono>
+                      {dirtyStatus}
+                    </Badge>
                   ) : null}
                 </Button>
               ) : null}

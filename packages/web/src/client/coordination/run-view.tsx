@@ -14,6 +14,7 @@ import {
   Overridable,
   SearchInput,
   Skeleton,
+  StatusDot,
 } from '@dirijen/web-sdk/ui';
 import { ArrowLeft, Clock, UsersThree, WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
@@ -165,13 +166,13 @@ export function RunView({
         </span>
         {runningCount > 0 ? (
           <span className="inline-flex items-center gap-1 text-ui-2xs text-info">
-            <span className="size-1.5 rounded-full bg-info" aria-hidden="true" />
+            <StatusDot tone="info" size="xs" />
             {`${runningCount} running`}
           </span>
         ) : null}
         {blockedCount > 0 ? (
           <span className="inline-flex items-center gap-1 text-ui-2xs text-warning">
-            <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+            <StatusDot tone="warning" size="xs" />
             {`${blockedCount} blocked`}
           </span>
         ) : null}
@@ -363,12 +364,12 @@ export function RunView({
         </div>
         <div className="flex shrink-0 items-center gap-2 text-ui-2xs text-muted-foreground">
           {run.caps?.maxTotalTurns !== undefined ? (
-            <span>{`Turns ${totalTurns}/${run.caps.maxTotalTurns}`}</span>
+            <span className="tabular-nums">{`Turns ${totalTurns}/${run.caps.maxTotalTurns}`}</span>
           ) : totalTurns > 0 ? (
-            <span>{`Turns ${totalTurns}`}</span>
+            <span className="tabular-nums">{`Turns ${totalTurns}`}</span>
           ) : null}
           {run.run?.deadlineAt != null ? (
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 tabular-nums">
               <Clock size={11} aria-hidden="true" />
               {`Due ${new Date(run.run.deadlineAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
             </span>

@@ -1,5 +1,6 @@
 import type { Session } from '@dirijen/web-sdk';
 import {
+  Badge,
   Button,
   Collapsible,
   CollapsibleContent,
@@ -125,9 +126,9 @@ export function WorkspaceGroupSection({
         </CollapsibleTrigger>
 
         {isDropTarget ? (
-          <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 text-ui-2xs font-medium text-primary">
+          <Badge variant="info-subtle" size="sm" className="shrink-0">
             Drop here
-          </span>
+          </Badge>
         ) : (
           <div className="relative flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9">
             <span

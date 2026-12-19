@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
   Slot,
   StatusBadge,
+  StatusDot,
 } from '@dirijen/web-sdk/ui';
 import { folderName, formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -63,6 +64,7 @@ function SessionLiveState({
       <StatusBadge
         tone="warning"
         pulse
+        className="tabular-nums"
         data-pending-attention={attentionCount}
         title={`${attentionCount} attention request${attentionCount === 1 ? '' : 's'} waiting`}
       >
@@ -244,8 +246,8 @@ export function SessionRowItem({
                   <span className="truncate">{coordinationMeta.participant.role}</span>
                   {coordinationMeta.pendingAsks > 0 ? (
                     <span className="inline-flex shrink-0 items-center gap-1 text-warning">
-                      <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-                      <span>{`${coordinationMeta.pendingAsks} ask`}</span>
+                      <StatusDot tone="warning" size="xs" />
+                      <span className="tabular-nums">{`${coordinationMeta.pendingAsks} ask`}</span>
                     </span>
                   ) : null}
                 </span>

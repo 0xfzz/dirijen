@@ -1,7 +1,7 @@
 import { classifyFile, type Session } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-split';
-import { Button, EmptyState, Overridable } from '@dirijen/web-sdk/ui';
+import { Badge, Button, EmptyState, Overridable } from '@dirijen/web-sdk/ui';
 import { FolderOpen } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { ResizableSplitPane } from '../components/resizable-split-pane.tsx';
@@ -154,7 +154,9 @@ export function FilesPanel({ session }: FilesPanelProps) {
                         className="h-auto min-h-8 w-full justify-start gap-2 rounded-md px-2 text-left font-mono text-ui-xs font-normal text-muted-foreground hover:bg-accent/50 hover:text-foreground touch-or-compact:min-h-10"
                         title={path}
                       >
-                        <span className="shrink-0 text-warning">{status}</span>
+                        <Badge variant="warning-subtle" size="xs" mono className="shrink-0">
+                          {status}
+                        </Badge>
                         <span className="min-w-0 flex-1 truncate">{path}</span>
                       </Button>
                     );

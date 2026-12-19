@@ -143,7 +143,7 @@ function InlineTranscriptReferencePill({
       <span
         data-file-mention={path}
         title={path}
-        className="mx-0.5 inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-border/75 bg-card/90 px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground"
+        className={`${referenceChipVariants({ tone: 'neutral', layout: 'inline' })} mx-0.5 max-w-full min-w-0 font-mono font-medium`}
       >
         {renderFileGlyph({ name: fileLeaf(path) }, 12, 'shrink-0 text-muted-foreground')}
         <span className="truncate">@{path}</span>
@@ -184,7 +184,7 @@ function InlineTranscriptReferencePill({
         size="xs"
         data-file-mention={path}
         title={matchedRef.detail}
-        className="mx-0.5 h-auto min-h-0 max-w-full min-w-0 gap-1 rounded-md border border-border/80 bg-card px-1.5 py-0.5 align-baseline font-mono text-ui-xs font-medium text-foreground hover:bg-muted"
+        className={`${referenceChipVariants({ tone: 'neutral', layout: 'inline' })} mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-mono font-medium`}
       >
         {icon}
         <span className="truncate">{displayPath}</span>
@@ -288,7 +288,7 @@ function renderPlainSegment(
           className={referenceChipVariants({ tone: 'agent', layout: 'inline' })}
         >
           {span.mode === 'spawn' ? (
-            <ConnectedAgentAvatar id={span.label} size={22} animation="bounce" />
+            <ConnectedAgentAvatar id={span.label} size={22} animation="none" />
           ) : (
             <UserSwitch size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
           )}
@@ -323,7 +323,7 @@ function renderPlainSegment(
           data-session-id={targetSessionId}
           title={`Open session ${displayLabel}`}
           onClick={() => openSessionMention(token, matchedSession?.sessionId)}
-          className="mx-0.5 h-auto min-h-0 max-w-full min-w-0 gap-1 rounded-md border border-info-border bg-info-soft px-2 py-0.5 align-baseline font-sans text-ui-xs font-medium text-foreground hover:bg-info-border/35 touch-or-compact:min-h-9"
+          className={`${referenceChipVariants({ tone: 'info', layout: 'inline' })} mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-sans font-medium touch-or-compact:min-h-9`}
         >
           <ChatCircle size={12} className="shrink-0 text-info" aria-hidden="true" />
           <span className="truncate">{displayLabel}</span>

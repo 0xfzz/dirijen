@@ -9,6 +9,7 @@
  * When `options` exist, `OptionList` already owns the primary CTA; drawing a
  * second `Approve` beside it would offer two primaries for one decision.
  */
+import { Badge } from '@dirijen/web-sdk/ui';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionActionFooter,
@@ -35,12 +36,9 @@ export function GenericCard({ request, gates, answer, busy }: KindCardProps) {
     <AttentionFrame request={request}>
       <p className="flex flex-wrap items-center gap-1.5 text-ui-2xs text-muted-foreground">
         <span>Unrecognised request kind</span>
-        <span
-          data-untrusted="text"
-          className="rounded-md border border-border/70 bg-code px-1.5 py-0.5 font-mono text-ui-2xs text-foreground"
-        >
+        <Badge variant="outline" size="xs" mono data-untrusted="text">
           {request.kind}
-        </span>
+        </Badge>
         <span>Showing the general controls.</span>
       </p>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />

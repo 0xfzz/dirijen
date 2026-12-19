@@ -1,4 +1,4 @@
-import { Button, Tooltip, TooltipContent, TooltipTrigger } from '@dirijen/web-sdk/ui';
+import { Button, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { SidebarSimple } from '@phosphor-icons/react';
 import type { RightPanelId } from './panel-pins.ts';
@@ -107,7 +107,7 @@ export function PanelLauncher({
           >
             <SidebarSimple size={15} className="-scale-x-100" aria-hidden="true" />
             {waitingCount > 0 ? (
-              <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-warning" />
+              <StatusDot tone="warning" size="xs" className="absolute top-1 right-1" />
             ) : null}
           </Button>
         </TooltipTrigger>

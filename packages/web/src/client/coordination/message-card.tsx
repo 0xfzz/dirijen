@@ -146,7 +146,7 @@ export function CoordMessageCard({
             className="h-5 min-h-0 px-1 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 touch-or-compact:opacity-100"
           />
           <span
-            className="text-ui-2xs text-muted-foreground"
+            className="text-ui-2xs tabular-nums text-muted-foreground"
             title={`${new Date(message.createdAt).toISOString()}${message.threadId !== undefined ? ` · Thread #${message.threadId}` : ''}`}
           >
             {formatRelativeTime(message.createdAt)}
@@ -157,7 +157,7 @@ export function CoordMessageCard({
       <p className="mt-1 whitespace-pre-wrap break-words text-ui-xs text-foreground/90">{message.body}</p>
 
       {message.answer !== undefined ? (
-        <div className="mt-1.5 border-l-2 border-positive/60 pl-2.5">
+        <div className="mt-2 rounded-md bg-positive-soft/40 px-2 py-1.5">
           <div className="flex flex-wrap items-center gap-1.5 text-ui-2xs">
             <span className="font-medium text-positive">Answered</span>
             {justAnswered ? <span className="text-muted-foreground">Just now</span> : null}

@@ -457,7 +457,7 @@ export const MessageRow = memo(function MessageRow({
               className={[
                 'min-w-0',
                 isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
-                isSubagent ? 'border-l-2 border-border pl-3' : '',
+                isSubagent ? 'border-l border-border/70 pl-3' : '',
               ].join(' ')}
             >
               {isSubagent ? (

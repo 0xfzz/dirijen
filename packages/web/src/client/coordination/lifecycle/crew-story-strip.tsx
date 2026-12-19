@@ -4,7 +4,7 @@
  * that opens the focused agent in the sidebar or Glance Card.
  */
 
-import { Badge, Button, Overridable, Slot } from '@dirijen/web-sdk/ui';
+import { Badge, Button, Overridable, Slot, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowRight, WarningCircle } from '@phosphor-icons/react';
 import { useMemo } from 'react';
@@ -115,8 +115,9 @@ export function CrewStoryStripView({
         data-ui="crew-story-strip"
         data-mode="plain"
         data-message-id={messageId}
-        className="flex min-w-0 items-center gap-2 border-l-2 border-border/70 py-0.5 pl-2 text-ui-xs text-muted-foreground"
+        className="flex min-w-0 items-center gap-2 py-0.5 text-ui-xs text-muted-foreground"
       >
+        <StatusDot tone={needsWorker !== undefined ? 'warning' : 'neutral'} size="xs" />
         <span className="min-w-0 flex-1 truncate">{model.title}</span>
         {model.meta !== null ? (
           <span className="hidden shrink-0 truncate text-ui-2xs text-muted-foreground/80 @[520px]/thread:inline">

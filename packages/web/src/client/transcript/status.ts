@@ -18,9 +18,12 @@ type BadgeVariant =
   | 'destructive-subtle'
   | 'outline';
 
+export type StatusPresentationTone = 'neutral' | 'info' | 'pending' | 'success' | 'warning' | 'danger';
+
 export interface StatusPresentation {
   label: string;
   variant: BadgeVariant;
+  tone: StatusPresentationTone;
 }
 
 /**
@@ -31,28 +34,28 @@ export interface StatusPresentation {
 export function toolStatus(status: ToolCallStatus): StatusPresentation {
   switch (status) {
     case 'pending':
-      return { label: 'pending', variant: 'outline' };
+      return { label: 'pending', variant: 'outline', tone: 'pending' };
     case 'in_progress':
-      return { label: 'running', variant: 'info-subtle' };
+      return { label: 'running', variant: 'info-subtle', tone: 'info' };
     case 'ok':
-      return { label: 'done', variant: 'success-subtle' };
+      return { label: 'done', variant: 'success-subtle', tone: 'success' };
     case 'failed':
-      return { label: 'failed', variant: 'destructive-subtle' };
+      return { label: 'failed', variant: 'destructive-subtle', tone: 'danger' };
     case 'declined':
-      return { label: 'declined', variant: 'warning-subtle' };
+      return { label: 'declined', variant: 'warning-subtle', tone: 'warning' };
   }
 }
 
 export function lifecycleStatus(status: LifecycleStatus): StatusPresentation {
   switch (status) {
     case 'running':
-      return { label: 'running', variant: 'info-subtle' };
+      return { label: 'running', variant: 'info-subtle', tone: 'info' };
     case 'ok':
-      return { label: 'done', variant: 'success-subtle' };
+      return { label: 'done', variant: 'success-subtle', tone: 'success' };
     case 'failed':
-      return { label: 'failed', variant: 'destructive-subtle' };
+      return { label: 'failed', variant: 'destructive-subtle', tone: 'danger' };
     case 'cancelled':
-      return { label: 'cancelled', variant: 'warning-subtle' };
+      return { label: 'cancelled', variant: 'warning-subtle', tone: 'warning' };
   }
 }
 

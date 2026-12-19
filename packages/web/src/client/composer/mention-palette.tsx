@@ -8,7 +8,7 @@
  */
 
 import type { PromptReference, Session } from '@dirijen/web-sdk';
-import { Badge, Button, renderFileGlyph } from '@dirijen/web-sdk/ui';
+import { Badge, Button, Kbd, renderFileGlyph } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { At, CaretRight, ChatCircle, FolderSimple, SpinnerGap } from '@phosphor-icons/react';
@@ -648,7 +648,11 @@ export function MentionPalette({
         {palette.loading ? (
           <SpinnerGap size={12} className="shrink-0 animate-spin" aria-hidden="true" />
         ) : (
-          <span className="text-ui-2xs touch-or-compact:hidden">↑↓ · Enter · Esc</span>
+          <span className="flex items-center gap-1 text-ui-2xs touch-or-compact:hidden">
+            <Kbd>↑↓</Kbd>
+            <Kbd>Enter</Kbd>
+            <Kbd>Esc</Kbd>
+          </span>
         )}
       </div>
 

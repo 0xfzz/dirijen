@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { SearchInput } from '@dirijen/web-sdk/ui';
+import { Badge, SearchInput } from '@dirijen/web-sdk/ui';
 import { FileArchive, File as FileIcon, Folder, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_ARCHIVE_FETCH_BYTES, type ParsedArchive, readArchiveEntries } from './archive-reader.ts';
@@ -85,13 +85,13 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card/80 px-3 py-1.5">
         <FileArchive size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="text-ui-2xs font-medium uppercase tracking-wider text-muted-foreground">
+        <Badge variant="secondary" size="xs" mono className="uppercase tracking-wider">
           {archive.format}
-        </span>
-        <span className="text-ui-2xs text-muted-foreground">
+        </Badge>
+        <Badge variant="outline" size="xs" className="tabular-nums">
           {filteredEntries.length}
           {filteredEntries.length !== archive.entries.length ? ` / ${archive.entries.length}` : ''} entries
-        </span>
+        </Badge>
         <SearchInput
           value={query}
           onValueChange={setQuery}

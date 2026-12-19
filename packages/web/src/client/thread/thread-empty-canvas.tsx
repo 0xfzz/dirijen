@@ -103,7 +103,7 @@ export function ThreadEmptyCanvas({
         </span>
         <span aria-hidden="true">·</span>
         <span className="inline-flex items-center gap-1">
-          <Kbd>⇧⇥</Kbd>
+          <Kbd>⇧Tab</Kbd>
           <span>cycle mode</span>
         </span>
       </div>

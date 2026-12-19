@@ -1,4 +1,4 @@
-import { Overridable, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
+import { Overridable, Popover, PopoverContent, PopoverTrigger, StatusDot } from '@dirijen/web-sdk/ui';
 import { GearSix } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { HarnessGlyph } from '../../lib/harness-meta.tsx';
@@ -64,10 +64,11 @@ export function SessionDetailsPopover({
           >
             <GearSix size={15} aria-hidden="true" />
             {hasIssue ? (
-              <span
+              <StatusDot
                 data-ui="composer-details-issue"
-                className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning"
-                aria-hidden="true"
+                tone="warning"
+                size="xs"
+                className="absolute top-0.5 right-0.5"
               />
             ) : null}
           </PopoverTrigger>

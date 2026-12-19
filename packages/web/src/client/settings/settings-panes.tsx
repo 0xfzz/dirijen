@@ -11,6 +11,7 @@ import { useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react
 import {
   Alert,
   AlertDescription,
+  Badge,
   Button,
   Kbd,
   Overridable,
@@ -125,7 +126,11 @@ export function GeneralSettingsPane() {
         <SettingRow
           title="Composer submit"
           description={`Desktop sends on Enter (Shift+Enter inserts a newline); touch keyboards send with ${modKeyLabel()}⏎.`}
-          control={<span className="font-mono text-ui-xs text-muted-foreground">Automatic</span>}
+          control={
+            <Badge variant="secondary" size="xs" mono>
+              Automatic
+            </Badge>
+          }
         />
         {onLogout !== undefined ? (
           <SettingRow
@@ -496,11 +501,7 @@ export function ShortcutsSettingsPane() {
             key={item.id}
             title={item.title}
             description={item.description}
-            control={
-              <Kbd className="inline-flex min-w-12 items-center justify-center px-2 py-1 text-ui-xs text-foreground">
-                {item.shortcut}
-              </Kbd>
-            }
+            control={<Kbd size="md">{item.shortcut}</Kbd>}
           />
         ))}
       </div>

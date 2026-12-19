@@ -24,6 +24,7 @@ import {
   CopyButton,
   Field,
   Input,
+  Kbd,
   Label,
   Select,
   SelectItem,
@@ -379,7 +380,10 @@ function RawJsonControl({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-ui-2xs text-muted-foreground">{`${modKeyLabel()}↵ to submit`}</span>
+        <span className="flex items-center gap-1 text-ui-2xs text-muted-foreground">
+          <Kbd>{`${modKeyLabel()}↵`}</Kbd>
+          <span>to submit</span>
+        </span>
         <span className="flex items-center gap-1.5">
           {rawTouched || attempted ? (
             <Badge

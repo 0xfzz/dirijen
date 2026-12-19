@@ -38,6 +38,7 @@ import {
   IconButton,
   Input,
   InspectorSection,
+  Kbd,
   Label,
   Slot,
   StatusBadge,
@@ -69,9 +70,6 @@ import { type CoordinationEventFormatter, participantStateMeta } from './registr
 import { type IntegrateStrategy, WorkspaceSection } from './workspace-section.tsx';
 
 type DetailTab = 'timeline' | 'messages' | 'details';
-
-const DETAIL_TAB_CLASS =
-  'h-8 min-h-8 flex-1 rounded-none border-b-2 border-transparent bg-transparent px-2 py-1 text-ui-xs shadow-none hover:bg-muted/30 data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:ring-0 touch-or-compact:h-10 touch-or-compact:min-h-10';
 
 function descendantCount(participantId: string, participants: readonly CoordParticipantDto[]): number {
   const childrenByParent = new Map<string, CoordParticipantDto[]>();
@@ -261,13 +259,6 @@ export function ParticipantDetail({
         ? `${participant.adapterId} (default)`
         : '—';
   const metadata = `${participant.role} · ${modelDisplay} · ${turnSummary} turns · ${workspaceResolved !== null ? 'Isolated worktree' : 'Shared folder'}`;
-  const reportOutcomeClass =
-    participant.report?.outcome === 'succeeded'
-      ? 'border-l-positive'
-      : participant.report?.outcome === 'blocked'
-        ? 'border-l-warning'
-        : 'border-l-destructive';
-
   const configurationFacts = [
     ...(participant.profileId !== undefined ? [{ label: 'Profile', value: participant.profileId }] : []),
     { label: 'Model', value: modelDisplay },
@@ -506,12 +497,7 @@ export function ParticipantDetail({
               />
             }
           >
-            <div
-              className={cn(
-                'space-y-2 rounded-lg border border-l-2 border-border/60 bg-card/40 p-2.5 text-ui-xs',
-                reportOutcomeClass,
-              )}
-            >
+            <div className="space-y-2 rounded-lg border border-border/60 bg-card/40 p-2.5 text-ui-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <StatusBadge
                   tone={
@@ -583,13 +569,13 @@ export function ParticipantDetail({
 
         <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as DetailTab)} className="gap-2">
           <TabsList variant="line" aria-label="Agent detail views" className="w-full">
-            <TabsTrigger value="timeline" className={DETAIL_TAB_CLASS}>
+            <TabsTrigger value="timeline" className="flex-1">
               <span className="truncate">{`Timeline (${timelineCount})`}</span>
             </TabsTrigger>
-            <TabsTrigger value="messages" className={DETAIL_TAB_CLASS}>
+            <TabsTrigger value="messages" className="flex-1">
               <span className="truncate">{`Messages (${conversationMessages.length})`}</span>
             </TabsTrigger>
-            <TabsTrigger value="details" className={DETAIL_TAB_CLASS}>
+            <TabsTrigger value="details" className="flex-1">
               <span className="truncate">Details</span>
             </TabsTrigger>
           </TabsList>
@@ -709,7 +695,14 @@ export function ParticipantDetail({
             {composerExpanded || instruction.trim() !== '' ? (
               <div className="flex items-center justify-between gap-2">
                 <p className="m-0 text-ui-2xs text-muted-foreground">
-                  Wakes the agent if idle. {compact ? '' : `${modKeyLabel()}+Enter to send.`}
+                  Wakes the agent if idle.{' '}
+                  {compact ? (
+                    ''
+                  ) : (
+                    <>
+                      <Kbd>{`${modKeyLabel()}↵`}</Kbd> to send.
+                    </>
+                  )}
                 </p>
                 {instruction.trim() === '' ? (
                   <Button

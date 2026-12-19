@@ -28,6 +28,7 @@ import {
   ScopeProvider,
   SegmentedControl,
   Slot,
+  StatusBadge,
   StatusDot,
   Tabs,
   TabsList,
@@ -55,9 +56,6 @@ import {
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 
 type AgentsTab = 'run' | 'inbox' | 'state' | 'activity';
-
-const AGENTS_TAB_CLASS =
-  'h-9 min-h-9 shrink-0 gap-1 rounded-none border-b-2 border-transparent bg-transparent px-2 py-1 text-ui-xs font-medium shadow-none hover:bg-muted/30 data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:ring-0 touch-or-compact:h-11 touch-or-compact:min-h-11';
 
 export function AgentsPanel({
   session,
@@ -268,6 +266,7 @@ function AgentsPanelConnected({
             >
               <TabsList
                 variant="line"
+                size="sm"
                 aria-label="Agents views"
                 data-ui="agents-view-tabs"
                 className="h-full w-full min-w-0 flex-1 flex-nowrap justify-start gap-0 overflow-x-auto border-b-0"
@@ -275,54 +274,47 @@ function AgentsPanelConnected({
                 <TabsTrigger
                   value="run"
                   aria-label={run.participants.length > 0 ? `Run (${run.participants.length})` : 'Run'}
-                  className={AGENTS_TAB_CLASS}
+                  count={run.participants.length > 0 ? run.participants.length : undefined}
                 >
                   <span>Run</span>
-                  {run.participants.length > 0 ? (
-                    <span className="text-ui-2xs font-normal tabular-nums text-muted-foreground">
-                      {run.participants.length}
-                    </span>
-                  ) : null}
                 </TabsTrigger>
                 <TabsTrigger
                   value="inbox"
                   aria-label={counts.needsYou > 0 ? `Inbox (${counts.needsYou})` : 'Inbox'}
-                  className={AGENTS_TAB_CLASS}
+                  badge={
+                    counts.needsYou > 0 ? (
+                      <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-2xs">
+                        {counts.needsYou}
+                      </Badge>
+                    ) : undefined
+                  }
                 >
                   <span>Inbox</span>
-                  {counts.needsYou > 0 ? (
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-ui-2xs font-semibold tabular-nums text-warning-foreground">
-                      {counts.needsYou}
-                    </span>
-                  ) : null}
                 </TabsTrigger>
                 <TabsTrigger
                   value="state"
                   aria-label={run.stateEntries.length > 0 ? `State (${run.stateEntries.length})` : 'State'}
-                  className={AGENTS_TAB_CLASS}
+                  count={run.stateEntries.length > 0 ? run.stateEntries.length : undefined}
                 >
                   <span>State</span>
-                  {run.stateEntries.length > 0 ? (
-                    <span className="text-ui-2xs font-normal tabular-nums text-muted-foreground">
-                      {run.stateEntries.length}
-                    </span>
-                  ) : null}
                 </TabsTrigger>
-                <TabsTrigger value="activity" className={AGENTS_TAB_CLASS}>
+                <TabsTrigger value="activity">
                   <span>Activity</span>
                 </TabsTrigger>
               </TabsList>
             </Tabs>
             <div className="flex shrink-0 items-center gap-0.5">
               {!status.connected ? (
-                <span
+                <StatusBadge
+                  tone="warning"
+                  size="sm"
                   data-ui="coordination-connection-state"
                   title="Reconnecting live stream"
-                  className="inline-flex h-7 items-center gap-1 rounded-full border border-warning-border bg-warning-soft px-1.5 text-ui-2xs text-warning"
+                  icon={<StatusDot tone="warning" pulse />}
+                  className="h-7 rounded-full border-warning-border px-1.5 text-ui-2xs text-warning"
                 >
-                  <StatusDot tone="warning" pulse />
                   <span className="hidden @[24rem]/inspector:inline">Reconnecting</span>
-                </span>
+                </StatusBadge>
               ) : null}
               {run.refreshing ? (
                 <span

@@ -16,13 +16,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { handleRovingItemFocus, handleRovingListKeyDown } from '@/lib/roving-focus.ts';
 import { DiffStats } from '@/transcript/code-highlight.tsx';
-import {
-  type GitPanelFileGroup,
-  gitCommitMeta,
-  gitFileName,
-  gitPanelFileBadge,
-  gitToneBadgeVariant,
-} from './git-panel-view.ts';
+import { type GitPanelFileGroup, gitCommitMeta, gitFileName, gitPanelFileBadge } from './git-panel-view.ts';
 import type { HistoryState, SnapshotState } from './use-git-panel-data.ts';
 
 interface GitCommitChooserProps {
@@ -70,7 +64,7 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
                   className="h-auto w-full flex-col items-start gap-1 rounded-lg border border-transparent px-2.5 py-2 text-left font-normal hover:border-border/70"
                 >
                   <div className="flex w-full items-center gap-1.5">
-                    <Badge variant="outline" size="sm" className="shrink-0 font-mono">
+                    <Badge variant="outline" size="xs" mono className="shrink-0 tabular-nums">
                       {item.shortSha}
                     </Badge>
                     <span className="min-w-0 flex-1 truncate text-ui-xs font-medium text-foreground">
@@ -405,9 +399,10 @@ export function GitFileList({
                             >
                               <span className="flex min-w-0 items-center gap-2">
                                 <Badge
-                                  variant={gitToneBadgeVariant(badge.tone)}
-                                  size="sm"
-                                  className="size-5 shrink-0 justify-center px-0 font-mono"
+                                  variant="warning-subtle"
+                                  size="xs"
+                                  mono
+                                  className="size-5 shrink-0 justify-center px-0"
                                   title={badge.label}
                                 >
                                   {badge.mark}

@@ -291,7 +291,11 @@ export function StateView({
                         />
                         <span className="truncate">{entry.key}</span>
                       </Button>
-                      <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                      <Badge
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0 font-mono text-ui-2xs tabular-nums"
+                      >
                         {`v${entry.version}`}
                       </Badge>
                     </div>
@@ -369,7 +373,7 @@ export function StateView({
                     <span className="shrink-0" aria-hidden="true">
                       ·
                     </span>
-                    <span className="shrink-0" title={new Date(entry.updatedAt).toISOString()}>
+                    <span className="shrink-0 tabular-nums" title={new Date(entry.updatedAt).toISOString()}>
                       {formatRelativeTime(entry.updatedAt)}
                     </span>
                   </div>

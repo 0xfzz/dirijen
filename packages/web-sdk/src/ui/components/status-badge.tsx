@@ -1,5 +1,5 @@
 import { CheckCircle, CircleNotch, Clock, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import type { Session } from '../../contracts/index.ts';
 import { cn } from '../lib/utils.ts';
 import { Badge } from './ui/badge.tsx';
@@ -95,15 +95,16 @@ export function StatusDot({
   pulse = false,
   size = 'default',
   className,
+  ...props
 }: {
   tone?: StatusTone;
   pulse?: boolean;
   size?: 'xs' | 'sm' | 'default';
   className?: string;
-}) {
+} & Omit<ComponentProps<'span'>, 'children' | 'className'>) {
   const box = size === 'xs' ? 'size-1.5' : size === 'sm' ? 'size-2' : 'size-2.5';
   return (
-    <span aria-hidden="true" className={cn('relative inline-flex shrink-0', box, className)}>
+    <span aria-hidden="true" className={cn('relative inline-flex shrink-0', box, className)} {...props}>
       {pulse ? <span className={cn('pi-halo absolute inset-0 rounded-full', DOT_CLASS[tone])} /> : null}
       <span className={cn('relative size-full rounded-full', DOT_CLASS[tone])} />
     </span>
@@ -120,6 +121,7 @@ export function StatusBadge({
   children,
   className,
   title,
+  ...props
 }: {
   tone?: StatusTone;
   pulse?: boolean;
@@ -129,9 +131,9 @@ export function StatusBadge({
   children: ReactNode;
   className?: string;
   title?: string;
-}) {
+} & Omit<ComponentProps<'span'>, 'children' | 'title' | 'className'>) {
   return (
-    <Badge variant={BADGE_VARIANT[tone]} size={size} title={title} className={cn(className)}>
+    <Badge variant={BADGE_VARIANT[tone]} size={size} title={title} className={cn(className)} {...props}>
       {showGlyph ? <StatusGlyph tone={tone} pulse={pulse} icon={icon} /> : null}
       {children}
     </Badge>

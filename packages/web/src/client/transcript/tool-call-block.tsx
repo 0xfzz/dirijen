@@ -1,11 +1,15 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  CopyButton,
+  StatusBadge,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretRight,
   Check,
-  CircleNotch,
-  Clock,
   FilePlus,
   FileText,
   Globe,
@@ -14,7 +18,6 @@ import {
   Sparkle,
   Terminal,
   Trash,
-  WarningCircle,
   Wrench,
 } from '@phosphor-icons/react';
 import { useMemo } from 'react';
@@ -158,9 +161,7 @@ export function ToolCallBlockView({
     displayResult !== undefined ||
     displayOutput !== undefined;
   // One state, one signal: only a genuinely executing call spins, `pending` waits.
-  const isPending = block.status === 'pending';
   const isRunning = block.status === 'in_progress';
-  const isDeclined = block.status === 'declined';
   const isFailed = block.status === 'failed';
   // A finished call already carries its quiet inline check; a `done` pill twice is noise.
   const showStatusBadge = block.status !== 'ok';
@@ -229,18 +230,9 @@ export function ToolCallBlockView({
               <DiffStats added={totalStats.added} removed={totalStats.removed} />
             ) : null}
             {showStatusBadge ? (
-              <Badge variant={status.variant} size="sm" className="shrink-0 gap-1">
-                {isRunning ? (
-                  <CircleNotch size={12} className="shrink-0 animate-spin text-info" aria-hidden="true" />
-                ) : isPending ? (
-                  <Clock size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                ) : isFailed ? (
-                  <WarningCircle size={12} className="shrink-0 text-destructive" aria-hidden="true" />
-                ) : isDeclined ? (
-                  <WarningCircle size={12} className="shrink-0 text-warning" aria-hidden="true" />
-                ) : null}
-                <span>{status.label}</span>
-              </Badge>
+              <StatusBadge tone={status.tone} size="sm" pulse={isRunning} className="shrink-0">
+                {status.label}
+              </StatusBadge>
             ) : null}
             {hasBody ? (
               <CaretRight

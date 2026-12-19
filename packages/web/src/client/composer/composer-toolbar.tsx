@@ -12,6 +12,7 @@ import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-vie
 import {
   ActionBar,
   ActionMenuItems,
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -19,6 +20,7 @@ import {
   DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Kbd,
   Slot,
   Tooltip,
   TooltipContent,
@@ -426,7 +428,14 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                   >
                     <Plus size={14} aria-hidden="true" />
                     {draftCount > 0 ? (
-                      <span className="text-ui-2xs font-medium text-foreground">{draftCount}</span>
+                      <Badge
+                        variant="secondary"
+                        size="count"
+                        shape="pill"
+                        className="h-4 min-w-4 px-1 text-ui-2xs"
+                      >
+                        {draftCount}
+                      </Badge>
                     ) : null}
                   </Button>
                 </DropdownMenuTrigger>
@@ -464,9 +473,14 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                         ) : null}
                       </div>
                       {draftCount > 0 ? (
-                        <span className="rounded-full bg-secondary px-1.5 py-0.5 text-ui-2xs font-medium text-secondary-foreground">
+                        <Badge
+                          variant="secondary"
+                          size="count"
+                          shape="pill"
+                          className="h-4 min-w-4 px-1 text-ui-2xs"
+                        >
                           {draftCount}
-                        </span>
+                        </Badge>
                       ) : null}
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -478,7 +492,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     >
                       <At size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span className="flex-1 text-ui-sm">Mention file or folder</span>
-                      <span className="font-mono text-ui-2xs text-muted-foreground">@</span>
+                      <Kbd>@</Kbd>
                     </DropdownMenuItem>
                     {commands.length > 0 ? (
                       <DropdownMenuItem
@@ -495,7 +509,9 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                           /
                         </span>
                         <span className="flex-1 text-ui-sm">Slash commands</span>
-                        <span className="font-mono text-ui-2xs text-muted-foreground">{commands.length}</span>
+                        <Badge variant="secondary" size="xs" className="font-mono tabular-nums">
+                          {commands.length}
+                        </Badge>
                       </DropdownMenuItem>
                     ) : null}
                     <DropdownMenuSeparator />
@@ -565,7 +581,9 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                       /
                     </span>
                     <span className="flex-1 text-ui-sm">Slash commands</span>
-                    <span className="font-mono text-ui-2xs text-muted-foreground">{commands.length}</span>
+                    <Badge variant="secondary" size="xs" className="font-mono tabular-nums">
+                      {commands.length}
+                    </Badge>
                   </DropdownMenuItem>
                 ) : null}
                 <ActionMenuItems

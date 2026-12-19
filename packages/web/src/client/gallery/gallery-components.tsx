@@ -686,7 +686,7 @@ export function ReusableComponentsShowcase({
                 <span>mention file</span>
                 <Kbd>⌘K</Kbd>
                 <span>search</span>
-                <Kbd>⇧⇥</Kbd>
+                <Kbd>⇧Tab</Kbd>
                 <span>cycle mode</span>
               </div>
             </div>

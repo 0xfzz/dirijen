@@ -37,7 +37,6 @@ import {
   type Icon,
   Prohibit,
   WarningCircle,
-  X,
   XCircle,
 } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -832,9 +831,13 @@ export function ActivityView({
               >
                 <FunnelSimple size={14} aria-hidden="true" />
                 {activeFilterCount > 0 ? (
-                  <span className="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-ui-2xs font-semibold text-warning-foreground">
+                  <Badge
+                    variant="warning"
+                    size="count"
+                    className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-ui-2xs"
+                  >
                     {activeFilterCount}
-                  </span>
+                  </Badge>
                 ) : null}
               </Button>
             </PopoverTrigger>
@@ -883,34 +886,28 @@ export function ActivityView({
         {activeFilterCount > 0 ? (
           <div className="flex flex-wrap items-center gap-1" data-ui="coordination-activity-filter-chips">
             {category !== 'all' ? (
-              <span className="inline-flex h-6 items-center gap-0.5 rounded-full border border-border/70 pl-1.5 text-ui-2xs text-foreground">
-                <span>{activeCategoryLabel}</span>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={`Remove ${activeCategoryLabel} filter`}
-                  className="size-4 min-h-0 min-w-0 rounded-full p-0 text-muted-foreground hover:text-foreground touch-or-compact:size-8"
-                  onClick={() => setCategory('all')}
-                >
-                  <X size={10} aria-hidden="true" />
-                </Button>
-              </span>
+              <Badge
+                variant="outline"
+                size="sm"
+                shape="pill"
+                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-2xs text-foreground"
+                onRemove={() => setCategory('all')}
+                removeLabel={`Remove ${activeCategoryLabel} filter`}
+              >
+                {activeCategoryLabel}
+              </Badge>
             ) : null}
             {subjectFilter !== 'all' ? (
-              <span className="inline-flex h-6 items-center gap-0.5 rounded-full border border-border/70 pl-1.5 text-ui-2xs text-foreground">
-                <span>{selectedSubjectLabel}</span>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={`Remove ${selectedSubjectLabel} filter`}
-                  className="size-4 min-h-0 min-w-0 rounded-full p-0 text-muted-foreground hover:text-foreground touch-or-compact:size-8"
-                  onClick={() => setSubjectFilter('all')}
-                >
-                  <X size={10} aria-hidden="true" />
-                </Button>
-              </span>
+              <Badge
+                variant="outline"
+                size="sm"
+                shape="pill"
+                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-2xs text-foreground"
+                onRemove={() => setSubjectFilter('all')}
+                removeLabel={`Remove ${selectedSubjectLabel} filter`}
+              >
+                {selectedSubjectLabel}
+              </Badge>
             ) : null}
             <Button
               type="button"

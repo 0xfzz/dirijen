@@ -1,8 +1,8 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
+import { Badge, Collapsible, CollapsibleContent, CollapsibleTrigger, StatusBadge } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretRight, CircleNotch, WarningCircle } from '@phosphor-icons/react';
+import { CaretRight } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { formatElapsed } from '../thread/running-tasks.ts';
 import { lifecycleStatus } from './status.ts';
@@ -62,11 +62,6 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
           expandable ? (showAsCard ? 'hover:bg-accent/50' : 'hover:bg-muted/35') : 'cursor-default',
         )}
       >
-        {isRunning ? (
-          <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
-        ) : isFailed ? (
-          <WarningCircle size={13} className="shrink-0 text-destructive" aria-hidden="true" />
-        ) : null}
         <span
           className={cn(
             'min-w-0 flex-1 truncate text-ui-sm font-medium',
@@ -79,9 +74,9 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
         <Badge variant="outline" size="sm" className="shrink-0">
           {block.kind ?? 'task'}
         </Badge>
-        <Badge variant={status.variant} size="sm" className="shrink-0">
+        <StatusBadge tone={status.tone} size="sm" pulse={isRunning} className="shrink-0">
           {status.label}
-        </Badge>
+        </StatusBadge>
         {expandable ? (
           <CaretRight
             size={12}

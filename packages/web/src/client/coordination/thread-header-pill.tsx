@@ -4,7 +4,7 @@
  */
 
 import type { Session } from '@dirijen/web-sdk';
-import { Button, Overridable } from '@dirijen/web-sdk/ui';
+import { Button, Overridable, StatusDot } from '@dirijen/web-sdk/ui';
 import { UsersThree, WarningCircle } from '@phosphor-icons/react';
 import { useShellActions } from '../lib/shell-actions.ts';
 import { agentsPanelTabSignal } from '../lib/shell-signals.ts';
@@ -48,7 +48,7 @@ export function ThreadHeaderCoordinationPillView({
             <UsersThree size={13} aria-hidden="true" />
             <span className="hidden @[420px]/thread:inline">Agents</span>
             <span className="font-mono tabular-nums">{count}</span>
-            {running > 0 ? <span className="size-1.5 rounded-full bg-info" aria-hidden="true" /> : null}
+            {running > 0 ? <StatusDot tone="info" size="xs" /> : null}
           </Button>
           {pending > 0 || blocked > 0 ? (
             <Button

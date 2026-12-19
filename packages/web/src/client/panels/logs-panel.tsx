@@ -86,13 +86,15 @@ const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }
         fallback={
           <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="shrink-0 text-ui-2xs text-muted-foreground">{formatClock(entry.ts)}</span>
-              <Badge variant={levelVariant(entry.level)} className="shrink-0 px-1 py-0 text-ui-2xs">
+              <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">
+                {formatClock(entry.ts)}
+              </span>
+              <Badge variant={levelVariant(entry.level)} size="xs" className="shrink-0">
                 {entry.level}
               </Badge>
-              <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
+              <Badge variant="secondary" size="xs" mono className="shrink-0">
                 {entry.source}
-              </span>
+              </Badge>
             </div>
             <div className="break-words text-foreground">{entry.message}</div>
             {entry.data === undefined ? null : (
@@ -111,11 +113,13 @@ const EventLogRow = memo(function EventLogRow({ item }: { item: StreamItem }) {
   return (
     <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40 [content-visibility:auto] [contain-intrinsic-size:auto_2.5rem]">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="shrink-0 text-ui-2xs text-muted-foreground">#{item.seq}</span>
-        <span className="shrink-0 text-ui-2xs text-muted-foreground">{formatClock(item.at)}</span>
-        <span className="shrink-0 rounded bg-muted px-1 py-0 text-ui-2xs text-muted-foreground">
-          {item.stream}
+        <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">#{item.seq}</span>
+        <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">
+          {formatClock(item.at)}
         </span>
+        <Badge variant="secondary" size="xs" mono className="shrink-0">
+          {item.stream}
+        </Badge>
         {item.sessionId === undefined ? null : (
           <span className="truncate text-ui-2xs text-muted-foreground">{item.sessionId}</span>
         )}

@@ -467,11 +467,7 @@ export function FileBrowser({
                         </span>
                         <span className="flex shrink-0 items-center gap-1.5">
                           {dirtyMark !== undefined ? (
-                            <Badge
-                              variant="outline"
-                              size="sm"
-                              className="px-1 font-mono text-ui-2xs text-warning"
-                            >
+                            <Badge variant="warning-subtle" size="xs" mono className="shrink-0">
                               {dirtyMark}
                             </Badge>
                           ) : null}

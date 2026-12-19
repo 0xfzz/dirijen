@@ -202,7 +202,7 @@ export function CrewDock({
             data-ui="crew-budget-cue"
             title={model.budgetCue.label}
             onClick={() => interactions.onOpenAgentsPanel?.()}
-            className="hidden h-auto min-h-0 max-w-[7rem] items-center truncate rounded-full border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-ui-2xs font-medium text-warning-foreground hover:bg-warning/15 @[480px]/thread:inline-flex"
+            className="hidden h-auto min-h-0 max-w-[7rem] items-center truncate rounded-full border border-warning-border bg-warning-soft px-1.5 py-0.5 text-ui-2xs font-medium text-warning hover:bg-warning-soft/80 @[480px]/thread:inline-flex"
           >
             <span className="truncate">{model.budgetCue.label}</span>
           </Button>

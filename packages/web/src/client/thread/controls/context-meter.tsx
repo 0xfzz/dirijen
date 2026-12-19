@@ -1,5 +1,5 @@
 import type { AdapterInfo, Message, Session, Usage } from '@dirijen/web-sdk';
-import { Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
+import { Popover, PopoverContent, PopoverTrigger, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { type ReactNode, useState } from 'react';
 import { compactionInFlight, contextDisplay, liveContext } from '../../lib/context-usage.ts';
@@ -111,11 +111,7 @@ export function ContextMeter({
               : 'Status'}
         </span>
         {hasIssue ? (
-          <span
-            data-ui="composer-status-issue"
-            className="ml-0.5 inline-block size-1.5 shrink-0 rounded-full bg-warning"
-            aria-hidden="true"
-          />
+          <StatusDot data-ui="composer-status-issue" tone="warning" size="xs" className="ml-0.5" />
         ) : null}
       </PopoverTrigger>
       <PopoverContent

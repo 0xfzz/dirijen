@@ -1,6 +1,7 @@
 import type { AttentionRequest, Message, Session, Workspace } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
+  Badge,
   Button,
   Overridable,
   Slot,
@@ -139,6 +140,13 @@ export function DetailPanel({
                       data-ui="inspector-tab"
                       data-panel-id={entry.id}
                       aria-label={entryBadge > 0 ? `${entry.title} (${entryBadge} waiting)` : entry.title}
+                      badge={
+                        entryBadge > 0 ? (
+                          <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-2xs">
+                            {entryBadge}
+                          </Badge>
+                        ) : undefined
+                      }
                       className={cn(
                         'h-7 min-h-0 shrink-0 gap-1 rounded-md px-1.5 py-1 text-ui-xs shadow-none touch-or-compact:h-10 touch-or-compact:min-h-10 touch-or-compact:px-2 dark:data-[state=active]:bg-sidebar-accent',
                         isSelected
@@ -150,11 +158,6 @@ export function DetailPanel({
                         {entry.renderIcon(14)}
                       </span>
                       <span className="max-w-24 truncate">{entry.title}</span>
-                      {entryBadge > 0 ? (
-                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-ui-2xs font-semibold text-warning-foreground">
-                          {entryBadge}
-                        </span>
-                      ) : null}
                     </TabsTrigger>
                   </TooltipTrigger>
                   <TooltipContent>

@@ -4,7 +4,15 @@
  */
 
 import type { CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
-import { Badge, Button, IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  IconButton,
+  StatusDot,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretDown, CaretRight, ChatCircle, Columns, GitBranch } from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
@@ -376,12 +384,12 @@ export function ParticipantTree({
                       className="inline-flex shrink-0 items-center gap-1 text-ui-2xs font-normal text-muted-foreground"
                       title="Currently open session"
                     >
-                      <span className="size-1.5 rounded-full bg-info" aria-hidden="true" />
+                      <StatusDot tone="info" size="xs" />
                       Viewing
                     </span>
                   ) : null}
                   {node.pendingAsks > 0 ? (
-                    <Badge variant="warning-subtle" size="sm" className="shrink-0 text-ui-2xs">
+                    <Badge variant="warning-subtle" size="sm" className="shrink-0 text-ui-2xs tabular-nums">
                       {`${node.pendingAsks} ask`}
                     </Badge>
                   ) : null}

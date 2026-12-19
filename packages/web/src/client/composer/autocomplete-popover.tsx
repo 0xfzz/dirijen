@@ -1,4 +1,4 @@
-import { Button } from '@dirijen/web-sdk/ui';
+import { Button, Kbd } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
@@ -57,7 +57,15 @@ export function AutocompletePopover<TItem>({
         {loading ? (
           <SpinnerGap size={12} className="shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
         ) : (
-          <span>{provider.shortcutHint}</span>
+          <span className="flex items-center gap-1">
+            {provider.shortcutHint
+              .split('·')
+              .map((key) => key.trim())
+              .filter((key) => key !== '')
+              .map((key) => (
+                <Kbd key={key}>{key}</Kbd>
+              ))}
+          </span>
         )}
       </div>
       {items.length === 0 ? (

@@ -668,7 +668,9 @@ export function OnboardingState({
                     >
                       <PlugsConnected size={13} aria-hidden="true" />
                       <span className="hidden @[480px]/thread:inline">MCP</span>
-                      <span className="font-mono text-ui-2xs">{previewMcp.length}</span>
+                      <Badge variant="secondary" size="xs" mono className="tabular-nums">
+                        {previewMcp.length}
+                      </Badge>
                     </PopoverTrigger>
                     <PopoverContent align="end" side="top" className="w-[min(20rem,calc(100vw-16px))] p-3">
                       <div className="space-y-2">
