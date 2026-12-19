@@ -100,7 +100,7 @@ test('fetchClaudeQuota sends the bearer token and maps the windows', async () =>
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'test-token';
   try {
     const windows = await fetchClaudeQuota({});
@@ -131,7 +131,7 @@ test('fetchClaudeQuota without a token reports nothing and never calls out', asy
   globalThis.fetch = (async () => {
     called = true;
     throw new Error('must not be called');
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
   process.env['CLAUDE_CONFIG_DIR'] = '/nonexistent-dirijen-test-config';
   try {
@@ -162,7 +162,7 @@ test('an isolated config dir reads ITS credential file, not the shell token', as
     return new Response(JSON.stringify({ five_hour: { utilization: 10, resets_at: RESET } }), {
       status: 200,
     });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'shell-token';
   try {
     const windows = await fetchClaudeQuota({ CLAUDE_CONFIG_DIR: dir });
@@ -178,7 +178,7 @@ test('an isolated config dir reads ITS credential file, not the shell token', as
 
 test('fetchClaudeQuota surfaces a non-OK endpoint answer as a thrown read', async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response('nope', { status: 401 })) as typeof fetch;
+  globalThis.fetch = (async () => new Response('nope', { status: 401 })) as unknown as typeof fetch;
   try {
     await assert.rejects(fetchClaudeQuota({ CLAUDE_CODE_OAUTH_TOKEN: 'test-token' }), /answered 401/);
   } finally {

@@ -26,9 +26,9 @@ Scaffolds a starter TSX/TS plugin in `plugins/<plugin-id>/` from `packages/web-s
 
 ### Bundler (`buildPlugin(options?)`) & Live Watch (`watchPlugin` / `plugin:dev`)
 
-Uses `Bun.build` on Bun (with `esbuild` as an optional Node fallback via `BundlerPort`) to compile plugin server and browser artifacts cleanly:
+Uses `Bun.build` (behind `BundlerPort`) to compile plugin server and browser artifacts cleanly:
 
-1. **Server bundle** (`src/server.ts` &rarr; `dist/server.js`): Optional when the plugin has no server entrypoint; ESM targeting Bun (or Node 22 when running under Node) with host packages externalized.
+1. **Server bundle** (`src/server.ts` &rarr; `dist/server.js`): Optional when the plugin has no server entrypoint; ESM targeting Bun with host packages externalized.
 2. **Client bundle** (`src/client.tsx` &rarr; `dist/client.js`): Bundles plugin client code as browser ESM while rewriting bare React imports, `@phosphor-icons/react/lib/context`, and every browser-safe subpath declared in `@dirijen/web-sdk`'s `package.json` `exports` map (all subpaths except `./server` and `./dev`) to read from `globalThis.__DIRIJEN_HOST__.resolve(...)` via `createHostShimPlugin` — keeping the strict CSP (`script-src 'self'`) intact without browser import maps or duplicate React copies.
 3. **Standalone Tailwind CSS & layer wrapping (`dist/styles.css`)**: Compiles Tailwind v4 utility classes used across plugin `.ts`/`.tsx` files against `@dirijen/web-sdk/styles/plugin-tokens.css` (plus any custom `src/styles.css`), emitting `@layer dirijen-plugins { ... }` into `dist/styles.css` even when the plugin has no `src/styles.css` of its own.
 4. **Live watch (`bun run plugin:dev -- --root plugins/<plugin-id> --watch [--server http://127.0.0.1:8788]`):** Runs `watchPlugin(...)` via `scripts/dev-plugin.mjs` to rebuild on file changes and optionally `POST /api/plugins/:id/reload` on a running `@dirijen/web` dev server, triggering live hot-swap over SSE without reloading `@dirijen/web`.

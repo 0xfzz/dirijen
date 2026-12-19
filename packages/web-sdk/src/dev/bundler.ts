@@ -3,7 +3,7 @@ import { existsSync, readFileSync, watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { wrapPluginLayer } from '../client/plugins/theme-registry.ts';
 
@@ -48,7 +48,7 @@ export interface BundlerPlugin {
 export interface BundleRequest {
   readonly entry: string;
   readonly outfile: string;
-  readonly target: 'browser' | 'bun' | 'node';
+  readonly target: 'browser' | 'bun';
   readonly external?: readonly string[];
   readonly sourcemap?: boolean | 'inline';
   readonly minify?: boolean;
@@ -95,7 +95,7 @@ function summarizeMetafile(metafile: RawMetafile | undefined, stripPrefix: strin
   return { outputs };
 }
 
-/** Runtime-neutral JS/TSX bundler port (`Bun.build` on Bun, `esbuild` fallback on Node). */
+/** JS/TSX bundler port backed by `Bun.build`. */
 export interface BundlerPort {
   build(request: BundleRequest): Promise<void>;
   resolveExportNames(specifier: string, root: string): Promise<readonly string[]>;
@@ -108,7 +108,7 @@ export interface BuildPluginOptions {
   readonly clientEntry?: string;
   readonly stylesEntry?: string;
   readonly external?: readonly string[];
-  /** Override the JS/TSX bundler (`Bun.build` on Bun, `esbuild` on Node by default). */
+  /** Override the JS/TSX bundler (`Bun.build` by default). */
   readonly bundler?: BundlerPort;
   /** Optional lazy bundler factory (primarily for testing fallback error handling). */
   readonly bundlerFactory?: () => Promise<BundlerPort>;
@@ -179,21 +179,6 @@ function isBrowserHostSpecifier(specifier: string, shimmedSpecifiers: ReadonlySe
   return shimmedSpecifiers.has(specifier) || specifier.startsWith('@dirijen/web-sdk/client/hooks/');
 }
 
-interface EsbuildLike {
-  build: (options: Record<string, unknown>) => Promise<{
-    metafile?: {
-      outputs?: Record<
-        string,
-        {
-          exports?: readonly string[];
-          bytes?: number;
-          inputs?: Record<string, { bytesInOutput?: number }>;
-        }
-      >;
-    };
-  }>;
-}
-
 interface BunBuildGlobal {
   build(options: Record<string, unknown>): Promise<{
     success: boolean;
@@ -231,72 +216,33 @@ function resolveRuntimeExportsViaRequire(specifier: string, root: string): reado
   if (specifier === '@phosphor-icons/react/lib/context') {
     return ['IconContext'];
   }
-  let mod: Record<string, unknown> | undefined;
+  let mod: Record<string, unknown>;
   try {
-    const req = createRequire(join(root, 'package.json'));
-    mod = req(specifier) as Record<string, unknown>;
+    mod = createRequire(join(root, 'package.json'))(specifier) as Record<string, unknown>;
   } catch {
-    const fallbackReq = createRequire(import.meta.url);
-    mod = fallbackReq(specifier) as Record<string, unknown>;
+    try {
+      mod = createRequire(import.meta.url)(specifier) as Record<string, unknown>;
+    } catch {
+      return [];
+    }
   }
   return Object.keys(mod).filter(
     (name) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) && name !== 'default' && name !== '__esModule',
   );
 }
 
-async function resolveEsbuildExportNames(
-  esbuildModule: EsbuildLike,
-  specifier: string,
-  root: string,
-): Promise<readonly string[]> {
-  if (specifier === '@phosphor-icons/react/lib/context') {
-    return ['IconContext'];
-  }
-  if (specifier.startsWith('@dirijen/web-sdk')) {
-    const subpath =
-      specifier === '@dirijen/web-sdk' ? '.' : `./${specifier.slice('@dirijen/web-sdk/'.length)}`;
-    const { pkgDir, exportsMap } = resolveSdkPackageJson(root);
-    let target = exportsMap[subpath];
-    if (target === undefined && subpath.startsWith('./client/hooks/')) {
-      const hookName = subpath.slice('./client/hooks/'.length);
-      if (/^[a-z0-9-]+$/.test(hookName)) {
-        target = `./src/client/hooks/${hookName}.ts`;
-      }
-    }
-    const relTarget =
-      typeof target === 'string'
-        ? target
-        : typeof target === 'object' &&
-            target !== null &&
-            'default' in target &&
-            typeof target.default === 'string'
-          ? target.default
-          : undefined;
-    if (relTarget === undefined) return [];
-    const entryPath = resolve(pkgDir, relTarget);
-    const probe = await esbuildModule.build({
-      entryPoints: [entryPath],
-      bundle: true,
-      packages: 'external',
-      format: 'esm',
-      write: false,
-      metafile: true,
-      platform: 'neutral',
-      logLevel: 'silent',
-    });
-    const out = Object.values(probe.metafile?.outputs ?? {})[0];
-    return (out?.exports ?? []).filter(
-      (name) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) && name !== 'default',
-    );
-  }
-
-  return resolveRuntimeExportsViaRequire(specifier, root);
+function resolveBunBuildGlobal(): BunBuildGlobal | null {
+  const candidate: unknown = (globalThis as { Bun?: unknown }).Bun;
+  if (typeof candidate !== 'object' || candidate === null) return null;
+  const build = Reflect.get(candidate, 'build');
+  if (typeof build !== 'function') return null;
+  return {
+    build: (options) => Reflect.apply(build, candidate, [options]) as ReturnType<BunBuildGlobal['build']>,
+  };
 }
 
 /** Create a `BundlerPort` backed by Bun's built-in `Bun.build`. */
-export function createBunBundler(
-  bun: BunBuildGlobal | null = (globalThis as { Bun?: BunBuildGlobal }).Bun ?? null,
-): BundlerPort {
+export function createBunBundler(bun: BunBuildGlobal | null = resolveBunBuildGlobal()): BundlerPort {
   if (!bun || typeof bun.build !== 'function') {
     throw new Error('Bun.build is unavailable in the current runtime');
   }
@@ -343,65 +289,11 @@ export function createBunBundler(
   };
 }
 
-/** Create a `BundlerPort` backed by `esbuild` (Node compatibility fallback). */
-export async function createEsbuildBundler(
-  loadEsbuild: () => Promise<unknown> = () => import('esbuild'),
-): Promise<BundlerPort> {
-  let esbuildModule: EsbuildLike;
-  try {
-    esbuildModule = (await loadEsbuild()) as EsbuildLike;
-  } catch (error) {
-    throw new Error(
-      `esbuild is required for createEsbuildBundler(): ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  return {
-    async build(request: BundleRequest): Promise<void> {
-      const splitting = request.splitting ?? false;
-      const entryExt = extname(request.outfile);
-      const built = await esbuildModule.build({
-        entryPoints: [request.entry],
-        ...(splitting
-          ? {
-              outdir: dirname(request.outfile),
-              splitting: true,
-              entryNames: basename(request.outfile, entryExt),
-              chunkNames: 'chunks/[name]-[hash]',
-            }
-          : {
-              outfile: request.outfile,
-            }),
-        bundle: true,
-        format: 'esm',
-        platform: request.target === 'browser' ? 'browser' : 'node',
-        target: request.target === 'browser' ? 'es2022' : 'node22',
-        external: [...(request.external ?? [])],
-        sourcemap: request.sourcemap ?? false,
-        minify: request.minify ?? false,
-        ...(request.target === 'browser' ? { jsx: 'automatic' } : {}),
-        ...(request.define ? { define: request.define } : {}),
-        ...(request.plugins ? { plugins: request.plugins } : {}),
-        ...(request.metafile ? { metafile: true } : {}),
-      });
-      if (request.metafile && request.onMetafile) {
-        request.onMetafile(summarizeMetafile(built.metafile, `${dirname(request.outfile)}/`));
-      }
-    },
-    resolveExportNames(specifier: string, root: string): Promise<readonly string[]> {
-      return resolveEsbuildExportNames(esbuildModule, specifier, root);
-    },
-  };
-}
-
-/** Create the active runtime's default `BundlerPort` (`Bun.build` on Bun, `esbuild` on Node). */
+/** Create the default `BundlerPort` backed by `Bun.build`. */
 export async function createDefaultBundler(
-  bun: BunBuildGlobal | null = (globalThis as { Bun?: BunBuildGlobal }).Bun ?? null,
+  bun: BunBuildGlobal | null = resolveBunBuildGlobal(),
 ): Promise<BundlerPort> {
-  if (bun && typeof bun.build === 'function') {
-    return createBunBundler(bun);
-  }
-  return createEsbuildBundler();
+  return createBunBundler(bun);
 }
 
 function createHostShimPlugin(

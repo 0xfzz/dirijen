@@ -16,7 +16,7 @@ The package exports three entrypoints:
 |---|---|---|
 | `@dirijen/protocol` | clients | all consumer types (`Dirijen`, `Session`, …), `AGENT_EVENT_TYPES`, `ATTENTION_KINDS`, `CONTRACT_VERSION`, `isCommandName`, `validCommands`, `mergeMcpStatus`, `toAttentionOptionKind`, `toDirijenEvent`, `PERMISSION_MODE_IDS`, `CanonicalPermissionModeId`, branded-id guards, typed errors |
 | `@dirijen/protocol/adapter` | wrapper authors | `defineAdapter`, `AdapterDefinition`, `normalizeLaunchEnv`, `withLaunchEnv`, the adapter contract types (except `api.ts`), the `AdapterCtx` interface, typed errors, `PERMISSION_MODE_IDS` |
-| `@dirijen/platform` | hosts & wrappers | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createNodeSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` |
+| `@dirijen/platform` | hosts & wrappers | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` |
 | `@dirijen/runtime` | hosts | `createDirijen`, `createDirijenReadOnly`, `project`, `redactSecrets`/`REDACTED`, `DirijenRuntimeOptions`, plus `@dirijen/platform` re-exports |
 
 (`defineExecAdapter`, `replayMapLine`, and `get`/`str`/`num`/`obj` live in `@dirijen/exec`; `runOnce` and the `dirijen` CLI live in `@dirijen/cli`.)

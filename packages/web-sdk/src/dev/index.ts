@@ -15,7 +15,6 @@ export {
   buildPlugin,
   createBunBundler,
   createDefaultBundler,
-  createEsbuildBundler,
   watchPlugin,
 } from './bundler.ts';
 export type { LintPluginUiOptions, LintPluginUiResult, LintPluginUiViolation } from './ui-linter.ts';

@@ -11,7 +11,7 @@ Each harness has its own small adapter package. The rest of Dirijen doesn't need
 | Package | What it does |
 |---|---|
 | [`@dirijen/protocol`](packages/protocol) | The shared contract and types every other package depends on. No I/O or runtime logic. |
-| [`@dirijen/platform`](packages/platform) | OS and SQLite bindings for running on Bun or Node. |
+| [`@dirijen/platform`](packages/platform) | OS and SQLite bindings for Bun. |
 | [`@dirijen/runtime`](packages/runtime) | The engine: sessions, turns, events, attention requests, transcripts, persistence, search, and recall. |
 | [`@dirijen/coordination`](packages/coordination) | Composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, agent catalog). |
 | [`@dirijen/adapter-*`](packages) | One wrapper per harness, such as Claude Code, Codex, OpenCode, Antigravity, and Pi. |
@@ -21,7 +21,7 @@ Each harness has its own small adapter package. The rest of Dirijen doesn't need
 
 ## Quick start
 
-Requirements: Bun 1.3 or later, and whichever coding-agent CLIs you want to use installed and signed in.
+Requirements: Bun 1.5 or later, and whichever coding-agent CLIs you want to use installed and signed in.
 
 ```bash
 bun install

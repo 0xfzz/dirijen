@@ -1,6 +1,6 @@
 # 02 — Server SDK (`@dirijen/web-sdk/server`)
 
-Plugins running on Node/Bun import only `@dirijen/web-sdk/server` (and `@dirijen/web-sdk`).
+Plugins running on Bun import only `@dirijen/web-sdk/server` (and `@dirijen/web-sdk`).
 
 ## Module Hooks (`PluginServerModule`)
 

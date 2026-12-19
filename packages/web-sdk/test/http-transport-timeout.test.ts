@@ -97,7 +97,7 @@ function stalledBodyFetch(captured: { signal?: AbortSignal; started?: Promise<vo
       },
     });
     return new Response(stream, { status: 200, headers: { 'content-type': 'application/json' } });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
 }
 
 test('transport call times out when the response BODY stalls after headers', async () => {

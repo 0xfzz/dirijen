@@ -8,7 +8,6 @@ import {
   buildPlugin,
   createBunBundler,
   createDefaultBundler,
-  createEsbuildBundler,
   deriveBrowserSdkSpecifiers,
   resolveSdkPackageJson,
   resolveTailwindCompileDeps,
@@ -302,7 +301,7 @@ test('plugins/lifecycle: full PluginLifecycleManager CRUD, settings, reorder, re
   assert.ok(logs.some((l) => l.includes('onStop threw')));
 });
 
-test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers, Tailwind, and watchPlugin', async (t) => {
+test('dev/ui-linter & dev/bundler: TS AST, regex fallback, Bun bundler, Tailwind, and watchPlugin', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-dev-cov-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -352,7 +351,7 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
   assert.equal(regexLint.ok, false);
   assert.ok(regexLint.violations.some((v) => v.rule === 'shadcn/no-raw-svg-icon'));
 
-  // esbuild bundler & phosphor icon relative shim & hooks subpath resolution
+  // Bun bundler & phosphor icon relative shim & hooks subpath resolution
   const pluginDir = join(dir, 'plug');
   await mkdir(join(pluginDir, 'src'), { recursive: true });
   await mkdir(join(pluginDir, 'node_modules/@phosphor-icons/react'), { recursive: true });
@@ -379,21 +378,21 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
   );
   await writeFile(join(pluginDir, 'src/styles.css'), '@import "tailwindcss";\n.demo { color: inherit; }\n');
 
-  const esbuildBundler = await createEsbuildBundler();
+  const bunBundler = createBunBundler();
   assert.throws(() => resolveSdkPackageJson(pluginDir, ['/nonexistent/pkg.json']), /Could not locate/);
   assert.ok(
     (
-      await esbuildBundler.resolveExportNames('@dirijen/web-sdk/client/hooks/use-compact-viewport', pluginDir)
+      await bunBundler.resolveExportNames('@dirijen/web-sdk/client/hooks/use-compact-viewport', pluginDir)
     ).includes('useCompactViewport'),
   );
-  assert.deepEqual(await esbuildBundler.resolveExportNames('@dirijen/web-sdk/no-such-path', pluginDir), []);
-  assert.deepEqual(await esbuildBundler.resolveExportNames('@phosphor-icons/react/lib/context', pluginDir), [
+  assert.deepEqual(await bunBundler.resolveExportNames('@dirijen/web-sdk/no-such-path', pluginDir), []);
+  assert.deepEqual(await bunBundler.resolveExportNames('@phosphor-icons/react/lib/context', pluginDir), [
     'IconContext',
   ]);
-  assert.ok((await esbuildBundler.resolveExportNames('esbuild', pluginDir)).includes('build'));
-  await esbuildBundler.build({
+  assert.ok((await bunBundler.resolveExportNames('valibot', pluginDir)).length > 0);
+  await bunBundler.build({
     entry: join(pluginDir, 'src/client.tsx'),
-    outfile: join(dir, 'es-split/client.js'),
+    outfile: join(dir, 'bun-split/client.js'),
     target: 'browser',
     splitting: true,
     sourcemap: true,
@@ -401,19 +400,14 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
     external: ['@phosphor-icons/react', '@dirijen/web-sdk/*'],
     define: { __TEST_FLAG__: 'true' },
   });
-  const bunBundler = createBunBundler();
-  assert.deepEqual(await bunBundler.resolveExportNames('@phosphor-icons/react/lib/context', pluginDir), [
-    'IconContext',
-  ]);
-  assert.ok((await bunBundler.resolveExportNames('esbuild', pluginDir)).includes('build'));
-  const esBuildRes = await buildPlugin({ root: pluginDir, bundler: esbuildBundler });
-  assert.equal(esBuildRes.ok, true, esBuildRes.error);
+  const pluginRes = await buildPlugin({ root: pluginDir, bundler: bunBundler });
+  assert.equal(pluginRes.ok, true, pluginRes.error);
 
   // Client with NO styles.css and NO Tailwind utility classes skips emitting empty styles.css (bundler.ts:497)
   const noCssDir = join(dir, 'no-css');
   await mkdir(join(noCssDir, 'src'), { recursive: true });
   await writeFile(join(noCssDir, 'src/client.tsx'), 'export const x = 1;\n');
-  const noCssRes = await buildPlugin({ root: noCssDir, bundler: esbuildBundler });
+  const noCssRes = await buildPlugin({ root: noCssDir, bundler: bunBundler });
   assert.equal(noCssRes.ok, true);
   assert.deepEqual(noCssRes.files, ['client.js']);
 
@@ -421,11 +415,11 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
   const cssOnlyDir = join(dir, 'css-only');
   await mkdir(join(cssOnlyDir, 'src'), { recursive: true });
   await writeFile(join(cssOnlyDir, 'src/styles.css'), '.only { padding: 4px; }\n');
-  const cssRes = await buildPlugin({ root: cssOnlyDir, bundler: esbuildBundler });
+  const cssRes = await buildPlugin({ root: cssOnlyDir, bundler: bunBundler });
   assert.equal(cssRes.ok, true);
   assert.match(await readFile(join(cssOnlyDir, 'dist/styles.css'), 'utf8'), /@layer dirijen-plugins/);
 
-  // createBunBundler & createDefaultBundler error / splitting / fallback paths
+  // createBunBundler & createDefaultBundler error / splitting paths
   const failingBun = createBunBundler({
     async build() {
       return { success: false, logs: [{ message: 'mock bun fail' }] };
@@ -443,12 +437,9 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
     /mock bun fail/,
   );
   assert.throws(() => createBunBundler(null), /unavailable/);
-  const defBundler = await createDefaultBundler(null);
+  const defBundler = await createDefaultBundler();
   assert.equal(typeof defBundler.build, 'function');
-  await assert.rejects(
-    () => createEsbuildBundler(() => Promise.reject(new Error('no esbuild'))),
-    /no esbuild/,
-  );
+  await assert.rejects(() => createDefaultBundler(null), /unavailable/);
 
   const badFactoryRes = await buildPlugin({
     root: cssOnlyDir,
@@ -467,12 +458,12 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
     reloadCalls.push(String(url));
     if (rejectReload) throw new Error('reload net down');
     return new Response(null, { status: 204 });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   try {
     const builds: number[] = [];
     const watcher = await watchPlugin({
       root: pluginDir,
-      bundler: esbuildBundler,
+      bundler: bunBundler,
       serverUrl: 'http://localhost:9999/',
       onBuild: () => builds.push(1),
     });
@@ -481,7 +472,7 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
     rejectReload = true;
     const watcherReject = await watchPlugin({
       root: pluginDir,
-      bundler: esbuildBundler,
+      bundler: bunBundler,
       serverUrl: 'http://localhost:9999/',
       pluginId: 'test-plug',
     });
@@ -495,7 +486,7 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, esbuild/Bun bundlers,
     await writeFile(join(pluginDir, 'dirijen.plugin.json'), '{malformed');
     const watcherBad = await watchPlugin({
       root: pluginDir,
-      bundler: esbuildBundler,
+      bundler: bunBundler,
       serverUrl: 'http://localhost:9999',
     });
     await writeFile(join(pluginDir, 'src/client.tsx'), 'export const x = 2;\n');

@@ -1,6 +1,6 @@
 /**
  * The session store: sessions, attention, and the event log backed by SQLite
- * (`bun:sqlite` / `node:sqlite` via `SqlDriver` in WAL mode).
+ * (`bun:sqlite` via `SqlDriver` in WAL mode).
  *
  * All mutable state lives inside each `Store` instance — there is no shared
  * database handle across runtimes. The event log is the durable record; the

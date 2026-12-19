@@ -1,8 +1,8 @@
 /**
  * Runtime-neutral structural SQL port.
  *
- * Pure contract types only — no imports, no runtime dependency on `node:sqlite`
- * or `bun:sqlite`. Consumers and drivers adapt concrete SQLite engines behind
+ * Pure contract types only — no imports, no runtime dependency on `bun:sqlite`.
+ * Consumers and drivers adapt concrete SQLite engines behind
  * `SqlDriver` / `SqlDatabase`.
  */
 

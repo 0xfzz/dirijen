@@ -59,7 +59,7 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 
 ## Interface-C Client Runtime (`@dirijen/web-sdk/client`)
 
-`@dirijen/web-sdk/client` is deliberately React-component-free so headless scripts and Node tests can import the wire clients directly:
+`@dirijen/web-sdk/client` is deliberately React-component-free so headless scripts and Bun tests can import the wire clients directly:
 
 - **`api/` (`WireClient`):** Typed HTTP/SSE ports (`adapters`, `attachments`, `attention`, `auth`, `events`, `files`, `git`, `logs`, `panes`, `policy`, `sessions`, `system`, `workspaces`).
 - **`runtime/`:** `createHttpTransport`, `WireError`, `describeError`, `createBrowserStorage`, `responsive` (`isCompactViewport`), `shell-layout` persistence.

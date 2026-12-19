@@ -11,7 +11,7 @@
  *   `@dirijen/web-sdk/display`  — the Unified Display IR + adapter registry
  *   `@dirijen/web-sdk/ui`       — the Dirijen design system (React components and tokens)
  *   `@dirijen/web-sdk/client`   — browser runtime hooks and wire ports
- *   `@dirijen/web-sdk/server`   — Node/Hono plugin server context
+ *   `@dirijen/web-sdk/server`   — Bun/Hono plugin server context
  */
 export * from './adapters/manifest.ts';
 export * from './contracts/index.ts';

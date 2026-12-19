@@ -2,7 +2,7 @@
  * SQLite-backed persistence adapter for `@dirijen/web` workspaces, strict
  * non-orphan session metadata, per-session composer drafts, and prompt history.
  *
- * Uses `@dirijen/protocol`'s portable `SqlDriver` (`bun:sqlite` on Bun, `node:sqlite` on Node, WAL + foreign keys) with
+ * Uses `@dirijen/protocol`'s portable `SqlDriver` (`bun:sqlite`, WAL + foreign keys) with
  * one-time automatic migration from legacy `workspaces.json` / `ui-sessions.json`
  * files when first opened on an existing state directory.
  */

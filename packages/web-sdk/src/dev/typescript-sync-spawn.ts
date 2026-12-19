@@ -127,9 +127,9 @@ export function withTypeScriptSpawnShim<T>(create: () => T): T {
   const isBun = (globalThis as { Bun?: unknown }).Bun !== undefined;
   if (!isBun || process.platform === 'win32') return create();
 
-  const runtimeProcess = process as unknown as { getBuiltinModule: (id: string) => unknown };
+  const runtimeProcess: { getBuiltinModule: (id: string) => object | undefined } = process;
   const originalGetBuiltinModule = runtimeProcess.getBuiltinModule;
-  runtimeProcess.getBuiltinModule = (id: string): unknown =>
+  runtimeProcess.getBuiltinModule = (id: string): object | undefined =>
     id === 'node:child_process' ? shimmedChildProcess : originalGetBuiltinModule.call(runtimeProcess, id);
   try {
     return create();

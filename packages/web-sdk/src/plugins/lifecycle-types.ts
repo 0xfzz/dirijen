@@ -107,49 +107,11 @@ export function assertPluginCapability(
 /** Evaluate the small semver-range subset manifests actually use (`^`, `~`, `>=`, exact, `*`). */
 export function satisfiesApiVersion(range: string | undefined, version: string | undefined): boolean {
   if (!range || range === '*' || !version) return true;
-  const parseTuple = (raw: string): [number, number, number] | null => {
-    const match = /^(\d+)\.(\d+)\.(\d+)/.exec(raw.trim());
-    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
-  };
-  const target = parseTuple(version);
+  const target = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
   if (!target) return true;
-  const trimmed = range.trim();
-  const validRange = /^(?:\^|~|>=)?\d+\.\d+\.\d+/.test(trimmed);
-  if (!validRange) return true;
-
-  // Use Bun's native semver matcher when available; keep pure-JS fallback for Node 22.
-  const bunSemver = (globalThis as { Bun?: { semver?: { satisfies?: (v: string, r: string) => boolean } } })
-    .Bun?.semver;
-  if (typeof bunSemver?.satisfies === 'function') {
-    const baseVersion = `${target[0]}.${target[1]}.${target[2]}`;
-    const rangeMatch = /^(?:\^|~|>=)?\d+\.\d+\.\d+/.exec(trimmed);
-    if (rangeMatch) return bunSemver.satisfies(baseVersion, rangeMatch[0]);
-  }
-
-  const compare = (a: [number, number, number], b: [number, number, number]): number =>
-    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-
-  const caret = /^\^(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
-  if (caret) {
-    const base: [number, number, number] = [Number(caret[1]), Number(caret[2]), Number(caret[3])];
-    if (compare(target, base) < 0) return false;
-    if (base[0] > 0) return target[0] === base[0];
-    if (base[1] > 0) return target[0] === 0 && target[1] === base[1];
-    return target[0] === 0 && target[1] === 0 && target[2] === base[2];
-  }
-
-  const tilde = /^~(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
-  if (tilde) {
-    const base: [number, number, number] = [Number(tilde[1]), Number(tilde[2]), Number(tilde[3])];
-    return compare(target, base) >= 0 && target[0] === base[0] && target[1] === base[1];
-  }
-
-  const gte = /^>=(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
-  if (gte) return compare(target, [Number(gte[1]), Number(gte[2]), Number(gte[3])]) >= 0;
-
-  const exact = parseTuple(trimmed);
-  if (exact) return compare(target, exact) === 0;
-  return true;
+  const rangeMatch = /^(?:\^|~|>=)?\d+\.\d+\.\d+/.exec(range.trim());
+  if (!rangeMatch) return true;
+  return Bun.semver.satisfies(`${target[1]}.${target[2]}.${target[3]}`, rangeMatch[0]);
 }
 
 /** The manifest version, or `0.0.0` when neither it nor `package.json` declares one. */

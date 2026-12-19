@@ -7,7 +7,7 @@
  * - `createProcessInfo` lock claim/release invariants & `isAlive` bounds
  * - `spawnChild` process groups, stdio modes, write/end/kill/stop escalation, abort & exit codes
  * - `createCtx`, `which`, `sleep`, `createLogger`
- * - `createBunSqliteDriver`, `createNodeSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`
+ * - `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`
  */
 
 import assert from 'node:assert/strict';
@@ -22,12 +22,7 @@ import { createFs } from '../src/ctx/fs.ts';
 import { spawnChild } from '../src/ctx/process.ts';
 import { createProcessInfo } from '../src/ctx/process-info.ts';
 import { createCtx } from '../src/ctx.ts';
-import {
-  createBunSqliteDriver,
-  createDefaultSqlDriver,
-  createNodeSqliteDriver,
-  openSqlDatabase,
-} from '../src/index.ts';
+import { createBunSqliteDriver, createDefaultSqlDriver, openSqlDatabase } from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
 
 async function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
@@ -392,7 +387,7 @@ test('spawnChild handles piped I/O, inherit mode, missing binaries, signals, and
   assert.equal(await epipeChild.exited, 0);
 });
 
-test('SQLite drivers cover bun:sqlite, readonly mode, null->undefined misses, and injected node driver', async () => {
+test('SQLite drivers cover bun:sqlite, readonly mode, and null->undefined misses', async () => {
   await withTempDir(async (dir) => {
     const dbPath = join(dir, 'test.db');
     const db = openSqlDatabase(dbPath);
@@ -413,32 +408,5 @@ test('SQLite drivers cover bun:sqlite, readonly mode, null->undefined misses, an
 
     // Default driver singleton returns the same instance on repeated calls.
     assert.equal(createDefaultSqlDriver(), createDefaultSqlDriver());
-
-    // Node SQLite driver: verify both constructor option wiring (injected) and default loader path.
-    const openedCalls: Array<{ path: string; opts: { readOnly?: boolean } | undefined }> = [];
-    class FakeNodeDb {
-      constructor(path: string, opts?: { readOnly?: boolean }) {
-        openedCalls.push({ path, opts });
-      }
-      prepare() {
-        return { get: () => undefined, all: () => [], run: () => ({ changes: 0, lastInsertRowid: 0 }) };
-      }
-      exec() {}
-      close() {}
-    }
-    const fakeNodeDriver = createNodeSqliteDriver(() => FakeNodeDb);
-    fakeNodeDriver.open('/tmp/rw.db');
-    fakeNodeDriver.open('/tmp/ro.db', { readonly: true });
-    assert.deepEqual(openedCalls, [
-      { path: '/tmp/rw.db', opts: undefined },
-      { path: '/tmp/ro.db', opts: { readOnly: true } },
-    ]);
-
-    // Uninjected createNodeSqliteDriver() uses node:sqlite when the runtime provides it (Bun 1.5+, Node 22.5+).
-    const nodeDb = createNodeSqliteDriver().open(':memory:');
-    nodeDb.exec('CREATE TABLE t (id INTEGER PRIMARY KEY)');
-    nodeDb.prepare('INSERT INTO t (id) VALUES (?)').run(1);
-    assert.deepEqual({ ...(nodeDb.prepare('SELECT id FROM t').get() as Record<string, unknown>) }, { id: 1 });
-    nodeDb.close();
   });
 });

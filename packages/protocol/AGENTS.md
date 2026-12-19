@@ -79,7 +79,7 @@ beside it).
 
 **Engine vs. contract.** `createDirijen`, `createDirijenReadOnly`, `project`,
 `redactSecrets`/`REDACTED` live in `@dirijen/runtime`; `createCtx` and the SQLite
-drivers (`createBunSqliteDriver`, `createNodeSqliteDriver`, `createDefaultSqlDriver`,
+drivers (`createBunSqliteDriver`, `createDefaultSqlDriver`,
 `openSqlDatabase`, and `SqlDriver`) live in `@dirijen/platform` (and are re-exported
 from `@dirijen/runtime` for host convenience), not here.
 If importing `@dirijen/protocol` gives you behaviour, something has leaked in — see
@@ -109,7 +109,7 @@ The `@dirijen/cli` binary loads them with `--adapter <module>` or `DIRIJEN_ADAPT
 | Package | What it is |
 |---|---|
 | `packages/protocol` | **the protocol** (this package): the pure contract, zero deps, zero I/O |
-| `packages/platform` | `@dirijen/platform`: concrete `createCtx` + `SqlDriver` + SQLite drivers (`bun:sqlite` / `node:sqlite`) |
+| `packages/platform` | `@dirijen/platform`: concrete `createCtx` + `SqlDriver` + SQLite driver (`bun:sqlite`) |
 | `packages/adapter-utils` | `@dirijen/adapter-utils`: transport-neutral helpers & `BaseSpec` types for wrappers and toolkits |
 | `packages/runtime` | `@dirijen/runtime`: the harness-agnostic engine (sessions, bus, FSM, policy, attention, transcript, store, recall) |
 | `packages/exec` | `@dirijen/exec`: exec/NDJSON wrapper builder (`defineExecAdapter`) and shared adapter helpers |
@@ -154,7 +154,7 @@ protocol     ─✗─ wrappers / toolkits / runtime  (test/purity.test.ts)
 - **Tagged unions with a `never` default.** A new variant fails the build.
 - **Async generators are a contract shape.** `run(): AsyncIterable<AgentEvent>`;
   no `EventEmitter` in `contract/`.
-- **No runtime dependencies, no build step.** Bun ≥ 1.3 or Node ≥ 22.18 runs the `.ts`
+- **No runtime dependencies, no build step.** Bun ≥ 1.5.0 runs the `.ts`
   directly; this package has no `dependencies` at all.
 
 If a change doesn't serve one of the four unifications (one contract, one event

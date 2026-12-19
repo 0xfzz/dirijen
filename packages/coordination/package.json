@@ -23,7 +23,6 @@
     "@dirijen/protocol": "*"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
     "fast-check": "^4.11.0",
     "typescript": "^7.1.2"
   }

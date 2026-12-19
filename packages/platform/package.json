@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Concrete Node/Bun OS and SQLite bindings (`createCtx`, `SqlDriver`, SQLite drivers) implementing @dirijen/protocol ports without pulling @dirijen/runtime.",
+  "description": "Concrete Bun OS and SQLite bindings (`createCtx`, `SqlDriver`, SQLite drivers) implementing @dirijen/protocol ports without pulling @dirijen/runtime.",
   "license": "MIT",
   "engines": {
     "bun": ">=1.5.0"
@@ -22,7 +22,6 @@
     "@dirijen/protocol": "*"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
     "fast-check": "^4.11.0",
     "typescript": "^7.1.2"
   }

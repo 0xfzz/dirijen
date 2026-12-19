@@ -50,7 +50,7 @@ test('bootstrapPlugins uses PluginsApi (list + bootstrap) without calling global
   globalThis.fetch = (async () => {
     globalFetchCalled = true;
     throw new Error('global fetch should not be called');
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   t.after(() => {
     globalThis.fetch = originalFetch;
     disposePluginClient('demo-plugin');

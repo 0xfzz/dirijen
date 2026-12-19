@@ -158,9 +158,8 @@ export function findAgyStorePaths(root: string, ...segments: string[]): string[]
  * 366 of the 366 conversations the CLI listed on this machine — the JSON cache
  * covered 324 — so it is read first.
  *
- * Uses the runtime-portable `SqlDriver` (supporting both `bun:sqlite` and
- * `node:sqlite`), degrading gracefully if SQLite is unavailable on older Node
- * runtimes.
+ * Uses the runtime-portable `SqlDriver` (`bun:sqlite`), degrading gracefully if
+ * SQLite is unavailable.
  */
 async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Promise<Map<string, string>> {
   const found = new Map<string, string>();
@@ -195,7 +194,7 @@ async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Pro
   return found;
 }
 
-/** The same mapping from agy's JSON cache, for a runtime without `node:sqlite`. */
+/** The same mapping from agy's JSON cache, for when the SQLite store is unavailable. */
 function workspacesFromCaches(root: string): Map<string, string> {
   const found = new Map<string, string>();
   for (const path of findAgyStorePaths(root, 'cache', 'conversation_metadata.json')) {

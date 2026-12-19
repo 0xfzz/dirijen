@@ -1275,7 +1275,8 @@ test('client/lib DOM-dependent modules: theme, pwa, sidebar persistence, prompt-
       registerServiceWorker();
       disposePwa();
     } finally {
-      process.env['NODE_ENV'] = prevEnv;
+      if (prevEnv === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = prevEnv;
     }
 
     // Plugins host globals + bootstrap + lifecycle sync

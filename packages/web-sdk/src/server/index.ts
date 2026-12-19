@@ -1,5 +1,5 @@
 /**
- * `@dirijen/web-sdk/server` — everything a plugin needs on Node/Hono.
+ * `@dirijen/web-sdk/server` — everything a plugin needs on Bun/Hono.
  *
  * The host (`@dirijen/web`) injects a `PluginServerContext` built from these
  * contracts, and every plugin-facing server primitive is re-exported here so a
@@ -34,7 +34,7 @@ export type {
   ResolveOptions,
 } from '../plugins/resolver.ts';
 // Resolution + lifecycle are server-side concerns: expose them here (they are
-// not part of the isomorphic root surface, which stays free of Node/Hono types).
+// not part of the isomorphic root surface, which stays free of server/Hono types).
 export { resolvePluginOrder } from '../plugins/resolver.ts';
 export { grantedCapabilities, isTrustedSource } from '../plugins/trust.ts';
 export type {

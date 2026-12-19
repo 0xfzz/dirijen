@@ -14,7 +14,6 @@ export {
   createBunSqliteDriver,
   createCtx,
   createDefaultSqlDriver,
-  createNodeSqliteDriver,
   openSqlDatabase,
   type SqlDatabase,
   type SqlDriver,

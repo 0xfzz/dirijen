@@ -6,7 +6,7 @@ Core ships no harnesses. Load one or more wrappers with `--adapter <module>` (re
 
 ## Install
 
-Requires Bun 1.3 or later.
+Requires Bun 1.5 or later.
 
 From this repository, link the workspace package once so the `dirijen` binary is on your `PATH`:
 

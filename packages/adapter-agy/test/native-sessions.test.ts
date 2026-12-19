@@ -183,7 +183,7 @@ test('every conversation the CLI lists is matched to its own directory', async (
       );
       db.close();
     } catch {
-      // Old Node without `node:sqlite`: cache-only fallback is still asserted below.
+      // Unavailable SQLite: cache-only fallback is still asserted below.
       hasSqlite = false;
     }
 

@@ -92,7 +92,7 @@ export interface StartOptions {
   harnessSources?: readonly HarnessSource[];
   /** Additional Hono wire route modules mounted onto the API server. */
   extraModules?: readonly WireModule[];
-  /** Override HTTP server adapter (`Bun.serve` on Bun, `node:http` fallback on Node). */
+  /** Override HTTP server adapter (defaults to `Bun.serve`). */
   httpServer?: HttpServerAdapter;
   /** `--safe-mode`: boot only `layer === 'builtin'` plugins (PRD §8.3). */
   safeMode?: boolean;

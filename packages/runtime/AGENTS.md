@@ -66,7 +66,7 @@ defaulting to `createDefaultSqlDriver`).
 | Import | Who uses it | Contents |
 |---|---|---|
 | `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions`, `project`, `redactSecrets`, `REDACTED`, plus convenience re-exports of `@dirijen/platform` |
-| `@dirijen/platform` | wrappers, toolkits, hosts | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createNodeSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` (zero engine imports) |
+| `@dirijen/platform` | wrappers, toolkits, hosts | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` (zero engine imports) |
 
 Everything else — `Dirijen`, `Session`, `AgentEvent`, `CONTRACT_VERSION`, the
 `AdapterCtx` types — is imported from `@dirijen/protocol` (and
@@ -94,7 +94,7 @@ adapter-*/ exec / acp / web-sdk ─✗─ @dirijen/runtime (both dependencies an
 - **Injected I/O.** Everything goes through `AdapterCtx` (spawn, fs, clock,
   log). Tests use a fake agent (`test/harness/`, plus `test/helpers.ts`), not a
   real CLI and not a mocking library.
-- **No build step.** Bun ≥ 1.3 or Node ≥ 22.18 runs the `.ts` directly.
+- **No build step.** Bun ≥ 1.5.0 runs the `.ts` directly.
 
 If a change doesn't serve one of the four unifications (one contract, one event
 stream, one session model, one transcript), it doesn't belong here.

@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
-import * as http from 'node:http';
-import * as net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -14,11 +12,7 @@ import { createAuthService, createDisabledAuthService } from '../src/server/auth
 import { MetadataCache, TtlCoalescingCache } from '../src/server/caches.ts';
 import { createClientState, decorateMode } from '../src/server/client-state.ts';
 import { HttpError } from '../src/server/http.ts';
-import {
-  createBunHttpServer,
-  createDefaultHttpServerAdapter,
-  createNodeHttpServer,
-} from '../src/server/http-server.ts';
+import { createBunHttpServer, createDefaultHttpServerAdapter } from '../src/server/http-server.ts';
 import { readPolicyRulesFile } from '../src/server/policy-file.ts';
 import { parseGitScopeQuery, requireDirectory } from '../src/server/router.ts';
 import { createManagedDirStorage } from '../src/server/shared/managed-dir-storage.ts';
@@ -476,7 +470,7 @@ test('server/static, http-server (bun+node), shared, and state/* edge branches',
     const rBigBun = await staticFetch(new Request('http://example.com/big.bin'), '/big.bin');
     assert.equal(rBigBun?.status, 200);
     const staticNoBun = createStaticFetch(assetDir, { bun: null });
-    assert.ok(createDefaultHttpServerAdapter(false));
+    assert.ok(createDefaultHttpServerAdapter());
     await assert.rejects(
       () =>
         createBunHttpServer({} as never).listen({ host: '127.0.0.1', port: 0 }, async () => new Response('')),
@@ -490,7 +484,7 @@ test('server/static, http-server (bun+node), shared, and state/* edge branches',
     }
     await chmod(bigFile, 0o644);
 
-    // http-server: non-EADDRINUSE error on Bun + EADDRINUSE + full Node HTTP adapter exercise
+    // http-server: non-EADDRINUSE error on Bun + EADDRINUSE
     await assert.rejects(
       () =>
         createBunHttpServer({
@@ -513,121 +507,6 @@ test('server/static, http-server (bun+node), shared, and state/* edge branches',
       /already in use/,
     );
     await bunSrv.close();
-
-    const nodeSrv = await createNodeHttpServer().listen({ host: '127.0.0.1', port: 0 }, async (req) => {
-      const path = new URL(req.url).pathname;
-      if (path === '/err') throw new Error('handler boom');
-      if (path === '/stream') {
-        const rs = new ReadableStream({
-          start(ctrl) {
-            ctrl.enqueue(new TextEncoder().encode('chunk-1'));
-            ctrl.close();
-          },
-        });
-        return new Response(rs, { status: 200 });
-      }
-      if (path === '/big-stream') {
-        const rs = new ReadableStream({
-          start(ctrl) {
-            ctrl.enqueue(new Uint8Array(4 * 1024 * 1024));
-            ctrl.close();
-          },
-        });
-        return new Response(rs, { status: 200 });
-      }
-      const headers = new Headers();
-      headers.append('set-cookie', 'a=1');
-      headers.append('set-cookie', 'b=2');
-      const txt = req.method === 'POST' ? await req.text() : 'get-ok';
-      return new Response(txt, { status: 200, headers });
-    });
-    await assert.rejects(
-      () =>
-        createNodeHttpServer().listen(
-          { host: '127.0.0.1', port: nodeSrv.port },
-          async () => new Response(''),
-        ),
-      /already in use/,
-    );
-    if (process.getuid?.() !== 0) {
-      await assert.rejects(
-        () => createNodeHttpServer().listen({ host: '127.0.0.1', port: 1 }, async () => new Response('')),
-        /.+/,
-      );
-    }
-    // Raw TCP duplicate header ('Set-Cookie') to trigger Array.isArray(req.headers[k]) (line 111) + mid-stream destroy (157-158)
-    await new Promise<void>((resolveTcp) => {
-      const sock = net.connect(nodeSrv.port, '127.0.0.1', () => {
-        sock.write(
-          'GET /ok HTTP/1.1\r\nHost: 127.0.0.1\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nConnection: close\r\n\r\n',
-        );
-      });
-      sock.resume();
-      sock.on('end', () => resolveTcp());
-      sock.on('error', () => resolveTcp());
-    });
-    const slowNodeSrv = await createNodeHttpServer().listen({ host: '127.0.0.1', port: 0 }, async () => {
-      let sent = 0;
-      return new Response(
-        new ReadableStream({
-          async pull(ctrl) {
-            sent += 1;
-            ctrl.enqueue(new Uint8Array(512).fill(65));
-            await new Promise((r) => setTimeout(r, 5));
-            if (sent >= 30) ctrl.close();
-          },
-        }),
-        { status: 200 },
-      );
-    });
-    await new Promise<void>((resolveAbort) => {
-      const req = http.request(`${slowNodeSrv.url}/slow`, (res) => {
-        res.once('data', () => {
-          req.destroy();
-          setTimeout(resolveAbort, 80);
-        });
-      });
-      req.on('error', () => resolveAbort());
-      req.end();
-    });
-    await slowNodeSrv.close();
-    assert.equal(
-      await (
-        await fetch(`${nodeSrv.url}/ok`, { headers: { cookie: ['a=1', 'b=2'] as unknown as string } })
-      ).text(),
-      'get-ok',
-    );
-    assert.equal(await (await fetch(`${nodeSrv.url}/ok`, { method: 'POST', body: 'echo' })).text(), 'echo');
-    assert.equal((await fetch(`${nodeSrv.url}/ok`, { method: 'HEAD' })).status, 200);
-    assert.equal(await (await fetch(`${nodeSrv.url}/stream`)).text(), 'chunk-1');
-    const acAbort = new AbortController();
-    const slowStream = new ReadableStream({
-      start(ctrl) {
-        let i = 0;
-        const t = setInterval(() => {
-          i += 1;
-          try {
-            ctrl.enqueue(new Uint8Array(64 * 1024));
-            if (i >= 30) {
-              clearInterval(t);
-              ctrl.close();
-            }
-          } catch {
-            clearInterval(t);
-          }
-        }, 2);
-      },
-    });
-    void slowStream;
-    const bigRes = await fetch(`${nodeSrv.url}/big-stream`);
-    assert.equal((await bigRes.arrayBuffer()).byteLength, 4 * 1024 * 1024);
-    const partialBig = await fetch(`${nodeSrv.url}/big-stream`, { signal: acAbort.signal });
-    const rdr = partialBig.body?.getReader();
-    await rdr?.read();
-    acAbort.abort();
-    await rdr?.cancel().catch(() => {});
-    assert.equal((await fetch(`${nodeSrv.url}/err`)).status, 500);
-    await nodeSrv.close();
 
     // shared/managed-dir-storage + shared/module-loader
     const nullStor = createManagedDirStorage(null, 'test');

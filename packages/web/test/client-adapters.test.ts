@@ -53,7 +53,7 @@ test('HttpTransport normalizes baseUrl, injects bearer auth, invokes fetch unbou
   const transport = createHttpTransport({
     baseUrl: 'https://example.test:8443/',
     token: 'tok/1+2',
-    fetchImpl: mockFetch as typeof fetch,
+    fetchImpl: mockFetch as unknown as typeof fetch,
   });
 
   assert.equal(transport.baseUrl, 'https://example.test:8443');
@@ -124,7 +124,7 @@ test('Segregated domain API adapters encode routes, query params, and snapshot h
         return new Response('{"exported":1}', { status: 200 });
       }
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    }) as typeof fetch,
+    }) as unknown as typeof fetch,
   });
 
   const files = createFilesApi(transport);
@@ -187,7 +187,7 @@ test('EventsApi keeps its resume cursor in the core sequence space across plugin
         },
       });
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }) as typeof fetch,
+    }) as unknown as typeof fetch,
   });
 
   const eventsApi = createEventsApi(transport);
@@ -222,7 +222,7 @@ test('EventsApi and LogsApi track cursors across SSE frames without duplication'
         },
       });
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }) as typeof fetch,
+    }) as unknown as typeof fetch,
   });
 
   const eventsApi = createEventsApi(transport);
@@ -295,7 +295,7 @@ test('HttpTransport performs single-flight token refresh and retries concurrent 
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
-    }) as typeof fetch,
+    }) as unknown as typeof fetch,
   });
 
   const [a, b] = await Promise.all([

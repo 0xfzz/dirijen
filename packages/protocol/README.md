@@ -121,7 +121,7 @@ A client with a UI sets `true` and waits for a human.
 
 ## Run it
 
-Zero build step, zero dependencies. Bun 1.3+ (or Node 22.18+) runs TypeScript directly.
+Zero build step, zero dependencies. Bun 1.5+ runs TypeScript directly.
 
 ```bash
 bun ../runtime/examples/demo.ts       # the whole loop via @dirijen/runtime, no CLI installed

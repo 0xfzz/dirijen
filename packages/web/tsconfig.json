@@ -10,7 +10,7 @@
     "jsx": "react-jsx",
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node"],
+    "types": ["bun"],
     "paths": {"@/*": ["./src/client/*"]}
   },
   "include": [

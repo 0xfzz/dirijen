@@ -20,7 +20,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { SyntaxKind, type Node } from 'typescript/ast';
+import type { AttentionRequestDraft, RunOptions } from '@dirijen/protocol/adapter';
+import { createDirijen } from '@dirijen/runtime';
+import { type Node, SyntaxKind } from 'typescript/ast';
 import {
   isBinaryExpression,
   isIdentifier,
@@ -32,8 +34,6 @@ import {
   isTemplateTail,
 } from 'typescript/ast/is';
 import { API } from 'typescript/sync';
-import type { AttentionRequestDraft, RunOptions } from '@dirijen/protocol/adapter';
-import { createDirijen } from '@dirijen/runtime';
 import { withTypeScriptSpawnShim } from '../../web-sdk/src/dev/typescript-sync-spawn.ts';
 import { buildLaunch, defineExecAdapter, type ExecAdapterSpec, get, num, str } from '../src/index.ts';
 

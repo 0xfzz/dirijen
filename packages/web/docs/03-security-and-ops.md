@@ -5,7 +5,7 @@
 Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/server/wire.ts`:
 
 - **Fail-closed startup:** `server.ts` refuses to start unless a passphrase (`--password`, `--password-file`, `--token`) is configured. `--no-auth` is allowed **only** on loopback binds (`127.0.0.1`, `::1`, `::ffff:127.0.0.1`, `localhost`).
-- **Passphrase verification:** Passphrases are derived with Node `scrypt` (`N=16384, r=8, p=1`, 64-byte key) and checked using `timingSafeEqual` at `POST /api/auth/login`. Raw passphrases are never accepted on other routes or in URL query parameters.
+- **Passphrase verification:** Passphrases are derived with `scrypt` (`N=16384, r=8, p=1`, 64-byte key) and checked using `timingSafeEqual` at `POST /api/auth/login`. Raw passphrases are never accepted on other routes or in URL query parameters.
 - **Short-lived JWT + rotating refresh families:**
   - Access tokens are `HS256` JWTs (`hono/jwt`), 900 s default TTL (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`).
   - Refresh tokens are opaque `drj_rt_*` secrets stored SHA-256 hashed in SQLite (`auth_families`), single-use rotated on `POST /api/auth/refresh`; reuse of a retired refresh token revokes the entire session family immediately.
@@ -19,7 +19,7 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 
 ## Persistence (`<stateDir>/dirijen.db`)
 
-`src/server/state/sqlite-db.ts` initializes WAL-mode SQLite (`SqlDatabase` via `bun:sqlite` / `node:sqlite`, `foreign_keys = ON`, `0o600` file permissions) with tables:
+`src/server/state/sqlite-db.ts` initializes WAL-mode SQLite (`SqlDatabase` via `bun:sqlite`, `foreign_keys = ON`, `0o600` file permissions) with tables:
 
 | Table | Purpose |
 |---|---|
@@ -36,7 +36,7 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 
 ## Configuration & CLI Flags
 
-`server.ts` loads `.env` via Node `process.loadEnvFile` (checking cwd, `packages/web`, then repo root, or explicit `--env-file`).
+`server.ts` loads `.env` via `process.loadEnvFile` (checking cwd, `packages/web`, then repo root, or explicit `--env-file`).
 
 | Flag | Env var | Default | Description |
 |---|---|---|---|
