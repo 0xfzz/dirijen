@@ -702,6 +702,58 @@ export function validateDesignContract(
           message: 'UI primitives must use text-ui-* tokens instead of raw text-xs/text-sm/text-base.',
         });
       }
+      if (
+        /\bborder-l-(?:2|4)\b/.test(line) &&
+        /\bborder-l-(?:positive|warning|destructive|info|brand|primary)\b/.test(line)
+      ) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-left-accent-border',
+          message:
+            'Left accent border cards/callouts are retired; use StatusBadge, Alert, or a soft tinted surface.',
+        });
+      }
+      const isBadgeFile =
+        relPath.endsWith(join('ui', 'components', 'ui', 'badge.tsx')) ||
+        relPath.endsWith(join('ui', 'components', 'status-badge.tsx'));
+      if (
+        !isBadgeFile &&
+        ((/\brounded-full\b/.test(line) && /\bbg-warning\b/.test(line) && /\bmin-w-4\b/.test(line)) ||
+          (/\brounded-full\b/.test(line) && /\bpx-1(?:\.5)?\b/.test(line) && /\btext-ui-2xs\b/.test(line)))
+      ) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-handrolled-count-pill',
+          message: 'Use <Badge size="count"> or <StatusBadge> instead of a hand-rolled count pill.',
+        });
+      }
+      if (/\btext-warning-foreground\b/.test(line) && /\bbg-warning\//.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/warning-contrast',
+          message:
+            'Use text-warning with bg-warning-soft/border-warning-border instead of low-contrast text-warning-foreground on translucent warning fills.',
+        });
+      }
+      if (!inUiPrimitive && /\bbg-(?:white|black)\b/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-hardcoded-surface',
+          message: 'Hardcoded bg-white/bg-black is disallowed; use semantic background/card tokens.',
+        });
+      }
+      if (/\brounded-\[(?!inherit\])[^\]]+\]/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/radius-scale',
+          message: 'Arbitrary radius values are retired; use the rounded-sm/md/lg/xl scale.',
+        });
+      }
     });
   }
 
