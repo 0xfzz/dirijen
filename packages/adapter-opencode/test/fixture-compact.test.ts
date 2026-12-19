@@ -240,3 +240,136 @@ test('O-C4 — real-shape replay: no usage frame around compaction clears the st
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('O-C5 — real opencode shape: mid-compaction usage_update does not resurrect the stale meter', async () => {
+  // Live opencode sends usage_update while compaction is in flight, carrying the
+  // PRE-compaction context size (verified against a recorded session: started ->
+  // usage 698951/1000000 -> completed). Hold it during the prompt and keep any
+  // record ordered before the outcome divider.
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-opencode-compact-mid-'));
+  const line = (recorded: unknown): string => JSON.stringify(recorded);
+  const update = (recorded: Record<string, unknown>): string =>
+    line({
+      dir: 'a2c',
+      frame: {
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: 'ses_compact_3', update: recorded },
+      },
+    });
+  const lines = [
+    line({
+      dir: 'c2a',
+      frame: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: 1,
+          clientCapabilities: {
+            fs: { readTextFile: true, writeTextFile: true },
+            session: { compaction: {} },
+          },
+        },
+      },
+    }),
+    line({
+      dir: 'a2c',
+      frame: {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          protocolVersion: 1,
+          agentCapabilities: { promptCapabilities: { image: false } },
+          agentInfo: { name: 'OpenCode', version: '2.4.3' },
+        },
+      },
+    }),
+    line({
+      dir: 'c2a',
+      frame: { jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: '/workspace', mcpServers: [] } },
+    }),
+    line({
+      dir: 'a2c',
+      frame: {
+        jsonrpc: '2.0',
+        id: 2,
+        result: {
+          sessionId: 'ses_compact_3',
+          configOptions: [
+            {
+              id: 'model',
+              name: 'Model',
+              category: 'model',
+              type: 'select',
+              currentValue: 'hy4-flash',
+              options: [{ value: 'hy4-flash', name: 'hy4-flash' }],
+            },
+          ],
+        },
+      },
+    }),
+    line({
+      dir: 'c2a',
+      frame: {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'session/prompt',
+        params: { sessionId: 'ses_compact_3', prompt: [{ type: 'text', text: 'hello' }] },
+      },
+    }),
+    update({ sessionUpdate: 'usage_update', used: 90_000, size: 200_000 }),
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } }),
+    line({ dir: 'a2c', frame: { jsonrpc: '2.0', id: 3, result: { stopReason: 'end_turn' } } }),
+    line({
+      dir: 'c2a',
+      frame: {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'session/prompt',
+        params: { sessionId: 'ses_compact_3', prompt: [{ type: 'text', text: '/compact' }] },
+      },
+    }),
+    update({ sessionUpdate: 'compaction_update', compactionId: 'cmp_3', status: 'in_progress' }),
+    update({ sessionUpdate: 'usage_update', used: 191_000, size: 200_000 }),
+    update({ sessionUpdate: 'compaction_update', compactionId: 'cmp_3', status: 'completed' }),
+    line({ dir: 'a2c', frame: { jsonrpc: '2.0', id: 4, result: { stopReason: 'end_turn' } } }),
+  ];
+  const fixturePath = join(dir, 'mid-compact.ndjson');
+  await writeFile(fixturePath, `${lines.join('\n')}\n`, 'utf8');
+
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    adapters: [defineAcpAdapter(replaySpec)],
+    env: { ACP_FIXTURE: fixturePath },
+  });
+  try {
+    const s = await d.sessions.create({ adapterId: 'occompact', cwd: dir });
+    await d.sessions.prompt(s.id, 'hello');
+    assert.equal(
+      (await d.sessions.get(s.id)).usage?.contextTokens,
+      90_000,
+      'pre-compaction meter established',
+    );
+
+    const outcome = await d.sessions.compact(s.id);
+    assert.deepEqual(outcome, { status: 'completed' });
+
+    const usage = (await d.sessions.get(s.id)).usage;
+    assert.equal(usage?.contextTokens, undefined, 'mid-compaction usage did not overwrite the clear');
+    assert.equal(usage?.contextWindow, 200_000, 'the window size survives');
+
+    const blocks = (await d.sessions.messages(s.id)).flatMap((message) => message.blocks);
+    const divider = blocks.at(-1);
+    assert.equal(divider?.type, 'compaction', 'the outcome divider is the newest block');
+    assert.equal(divider?.type === 'compaction' && divider.status, 'completed');
+    assert.equal(
+      blocks.some((block) => block.type === 'usage' && block.contextTokens === 191_000),
+      false,
+      'the held pre-compaction reading is never emitted as a fresh reading',
+    );
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

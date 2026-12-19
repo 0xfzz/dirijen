@@ -139,12 +139,15 @@ type CompactionBlock = Extract<Block, { type: 'compaction' }>;
  * whenever a harness omits the closing frame. Folding keeps the last block the
  * latest news.
  */
-function openCompaction(b: Builder): CompactionBlock | undefined {
+function openCompaction(b: Builder): { message: Message; block: CompactionBlock } | undefined {
   for (let index = b.messages.length - 1; index >= 0; index -= 1) {
-    const blocks = b.messages[index]?.blocks ?? [];
+    const message = b.messages[index];
+    const blocks = message?.blocks ?? [];
     for (let at = blocks.length - 1; at >= 0; at -= 1) {
       const block = blocks[at];
-      if (block?.type === 'compaction') return block.status === 'started' ? block : undefined;
+      if (block?.type === 'compaction') {
+        return block.status === 'started' && message !== undefined ? { message, block } : undefined;
+      }
     }
   }
   return undefined;
@@ -452,9 +455,18 @@ const AGENT: Handlers<AgentEvent> = {
     // The outcome lands on the block the start opened.
     const started = event.status === 'started' ? undefined : openCompaction(builder);
     if (started !== undefined) {
-      started.status = event.status;
-      if (event.tokensBefore !== undefined) started.tokensBefore = event.tokensBefore;
-      if (event.tokensAfter !== undefined) started.tokensAfter = event.tokensAfter;
+      started.block.status = event.status;
+      if (event.tokensBefore !== undefined) started.block.tokensBefore = event.tokensBefore;
+      if (event.tokensAfter !== undefined) started.block.tokensAfter = event.tokensAfter;
+      // A harness can report usage while the compaction is still in flight (its
+      // summarization call). The outcome is the newest fact, so it must sit
+      // AFTER blocks that arrived during the operation — otherwise a replay
+      // reads that mid-compaction usage as a post-compaction reading.
+      const at = started.message.blocks.indexOf(started.block);
+      if (at >= 0 && at < started.message.blocks.length - 1) {
+        started.message.blocks.splice(at, 1);
+        started.message.blocks.push(started.block);
+      }
       return;
     }
     assistantFor(builder, where).blocks.push({

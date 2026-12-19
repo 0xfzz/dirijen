@@ -95,3 +95,21 @@ test('the fold lands in the message that opened it, wherever it currently sits',
   );
   assert.equal(messages.flatMap((m) => m.blocks).filter((b) => b.type === 'compaction').length, 1);
 });
+
+test('usage reported while a compaction is in flight stays before the outcome block', () => {
+  // Real harness sequence: compaction started -> usage_update (summarization
+  // call / pre-compaction context) -> compaction completed. The mid-flight usage
+  // must not sit after the completed divider, or a replay treats it as the
+  // fresh post-compaction reading and the meter never clears.
+  const blocks = blocksOf([
+    { type: 'usage', contextTokens: 90_000, contextWindow: 1_000_000 },
+    { type: 'compaction', status: 'started' },
+    { type: 'usage', contextTokens: 698_951, contextWindow: 1_000_000 },
+    { type: 'compaction', status: 'completed' },
+  ]);
+  const divider = blocks.at(-1);
+  assert.equal(divider?.type, 'compaction', 'the outcome divider is the newest block');
+  assert.equal(divider?.type === 'compaction' ? divider.status : undefined, 'completed');
+  const midFlightUsage = blocks.findIndex((b) => b.type === 'usage' && b.contextTokens === 698_951);
+  assert.ok(midFlightUsage >= 0 && midFlightUsage < blocks.length - 1, 'usage precedes the outcome');
+});

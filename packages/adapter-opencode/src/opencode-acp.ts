@@ -283,7 +283,10 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   // ACP has no session/compact method: a `/compact` prompt is how opencode asks
   // its own server to summarise the session. It reports the result back as a
   // compaction_update, which the ACP transport folds into a transcript divider.
-  compact: { prompt: '/compact', marker: compactionFromMarker },
+  // opencode emits a `usage_update` when the compaction call starts carrying the
+  // PRE-compaction context size; hold it so it cannot be mistaken for a fresh
+  // post-compaction reading (a post-outcome frame is still emitted normally).
+  compact: { prompt: '/compact', marker: compactionFromMarker, holdPromptUsage: true },
 
   // opencode's own `session/update` vocabulary beyond ACP's: a provider retry is
   // a `session_info_update` whose only payload is vendor metadata, and a shell
