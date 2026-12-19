@@ -2295,6 +2295,10 @@ test('browser e2e: browse New folder selects it without creating a chat; onboard
   const root = await mkdtemp(join(tmpdir(), 'dirijen-e2e-targets-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const parent = await mkdtemp(join(root, 'browse-'));
+  for (let index = 0; index < 10; index += 1) {
+    const name = `folder-${String(index).padStart(2, '0')}`;
+    await mkdir(join(parent, name));
+  }
   const folderName = 'nested-folder';
 
   const booted = await boot({
@@ -2321,6 +2325,39 @@ test('browser e2e: browse New folder selects it without creating a chat; onboard
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="folder-browser"]') !== null`),
       { label: 'FolderBrowser opened from the inline folder popover' },
+    );
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[data-slot="folder-browser"] [data-slot="scroll-area-viewport"]') !== null`,
+        ),
+      { label: 'FolderBrowser list loaded' },
+    );
+    const folderScroll = await browser.evaluate<{
+      clientHeight: number;
+      scrollHeight: number;
+      scrollTop: number;
+    }>(`(() => {
+      const viewport = document.querySelector(
+        '[data-slot="folder-browser"] [data-slot="scroll-area-viewport"]',
+      );
+      if (!(viewport instanceof HTMLElement)) {
+        return { clientHeight: 0, scrollHeight: 0, scrollTop: 0 };
+      }
+      viewport.scrollTop = viewport.scrollHeight;
+      return {
+        clientHeight: viewport.clientHeight,
+        scrollHeight: viewport.scrollHeight,
+        scrollTop: viewport.scrollTop,
+      };
+    })()`);
+    assert.ok(
+      folderScroll.scrollHeight > folderScroll.clientHeight,
+      `folder list overflows its scroll viewport: ${JSON.stringify(folderScroll)}`,
+    );
+    assert.ok(
+      folderScroll.scrollTop > 0,
+      `folder list viewport actually scrolls: ${JSON.stringify(folderScroll)}`,
     );
     await browser.clickButtonByText('New folder', {
       rootSelector: '[data-slot="folder-browser"]',

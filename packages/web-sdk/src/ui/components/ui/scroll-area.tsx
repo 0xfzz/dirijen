@@ -21,7 +21,7 @@ function ScrollArea({
       <ScrollAreaPrimitive.Viewport
         ref={viewportRef}
         data-slot="scroll-area-viewport"
-        className="size-full overflow-x-hidden overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&>div]:!block [&>div]:min-w-0"
+        className="size-full max-h-[inherit] overflow-x-hidden overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&>div]:!block [&>div]:min-w-0"
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
