@@ -147,11 +147,11 @@ test('the route table declares the expected number of routes', () => {
   // preview, pointer, recall settings/rebuild, and the single-request boot
   // snapshot `GET /api/bootstrap`) + 13 platform plugin-control routes
   // (`routes/plugins.ts`) + 14 adapter routes (`routes/adapters.ts`, including
-  // built-in integration status/install) = 116.
+  // built-in integration status/install) + 25 coordination routes (`routes/coordination.ts`) = 141.
   assert.equal(
     routes.length,
-    116,
-    `expected 116 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    141,
+    `expected 141 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );
@@ -176,6 +176,12 @@ test('every route has a core call behind it (the mechanical-map rule)', () => {
       PLUGIN_CONTROL_ROUTES.has(route.key)
     )
       continue;
+    if (route.file === 'coordination.ts') {
+      if (!/\bservice\.(?:[a-z]+\s*\.\s*[a-zA-Z]+|integrateWorkspace)\(/.test(route.body)) {
+        missing.push(`${route.key} (${route.file})`);
+      }
+      continue;
+    }
     if (!/\bdirijen\.[a-z]+\s*\.\s*[a-zA-Z]+\(/.test(route.body)) {
       missing.push(`${route.key} (${route.file})`);
     }

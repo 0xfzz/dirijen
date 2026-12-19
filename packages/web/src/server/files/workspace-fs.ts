@@ -127,15 +127,19 @@ const SKIP_WALK_DIRS = new Set([
 const FILE_INDEX_TTL_MS = 5000;
 const FILE_INDEX_MAX_ROOTS = 24;
 
-interface FileIndexEntry {
+interface RootFileIndex {
   readonly files: string[];
+  readonly dirs: string[];
+}
+
+interface FileIndexEntry extends RootFileIndex {
   readonly at: number;
   /** Root directory `mtimeMs` captured before the load; a change forces a refresh. */
   readonly mtimeSig: number | null;
 }
 
 const FILE_INDEX_CACHE = new Map<string, FileIndexEntry>();
-const FILE_INDEX_INFLIGHT = new Map<string, Promise<string[]>>();
+const FILE_INDEX_INFLIGHT = new Map<string, Promise<RootFileIndex>>();
 
 async function rootMtimeSig(rootDir: string): Promise<number | null> {
   const info = await stat(rootDir).catch(() => null);
@@ -153,7 +157,34 @@ function storeFileIndexEntry(rootDir: string, entry: FileIndexEntry): void {
   }
 }
 
-async function loadRootRelFiles(rootDir: string): Promise<string[]> {
+function isIndexableDirSegment(segment: string): boolean {
+  return (
+    segment !== '' &&
+    segment !== '.' &&
+    segment !== '..' &&
+    !segment.startsWith('.') &&
+    !SKIP_WALK_DIRS.has(segment)
+  );
+}
+
+function isIndexableDirRel(rel: string): boolean {
+  return rel.split('/').every(isIndexableDirSegment);
+}
+
+/** Derive parent directories from git file paths with zero extra filesystem reads. */
+function deriveDirectoriesFromFiles(files: readonly string[]): string[] {
+  const dirs = new Set<string>();
+  for (const rel of files) {
+    const parts = rel.replace(/\\/g, '/').split('/');
+    for (let index = 1; index < parts.length; index += 1) {
+      const candidate = parts.slice(0, index).join('/');
+      if (isIndexableDirRel(candidate)) dirs.add(candidate);
+    }
+  }
+  return [...dirs].sort((a, b) => a.localeCompare(b));
+}
+
+async function loadRootRelIndex(rootDir: string): Promise<RootFileIndex> {
   // Capture the signature BEFORE loading: a change mid-load then mismatches on
   // the next check and simply triggers one more refresh, never a stale pin.
   const mtimeSig = await rootMtimeSig(rootDir);
@@ -174,37 +205,44 @@ async function loadRootRelFiles(rootDir: string): Promise<string[]> {
     files = null;
   }
 
+  let dirs: string[];
   if (files === null) {
-    const walked: string[] = [];
+    const walkedFiles: string[] = [];
+    const walkedDirs: string[] = [];
     const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: rootDir, rel: '', depth: 0 }];
-    while (queue.length > 0 && walked.length < 3000) {
+    while (queue.length > 0 && walkedFiles.length < 3000) {
       const current = queue.shift();
       if (!current) break;
       const dirents = await readdir(current.abs, { withFileTypes: true }).catch(() => []);
       for (const entry of dirents) {
         if (entry.name === '.' || entry.name === '..') continue;
         if (entry.isDirectory()) {
-          if (current.depth >= 7 || SKIP_WALK_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+          if (current.depth >= 7 || !isIndexableDirSegment(entry.name)) continue;
           const nextRel = current.rel === '' ? entry.name : `${current.rel}/${entry.name}`;
+          if (walkedDirs.length < 3000) walkedDirs.push(nextRel);
           queue.push({ abs: join(current.abs, entry.name), rel: nextRel, depth: current.depth + 1 });
         } else if (entry.isFile()) {
-          walked.push(current.rel === '' ? entry.name : `${current.rel}/${entry.name}`);
-          if (walked.length >= 3000) break;
+          walkedFiles.push(current.rel === '' ? entry.name : `${current.rel}/${entry.name}`);
+          if (walkedFiles.length >= 3000) break;
         }
       }
     }
-    files = walked;
+    files = walkedFiles;
+    dirs = walkedDirs;
+  } else {
+    dirs = deriveDirectoriesFromFiles(files);
   }
 
-  storeFileIndexEntry(rootDir, { at: now, files, mtimeSig });
-  return files;
+  const index: RootFileIndex = { files, dirs };
+  storeFileIndexEntry(rootDir, { at: now, ...index, mtimeSig });
+  return index;
 }
 
 /** Coalesced load: concurrent cold misses (and background refreshes) share one walk. */
-function refreshRootRelFiles(rootDir: string): Promise<string[]> {
+function refreshRootRelIndex(rootDir: string): Promise<RootFileIndex> {
   const pending = FILE_INDEX_INFLIGHT.get(rootDir);
   if (pending !== undefined) return pending;
-  const load = loadRootRelFiles(rootDir);
+  const load = loadRootRelIndex(rootDir);
   FILE_INDEX_INFLIGHT.set(rootDir, load);
   const forget = (): void => {
     if (FILE_INDEX_INFLIGHT.get(rootDir) === load) FILE_INDEX_INFLIGHT.delete(rootDir);
@@ -213,10 +251,10 @@ function refreshRootRelFiles(rootDir: string): Promise<string[]> {
   return load;
 }
 
-async function collectRootRelFiles(rootDir: string): Promise<string[]> {
+async function collectRootRelIndex(rootDir: string): Promise<RootFileIndex> {
   const cached = FILE_INDEX_CACHE.get(rootDir);
   if (cached === undefined) {
-    return refreshRootRelFiles(rootDir);
+    return refreshRootRelIndex(rootDir);
   }
 
   // LRU: a hit makes this root most-recently-used.
@@ -228,14 +266,14 @@ async function collectRootRelFiles(rootDir: string): Promise<string[]> {
     // Unknown signatures (stat raced a delete) fall through to the TTL result;
     // a known change invalidates immediately but serves stale while refreshing.
     if (sig === null || cached.mtimeSig === null || sig === cached.mtimeSig) {
-      return cached.files;
+      return cached;
     }
   }
 
   // Stale-while-revalidate: serve the last good list now, refresh in the
   // background (coalesced). The next caller after the refresh sees fresh data.
-  void refreshRootRelFiles(rootDir).catch(() => {});
-  return cached.files;
+  void refreshRootRelIndex(rootDir).catch(() => {});
+  return cached;
 }
 
 function isSubsequence(haystack: string, needle: string): boolean {
@@ -260,14 +298,15 @@ function scoreFileMatch(relPath: string, name: string, qLower: string): number {
 }
 
 /**
- * List & fuzzy-search files under `cwd` (plus any secondary workspace folders)
- * for `@` file-mention autocomplete.
+ * List & fuzzy-search files and (unless disabled) directories under `cwd`
+ * (plus any secondary workspace folders) for `@` mention autocomplete.
  */
 export async function listWorkspaceFiles(input: {
   cwd: string;
   extraRoots?: readonly string[];
   query?: string;
   limit?: number;
+  includeDirs?: boolean;
 }): Promise<FsFilesResponse> {
   const primaryRoot = resolve(input.cwd);
   const primaryStat = await stat(primaryRoot).catch(() => null);
@@ -276,8 +315,12 @@ export async function listWorkspaceFiles(input: {
   }
 
   const limit = Math.min(50, Math.max(1, input.limit ?? 15));
+  const includeDirs = input.includeDirs ?? true;
   const rawQuery = input.query?.trim() ?? '';
-  const qLower = rawQuery.replace(/^@+/, '').toLowerCase();
+  const qLower = rawQuery.replace(/^@+/, '').replace(/\\/g, '/').toLowerCase();
+  const plainQuery = qLower.replace(/\/+$/, '');
+  const drillDown = qLower.endsWith('/') && plainQuery !== '';
+  const emptyQuery = qLower === '';
 
   const seenRoots = new Set<string>([primaryRoot]);
   const roots: Array<{ dir: string; primary: boolean; label?: string }> = [
@@ -296,31 +339,79 @@ export async function listWorkspaceFiles(input: {
   const rootLists = await Promise.all(
     roots.map(async (root) => ({
       root,
-      relFiles: await collectRootRelFiles(root.dir),
+      index: await collectRootRelIndex(root.dir),
     })),
   );
 
-  const ranked: Array<{ entry: FsFileEntry; score: number; primaryRank: number; depth: number }> = [];
-  for (const { root, relFiles } of rootLists) {
-    for (const rel of relFiles) {
-      const name = basename(rel) || rel;
-      const searchTarget = root.label ? `${root.label}/${rel}` : rel;
-      const score = scoreFileMatch(searchTarget, name, qLower);
-      if (score < 0) continue;
-      const fullPath = join(root.dir, rel);
-      const depth = rel.split('/').length;
-      ranked.push({
-        entry: {
+  const ranked: Array<{
+    entry: FsFileEntry;
+    score: number;
+    primaryRank: number;
+    depth: number;
+    kindRank: number;
+  }> = [];
+
+  const addCandidate = (
+    root: { dir: string; primary: boolean; label?: string },
+    rel: string,
+    isDir: boolean,
+  ): void => {
+    const normalizedRel = rel.replace(/\\/g, '/');
+    const name = basename(normalizedRel) || normalizedRel;
+    const relLower = normalizedRel.toLowerCase();
+    const searchTarget = root.label ? `${root.label}/${normalizedRel}` : normalizedRel;
+
+    let score = 0;
+    if (!emptyQuery) {
+      if (drillDown) {
+        if (isDir && relLower === plainQuery) return;
+        if (relLower.startsWith(qLower)) {
+          const tail = relLower.slice(qLower.length);
+          const directChild = tail !== '' && !tail.includes('/');
+          score = directChild ? (isDir ? 0 : 1) : isDir ? 2 : 3;
+        } else {
+          const fuzzy = scoreFileMatch(searchTarget, name, plainQuery);
+          if (fuzzy < 0) return;
+          score = 10 + fuzzy;
+        }
+      } else {
+        const fuzzy = scoreFileMatch(searchTarget, name, qLower);
+        if (fuzzy < 0) return;
+        score = fuzzy;
+      }
+    }
+
+    const fullPath = join(root.dir, normalizedRel);
+    const depth = normalizedRel.split('/').length;
+    const entry: FsFileEntry = isDir
+      ? {
           name,
-          relPath: rel,
-          mentionPath: root.primary ? rel : fullPath,
+          relPath: normalizedRel,
+          mentionPath: root.primary ? `${normalizedRel}/` : `${fullPath}/`,
+          fullPath,
+          kind: 'directory',
+          ...(root.label ? { rootLabel: root.label } : {}),
+        }
+      : {
+          name,
+          relPath: normalizedRel,
+          mentionPath: root.primary ? normalizedRel : fullPath,
           fullPath,
           ...(root.label ? { rootLabel: root.label } : {}),
-        },
-        score,
-        primaryRank: root.primary ? 0 : 1,
-        depth,
-      });
+        };
+    ranked.push({
+      entry,
+      score,
+      primaryRank: root.primary ? 0 : 1,
+      depth,
+      kindRank: isDir ? 0 : 1,
+    });
+  };
+
+  for (const { root, index } of rootLists) {
+    for (const rel of index.files) addCandidate(root, rel, false);
+    if (includeDirs) {
+      for (const rel of index.dirs) addCandidate(root, rel, true);
     }
   }
 
@@ -329,6 +420,7 @@ export async function listWorkspaceFiles(input: {
       a.score - b.score ||
       a.primaryRank - b.primaryRank ||
       a.depth - b.depth ||
+      a.kindRank - b.kindRank ||
       a.entry.relPath.length - b.entry.relPath.length ||
       a.entry.relPath.localeCompare(b.entry.relPath),
   );

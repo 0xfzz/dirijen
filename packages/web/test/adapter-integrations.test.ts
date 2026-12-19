@@ -56,6 +56,7 @@ test('adapter integrations: status inspection and install routes delegate to the
       initial.body.integrations.map((entry) => [entry.id, entry.kind]),
       [
         ['dirijen-recall-skill', 'skill'],
+        ['dirijen-agent-skill', 'skill'],
         ['dirijen-recall-mcp', 'mcp'],
       ],
     );
@@ -99,7 +100,7 @@ test('adapter integrations: status inspection and install routes delegate to the
       post({}),
     );
     assert.equal(all.status, 200);
-    assert.equal(all.body.results.length, 2);
+    assert.equal(all.body.results.length, 3);
     assert.equal(
       all.body.results.every((result) => result.ok),
       true,

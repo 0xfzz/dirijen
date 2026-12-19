@@ -4,16 +4,32 @@
  * validated into the protocol's `PromptRecallOption` shape.
  */
 import { stat } from 'node:fs/promises';
-import type { Dirijen, PromptContextReference, PromptOpts, RecallConfig, Session } from '@dirijen/protocol';
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CoordError, type CoordService } from '@dirijen/coordination';
+import {
+  createDirijenBlockPrompt,
+  createDirijenCustomBlock,
+  type Dirijen,
+  type PromptContextReference,
+  type PromptOpts,
+  type RecallConfig,
+  type Session,
+} from '@dirijen/protocol';
 import {
   formatPromptReferencesContext,
+  type MessageCoordinationTarget,
   type MessagePromptReference,
   type MessageSessionMention,
   orderPromptReferences,
   type PromptReference,
   relativeReferencePath,
 } from '@dirijen/web-sdk';
+import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
 import type { ClientState } from '../client-state.ts';
+import { HttpError } from '../http.ts';
+import { toHttpError } from './coordination.ts';
+import { compileCoordinationMentions, splitPromptReferences } from './coordination-mentions.ts';
 
 /**
  * Default new or imported sessions to `'bypass'` when the adapter declares it,
@@ -143,7 +159,7 @@ function toSessionMentions(
   });
 }
 
-const NON_SESSION_KINDS: ReadonlySet<string> = new Set(['file', 'selection', 'git-diff']);
+const NON_SESSION_KINDS: ReadonlySet<string> = new Set(['file', 'directory', 'selection', 'git-diff']);
 
 function parseNonSessionReferences(
   references: readonly Record<string, unknown>[] | undefined,
@@ -181,7 +197,7 @@ function parseNonSessionReferences(
           : undefined;
     parsed.push({
       id,
-      kind: kind as 'file' | 'selection' | 'git-diff',
+      kind: kind as 'file' | 'directory' | 'selection' | 'git-diff',
       name,
       detail,
       token,
@@ -201,7 +217,14 @@ function toMessagePromptReferences(
 ): MessagePromptReference[] {
   const out: MessagePromptReference[] = [];
   for (const ref of refs) {
-    if (ref.kind === 'session') continue;
+    if (
+      ref.kind !== 'file' &&
+      ref.kind !== 'directory' &&
+      ref.kind !== 'selection' &&
+      ref.kind !== 'git-diff'
+    ) {
+      continue;
+    }
     const rel = relativeReferencePath(ref.path, cwd);
     out.push({
       id: ref.id,
@@ -224,7 +247,7 @@ function toMessagePromptReferences(
  * session (`native:<adapterId>:<nativeId>`) from another harness tool so both
  * explicit session recall and `dirijen read` / `recall_view` work with a real `ses_*` id.
  * Also extracts non-session prompt references (`file`, `selection`, `git-diff`)
- * into clean display chips + structured `<referenced_context>` for the harness.
+ * into clean display chips + structured `<dirijen_referenced_context>` for the harness.
  */
 export async function materializeSessionContextReferences(
   dirijen: Dirijen,
@@ -385,6 +408,49 @@ export async function bindSubmittedPromptSeq(
   }
 }
 
+function attachmentDiskPath(uri: string): string | undefined {
+  const trimmed = uri.trim();
+  if (trimmed === '' || trimmed.startsWith('data:')) return undefined;
+  if (trimmed.startsWith('file://')) {
+    try {
+      return fileURLToPath(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;
+  return undefined;
+}
+
+/**
+ * Format staged Dirijen attachments into a `<dirijen_attachment>` block so every
+ * harness can locate the attached file on disk (for example
+ * `.ansambel/attachments/att_...-image.png`) with its file tools, including when
+ * the attachment also rides as an inline image or binary payload.
+ */
+export function formatAttachmentContext(
+  attachments: readonly { readonly uri?: string; readonly name?: string; readonly mediaType?: string }[],
+  opts?: { readonly cwd?: string | undefined },
+): string | undefined {
+  if (attachments.length === 0) return undefined;
+  const block = createDirijenBlockPrompt('attachment', {
+    note: 'Files attached by the user in Dirijen. Read the referenced path with file tools when needed.',
+  });
+  for (const [index, attachment] of attachments.entries()) {
+    const rawPath = attachmentDiskPath(attachment.uri ?? '');
+    const displayPath = rawPath === undefined ? undefined : relativeReferencePath(rawPath, opts?.cwd);
+    const name =
+      attachment.name?.trim() || (rawPath === undefined ? `attachment-${index + 1}` : basename(rawPath));
+    const attrs: Record<string, string> = { name };
+    if (displayPath !== undefined && displayPath !== '') attrs['path'] = displayPath;
+    const mediaType = attachment.mediaType?.trim();
+    if (mediaType !== undefined && mediaType !== '') attrs['mediaType'] = mediaType;
+    if (displayPath === undefined) attrs['inline'] = 'true';
+    createDirijenCustomBlock(block, 'file', { attributes: attrs });
+  }
+  return block.render();
+}
+
 /** Map a validated request recall override into a protocol `PromptRecallOption`. */
 export function recallOptionFromBody(handleRecall: unknown): PromptOpts['recall'] {
   if (handleRecall === undefined) return undefined;
@@ -406,4 +472,200 @@ export function recallOptionFromBody(handleRecall: unknown): PromptOpts['recall'
   const redact = record['redact'];
   if (typeof redact === 'boolean') option.redact = redact;
   return option;
+}
+
+export interface PrepareInboundPromptContextInput {
+  readonly dirijen: Dirijen;
+  readonly clientState: ClientState;
+  readonly session: Session;
+  readonly text: string;
+  readonly initialSyntheticText?: boolean;
+  readonly references: readonly Record<string, unknown>[] | undefined;
+  readonly coreAttachments?: readonly {
+    readonly uri?: string;
+    readonly name?: string;
+    readonly mediaType?: string;
+  }[];
+  readonly displayAttachments?: Parameters<ClientState['preparePromptAttachments']>[3];
+  readonly recallBody?: unknown;
+  readonly hooks?: ServerHookPipeline;
+  readonly coordination?: CoordService;
+  readonly mode: 'prompt' | 'steer';
+}
+
+export interface PreparedInboundPromptContext {
+  readonly text: string;
+  readonly contextRefs: readonly PromptContextReference[];
+  readonly referencedContext: string | undefined;
+  readonly recallOption: PromptOpts['recall'];
+  readonly hasAttachmentPayload: boolean;
+  readonly afterSeq: number;
+  readonly pendingPrompt: ReturnType<ClientState['preparePromptAttachments']>;
+}
+
+/**
+ * Shared prompt/steer preparation: compiles delegation mentions (without
+ * spawning), materializes session/file context references, applies recall hooks,
+ * and registers optimistic pending attachment metadata.
+ */
+export async function prepareInboundPromptContext(
+  input: PrepareInboundPromptContextInput,
+): Promise<PreparedInboundPromptContext> {
+  const {
+    dirijen,
+    clientState,
+    session,
+    references,
+    coreAttachments = [],
+    displayAttachments = [],
+    recallBody,
+    hooks,
+    coordination,
+    mode,
+  } = input;
+
+  let text = input.text;
+  let syntheticText = input.initialSyntheticText === true;
+
+  const splitReferences = splitPromptReferences(references);
+  let coordinationTargets: readonly MessageCoordinationTarget[] = [];
+  let targetBlock: string | undefined;
+  if (splitReferences.targetReferences.length > 0) {
+    if (coordination === undefined) {
+      throw new HttpError(503, 'INVALID_STATE', 'coordination service is unavailable');
+    }
+    try {
+      const compiled = await compileCoordinationMentions({
+        service: coordination,
+        originSession: session,
+        targets: splitReferences.targetReferences,
+        proseText: text,
+      });
+      text = compiled.text;
+      syntheticText = syntheticText || compiled.syntheticText;
+      coordinationTargets = compiled.targets;
+      targetBlock = compiled.mentionBlock;
+    } catch (error) {
+      if (mode === 'steer' && error instanceof CoordError && error.code === 'INVALID_STATE') {
+        throw new HttpError(
+          409,
+          'INVALID_STATE',
+          'Cannot steer delegation mentions into a busy session before an active coordination run exists; queue the message instead so the next turn launches with coordination env.',
+        );
+      }
+      toHttpError(error);
+    }
+  }
+
+  const resolvedContext = await materializeSessionContextReferences(
+    dirijen,
+    clientState,
+    session,
+    text,
+    splitReferences.contextReferences,
+  );
+  text = resolvedContext.text;
+  const isSynthetic = syntheticText || resolvedContext.syntheticSessionText;
+  const attachmentBlock = formatAttachmentContext(coreAttachments, { cwd: session.cwd });
+  const referencedContextParts = [targetBlock, resolvedContext.referencedContext, attachmentBlock].filter(
+    (part): part is string => typeof part === 'string' && part.trim() !== '',
+  );
+  const referencedContext =
+    referencedContextParts.length > 0 ? referencedContextParts.join('\n\n') : undefined;
+  const contextRefs = [...resolvedContext.contextRefs];
+
+  let recallOption: PromptOpts['recall'] = recallOptionFromBody(recallBody);
+  if (mode === 'prompt') {
+    if (recallOption === undefined) {
+      const stored =
+        typeof clientState.getRecallConfig === 'function' ? clientState.getRecallConfig() : undefined;
+      if (stored !== undefined && typeof stored === 'object' && Object.keys(stored).length > 0) {
+        recallOption = stored;
+      }
+    }
+
+    if (hooks !== undefined) {
+      try {
+        const hooked = (await hooks.run('recall.beforeInject', {
+          sessionId: session.id,
+          text,
+          references: [...contextRefs],
+          ...(recallOption !== undefined ? { recall: recallOption } : {}),
+        })) as
+          | {
+              cancel?: boolean;
+              references?: unknown[];
+              recall?: PromptOpts['recall'];
+            }
+          | undefined;
+        if (hooked?.cancel === true) {
+          contextRefs.length = 0;
+        } else {
+          if (Array.isArray(hooked?.references)) {
+            const seenRefs = new Set<string>();
+            const nextRefs: PromptContextReference[] = [];
+            for (const raw of hooked.references) {
+              if (typeof raw !== 'object' || raw === null) continue;
+              const record = raw as Record<string, unknown>;
+              const refSessionId = typeof record['sessionId'] === 'string' ? record['sessionId'].trim() : '';
+              if (refSessionId === '' || seenRefs.has(refSessionId)) continue;
+              seenRefs.add(refSessionId);
+              const refView = record['view'];
+              const refQuery = record['query'];
+              const refGrep = record['grep'];
+              const refMaxTokens = record['maxTokens'];
+              nextRefs.push({
+                sessionId: refSessionId,
+                ...(refView === 'full' ||
+                refView === 'brief' ||
+                refView === 'adaptive' ||
+                refView === 'transposed'
+                  ? { view: refView }
+                  : {}),
+                ...(typeof refQuery === 'string' && refQuery !== '' ? { query: refQuery } : {}),
+                ...(typeof refGrep === 'string' && refGrep !== '' ? { grep: refGrep } : {}),
+                ...(typeof refMaxTokens === 'number' && Number.isFinite(refMaxTokens)
+                  ? { maxTokens: refMaxTokens }
+                  : {}),
+              });
+            }
+            contextRefs.length = 0;
+            contextRefs.push(...nextRefs);
+          }
+          if (hooked?.recall !== undefined) recallOption = hooked.recall;
+        }
+      } catch {
+        // Hook failure fails open: the prompt still proceeds without recall.
+        contextRefs.length = 0;
+      }
+    }
+  }
+
+  const hasAttachmentPayload =
+    displayAttachments.length > 0 ||
+    isSynthetic ||
+    resolvedContext.sessionMentions.length > 0 ||
+    resolvedContext.promptReferences.length > 0 ||
+    coordinationTargets.length > 0;
+  const afterSeq = hasAttachmentPayload ? (session.lastSeq ?? 0) : 0;
+  const pendingPrompt = clientState.preparePromptAttachments(
+    session.id,
+    afterSeq,
+    text,
+    displayAttachments,
+    isSynthetic,
+    resolvedContext.sessionMentions,
+    resolvedContext.promptReferences,
+    coordinationTargets,
+  );
+
+  return {
+    text,
+    contextRefs,
+    referencedContext,
+    recallOption,
+    hasAttachmentPayload,
+    afterSeq,
+    pendingPrompt,
+  };
 }

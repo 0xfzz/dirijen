@@ -2,17 +2,13 @@
  * Session prompt execution, message/history/export projection, drafts, and prompt history routes.
  */
 
-import type { Dirijen, PromptContextReference, PromptOpts, Turn } from '@dirijen/protocol';
+import type { Dirijen, PromptOpts, Turn } from '@dirijen/protocol';
 import type { PromptReference, SessionAuthSnapshot } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
 import { runAfterHook } from './hook-seams.ts';
-import {
-  bindSubmittedPromptSeq,
-  materializeSessionContextReferences,
-  recallOptionFromBody,
-} from './prompt-context.ts';
+import { bindSubmittedPromptSeq, prepareInboundPromptContext } from './prompt-context.ts';
 import {
   messagesQuerySchema,
   nativeHistoryQuerySchema,
@@ -21,7 +17,15 @@ import {
   updateDraftSchema,
 } from './session-schemas.ts';
 
-const PROMPT_REFERENCE_KINDS: ReadonlySet<string> = new Set(['file', 'selection', 'git-diff', 'session']);
+const PROMPT_REFERENCE_KINDS: ReadonlySet<string> = new Set([
+  'file',
+  'directory',
+  'selection',
+  'git-diff',
+  'session',
+  'agent-session',
+  'agent-profile',
+]);
 
 /** Runtime guard for draft references arriving as untyped JSON records. */
 function isPromptReference(
@@ -68,7 +72,7 @@ async function resolveSessionAuthSnapshot(
 
 export const sessionMessageRoutes: WireModule = {
   name: 'session-messages',
-  register(app, { dirijen, clientState, defaultTurnTimeoutMs, hooks }) {
+  register(app, { dirijen, clientState, defaultTurnTimeoutMs, hooks, coordination }) {
     app.post('/api/sessions/:id/prompt', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, promptSchema);
@@ -94,8 +98,8 @@ export const sessionMessageRoutes: WireModule = {
         attachmentInputs.length > 0
           ? await clientState.attachments.resolvePromptInputs(attachmentInputs)
           : { coreAttachments: [], displayAttachments: [] };
-      const syntheticText = rawText.trim() === '' && coreAttachments.length > 0;
-      let promptText = syntheticText ? 'See attached.' : rawText;
+      const syntheticAttachmentText = rawText.trim() === '' && coreAttachments.length > 0;
+      let promptText = syntheticAttachmentText ? 'See attached.' : rawText;
       if (hooks !== undefined) {
         const hooked = (await hooks.run('session.beforePrompt', { sessionId: id, text: promptText })) as {
           text?: string;
@@ -108,86 +112,21 @@ export const sessionMessageRoutes: WireModule = {
         if (typeof hooked?.text === 'string') promptText = hooked.text;
       }
 
-      // Session-kind references resolve server-side as explicit context
-      // references carried by PromptOpts.context; the runtime recalls only
-      // those mentioned sessions. The visible prompt only loses standalone token lines.
-      const resolvedContext = await materializeSessionContextReferences(
+      const prepared = await prepareInboundPromptContext({
         dirijen,
         clientState,
-        before,
-        promptText,
-        body.references,
-      );
-      promptText = resolvedContext.text;
-      const isSynthetic = syntheticText || resolvedContext.syntheticSessionText;
-      const sessionMentions = resolvedContext.sessionMentions;
-      const promptReferences = resolvedContext.promptReferences;
-      const contextRefs = resolvedContext.contextRefs;
-      let recallOption: PromptOpts['recall'] = recallOptionFromBody(body.recall);
-      if (recallOption === undefined) {
-        const stored =
-          typeof clientState.getRecallConfig === 'function' ? clientState.getRecallConfig() : undefined;
-        if (stored !== undefined && typeof stored === 'object' && Object.keys(stored).length > 0) {
-          recallOption = stored;
-        }
-      }
-
-      if (hooks !== undefined) {
-        try {
-          const hooked = (await hooks.run('recall.beforeInject', {
-            sessionId: id,
-            text: promptText,
-            references: [...contextRefs],
-            ...(recallOption !== undefined ? { recall: recallOption } : {}),
-          })) as
-            | {
-                cancel?: boolean;
-                references?: unknown[];
-                recall?: PromptOpts['recall'];
-              }
-            | undefined;
-          if (hooked?.cancel === true) {
-            contextRefs.length = 0;
-          } else {
-            if (Array.isArray(hooked?.references)) {
-              const seenRefs = new Set<string>();
-              const nextRefs: PromptContextReference[] = [];
-              for (const raw of hooked.references) {
-                if (typeof raw !== 'object' || raw === null) continue;
-                const record = raw as Record<string, unknown>;
-                const refSessionId =
-                  typeof record['sessionId'] === 'string' ? record['sessionId'].trim() : '';
-                if (refSessionId === '' || seenRefs.has(refSessionId)) continue;
-                seenRefs.add(refSessionId);
-                const refView = record['view'];
-                const refQuery = record['query'];
-                const refGrep = record['grep'];
-                const refMaxTokens = record['maxTokens'];
-                nextRefs.push({
-                  sessionId: refSessionId,
-                  ...(refView === 'full' ||
-                  refView === 'brief' ||
-                  refView === 'adaptive' ||
-                  refView === 'transposed'
-                    ? { view: refView }
-                    : {}),
-                  ...(typeof refQuery === 'string' && refQuery !== '' ? { query: refQuery } : {}),
-                  ...(typeof refGrep === 'string' && refGrep !== '' ? { grep: refGrep } : {}),
-                  ...(typeof refMaxTokens === 'number' && Number.isFinite(refMaxTokens)
-                    ? { maxTokens: refMaxTokens }
-                    : {}),
-                });
-              }
-              contextRefs.length = 0;
-              contextRefs.push(...nextRefs);
-            }
-            if (hooked?.recall !== undefined) recallOption = hooked.recall;
-          }
-        } catch {
-          // Hook failure fails open: the prompt still proceeds without recall.
-          contextRefs.length = 0;
-        }
-      }
+        session: before,
+        text: promptText,
+        initialSyntheticText: syntheticAttachmentText,
+        references: body.references,
+        coreAttachments,
+        displayAttachments,
+        recallBody: body.recall,
+        ...(hooks !== undefined ? { hooks } : {}),
+        ...(coordination !== undefined ? { coordination } : {}),
+        mode: 'prompt',
+      });
+      promptText = prepared.text;
 
       // Correlation id for optimistic reconciliation: trimmed here, echoed by
       // the runtime on prompt.submitted/steer.sent regardless of the text
@@ -200,29 +139,15 @@ export const sessionMessageRoutes: WireModule = {
         ...(clientRequestId !== undefined ? { clientRequestId } : {}),
         timeoutMs: body.timeoutMs ?? defaultTurnTimeoutMs,
         ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
-        ...(contextRefs.length > 0 ? { context: contextRefs } : {}),
-        ...(resolvedContext.referencedContext !== undefined
-          ? { referencedContext: resolvedContext.referencedContext }
+        ...(prepared.contextRefs.length > 0 ? { context: [...prepared.contextRefs] } : {}),
+        ...(prepared.referencedContext !== undefined
+          ? { referencedContext: prepared.referencedContext }
           : {}),
-        ...(recallOption !== undefined ? { recall: recallOption } : {}),
+        ...(prepared.recallOption !== undefined ? { recall: prepared.recallOption } : {}),
         await: false,
       };
 
-      const hasAttachmentPayload =
-        displayAttachments.length > 0 ||
-        isSynthetic ||
-        sessionMentions.length > 0 ||
-        promptReferences.length > 0;
-      const afterSeq = hasAttachmentPayload ? (before.lastSeq ?? 0) : 0;
-      const pendingPrompt = clientState.preparePromptAttachments(
-        id,
-        afterSeq,
-        promptText,
-        displayAttachments,
-        isSynthetic,
-        sessionMentions,
-        promptReferences,
-      );
+      const { hasAttachmentPayload, afterSeq, pendingPrompt } = prepared;
 
       let turn: Turn;
       try {

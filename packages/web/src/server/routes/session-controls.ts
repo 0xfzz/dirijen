@@ -4,11 +4,7 @@
 
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
-import {
-  bindSubmittedPromptSeq,
-  materializeSessionContextReferences,
-  recallOptionFromBody,
-} from './prompt-context.ts';
+import { bindSubmittedPromptSeq, prepareInboundPromptContext } from './prompt-context.ts';
 import {
   archiveSchema,
   mcpQuerySchema,
@@ -26,7 +22,7 @@ import {
 
 export const sessionControlsRoutes: WireModule = {
   name: 'session-controls',
-  register(app, { dirijen, clientState, hooks }) {
+  register(app, { dirijen, clientState, hooks, coordination }) {
     app.post('/api/sessions/:id/model', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, setModelSchema);
@@ -270,47 +266,36 @@ export const sessionControlsRoutes: WireModule = {
         { status: 409, code: 'INVALID_STATE', reason: 'session steer blocked by plugin hook' },
       );
       const currentSession = await dirijen.sessions.get(id);
-      const resolvedContext = await materializeSessionContextReferences(
+      const prepared = await prepareInboundPromptContext({
         dirijen,
         clientState,
-        currentSession,
-        hooked.text,
-        body.references,
-      );
-      const recallOption = recallOptionFromBody(body.recall);
+        session: currentSession,
+        text: hooked.text,
+        references: body.references,
+        recallBody: body.recall,
+        ...(coordination !== undefined ? { coordination } : {}),
+        mode: 'steer',
+      });
       const clientRequestId = body.clientRequestId?.trim() ? body.clientRequestId.trim() : undefined;
-      const hasMentionPayload =
-        resolvedContext.sessionMentions.length > 0 ||
-        resolvedContext.promptReferences.length > 0 ||
-        resolvedContext.syntheticSessionText;
-      const afterSeq = hasMentionPayload ? (currentSession.lastSeq ?? 0) : 0;
-      const pendingPrompt = clientState.preparePromptAttachments(
-        id,
-        afterSeq,
-        resolvedContext.text,
-        [],
-        resolvedContext.syntheticSessionText,
-        resolvedContext.sessionMentions,
-        resolvedContext.promptReferences,
-      );
+      const { hasAttachmentPayload, afterSeq, pendingPrompt } = prepared;
       try {
-        await dirijen.sessions.steer(id, resolvedContext.text, {
+        await dirijen.sessions.steer(id, prepared.text, {
           ...(clientRequestId !== undefined ? { clientRequestId } : {}),
-          ...(resolvedContext.contextRefs.length > 0 ? { context: resolvedContext.contextRefs } : {}),
-          ...(resolvedContext.referencedContext !== undefined
-            ? { referencedContext: resolvedContext.referencedContext }
+          ...(prepared.contextRefs.length > 0 ? { context: [...prepared.contextRefs] } : {}),
+          ...(prepared.referencedContext !== undefined
+            ? { referencedContext: prepared.referencedContext }
             : {}),
-          ...(recallOption !== undefined ? { recall: recallOption } : {}),
+          ...(prepared.recallOption !== undefined ? { recall: prepared.recallOption } : {}),
         });
       } catch (error) {
         pendingPrompt.cancel();
         throw error;
       }
-      if (hasMentionPayload) {
+      if (hasAttachmentPayload) {
         await bindSubmittedPromptSeq(dirijen, pendingPrompt, {
           sessionId: id,
           afterSeq,
-          text: resolvedContext.text,
+          text: prepared.text,
           clientRequestId,
           eventTypes: ['steer.sent'],
         });

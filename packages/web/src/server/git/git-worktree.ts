@@ -184,6 +184,12 @@ export async function resolveWorkspaceSubworkspaces(
     const repoWorktrees = discoveredPerFolder[i] ?? [];
     for (const wt of repoWorktrees) {
       if (seen.has(wt.cwd)) continue;
+      if (wt.cwd.includes('/.dirijen/worktrees/') || wt.cwd.includes('\\.dirijen\\worktrees\\')) {
+        continue;
+      }
+      if (wt.branch?.startsWith('dirijen/coord/')) {
+        continue;
+      }
       seen.add(wt.cwd);
       out.push({
         cwd: wt.cwd,

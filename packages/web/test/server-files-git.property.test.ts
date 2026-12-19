@@ -306,6 +306,72 @@ test('server/files/*: attachments, policy, fs-safety, files, and workspace-fs co
   }
 });
 
+test('workspace directory indexing stays inside roots and keeps deterministic ordering', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'web-fs-dirs-'));
+  try {
+    const plain = join(dir, 'plain');
+    await mkdir(join(plain, 'src', 'ui'), { recursive: true });
+    await mkdir(join(plain, 'empty-folder'), { recursive: true });
+    await mkdir(join(plain, 'node_modules', 'pkg'), { recursive: true });
+    await mkdir(join(plain, '.hidden'), { recursive: true });
+    await writeFile(join(plain, 'README.md'), '# readme\n');
+    await writeFile(join(plain, 'src', 'ui', 'main.ts'), 'export {}\n');
+    await writeFile(join(plain, 'node_modules', 'pkg', 'index.js'), 'module.exports = {}\n');
+    await writeFile(join(plain, '.hidden', 'secret.ts'), 'export const secret = 1;\n');
+
+    const listed = await listWorkspaceFiles({ cwd: plain, limit: 50 });
+    const dirs = listed.files.filter((entry) => entry.kind === 'directory');
+    assert.ok(dirs.some((entry) => entry.relPath === 'src'));
+    assert.ok(dirs.some((entry) => entry.relPath === 'src/ui'));
+    assert.ok(dirs.some((entry) => entry.relPath === 'empty-folder'));
+    assert.ok(!dirs.some((entry) => entry.relPath.includes('node_modules')));
+    assert.ok(!dirs.some((entry) => entry.relPath.split('/').some((part) => part.startsWith('.'))));
+    for (const entry of listed.files) {
+      assert.ok(entry.fullPath.startsWith(plain), `${entry.relPath} escaped root`);
+      assert.ok(!entry.relPath.split('/').includes('..'));
+      if (entry.kind === 'directory') assert.ok(entry.mentionPath.endsWith('/'));
+    }
+    const shallow = listed.files.filter((entry) => !entry.relPath.includes('/'));
+    const firstFile = shallow.findIndex((entry) => entry.kind !== 'directory');
+    if (firstFile >= 0) {
+      assert.ok(
+        shallow.slice(0, firstFile).every((entry) => entry.kind === 'directory'),
+        'root directories rank before root files',
+      );
+    }
+
+    const drill = await listWorkspaceFiles({ cwd: plain, query: 'src/', limit: 50 });
+    const firstNonDir = drill.files.findIndex((entry) => entry.kind !== 'directory');
+    if (firstNonDir >= 0) {
+      assert.ok(
+        drill.files.slice(0, firstNonDir).every((entry) => entry.kind === 'directory'),
+        'drill-down boosts child folders before files',
+      );
+    }
+    assert.ok(drill.files.every((entry) => entry.relPath.startsWith('src/')));
+    assert.equal(drill.files[0]?.relPath, 'src/ui');
+    assert.equal(drill.files.filter((entry) => entry.relPath === 'src').length, 0);
+
+    // Git mode derives parent directories from tracked paths without extra FS walks.
+    const repo = join(dir, 'repo');
+    await mkdir(join(repo, 'packages', 'web'), { recursive: true });
+    execFileSync('git', ['init', '-b', 'main'], { cwd: repo });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo });
+    await writeFile(join(repo, 'packages', 'web', 'app.ts'), 'export const app = true;\n');
+    execFileSync('git', ['add', '.'], { cwd: repo });
+    const gitListed = await listWorkspaceFiles({ cwd: repo, limit: 50 });
+    const gitDirs = gitListed.files.filter((entry) => entry.kind === 'directory');
+    assert.deepEqual(gitDirs.map((entry) => entry.relPath).sort(), ['packages', 'packages/web']);
+    assert.ok(gitDirs.every((entry) => entry.fullPath.startsWith(repo)));
+
+    const filesOnly = await listWorkspaceFiles({ cwd: repo, includeDirs: false, limit: 50 });
+    assert.ok(filesOnly.files.every((entry) => entry.kind !== 'directory'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('server/git/*: git-runner, git-panel, and git-worktree cover all branches', async () => {
   // Pure parseNameStatusZ, parsePorcelainV2, and parseNumstatZ edge tokens
   fc.assert(

@@ -482,6 +482,7 @@ test('GET /api/fs/files lists and ranks files while skipping ignored directories
   t.after(() => rm(dir, { recursive: true, force: true }));
 
   await mkdir(join(dir, 'src', 'ui'), { recursive: true });
+  await mkdir(join(dir, 'src', 'empty-folder'), { recursive: true });
   await mkdir(join(dir, 'node_modules', 'pkg'), { recursive: true });
   await writeFile(join(dir, 'README.md'), '# hello\n', 'utf8');
   await writeFile(join(dir, 'src', 'ui', 'composer.tsx'), 'export {}\n', 'utf8');
@@ -495,8 +496,50 @@ test('GET /api/fs/files lists and ranks files while skipping ignored directories
 
   const allRes = await b.call(`/api/fs/files?cwd=${encodeURIComponent(dir)}`);
   assert.equal(allRes.status, 200);
-  const allPaths = (allRes.body.files as Array<{ relPath: string }>).map((f) => f.relPath);
+  const allFiles = allRes.body.files as Array<{
+    relPath: string;
+    mentionPath: string;
+    fullPath: string;
+    kind?: 'file' | 'directory';
+  }>;
+  const allPaths = allFiles.map((f) => f.relPath);
   assert.ok(allPaths.includes('README.md'));
+  const srcDir = allFiles.find((f) => f.relPath === 'src');
+  assert.ok(srcDir, 'directories are indexed alongside files');
+  assert.equal(srcDir.kind, 'directory');
+  assert.equal(srcDir.mentionPath, 'src/');
+  assert.ok(allPaths.includes('src/ui'));
+  assert.ok(allPaths.includes('src/empty-folder'), 'empty directories are emitted in non-git walks');
+  assert.ok(!allPaths.some((p) => p.includes('node_modules')), 'ignored directories stay skipped');
+  assert.ok(
+    allPaths.indexOf('src') < allPaths.indexOf('README.md') ||
+      allPaths.filter((p) => !p.includes('/')).indexOf('src') === 0,
+    'root-level directories rank before root-level files',
+  );
+
+  const drillRes = await b.call(
+    `/api/fs/files?cwd=${encodeURIComponent(dir)}&q=${encodeURIComponent('src/')}`,
+  );
+  assert.equal(drillRes.status, 200);
+  const drillEntries = drillRes.body.files as Array<{
+    relPath: string;
+    mentionPath: string;
+    kind?: 'file' | 'directory';
+  }>;
+  const firstDrill = drillEntries[0];
+  assert.ok(firstDrill);
+  assert.equal(firstDrill.kind, 'directory');
+  assert.equal(firstDrill.relPath, 'src/ui');
+  assert.equal(firstDrill.mentionPath, 'src/ui/');
+  assert.ok(drillEntries.some((entry) => entry.relPath === 'src/empty-folder'));
+
+  const filesOnlyRes = await b.call(
+    `/api/fs/files?cwd=${encodeURIComponent(dir)}&q=${encodeURIComponent('src/')}&includeDirs=false`,
+  );
+  assert.equal(filesOnlyRes.status, 200);
+  const filesOnly = filesOnlyRes.body.files as Array<{ relPath: string; kind?: string }>;
+  assert.ok(filesOnly.some((f) => f.relPath === 'src/ui/composer.tsx'));
+  assert.ok(filesOnly.every((f) => f.kind !== 'directory'));
 });
 
 test('attachments stay bound to original prompt seq and never leak onto turn_1 after restart', async (t) => {

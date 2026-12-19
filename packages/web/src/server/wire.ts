@@ -10,6 +10,7 @@
 import { extname } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
+import type { CoordService } from '@dirijen/coordination';
 import type { Dirijen } from '@dirijen/protocol';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
@@ -63,6 +64,8 @@ export interface WireDeps {
   readonly paneEvents?: PaneEventBus;
   /** Optional instance-scoped plugin event bus (defaults to `pluginManager.events`). */
   readonly pluginEvents?: PluginEventBus;
+  /** Coordination primitives service for prompt target preparation and run routes. */
+  readonly coordination?: CoordService;
   /** The harness control plane, when the host runs one. */
   readonly harnesses?: WireServices['harnesses'];
 }
@@ -229,6 +232,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => void 
     ...(deps.hooks !== undefined ? { hooks: deps.hooks } : {}),
     ...(paneEvents !== undefined ? { paneEvents } : {}),
     ...(pluginEvents !== undefined ? { pluginEvents } : {}),
+    ...(deps.coordination !== undefined ? { coordination: deps.coordination } : {}),
     ...(deps.harnesses !== undefined ? { harnesses: deps.harnesses } : {}),
   };
 

@@ -971,7 +971,11 @@ test('non-session file and code references keep prompt prose clean, preserve ord
   assert.equal(refOnlyRes.status, 202);
   assert.equal(promptCalls[0]?.text, 'See referenced context.');
   const ctx0 = String(promptCalls[0]?.opts['referencedContext'] ?? '');
-  assert.match(ctx0, /<referenced_context>/);
+  assert.match(ctx0, /^<dirijen_referenced_context note="/);
+  assert.match(
+    ctx0,
+    /<reference index="1" kind="selection" name="app\.ts:10-12" path="src\/app\.ts" absolute-path="[^"]+" start="10" end="12"/,
+  );
   assert.match(ctx0, /\[1\] Code selection: src\/app\.ts:10-12/);
   assert.match(ctx0, /export const answer = 42;/);
 
@@ -989,7 +993,7 @@ test('non-session file and code references keep prompt prose clean, preserve ord
   assert.equal(decorated?.promptReferences?.[0]?.relPath, 'src/app.ts');
   assert.equal(decorated?.promptReferences?.[0]?.snippet, 'export const answer = 42;');
 
-  // 2. Inline moved tokens reorder `<referenced_context>` without mutating or stripping `@` in prose.
+  // 2. Inline moved tokens reorder `<dirijen_referenced_context>` without mutating or stripping `@` in prose.
   const proseRes = await wire.app.request(
     '/api/sessions/ses_active/prompt',
     post({

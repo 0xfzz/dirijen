@@ -28,6 +28,7 @@ const fsFilesQuerySchema = v.object({
   workspaceId: v.optional(v.string()),
   q: v.optional(v.string()),
   limit: v.optional(v.string()),
+  includeDirs: v.optional(v.string()),
 });
 
 export const systemRoutes: WireModule = {
@@ -78,6 +79,8 @@ export const systemRoutes: WireModule = {
     app.get('/api/fs/files', async (c) => {
       const q = parseQuery(c, fsFilesQuerySchema);
       const limit = parseOptionalIntQuery(q.limit, 'limit');
+      const includeDirs =
+        q.includeDirs === undefined ? undefined : q.includeDirs !== 'false' && q.includeDirs !== '0';
       const targetCwd = q.cwd?.trim();
       if (!targetCwd) {
         throw new HttpError(400, 'INVALID_QUERY', "'cwd' is required");
@@ -93,6 +96,7 @@ export const systemRoutes: WireModule = {
           cwd: targetCwd,
           ...(q.q !== undefined ? { query: q.q } : {}),
           ...(limit !== undefined ? { limit } : {}),
+          ...(includeDirs !== undefined ? { includeDirs } : {}),
         }),
       );
     });

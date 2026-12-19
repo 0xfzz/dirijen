@@ -11,6 +11,7 @@
  */
 
 import { stat } from 'node:fs/promises';
+import type { CoordService } from '@dirijen/coordination';
 import type { Dirijen } from '@dirijen/protocol';
 import type { GitPanelScope } from '@dirijen/web-sdk';
 import type { Hono } from 'hono';
@@ -45,6 +46,8 @@ export interface WireServices {
   readonly hooks?: import('@dirijen/web-sdk/server').ServerHookPipeline;
   readonly paneEvents?: PaneEventBus;
   readonly pluginEvents?: PluginEventBus;
+  /** Coordination primitives service, when the host runs the coordination control plane. */
+  readonly coordination?: CoordService;
   /** The harness control plane, when the host runs one. */
   readonly harnesses?: import('./harnesses/manager.ts').AdapterHarnessManager;
 }

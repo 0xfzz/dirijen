@@ -11,6 +11,7 @@
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { Address, CoordService, ParticipantId, ParticipantState } from '@dirijen/coordination';
 import type {
   AdapterInfo,
   Message as CoreMessage,
@@ -22,6 +23,7 @@ import type {
 import type {
   CreatePaneBody,
   MessageAttachment,
+  MessageCoordinationTarget,
   MessagePromptReference,
   MessageSessionMention,
   Pane,
@@ -35,6 +37,7 @@ import type {
   Workspace,
   WorkspacePane,
 } from '@dirijen/web-sdk';
+import type { PluginCoordinationView } from '@dirijen/web-sdk/server';
 import { type AttachmentStore, createAttachmentStore } from './files/attachments.ts';
 import { HttpError } from './http.ts';
 import {
@@ -152,6 +155,7 @@ export interface ClientState {
     syntheticText?: boolean,
     sessionMentions?: readonly MessageSessionMention[],
     promptReferences?: readonly MessagePromptReference[],
+    coordinationTargets?: readonly MessageCoordinationTarget[],
   ): { cancel: () => void; bindSeq: (seq: number) => Promise<void> };
   reconcilePendingAttachments(sessionId: string, history: readonly StreamItem[]): Promise<void>;
   isAttachmentReferenced(attachmentId: string): boolean;
@@ -164,6 +168,8 @@ export interface ClientState {
   decorateStreamItem(item: StreamItem): StreamItem;
   getRecallConfig(): RecallConfig;
   setRecallConfig(config: RecallConfig): Promise<RecallConfig>;
+  readonly coordination: PluginCoordinationView;
+  setCoordinationService(service: CoordService): void;
   close(): Promise<void>;
 }
 
@@ -179,6 +185,7 @@ export async function createClientState(
 
   const meta = new Map<string, SessionMeta>();
   const pendingTurns = new Map<string, PendingTurnEntry[]>();
+  let coordServiceRef: CoordService | null = null;
 
   const recallConfigFile = stateDir !== undefined ? join(stateDir, 'recall-config.json') : undefined;
   let recallConfig: RecallConfig = {};
@@ -320,6 +327,7 @@ export async function createClientState(
     syntheticText?: boolean,
     sessionMentions?: readonly MessageSessionMention[],
     promptReferences?: readonly MessagePromptReference[],
+    coordinationTargets?: readonly MessageCoordinationTarget[],
   ): boolean => {
     if (!meta.has(sessionId)) return false;
     return savePromptAttachmentRecord(
@@ -330,6 +338,7 @@ export async function createClientState(
       syntheticText,
       sessionMentions,
       promptReferences,
+      coordinationTargets,
     );
   };
 
@@ -460,14 +469,19 @@ export async function createClientState(
       syntheticText,
       sessionMentions,
       promptReferences,
+      coordinationTargets,
     ) {
       const normalizedMentions = (sessionMentions ?? []).filter((m) => m.sessionId !== '');
       const normalizedRefs = (promptReferences ?? []).filter((r) => r.id !== '' && r.name !== '');
+      const normalizedTargets = (coordinationTargets ?? []).filter(
+        (target) => target.referenceId !== '' && target.label !== '' && target.name !== '',
+      );
       if (
         list.length === 0 &&
         !syntheticText &&
         normalizedMentions.length === 0 &&
-        normalizedRefs.length === 0
+        normalizedRefs.length === 0 &&
+        normalizedTargets.length === 0
       ) {
         return { cancel: () => {}, bindSeq: async () => {} };
       }
@@ -480,6 +494,9 @@ export async function createClientState(
           : {}),
         ...(normalizedRefs.length > 0
           ? { promptReferences: normalizedRefs.map((item) => ({ ...item })) }
+          : {}),
+        ...(normalizedTargets.length > 0
+          ? { coordinationTargets: normalizedTargets.map((item) => ({ ...item })) }
           : {}),
         ...(syntheticText ? { syntheticText: true } : {}),
         bound: false,
@@ -512,6 +529,7 @@ export async function createClientState(
               entry.syntheticText,
               entry.sessionMentions,
               entry.promptReferences,
+              entry.coordinationTargets,
             )
           ) {
             await enqueuePersist();
@@ -649,6 +667,9 @@ export async function createClientState(
           ...(info.promptReferences && info.promptReferences.length > 0
             ? { promptReferences: info.promptReferences }
             : {}),
+          ...(info.coordinationTargets && info.coordinationTargets.length > 0
+            ? { coordinationTargets: info.coordinationTargets }
+            : {}),
           ...(info.syntheticText ? { syntheticText: true } : {}),
         };
       });
@@ -681,7 +702,8 @@ export async function createClientState(
           (boundTurn.attachments.length > 0 ||
             boundTurn.syntheticText ||
             (boundTurn.sessionMentions?.length ?? 0) > 0 ||
-            (boundTurn.promptReferences?.length ?? 0) > 0)
+            (boundTurn.promptReferences?.length ?? 0) > 0 ||
+            (boundTurn.coordinationTargets?.length ?? 0) > 0)
         ) {
           return {
             ...item,
@@ -693,6 +715,9 @@ export async function createClientState(
                 : {}),
               ...(boundTurn.promptReferences && boundTurn.promptReferences.length > 0
                 ? { promptReferences: boundTurn.promptReferences }
+                : {}),
+              ...(boundTurn.coordinationTargets && boundTurn.coordinationTargets.length > 0
+                ? { coordinationTargets: boundTurn.coordinationTargets }
                 : {}),
               ...(boundTurn.syntheticText ? { syntheticText: true } : {}),
             } as typeof item.event,
@@ -713,6 +738,84 @@ export async function createClientState(
         }
       }
       return item;
+    },
+
+    setCoordinationService(service) {
+      coordServiceRef = service;
+    },
+
+    coordination: {
+      async catalog(opts) {
+        if (coordServiceRef === null) return [];
+        const entries = await coordServiceRef.catalog.list(opts);
+        return entries.map((entry) => ({ ...entry }));
+      },
+      async participants(filter) {
+        if (coordServiceRef === null) return [];
+        const list = await coordServiceRef.participants.list(
+          filter
+            ? {
+                ...(filter.rootId !== undefined ? { rootId: filter.rootId as ParticipantId } : {}),
+                ...(filter.parentId !== undefined
+                  ? { parentId: filter.parentId as ParticipantId | null }
+                  : {}),
+                ...(filter.role !== undefined ? { role: filter.role } : {}),
+                ...(filter.state !== undefined ? { state: filter.state as ParticipantState } : {}),
+              }
+            : undefined,
+        );
+        return list.map((item) => ({ ...item }));
+      },
+      async messagesForSession(sessionId) {
+        if (coordServiceRef === null) return [];
+        const participant = coordServiceRef.store.getParticipantBySessionId(sessionId);
+        if (participant === null) return [];
+        const msgs = await coordServiceRef.mailbox.inbox({
+          to: participant.address,
+          rootId: participant.rootId,
+        });
+        return msgs.map((msg) => ({ ...msg }));
+      },
+      async runs(filter) {
+        if (coordServiceRef === null) return [];
+        const list = await coordServiceRef.runs.list(filter);
+        return list.map((run) => ({ ...run }));
+      },
+      async getRun(id) {
+        if (coordServiceRef === null) return undefined;
+        const run = await coordServiceRef.runs.get(id as ParticipantId);
+        return run ?? undefined;
+      },
+      async stateEntries(rootId, opts) {
+        if (coordServiceRef === null) return [];
+        const entries = await coordServiceRef.state.list(rootId as ParticipantId, opts);
+        return entries.map((entry) => ({ ...entry }));
+      },
+      async channelMessages(rootId, slug, opts) {
+        if (coordServiceRef === null) return [];
+        const list = coordServiceRef.store.listMessages({
+          rootId: rootId as ParticipantId,
+          ...(slug !== undefined && slug !== '' ? { to: `channel:${slug}` as Address } : {}),
+          ...(opts?.limit !== undefined ? { limit: opts.limit } : {}),
+        });
+        const filtered =
+          slug !== undefined && slug !== ''
+            ? list
+            : list.filter((msg) => typeof msg.to === 'string' && msg.to.startsWith('channel:'));
+        return filtered.map((msg) => ({ ...msg }));
+      },
+      async journal(opts) {
+        if (coordServiceRef === null) return [];
+        const res = await coordServiceRef.journal.read({
+          ...(opts?.rootId !== undefined ? { rootId: opts.rootId as ParticipantId } : {}),
+          ...(opts?.afterSeq !== undefined ? { afterSeq: opts.afterSeq } : {}),
+          ...(opts?.beforeSeq !== undefined ? { beforeSeq: opts.beforeSeq } : {}),
+          ...(opts?.types !== undefined ? { types: opts.types } : {}),
+          ...(opts?.subjectId !== undefined ? { subjectId: opts.subjectId } : {}),
+          ...(opts?.limit !== undefined ? { limit: opts.limit } : {}),
+        });
+        return res.events.map((event) => ({ ...event }));
+      },
     },
 
     async close() {

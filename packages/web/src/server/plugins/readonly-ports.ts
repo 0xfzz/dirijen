@@ -23,6 +23,7 @@ export function createPluginClientState(state: ClientState): PluginClientState {
     decorateSession: (session) => state.decorateSession(session),
     listSessions: (sessions, filter) => state.listSessions([...sessions], filter),
     decorateMessages: (sessionId, messages) => state.decorateMessages(sessionId, messages),
+    coordination: state.coordination,
   } satisfies PluginClientState);
 }
 

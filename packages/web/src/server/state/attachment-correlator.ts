@@ -3,12 +3,18 @@
  * events returned from `@dirijen/protocol`.
  */
 
-import type { MessageAttachment, MessagePromptReference, MessageSessionMention } from '@dirijen/web-sdk';
+import type {
+  MessageAttachment,
+  MessageCoordinationTarget,
+  MessagePromptReference,
+  MessageSessionMention,
+} from '@dirijen/web-sdk';
 
 export interface StoredTurnAttachmentRecord {
   attachments: MessageAttachment[];
   sessionMentions?: MessageSessionMention[];
   promptReferences?: MessagePromptReference[];
+  coordinationTargets?: MessageCoordinationTarget[];
   syntheticText?: boolean;
 }
 
@@ -23,6 +29,7 @@ export interface PendingTurnEntry {
   attachments: MessageAttachment[];
   sessionMentions?: MessageSessionMention[];
   promptReferences?: MessagePromptReference[];
+  coordinationTargets?: MessageCoordinationTarget[];
   syntheticText?: boolean;
   bound: boolean;
 }
@@ -58,14 +65,19 @@ export function savePromptAttachmentRecord<M extends AttachmentCarrierMeta>(
   syntheticText?: boolean,
   sessionMentions?: readonly MessageSessionMention[],
   promptReferences?: readonly MessagePromptReference[],
+  coordinationTargets?: readonly MessageCoordinationTarget[],
 ): boolean {
   const normalizedMentions = (sessionMentions ?? []).filter((m) => m.sessionId !== '');
   const normalizedPromptRefs = (promptReferences ?? []).filter((ref) => ref.id !== '' && ref.name !== '');
+  const normalizedTargets = (coordinationTargets ?? []).filter(
+    (target) => target.referenceId !== '' && target.label !== '' && target.name !== '',
+  );
   if (
     list.length === 0 &&
     !syntheticText &&
     normalizedMentions.length === 0 &&
-    normalizedPromptRefs.length === 0
+    normalizedPromptRefs.length === 0 &&
+    normalizedTargets.length === 0
   ) {
     return false;
   }
@@ -83,6 +95,9 @@ export function savePromptAttachmentRecord<M extends AttachmentCarrierMeta>(
           : {}),
         ...(normalizedPromptRefs.length > 0
           ? { promptReferences: normalizedPromptRefs.map((item) => ({ ...item })) }
+          : {}),
+        ...(normalizedTargets.length > 0
+          ? { coordinationTargets: normalizedTargets.map((item) => ({ ...item })) }
           : {}),
         ...(syntheticText ? { syntheticText: true } : {}),
       },
@@ -120,6 +135,7 @@ export function bindPendingPromptAttachments<M extends AttachmentCarrierMeta>(
             matched.syntheticText,
             matched.sessionMentions,
             matched.promptReferences,
+            matched.coordinationTargets,
           );
           bound = meta.get(sessionId)?.promptAttachments?.[seqKey];
         }

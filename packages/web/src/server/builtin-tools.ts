@@ -16,6 +16,17 @@ import type { IntegrationKind, IntegrationTarget } from '@dirijen/protocol';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SKILL_PATH = resolve(HERE, '..', '..', '..', '..', '.agents', 'skills', 'dirijen-recall', 'SKILL.md');
+const AGENT_SKILL_PATH = resolve(
+  HERE,
+  '..',
+  '..',
+  '..',
+  '..',
+  '.agents',
+  'skills',
+  'dirijen-agent',
+  'SKILL.md',
+);
 
 export interface BuiltinToolPayload {
   readonly skill?: IntegrationTarget['skill'];
@@ -48,6 +59,22 @@ const BUILTIN_TOOL_CONTRIBUTIONS: readonly BuiltinToolContribution[] = [
         content = await readFile(SKILL_PATH, 'utf8');
       } catch {
         throw new Error('built-in recall skill is unavailable');
+      }
+      return { skill: { content } };
+    },
+  },
+  {
+    id: 'dirijen-agent-skill',
+    kind: 'skill',
+    name: 'dirijen-agent',
+    title: 'Agent coordination skill',
+    description: 'Guidance for catalog-routed spawning, peer messaging, worktrees, and reporting.',
+    async load() {
+      let content: string;
+      try {
+        content = await readFile(AGENT_SKILL_PATH, 'utf8');
+      } catch {
+        throw new Error('built-in dirijen-agent skill is unavailable');
       }
       return { skill: { content } };
     },

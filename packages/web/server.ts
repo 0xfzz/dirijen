@@ -21,6 +21,13 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONTRACT_VERSION, type Dirijen } from '@dirijen/protocol';
+import {
+  type CoordHost,
+  type CoordHooksPort,
+  type CoordService,
+  createCoordService,
+  startCoordHost,
+} from '@dirijen/coordination';
 import { createDirijen } from '@dirijen/runtime';
 import type { AgentAdapter } from '@dirijen/protocol/adapter';
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
@@ -30,7 +37,7 @@ import { type HarnessProvider, resolveHarnessProviders } from './src/server/harn
 import { createDefaultHttpServerAdapter, type HttpServerAdapter } from './src/server/http-server.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { openWebDatabase } from './src/server/state/sqlite-db.ts';
-import { createServerHookPipeline } from '@dirijen/web-sdk/server';
+import { createServerHookPipeline, type HookName, type ServerHookPipeline } from '@dirijen/web-sdk/server';
 import { createFetchWire, type WireModule } from './src/server/wire.ts';
 import { createPluginManager, type PluginManager } from './src/server/plugins/manager.ts';
 import { defaultPluginSources, type PluginSource } from './src/server/plugins/discovery.ts';
@@ -39,6 +46,7 @@ import {
   createAdapterHarnessManager,
 } from './src/server/harnesses/manager.ts';
 import { defaultHarnessSources, type HarnessSource } from './src/server/harnesses/discovery.ts';
+import { createCoordinationRoutesModule } from './src/server/routes/coordination.ts';
 import { createPluginRoutesModule } from './src/server/routes/plugins.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -167,6 +175,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   let auth: Awaited<ReturnType<typeof createAuthService>> | null = null;
   let pluginManager: PluginManager | null = null;
   let harnessManager: AdapterHarnessManager | null = null;
+  let coordService: CoordService | null = null;
+  let coordHost: CoordHost | null = null;
+  let unsubscribeCoordJournal: (() => void) | null = null;
 
   try {
     webDb = await openWebDatabase(stateDir);
@@ -202,6 +213,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       onNoAnswer: 'deny',
       strict: true,
       adapters: [...wrappers.adapters, ...specs],
+      launchOverrides: (sessionId) => coordService?.launchOverrideForSession(sessionId),
     });
 
     clientState = await createClientState(stateDir, undefined, webDb);
@@ -262,6 +274,166 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       ...(harnessManager === null ? {} : { harnesses: harnessManager }),
     });
 
+    const runVetoableCoordHook = async (
+      hookName: HookName,
+      payload: Record<string, unknown>,
+    ): Promise<{ readonly cancel?: boolean; readonly reason?: string } | undefined> => {
+      const hooks: ServerHookPipeline | undefined = pluginManager?.hooks;
+      const res = await hooks?.run(hookName, payload);
+      if (res && typeof res === 'object' && (res as { cancel?: boolean }).cancel === true) {
+        return {
+          cancel: true,
+          ...(typeof (res as { reason?: string }).reason === 'string'
+            ? { reason: (res as { reason?: string }).reason }
+            : {}),
+        };
+      }
+      return undefined;
+    };
+
+    const coordHooks: CoordHooksPort = {
+      beforeSpawn: (payload) =>
+        runVetoableCoordHook('coord.beforeSpawn', {
+          input: payload.input,
+          resolved: payload.resolved,
+          rootId: payload.rootId,
+        }),
+      afterSpawn: async (payload) => {
+        await pluginManager?.hooks.run('coord.afterSpawn', { participant: payload.participant });
+      },
+      beforeMessage: (payload) => runVetoableCoordHook('coord.beforeMessage', { input: payload.input }),
+      afterMessage: async (payload) => {
+        await pluginManager?.hooks.run('coord.afterMessage', { message: payload.message });
+      },
+      beforeIntegrate: (payload) =>
+        runVetoableCoordHook('coord.beforeIntegrate', {
+          participant: payload.participant,
+          lease: payload.lease,
+          strategy: payload.strategy,
+        }),
+      afterIntegrate: async (payload) => {
+        await pluginManager?.hooks.run('coord.afterIntegrate', {
+          participant: payload.participant,
+          lease: payload.lease,
+          strategy: payload.strategy,
+          status: payload.status,
+        });
+      },
+      onSettled: async (payload) => {
+        await pluginManager?.hooks.run('coord.onSettled', {
+          participant: payload.participant,
+          source: payload.source,
+        });
+      },
+      beforeCancel: (payload) =>
+        runVetoableCoordHook('coord.beforeCancel', {
+          participant: payload.participant,
+          ...(payload.reason !== undefined ? { reason: payload.reason } : {}),
+          ...(payload.cascade !== undefined ? { cascade: payload.cascade } : {}),
+        }),
+      afterCancel: async (payload) => {
+        await pluginManager?.hooks.run('coord.afterCancel', {
+          participant: payload.participant,
+          ...(payload.reason !== undefined ? { reason: payload.reason } : {}),
+        });
+      },
+      beforeEscalate: (payload) =>
+        runVetoableCoordHook('coord.beforeEscalate', {
+          participant: payload.participant,
+          request: payload.request,
+        }),
+      beforeRunCreate: (payload) => runVetoableCoordHook('coord.beforeRunCreate', { input: payload.input }),
+      afterRunCreate: async (payload) => {
+        await pluginManager?.hooks.run('coord.afterRunCreate', { run: payload.run });
+      },
+      onRunClosed: async (payload) => {
+        await pluginManager?.hooks.run('coord.onRunClosed', { run: payload.run });
+      },
+      beforeStateWrite: (payload) => runVetoableCoordHook('coord.beforeStateWrite', { ...payload }),
+      afterStateWrite: async (payload) => {
+        await pluginManager?.hooks.run('coord.afterStateWrite', { entry: payload.entry });
+      },
+      beforeStateDelete: (payload) => runVetoableCoordHook('coord.beforeStateDelete', { ...payload }),
+      afterStateDelete: async (payload) => {
+        await pluginManager?.hooks.run('coord.afterStateDelete', { ...payload });
+      },
+    };
+
+    coordService = createCoordService({
+      db: webDb.db,
+      dirijen,
+      stateDir,
+      hooks: coordHooks,
+    });
+    clientState.setCoordinationService(coordService);
+    await coordService.reconcileOnBoot();
+
+    const ensureCoordinatedSessionVisible = async (
+      sessionId: string,
+      label?: string,
+    ): Promise<void> => {
+      if (!dirijen || !clientState) return;
+      try {
+        const session = await dirijen.sessions.get(sessionId);
+        try {
+          clientState.decorateSession(session);
+          return;
+        } catch {
+          // Not registered in a web workspace yet.
+        }
+        let targetWorkspaceId: string | undefined;
+        if (session.parentSessionId !== undefined && session.parentSessionId !== null) {
+          try {
+            const parent = await dirijen.sessions.get(session.parentSessionId);
+            targetWorkspaceId = clientState.decorateSession(parent).workspaceId;
+          } catch {
+            // Fall back to default workspace below.
+          }
+        }
+        if (targetWorkspaceId === undefined) {
+          targetWorkspaceId = clientState.listWorkspaces()[0]?.id;
+        }
+        if (targetWorkspaceId === undefined) return;
+        await clientState.onSessionCreated(session, targetWorkspaceId);
+        if ((session.title === undefined || session.title.trim() === '') && label && label.trim() !== '') {
+          await clientState.rename(session, label.trim());
+        }
+      } catch {
+        // Best-effort registration; session may have been deleted.
+      }
+    };
+
+    for (const p of coordService.store.listParticipants()) {
+      if (p.sessionId !== null) {
+        await ensureCoordinatedSessionVisible(p.sessionId, p.name ?? p.role);
+      }
+    }
+
+    unsubscribeCoordJournal = coordService.journal.subscribe((event) => {
+      if (event.type === 'participant.spawned' && typeof event.data['sessionId'] === 'string') {
+        const spawnedSessionId = event.data['sessionId'];
+        const label =
+          typeof event.data['name'] === 'string'
+            ? event.data['name']
+            : typeof event.data['role'] === 'string'
+              ? event.data['role']
+              : undefined;
+        void ensureCoordinatedSessionVisible(spawnedSessionId, label).then(() => {
+          pluginManager?.events.publish('coordination', 'participant.registered', {
+            sessionId: spawnedSessionId,
+          });
+        });
+      }
+      pluginManager?.events.publish('coordination', event.type, {
+        seq: event.seq,
+        type: event.type,
+        rootId: event.rootId,
+        subjectId: event.subjectId,
+        data: event.data,
+        ts: event.ts,
+      });
+    });
+
     const wire = createFetchWire({
       dirijen,
       clientState,
@@ -274,8 +446,13 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       turnTimeoutMs,
       hooks: pluginManager.hooks,
       pluginManager,
+      coordination: coordService,
       ...(harnessManager === null ? {} : { harnesses: harnessManager }),
-      extraModules: [createPluginRoutesModule(pluginManager), ...(opts.extraModules ?? [])],
+      extraModules: [
+        createPluginRoutesModule(pluginManager),
+        createCoordinationRoutesModule(coordService, pluginManager.hooks),
+        ...(opts.extraModules ?? []),
+      ],
     });
 
     const httpServer = opts.httpServer ?? createDefaultHttpServerAdapter();
@@ -284,6 +461,14 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     );
     const actualPort = serverHandle.port;
     const url = serverHandle.url;
+
+    coordHost = await startCoordHost({
+      service: coordService,
+      stateDir,
+      mode: 'web',
+      webUrl: url,
+      cwd,
+    });
 
     logBuffer.push({
       source: 'web',
@@ -324,6 +509,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     const close = (): Promise<void> => {
       closing ??= (async () => {
         detachLogTap();
+        unsubscribeCoordJournal?.();
+        await coordHost?.close();
+        await coordService?.close();
         wire.dispose();
         await pluginManager?.manager.shutdown();
         await harnessManager?.dispose();
@@ -339,6 +527,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     return { url, port: actualPort, host, dirijen, plugins: pluginManager, harnesses: harnessManager, close };
   } catch (error) {
     detachLogTap();
+    unsubscribeCoordJournal?.();
+    await coordHost?.close().catch(() => {});
+    await coordService?.close().catch(() => {});
     await pluginManager?.manager.shutdown().catch(() => {});
     await dirijen?.close().catch(() => {});
     await clientState?.close().catch(() => {});
