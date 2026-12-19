@@ -21,7 +21,8 @@
   "dependencies": {
     "@dirijen/adapter-utils": "*",
     "@dirijen/platform": "*",
-    "@dirijen/protocol": "*"
+    "@dirijen/protocol": "*",
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@dirijen/runtime": "*",

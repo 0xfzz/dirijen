@@ -20,6 +20,7 @@
         "@dirijen/adapter-utils": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
@@ -144,6 +145,7 @@
       "dependencies": {
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
@@ -158,6 +160,7 @@
         "@dirijen/adapter-utils": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
@@ -214,6 +217,7 @@
         "@speed-highlight/core": "^2.2.3",
         "class-variance-authority": "^0.7.1",
         "diff": "^9.0.0",
+        "effect": "4.2.1",
         "hono": "^4.13.23",
         "marked": "^18.4.0",
         "papaparse": "^5.7.1",
@@ -734,6 +738,8 @@
     "detect-node-es": ["detect-node-es@1.1.0", "", {}, "sha512-ypdmJU/TbBby2Dxibuv7ZLW3Bs1QEmM7nHjEANfohJLvE0XVujisn1qPJcZxg+qDucsr+bP6fLD1rPS3AhJ7EQ=="],
 
     "diff": ["diff@9.0.0", "", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
+
+    "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
 
     "enhanced-resolve": ["enhanced-resolve@5.27.0", "", { "dependencies": { "graceful-fs": "^4.2.4", "tapable": "^2.3.3" } }, "sha512-Do6BB2xzlcc/odFg+XEYyneAx4T/WfywO71yw9ePS2tVfRsf7JVR4mUeELadIeHzixkzbG5DpluiEFPi2WGfYQ=="],
 
