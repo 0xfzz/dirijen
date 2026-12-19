@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path';
 import type { SqlDatabase, SqlDriver } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
+import type { Clock } from 'effect';
 import { createAttentionBridge } from './attention.ts';
 import { createAuthority } from './authority.ts';
 import { createCatalog } from './catalog.ts';
@@ -85,6 +86,8 @@ export interface CoordServiceOptions {
   readonly settleDelayMs?: number;
   readonly wakeDebounceMs?: number;
   readonly now?: () => number;
+  /** Optional Clock (for deterministic TestClock-backed watch timers). */
+  readonly clock?: Clock.Clock;
   readonly retainEvents?: number;
 }
 
@@ -180,6 +183,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     parentWake,
     ...(opts.settleDelayMs !== undefined ? { settleDelayMs: opts.settleDelayMs } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
     onSlotFreed: async (rootId) => {
       if (participantsRef !== null) {
         await participantsRef.promoteNextQueued(rootId);
@@ -296,7 +300,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     setEndpointResolver: (fn) => participants.setEndpointResolver(fn),
     async close() {
       participants.shutdown();
-      watch.close();
+      await watch.close();
       parentWake.close();
       journal.close();
       store.close();

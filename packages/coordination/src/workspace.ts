@@ -11,6 +11,14 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { Cause, Duration, Effect, Exit, Option } from 'effect';
+import {
+  GitOutputExceededError,
+  type GitRunFailure,
+  GitSpawnError,
+  GitTimeoutError,
+  gitFailureToCoordError,
+} from './errors.ts';
 import { newWorkspaceId } from './ids.ts';
 import type { JournalService } from './journal.ts';
 import type { CoordStore } from './store.ts';
@@ -45,58 +53,74 @@ const GIT_IDENTITY_ARGS = [
   'commit.gpgsign=false',
 ] as const;
 
-const DEFAULT_GIT_RUNNER: GitRunner = {
-  run(cwd, args, opts) {
-    return new Promise<GitRunResult>((resolveRun, rejectRun) => {
-      const child = spawn('git', [...args], {
-        cwd,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
+/**
+ * Run one git command as a scoped Effect.
+ *
+ * The child process is an acquired resource: its finalizer SIGKILLs it if it is
+ * still alive, so timeout, output overflow, and caller interruption all tear
+ * the subprocess down through one path instead of hand-rolled `settled` flags.
+ */
+export function runGitEffect(
+  cwd: string,
+  args: readonly string[],
+  opts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
+): Effect.Effect<GitRunResult, GitRunFailure> {
+  const command = args[0] ?? '';
+  const timeoutMs = opts?.timeoutMs ?? GIT_TIMEOUT_MS;
+  const limitBytes = opts?.maxOutputBytes ?? GIT_MAX_OUTPUT_BYTES;
+  const acquireChild = Effect.acquireRelease(
+    Effect.sync(() => spawn('git', [...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'] })),
+    (child) =>
+      Effect.sync(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }),
+  );
+  return Effect.gen(function* () {
+    const child = yield* acquireChild;
+    return yield* Effect.callback<GitRunResult, GitRunFailure>((resume) => {
       const outChunks: Buffer[] = [];
       const errChunks: Buffer[] = [];
       let totalBytes = 0;
-      let settled = false;
-
-      const finish = (err: Error | null, result?: GitRunResult): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (err !== null) rejectRun(err);
-        else if (result !== undefined) resolveRun(result);
-      };
-
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        finish(
-          new CoordError('WORKTREE_UNAVAILABLE', `git ${args[0] ?? ''} timed out after ${GIT_TIMEOUT_MS}ms`),
-        );
-      }, GIT_TIMEOUT_MS);
-
       const onData = (target: Buffer[]) => (chunk: Buffer) => {
         totalBytes += chunk.length;
-        if (totalBytes > GIT_MAX_OUTPUT_BYTES) {
-          child.kill('SIGKILL');
-          finish(new CoordError('WORKTREE_UNAVAILABLE', `git output exceeded ${GIT_MAX_OUTPUT_BYTES} bytes`));
+        if (totalBytes > limitBytes) {
+          resume(Effect.fail(new GitOutputExceededError({ limitBytes })));
           return;
         }
         target.push(chunk);
       };
-
       child.stdout.on('data', onData(outChunks));
       child.stderr.on('data', onData(errChunks));
-      child.on('error', (error) => finish(error));
+      child.on('error', (cause) => resume(Effect.fail(new GitSpawnError({ command, cause }))));
       child.on('close', (code) => {
-        finish(null, {
-          stdout: Buffer.concat(outChunks).toString('utf8'),
-          stderr: Buffer.concat(errChunks).toString('utf8'),
-          exitCode: code ?? 1,
-        });
+        resume(
+          Effect.succeed({
+            stdout: Buffer.concat(outChunks).toString('utf8'),
+            stderr: Buffer.concat(errChunks).toString('utf8'),
+            exitCode: code ?? 1,
+          }),
+        );
       });
-      if (opts?.input !== undefined) {
-        child.stdin.write(opts.input);
-      }
+      child.stdin.on('error', () => undefined);
+      if (opts?.input !== undefined) child.stdin.write(opts.input);
       child.stdin.end();
     });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(timeoutMs),
+      orElse: () => Effect.fail(new GitTimeoutError({ command, timeoutMs })),
+    }),
+    Effect.scoped,
+  );
+}
+
+const DEFAULT_GIT_RUNNER: GitRunner = {
+  async run(cwd, args, opts) {
+    const exit = await Effect.runPromiseExit(runGitEffect(cwd, args, opts));
+    if (Exit.isSuccess(exit)) return exit.value;
+    const expected = Cause.findErrorOption(exit.cause);
+    if (Option.isSome(expected)) throw gitFailureToCoordError(expected.value);
+    throw Cause.squash(exit.cause);
   },
 };
 

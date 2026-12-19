@@ -8,6 +8,7 @@
  */
 
 import type { AttentionOutcome, AttentionRequest, Dirijen, StreamItem } from '@dirijen/protocol';
+import { Cause, Clock, Context, Duration, Effect, Exit, FiberMap, FiberSet, Option, Scope } from 'effect';
 import { attentionOutcomeSummary } from './attention.ts';
 import { participantAddress } from './ids.ts';
 import type { JournalService } from './journal.ts';
@@ -39,7 +40,7 @@ export interface WatchService extends WatchPort {
   resumeTimeout(participantId: ParticipantId): void;
   markFailed(participantId: ParticipantId, message: string, reason?: string): Promise<Participant | null>;
   evictParticipant(participantId: ParticipantId, sessionId?: string | null): void;
-  close(): void;
+  close(): Promise<void>;
 }
 
 export interface WatchOptions {
@@ -51,6 +52,8 @@ export interface WatchOptions {
   readonly parentWake?: ParentWakeService;
   readonly settleDelayMs?: number;
   readonly now?: () => number;
+  /** Optional Clock (e.g. Effect TestClock) used for supervised countdowns. */
+  readonly clock?: Clock.Clock | undefined;
   readonly onSlotFreed?: (rootId: ParticipantId) => Promise<void>;
   readonly onAttentionRequested?: (participant: Participant, request: AttentionRequest) => Promise<void>;
 }
@@ -60,35 +63,73 @@ const DEFAULT_SETTLE_DELAY_MS = 250;
 export function createWatch(opts: WatchOptions): WatchService {
   const { store, journal, mailbox, dirijen, hooks } = opts;
   const settleDelayMs = opts.settleDelayMs ?? DEFAULT_SETTLE_DELAY_MS;
-  const now = opts.now ?? (() => Date.now());
+  const clock = opts.clock;
+  const now = opts.now ?? (clock !== undefined ? () => clock.currentTimeMillisUnsafe() : () => Date.now());
 
   const watchedIds = new Set<ParticipantId>();
-  const settleTimers = new Map<ParticipantId, ReturnType<typeof setTimeout>>();
-  const timeoutTimers = new Map<ParticipantId, ReturnType<typeof setTimeout>>();
+  // One Closeable scope owns every countdown and background task. Timers are
+  // fibers in keyed FiberMaps (re-arming a participant cancels the previous
+  // countdown) and triggered work runs as supervised fibers whose failures are
+  // logged, never dropped as unhandled rejections. `close()` awaits the scope.
+  const watchScope = Scope.makeUnsafe();
+  const settleTimers = Effect.runSync(FiberMap.make<ParticipantId>().pipe(Scope.provide(watchScope)));
+  const timeoutTimers = Effect.runSync(FiberMap.make<ParticipantId>().pipe(Scope.provide(watchScope)));
+  const tasks = Effect.runSync(FiberSet.make().pipe(Scope.provide(watchScope)));
+  const fork = <A, E>(effect: Effect.Effect<A, E>) =>
+    clock === undefined
+      ? Effect.runFork(effect)
+      : Effect.runForkWith(Context.make(Clock.Clock, clock))(effect);
   const timeoutDeadlines = new Map<ParticipantId, number>();
   const pausedTimeoutRemainingMs = new Map<ParticipantId, number>();
   const textBuffers = new Map<string, string>();
   const queuedCounts = new Map<string, number>();
 
   let subscriptionAbort: AbortController | null = null;
-  let lagReconcileTimer: ReturnType<typeof setTimeout> | null = null;
   let lagReconcileInFlight: Promise<void> | null = null;
+  let lagTimerArmed = false;
   let closed = false;
 
+  const runTask = (label: string, body: () => Promise<unknown>): void => {
+    if (closed) return;
+    const fiber = fork(
+      Effect.tryPromise(body).pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            if (Cause.hasInterruptsOnly(cause)) return;
+            console.warn(`[dirijen] watch ${label} failed: ${Cause.pretty(cause)}`);
+          }),
+        ),
+      ),
+    );
+    FiberSet.addUnsafe(tasks, fiber);
+  };
+
+  /** (Re-)arm the countdown for `participantId`; when it elapses, run `body` as a supervised task. */
+  const scheduleTimer = (
+    timers: typeof settleTimers,
+    participantId: ParticipantId,
+    delayMs: number,
+    label: string,
+    body: () => Promise<unknown>,
+  ): void => {
+    if (closed) return;
+    const fiber = fork(
+      Effect.sleep(Duration.millis(delayMs)).pipe(Effect.andThen(Effect.sync(() => runTask(label, body)))),
+    );
+    FiberMap.setUnsafe(timers, participantId, fiber);
+  };
+
+  const cancelTimer = (timers: typeof settleTimers, participantId: ParticipantId): void => {
+    const fiber = FiberMap.getUnsafe(timers, participantId);
+    if (Option.isSome(fiber)) fiber.value.interruptUnsafe();
+  };
+
   const clearSettleTimer = (id: ParticipantId): void => {
-    const timer = settleTimers.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      settleTimers.delete(id);
-    }
+    cancelTimer(settleTimers, id);
   };
 
   const clearTimeoutTimer = (id: ParticipantId): void => {
-    const timer = timeoutTimers.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timeoutTimers.delete(id);
-    }
+    cancelTimer(timeoutTimers, id);
     timeoutDeadlines.delete(id);
     pausedTimeoutRemainingMs.delete(id);
   };
@@ -104,12 +145,8 @@ export function createWatch(opts: WatchOptions): WatchService {
   };
 
   const pauseTimeout = (participantId: ParticipantId): void => {
-    const timer = timeoutTimers.get(participantId);
     const deadline = timeoutDeadlines.get(participantId);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timeoutTimers.delete(participantId);
-    }
+    cancelTimer(timeoutTimers, participantId);
     if (deadline !== undefined) {
       pausedTimeoutRemainingMs.set(participantId, Math.max(0, deadline - now()));
       timeoutDeadlines.delete(participantId);
@@ -123,7 +160,7 @@ export function createWatch(opts: WatchOptions): WatchService {
     const p = store.getParticipant(participantId);
     if (!p || isTerminalParticipantState(p.state) || p.state === 'blocked') return;
     if (remaining <= 0) {
-      void markFailed(participantId, 'turn_timeout', 'turn_timeout');
+      runTask('turn timeout', () => markFailed(participantId, 'turn_timeout', 'turn_timeout'));
       return;
     }
     armTimeout(participantId, remaining);
@@ -155,8 +192,11 @@ export function createWatch(opts: WatchOptions): WatchService {
       if (dirijen && child.sessionId !== null) {
         try {
           await dirijen.sessions.interrupt(child.sessionId);
-        } catch {
-          // Best effort interrupt.
+        } catch (error) {
+          // Best effort: the child may already be idle, but record why.
+          console.warn(
+            `[dirijen] cascade interrupt of '${child.id}' failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }
       await expireParticipantAsks(child);
@@ -336,10 +376,9 @@ export function createWatch(opts: WatchOptions): WatchService {
       return;
     }
     timeoutDeadlines.set(participantId, now() + timeoutMs);
-    const timer = setTimeout(() => {
-      timeoutTimers.delete(participantId);
+    scheduleTimer(timeoutTimers, participantId, timeoutMs, 'turn timeout', async () => {
       timeoutDeadlines.delete(participantId);
-      void (async () => {
+      {
         if (closed) return;
         const p = store.getParticipant(participantId);
         if (!p || isTerminalParticipantState(p.state)) return;
@@ -352,9 +391,8 @@ export function createWatch(opts: WatchOptions): WatchService {
           }
         }
         await markFailed(participantId, 'turn_timeout', 'turn_timeout');
-      })();
-    }, timeoutMs);
-    timeoutTimers.set(participantId, timer);
+      }
+    });
   };
 
   const hasPendingAsks = (participant: Participant): boolean => {
@@ -391,10 +429,8 @@ export function createWatch(opts: WatchOptions): WatchService {
   };
 
   const scheduleImplicitSettle = (participantId: ParticipantId): void => {
-    clearSettleTimer(participantId);
-    const timer = setTimeout(() => {
-      settleTimers.delete(participantId);
-      void (async () => {
+    scheduleTimer(settleTimers, participantId, settleDelayMs, 'implicit settle', async () => {
+      {
         if (closed) return;
         const current = store.getParticipant(participantId);
         if (!current || isTerminalParticipantState(current.state)) return;
@@ -447,9 +483,8 @@ export function createWatch(opts: WatchOptions): WatchService {
         const summary = await extractImplicitSummary(current);
         if (closed) return;
         await finalizeSettlement(current.id, { outcome: 'succeeded', summary }, 'implicit_turn_end');
-      })();
-    }, settleDelayMs);
-    settleTimers.set(participantId, timer);
+      }
+    });
   };
 
   const reconcileRuntimeAttention = async (
@@ -702,13 +737,10 @@ export function createWatch(opts: WatchOptions): WatchService {
         ) {
           // Defer slightly so a coordinated host shutdown (dirijen.close() before service.close())
           // does not misclassify graceful shutdown aborts as mid-run slot frees.
-          clearSettleTimer(participant.id);
-          const timer = setTimeout(() => {
-            settleTimers.delete(participant.id);
+          scheduleTimer(settleTimers, participant.id, settleDelayMs, 'session cancel', async () => {
             if (closed) return;
-            void markFailed(participant.id, 'session_cancelled', 'session_cancelled');
-          }, settleDelayMs);
-          settleTimers.set(participant.id, timer);
+            await markFailed(participant.id, 'session_cancelled', 'session_cancelled');
+          });
         }
       }
       return;
@@ -805,11 +837,19 @@ export function createWatch(opts: WatchOptions): WatchService {
   };
 
   const scheduleLagReconcile = (): void => {
-    if (closed || !dirijen || lagReconcileTimer !== null) return;
-    lagReconcileTimer = setTimeout(() => {
-      lagReconcileTimer = null;
-      void runLagReconciliation();
-    }, 25);
+    if (closed || !dirijen || lagTimerArmed) return;
+    lagTimerArmed = true;
+    const fiber = fork(
+      Effect.sleep(Duration.millis(25)).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            lagTimerArmed = false;
+            runTask('lag reconciliation', runLagReconciliation);
+          }),
+        ),
+      ),
+    );
+    FiberSet.addUnsafe(tasks, fiber);
   };
 
   const ensureSubscribed = (): void => {
@@ -934,18 +974,13 @@ export function createWatch(opts: WatchOptions): WatchService {
     evictParticipant,
     close() {
       closed = true;
-      if (lagReconcileTimer !== null) {
-        clearTimeout(lagReconcileTimer);
-        lagReconcileTimer = null;
-      }
       if (subscriptionAbort !== null) {
         subscriptionAbort.abort();
         subscriptionAbort = null;
       }
-      for (const timer of settleTimers.values()) clearTimeout(timer);
-      settleTimers.clear();
-      for (const timer of timeoutTimers.values()) clearTimeout(timer);
-      timeoutTimers.clear();
+      // Closing interrupts every countdown and supervised task, and completes
+      // only after all finalizers finish so shutdown is awaited by callers.
+      return Effect.runPromise(Scope.close(watchScope, Exit.void));
     },
   };
 }
