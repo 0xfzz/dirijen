@@ -314,3 +314,50 @@ describe('aquarium plugin', () => {
     expect(fish.x).toBeGreaterThanOrEqual(496);
   });
 });
+
+describe('aquarium crew world contribution', () => {
+  test('registers an ambient aquarium crewWorld skin with backdrop renderer', async () => {
+    const { crewWorldExtensionPoint } = await import('@dirijen/web-sdk/client');
+    const { activate } = await import('../src/client.tsx');
+    const noop = (): void => {};
+    const dispose = activate({
+      storage: {
+        getSync: () => undefined,
+        set: () => {},
+      },
+      ui: {
+        registerSlotItem: () => noop,
+      },
+      commands: {
+        register: () => noop,
+      },
+      actions: {
+        contribute: () => noop,
+      },
+      extensions: {
+        contribute: (point: string | { id: string }, input: unknown) => {
+          if (typeof point === 'string' && point === 'coordination.crewWorld') {
+            return crewWorldExtensionPoint.contribute({
+              ...(input as Omit<
+                Parameters<typeof crewWorldExtensionPoint.contribute>[0],
+                'pluginId'
+              >),
+              pluginId: 'aquarium',
+            });
+          }
+          return noop;
+        },
+      },
+    } as unknown as Parameters<typeof activate>[0]);
+    try {
+      const entry = crewWorldExtensionPoint.resolved().find((item) => item.id === 'aquarium');
+      expect(entry).toBeDefined();
+      expect(entry?.spec.ambient).toBe(true);
+      expect(entry?.spec.layoutPreset).toBe('orbit');
+      expect(entry?.spec.className).toBe('crew-world-aquarium');
+      expect(typeof entry?.spec.renderBackdrop).toBe('function');
+    } finally {
+      dispose();
+    }
+  });
+});

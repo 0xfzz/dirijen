@@ -1,4 +1,4 @@
-import type { ClientPluginSdk } from '@dirijen/web-sdk/client';
+import type { ClientPluginSdk, CrewWorldBackdropContext, CrewWorldSpec } from '@dirijen/web-sdk/client';
 import { AquariumBackdrop } from './aquarium-backdrop.tsx';
 import { attachAquariumStorage, flushAquariumSnapshot } from './aquarium-store.ts';
 import { FEED_COMMAND_ID, PLUGIN_ID, readComposerBackdropContext, triggerAquariumFeed } from './shared.ts';
@@ -38,9 +38,42 @@ export function activate(sdk: ClientPluginSdk): () => void {
     order: 95,
   });
 
+  const disposeCrewWorld = sdk.extensions.contribute<CrewWorldSpec>('coordination.crewWorld', {
+    id: PLUGIN_ID,
+    order: 35,
+    spec: {
+      id: PLUGIN_ID,
+      label: 'Aquarium',
+      shortLabel: 'Aquarium',
+      description: 'Underwater crew stage with buoyant creatures and rising bubbles.',
+      className: 'crew-world-aquarium',
+      arcStyle: 'paper-plane',
+      layoutPreset: 'orbit',
+      ambient: true,
+      order: 35,
+      renderBackdrop: ({ surface, motion }: CrewWorldBackdropContext) => (
+        <div
+          className="aquarium-crew-backdrop"
+          data-surface={surface}
+          data-motion={motion}
+          aria-hidden="true"
+        >
+          <span className="aquarium-crew-bubble aquarium-crew-bubble-1" />
+          <span className="aquarium-crew-bubble aquarium-crew-bubble-2" />
+          <span className="aquarium-crew-bubble aquarium-crew-bubble-3" />
+          <span className="aquarium-crew-bubble aquarium-crew-bubble-4" />
+          <span className="aquarium-crew-bubble aquarium-crew-bubble-5" />
+          <span className="aquarium-crew-seaweed aquarium-crew-seaweed-1" />
+          <span className="aquarium-crew-seaweed aquarium-crew-seaweed-2" />
+        </div>
+      ),
+    },
+  });
+
   return () => {
     flushAquariumSnapshot();
     attachAquariumStorage(null);
+    disposeCrewWorld();
     disposeAction();
     disposeCommand();
     disposeSlot();

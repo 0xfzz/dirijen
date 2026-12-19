@@ -1,9 +1,11 @@
-.virtual-browser-viewport {
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
+@layer dirijen-plugins {
+  .virtual-browser-viewport[data-running="true"] {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 
-.virtual-browser-viewport img {
-  -webkit-user-drag: none;
+  .virtual-browser-viewport img {
+    -webkit-user-drag: none;
+  }
 }

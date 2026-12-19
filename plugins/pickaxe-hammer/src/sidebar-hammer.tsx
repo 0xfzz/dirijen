@@ -47,7 +47,7 @@ export function SidebarRowHammer({ context }: { readonly context: SidebarSession
       data-session-id={sessionId}
       data-running={running ? 'true' : 'false'}
       data-crack-stage={crackStage}
-      className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-lg select-none"
+      className="pointer-events-none absolute inset-0 z-(--z-sticky) overflow-hidden rounded-lg select-none"
     >
       <CrackOverlay stage={crackStage} strikeId={strikeId} mending={mending} compact />
 
@@ -56,10 +56,10 @@ export function SidebarRowHammer({ context }: { readonly context: SidebarSession
         style={{
           width: size,
           height: size,
-          left: '78%',
-          top: '50%',
+          left: '64%',
+          top: '52%',
           marginLeft: -Math.round(size * 0.5),
-          marginTop: -Math.round(size * 0.72),
+          marginTop: -Math.round(size * 0.45),
         }}
       >
         <PickaxeSprite size={size} phase={phase} running={running} compact />

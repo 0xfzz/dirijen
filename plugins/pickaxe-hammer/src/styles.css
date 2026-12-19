@@ -128,12 +128,13 @@
   @media (prefers-reduced-motion: reduce) {
     .pickaxe-shake-active,
     .pickaxe-row-shake-active {
-      animation-duration: 1ms;
+      animation: none;
     }
 
-    .pickaxe-arm,
-    .pickaxe-arm[data-compact="true"] {
-      transition-duration: 1ms;
+    .pickaxe-arm[data-phase],
+    .pickaxe-arm[data-compact="true"][data-phase] {
+      transition: none;
+      animation: none;
     }
   }
 }

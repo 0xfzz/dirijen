@@ -9,6 +9,7 @@ import {
   Select,
   useToast,
 } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowLeft,
   ArrowRight,
@@ -112,6 +113,7 @@ export function BrowserView({
   const addressEditedRef = useRef(false);
   const autoOpenAttemptedRef = useRef(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const lastMoveSentRef = useRef(0);
   const inputChainRef = useRef<Promise<void>>(Promise.resolve());
   const settingsRef = useRef(settings);
@@ -320,7 +322,7 @@ export function BrowserView({
 
   const pointFor = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } => {
-      const rect = viewportRef.current?.getBoundingClientRect();
+      const rect = (imageRef.current ?? viewportRef.current)?.getBoundingClientRect();
       const viewport = status?.viewport ?? {
         width: settingsRef.current.viewportWidth,
         height: settingsRef.current.viewportHeight,
@@ -398,15 +400,28 @@ export function BrowserView({
     });
   };
 
+  const lastEscapeAtRef = useRef<number>(0);
+
   const onViewportKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (!running) return;
     const key = event.key === 'Spacebar' ? ' ' : event.key;
+    if (key === 'Tab') {
+      return;
+    }
+    if (key === 'Escape') {
+      const now = Date.now();
+      if (now - lastEscapeAtRef.current < 800) {
+        lastEscapeAtRef.current = 0;
+        event.currentTarget.blur();
+        return;
+      }
+      lastEscapeAtRef.current = now;
+    }
     const handled =
       key.length === 1 ||
       [
         'Enter',
         'Backspace',
-        'Tab',
         'Escape',
         'Delete',
         'ArrowLeft',
@@ -467,7 +482,7 @@ export function BrowserView({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-1 border-b border-border bg-muted/30 px-2 py-1.5">
+      <div className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/30 px-2 py-1.5">
         {!isPage ? (
           <Badge variant={stateBadge.variant} size="sm" className="mr-1 shrink-0">
             {stateBadge.label}
@@ -533,7 +548,7 @@ export function BrowserView({
         </form>
 
         {isPage ? (
-          <div className="hidden w-44 shrink-0 md:block">
+          <div className="w-40 shrink-0 sm:w-44">
             <Select
               value={presetValue}
               onValueChange={applyPreset}
@@ -572,12 +587,14 @@ export function BrowserView({
       </div>
 
       {running ? (
-        <div className="truncate border-b border-border px-3 py-1 text-ui-xs text-muted-foreground">
-          {status.title !== '' ? (
-            <span className="font-medium text-foreground">{status.title} · </span>
-          ) : null}
-          <span>{status.url}</span>
-          <span className="float-right">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1 text-ui-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {status.title !== '' ? (
+              <span className="font-medium text-foreground">{status.title} · </span>
+            ) : null}
+            <span>{status.url}</span>
+          </span>
+          <span className="shrink-0 font-mono tabular-nums">
             {currentViewport.width}×{currentViewport.height}
           </span>
         </div>
@@ -603,7 +620,11 @@ export function BrowserView({
         role="application"
         aria-label="Virtual browser viewport. Click the page to interact; keystrokes go to the page."
         data-slot="virtual-browser-viewport"
-        className="virtual-browser-viewport relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden bg-muted/40 outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+        data-running={running ? 'true' : 'false'}
+        className={cn(
+          'virtual-browser-viewport relative flex min-h-0 flex-1 items-center justify-center bg-muted/40 outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/30',
+          running ? 'touch-none overflow-hidden' : 'overflow-auto',
+        )}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -617,6 +638,7 @@ export function BrowserView({
 
         {running && frameSrc !== null ? (
           <img
+            ref={imageRef}
             src={frameSrc}
             alt={status.title !== '' ? `Virtual browser showing ${status.title}` : 'Virtual browser viewport'}
             draggable={false}
@@ -637,8 +659,13 @@ export function BrowserView({
               <SpinnerGap size={20} aria-hidden="true" className="animate-spin text-muted-foreground" />
             ) : (
               <>
-                <Button type="button" size="sm" onClick={() => void openBrowser(address)}>
-                  Open {address === '' ? 'browser' : address}
+                <Button
+                  type="button"
+                  size="sm"
+                  className="max-w-full"
+                  onClick={() => void openBrowser(address)}
+                >
+                  <span className="truncate">Open {address === '' ? 'browser' : address}</span>
                 </Button>
                 <div className="flex flex-wrap items-center justify-center gap-1">
                   {(history.length > 0 ? history.slice(0, 5) : QUICK_PICKS).map((quickPick) => (
@@ -659,8 +686,11 @@ export function BrowserView({
         )}
 
         {running && frameSrc !== null ? (
-          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2.5 py-1 text-ui-2xs text-muted-foreground shadow-elev-1">
-            Click to interact · type for the page · wheel scrolls
+          <div className="pointer-events-none absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2.5 py-1 text-ui-2xs text-muted-foreground shadow-elev-1">
+            <span className="touch-or-compact:hidden">
+              Click to interact · type for the page · wheel scrolls
+            </span>
+            <span className="hidden touch-or-compact:inline">Tap to interact · type for the page</span>
           </div>
         ) : null}
       </div>

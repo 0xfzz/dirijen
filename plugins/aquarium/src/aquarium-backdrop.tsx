@@ -172,7 +172,7 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
         : null;
     themeObserver?.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['class', 'style', 'data-theme'],
+      attributeFilter: ['class', 'data-theme'],
     });
 
     const motionQuery =
@@ -207,7 +207,7 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
 
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
     const canvas = canvasRef.current;
-    if (canvas === null || worldRef.current === null) return;
+    if (canvas === null || worldRef.current === null || readReducedMotion()) return;
     const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;

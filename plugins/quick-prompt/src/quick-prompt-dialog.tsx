@@ -72,16 +72,21 @@ export function QuickPromptDialog({
 }: QuickPromptDialogProps) {
   const [form, setForm] = useState<DraftFormState>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
   // `useId`, not static ids: a composer bar mounts in every open pane, so literal
   // ids would collide and point every <label> at the first pane's fields.
   const labelFieldId = `${useId()}-quick-prompt-label`;
   const bodyFieldId = `${useId()}-quick-prompt-body`;
   const scopeFieldId = `${useId()}-quick-prompt-workspace-scope`;
+  const errorId = `${useId()}-quick-prompt-error`;
 
   useEffect(() => {
     if (!open) {
       setForm(EMPTY_FORM);
       setError(null);
+      setConfirmingDeleteId(null);
+      setConfirmingReset(false);
     }
   }, [open]);
 
@@ -161,6 +166,7 @@ export function QuickPromptDialog({
 
   const removeItem = (id: string): void => {
     if (form.editingId === id) setForm(EMPTY_FORM);
+    setConfirmingDeleteId(null);
     void onSaveAll(items.filter((entry) => entry.id !== id));
   };
 
@@ -194,7 +200,9 @@ export function QuickPromptDialog({
               onChange={(event) => setForm((prev) => ({ ...prev, label: event.target.value }))}
               placeholder="e.g. Run tests"
               maxLength={MAX_LABEL_LENGTH}
-              className="h-8 text-ui-sm"
+              aria-invalid={error !== null ? true : undefined}
+              aria-describedby={error !== null ? errorId : undefined}
+              className="h-8 text-ui-sm touch-or-compact:text-ui-xl"
             />
           </div>
 
@@ -209,7 +217,9 @@ export function QuickPromptDialog({
               placeholder="Prompt filled or sent when clicked…"
               rows={3}
               maxLength={MAX_PROMPT_LENGTH}
-              className="min-h-16 text-ui-sm"
+              aria-invalid={error !== null ? true : undefined}
+              aria-describedby={error !== null ? errorId : undefined}
+              className="min-h-16 text-ui-sm touch-or-compact:text-ui-xl"
             />
           </div>
 
@@ -241,7 +251,11 @@ export function QuickPromptDialog({
             ) : null}
           </div>
 
-          {error !== null ? <p className="text-ui-xs text-destructive">{error}</p> : null}
+          {error !== null ? (
+            <p id={errorId} role="alert" className="text-ui-xs text-destructive">
+              {error}
+            </p>
+          ) : null}
 
           <div className="flex justify-end pt-1">
             <Button
@@ -258,9 +272,9 @@ export function QuickPromptDialog({
         </div>
 
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-ui-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-muted-foreground">
             <span>Saved prompts ({items.length})</span>
-            <span>Shift+click any chip to send right away</span>
+            <span className="touch-or-compact:hidden">Shift+click any chip to send right away</span>
           </div>
 
           {items.length === 0 ? (
@@ -323,17 +337,41 @@ export function QuickPromptDialog({
                     >
                       <PencilSimple size={13} aria-hidden="true" />
                     </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Delete ${item.label}`}
-                      onClick={() => removeItem(item.id)}
-                      disabled={busySaving}
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash size={13} aria-hidden="true" />
-                    </Button>
+                    {confirmingDeleteId === item.id ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="xs"
+                          aria-label={`Confirm delete ${item.label}`}
+                          onClick={() => removeItem(item.id)}
+                          disabled={busySaving}
+                        >
+                          Confirm
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setConfirmingDeleteId(null)}
+                          disabled={busySaving}
+                        >
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Delete ${item.label}`}
+                        onClick={() => setConfirmingDeleteId(item.id)}
+                        disabled={busySaving}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash size={13} aria-hidden="true" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -343,17 +381,43 @@ export function QuickPromptDialog({
       </DialogBody>
 
       <DialogFooter className="justify-between">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => void onReset()}
-          disabled={busySaving}
-          className="gap-1.5 text-muted-foreground"
-        >
-          <ArrowCounterClockwise size={13} aria-hidden="true" />
-          <span>Reset defaults</span>
-        </Button>
+        {confirmingReset ? (
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setConfirmingReset(false);
+                void onReset();
+              }}
+              disabled={busySaving}
+            >
+              Confirm reset
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirmingReset(false)}
+              disabled={busySaving}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setConfirmingReset(true)}
+            disabled={busySaving}
+            className="gap-1.5 text-muted-foreground"
+          >
+            <ArrowCounterClockwise size={13} aria-hidden="true" />
+            <span>Reset defaults</span>
+          </Button>
+        )}
         <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
           Done
         </Button>

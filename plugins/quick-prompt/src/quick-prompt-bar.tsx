@@ -140,7 +140,8 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
   return (
     <div
       data-slot="quick-prompt-bar"
-      className="quick-prompt-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+      data-no-swipe="true"
+      className="quick-prompt-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)] [scrollbar-width:none]"
     >
       {visibleItems.map((item) => (
         <Tooltip key={item.id}>

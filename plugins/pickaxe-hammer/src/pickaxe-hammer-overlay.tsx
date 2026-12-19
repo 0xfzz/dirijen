@@ -21,6 +21,7 @@ export function PickaxeHammerOverlay({ context }: { readonly context: unknown })
   if (!running && crackStage === 0) return null;
 
   const pickaxeSize = settings.pickaxeSizePx;
+  const cappedSize = `min(${pickaxeSize}px, 38vw, 38vh)`;
 
   return (
     <div
@@ -28,7 +29,7 @@ export function PickaxeHammerOverlay({ context }: { readonly context: unknown })
       data-slot="pickaxe-hammer-overlay"
       data-running={running ? 'true' : 'false'}
       data-crack-stage={crackStage}
-      className="pointer-events-none absolute inset-0 z-30 overflow-hidden select-none"
+      className="pointer-events-none absolute inset-0 z-(--z-overlay) overflow-hidden select-none"
     >
       <CrackOverlay stage={crackStage} strikeId={strikeId} mending={mending} />
 
@@ -36,8 +37,8 @@ export function PickaxeHammerOverlay({ context }: { readonly context: unknown })
       <div
         className="pointer-events-none absolute left-1/2 top-[48%]"
         style={{
-          width: pickaxeSize,
-          height: pickaxeSize,
+          width: cappedSize,
+          height: cappedSize,
           marginLeft: -Math.round(pickaxeSize * 0.24),
           marginTop: -Math.round(pickaxeSize * 0.72),
         }}

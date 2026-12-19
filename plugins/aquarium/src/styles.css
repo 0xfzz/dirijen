@@ -1,22 +1,164 @@
-.aquarium-tank {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  color: var(--foreground, currentColor);
-  border-color: var(--border, currentColor);
-}
+@layer dirijen-plugins {
+  .aquarium-tank {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    color: var(--foreground, currentColor);
+    border-color: var(--border, currentColor);
+  }
 
-.aquarium-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: manipulation;
-  user-select: none;
-}
+  .aquarium-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: manipulation;
+    user-select: none;
+  }
 
-/* Make the active composer card gently translucent so swimmers show through behind it. */
-:has(> [data-slot-target="composer.backdrop"] .aquarium-tank) [data-ui="composer-shell"] {
-  --composer-surface: color-mix(in oklab, var(--card) 52%, transparent);
-  --composer-tray-surface: color-mix(in oklab, var(--muted) 26%, transparent);
-  --composer-backdrop-filter: blur(5px);
+  /* Make the active composer card gently translucent so swimmers show through behind it. */
+  :has(> [data-slot-target="composer.backdrop"] .aquarium-tank) [data-ui="composer-shell"] {
+    --composer-surface: color-mix(in oklab, var(--card) 72%, transparent);
+    --composer-tray-surface: color-mix(in oklab, var(--muted) 58%, transparent);
+    --composer-backdrop-filter: blur(5px);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    :has(> [data-slot-target="composer.backdrop"] .aquarium-tank) [data-ui="composer-shell"] {
+      --composer-surface: var(--card);
+      --composer-tray-surface: var(--muted);
+      --composer-backdrop-filter: none;
+    }
+  }
+  .aquarium-crew-backdrop {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      linear-gradient(180deg, color-mix(in oklab, #38bdf8 16%, transparent), transparent 62%),
+      radial-gradient(ellipse at 50% 112%, color-mix(in oklab, #14b8a6 22%, transparent), transparent 68%);
+  }
+
+  .aquarium-crew-bubble {
+    position: absolute;
+    bottom: -12%;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in oklab, #bae6fd 70%, transparent);
+    background: color-mix(in oklab, #e0f2fe 26%, transparent);
+    animation: aquarium-crew-rise 7s linear infinite;
+  }
+
+  .aquarium-crew-bubble-1 {
+    left: 9%;
+    animation-duration: 8s;
+    animation-delay: -2s;
+  }
+
+  .aquarium-crew-bubble-2 {
+    left: 26%;
+    width: 5px;
+    height: 5px;
+    animation-duration: 6.5s;
+    animation-delay: -4s;
+  }
+
+  .aquarium-crew-bubble-3 {
+    left: 48%;
+    width: 10px;
+    height: 10px;
+    animation-duration: 9s;
+    animation-delay: -1s;
+  }
+
+  .aquarium-crew-bubble-4 {
+    left: 69%;
+    width: 6px;
+    height: 6px;
+    animation-duration: 7.4s;
+    animation-delay: -5s;
+  }
+
+  .aquarium-crew-bubble-5 {
+    left: 86%;
+    width: 7px;
+    height: 7px;
+    animation-duration: 6.8s;
+    animation-delay: -3s;
+  }
+
+  .aquarium-crew-seaweed {
+    position: absolute;
+    bottom: -4px;
+    width: 10px;
+    height: 38px;
+    border-radius: 999px 999px 0 0;
+    background: color-mix(in oklab, #10b981 34%, transparent);
+    transform-origin: bottom center;
+    animation: aquarium-crew-sway 4.5s ease-in-out infinite;
+  }
+
+  .aquarium-crew-seaweed-1 {
+    left: 14%;
+  }
+
+  .aquarium-crew-seaweed-2 {
+    right: 16%;
+    height: 28px;
+    animation-delay: -1.8s;
+  }
+
+  .aquarium-crew-backdrop[data-motion="calm"] .aquarium-crew-bubble {
+    animation-duration: 12s;
+  }
+
+  .aquarium-crew-backdrop[data-motion="calm"] .aquarium-crew-seaweed {
+    animation-duration: 7.5s;
+  }
+
+  .aquarium-crew-backdrop[data-motion="still"] .aquarium-crew-bubble,
+  .aquarium-crew-backdrop[data-motion="still"] .aquarium-crew-seaweed {
+    animation: none;
+  }
+
+  .crew-world[data-world="aquarium"] .crew-creature .dirijen-agent-body-group,
+  .crew-dock[data-world="aquarium"] .crew-creature .dirijen-agent-body-group {
+    animation-timing-function: ease-in-out;
+  }
+
+  @keyframes aquarium-crew-rise {
+    0% {
+      transform: translateY(0) translateX(0) scale(0.8);
+      opacity: 0;
+    }
+    14% {
+      opacity: 0.85;
+    }
+    50% {
+      transform: translateY(-58px) translateX(5px) scale(1);
+    }
+    100% {
+      transform: translateY(-150px) translateX(-4px) scale(1.08);
+      opacity: 0;
+    }
+  }
+
+  @keyframes aquarium-crew-sway {
+    0%,
+    100% {
+      transform: rotate(-7deg);
+    }
+    50% {
+      transform: rotate(7deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .aquarium-crew-bubble,
+    .aquarium-crew-seaweed {
+      animation: none;
+    }
+  }
 }
