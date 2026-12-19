@@ -18,6 +18,8 @@ test('live (free) — the app server lists its models and its native threads', {
   timeout: 60_000,
 }, async () => {
   const adapter = createCodexAppServer();
+  const probe = await adapter.probe?.();
+  if (probe?.installed !== true) return;
   const models = await adapter.models?.();
   assert.ok(models && models.length > 0, 'the CLI lists at least one model');
   const threads = await adapter.listNativeSessions?.({ cwd: process.cwd() });
