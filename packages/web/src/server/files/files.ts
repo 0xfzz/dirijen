@@ -361,33 +361,36 @@ export async function openFileDownload(options: {
             void close().catch(() => {});
           },
         })
-      : new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            try {
-              const remaining = endOffset - position + 1;
-              const toRead = Math.min(STREAM_CHUNK_BYTES, remaining);
-              const chunk = new Uint8Array(toRead);
-              const { bytesRead } = await handle.read(chunk, 0, toRead, position);
-              if (bytesRead <= 0) {
-                controller.close();
-                await close();
-                return;
+      : new ReadableStream<Uint8Array>(
+          {
+            async pull(controller) {
+              try {
+                const remaining = endOffset - position + 1;
+                const toRead = Math.min(STREAM_CHUNK_BYTES, remaining);
+                const chunk = new Uint8Array(toRead);
+                const { bytesRead } = await handle.read(chunk, 0, toRead, position);
+                if (bytesRead <= 0) {
+                  controller.close();
+                  await close();
+                  return;
+                }
+                position += bytesRead;
+                controller.enqueue(bytesRead === toRead ? chunk : chunk.subarray(0, bytesRead));
+                if (position > endOffset) {
+                  controller.close();
+                  await close();
+                }
+              } catch (error) {
+                await close().catch(() => {});
+                controller.error(error);
               }
-              position += bytesRead;
-              controller.enqueue(bytesRead === toRead ? chunk : chunk.subarray(0, bytesRead));
-              if (position > endOffset) {
-                controller.close();
-                await close();
-              }
-            } catch (error) {
+            },
+            async cancel() {
               await close().catch(() => {});
-              controller.error(error);
-            }
+            },
           },
-          async cancel() {
-            await close().catch(() => {});
-          },
-        });
+          { highWaterMark: 0 },
+        );
 
   return {
     ok: true,
