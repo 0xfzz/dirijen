@@ -617,8 +617,9 @@ export const COORD_METHODS: Readonly<Record<string, CoordMethodDef>> = {
         } catch (error) {
           // Surface attach failures instead of silently degrading to a virtual
           // root with no parent-wake path.
-          console.warn(
-            `[dirijen] could not attach spawning parent session '${parentSessionId}': ${
+          throw new CoordError(
+            'INVALID_STATE',
+            `could not attach spawning parent session '${parentSessionId}': ${
               error instanceof Error ? error.message : String(error)
             }`,
           );
@@ -1565,7 +1566,6 @@ export function createCoordClient(opts: CoordClientOptions): CoordClient {
         throw new CoordError('INVALID_STATE', 'unexpected event frame before response');
       } finally {
         socket.end();
-        socket.destroy();
       }
     },
   };

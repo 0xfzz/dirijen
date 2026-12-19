@@ -6,7 +6,7 @@
   "description": "The CLI client and conformance runner over @dirijen/protocol.",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.3.0"
+    "bun": ">=1.5.0"
   },
   "exports": {
     ".": "./src/index.ts"

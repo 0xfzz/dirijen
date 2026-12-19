@@ -111,12 +111,23 @@ export function satisfiesApiVersion(range: string | undefined, version: string |
     const match = /^(\d+)\.(\d+)\.(\d+)/.exec(raw.trim());
     return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
   };
-  const compare = (a: [number, number, number], b: [number, number, number]): number =>
-    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-
   const target = parseTuple(version);
   if (!target) return true;
   const trimmed = range.trim();
+  const validRange = /^(?:\^|~|>=)?\d+\.\d+\.\d+/.test(trimmed);
+  if (!validRange) return true;
+
+  // Use Bun's native semver matcher when available; keep pure-JS fallback for Node 22.
+  const bunSemver = (globalThis as { Bun?: { semver?: { satisfies?: (v: string, r: string) => boolean } } })
+    .Bun?.semver;
+  if (typeof bunSemver?.satisfies === 'function') {
+    const baseVersion = `${target[0]}.${target[1]}.${target[2]}`;
+    const rangeMatch = /^(?:\^|~|>=)?\d+\.\d+\.\d+/.exec(trimmed);
+    if (rangeMatch) return bunSemver.satisfies(baseVersion, rangeMatch[0]);
+  }
+
+  const compare = (a: [number, number, number], b: [number, number, number]): number =>
+    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
   const caret = /^\^(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
   if (caret) {

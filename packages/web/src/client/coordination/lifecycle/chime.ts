@@ -29,7 +29,9 @@ export function playCrewChime(kind: CrewChimeKind): void {
   if (context === null) return;
   lastChimeAt = nowMs;
   try {
-    if (context.state === 'suspended') void context.resume();
+    if (context.state === 'suspended') {
+      void context.resume().catch(() => {});
+    }
     const now = context.currentTime;
     const notes = kind === 'needs-you' ? [587.33, 783.99] : [523.25, 659.25, 783.99];
     notes.forEach((frequency, index) => {

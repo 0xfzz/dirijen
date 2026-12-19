@@ -128,6 +128,8 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
 
   while (Object.keys(stepResults).length < input.steps.length) {
     const readyBatch = stepsReady();
+    // Capture journal head before spawning so fast settlements are never missed.
+    const waitCursor = await ports.journal.head();
     for (const step of readyBatch) {
       await ports.journal.append({
         type: 'recipe.workflow.step.started',
@@ -218,9 +220,8 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
       if (remaining <= 0) {
         throw new Error(`workflow '${input.workflowId}' timed out`);
       }
-      const head = await ports.journal.head();
       const res = await ports.wait.wait({
-        afterSeq: Math.max(0, head - 20),
+        afterSeq: waitCursor,
         rootId,
         types: ['participant.settled'],
         subjectIds: activeIds,

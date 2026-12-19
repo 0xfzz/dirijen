@@ -117,6 +117,11 @@ async function compressApiJsonResponse(c: Context): Promise<void> {
   const accept = (c.req.header('accept-encoding') ?? '').toLowerCase();
   const encoding = accept.includes('br') ? 'br' : accept.includes('gzip') ? 'gzip' : null;
   if (encoding === null) return;
+  const declaredLength = res.headers.get('content-length');
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength);
+    if (Number.isFinite(parsedLength) && parsedLength < API_COMPRESS_MIN_BYTES) return;
+  }
 
   // Clone before reading: the untouched response must survive when the
   // body turns out too small (or incompressible) to ship compressed.

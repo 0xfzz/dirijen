@@ -308,7 +308,8 @@ export function CoordinationStoryStripConnected({
   const run = useCoordinationRun(sessionId);
   const shellActions = useShellActions();
   const reducedMotion = useReducedMotion();
-  const now = useCrewNow(1000, prefs.storyStrip !== 'hidden');
+  // Historical wakeup rows display fixed story state; skip per-row 1s timers.
+  const now = useCrewNow(1000, false);
   const motion: CrewMotion = reducedMotion || prefs.motion === 'still' ? 'still' : prefs.motion;
 
   const model = useMemo(

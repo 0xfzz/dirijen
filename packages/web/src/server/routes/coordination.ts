@@ -8,6 +8,7 @@
 import {
   type Address,
   CoordError,
+  type CoordErrorCode,
   type CoordRunState,
   type CoordService,
   type CostTier,
@@ -18,31 +19,34 @@ import {
 } from '@dirijen/coordination';
 import { isChannelAddress, RECIPE_EVENT_PREFIX } from '@dirijen/web-sdk';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
+const COORD_ERROR_HTTP_STATUS: Readonly<Record<CoordErrorCode, ContentfulStatusCode>> = {
+  PARTICIPANT_NOT_FOUND: 404,
+  MESSAGE_NOT_FOUND: 404,
+  MODEL_NOT_FOUND: 404,
+  CATALOG_NO_MATCH: 404,
+  UNAUTHORISED: 403,
+  LEASE_REVOKED: 403,
+  COST_TIER_EXCEEDED: 403,
+  MODEL_NOT_CATALOGED: 403,
+  CAP_EXCEEDED: 403,
+  MAX_DEPTH_EXCEEDED: 403,
+  WORKTREE_CONFLICT: 409,
+  TARGET_IN_OTHER_RUN: 409,
+  VERSION_CONFLICT: 409,
+  WORKTREE_UNAVAILABLE: 503,
+  INVALID_STATE: 400,
+  MODEL_REQUIRED: 400,
+};
+
 export function toHttpError(error: unknown): never {
   if (error instanceof CoordError) {
-    switch (error.code) {
-      case 'PARTICIPANT_NOT_FOUND':
-      case 'MESSAGE_NOT_FOUND':
-        throw new HttpError(404, error.code, error.message);
-      case 'UNAUTHORISED':
-      case 'LEASE_REVOKED':
-      case 'COST_TIER_EXCEEDED':
-      case 'MODEL_NOT_CATALOGED':
-      case 'CAP_EXCEEDED':
-      case 'MAX_DEPTH_EXCEEDED':
-        throw new HttpError(403, error.code, error.message);
-      case 'WORKTREE_CONFLICT':
-      case 'TARGET_IN_OTHER_RUN':
-      case 'VERSION_CONFLICT':
-        throw new HttpError(409, error.code, error.message);
-      default:
-        throw new HttpError(400, error.code, error.message);
-    }
+    throw new HttpError(COORD_ERROR_HTTP_STATUS[error.code] ?? 400, error.code, error.message);
   }
   throw error;
 }
@@ -284,7 +288,11 @@ export function createCoordinationRoutesModule(
           { id, body: rawBody as Record<string, unknown> },
           { status: 403, code: 'UNAUTHORISED', reason: 'catalog upsert rejected by hook' },
         );
-        const body = before.body as typeof rawBody;
+        const reparsed = v.safeParse(upsertCatalogSchema, before.body);
+        if (!reparsed.success) {
+          throw new HttpError(400, 'INVALID_BODY', 'hook modified catalog body into an invalid shape');
+        }
+        const body = reparsed.output;
         try {
           const entry = await service.catalog.upsert(
             {

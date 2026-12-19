@@ -197,7 +197,8 @@ test('property: normalizeLaunchEnv handles undefined, maps, and KEY=VALUE lists 
   assert.deepEqual(normalizeLaunchEnv(undefined), {});
 
   fc.assert(
-    fc.property(fc.dictionary(envKeyArb, envValArb, { maxKeys: 10 }), (record) => {
+    fc.property(fc.dictionary(envKeyArb, envValArb, { maxKeys: 10 }), (rawRecord) => {
+      const record = { ...rawRecord };
       const normalized = normalizeLaunchEnv(record);
       assert.deepEqual(normalized, record);
       assert.notEqual(normalized, record);

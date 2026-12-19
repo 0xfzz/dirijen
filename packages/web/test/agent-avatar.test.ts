@@ -36,7 +36,7 @@ describe('AgentAvatar primitive', () => {
       true,
     );
 
-    const distinctIds = ['architect', 'reviewer', 'anjay', 'greeter', 'builder', 'debugger'];
+    const distinctIds = ['architect', 'reviewer', 'helper', 'greeter', 'builder', 'debugger'];
     const signatures = new Set(
       distinctIds.map((id) => {
         const resolved = resolveAgentAvatar(id);
@@ -49,7 +49,7 @@ describe('AgentAvatar primitive', () => {
   it('renders SVG with strictly 2 colors and supports user overrides', () => {
     const html = renderToStaticMarkup(
       createElement(AgentAvatar, {
-        id: 'anjay',
+        id: 'helper',
         size: 24,
         animation: 'bounce',
         body: 'blob',

@@ -1,4 +1,4 @@
-import { resolveAttachmentMediaType, type UploadedAttachment } from '@dirijen/web-sdk';
+import { resolveAttachmentMediaType, type UploadedAttachment } from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 export interface AttachmentsApi {

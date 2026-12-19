@@ -239,8 +239,11 @@ export const sessionControlsRoutes: WireModule = {
     });
 
     app.post('/api/sessions/:id/seen', async (c) => {
-      const session = await dirijen.sessions.get(c.req.param('id'));
-      return c.json(await clientState.markSeen(session), 200);
+      const id = c.req.param('id');
+      const session = await dirijen.sessions.get(id);
+      const updated = await clientState.markSeen(session);
+      await runAfterHook(hooks, 'session.afterAction', { sessionId: id, action: 'seen' as const });
+      return c.json(updated, 200);
     });
 
     app.post('/api/sessions/:id/interrupt', async (c) => {
@@ -269,6 +272,7 @@ export const sessionControlsRoutes: WireModule = {
       const prepared = await prepareInboundPromptContext({
         dirijen,
         clientState,
+        ...(hooks !== undefined ? { hooks } : {}),
         session: currentSession,
         text: hooked.text,
         references: body.references,

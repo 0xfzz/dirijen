@@ -20,7 +20,7 @@ const activePluginRevs = new Map<string, string>();
 let activationEpoch = 0;
 
 function withRevision(url: string, rev: string | undefined): string {
-  if (rev === undefined || rev === '') return url;
+  if (rev === undefined || rev === '' || url.startsWith('data:') || url.startsWith('blob:')) return url;
   const sep = url.includes('?') ? '&' : '?';
   return `${url}${sep}rev=${encodeURIComponent(rev)}`;
 }

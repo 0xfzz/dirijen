@@ -1,4 +1,8 @@
-import type { SessionFilesListData, SessionFilesSearchData, SessionFilesTextData } from '@dirijen/web-sdk';
+import type {
+  SessionFilesListData,
+  SessionFilesSearchData,
+  SessionFilesTextData,
+} from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 export interface FilesApi {

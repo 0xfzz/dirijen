@@ -237,7 +237,7 @@ const QUERY_STOPWORDS = new Set([
 
 /**
  * Does an explicit mention carry a focused question beyond the referenced
- * session's title? "Revisiting RMON test cases what is this" asks for an
+ * session's title? "Revisiting auth test cases what is this" asks for an
  * overview (brief); "why did auth refresh race?" asks for focused matches
  * (adaptive). Title words and common question filler are not extra focus.
  */
@@ -431,7 +431,14 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       if (query.minScore !== undefined && item.score < query.minScore) continue;
       enriched.push(item);
     }
-    return [...enriched, ...hits.slice(20)];
+    const tail = hits.slice(20).map((hit) => ({
+      ...hit,
+      snippets: hit.snippets.map((snippet) => ({
+        ...snippet,
+        excerpt: redactSecrets(snippet.excerpt).text,
+      })),
+    }));
+    return [...enriched, ...tail];
   };
 
   const regexSearch = async (query: SessionSearchQuery): Promise<SessionSearchHit[]> => {
@@ -1085,16 +1092,16 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       ]);
       if (result === 'timeout') {
         const fallback = buildExplicitFallbackContext(explicitRefs, new Set());
+        let context: string | undefined;
+        if (fallback !== undefined) {
+          const withInstructions = instructionsSent.has(input.session.id)
+            ? fallback
+            : `${capabilityInstructions(config.scope ?? 'cwd')}\n\n${fallback}`;
+          instructionsSent.add(input.session.id);
+          context = redactSecrets(withInstructions).text;
+        }
         return {
-          ...(fallback !== undefined
-            ? {
-                context: redactSecrets(
-                  instructionsSent.has(input.session.id)
-                    ? fallback
-                    : `${capabilityInstructions(config.scope ?? 'cwd')}\n\n${fallback}`,
-                ).text,
-              }
-            : {}),
+          ...(context !== undefined ? { context } : {}),
           event: {
             type: 'recall.skipped',
             reason: 'timeout',

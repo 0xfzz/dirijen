@@ -55,6 +55,7 @@ import {
   summarizeActivityGroup,
 } from './transcript-segments.ts';
 
+const EMPTY_DIFFS_MAP = new Map<string, DiffBlock[]>();
 const ACTIVITY_WINDOW_SIZE = 40;
 
 const MESSAGE_ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: 'auto 96px' } as const;
@@ -412,7 +413,7 @@ export const MessageRow = memo(function MessageRow({
     !isUser && trailingBlock !== undefined && trailingBlock.type === 'usage' ? trailingBlock : null;
   const rawDisplayBlocks = trailingUsage === null ? message.blocks : message.blocks.slice(0, -1);
   const { blocks: displayBlocks, diffsByToolId } = isUser
-    ? { blocks: rawDisplayBlocks, diffsByToolId: new Map<string, DiffBlock[]>() }
+    ? { blocks: rawDisplayBlocks, diffsByToolId: EMPTY_DIFFS_MAP }
     : foldLinkedDiffs(rawDisplayBlocks);
   const segments = isUser ? null : segmentBlocks(displayBlocks);
   const usageText = trailingUsage === null ? null : formatUsageSummary(trailingUsage);

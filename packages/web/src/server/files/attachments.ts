@@ -42,13 +42,6 @@ export interface AttachmentStore {
   dispose(): Promise<void>;
 }
 
-function normalizeMediaType(raw: string | undefined): string {
-  if (!raw) return 'application/octet-stream';
-  const base = raw.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(base)) return 'application/octet-stream';
-  return base;
-}
-
 function sanitizeDisplayName(raw: string | undefined, mediaType: string): string {
   const leaf = raw ? basename(raw.trim()) : '';
   const cleaned = leaf.replace(/[\0\r\n<>:"/\\|?*]+/g, '_').replace(/^\.+/, '');
@@ -267,7 +260,7 @@ export async function createAttachmentStore(
           const name = typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : rec.name;
           const mediaType =
             typeof raw.mediaType === 'string' && raw.mediaType.trim() !== ''
-              ? normalizeMediaType(raw.mediaType)
+              ? resolveAttachmentMediaType(raw.mediaType, name)
               : rec.mediaType;
           coreAttachments.push({
             uri: pathToFileURL(safePath).href,

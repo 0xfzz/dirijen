@@ -780,22 +780,29 @@ export function openCoordStore(opts: CoordStoreOptions): CoordStore {
   const readSnapshot = <T>(fn: () => T): T => {
     if (txDepth > 0) return fn();
     txDepth += 1;
+    let began = false;
     try {
-      db.exec('BEGIN;');
+      try {
+        db.exec('BEGIN;');
+        began = true;
+      } catch {
+        // Readonly or nested connections that refuse BEGIN run unwrapped once.
+        return fn();
+      }
       try {
         const result = fn();
         db.exec('COMMIT;');
         return result;
       } catch (error) {
-        try {
-          db.exec('ROLLBACK;');
-        } catch {
-          // Ignore rollback failure on read snapshot.
+        if (began) {
+          try {
+            db.exec('ROLLBACK;');
+          } catch {
+            // Ignore rollback failure on read snapshot.
+          }
         }
         throw error;
       }
-    } catch {
-      return fn();
     } finally {
       txDepth -= 1;
     }

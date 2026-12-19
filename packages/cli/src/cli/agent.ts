@@ -13,6 +13,7 @@ import { resolve } from 'node:path';
 import {
   type CoordClient,
   CoordError,
+  type CoordErrorCode,
   type CoordEvent,
   type CoordHostDescriptor,
   type CoordMessage,
@@ -328,28 +329,27 @@ async function clientFor(ctx: CliContext): Promise<CoordClient> {
   });
 }
 
+const COORD_EXIT_CODE: Readonly<Record<CoordErrorCode, number>> = {
+  UNAUTHORISED: 4,
+  LEASE_REVOKED: 4,
+  MAX_DEPTH_EXCEEDED: 4,
+  CAP_EXCEEDED: 4,
+  COST_TIER_EXCEEDED: 4,
+  MODEL_NOT_CATALOGED: 4,
+  WORKTREE_CONFLICT: 5,
+  TARGET_IN_OTHER_RUN: 5,
+  VERSION_CONFLICT: 5,
+  INVALID_STATE: 2,
+  MODEL_REQUIRED: 2,
+  MODEL_NOT_FOUND: 2,
+  CATALOG_NO_MATCH: 2,
+  PARTICIPANT_NOT_FOUND: 2,
+  MESSAGE_NOT_FOUND: 2,
+  WORKTREE_UNAVAILABLE: 2,
+};
+
 function exitCodeFor(error: CoordError): number {
-  switch (error.code) {
-    case 'UNAUTHORISED':
-    case 'LEASE_REVOKED':
-    case 'MAX_DEPTH_EXCEEDED':
-    case 'CAP_EXCEEDED':
-    case 'COST_TIER_EXCEEDED':
-    case 'MODEL_NOT_CATALOGED':
-      return 4;
-    case 'WORKTREE_CONFLICT':
-    case 'TARGET_IN_OTHER_RUN':
-    case 'VERSION_CONFLICT':
-      return 5;
-    case 'INVALID_STATE':
-    case 'MODEL_REQUIRED':
-    case 'MODEL_NOT_FOUND':
-    case 'CATALOG_NO_MATCH':
-    case 'PARTICIPANT_NOT_FOUND':
-    case 'MESSAGE_NOT_FOUND':
-    case 'WORKTREE_UNAVAILABLE':
-      return 2;
-  }
+  return COORD_EXIT_CODE[error.code];
 }
 
 type AgentCommand = (ctx: CliContext) => Promise<void>;
@@ -684,9 +684,10 @@ const reportCmd: AgentCommand = async (ctx) => {
   const artifacts: ParticipantArtifact[] = [];
   for (const raw of artifactFlags) {
     const eq = raw.indexOf('=');
-    if (eq > 0) {
-      artifacts.push({ label: raw.slice(0, eq).trim(), path: raw.slice(eq + 1).trim() });
+    if (eq <= 0 || raw.slice(0, eq).trim() === '' || raw.slice(eq + 1).trim() === '') {
+      throw new Error(`invalid --artifact '${raw}' (expected label=path)`);
     }
+    artifacts.push({ label: raw.slice(0, eq).trim(), path: raw.slice(eq + 1).trim() });
   }
   const participant = await client.call<Participant>('participants.report', {
     outcome,
@@ -1051,6 +1052,9 @@ const runCmd: AgentCommand = async (ctx) => {
     if (ctx.args.has('json')) return printJson(ctx, run);
     return ctx.out(`closed ${run.id} state=${run.state}`);
   }
+  if (sub !== 'list') {
+    throw new Error(`unknown run subcommand '${sub}' (expected create|get|close|list)`);
+  }
   const cwd = ctx.args.flag('cwd');
   const kind = ctx.args.flag('run-kind') ?? ctx.args.flag('kind');
   const state = ctx.args.flag('state');
@@ -1098,11 +1102,14 @@ const stateCmd: AgentCommand = async (ctx) => {
   const rootId = ctx.args.flag('root');
 
   const parseJsonValue = (raw: string | undefined): unknown => {
-    if (raw === undefined) throw new CoordError('INVALID_STATE', 'missing --value <json|text>');
+    if (raw === undefined) throw new CoordError('INVALID_STATE', 'missing --value <json>');
     try {
       return JSON.parse(raw);
-    } catch {
-      return raw;
+    } catch (error) {
+      throw new CoordError(
+        'INVALID_STATE',
+        `invalid JSON for --value: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   };
 
@@ -1155,6 +1162,9 @@ const stateCmd: AgentCommand = async (ctx) => {
     return ctx.out(res.deleted ? `deleted ${key}` : `key '${key}' not found`);
   }
 
+  if (sub !== 'list') {
+    throw new Error(`unknown state subcommand '${sub}' (expected get|put|cas|delete|list)`);
+  }
   const prefix = ctx.args.flag('prefix');
   const limit = parseNonNegativeInt(ctx.args.flag('limit'), 'limit');
   const entries = await client.call<CoordStateEntry[]>('state.list', {
@@ -1197,6 +1207,9 @@ const channelCmd: AgentCommand = async (ctx) => {
     return ctx.out(`posted ${msg.id} -> ${to}`);
   }
 
+  if (sub !== 'read') {
+    throw new Error(`unknown channel subcommand '${sub}' (expected post|read)`);
+  }
   const afterSeq = parseNonNegativeInt(ctx.args.flag('after-seq'), 'after-seq');
   if (ctx.args.has('wait')) {
     const timeoutMs = parseTimeoutMs(ctx, 180);

@@ -135,7 +135,7 @@ export function writeCrewPreferences(next: CrewPreferences, storage?: KeyValueSt
 export function patchCrewPreferences(patch: Partial<CrewPreferences>): CrewPreferences {
   const current = readCrewPreferences();
   let nextPatch: Partial<CrewPreferences> = { ...patch };
-  // Option A: hiding the strip also calms inline updates to plain text until
+  // Hiding the strip also calms inline updates to plain text until
   // the user explicitly picks another Chat updates mode.
   if (
     patch.mode === 'off' &&

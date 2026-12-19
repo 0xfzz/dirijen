@@ -1,5 +1,7 @@
 /** Small capabilities that need no state: command lookup, cancellable sleep, line streams, logging. */
+import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
 import type { AdapterCtx, ByteStream, CtxOptions } from '@dirijen/protocol';
 
 /**
@@ -54,13 +56,27 @@ const isReachable = (path: string): Promise<boolean> =>
     () => false,
   );
 
+const isExecutable = (path: string): Promise<boolean> =>
+  access(path, constants.X_OK).then(
+    () => true,
+    () => false,
+  );
+
 /** Resolve a command to a path: as given if it has a slash, else the first match on PATH. */
 export async function which(cmd: string): Promise<string | null> {
-  if (cmd.includes('/')) return (await isReachable(cmd)) ? cmd : null;
-  for (const dir of (process.env['PATH'] ?? '').split(':')) {
+  if (cmd.includes('/') || cmd.includes('\\')) return (await isReachable(cmd)) ? cmd : null;
+  const pathEnv = process.env['PATH'] ?? '';
+  if (pathEnv === '') return null;
+  const bunWhich = (
+    globalThis as { Bun?: { which?: (bin: string, opts?: { PATH?: string }) => string | null } }
+  ).Bun?.which;
+  if (typeof bunWhich === 'function') {
+    return bunWhich(cmd, { PATH: pathEnv });
+  }
+  for (const dir of pathEnv.split(delimiter)) {
     if (!dir) continue;
-    const candidate = `${dir}/${cmd}`;
-    if (await isReachable(candidate)) return candidate;
+    const candidate = join(dir, cmd);
+    if (await isExecutable(candidate)) return candidate;
   }
   return null;
 }

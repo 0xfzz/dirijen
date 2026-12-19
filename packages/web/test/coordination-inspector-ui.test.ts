@@ -548,8 +548,8 @@ test('Agents panel shows run summary, tabs, inbox pending card, and mention laun
 test('coordination wakeup parser and notice handle <dirijen_coordination_wakeup> and legacy blocks', async () => {
   const xmlWakeup = [
     '<dirijen_coordination_wakeup note="Pending coordination request(s) require your reply." kind="ask">',
-    '  <event kind="question" message-id="msg_1" from="anjay-2">',
-    'question msg_1 from anjay-2: Which port?',
+    '  <event kind="question" message-id="msg_1" from="worker-2">',
+    'question msg_1 from worker-2: Which port?',
     '  </event>',
     '  <instructions>',
     'Check `dirijen agent status --json` and answer.',
@@ -560,20 +560,20 @@ test('coordination wakeup parser and notice handle <dirijen_coordination_wakeup>
   assert.ok(parsedXml);
   assert.equal(parsedXml.kind, 'ask');
   assert.equal(parsedXml.events.length, 1);
-  assert.equal(parsedXml.events[0]?.text, 'question msg_1 from anjay-2: Which port?');
+  assert.equal(parsedXml.events[0]?.text, 'question msg_1 from worker-2: Which port?');
   assert.equal(parsedXml.instructions, 'Check `dirijen agent status --json` and answer.');
 
   const legacyWakeup = [
     '[coordination wakeup]',
-    '- anjay-2 (anjay) completed: Hello! How can I help you today?',
+    '- worker-2 (worker) completed: Hello! How can I help you today?',
     'Check `dirijen agent status --json`; inspect reports/diffs and integrate or report as needed, then finish your turn.',
   ].join('\n');
   const parsedLegacy = parseCoordinationWakeup(legacyWakeup);
   assert.ok(parsedLegacy);
   assert.equal(parsedLegacy.kind, 'lifecycle');
-  assert.equal(parsedLegacy.events[0]?.text, 'anjay-2 (anjay) completed: Hello! How can I help you today?');
+  assert.equal(parsedLegacy.events[0]?.text, 'worker-2 (worker) completed: Hello! How can I help you today?');
 
-  assert.equal(parseCoordinationWakeup('anjay say hello'), null);
+  assert.equal(parseCoordinationWakeup('worker say hello'), null);
 
   const html = renderToStaticMarkup(
     React.createElement(CoordinationWakeupNotice, {
@@ -599,14 +599,14 @@ test('user MessageRow renders coordination target chips inside the message bubbl
           seq: 1,
           role: 'user',
           at: Date.now(),
-          blocks: [{ type: 'text', text: 'anjay say hello' }],
+          blocks: [{ type: 'text', text: 'worker say hello' }],
           coordinationTargets: [
             {
-              referenceId: 'ref-anjay',
+              referenceId: 'ref-worker',
               kind: 'agent-profile',
-              label: 'anjay',
-              name: 'anjay',
-              profileId: 'anjay',
+              label: 'worker',
+              name: 'worker',
+              profileId: 'worker',
               adapterId: 'opencode',
             },
           ],
@@ -617,7 +617,7 @@ test('user MessageRow renders coordination target chips inside the message bubbl
   const bubbleStart = html.indexOf('bg-secondary');
   const stripStart = html.indexOf('data-ui="message-context-strip"');
   const targetStart = html.indexOf('data-ui="message-coordination-target"');
-  const bodyStart = html.indexOf('anjay say hello');
+  const bodyStart = html.indexOf('worker say hello');
   assert.ok(bubbleStart >= 0);
   assert.ok(stripStart > bubbleStart, 'context strip should render inside the user bubble');
   assert.ok(targetStart > stripStart, 'coordination target chip should render inside context strip');

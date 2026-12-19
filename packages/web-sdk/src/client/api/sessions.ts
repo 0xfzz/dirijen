@@ -30,7 +30,7 @@ import type {
   ShellBody,
   SteerBody,
   UpdateSessionDraftBody,
-} from '@dirijen/web-sdk';
+} from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 type Json = Record<string, unknown>;

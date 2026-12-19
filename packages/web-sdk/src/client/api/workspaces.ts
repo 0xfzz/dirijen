@@ -6,7 +6,7 @@ import type {
   UpdateWorkspaceBody,
   WorkspaceCreateResponse,
   WorkspacesListResponse,
-} from '@dirijen/web-sdk';
+} from '../../contracts/index.ts';
 import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 
 export interface WorkspaceApi {

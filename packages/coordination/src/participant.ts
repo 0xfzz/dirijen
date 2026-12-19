@@ -296,13 +296,14 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     const depCancelled: Participant[] = [];
     const promoted: { running: Participant; pending: QueuedBriefPayload | null }[] = store.transaction(() => {
       const results: { running: Participant; pending: QueuedBriefPayload | null }[] = [];
+      const allInRoot = store.listParticipants({ rootId });
+      const byId = new Map(allInRoot.map((p) => [p.id, p]));
       let changed = true;
       while (changed) {
         changed = false;
-        const allInRoot = store.listParticipants({ rootId });
-        const byId = new Map(allInRoot.map((p) => [p.id, p]));
-        for (const candidate of allInRoot) {
-          if (candidate.state !== 'queued') continue;
+        for (let i = 0; i < allInRoot.length; i += 1) {
+          const candidate = allInRoot[i];
+          if (candidate === undefined || candidate.state !== 'queued') continue;
           const deps = candidate.dependsOn ?? [];
           if (deps.length === 0) continue;
           const depStates = deps.map((depId) => byId.get(depId)?.state ?? 'failed');
@@ -319,14 +320,14 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
             if (tx !== null) {
               store.setQueuedBrief(candidate.id, null);
               depCancelled.push(tx.updated);
+              allInRoot[i] = tx.updated;
+              byId.set(tx.updated.id, tx.updated);
               changed = true;
             }
           }
         }
       }
 
-      const allInRoot = store.listParticipants({ rootId });
-      const byId = new Map(allInRoot.map((p) => [p.id, p]));
       let activeCount = allInRoot.filter((p) => isActiveWorkerSlot(p)).length;
       for (const candidate of allInRoot) {
         if (candidate.state !== 'queued') continue;

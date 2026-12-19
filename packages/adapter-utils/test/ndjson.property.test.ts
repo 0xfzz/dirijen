@@ -62,7 +62,7 @@ test('property: NDJSON records survive arbitrary byte-boundary splits', async ()
 
         assert.deepEqual(
           received.map((line) => JSON.parse(line) as unknown),
-          records,
+          records.map((record) => ({ ...record })),
           'split framing reconstructs the identical records',
         );
       },

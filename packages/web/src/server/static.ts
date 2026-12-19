@@ -8,7 +8,8 @@
 import type { Stats } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
-import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
 import { assetMimeTypeFor } from '@dirijen/web-sdk';
 import { isPathInside } from './files/fs-safety.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
@@ -110,14 +111,17 @@ function bodyBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(bytes);
 }
 
-function compressAsset(raw: Buffer, encoding: AcceptedEncoding): Uint8Array {
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+
+async function compressAsset(raw: Buffer, encoding: AcceptedEncoding): Promise<Uint8Array> {
   if (encoding === 'br') {
-    return brotliCompressSync(raw, {
+    return brotliCompressAsync(raw, {
       params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
     });
   }
   if (encoding === 'gzip') {
-    return gzipSync(raw, { level: 6 });
+    return gzipAsync(raw, { level: 6 });
   }
   return raw;
 }
@@ -134,8 +138,28 @@ interface BunFileGlobal {
  */
 export function createStaticFetch(root: string, options: { readonly bun?: BunFileGlobal | null } = {}) {
   const base = resolve(root);
+  const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
+  const hasBunFile = Boolean(bun && typeof bun.file === 'function');
   const cache = new Map<string, CachedAsset>();
+  const siblingCache = new Map<string, Stats | null>();
   let cachedBytesTotal = 0;
+
+  const getSiblingInfo = async (siblingPath: string, info: Stats): Promise<Stats | null> => {
+    const key = `${siblingPath}|${info.size}|${Math.trunc(info.mtimeMs)}`;
+    const hit = siblingCache.get(key);
+    if (hit !== undefined) {
+      siblingCache.delete(key);
+      siblingCache.set(key, hit);
+      return hit;
+    }
+    const result = await stat(siblingPath).catch(() => null);
+    if (siblingCache.size >= 256) {
+      const oldest = siblingCache.keys().next().value;
+      if (oldest !== undefined) siblingCache.delete(oldest);
+    }
+    siblingCache.set(key, result);
+    return result;
+  };
 
   const setCached = (key: string, value: CachedAsset): void => {
     const existing = cache.get(key);
@@ -200,7 +224,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
     // multi-MB bodies on the request path).
     const preferred = negotiateEncoding(req, mime, info.size);
     const siblingPath = preferred === 'identity' ? null : `${filePath}${PRECOMPRESSED_SUFFIX[preferred]}`;
-    const siblingInfo = siblingPath === null ? null : await stat(siblingPath).catch(() => null);
+    const siblingInfo = siblingPath === null ? null : await getSiblingInfo(siblingPath, info);
     const hasSibling = siblingInfo?.isFile() === true;
     const encoding: AcceptedEncoding =
       preferred === 'identity' || (!hasSibling && info.size > CACHE_MAX_ASSET_BYTES) ? 'identity' : preferred;
@@ -229,8 +253,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
         vary: 'Accept-Encoding',
       };
       if (req.method === 'HEAD') return new Response(null, { status: 200, headers });
-      const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
-      if (bun && typeof bun.file === 'function') {
+      if (hasBunFile && bun) {
         return new Response(bun.file(siblingPath), { status: 200, headers });
       }
       try {
@@ -255,7 +278,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
           return null;
         }
         entry = {
-          bytes: bodyBytes(compressAsset(raw, encoding)),
+          bytes: bodyBytes(await compressAsset(raw, encoding)),
           encoding,
         };
         setCached(cacheKey, entry);
@@ -289,8 +312,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
       return new Response(null, { status: 200, headers });
     }
 
-    const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
-    if (bun && typeof bun.file === 'function') {
+    if (hasBunFile && bun) {
       return new Response(bun.file(filePath), { status: 200, headers });
     }
 

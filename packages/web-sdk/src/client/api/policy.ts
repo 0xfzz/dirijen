@@ -1,4 +1,4 @@
-import type { PolicyExplainResponse, PolicyIntent, PolicyLoadBody } from '@dirijen/web-sdk';
+import type { PolicyExplainResponse, PolicyIntent, PolicyLoadBody } from '../../contracts/index.ts';
 import type { HttpTransport } from '../runtime/http-transport.ts';
 
 export interface PolicyApi {

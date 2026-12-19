@@ -1,4 +1,4 @@
-import type { AuthTokenResponse, WireErrorBody } from '@dirijen/web-sdk';
+import type { AuthTokenResponse, WireErrorBody } from '../../contracts/index.ts';
 
 /** A wire failure, carrying the status and core's own code so the UI can branch. */
 export class WireError extends Error {

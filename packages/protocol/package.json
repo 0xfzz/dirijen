@@ -6,7 +6,7 @@
   "description": "The Dirijen Protocol: one contract, one event stream, one session model, one transcript for every coding harness. Ships no harness; wrappers do.",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.3.0",
+    "bun": ">=1.5.0",
     "node": ">=22.18"
   },
   "exports": {

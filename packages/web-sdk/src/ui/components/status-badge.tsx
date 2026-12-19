@@ -1,5 +1,5 @@
-import type { Session } from '@dirijen/web-sdk';
 import { CheckCircle, CircleNotch, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
+import type { Session } from '../../contracts/index.ts';
 import { cn } from '../lib/utils.ts';
 import { Badge } from './ui/badge.tsx';
 

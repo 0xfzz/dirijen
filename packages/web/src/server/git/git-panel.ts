@@ -36,11 +36,10 @@ export const GIT_PANEL_MAX_PATCH_PATHS = 40;
 const GIT_TIMEOUT_MS = 4_000;
 const HISTORY_LIMIT = 40;
 
-const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8');
 
 function utf8ByteLength(text: string): number {
-  return utf8Encoder.encode(text).byteLength;
+  return Buffer.byteLength(text, 'utf8');
 }
 
 function runGit(
@@ -260,9 +259,14 @@ function capPatch(
 ): { state: 'ok' | 'over-cap'; text: string; omittedBytes: number } {
   const bytes = utf8ByteLength(text);
   if (bytes <= maxBytes) return { state: 'ok', text, omittedBytes: 0 };
-  let end = text.length;
-  while (end > 0 && utf8ByteLength(text.slice(0, end)) > maxBytes) end -= 1;
-  const kept = text.slice(0, end);
+  let lo = 0;
+  let hi = Math.min(text.length, maxBytes);
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (utf8ByteLength(text.slice(0, mid)) <= maxBytes) lo = mid;
+    else hi = mid - 1;
+  }
+  const kept = text.slice(0, lo);
   return {
     state: 'over-cap',
     text: kept,
@@ -632,10 +636,11 @@ async function readGitBlobUncached(
     if (side === 'old') return { state: 'ok', text: '', truncated: false };
     return { state: 'error', code: 'git-failed', message: res.stderr.trim() || 'blob could not be read' };
   }
+  const capped = capPatch(res.stdout, GIT_PANEL_MAX_BLOB_BYTES);
   return {
     state: 'ok',
-    text: res.stdout.slice(0, GIT_PANEL_MAX_BLOB_BYTES),
-    truncated: utf8ByteLength(res.stdout) > GIT_PANEL_MAX_BLOB_BYTES,
+    text: capped.text,
+    truncated: capped.state === 'over-cap',
   };
 }
 

@@ -38,11 +38,3 @@ export function channelAddress(slug: string): Address {
 export function isChannelAddress(address: string): boolean {
   return address.startsWith('channel:');
 }
-
-export function isCoordinatorAddress(address: string): boolean {
-  return address.startsWith('agent:');
-}
-
-export function addressForSubject(subjectId: ParticipantId): Address {
-  return participantAddress(subjectId);
-}

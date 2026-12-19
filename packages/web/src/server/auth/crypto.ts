@@ -3,10 +3,17 @@
  * CSPRNG token generation, SHA-256 refresh-token hashing).
  */
 
-import { createHash, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 
 const SCRYPT_KEY_BYTES = 64;
 const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 } as const;
+const scryptAsync = promisify(scrypt) as (
+  password: string,
+  salt: Uint8Array,
+  keylen: number,
+  options: typeof SCRYPT_OPTS,
+) => Promise<Buffer>;
 
 export interface PasswordHasher {
   readonly saltBytes: number;
@@ -15,13 +22,11 @@ export interface PasswordHasher {
 }
 
 export function randomTokenBytes(byteLength: number): Uint8Array {
-  const bytes = new Uint8Array(byteLength);
-  crypto.getRandomValues(bytes);
-  return bytes;
+  return randomBytes(byteLength);
 }
 
 export function randomBase64Url(byteLength: number): string {
-  return Buffer.from(randomTokenBytes(byteLength)).toString('base64url');
+  return randomBytes(byteLength).toString('base64url');
 }
 
 export function sha256Hex(value: string): string {
@@ -29,12 +34,7 @@ export function sha256Hex(value: string): string {
 }
 
 function hashPasswordAsync(password: string, salt: Uint8Array): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    scrypt(password, salt, SCRYPT_KEY_BYTES, SCRYPT_OPTS, (error, derivedKey) => {
-      if (error) reject(error);
-      else resolve(derivedKey);
-    });
-  });
+  return scryptAsync(password, salt, SCRYPT_KEY_BYTES, SCRYPT_OPTS);
 }
 
 export function createScryptPasswordHasher(): PasswordHasher {

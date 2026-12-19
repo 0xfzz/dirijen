@@ -484,7 +484,8 @@ test('property: stripJsonc preserves arbitrary JSON payloads wrapped with commen
   });
 
   fc.assert(
-    fc.property(payloadArb, (obj) => {
+    fc.property(payloadArb, (rawObj) => {
+      const obj = { ...rawObj };
       const jsonc = `{
         // leading line comment
         "a": ${JSON.stringify(obj.a)}, /* inline comment */

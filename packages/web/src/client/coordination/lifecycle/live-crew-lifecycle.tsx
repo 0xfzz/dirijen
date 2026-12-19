@@ -191,7 +191,6 @@ export function LiveCrewLifecycle({ placement, sessionId, now: fixedNow }: LiveC
   useEffect(() => {
     if (!touchOrCompact || prefs.mode !== 'stage') return;
     setStageSheetOpen(true);
-    patchCrewPreferences({ mode: 'dock' });
   }, [prefs.mode, touchOrCompact]);
 
   useEffect(
@@ -431,11 +430,9 @@ export function LiveCrewLifecycle({ placement, sessionId, now: fixedNow }: LiveC
           data-corner={prefs.floatCorner}
           style={prefs.floatCorner === 'top-right' ? { top: '4rem' } : { bottom: `${floatClearance}px` }}
           className={
-            prefs.floatCorner === 'bottom-right'
+            prefs.floatCorner === 'bottom-right' || prefs.floatCorner === 'top-right'
               ? 'fixed right-4 z-30 w-[min(28rem,calc(100vw-2rem))] max-compact:right-2'
-              : prefs.floatCorner === 'top-right'
-                ? 'fixed right-4 z-30 w-[min(28rem,calc(100vw-2rem))] max-compact:right-2'
-                : 'fixed left-4 z-30 w-[min(28rem,calc(100vw-2rem))] max-compact:left-2'
+              : 'fixed left-4 z-30 w-[min(28rem,calc(100vw-2rem))] max-compact:left-2'
           }
         >
           {content}

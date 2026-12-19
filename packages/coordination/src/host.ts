@@ -7,7 +7,7 @@
  * environment variable instead.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -125,7 +125,7 @@ export function readCoordToken(stateDir: string): string | null {
 
 function writeSecureFile(path: string, contents: string): void {
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(tmp, contents, { mode: 0o600 });
   try {
     chmodSync(tmp, 0o600);

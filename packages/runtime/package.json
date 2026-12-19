@@ -6,7 +6,7 @@
   "description": "The Dirijen execution engine: sessions, turns, event bus, policy, attention routing, transcript projection, persistence and recall. Harness-agnostic; knows no harness.",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.3.0",
+    "bun": ">=1.5.0",
     "node": ">=22.18"
   },
   "exports": {

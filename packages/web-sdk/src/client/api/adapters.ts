@@ -15,7 +15,7 @@ import type {
   CommandsResponse,
   LoginResponse,
   McpStatusResponse,
-} from '@dirijen/web-sdk';
+} from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 /**

@@ -210,8 +210,9 @@ async function loadRootRelIndex(rootDir: string): Promise<RootFileIndex> {
     const walkedFiles: string[] = [];
     const walkedDirs: string[] = [];
     const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: rootDir, rel: '', depth: 0 }];
-    while (queue.length > 0 && walkedFiles.length < 3000) {
-      const current = queue.shift();
+    let head = 0;
+    while (head < queue.length && walkedFiles.length < 3000) {
+      const current = queue[head++];
       if (!current) break;
       const dirents = await readdir(current.abs, { withFileTypes: true }).catch(() => []);
       for (const entry of dirents) {

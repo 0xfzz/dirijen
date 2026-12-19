@@ -165,7 +165,7 @@ export function applyCoordinationEvent(
   if (state.rootId === null) return state;
   if (event.rootId !== undefined && event.rootId !== state.rootId) return state;
   if (state.events.some((existing) => existing.seq === event.seq)) return state;
-  const merged = mergeEvents(state.events, [event], MAX_COORDINATION_EVENTS);
+  const merged = mergeEvents(state.events, [event], Math.max(MAX_COORDINATION_EVENTS, state.events.length));
   return {
     ...state,
     events: merged.events,

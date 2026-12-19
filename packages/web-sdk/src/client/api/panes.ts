@@ -1,4 +1,9 @@
-import type { CreatePaneBody, PaneResponse, PanesListResponse, UpdatePaneBody } from '@dirijen/web-sdk';
+import type {
+  CreatePaneBody,
+  PaneResponse,
+  PanesListResponse,
+  UpdatePaneBody,
+} from '../../contracts/index.ts';
 import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 
 export interface PaneApi {

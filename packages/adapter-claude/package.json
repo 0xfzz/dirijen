@@ -6,7 +6,7 @@
   "description": "A Dirijen wrapper for Claude Code (`claude -p`, NDJSON + a stdio control channel).",
   "license": "MIT",
   "engines": {
-    "bun": ">=1.3.0",
+    "bun": ">=1.5.0",
     "node": ">=22.18"
   },
   "exports": {

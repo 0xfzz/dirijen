@@ -1,4 +1,4 @@
-import type { StreamItem } from '@dirijen/web-sdk';
+import type { StreamItem } from '../../contracts/index.ts';
 import { type EventStream, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 export interface EventStreamOptions {

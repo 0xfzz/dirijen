@@ -59,6 +59,7 @@ import {
 import { useMemo, useState } from 'react';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import { displayModelName } from '../lib/live-values.ts';
+import { modKeyLabel } from '../lib/platform.ts';
 import { correlateActivityItems } from './activity-model.ts';
 import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
 import { coordinationErrorCopy } from './coordination-target-errors.ts';
@@ -708,7 +709,7 @@ export function ParticipantDetail({
             {composerExpanded || instruction.trim() !== '' ? (
               <div className="flex items-center justify-between gap-2">
                 <p className="m-0 text-ui-2xs text-muted-foreground">
-                  Wakes the agent if idle. {compact ? '' : 'Cmd/Ctrl+Enter to send.'}
+                  Wakes the agent if idle. {compact ? '' : `${modKeyLabel()}+Enter to send.`}
                 </p>
                 {instruction.trim() === '' ? (
                   <Button

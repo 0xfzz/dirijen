@@ -282,6 +282,7 @@ export function CrewWorld({
     () => layoutStagePositions(stageViews, layoutPreset),
     [layoutPreset, stageViews],
   );
+  const anyBubble = !narrow || selectedId !== null || hovered !== null || thanksId !== null;
   const positions = useMemo(() => {
     let next = defaultPositions;
     if (world.layout !== undefined) {
@@ -300,7 +301,6 @@ export function CrewWorld({
     const narrowBounds = narrow || stageSize.width < 420;
     const minX = narrowBounds ? 18 : 12;
     const maxX = narrowBounds ? 82 : 88;
-    const anyBubble = !narrow || selectedId !== null || hovered !== null || thanksId !== null;
     const minY = anyBubble ? 26 : 22;
     const maxY = 82;
     const clamped = new Map<string, StagePosition>();
@@ -311,18 +311,7 @@ export function CrewWorld({
       });
     }
     return clamped;
-  }, [
-    defaultPositions,
-    model.run,
-    narrow,
-    hovered,
-    selectedId,
-    stageSize.width,
-    stageSummaries,
-    stageViews,
-    thanksId,
-    world,
-  ]);
+  }, [anyBubble, defaultPositions, model.run, narrow, stageSize.width, stageSummaries, stageViews, world]);
   const positionRecord = useMemo(() => {
     const map: Record<string, StagePosition> = {};
     for (const [id, pos] of positions) map[id] = pos;

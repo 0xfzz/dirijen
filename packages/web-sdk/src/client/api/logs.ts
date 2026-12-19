@@ -1,4 +1,4 @@
-import type { LogEntry, LogLevel, LogSource, LogsResponse } from '@dirijen/web-sdk';
+import type { LogEntry, LogLevel, LogSource, LogsResponse } from '../../contracts/index.ts';
 import { type EventStream, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 export interface LogStreamOptions {

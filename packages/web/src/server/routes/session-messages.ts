@@ -17,24 +17,15 @@ import {
   updateDraftSchema,
 } from './session-schemas.ts';
 
-const PROMPT_REFERENCE_KINDS: ReadonlySet<string> = new Set([
-  'file',
-  'directory',
-  'selection',
-  'git-diff',
-  'session',
-  'agent-session',
-  'agent-profile',
-]);
-
-/** Runtime guard for draft references arriving as untyped JSON records. */
+/** Runtime guard for draft references arriving as untyped JSON records.
+ *  Accepts any non-empty kind string so plugin-registered reference kinds persist. */
 function isPromptReference(
   value: Record<string, unknown>,
 ): value is PromptReference & Record<string, unknown> {
   if (
     typeof value['id'] !== 'string' ||
     typeof value['kind'] !== 'string' ||
-    !PROMPT_REFERENCE_KINDS.has(value['kind']) ||
+    value['kind'].trim() === '' ||
     typeof value['name'] !== 'string' ||
     typeof value['detail'] !== 'string' ||
     typeof value['token'] !== 'string' ||

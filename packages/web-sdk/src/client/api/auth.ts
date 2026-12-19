@@ -1,4 +1,4 @@
-import type { AuthStatusResponse, AuthTokenResponse } from '@dirijen/web-sdk';
+import type { AuthStatusResponse, AuthTokenResponse } from '../../contracts/index.ts';
 import type { HttpTransport } from '../runtime/http-transport.ts';
 
 export interface AuthApi {

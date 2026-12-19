@@ -574,8 +574,14 @@ export function createWatch(opts: WatchOptions): WatchService {
             if (!pending.some((req) => req.id === ev.request.id)) {
               return;
             }
-          } catch {
-            // Ignore attention lookup failure and proceed to escalation.
+          } catch (error) {
+            // Fail closed on attention lookup errors to avoid duplicate escalations.
+            console.warn(
+              `[dirijen] skipping permission escalation for '${item.sessionId}': ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+            return;
           }
         }
         clearSettleTimer(participant.id);

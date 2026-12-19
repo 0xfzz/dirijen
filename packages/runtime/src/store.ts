@@ -563,6 +563,19 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         }
       }
 
+      const countTerm = (haystack: string, needle: string): number => {
+        if (needle === '') return 0;
+        let total = 0;
+        let pos = haystack.indexOf(needle);
+        while (pos !== -1) {
+          total += 1;
+          pos = haystack.indexOf(needle, pos + needle.length);
+        }
+        return total;
+      };
+      const scoreText = (lower: string): number =>
+        terms.reduce((total, term) => total + countTerm(lower, term.toLowerCase()), 0);
+
       // Fallback: a plain scan over the chunk table (or, with no chunks at
       // all, over session metadata), scored by substring occurrences.
       const fallbackHits = (): SessionSearchHit[] => {
@@ -571,11 +584,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
             .filter(matchesFilters)
             .map((session) => {
               const text = `${session.title ?? ''} ${session.cwd} ${session.adapterId}`;
-              const lower = text.toLowerCase();
-              const score = terms.reduce(
-                (total, term) => total + lower.split(term.toLowerCase()).length - 1,
-                0,
-              );
+              const score = scoreText(text.toLowerCase());
               return { session, score, text };
             })
             .filter((entry) => entry.score > 0)
@@ -595,8 +604,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         for (const row of chunkListStmt.all() as ChunkRow[]) {
           const session = sessions.get(row.session_id);
           if (!session || !matchesFilters(session)) continue;
-          const lower = row.content.toLowerCase();
-          const score = terms.reduce((total, term) => total + lower.split(term.toLowerCase()).length - 1, 0);
+          const score = scoreText(row.content.toLowerCase());
           if (score === 0) continue;
           const existing = grouped.get(row.session_id);
           if (existing) {
@@ -803,9 +811,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           db.exec("ALTER TABLE core_search_chunks ADD COLUMN source TEXT NOT NULL DEFAULT 'dirijen-log'");
         }
         // Drop the removed capsule table from pre-existing databases.
-        db.exec(
-          `DROP INDEX IF EXISTS idx_core_${'hand'}offs_source; DROP TABLE IF EXISTS core_${'hand'}offs;`,
-        );
+        db.exec('DROP INDEX IF EXISTS idx_core_handoffs_source; DROP TABLE IF EXISTS core_handoffs;');
         await secureDbPermissions(dbPath);
 
         upsertSessionStmt = db.prepare(
@@ -875,7 +881,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           }
           const s = parsed;
           // Strip the removed lineage field from legacy records.
-          if (isRecord(s)) delete s[`${'hand'}offFrom`];
+          if (isRecord(s)) delete s['handoffFrom'];
           // Fields added after older sessions were written. Normalised once here.
           // Deliberately NOT normalised: `availableEfforts`. Its ABSENCE (as
           // opposed to the `[]` a fresh session carries) is the legacy tell

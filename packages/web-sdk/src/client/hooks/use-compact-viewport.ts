@@ -12,6 +12,7 @@ import {
 // the shell and the CSS variants can never disagree about the breakpoint.
 
 function subscribe(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
   const mql = window.matchMedia(TOUCH_OR_COMPACT_MEDIA_QUERY);
   mql.addEventListener('change', onChange);
   window.addEventListener('resize', onChange);
@@ -24,6 +25,7 @@ function subscribe(onChange: () => void): () => void {
 }
 
 function subscribeResize(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
   window.addEventListener('resize', onChange);
   window.addEventListener('orientationchange', onChange);
   return () => {

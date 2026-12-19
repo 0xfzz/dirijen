@@ -38,7 +38,7 @@ import { DisplayTarget } from '../display/adapter.tsx';
 import { coordinationErrorCopy } from './coordination-target-errors.ts';
 
 function formatEntryValue(value: unknown, pretty = false): string {
-  if (typeof value === 'string') return pretty ? value : value;
+  if (typeof value === 'string') return value;
   try {
     return JSON.stringify(value, null, pretty ? 2 : undefined) ?? 'null';
   } catch {

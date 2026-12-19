@@ -27,6 +27,13 @@ function summarizeStateValue(value: unknown): string {
   }
 }
 
+const RUN_STATE_TONE: Readonly<Record<string, 'info' | 'success' | 'danger'>> = {
+  active: 'info',
+  completed: 'success',
+  failed: 'danger',
+  cancelled: 'danger',
+};
+
 export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
   {
     id: 'builtin:coordination-run',
@@ -44,12 +51,7 @@ export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
         ...(run.kind !== undefined ? { subtitle: `${run.kind} run` } : {}),
         badge: {
           label: run.state ?? 'active',
-          tone:
-            run.state === 'active'
-              ? ('info' as const)
-              : run.state === 'completed'
-                ? ('success' as const)
-                : ('danger' as const),
+          tone: RUN_STATE_TONE[run.state ?? 'active'] ?? 'danger',
         },
         body: {
           type: 'facts',

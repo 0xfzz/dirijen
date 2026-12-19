@@ -6,6 +6,7 @@
  * server + core logs over HTTP and SSE without modifying `@dirijen/protocol`.
  */
 
+import { isRecord } from '@dirijen/protocol';
 import type { LogEntry, LogLevel, LogSource } from '@dirijen/web-sdk';
 
 export interface LogQuery {
@@ -17,10 +18,6 @@ export interface LogQuery {
 
 const LOG_PREFIX_RE = /^\[dirijen:(debug|info|warn|error)\]\s+(.*)$/;
 const DEFAULT_MAX_ENTRIES = 1000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** Parse one `[dirijen:<level>] ...` line emitted by core's logger. */
 export function parseCoreLogLine(

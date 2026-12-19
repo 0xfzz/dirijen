@@ -319,7 +319,7 @@ describe('living crew model', () => {
       now: NOW,
     });
     assert.ok(story !== null);
-    assert.match(story.title, /needs approval/);
+    assert.match(story.title, /has a question/);
     assert.equal(story.needsCount, 1);
     assert.ok(story.workers.some((worker) => worker.name === 'reviewer' && worker.needsYou));
 
@@ -331,7 +331,7 @@ describe('living crew model', () => {
       at: NOW,
       wakeup: {
         kind: 'ask',
-        events: [{ from: 'anjay', text: 'question msg_1 from anjay: Which port should I use?' }],
+        events: [{ from: 'worker-1', text: 'question msg_1 from worker-1: Which port should I use?' }],
       },
     });
     assert.ok(fallback !== null);
@@ -543,7 +543,7 @@ describe('living crew surfaces', () => {
       }),
     );
     assert.match(richHtml, /data-ui="crew-story-strip"/);
-    assert.match(richHtml, /needs approval/);
+    assert.match(richHtml, /has a question/);
     assert.match(richHtml, /data-ui="crew-story-needs"/);
     assert.match(richHtml, /View details/);
 

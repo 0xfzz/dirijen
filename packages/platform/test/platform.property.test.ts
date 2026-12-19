@@ -434,7 +434,11 @@ test('SQLite drivers cover bun:sqlite, readonly mode, null->undefined misses, an
       { path: '/tmp/ro.db', opts: { readOnly: true } },
     ]);
 
-    // Calling uninjected createNodeSqliteDriver() in Bun throws missing builtin 'node:sqlite'.
-    assert.throws(() => createNodeSqliteDriver().open(':memory:'));
+    // Uninjected createNodeSqliteDriver() uses node:sqlite when the runtime provides it (Bun 1.5+, Node 22.5+).
+    const nodeDb = createNodeSqliteDriver().open(':memory:');
+    nodeDb.exec('CREATE TABLE t (id INTEGER PRIMARY KEY)');
+    nodeDb.prepare('INSERT INTO t (id) VALUES (?)').run(1);
+    assert.deepEqual({ ...(nodeDb.prepare('SELECT id FROM t').get() as Record<string, unknown>) }, { id: 1 });
+    nodeDb.close();
   });
 });

@@ -673,7 +673,8 @@ function deriveBudgetCue(
 
 function buildView(
   participant: CoordParticipantDto,
-  participants: readonly CoordParticipantDto[],
+  byId: ReadonlyMap<string, CoordParticipantDto>,
+  byAddress: ReadonlyMap<string, CoordParticipantDto>,
   messages: readonly CoordMessageDto[],
   likes: readonly MessageLike[],
   events: readonly CoordJournalEventDto[],
@@ -681,8 +682,6 @@ function buildView(
   selfParticipant: CoordParticipantDto | null | undefined,
   now: number,
 ): CrewParticipantView {
-  const byId = new Map(participants.map((entry) => [entry.id, entry]));
-  const byAddress = new Map(participants.map((entry) => [entry.address, entry]));
   const pendingAsk = pendingAskFor(participant, messages, byAddress);
   const recentTransfer = recentTransferFor(participant, likes, byId, byAddress, now);
   const state = stateFor(participant, pendingAsk, recentTransfer, now);
@@ -988,10 +987,13 @@ export function buildCrewModel(input: BuildCrewModelInput): CrewModel {
     };
   }
   const likes = messageLikes(input.messages, input.events);
+  const participantsById = new Map(input.participants.map((entry) => [entry.id, entry]));
+  const participantsByAddress = new Map(input.participants.map((entry) => [entry.address, entry]));
   const built = input.participants.map((participant) =>
     buildView(
       participant,
-      input.participants,
+      participantsById,
+      participantsByAddress,
       input.messages,
       likes,
       input.events,
@@ -1218,11 +1220,18 @@ export function buildCrewStory(input: BuildCrewStoryInput): CrewStoryModel | nul
       model.views.find((view) => view.isCoordinator) ??
       model.views.find((view) => view.id === input.selfParticipant?.id) ??
       null;
+    const hasQuestionAsk = model.views.some((view) => view.pendingAsk?.message.kind === 'question');
+    const needsLabel = (count: number): string =>
+      count === 1
+        ? hasQuestionAsk
+          ? 'An agent has a question'
+          : 'An agent needs approval'
+        : hasQuestionAsk
+          ? `${count} agents need your input`
+          : `${count} agents need approval`;
     const title =
       effectiveNeeds > 0
-        ? effectiveNeeds === 1
-          ? 'An agent needs approval'
-          : `${effectiveNeeds} agents need approval`
+        ? needsLabel(effectiveNeeds)
         : doneCount > 0
           ? `${doneCount} agent${doneCount === 1 ? '' : 's'} finished`
           : workingCount > 0
@@ -1252,11 +1261,16 @@ export function buildCrewStory(input: BuildCrewStoryInput): CrewStoryModel | nul
     const doneCount = model.summary.done;
     const needsCount = model.summary.needsYou;
     const channelSpeakers = new Set(model.channelPulses.map((pulse) => pulse.speakerId));
+    const hasQuestionAsk = workers.some((view) => view.pendingAsk?.message.kind === 'question');
     const baseTitle =
       needsCount > 0
         ? needsCount === 1
-          ? 'An agent needs approval'
-          : `${needsCount} agents need approval`
+          ? hasQuestionAsk
+            ? 'An agent has a question'
+            : 'An agent needs approval'
+          : hasQuestionAsk
+            ? `${needsCount} agents need your input`
+            : `${needsCount} agents need approval`
         : model.settled
           ? `Run finished · ${workers.length} agent${workers.length === 1 ? '' : 's'}`
           : channelSpeakers.size >= 2 && workingCount > 0

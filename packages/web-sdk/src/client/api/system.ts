@@ -6,7 +6,7 @@ import type {
   ServerInfo,
   SessionsListResponse,
   WorkspacesListResponse,
-} from '@dirijen/web-sdk';
+} from '../../contracts/index.ts';
 import { type HttpTransport, query } from '../runtime/http-transport.ts';
 
 /** `GET /api/bootstrap` — the boot snapshot, each part exactly as its own endpoint returns it. */

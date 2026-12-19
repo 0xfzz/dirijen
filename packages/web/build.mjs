@@ -20,6 +20,7 @@
  *   bun build.mjs --watch     # rebuild on change (dev)
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, watch } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -497,17 +498,14 @@ async function emitPwa(version, precache) {
   await writeFile(join(PUBLIC, 'sw.js'), worker);
 }
 
-async function sha256Hex(data) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-  let out = '';
-  for (const byte of digest) out += byte.toString(16).padStart(2, '0');
-  return out;
+function sha256Hex(data) {
+  return createHash('sha256').update(data).digest('hex');
 }
 
 /** Content hash of an emitted asset, used as its `?v=` cache key. */
 export async function assetVersion(name, publicDir = PUBLIC) {
   const data = await readFile(join(publicDir, name));
-  return (await sha256Hex(data)).slice(0, 12);
+  return sha256Hex(data).slice(0, 12);
 }
 
 /** Cache keys for every asset referenced by `index.html`. */
@@ -521,14 +519,9 @@ export async function shellVersions(publicDir = PUBLIC) {
 export async function shellVersion(publicDir = PUBLIC) {
   const names = [...HASHED_ASSETS.map((asset) => asset.name), ...ICON_ASSETS];
   const chunks = await Promise.all(names.map((name) => readFile(join(publicDir, name))));
-  const totalBytes = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-  const combined = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return (await sha256Hex(combined)).slice(0, 16);
+  const hasher = createHash('sha256');
+  for (const chunk of chunks) hasher.update(chunk);
+  return hasher.digest('hex').slice(0, 16);
 }
 
 const HTML_ASSET_URL = /\b(src|href)\s*=\s*(["'])\/([^"'?#]+)([^"']*)\2/gi;

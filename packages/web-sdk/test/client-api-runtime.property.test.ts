@@ -152,9 +152,10 @@ test('client/runtime/storage & shell-layout: memory, browser, error tolerance, a
         maxKeys: 4,
       }),
       (layout) => {
+        const plain = { ...layout };
         const s = createMemoryStorage();
-        saveShellLayout(s, layout);
-        assert.deepEqual(loadShellLayout(s), layout);
+        saveShellLayout(s, plain);
+        assert.deepEqual(loadShellLayout(s), plain);
       },
     ),
     fcParams,

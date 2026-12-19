@@ -1,6 +1,6 @@
-import type { FsDirsResponse } from '@dirijen/web-sdk';
 import { ArrowUp, Check, FolderPlus, FolderSimple, GitBranch, House, Plus, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FsDirsResponse } from '../../contracts/index.ts';
 import { cn } from '../lib/utils.ts';
 import { IconButton } from './icon-button.tsx';
 import { SearchInput } from './search-input.tsx';

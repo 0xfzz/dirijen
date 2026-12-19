@@ -271,7 +271,7 @@ export function CrewCreature({
         ) : null}
         {shownView.state === 'failed' ? (
           <span
-            className="crew-state-dot absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-card bg-rose-400/80"
+            className="crew-state-dot absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-card bg-destructive/80"
             data-ui="crew-state-dot"
             data-tone="danger"
             aria-hidden="true"

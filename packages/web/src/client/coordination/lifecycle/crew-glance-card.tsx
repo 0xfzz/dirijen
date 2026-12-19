@@ -23,7 +23,7 @@ import {
   PaperPlaneRight,
   X,
 } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { coordinationErrorCopy } from '../coordination-target-errors.ts';
 import { CrewCreature } from './crew-creature.tsx';
 import type { CrewMotion, CrewReplyPayload } from './crew-shared.ts';
@@ -113,6 +113,7 @@ export function CrewGlanceCard({
   onOpenChat,
   onOpenDetails,
 }: CrewGlanceCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -125,6 +126,8 @@ export function CrewGlanceCard({
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       const target = event.target;
+      const card = cardRef.current;
+      if (card === null || !(target instanceof Node) || !card.contains(target)) return;
       if (
         target instanceof HTMLElement &&
         (target.isContentEditable ||
@@ -186,6 +189,7 @@ export function CrewGlanceCard({
 
   const body = (
     <div
+      ref={cardRef}
       data-ui="crew-glance-card"
       data-participant-id={view.id}
       data-state={view.state}

@@ -3,7 +3,7 @@ import type {
   AttentionAnswerResponse,
   AttentionFilter,
   AttentionListResponse,
-} from '@dirijen/web-sdk';
+} from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 export interface AttentionApi {

@@ -36,6 +36,14 @@ export interface WorkspaceServiceOptions {
 const GIT_TIMEOUT_MS = 30_000;
 const GIT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 const SEEDED_SKILL_REL = '.agents/skills/dirijen-agent/SKILL.md';
+const GIT_IDENTITY_ARGS = [
+  '-c',
+  'user.name=Dirijen Coordinator',
+  '-c',
+  'user.email=coord@example.com',
+  '-c',
+  'commit.gpgsign=false',
+] as const;
 
 const DEFAULT_GIT_RUNNER: GitRunner = {
   run(cwd, args, opts) {
@@ -194,12 +202,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
     const stagedCheck = await git.run(lease.worktreePath, ['diff', '--cached', '--quiet']);
     if (stagedCheck.exitCode !== 0) {
       const commitRes = await git.run(lease.worktreePath, [
-        '-c',
-        'user.name=Dirijen Coordinator',
-        '-c',
-        'user.email=coord@dirijen.local',
-        '-c',
-        'commit.gpgsign=false',
+        ...GIT_IDENTITY_ARGS,
         'commit',
         '--no-verify',
         '-m',
@@ -377,12 +380,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
   ): Promise<{ readonly status: 'integrated' | 'conflict'; readonly message?: string }> => {
     if (integrateOpts.strategy === 'merge') {
       const res = await git.run(targetCwd, [
-        '-c',
-        'user.name=Dirijen Coordinator',
-        '-c',
-        'user.email=coord@dirijen.local',
-        '-c',
-        'commit.gpgsign=false',
+        ...GIT_IDENTITY_ARGS,
         'merge',
         '--no-verify',
         '--no-ff',
@@ -412,16 +410,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
         .map((s) => s.trim())
         .filter((s) => s !== '');
       if (commits.length > 0) {
-        const res = await git.run(targetCwd, [
-          '-c',
-          'user.name=Dirijen Coordinator',
-          '-c',
-          'user.email=coord@dirijen.local',
-          '-c',
-          'commit.gpgsign=false',
-          'cherry-pick',
-          ...commits,
-        ]);
+        const res = await git.run(targetCwd, [...GIT_IDENTITY_ARGS, 'cherry-pick', ...commits]);
         if (res.exitCode !== 0) {
           if (integrateOpts.keepConflict !== true) {
             await git.run(targetCwd, ['cherry-pick', '--abort']);

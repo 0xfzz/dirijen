@@ -255,8 +255,14 @@ export async function readJsonConfig(
     const fsReader = opts.fs ?? opts.ctx?.fs;
     const reader = opts.readText ?? (fsReader ? (p: string) => fsReader.read(p) : undefined);
     const raw = await (reader ? reader(path) : readFile(path, 'utf8'));
-    const text = opts.allowJsonc ? stripJsonc(raw) : raw;
-    const parsed: unknown = JSON.parse(text);
+    let parsed: unknown;
+    if (opts.allowJsonc) {
+      const bunJsonc = (globalThis as { Bun?: { JSONC?: { parse?: (input: string) => unknown } } }).Bun
+        ?.JSONC;
+      parsed = typeof bunJsonc?.parse === 'function' ? bunJsonc.parse(raw) : JSON.parse(stripJsonc(raw));
+    } else {
+      parsed = JSON.parse(raw);
+    }
     return isRecord(parsed) ? parsed : undefined;
   } catch {
     return undefined;

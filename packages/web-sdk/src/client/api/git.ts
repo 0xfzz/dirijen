@@ -6,7 +6,7 @@ import type {
   GitPanelSide,
   GitPanelStatusOutcome,
   SessionGitContext,
-} from '@dirijen/web-sdk';
+} from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 
 export interface GitApi {

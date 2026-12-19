@@ -21,7 +21,7 @@ const TOKEN_PREFIX_RE =
   /\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,}|rk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|drj_(?:coord|agent|lease|rt)_[A-Za-z0-9_-]{16,})\b/g;
 const URL_CREDENTIALS_RE = /(\b[a-z][a-z0-9+.-]*:\/\/[^:\s/@]+:)([^@\s/]+)(@)/gi;
 const ASSIGNMENT_RE =
-  /\b(api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|pwd|token|access[_-]?token|authorization)(\s*[:=]\s*)("?)([^\s",']+)\3/gi;
+  /\b(api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|pwd|token|access[_-]?token|authorization)(\s*[:=]\s*)(['"]?)([^\s"',]+)\3/gi;
 const QUERY_PARAM_RE = /([?&](?:access_token|api_key|apikey|password|token|secret)=)([^&\s]+)/gi;
 const ENV_LINE_RE =
   /^(\s*[A-Za-z_][A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY)[A-Za-z0-9_]*=).+$/gim;
@@ -35,7 +35,10 @@ function applyRule(
 ): { text: string; count: number } {
   let count = 0;
   const out = text.replace(re, (match: string, ...rest: unknown[]) => {
-    const groups = rest.filter((part): part is string => typeof part === 'string');
+    // String.prototype.replace appends (offset, fullString) after capture groups;
+    // when a named-group object is present, it comes after fullString.
+    const rawCaptures = rest.slice(0, typeof rest.at(-1) === 'object' ? -3 : -2);
+    const groups = rawCaptures.map((part) => (typeof part === 'string' ? part : ''));
     const replacement = replace(match, groups);
     if (replacement !== match) count += 1;
     return replacement;

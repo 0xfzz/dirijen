@@ -977,7 +977,7 @@ export function CoordinationSection() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {['architect', 'reviewer', 'builder', 'anjay', 'greeter'].map((agentId) => (
+          {['architect', 'reviewer', 'builder', 'helper', 'greeter'].map((agentId) => (
             <div
               key={agentId}
               className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/60 px-2 py-1"

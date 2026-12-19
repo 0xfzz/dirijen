@@ -491,7 +491,10 @@ export function coordinationEventFormatterFor(
   type: string,
   extra: readonly CoordinationEventFormatter[] = [],
 ): CoordinationEventFormatter {
-  for (const formatter of [...extra, ...COORD_JOURNAL_FORMATTERS]) {
+  for (const formatter of extra) {
+    if (formatter.match(type)) return formatter;
+  }
+  for (const formatter of COORD_JOURNAL_FORMATTERS) {
     if (formatter.match(type)) return formatter;
   }
   if (type.startsWith('recipe.')) {

@@ -136,11 +136,11 @@ export function createNodeHttpServer(): HttpServerAdapter {
 
           if (res.writableEnded || res.destroyed) return;
           const outHeaders: Record<string, string | string[]> = {};
-          const setCookies: string[] = [];
           webRes.headers.forEach((value, key) => {
-            if (key.toLowerCase() === 'set-cookie') setCookies.push(value);
-            else outHeaders[key] = value;
+            if (key.toLowerCase() !== 'set-cookie') outHeaders[key] = value;
           });
+          const setCookies =
+            typeof webRes.headers.getSetCookie === 'function' ? webRes.headers.getSetCookie() : [];
           if (setCookies.length > 0) outHeaders['set-cookie'] = setCookies;
           res.writeHead(webRes.status, outHeaders);
 

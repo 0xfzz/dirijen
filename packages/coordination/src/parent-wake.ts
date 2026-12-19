@@ -25,7 +25,6 @@ interface WakeItem {
 interface WakeBuffer {
   readonly timer: ReturnType<typeof setTimeout>;
   readonly items: WakeItem[];
-  askGuidance: boolean;
 }
 
 export interface ParentWakeService {
@@ -288,7 +287,6 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
     const existing = buffers.get(target.id);
     if (existing !== undefined) {
       existing.items.push(item);
-      if (askGuidance) existing.askGuidance = true;
       return;
     }
     const buffer: WakeBuffer = {
@@ -297,7 +295,6 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
         if (current === buffer) flush(target.id, buffer);
       }, wakeDebounceMs),
       items: [item],
-      askGuidance,
     };
     buffers.set(target.id, buffer);
   };

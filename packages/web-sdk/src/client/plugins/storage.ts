@@ -221,8 +221,7 @@ export function createPluginStorageAccess(options: {
         emitKey(comp);
         return val;
       } catch {
-        remoteCache.set(comp, { loaded: true, hasValue: false, value: undefined });
-        emitKey(comp);
+        // Do not cache transient network failures as missing keys.
         return undefined;
       } finally {
         inflight.delete(comp);
