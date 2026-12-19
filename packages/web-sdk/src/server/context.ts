@@ -28,6 +28,16 @@ import type {
   Message as WebMessage,
   Workspace,
 } from '../contracts/api.ts';
+import type {
+  CatalogCostTier,
+  CatalogProfileDto,
+  CoordJournalEventDto,
+  CoordMessageDto,
+  CoordParticipantDto,
+  CoordRunDto,
+  CoordRunState,
+  CoordStateEntryDto,
+} from '../contracts/coordination.ts';
 import type { HttpError } from '../shared/http-error.ts';
 import type { ServerHookPipeline } from './hooks.ts';
 
@@ -85,6 +95,47 @@ export interface PluginHostServices {
   readonly transcriptMarkdown: PluginTranscriptMarkdown;
 }
 
+/** Read-only coordination view exposed to server plugins without importing `@dirijen/coordination`. */
+export interface PluginCoordinationView {
+  catalog(opts?: {
+    cwd?: string;
+    onlyReady?: boolean;
+    capability?: string;
+    maxCostTier?: CatalogCostTier;
+  }): Promise<readonly CatalogProfileDto[]>;
+  participants(filter?: {
+    rootId?: string;
+    parentId?: string | null;
+    role?: string;
+    state?: string;
+  }): Promise<readonly CoordParticipantDto[]>;
+  messagesForSession(sessionId: string): Promise<readonly CoordMessageDto[]>;
+  runs(filter?: {
+    cwd?: string;
+    state?: CoordRunState;
+    kind?: string;
+    limit?: number;
+  }): Promise<readonly CoordRunDto[]>;
+  getRun(id: string): Promise<CoordRunDto | undefined>;
+  stateEntries(
+    rootId: string,
+    opts?: { prefix?: string; limit?: number },
+  ): Promise<readonly CoordStateEntryDto[]>;
+  channelMessages(
+    rootId: string,
+    channelSlug?: string,
+    opts?: { limit?: number },
+  ): Promise<readonly CoordMessageDto[]>;
+  journal(opts?: {
+    rootId?: string;
+    afterSeq?: number;
+    beforeSeq?: number;
+    types?: string[];
+    subjectId?: string;
+    limit?: number;
+  }): Promise<readonly CoordJournalEventDto[]>;
+}
+
 /** Read-only workspace and pane view of the kernel's `ClientState` (no `@dirijen/web` import). */
 export interface PluginClientState {
   listWorkspaces(): readonly Workspace[];
@@ -106,6 +157,7 @@ export interface PluginClientState {
     filter?: { archived?: boolean; state?: string; workspaceId?: string },
   ): readonly Session[];
   decorateMessages(sessionId: string, messages: readonly Message[]): readonly WebMessage[];
+  readonly coordination?: PluginCoordinationView;
 }
 
 /** Structural view of the kernel's `LogBuffer`. */

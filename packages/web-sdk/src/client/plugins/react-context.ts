@@ -138,10 +138,14 @@ export function useProvideScopedCapability<TCapability>(
     () => (extraScope ? mergeScopes(ambientScope, extraScope) : ambientScope),
     [ambientScope, extraScope],
   );
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const scopeKey = JSON.stringify(scope);
   useEffect(() => {
+    void scopeKey;
     if (instance === null || instance === undefined) return;
-    return provideScopedCapability(token, scope, instance);
-  }, [instance, scope, token]);
+    return provideScopedCapability(token, scopeRef.current, instance);
+  }, [instance, scopeKey, token]);
 }
 
 /** Reactively resolve a scoped capability handle matching `explicitScope` or ambient focus. */

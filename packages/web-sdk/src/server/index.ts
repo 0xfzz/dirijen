@@ -40,6 +40,7 @@ export { grantedCapabilities, isTrustedSource } from '../plugins/trust.ts';
 export type {
   PluginAuthService,
   PluginClientState,
+  PluginCoordinationView,
   PluginDatabase,
   PluginEventsAccess,
   PluginFilesService,

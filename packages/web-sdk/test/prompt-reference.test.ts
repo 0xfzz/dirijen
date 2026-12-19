@@ -148,10 +148,67 @@ test('orderPromptReferences and formatPromptReferencesContext honor inline order
 
   const formatted = formatPromptReferencesContext(ordered, { cwd: '/workspace' });
   assert.ok(formatted);
-  assert.match(formatted, /^<referenced_context>\n\[1\] Code selection: src\/second\.ts:10-12/);
+  assert.match(
+    formatted,
+    /^<dirijen_referenced_context note="[^"]+">\n<reference index="1" kind="selection" name="second\.ts:10-12" path="src\/second\.ts" absolute-path="[^"]+" start="10" end="12">\n\[1\] Code selection: src\/second\.ts:10-12/,
+  );
+  assert.match(
+    formatted,
+    /<reference index="2" kind="file" name="first\.ts" path="src\/first\.ts" absolute-path="[^"]+">/,
+  );
   assert.match(formatted, /export function run\(\) \{\}/);
   assert.match(formatted, /\[2\] File: src\/first\.ts/);
   assert.doesNotMatch(formatted, /Prior work/);
+});
+
+test('directory references preserve trailing slashes, dedupe, and serialize as folder context', () => {
+  const directory = buildPromptReference({
+    kind: 'directory',
+    label: '/workspace/repo/src/',
+    name: 'src/',
+    token: '@src/',
+  });
+  assert.ok(directory);
+  assert.equal(directory.kind, 'directory');
+  assert.equal(directory.name, 'src/');
+  assert.equal(directory.token, '@src/');
+  assert.equal(relativeReferencePath('/workspace/repo/src/', '/workspace/repo'), 'src/');
+  assert.equal(relativeReferencePath('/workspace/repo/src//', '/workspace/repo'), 'src/');
+  assert.equal(relativeReferencePath('/workspace/repo/', '/workspace/repo'), 'repo/');
+
+  const derived = buildPromptReference({ kind: 'directory', label: '/workspace/repo/docs/' });
+  assert.ok(derived);
+  assert.equal(derived.name, 'docs/');
+  assert.equal(derived.token, '@docs/');
+
+  const unique = uniqueReference([directory], directory);
+  assert.equal(unique.token, '@src/#2');
+  const composed = composePromptWithReferences('Inspect @src/ carefully', [directory]);
+  assert.match(composed, /^Inspect src\/ carefully/);
+  assert.doesNotMatch(composed, /@src\//);
+
+  const context = formatPromptReferencesContext(
+    [
+      directory,
+      {
+        ...directory,
+        id: 'dir_nested',
+        name: 'composer/',
+        path: '/workspace/repo/src/client/composer/',
+        token: '@src/client/composer/',
+      },
+    ],
+    { cwd: '/workspace/repo' },
+  );
+  assert.ok(context);
+  assert.match(context, /folders/);
+  assert.match(
+    context,
+    /<reference index="1" kind="directory" name="src\/" path="src\/" absolute-path="\/workspace\/repo\/src\/">/,
+  );
+  assert.match(context, /\[1\] Directory: src\//);
+  assert.match(context, /\[2\] Directory: src\/client\/composer\//);
+  assert.doesNotMatch(context, /\/\//);
 });
 
 test('segmentPromptText splits inline prose and multiple mention kinds in exact order', () => {

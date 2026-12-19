@@ -16,6 +16,7 @@ import {
 import type {
   AdapterApi,
   AttentionApi,
+  CoordinationApi,
   FilesApi,
   GitApi,
   PaneApi,
@@ -122,6 +123,7 @@ export interface PluginWireClientSlices {
   readonly files: FilesApi;
   readonly git: GitApi;
   readonly adapters: AdapterApi;
+  readonly coordination: CoordinationApi;
   readonly system: SystemApi;
 }
 
@@ -301,6 +303,7 @@ function buildWireSlices(client: unknown): PluginWireClientSlices | undefined {
     files: full,
     git: full,
     adapters: full,
+    coordination: full,
     system: full,
   });
 }

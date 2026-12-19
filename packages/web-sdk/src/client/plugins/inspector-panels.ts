@@ -26,7 +26,10 @@ export interface InspectorPanelRegistration {
   readonly pluginId?: string;
   /** Ambient SDK handle automatically injected when rendering the panel body. */
   readonly sdk?: unknown;
-  readonly badgeCount?: (ctx: { readonly waitingCount: number }) => number;
+  readonly badgeCount?: (ctx: {
+    readonly waitingCount: number;
+    readonly coordinationPendingCount?: number | undefined;
+  }) => number;
   readonly renderIcon: (size: number) => ReactNode;
   readonly renderBody: (ctx: InspectorPanelRenderContextLike) => ReactNode;
 }

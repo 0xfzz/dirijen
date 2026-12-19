@@ -203,6 +203,8 @@ export interface FsFileEntry {
   relPath: string;
   mentionPath: string;
   fullPath: string;
+  /** Omitted entries are files for backwards compatibility; directories set `'directory'`. */
+  kind?: 'file' | 'directory';
   rootLabel?: string;
 }
 
@@ -239,7 +241,7 @@ export interface MessageSessionMention {
 
 export interface MessagePromptReference {
   id: string;
-  kind: 'file' | 'selection' | 'git-diff';
+  kind: 'file' | 'directory' | 'selection' | 'git-diff';
   name: string;
   detail: string;
   path: string;
@@ -250,6 +252,26 @@ export interface MessagePromptReference {
   snippet?: string;
 }
 
+export interface MessageCoordinationTarget {
+  readonly referenceId: string;
+  readonly kind: 'agent-session' | 'agent-profile';
+  readonly label: string;
+  readonly name: string;
+  readonly role?: string | undefined;
+  /** Agent-session targets only: the mentioned session id. */
+  readonly sessionId?: string | undefined;
+  /** Agent-profile targets only: the catalog profile id. */
+  readonly profileId?: string | undefined;
+  readonly adapterId?: string | undefined;
+  readonly model?: string | null | undefined;
+  readonly costTier?: 'free' | 'economy' | 'standard' | 'frontier' | undefined;
+  readonly workspaceMode?: 'shared' | 'isolated' | 'readonly' | undefined;
+  readonly agentOptions?:
+    | import('./prompt-reference.ts').AgentAttachOptions
+    | import('./prompt-reference.ts').AgentSpawnOptions
+    | undefined;
+}
+
 export interface Message extends CoreMessage {
   /** Client-owned attachment metadata for user prompts staged or submitted from the web UI. */
   attachments?: MessageAttachment[];
@@ -257,6 +279,8 @@ export interface Message extends CoreMessage {
   sessionMentions?: MessageSessionMention[];
   /** Client-owned explicitly mentioned files, selections, or git diffs attached to a user prompt. */
   promptReferences?: MessagePromptReference[];
+  /** Mention-intent metadata for composer delegation references; the coordinator prepares targets via CLI. */
+  coordinationTargets?: MessageCoordinationTarget[];
   /** True when fallback prompt copy was generated because the user sent attachments or mentions with no prose. */
   syntheticText?: boolean;
   /**

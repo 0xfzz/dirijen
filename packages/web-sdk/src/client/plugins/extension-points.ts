@@ -4,7 +4,14 @@
  */
 
 import type { ReactNode } from 'react';
-import type { FileKind, Session, SessionFilesTextData, Workspace } from '../../contracts/api.ts';
+import type {
+  CoordParticipantDto,
+  CoordRunDto,
+  FileKind,
+  Session,
+  SessionFilesTextData,
+  Workspace,
+} from '../../contracts/index.ts';
 import {
   createExtensionPoint,
   type ExtensionCapabilityRequirement,
@@ -16,6 +23,7 @@ import {
   listExtensionPoints,
   type RegisteredContribution,
 } from '../../shared/extension-registry.ts';
+import type { CoordMessageDto } from '../api/coordination.ts';
 import { actionContributionExtensionPoint } from './actions.ts';
 import { changeExtractorExtensionPoint } from './change-extractors.ts';
 import {
@@ -201,6 +209,161 @@ export const settingsSectionExtensionPoint = createExtensionPoint<SettingsSectio
   sort: (a, b) => layerRank(a.layer) - layerRank(b.layer) || a.order - b.order || a.id.localeCompare(b.id),
 });
 
+export type CrewWorldArcStyle = 'beam' | 'dashed' | 'sparkle' | 'paper-plane';
+export type CrewWorldLayoutPreset = 'studio' | 'orbit' | 'campfire';
+
+export interface CrewWorldBackdropContext {
+  readonly worldId: string;
+  readonly motion: 'lively' | 'calm' | 'still';
+  readonly surface: 'dock' | 'world';
+}
+
+export interface CrewStageParticipantSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly role: string;
+  readonly kind: 'coordinator' | 'peer' | 'subagent';
+  readonly state: string;
+  readonly parentId: string | null;
+  readonly depth: number;
+  readonly hasWorkspace: boolean;
+}
+
+export interface CrewStageLayoutContext {
+  readonly worldId: string;
+  readonly participants: readonly CrewStageParticipantSummary[];
+  readonly run?: CoordRunDto | null | undefined;
+}
+
+export interface CrewStageLayerContext {
+  readonly worldId: string;
+  readonly motion: 'lively' | 'calm' | 'still';
+  readonly participants: readonly CrewStageParticipantSummary[];
+  readonly positions: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
+  readonly run?: CoordRunDto | null | undefined;
+  readonly phaseLabel?: string | null | undefined;
+}
+
+/** Declarative stage world / skin for the interactive agent lifecycle surface. */
+export interface CrewWorldSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly shortLabel?: string | undefined;
+  readonly description?: string | undefined;
+  /** Optional class applied to the stage surface for plugin-provided CSS skins. */
+  readonly className?: string | undefined;
+  readonly arcStyle?: CrewWorldArcStyle | undefined;
+  /** Spatial layout preset used by the expanded crew stage. */
+  readonly layoutPreset?: CrewWorldLayoutPreset | undefined;
+  /** Custom node layout resolver returning normalized percentage coordinates keyed by participant id. */
+  readonly layout?:
+    | ((ctx: CrewStageLayoutContext) => Readonly<Record<string, { readonly x: number; readonly y: number }>>)
+    | undefined;
+  /** When true this world is eligible to satisfy the user's "Ambient Scene Match" choice. */
+  readonly ambient?: boolean | undefined;
+  /** Optional rich backdrop rendered behind the stage/dock by plugin worlds. */
+  readonly renderBackdrop?: ((ctx: CrewWorldBackdropContext) => ReactNode) | undefined;
+  /** Optional overlay layer rendered inside the expanded world stage container. */
+  readonly renderStageLayer?: ((ctx: CrewStageLayerContext) => ReactNode) | undefined;
+  readonly order?: number | undefined;
+}
+
+export const crewWorldExtensionPoint = createExtensionPoint<CrewWorldSpec>({
+  id: 'coordination.crewWorld',
+  capability: ['ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
+});
+
+export interface CrewBadgeContext {
+  readonly surface: 'dock' | 'world';
+  readonly participant: CoordParticipantDto;
+  readonly run?: CoordRunDto | null | undefined;
+  readonly stateCount?: number | undefined;
+  readonly compact?: boolean | undefined;
+}
+
+export interface CrewBadgeSpec {
+  readonly id: string;
+  readonly when?: ((ctx: CrewBadgeContext) => boolean) | undefined;
+  readonly render: (ctx: CrewBadgeContext) => ReactNode;
+  readonly order?: number | undefined;
+}
+
+export const crewBadgeExtensionPoint = createExtensionPoint<CrewBadgeSpec>({
+  id: 'coordination.crewBadge',
+  capability: ['ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
+});
+
+export interface AgentAvatarPackBodySpec {
+  readonly id: string;
+  readonly label: string;
+  readonly path: string;
+  readonly eyeOffsetY: number;
+}
+
+export interface AgentAvatarPackEyeSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly render: (eyeColor: string, bodyColor: string) => ReactNode;
+}
+
+export interface AgentAvatarPackPaletteSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly bodyColor: string;
+  readonly eyeColor: string;
+}
+
+export interface AgentAvatarPackSpec {
+  readonly id: string;
+  readonly bodies?: readonly AgentAvatarPackBodySpec[] | undefined;
+  readonly eyes?: readonly AgentAvatarPackEyeSpec[] | undefined;
+  readonly palettes?: readonly AgentAvatarPackPaletteSpec[] | undefined;
+  readonly order?: number | undefined;
+}
+
+export const avatarPackExtensionPoint = createExtensionPoint<AgentAvatarPackSpec>({
+  id: 'coordination.avatarPack',
+  capability: ['ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
+});
+
+export type CoordinationEventCategory =
+  | 'lifecycle'
+  | 'messages'
+  | 'attention'
+  | 'workspace'
+  | 'state'
+  | 'recipes'
+  | (string & {});
+
+export interface CoordinationEventFormatterContext {
+  readonly type: string;
+  readonly data: Readonly<Record<string, unknown>>;
+  /** Optional message lookup so formatters can resolve message-linked context. */
+  readonly messageById?: ReadonlyMap<string, CoordMessageDto> | undefined;
+}
+
+export interface CoordinationEventFormatterSpec {
+  readonly id: string;
+  readonly category: CoordinationEventCategory;
+  readonly match: (type: string) => boolean;
+  readonly title: (ctx: CoordinationEventFormatterContext) => string;
+  readonly summary?: ((ctx: CoordinationEventFormatterContext) => string | undefined) | undefined;
+  readonly order?: number | undefined;
+}
+
+export const coordinationEventFormatterExtensionPoint = createExtensionPoint<CoordinationEventFormatterSpec>({
+  id: 'coordination.journal.formatter',
+  capability: ['ui:contribute'],
+  dedupeById: true,
+  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
+});
+
 export const ExtensionPoints = {
   inspectorPanel: inspectorPanelExtensionPoint,
   paneTemplate: paneTemplateExtensionPoint,
@@ -219,4 +382,8 @@ export const ExtensionPoints = {
   keybinding: keybindingExtensionPoint,
   action: actionContributionExtensionPoint,
   changeExtractor: changeExtractorExtensionPoint,
+  crewWorld: crewWorldExtensionPoint,
+  crewBadge: crewBadgeExtensionPoint,
+  avatarPack: avatarPackExtensionPoint,
+  coordinationEventFormatter: coordinationEventFormatterExtensionPoint,
 } as const;

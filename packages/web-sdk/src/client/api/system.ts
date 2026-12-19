@@ -24,7 +24,13 @@ export interface SystemApi {
   fsDirs(path?: string): Promise<FsDirsResponse>;
   /** Create a folder inside `parent` (defaulting to the server cwd) and return its listing. */
   fsMkdir(opts: { parent?: string; name: string }): Promise<FsDirsResponse>;
-  fsFiles(opts: { cwd: string; workspaceId?: string; q?: string; limit?: number }): Promise<FsFilesResponse>;
+  fsFiles(opts: {
+    cwd: string;
+    workspaceId?: string;
+    q?: string;
+    limit?: number;
+    includeDirs?: boolean;
+  }): Promise<FsFilesResponse>;
 }
 
 export function createSystemApi(transport: HttpTransport): SystemApi {
@@ -42,6 +48,7 @@ export function createSystemApi(transport: HttpTransport): SystemApi {
           workspaceId: opts.workspaceId,
           q: opts.q,
           limit: opts.limit,
+          includeDirs: opts.includeDirs,
         })}`,
       ),
   };

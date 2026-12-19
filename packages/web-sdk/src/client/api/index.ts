@@ -11,6 +11,7 @@ import { type AdapterApi, createAdapterApi } from './adapters.ts';
 import { type AttachmentsApi, createAttachmentsApi } from './attachments.ts';
 import { type AttentionApi, createAttentionApi } from './attention.ts';
 import { type AuthApi, createAuthApi } from './auth.ts';
+import { type CoordinationApi, createCoordinationApi } from './coordination.ts';
 import {
   createEventsApi,
   type EventStreamHandlers,
@@ -28,12 +29,33 @@ import { type BootstrapResponse, createSystemApi, type SystemApi } from './syste
 import { createWorkspaceApi, type WorkspaceApi } from './workspaces.ts';
 
 export type {
+  CatalogCostTier,
+  CatalogProfileDto,
+  CoordCapsDto,
+  CoordChannelSummaryDto,
+  CoordIntegrateResultDto,
+  CoordinationMatchInput,
+  CoordinationParticipantDetail,
+  CoordinationRunSnapshot,
+  CoordJournalEventDto,
+  CoordMessageDto,
+  CoordParticipantDto,
+  CoordRunDto,
+  CoordRunState,
+  CoordStateEntryDto,
+  CoordWorkspaceDiffDto,
+  CoordWorkspaceDto,
+  DiscoveredCatalogAdapterDto,
+  UpsertCatalogProfileRequest,
+} from './coordination.ts';
+export type {
   AdapterApi,
   AttachmentsApi,
   AttentionApi,
   AuthApi,
   BootstrapResponse,
   ClientOptions,
+  CoordinationApi,
   EventStream,
   EventStreamHandlers,
   EventStreamOptions,
@@ -56,6 +78,7 @@ export {
   createAttachmentsApi,
   createAttentionApi,
   createAuthApi,
+  createCoordinationApi,
   createEventsApi,
   createFilesApi,
   createGitApi,
@@ -81,6 +104,7 @@ export interface WireClient
   extends AuthApi,
     Omit<SystemApi, 'bootstrap'>,
     AdapterApi,
+    CoordinationApi,
     WorkspaceApi,
     PaneApi,
     AttachmentsApi,
@@ -124,6 +148,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
     ...createAuthApi(transport),
     ...system,
     ...createAdapterApi(transport),
+    ...createCoordinationApi(transport),
     ...createWorkspaceApi(transport),
     ...createPaneApi(transport),
     ...createAttachmentsApi(transport),

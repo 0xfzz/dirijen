@@ -12,6 +12,9 @@ export interface ScopeSnapshot {
   readonly paneId?: string | undefined;
   readonly paneSlotIndex?: number | undefined;
   readonly sessionId?: string | undefined;
+  readonly runId?: string | undefined;
+  readonly participantId?: string | undefined;
+  readonly channelSlug?: string | undefined;
   readonly surface?: string | undefined;
   readonly targetId?: string | undefined;
   readonly meta?: Readonly<Record<string, unknown>> | undefined;
@@ -62,6 +65,18 @@ export interface InspectorCapability {
   isOpen(): boolean;
 }
 
+export interface ShellActionCapability {
+  openInspectorPanel(panelId: string): void;
+  openSessions(sessionIds: readonly string[]): void;
+  openSessionsInSplit(sessionIds: readonly string[]): void;
+  openSettingsSection(section: string): void;
+  focusComposer(): void;
+  insertComposerMention(
+    kind: 'agent-profile' | 'agent-session',
+    payload: { readonly profileId?: string; readonly sessionId?: string; readonly label?: string },
+  ): void;
+}
+
 export const TextBufferCapabilityToken = defineCapability<TextBufferCapability>(
   'dirijen.textBuffer',
   'Focused text input / composer draft buffer',
@@ -78,12 +93,17 @@ export const InspectorCapabilityToken = defineCapability<InspectorCapability>(
   'dirijen.inspector',
   'Right-hand inspector panel controls',
 );
+export const ShellActionCapabilityToken = defineCapability<ShellActionCapability>(
+  'dirijen.shellActions',
+  'Narrow host action port for opening panels/sessions/settings and inserting composer mentions',
+);
 
 export const StandardCapabilities = {
   TextBuffer: TextBufferCapabilityToken,
   TranscriptViewport: TranscriptViewportCapabilityToken,
   PaneGrid: PaneGridCapabilityToken,
   Inspector: InspectorCapabilityToken,
+  ShellActions: ShellActionCapabilityToken,
 } as const;
 
 interface CapabilityEntry<T = unknown> {

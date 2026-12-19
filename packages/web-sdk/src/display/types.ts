@@ -42,6 +42,12 @@ export type DisplayDomain =
   | 'settings.harness'
   | 'settings.plugin'
   | 'log.entry'
+  | 'coordination.participant'
+  | 'coordination.message'
+  | 'coordination.run'
+  | 'coordination.state'
+  | 'coordination.channel'
+  | 'coordination.workspace'
   | `plugin.${string}`;
 
 /** Where the unit will be rendered; lets one translator specialise per surface. */
@@ -53,7 +59,9 @@ export type DisplaySurface =
   | 'file-preview'
   | 'modal'
   | 'toast'
-  | 'status-bar';
+  | 'status-bar'
+  | 'crew-stage'
+  | 'crew-dock';
 
 export type DisplayTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 

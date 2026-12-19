@@ -8,7 +8,10 @@
  */
 export * from './adapters.ts';
 export * from './api.ts';
+export * from './coordination.ts';
+export * from './coordination-mentions.ts';
 export * from './file-kind.ts';
 export * from './git-types.ts';
 export * from './plugins.ts';
+export * from './prompt-block.ts';
 export * from './prompt-reference.ts';

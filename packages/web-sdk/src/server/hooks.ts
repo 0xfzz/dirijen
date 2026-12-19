@@ -14,6 +14,15 @@
  * UI overrides, so "user plugins run before built-ins" holds everywhere.
  */
 
+import type {
+  CatalogProfileDto,
+  CoordMessageDto,
+  CoordParticipantDto,
+  CoordRunDto,
+  CoordStateEntryDto,
+  CoordWorkspaceDto,
+} from '../contracts/coordination.ts';
+
 export type HookName =
   | 'session.beforeCreate'
   | 'session.afterCreate'
@@ -98,6 +107,27 @@ export type HookName =
   | 'adapter.afterIntegrationInstall'
   | 'messages.beforeRespond'
   | 'events.onPublish'
+  | 'coord.beforeSpawn'
+  | 'coord.afterSpawn'
+  | 'coord.beforeMessage'
+  | 'coord.afterMessage'
+  | 'coord.beforeIntegrate'
+  | 'coord.afterIntegrate'
+  | 'coord.onSettled'
+  | 'coord.beforeCancel'
+  | 'coord.afterCancel'
+  | 'coord.beforeEscalate'
+  | 'coord.beforeRunCreate'
+  | 'coord.afterRunCreate'
+  | 'coord.onRunClosed'
+  | 'coord.beforeStateWrite'
+  | 'coord.afterStateWrite'
+  | 'coord.beforeStateDelete'
+  | 'coord.afterStateDelete'
+  | 'coord.beforeCatalogUpsert'
+  | 'coord.afterCatalogUpsert'
+  | 'coord.beforeCatalogRemove'
+  | 'coord.afterCatalogRemove'
   // Plugin-owned hooks are namespaced as `plugin.<id>.<event>`.
   | `plugin.${string}`;
 
@@ -231,6 +261,92 @@ export interface HookPayloadMap {
     references?: unknown[];
     context?: string;
   };
+  'coord.beforeSpawn': {
+    input: Record<string, unknown>;
+    resolved: {
+      profileId?: string;
+      adapterId: string;
+      model: string | null;
+      costTier: string;
+      effort?: string;
+    };
+    rootId: string;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.afterSpawn': { participant: CoordParticipantDto };
+  'coord.beforeMessage': { input: Record<string, unknown>; cancel?: boolean; reason?: string };
+  'coord.afterMessage': { message: CoordMessageDto };
+  'coord.beforeIntegrate': {
+    participant: CoordParticipantDto;
+    lease: CoordWorkspaceDto;
+    strategy: string;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.afterIntegrate': {
+    participant: CoordParticipantDto;
+    lease: CoordWorkspaceDto;
+    strategy: string;
+    status: string;
+  };
+  'coord.onSettled': {
+    participant: CoordParticipantDto;
+    source: 'explicit_cli' | 'implicit_turn_end' | 'error' | 'timeout' | 'cancel';
+  };
+  'coord.beforeCancel': {
+    participant: CoordParticipantDto;
+    reason?: string;
+    cascade?: boolean;
+    cancel?: boolean;
+  };
+  'coord.afterCancel': { participant: CoordParticipantDto; reason?: string };
+  'coord.beforeEscalate': {
+    participant: CoordParticipantDto;
+    request: unknown;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.beforeRunCreate': {
+    input: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.afterRunCreate': { run: CoordRunDto };
+  'coord.onRunClosed': { run: CoordRunDto };
+  'coord.beforeStateWrite': {
+    rootId: string;
+    key: string;
+    value: unknown;
+    updatedBy?: string;
+    expectedVersion?: number;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.afterStateWrite': { entry: CoordStateEntryDto };
+  'coord.beforeStateDelete': {
+    rootId: string;
+    key: string;
+    expectedVersion?: number;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.afterStateDelete': { rootId: string; key: string; deleted: boolean };
+  'coord.beforeCatalogUpsert': {
+    id: string;
+    body: Record<string, unknown>;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.afterCatalogUpsert': { entry: CatalogProfileDto };
+  'coord.beforeCatalogRemove': {
+    id: string;
+    scope?: string;
+    cwd?: string;
+    cancel?: boolean;
+    reason?: string;
+  };
+  'coord.afterCatalogRemove': { id: string; removed: boolean };
 }
 
 export type HookPayloadFor<K extends HookName> = K extends keyof HookPayloadMap ? HookPayloadMap[K] : unknown;

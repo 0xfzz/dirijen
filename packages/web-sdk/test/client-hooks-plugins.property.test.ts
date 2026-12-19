@@ -451,6 +451,7 @@ test('client/plugins/*: actions, change-extractors, command-bus, composer, scope
   assert.equal(sidebarViewExtensionPoint.resolved().length, 2);
   dSb1();
   dSb2();
+  const baseFpLen = filePreviewerExtensionPoint.resolved().length;
   const dFp1 = filePreviewerExtensionPoint.contribute({
     id: 'fp1',
     priority: 1,
@@ -461,7 +462,7 @@ test('client/plugins/*: actions, change-extractors, command-bus, composer, scope
     priority: 2,
     spec: { id: 'fp2', wantsText: false, supports: () => true, render: () => null },
   });
-  assert.equal(filePreviewerExtensionPoint.resolved().length, 2);
+  assert.equal(filePreviewerExtensionPoint.resolved().length, baseFpLen + 2);
   dFp1();
   dFp2();
   const dCi1 = composerInterceptorExtensionPoint.contribute({
