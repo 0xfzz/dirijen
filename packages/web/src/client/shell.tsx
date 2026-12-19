@@ -1,9 +1,12 @@
-import type { Session, Workspace } from '@dirijen/web-sdk';
+import { MAX_WORKSPACE_PANE_SESSIONS, type Session, type Workspace } from '@dirijen/web-sdk';
 import {
   InspectorCapabilityToken,
   provideScopedCapability,
   registerCommand,
+  resolveScopedCapability,
+  ShellActionCapabilityToken,
   type ShellLayout,
+  TextBufferCapabilityToken,
   updateHostStoreState,
 } from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
@@ -13,6 +16,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Group, Panel, useGroupRef } from 'react-resizable-panels';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
 import { ResizeHandle } from './components/resize-handle.tsx';
+import { toggleCrewStripVisible } from './coordination/lifecycle/preferences.ts';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
@@ -25,6 +29,7 @@ import {
   useShellShortcuts,
   useShellTitle,
 } from './hooks/use-shell-effects.ts';
+import { requestComposerMention } from './lib/composer-mention.ts';
 import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
 import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
 import { useInspectorPanelRegistry } from './panels/registry.tsx';
@@ -42,7 +47,12 @@ import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-in
 import { toggleSessionArchive } from './thread/controls/archive.ts';
 import { refusalOf } from './thread/controls/refusal.tsx';
 import type { NewSessionDraft } from './thread/onboarding-state.tsx';
-import { resolveGridSlots } from './thread/panes.ts';
+import {
+  defaultTemplateForCount,
+  openWorkspacePaneState,
+  paneNameFromSessions,
+  resolveGridSlots,
+} from './thread/panes.ts';
 import type { PaneThreadSnapshot } from './thread/session-pane.tsx';
 import { type PaneActions, ThreadPane } from './thread/thread-pane.tsx';
 
@@ -338,6 +348,17 @@ export function Shell({
       ),
       registerCommand(
         {
+          id: 'crew.toggleStrip',
+          title: 'Toggle agent strip',
+          category: 'Agents',
+          handler: () => {
+            toggleCrewStripVisible();
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 42 },
+      ),
+      registerCommand(
+        {
           id: 'inspector.close',
           title: 'Close inspector panel',
           category: 'Inspector',
@@ -387,8 +408,8 @@ export function Shell({
   const openSessionsDrawer = useCallback((): void => {
     if (compact) {
       setDetailOpen(false);
-      setDetailMaximized(false);
     }
+    setDetailMaximized(false);
     setSessionsOpen(true);
   }, [compact]);
 
@@ -398,6 +419,24 @@ export function Shell({
       focusSearchSignal.emit();
     });
   }, [openSessionsDrawer]);
+
+  const prevPanelsOpenRef = useRef({ sessionsOpen, detailOpen });
+  useEffect(() => {
+    const prev = prevPanelsOpenRef.current;
+    prevPanelsOpenRef.current = { sessionsOpen, detailOpen };
+    const closedSidebar = prev.sessionsOpen && !sessionsOpen;
+    const closedDetail = prev.detailOpen && !detailOpen;
+    if (!closedSidebar && !closedDetail) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && active.isConnected) return;
+      const target =
+        document.querySelector<HTMLElement>('[data-ui="composer-input"]') ??
+        document.getElementById('main-content') ??
+        document.querySelector<HTMLElement>('[data-ui="main-pane"]');
+      target?.focus({ preventScroll: true });
+    });
+  }, [detailOpen, sessionsOpen]);
 
   const toggleSidebarShortcut = useCallback(() => {
     if (sessionsOpen) {
@@ -576,6 +615,73 @@ export function Shell({
     removePane: sessionsState.removePane,
   });
 
+  useEffect(() => {
+    const openSessionsInSplit = (sessionIds: readonly string[]): void => {
+      const valid = sessionIds.filter((id) => sessionById.has(id));
+      if (valid.length === 0) return;
+      if (valid.length === 1) {
+        paneManager.handleOpenInPane(valid[0] as string);
+        return;
+      }
+      if (valid.length > MAX_WORKSPACE_PANE_SESSIONS) {
+        toast.push(`Opening the first ${MAX_WORKSPACE_PANE_SESSIONS} sessions in split panes.`, 'info');
+      }
+      const limited = valid.slice(0, MAX_WORKSPACE_PANE_SESSIONS);
+      const members = limited
+        .map((id) => sessionById.get(id))
+        .filter((entry): entry is Session => entry !== undefined);
+      void client
+        .createPane({
+          name: paneNameFromSessions(members),
+          sessionIds: limited,
+          settings: {
+            template: defaultTemplateForCount(limited.length),
+            slots: limited,
+          },
+        })
+        .then((created) => {
+          sessionsState.upsertPane(created);
+          commitPaneState(openWorkspacePaneState(created, new Set(sessionById.keys()), limited[0]));
+        })
+        .catch((error: unknown) => {
+          toast.push(refusalOf(error).message, 'destructive');
+        });
+    };
+    return provideScopedCapability(
+      ShellActionCapabilityToken,
+      {},
+      {
+        openInspectorPanel: (panelId) => {
+          inspectorStateRef.current = { open: true, tab: panelId as InspectorTab };
+          openDetailDrawer(panelId as InspectorTab);
+        },
+        openSessions: (sessionIds) => {
+          const first = sessionIds[0];
+          if (first !== undefined) onSelect(first);
+        },
+        openSessionsInSplit,
+        openSettingsSection: (section) => {
+          setSettingsDialog({ open: true, tab: section as SettingsSectionId });
+        },
+        focusComposer: () => {
+          resolveScopedCapability(TextBufferCapabilityToken)?.focus();
+        },
+        insertComposerMention: (kind, payload) => {
+          requestComposerMention(kind, payload);
+        },
+      },
+    );
+  }, [
+    client,
+    commitPaneState,
+    onSelect,
+    openDetailDrawer,
+    paneManager.handleOpenInPane,
+    sessionById,
+    sessionsState.upsertPane,
+    toast,
+  ]);
+
   const handleCreateNamedPaneForActiveSession = useCallback(() => {
     paneManager.openCreatePaneDialog();
   }, [paneManager.openCreatePaneDialog]);
@@ -598,6 +704,7 @@ export function Shell({
       onResetSizes: paneManager.handleResetSizes,
       onToggleMaximizePane: paneManager.handleToggleMaximizePane,
       onToggleSessions: toggleSessions,
+      onSelectSession: (id) => onSelect(id),
       onTogglePanel: toggleDetailTab,
       onDeleteSession: (target) => setDeleteTarget(target),
       onFocusPane: paneManager.handleFocusPane,
@@ -607,6 +714,7 @@ export function Shell({
     }),
     [
       handleCreateNamedPaneForActiveSession,
+      onSelect,
       paneManager.handleAssignSlotSession,
       paneManager.handleClearSlot,
       paneManager.handleChangeTemplate,
@@ -913,8 +1021,9 @@ export function Shell({
                           const cur = api.getLayout();
                           const s = cur[PANEL_IDS.sessions] ?? DEFAULT_SIZES.sessions;
                           const m = cur[PANEL_IDS.main] ?? 50;
-                          const nextS = clamp(s + deltaPct, 14, 34);
-                          const nextM = Math.max(20, m - (nextS - s));
+                          const maxS = Math.min(34, s + m - 20);
+                          const nextS = clamp(s + deltaPct, 14, Math.max(14, maxS));
+                          const nextM = m - (nextS - s);
                           const updated = { ...cur, [PANEL_IDS.sessions]: nextS, [PANEL_IDS.main]: nextM };
                           api.setLayout(updated);
                           rememberLayout(updated);
@@ -948,8 +1057,9 @@ export function Shell({
                           const cur = api.getLayout();
                           const d = cur[PANEL_IDS.detail] ?? DEFAULT_SIZES.detail;
                           const m = cur[PANEL_IDS.main] ?? 50;
-                          const nextD = clamp(d - deltaPct, 20, 72);
-                          const nextM = Math.max(20, m - (nextD - d));
+                          const maxD = Math.min(72, d + m - 20);
+                          const nextD = clamp(d - deltaPct, 20, Math.max(20, maxD));
+                          const nextM = m - (nextD - d);
                           const updated = { ...cur, [PANEL_IDS.detail]: nextD, [PANEL_IDS.main]: nextM };
                           api.setLayout(updated);
                           rememberLayout(updated);

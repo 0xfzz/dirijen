@@ -1,3 +1,4 @@
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code and transcript regions are keyboard reachable
 import {
   type Block,
   findReferenceTokenIndex,
@@ -5,6 +6,7 @@ import {
   type MessagePromptReference,
   type MessageSessionMention,
 } from '@dirijen/web-sdk';
+import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   AttachmentStrip,
   Badge,
@@ -29,11 +31,16 @@ import {
   ChatCircle,
   CircleNotch,
   Code,
+  FolderSimple,
   GitDiff,
   Info,
 } from '@phosphor-icons/react';
 import { memo, useEffect, useState } from 'react';
 import { findSessionMentionTokens, sessionMentionToken } from '../composer/completion-logic.ts';
+import { CoordinationStoryStripConnected } from '../coordination/lifecycle/crew-story-strip.tsx';
+import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
+import { CoordinationTargetChips } from '../coordination/message-target-chips.tsx';
+import { parseCoordinationWakeup } from '../coordination/wakeup-notice.tsx';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { displayModelName } from '../lib/live-values.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
@@ -224,17 +231,23 @@ function PromptReferencesStrip({ references }: { references: readonly MessagePro
   return (
     <div
       data-ui="message-prompt-references"
-      className="flex max-w-full flex-wrap items-center justify-end gap-1.5"
+      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
     >
       {references.map((ref) => {
         const suffix = promptReferenceRangeSuffix(ref.range);
-        const displayLabel = ref.relPath ? `${ref.relPath}${suffix}` : ref.name;
+        const rawDisplayLabel = ref.relPath ? `${ref.relPath}${suffix}` : ref.name;
+        const displayLabel =
+          ref.kind === 'directory' && !rawDisplayLabel.endsWith('/')
+            ? `${rawDisplayLabel}/`
+            : rawDisplayLabel;
         const snippetLines = ref.snippet ? ref.snippet.split('\n').length : 0;
         const icon =
           ref.kind === 'git-diff' ? (
             <GitDiff size={13} className="shrink-0 text-warning" aria-hidden="true" />
           ) : ref.kind === 'selection' ? (
             <Code size={13} className="shrink-0 text-primary" aria-hidden="true" />
+          ) : ref.kind === 'directory' ? (
+            <FolderSimple size={13} className="shrink-0 text-primary/80" aria-hidden="true" />
           ) : (
             renderFileGlyph(
               { name: promptReferenceLeaf(ref.path || ref.name) },
@@ -245,29 +258,27 @@ function PromptReferencesStrip({ references }: { references: readonly MessagePro
 
         return (
           <Popover key={ref.id}>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                data-ui="message-prompt-reference"
-                title={ref.detail}
-                className="h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 text-ui-xs font-normal text-foreground shadow-elev-1 hover:bg-muted/60"
-              >
-                {icon}
-                <span className="max-w-64 truncate font-mono font-medium text-foreground">
-                  {displayLabel}
-                </span>
-                {ref.context ? (
-                  <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
-                    {ref.context}
-                  </Badge>
-                ) : snippetLines > 1 ? (
-                  <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
-                    {snippetLines}L
-                  </Badge>
-                ) : null}
-              </Button>
+            <PopoverTrigger
+              type="button"
+              variant="outline"
+              size="xs"
+              data-ui="message-prompt-reference"
+              title={ref.detail}
+              className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
+            >
+              {icon}
+              <span className="min-w-0 max-w-full truncate font-mono font-medium text-foreground">
+                {displayLabel}
+              </span>
+              {ref.context ? (
+                <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                  {ref.context}
+                </Badge>
+              ) : snippetLines > 1 ? (
+                <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                  {snippetLines}L
+                </Badge>
+              ) : null}
             </PopoverTrigger>
             <PopoverContent side="top" align="end" className="w-[min(26rem,calc(100vw-24px))] p-3">
               <div className="space-y-2">
@@ -277,7 +288,9 @@ function PromptReferencesStrip({ references }: { references: readonly MessagePro
                       ? 'Code selection'
                       : ref.kind === 'git-diff'
                         ? 'Git diff'
-                        : 'File'}
+                        : ref.kind === 'directory'
+                          ? 'Folder'
+                          : 'File'}
                   </Badge>
                   {ref.context ? (
                     <Badge variant="outline" size="sm" className="font-mono text-ui-2xs">
@@ -289,12 +302,18 @@ function PromptReferencesStrip({ references }: { references: readonly MessagePro
                   {displayLabel}
                 </div>
                 {ref.snippet ? (
-                  <pre className="max-h-60 overflow-auto rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground">
+                  <pre
+                    data-no-swipe="true"
+                    tabIndex={0}
+                    className="max-h-60 overflow-auto overscroll-contain rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground [overflow-wrap:anywhere]"
+                  >
                     {ref.snippet}
                   </pre>
                 ) : (
                   <div className="text-ui-xs text-muted-foreground">
-                    Referenced file path attached to prompt.
+                    {ref.kind === 'directory'
+                      ? 'Referenced folder path attached to prompt.'
+                      : 'Referenced file path attached to prompt.'}
                   </div>
                 )}
               </div>
@@ -310,7 +329,7 @@ function SessionMentionsStrip({ mentions }: { mentions: readonly MessageSessionM
   return (
     <div
       data-ui="message-session-mentions"
-      className="flex max-w-full flex-wrap items-center justify-end gap-1.5"
+      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
     >
       {mentions.map((mention) => (
         <Button
@@ -322,10 +341,10 @@ function SessionMentionsStrip({ mentions }: { mentions: readonly MessageSessionM
           data-session-id={mention.sessionId}
           title={`Open session ${mention.title} (${mention.sessionId})`}
           onClick={() => navigate({ kind: 'session', sessionId: mention.sessionId })}
-          className="h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 text-ui-xs font-normal text-foreground shadow-elev-1 hover:bg-muted/60"
+          className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border/80 bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
         >
           <ChatCircle size={13} className="shrink-0 text-info" aria-hidden="true" />
-          <span className="max-w-56 truncate font-medium text-foreground">{mention.title}</span>
+          <span className="min-w-0 max-w-full truncate font-medium text-foreground">{mention.title}</span>
           {mention.adapterId ? (
             <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
               {mention.adapterId}
@@ -344,6 +363,8 @@ export const MessageRow = memo(function MessageRow({
   message: Message;
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
 }) {
+  const touchOrCompact = useTouchOrCompact();
+  const crewPreferences = useCrewPreferences();
   const isUser = message.role === 'user';
   const isSubagent = message.agentId !== undefined;
 
@@ -353,10 +374,19 @@ export const MessageRow = memo(function MessageRow({
   const hasSessionMentions = sessionMentions.length > 0;
   const promptReferences = message.promptReferences ?? [];
   const hasPromptReferences = promptReferences.length > 0;
+  const coordinationTargets = message.coordinationTargets ?? [];
+  const hasCoordinationTargets = coordinationTargets.length > 0;
   const hideSyntheticBody =
-    isUser && (hasAttachments || hasSessionMentions || hasPromptReferences) && message.syntheticText === true;
+    isUser &&
+    (hasAttachments || hasSessionMentions || hasPromptReferences || hasCoordinationTargets) &&
+    message.syntheticText === true;
 
   const plainText = messagePlainText(message);
+  const coordinationWakeup =
+    isUser && !hasAttachments && !hasSessionMentions && !hasPromptReferences && !hasCoordinationTargets
+      ? parseCoordinationWakeup(plainText)
+      : null;
+  if (coordinationWakeup !== null && crewPreferences.storyStrip === 'hidden') return null;
   const inlineSessionTokens = isUser && !hideSyntheticBody ? findSessionMentionTokens(plainText) : [];
   const nonInlineSessionMentions =
     inlineSessionTokens.length === 0
@@ -375,7 +405,8 @@ export const MessageRow = memo(function MessageRow({
           return tok === '' || findReferenceTokenIndex(plainText, tok) < 0;
         });
   const showStripMentions =
-    isUser && (nonInlineSessionMentions.length > 0 || nonInlinePromptReferences.length > 0);
+    isUser &&
+    (nonInlineSessionMentions.length > 0 || nonInlinePromptReferences.length > 0 || hasCoordinationTargets);
   const trailingBlock = message.blocks.at(-1);
   const trailingUsage =
     !isUser && trailingBlock !== undefined && trailingBlock.type === 'usage' ? trailingBlock : null;
@@ -395,7 +426,11 @@ export const MessageRow = memo(function MessageRow({
       data-role={message.role}
       data-agent-id={message.agentId ?? undefined}
       style={MESSAGE_ROW_STYLE}
-      className={isUser ? 'group flex min-w-0 justify-end' : 'group flex min-w-0 justify-start'}
+      className={
+        isUser && coordinationWakeup === null
+          ? 'group flex min-w-0 justify-end'
+          : 'group flex min-w-0 justify-start'
+      }
     >
       <DisplayTarget
         input={{
@@ -407,146 +442,181 @@ export const MessageRow = memo(function MessageRow({
           context: { message, compact: false },
         }}
         fallback={
-          <div
-            className={[
-              'min-w-0',
-              isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
-              isSubagent ? 'border-l-2 border-border pl-3' : '',
-            ].join(' ')}
-          >
-            {isSubagent ? (
-              <div className="mb-1 flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
-                <Badge variant="outline">Agent</Badge>
-                <span className="truncate font-mono">{message.agentId}</span>
-              </div>
-            ) : null}
-
-            {showStripMentions ? (
-              <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
-                {nonInlineSessionMentions.length > 0 ? (
-                  <SessionMentionsStrip mentions={nonInlineSessionMentions} />
-                ) : null}
-                {nonInlinePromptReferences.length > 0 ? (
-                  <PromptReferencesStrip references={nonInlinePromptReferences} />
-                ) : null}
-              </div>
-            ) : null}
-
-            {hasAttachments ? (
-              <AttachmentStrip
-                variant="transcript"
-                align={isUser ? 'end' : 'start'}
-                resolveUrl={resolveAttachmentUrl}
-                className="max-w-full"
-                items={attachments.map((att, index) => ({
-                  key: att.id ?? `${message.id}-att-${index}`,
-                  name: att.name,
-                  mediaType: att.mediaType,
-                  size: att.size,
-                  previewUrl:
-                    att.previewUrl ??
-                    (att.uri?.startsWith('data:') || att.uri?.startsWith('http') ? att.uri : undefined),
-                }))}
+          coordinationWakeup !== null ? (
+            <div className="w-full min-w-0">
+              <CoordinationStoryStripConnected
+                messageId={message.id}
+                wakeup={coordinationWakeup}
+                at={message.at}
+                sessionId={message.sessionId}
               />
-            ) : null}
+            </div>
+          ) : (
+            <div
+              className={[
+                'min-w-0',
+                isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
+                isSubagent ? 'border-l-2 border-border pl-3' : '',
+              ].join(' ')}
+            >
+              {isSubagent ? (
+                <div className="mb-1 flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
+                  <Badge variant="outline">Agent</Badge>
+                  <span className="truncate font-mono">{message.agentId}</span>
+                </div>
+              ) : null}
 
-            {hideSyntheticBody ? null : (
-              <div
-                className={
-                  isUser
-                    ? 'min-w-0 max-w-full space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-elev-1'
-                    : 'min-w-0 max-w-full space-y-2.5'
-                }
-              >
-                {message.blocks.length === 0 ? (
-                  <div className="text-ui-sm text-muted-foreground">(empty message)</div>
-                ) : isUser || segments === null ? (
-                  message.blocks.map((block, index) => (
-                    <BlockView
-                      // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
-                      key={index}
-                      block={block}
-                      plain
-                      startedAt={message.at}
-                      sessionId={message.sessionId}
-                      sessionMentions={hasSessionMentions ? sessionMentions : undefined}
-                      promptReferences={hasPromptReferences ? promptReferences : undefined}
-                    />
-                  ))
-                ) : (
-                  segments.map((seg) =>
-                    seg.kind === 'activity_group' ? (
-                      <ActivityGroup
-                        key={`grp-${seg.startIndex}`}
-                        blocks={seg.blocks}
-                        diffsByToolId={diffsByToolId}
-                        startedAt={message.at}
-                        sessionId={message.sessionId}
-                      />
-                    ) : (
+              {hasAttachments ? (
+                <AttachmentStrip
+                  variant="transcript"
+                  align={isUser ? 'end' : 'start'}
+                  resolveUrl={resolveAttachmentUrl}
+                  className="max-w-full"
+                  items={attachments.map((att, index) => ({
+                    key: att.id ?? `${message.id}-att-${index}`,
+                    name: att.name,
+                    mediaType: att.mediaType,
+                    size: att.size,
+                    previewUrl:
+                      att.previewUrl ??
+                      (att.uri?.startsWith('data:') || att.uri?.startsWith('http') ? att.uri : undefined),
+                  }))}
+                />
+              ) : null}
+
+              {hideSyntheticBody && !showStripMentions ? null : (
+                <div
+                  className={
+                    isUser
+                      ? 'min-w-0 max-w-full space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-elev-1'
+                      : 'min-w-0 max-w-full space-y-2.5'
+                  }
+                >
+                  {showStripMentions ? (
+                    <div
+                      data-ui="message-context-strip"
+                      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
+                    >
+                      {nonInlineSessionMentions.length > 0 ? (
+                        <SessionMentionsStrip mentions={nonInlineSessionMentions} />
+                      ) : null}
+                      {nonInlinePromptReferences.length > 0 ? (
+                        <PromptReferencesStrip references={nonInlinePromptReferences} />
+                      ) : null}
+                      {hasCoordinationTargets ? (
+                        <CoordinationTargetChips
+                          sessionId={message.sessionId}
+                          targets={coordinationTargets}
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {hideSyntheticBody ? null : message.blocks.length === 0 ? (
+                    <div className="text-ui-sm text-muted-foreground">(empty message)</div>
+                  ) : isUser || segments === null ? (
+                    message.blocks.map((block, index) => (
                       <BlockView
-                        key={`blk-${seg.startIndex}`}
-                        block={seg.block}
-                        linkedDiffs={
-                          seg.block.type === 'tool_call' ? diffsByToolId.get(seg.block.id) : undefined
-                        }
+                        // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
+                        key={index}
+                        block={block}
+                        plain
                         startedAt={message.at}
                         sessionId={message.sessionId}
+                        sessionMentions={hasSessionMentions ? sessionMentions : undefined}
+                        promptReferences={hasPromptReferences ? promptReferences : undefined}
                       />
-                    ),
-                  )
-                )}
-              </div>
-            )}
+                    ))
+                  ) : (
+                    segments.map((seg) =>
+                      seg.kind === 'activity_group' ? (
+                        <ActivityGroup
+                          key={`grp-${seg.startIndex}`}
+                          blocks={seg.blocks}
+                          diffsByToolId={diffsByToolId}
+                          startedAt={message.at}
+                          sessionId={message.sessionId}
+                        />
+                      ) : (
+                        <BlockView
+                          key={`blk-${seg.startIndex}`}
+                          block={seg.block}
+                          linkedDiffs={
+                            seg.block.type === 'tool_call' ? diffsByToolId.get(seg.block.id) : undefined
+                          }
+                          startedAt={message.at}
+                          sessionId={message.sessionId}
+                        />
+                      ),
+                    )
+                  )}
+                </div>
+              )}
 
-            {!isUser && (plainText !== '' || timeText !== '' || detailsTooltip !== '') ? (
-              <div className="mt-1.5 flex items-center gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
-                {plainText !== '' ? (
-                  <CopyButton
-                    text={plainText}
-                    label="Copy message"
-                    iconSize={12}
-                    className="h-6 px-1.5 text-subtle-foreground"
-                  />
-                ) : null}
-                {cleanModel !== null ? <span>{cleanModel}</span> : null}
-                {timeText !== '' ? <span>{timeText}</span> : null}
-                {detailsTooltip !== '' ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="Turn usage metrics"
-                        className="size-5 text-subtle-foreground hover:text-foreground"
-                      >
-                        <Info size={12} aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{detailsTooltip}</TooltipContent>
-                  </Tooltip>
-                ) : null}
-              </div>
-            ) : isUser && (timeText !== '' || (plainText !== '' && !hideSyntheticBody)) ? (
-              <div className="mt-1 flex items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
-                {plainText !== '' && !hideSyntheticBody ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Reuse prompt in composer"
-                    title="Reuse in composer"
-                    onClick={() => loadPromptInComposer(plainText)}
-                    className="size-6 text-subtle-foreground hover:text-foreground"
-                  >
-                    <ArrowBendUpLeft size={12} aria-hidden="true" />
-                  </Button>
-                ) : null}
-                {timeText !== '' ? <span>{timeText}</span> : null}
-              </div>
-            ) : null}
-          </div>
+              {!isUser && (plainText !== '' || timeText !== '' || detailsTooltip !== '') ? (
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+                  {plainText !== '' ? (
+                    <CopyButton
+                      text={plainText}
+                      label="Copy message"
+                      iconSize={12}
+                      className="h-6 px-1.5 text-subtle-foreground touch-or-compact:size-11"
+                    />
+                  ) : null}
+                  {cleanModel !== null ? <span>{cleanModel}</span> : null}
+                  {timeText !== '' ? <span>{timeText}</span> : null}
+                  {detailsTooltip !== '' ? (
+                    touchOrCompact ? (
+                      <Popover>
+                        <PopoverTrigger
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Turn usage metrics"
+                          className="size-5 text-subtle-foreground touch-or-compact:size-11 hover:text-foreground"
+                        >
+                          <Info size={12} aria-hidden="true" />
+                        </PopoverTrigger>
+                        <PopoverContent side="top" className="w-auto max-w-xs px-2.5 py-1.5 text-ui-xs">
+                          {detailsTooltip}
+                        </PopoverContent>
+                      </Popover>
+                    ) : (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Turn usage metrics"
+                            className="size-5 text-subtle-foreground hover:text-foreground"
+                          >
+                            <Info size={12} aria-hidden="true" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{detailsTooltip}</TooltipContent>
+                      </Tooltip>
+                    )
+                  ) : null}
+                </div>
+              ) : isUser && (timeText !== '' || (plainText !== '' && !hideSyntheticBody)) ? (
+                <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+                  {plainText !== '' && !hideSyntheticBody ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Reuse prompt in composer"
+                      title="Reuse in composer"
+                      onClick={() => loadPromptInComposer(plainText)}
+                      className="size-6 text-subtle-foreground touch-or-compact:size-11 hover:text-foreground"
+                    >
+                      <ArrowBendUpLeft size={12} aria-hidden="true" />
+                    </Button>
+                  ) : null}
+                  {timeText !== '' ? <span>{timeText}</span> : null}
+                </div>
+              ) : null}
+            </div>
+          )
         }
       />
     </div>

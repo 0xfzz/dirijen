@@ -8,10 +8,28 @@ import {
   subscribeThemeRegistry,
 } from '@dirijen/web-sdk/client';
 import { useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
-import { Button, Overridable, SegmentedControl, Select, SelectItem, Slot } from '@dirijen/web-sdk/ui';
-import { ArrowSquareOut, SignOut } from '@phosphor-icons/react';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Kbd,
+  Overridable,
+  SegmentedControl,
+  Select,
+  SelectItem,
+  Slot,
+} from '@dirijen/web-sdk/ui';
+import { ArrowSquareOut, SignOut, UserCircle } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  CrewMascotDialog,
+  CrewPreferencesForm,
+  CrewResetDefaultsButton,
+  DEFAULT_ROLE_MASCOT_TARGETS,
+} from '../coordination/lifecycle/crew-customizer.tsx';
+import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
+import { IS_APPLE_PLATFORM, modKeyLabel } from '../lib/platform.ts';
 import { PolicyPanel } from '../panels/policy-panel.tsx';
 import {
   applyRegisteredThemeClasses,
@@ -50,11 +68,22 @@ export function SettingRow({
   );
 }
 
-function PaneHeading({ title, description }: { readonly title: string; readonly description: string }) {
+function PaneHeading({
+  title,
+  description,
+  action,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly action?: ReactNode;
+}) {
   return (
-    <div>
-      <h3 className="text-ui-md font-semibold text-foreground">{title}</h3>
-      <p className="text-ui-xs text-muted-foreground">{description}</p>
+    <div className="flex items-start justify-between gap-2">
+      <div>
+        <h3 className="text-ui-md font-semibold text-foreground">{title}</h3>
+        <p className="text-ui-xs text-muted-foreground">{description}</p>
+      </div>
+      {action}
     </div>
   );
 }
@@ -95,7 +124,7 @@ export function GeneralSettingsPane() {
         />
         <SettingRow
           title="Composer submit"
-          description="Desktop sends on Enter (Shift+Enter inserts a newline); touch keyboards send with ⌘⏎."
+          description={`Desktop sends on Enter (Shift+Enter inserts a newline); touch keyboards send with ${modKeyLabel()}⏎.`}
           control={<span className="font-mono text-ui-xs text-muted-foreground">Automatic</span>}
         />
         {onLogout !== undefined ? (
@@ -128,31 +157,58 @@ export function GeneralSettingsPane() {
 export function RecallSettingsPane() {
   const app = useOptionalApp();
   const [maxTokens, setMaxTokens] = useState('1200');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (app === null) return;
+    if (app === null) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
+    setLoading(true);
+    setError(null);
     void app.client
       .recallConfig()
       .then((config) => {
         if (cancelled) return;
-        if (config.maxTokens !== undefined) setMaxTokens(String(config.maxTokens));
+        setMaxTokens(String(config.maxTokens ?? 1200));
       })
-      .catch(() => {});
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setError(caught instanceof Error ? caught.message : 'Could not load recall settings.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
   }, [app]);
 
   const saveMaxTokens = (value: number): void => {
-    if (app === null) return;
+    if (app === null || saving) return;
+    const previous = maxTokens;
     setMaxTokens(String(value));
+    setSaving(true);
+    setSaved(null);
+    setError(null);
     void app.client
       .updateRecallConfig({ maxTokens: value })
       .then(() => setSaved('Saved'))
-      .catch(() => setSaved('Could not save'));
+      .catch((caught: unknown) => {
+        setMaxTokens(previous);
+        setError(caught instanceof Error ? caught.message : 'Could not save recall settings.');
+      })
+      .finally(() => setSaving(false));
   };
+
+  const budgetOptions = Array.from(new Set(['600', '1200', '2400', '4000', maxTokens])).sort(
+    (a, b) => Number(a) - Number(b),
+  );
 
   return (
     <div className="space-y-4">
@@ -165,23 +221,40 @@ export function RecallSettingsPane() {
           title="Context token budget"
           description="Total token budget for context attached to a mentioned session."
           control={
-            <Select
-              aria-label="Recall token budget"
-              value={maxTokens}
-              onValueChange={(value) => saveMaxTokens(Math.max(120, Number(value)))}
-              align="end"
-              className="w-full compact:w-32"
-            >
-              {['600', '1200', '2400', '4000'].map((value) => (
-                <SelectItem key={value} value={value}>
-                  {value}
-                </SelectItem>
-              ))}
-            </Select>
+            loading ? (
+              <span role="status" className="text-ui-xs text-muted-foreground">
+                Loading…
+              </span>
+            ) : (
+              <Select
+                aria-label="Recall token budget"
+                value={maxTokens}
+                onValueChange={(value) => saveMaxTokens(Math.max(120, Number(value)))}
+                align="end"
+                disabled={saving}
+                className="w-full compact:w-32"
+              >
+                {budgetOptions.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value}
+                  </SelectItem>
+                ))}
+              </Select>
+            )
           }
         />
       </div>
-      {saved !== null ? <div className="text-ui-2xs text-muted-foreground">{saved}</div> : null}
+      {saving ? <div className="text-ui-xs text-muted-foreground">Saving…</div> : null}
+      {saved !== null ? (
+        <div role="status" className="text-ui-xs text-muted-foreground">
+          {saved}
+        </div>
+      ) : null}
+      {error !== null ? (
+        <Alert variant="destructive" className="py-2">
+          <AlertDescription className="text-ui-xs text-destructive">{error}</AlertDescription>
+        </Alert>
+      ) : null}
     </div>
   );
 }
@@ -200,6 +273,9 @@ export function ToolsSettingsPane() {
 
 export function AppearanceSettingsPane() {
   const { onOpenGallery, onClose } = useSettingsHost();
+  const crewPrefs = useCrewPreferences();
+  const crewVisible = crewPrefs.mode !== 'off';
+  const [mascotsOpen, setMascotsOpen] = useState(false);
   const [preference, setPreference] = useState<ThemePreference>(() => storedThemePreference() ?? 'system');
   const [registeredThemeId, setRegisteredThemeId] = useState<string | null>(() => storedRegisteredThemeId());
   const themeVersion = useSyncExternalStore(
@@ -294,6 +370,32 @@ export function AppearanceSettingsPane() {
           />
         ) : null}
       </div>
+      <div className="space-y-3 border-t border-border/70 pt-4">
+        <PaneHeading
+          title="Agents"
+          description="Control the agent strip, its scene and motion, and inline chat updates."
+          action={<CrewResetDefaultsButton />}
+        />
+        <CrewPreferencesForm />
+        {crewVisible ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-ui="settings-crew-mascots"
+            onClick={() => setMascotsOpen(true)}
+            className="h-8 gap-1.5"
+          >
+            <UserCircle size={13} aria-hidden="true" />
+            <span>Customize agent avatars →</span>
+          </Button>
+        ) : null}
+        <CrewMascotDialog
+          open={mascotsOpen}
+          onOpenChange={setMascotsOpen}
+          targets={DEFAULT_ROLE_MASCOT_TARGETS}
+        />
+      </div>
     </div>
   );
 }
@@ -312,11 +414,11 @@ export function PolicySettingsPane() {
 }
 
 /** `mod` is ⌘ on Apple platforms and Ctrl everywhere else. */
-const IS_APPLE = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.userAgent ?? '');
+const IS_APPLE = IS_APPLE_PLATFORM;
 
 const MODIFIER_LABEL: Readonly<Record<string, string>> = {
-  mod: IS_APPLE ? '⌘' : 'Ctrl',
-  cmd: IS_APPLE ? '⌘' : 'Ctrl',
+  mod: modKeyLabel(),
+  cmd: modKeyLabel(),
   meta: IS_APPLE ? '⌘' : 'Meta',
   ctrl: 'Ctrl',
   alt: IS_APPLE ? '⌥' : 'Alt',
@@ -395,9 +497,9 @@ export function ShortcutsSettingsPane() {
             title={item.title}
             description={item.description}
             control={
-              <kbd className="inline-flex min-w-12 items-center justify-center rounded-md border border-border bg-muted/60 px-2 py-1 font-mono text-ui-xs text-foreground">
+              <Kbd className="inline-flex min-w-12 items-center justify-center px-2 py-1 text-ui-xs text-foreground">
                 {item.shortcut}
-              </kbd>
+              </Kbd>
             }
           />
         ))}
@@ -414,6 +516,14 @@ export function SettingsSectionFrame({
   readonly id: string;
   readonly children: ReactNode;
 }) {
+  if (id === 'harnesses' || id === 'plugins') {
+    return (
+      <div className="space-y-4">
+        {children}
+        <Slot id={`settings.${id}.below`} />
+      </div>
+    );
+  }
   return (
     <Overridable
       id={`settings.${id}`}

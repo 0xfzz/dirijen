@@ -33,9 +33,9 @@
   --breakpoint-compact: 721px;
   --breakpoint-wide: 900px;
 }
-@custom-variant coarse (@media (pointer: coarse));
-@custom-variant short-landscape (@media (max-height: 500px) and (orientation: landscape));
 @custom-variant touch-or-compact { @media (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) { @slot; } }
+@custom-variant short-landscape (@media (max-height: 500px) and (orientation: landscape));
+@custom-variant coarse (@media (pointer: coarse));
 
 :root {
   color-scheme: light;
@@ -383,7 +383,13 @@
   [data-slot="tooltip-content"][data-state="open"],
   [data-slot="collapsible-content"][data-state="open"],
   [data-slot="tabs-content"],
-  [data-slot="toast"][data-state="open"] {
+  [data-slot="toast"][data-state="open"],
+  .dirijen-agent-bounce .dirijen-agent-body-group,
+  .dirijen-agent-bounce .dirijen-agent-eyes-group,
+  .dirijen-agent-idle .dirijen-agent-body-group,
+  .dirijen-agent-idle .dirijen-agent-eyes-group,
+  .dirijen-agent-avatar:hover .dirijen-agent-body-group,
+  .dirijen-agent-avatar:hover .dirijen-agent-eyes-group {
     animation: none;
   }
 
@@ -449,6 +455,160 @@
 
 .pi-halo {
   animation: pi-halo var(--duration-ambient) var(--ease-standard) infinite;
+}
+
+/* ─── Procedural Agent Avatar squash-and-stretch bounce ───────────────────── */
+@keyframes dirijen-agent-body-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1) rotate(0deg);
+    animation-timing-function: ease-in-out;
+  }
+  8% {
+    /* Anticipation crouch before jump */
+    transform: translateY(1.1px) scale(1.13, 0.86) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.35, 1);
+  }
+  23% {
+    /* Floaty apex */
+    transform: translateY(-3.6px) scale(0.92, 1.1) rotate(-3deg);
+    animation-timing-function: cubic-bezier(0.55, 0.05, 0.75, 0.25);
+  }
+  36% {
+    /* Accelerating fall */
+    transform: translateY(0.2px) scale(0.95, 1.06) rotate(1deg);
+    animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  44% {
+    /* Cartoon squash on landing */
+    transform: translateY(1.6px) scale(1.28, 0.66) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.25, 0.85, 0.35, 1);
+  }
+  56% {
+    /* Springy stretch rebound */
+    transform: translateY(-1.7px) scale(0.85, 1.19) rotate(2.5deg);
+    animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+  67% {
+    /* Secondary soft settle */
+    transform: translateY(0.5px) scale(1.07, 0.93) rotate(-1deg);
+    animation-timing-function: ease-out;
+  }
+  76% {
+    transform: translateY(-0.2px) scale(0.99, 1.02) rotate(0deg);
+    animation-timing-function: ease-in-out;
+  }
+  88% {
+    /* Gentle alive breathing during rest */
+    transform: translateY(0.3px) scale(1.03, 0.97) rotate(0deg);
+    animation-timing-function: ease-in-out;
+  }
+}
+
+@keyframes dirijen-agent-eyes-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scaleY(1);
+    animation-timing-function: ease-in-out;
+  }
+  9% {
+    transform: translateY(0.7px) scaleY(0.94);
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.35, 1);
+  }
+  25% {
+    /* Eyes lag slightly behind upward jump */
+    transform: translateY(1.1px) scaleY(1.04);
+    animation-timing-function: cubic-bezier(0.55, 0.05, 0.75, 0.25);
+  }
+  37% {
+    /* Eyes drop toward the bottom before impact */
+    transform: translateY(2.2px) scaleY(1);
+    animation-timing-function: ease-out;
+  }
+  45% {
+    /* Squint slightly on squash */
+    transform: translateY(0.9px) scaleY(0.84);
+    animation-timing-function: cubic-bezier(0.25, 0.85, 0.35, 1);
+  }
+  58% {
+    /* Follow-through upward on rebound */
+    transform: translateY(-0.8px) scaleY(1.06);
+    animation-timing-function: ease-out;
+  }
+  69%,
+  83% {
+    transform: translateY(0) scaleY(1);
+  }
+  87% {
+    transform: translateY(0) scaleY(0.12);
+  }
+  91% {
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes dirijen-agent-body-idle {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-1px) scale(1.04, 0.96);
+  }
+}
+
+@keyframes dirijen-agent-eyes-blink {
+  0%,
+  86%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  90% {
+    transform: scaleY(0.12);
+  }
+}
+
+.dirijen-agent-body-group {
+  transform-box: fill-box;
+  transform-origin: 50% 88%;
+  will-change: transform;
+}
+
+.dirijen-agent-eyes-group {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.dirijen-agent-bounce .dirijen-agent-body-group {
+  animation: dirijen-agent-body-bounce var(--dirijen-agent-duration, 2.4s) infinite;
+  animation-delay: var(--dirijen-agent-delay, 0ms);
+}
+
+.dirijen-agent-bounce .dirijen-agent-eyes-group {
+  animation: dirijen-agent-eyes-bounce var(--dirijen-agent-duration, 2.4s) infinite;
+  animation-delay: var(--dirijen-agent-delay, 0ms);
+}
+
+.dirijen-agent-idle .dirijen-agent-body-group {
+  animation: dirijen-agent-body-idle calc(var(--dirijen-agent-duration, 2.4s) * 1.2) ease-in-out infinite;
+  animation-delay: var(--dirijen-agent-delay, 0ms);
+}
+
+.dirijen-agent-idle .dirijen-agent-eyes-group {
+  animation: dirijen-agent-eyes-blink calc(var(--dirijen-agent-duration, 2.4s) * 1.65) ease-in-out infinite;
+  animation-delay: var(--dirijen-agent-delay, 0ms);
+}
+
+.dirijen-agent-avatar:not([data-animation="none"]):hover .dirijen-agent-body-group {
+  animation: dirijen-agent-body-bounce 1.35s infinite;
+  animation-delay: 0ms;
+}
+
+.dirijen-agent-avatar:not([data-animation="none"]):hover .dirijen-agent-eyes-group {
+  animation: dirijen-agent-eyes-bounce 1.35s infinite;
+  animation-delay: 0ms;
 }
 
 @theme inline {
@@ -852,5 +1012,1014 @@
     [data-ui="pane-grid"][data-swipe-transition] > * {
       animation: none;
     }
+  }
+}
+/* ─── Interactive Agent Lifecycle ("Living Crew") ─────────────────────────── */
+.crew-dock-peek,
+.crew-peeking-strip {
+  overflow: visible;
+}
+
+.crew-peeking-strip {
+  margin-top: -1rem;
+  padding-top: 1rem;
+}
+
+.crew-dock-backdrop > * {
+  border-radius: inherit;
+}
+
+.crew-dock[data-world="orbit"] {
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--muted) 32%, var(--card)) 0%, var(--card) 100%);
+}
+
+.crew-dock[data-world="campfire"] {
+  background:
+    radial-gradient(ellipse at 30% 120%, color-mix(in oklab, var(--warning) 16%, transparent), transparent 62%),
+    var(--card);
+}
+
+.crew-dock[data-world="ambient"] {
+  background: color-mix(in oklab, var(--card) 84%, var(--info) 6%);
+}
+
+.crew-dock[data-world="aquarium"] {
+  background: color-mix(in oklab, var(--card) 82%, #38bdf8 8%);
+}
+
+.crew-creature[data-state="needs-you"] .crew-needs-chip {
+  animation: crew-chip-pop 1800ms ease-in-out infinite;
+}
+
+
+.crew-mosaic[data-motion="lively"] .crew-mosaic-cell {
+  animation: crew-mosaic-pulse 2600ms ease-in-out infinite;
+}
+
+.crew-mosaic[data-motion="lively"] .crew-mosaic-cell:nth-child(2) {
+  animation-delay: -650ms;
+}
+
+.crew-mosaic[data-motion="lively"] .crew-mosaic-cell:nth-child(3) {
+  animation-delay: -1300ms;
+}
+
+.crew-mosaic[data-motion="lively"] .crew-mosaic-cell:nth-child(4) {
+  animation-delay: -1950ms;
+}
+
+.crew-creature[data-long-running="true"] .dirijen-agent-body-group {
+  animation-duration: calc(var(--crew-creature-duration) * 1.9);
+}
+
+.crew-creature-subtitle {
+  max-width: 7rem;
+}
+
+@container (max-width: 720px) {
+  .crew-creature-subtitle {
+    display: none;
+  }
+}
+
+.crew-stage-node:hover,
+.crew-stage-node:focus-within {
+  z-index: 40;
+}
+
+.crew-dock,
+.crew-world {
+  animation: crew-surface-in 240ms var(--ease-enter) both;
+}
+
+.crew-pill-trigger {
+  animation: crew-surface-in 200ms var(--ease-enter) both;
+}
+
+.crew-dock[data-motion="still"],
+.crew-world[data-motion="still"],
+.crew-pill[data-motion="still"] .crew-pill-trigger {
+  animation: none;
+}
+
+.crew-creature-body {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+.crew-creature[data-sidebar-selected="true"] .crew-creature-body {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent);
+}
+
+.crew-creature-control:hover .crew-creature-body,
+.crew-creature-control[aria-expanded="true"] .crew-creature-body {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--brand) 18%, transparent);
+}
+
+.crew-creature .dirijen-agent-avatar svg {
+  filter: drop-shadow(0 1px 1px color-mix(in oklab, var(--foreground) 18%, transparent));
+}
+
+.crew-creature {
+  --crew-creature-duration: 2400ms;
+  --crew-creature-delay: 0ms;
+}
+
+.crew-creature .dirijen-agent-body-group {
+  will-change: transform;
+}
+
+.crew-creature .dirijen-agent-eyes-group {
+  will-change: transform;
+}
+
+/* State motion: lively defaults, softened by calm/still and reduced-motion. */
+.crew-creature[data-state="spawning"] .dirijen-agent-body-group {
+  animation: crew-pop-in 560ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+.crew-creature[data-state="spawning"] .dirijen-agent-eyes-group {
+  animation: crew-blink-in 620ms ease-out both;
+}
+
+.crew-creature[data-state="listening"] .dirijen-agent-body-group {
+  animation: crew-breathe calc(var(--crew-creature-duration) * 1.35) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-state="working"] .dirijen-agent-body-group {
+  animation: crew-work-bob var(--crew-creature-duration) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-state="working"][data-expression="default"] .dirijen-agent-eyes-group {
+  animation: crew-eye-scan calc(var(--crew-creature-duration) * 0.85) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-state="listening"][data-expression="default"] .dirijen-agent-eyes-group {
+  animation: crew-eye-blink calc(var(--crew-creature-duration) * 2.2) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-state="delegating"] .dirijen-agent-body-group {
+  animation: crew-lean 900ms ease-in-out both;
+}
+
+.crew-creature[data-state="needs-you"] .dirijen-agent-body-group {
+  animation: crew-needs-hop calc(var(--crew-creature-duration) * 1.15) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-state="reporting"] .dirijen-agent-body-group {
+  animation: crew-report-bounce calc(var(--crew-creature-duration) * 0.78) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-state="failed"] .dirijen-agent-body-group {
+  animation: crew-slump 560ms ease-out both;
+}
+
+.crew-creature[data-thanks="true"] .dirijen-agent-body-group {
+  animation: crew-thanks-bounce 680ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 2;
+}
+
+.crew-creature[data-sidebar-highlight="true"] .dirijen-agent-body-group {
+  animation: crew-wave 820ms ease-in-out 1;
+}
+
+.crew-creature[data-sidebar-highlight="true"] .crew-creature-body {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--brand) 30%, transparent);
+}
+
+.crew-creature[data-motion="calm"]:not([data-thanks="true"]):not([data-sidebar-highlight="true"])[data-state="working"] .dirijen-agent-body-group,
+.crew-creature[data-motion="calm"]:not([data-thanks="true"]):not([data-sidebar-highlight="true"])[data-state="listening"] .dirijen-agent-body-group,
+.crew-creature[data-motion="calm"]:not([data-thanks="true"]):not([data-sidebar-highlight="true"])[data-state="spawning"] .dirijen-agent-body-group,
+.crew-creature[data-motion="calm"]:not([data-thanks="true"]):not([data-sidebar-highlight="true"])[data-state="delegating"] .dirijen-agent-body-group,
+.crew-creature[data-motion="calm"]:not([data-thanks="true"]):not([data-sidebar-highlight="true"])[data-state="needs-you"] .dirijen-agent-body-group {
+  animation: crew-breathe calc(var(--crew-creature-duration) * 1.8) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-motion="calm"] .dirijen-agent-eyes-group {
+  animation: crew-eye-blink calc(var(--crew-creature-duration) * 2.6) ease-in-out infinite;
+  animation-delay: var(--crew-creature-delay);
+}
+
+.crew-creature[data-motion="still"] .dirijen-agent-body-group,
+.crew-creature[data-motion="still"] .dirijen-agent-eyes-group {
+  animation: none !important;
+}
+
+.crew-creature-dimmed {
+  opacity: 0.68;
+}
+
+.crew-creature-dimmed .crew-creature-body {
+  filter: saturate(0.78);
+}
+
+.crew-creature-control {
+  cursor: pointer;
+}
+
+.crew-creature-control:hover .crew-creature-body,
+.crew-creature-control[aria-expanded="true"] .crew-creature-body {
+  transform: translateY(-2px);
+}
+
+.crew-creature-needs::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--warning) 55%, transparent);
+  background: radial-gradient(circle, color-mix(in oklab, var(--warning) 18%, transparent), transparent 68%);
+  animation: crew-halo 2400ms ease-in-out infinite;
+  pointer-events: none;
+}
+
+.crew-creature[data-motion="still"] .crew-creature-needs::before {
+  animation: none;
+  opacity: 0.75;
+}
+
+.crew-bubble {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  z-index: 5;
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-pill);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  padding: 2px 8px;
+  font-size: var(--ui-text-2xs);
+  line-height: 1.4;
+  box-shadow: var(--elev-1);
+  pointer-events: none;
+}
+
+.crew-creature[data-state="needs-you"] .crew-bubble {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.crew-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: var(--z-popover);
+  display: flex;
+  width: max-content;
+  max-width: 240px;
+  flex-direction: column;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  transform: translateX(-50%) translateY(4px);
+  opacity: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  padding: 8px 10px;
+  box-shadow: var(--elev-2);
+  pointer-events: none;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.crew-creature:has(.crew-bubble) .crew-tooltip {
+  bottom: calc(100% + 2px);
+}
+
+.crew-creature-control:hover .crew-tooltip,
+.crew-creature-control:focus-visible .crew-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.crew-creature-control:hover .crew-bubble,
+.crew-creature-control:focus-visible .crew-bubble {
+  opacity: 0;
+}
+
+.crew-world[data-narrow="true"] .crew-bubble {
+  max-width: 104px;
+}
+
+.crew-stage-node[data-edge="left"] .crew-bubble {
+  right: auto;
+  left: 0;
+  transform: none;
+}
+
+.crew-stage-node[data-edge="left"] .crew-tooltip {
+  right: auto;
+  left: 0;
+  transform: translateY(4px);
+}
+
+.crew-stage-node[data-edge="left"] .crew-creature-control:hover .crew-tooltip,
+.crew-stage-node[data-edge="left"] .crew-creature-control:focus-visible .crew-tooltip {
+  transform: translateY(0);
+}
+
+.crew-stage-node[data-edge="right"] .crew-bubble {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.crew-stage-node[data-edge="right"] .crew-tooltip {
+  right: 0;
+  left: auto;
+  transform: translateY(4px);
+}
+
+.crew-stage-node[data-edge="right"] .crew-creature-control:hover .crew-tooltip,
+.crew-stage-node[data-edge="right"] .crew-creature-control:focus-visible .crew-tooltip {
+  transform: translateY(0);
+}
+
+.crew-label-hover {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.crew-creature-control:hover .crew-label-hover,
+.crew-creature-control:focus-visible .crew-label-hover,
+.crew-creature[data-sidebar-highlight="true"] .crew-label-hover {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .crew-label-hover {
+    opacity: 1;
+  }
+}
+
+.crew-creature-strip-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin-top: 0;
+  padding: 1.25rem 6px 0.25rem;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.crew-creature-strip-scroll[data-overflow="true"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 12px,
+    black calc(100% - 12px),
+    transparent
+  );
+}
+
+.crew-creature-strip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.crew-creature-strip-scroll .crew-tooltip,
+.crew-creature-strip-scroll .crew-bubble {
+  display: none;
+}
+
+@media (hover: none) {
+  .crew-tooltip {
+    display: none;
+  }
+}
+
+.crew-dock[data-connection="disconnected"] .crew-creature .dirijen-agent-body-group,
+.crew-world[data-connection="disconnected"] .crew-creature .dirijen-agent-body-group,
+.crew-dock[data-connection="disconnected"] .crew-arc-spark-svg,
+.crew-world[data-connection="disconnected"] .crew-arc-spark-svg {
+  animation-play-state: paused;
+  opacity: 0.72;
+}
+
+.crew-world .crew-stage-backdrop {
+  overflow: hidden;
+  border-radius: 0 0 var(--ui-radius-xl) var(--ui-radius-xl);
+}
+
+.crew-world[data-world="studio"] .crew-stage-backdrop {
+  background: radial-gradient(
+    ellipse at 50% 16%,
+    color-mix(in oklab, var(--brand) 14%, transparent),
+    transparent 68%
+  );
+}
+
+.crew-world[data-world="orbit"] .crew-stage-backdrop {
+  background:
+    radial-gradient(
+      ellipse at 50% 122%,
+      color-mix(in oklab, var(--info) 20%, transparent) 0 36%,
+      transparent 62%
+    ),
+    linear-gradient(
+      180deg,
+      transparent,
+      color-mix(in oklab, var(--muted) 46%, transparent)
+    );
+}
+
+.crew-world[data-world="orbit"] .crew-stage-backdrop::before {
+  content: "";
+  position: absolute;
+  top: 16%;
+  right: 10%;
+  left: 10%;
+  height: 66%;
+  transform: rotate(-4deg);
+  border: 1px dashed color-mix(in oklab, var(--info) 34%, transparent);
+  border-radius: 50%;
+}
+
+.crew-world[data-world="campfire"] .crew-stage-backdrop {
+  background: radial-gradient(
+    ellipse at 50% 104%,
+    color-mix(in oklab, var(--warning) 24%, transparent),
+    color-mix(in oklab, var(--warning) 8%, transparent) 38%,
+    transparent 70%
+  );
+}
+
+.crew-world[data-world="campfire"] .crew-stage-node[data-settled="true"] {
+  opacity: 0.78;
+}
+
+.crew-world[data-world="ambient"] .crew-stage-backdrop {
+  background:
+    radial-gradient(
+      circle at 18% 24%,
+      color-mix(in oklab, var(--info) 12%, transparent),
+      transparent 42%
+    ),
+    radial-gradient(
+      circle at 82% 70%,
+      color-mix(in oklab, var(--positive) 10%, transparent),
+      transparent 46%
+    );
+}
+
+.crew-world[data-world="ambient"] .crew-stage-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(circle, color-mix(in oklab, var(--info) 26%, transparent) 0 2px, transparent 2.5px),
+    radial-gradient(circle, color-mix(in oklab, var(--positive) 22%, transparent) 0 1.5px, transparent 2px);
+  background-size: 64px 64px, 92px 92px;
+  background-position: 0 0, 22px 34px;
+  animation: crew-ambient-drift 16s linear infinite;
+}
+
+.crew-world[data-motion="calm"] .crew-stage-backdrop::after {
+  animation-duration: 30s;
+}
+
+.crew-world[data-motion="still"] .crew-stage-backdrop::after {
+  animation: none;
+}
+
+.crew-arc-svg {
+  color: var(--brand);
+}
+
+.crew-arc-line-svg {
+  stroke: color-mix(in oklab, var(--brand) 68%, transparent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px color-mix(in oklab, var(--brand) 42%, transparent));
+  animation: crew-arc-pulse 1400ms ease-in-out infinite;
+}
+
+.crew-arc-svg[data-arc-kind="report"] .crew-arc-line-svg {
+  stroke: color-mix(in oklab, var(--positive) 72%, transparent);
+  filter: drop-shadow(0 0 4px color-mix(in oklab, var(--positive) 42%, transparent));
+}
+
+.crew-arc-svg[data-arc-style="dashed"] .crew-arc-line-svg {
+  stroke-dasharray: 7 6;
+}
+
+.crew-arc-svg[data-arc-style="sparkle"] .crew-arc-line-svg {
+  stroke-dasharray: 2 6;
+}
+
+.crew-arc-svg[data-arc-style="paper-plane"] .crew-arc-line-svg {
+  stroke-dasharray: 4 5;
+}
+
+.crew-arc-svg {
+  transition: opacity var(--duration-normal) var(--ease-standard);
+}
+
+.crew-arc-svg[data-focus-dimmed="true"] {
+  opacity: 0.12;
+}
+
+.crew-arc-svg[data-arc-hovered="true"] .crew-arc-line-svg {
+  stroke-width: 3;
+}
+
+.crew-arc-hit {
+  pointer-events: stroke;
+  stroke: transparent;
+  stroke-width: 14px;
+  cursor: pointer;
+}
+
+.crew-arc-spark-svg {
+  fill: var(--brand);
+  filter: drop-shadow(0 0 7px var(--brand));
+}
+
+.crew-arc-svg[data-arc-kind="report"] .crew-arc-spark-svg {
+  fill: var(--positive);
+  filter: drop-shadow(0 0 7px var(--positive));
+}
+
+.crew-arc-svg[data-arc-style="sparkle"] .crew-arc-spark-svg {
+  fill: var(--warning);
+  filter: drop-shadow(0 0 9px var(--warning));
+}
+
+.crew-world[data-motion="calm"] .crew-arc-line-svg {
+  animation: none;
+}
+
+.crew-world[data-motion="still"] .crew-arc-line-svg {
+  animation: none;
+}
+
+.crew-world[data-motion="still"] .crew-arc-spark-svg,
+.crew-world[data-motion="still"] .crew-channel-ripple {
+  display: none;
+  animation: none;
+}
+
+.crew-creature[data-motion="still"][data-state-pulse="true"] .crew-creature-body {
+  animation: none;
+}
+
+.crew-pill-trigger.crew-pill-needs {
+  animation: crew-pill-glow 2400ms ease-in-out infinite;
+}
+
+.crew-world .crew-stage-node {
+  transition:
+    left var(--duration-slow) var(--ease-standard),
+    top var(--duration-slow) var(--ease-standard),
+    opacity var(--duration-slow) var(--ease-standard);
+}
+
+.crew-stage-node[data-focus-dimmed="true"] {
+  opacity: 0.45 !important;
+}
+
+.crew-stage-node[data-focus-lifted="true"] {
+  z-index: 30;
+}
+
+.crew-stage-node[data-arc-endpoint="true"] {
+  z-index: 35;
+}
+
+.crew-stage-node[data-arc-endpoint="true"] .crew-creature-body {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--brand) 40%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--brand) 22%, transparent);
+}
+
+.crew-relation {
+  stroke: color-mix(in oklab, var(--border) 90%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: 0.35;
+  transition:
+    opacity var(--duration-normal) var(--ease-standard),
+    stroke var(--duration-normal) var(--ease-standard);
+}
+
+.crew-relation[data-active="true"] {
+  opacity: 0.85;
+  stroke: color-mix(in oklab, var(--brand) 58%, transparent);
+}
+
+.crew-dependency-edge {
+  stroke: color-mix(in oklab, var(--muted-foreground) 72%, transparent);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 4;
+  opacity: 0.18;
+  transition:
+    opacity var(--duration-normal) var(--ease-standard),
+    stroke var(--duration-normal) var(--ease-standard);
+}
+
+.crew-dependency-edge[data-satisfied="true"] {
+  stroke: color-mix(in oklab, var(--positive) 72%, transparent);
+}
+
+.crew-dependency-edge[data-active="true"] {
+  opacity: 0.72;
+}
+
+.crew-relation[data-focus-dimmed="true"],
+.crew-dependency-edge[data-focus-dimmed="true"] {
+  opacity: 0.12 !important;
+}
+
+.crew-channel-ripple {
+  stroke: color-mix(in oklab, var(--brand) 65%, transparent);
+  stroke-width: 1.4;
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: crew-channel-ripple 1800ms var(--ease-standard) infinite;
+}
+
+.crew-channel-ripple-outer {
+  animation-delay: 420ms;
+}
+
+.crew-creature[data-state-pulse="true"] .crew-creature-body {
+  animation: crew-chip-pop 900ms var(--ease-standard) 1;
+}
+
+.crew-stage-node[data-in-handoff="true"] .crew-creature-body {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--brand) 16%, transparent);
+}
+
+.crew-creature-control:hover .crew-creature[data-state="needs-you"] .dirijen-agent-body-group,
+.crew-creature-control:hover .crew-creature[data-state="needs-you"] .dirijen-agent-eyes-group,
+.crew-creature-control:hover .crew-creature[data-state="needs-you"] .crew-creature-needs::before,
+.crew-creature-control[aria-expanded="true"]
+  .crew-creature[data-state="needs-you"]
+  .dirijen-agent-body-group,
+.crew-creature-control[aria-expanded="true"]
+  .crew-creature[data-state="needs-you"]
+  .dirijen-agent-eyes-group,
+.crew-creature[data-state="needs-you"][data-hovered="true"] .dirijen-agent-body-group,
+.crew-creature[data-state="needs-you"][data-hovered="true"] .dirijen-agent-eyes-group,
+.crew-creature[data-state="needs-you"][data-hovered="true"] .crew-creature-needs::before {
+  animation-play-state: paused;
+}
+
+@keyframes crew-surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes crew-chip-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.16);
+  }
+}
+
+@keyframes crew-mosaic-pulse {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1px) scale(1.05);
+  }
+}
+
+@keyframes crew-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.42);
+  }
+  62% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.12, 0.92);
+  }
+  82% {
+    transform: translateY(0) scale(0.96, 1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes crew-blink-in {
+  0% {
+    transform: scaleY(0.12);
+  }
+  55% {
+    transform: scaleY(0.12);
+  }
+  78% {
+    transform: scaleY(1.12);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes crew-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-1.4px) scale(1.035, 0.97);
+  }
+}
+
+@keyframes crew-work-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.5deg) scale(1, 1);
+  }
+  28% {
+    transform: translateY(-3px) rotate(1.8deg) scale(0.97, 1.04);
+  }
+  56% {
+    transform: translateY(-1px) rotate(-0.8deg) scale(1.03, 0.98);
+  }
+  78% {
+    transform: translateY(-2.4px) rotate(0.6deg) scale(0.98, 1.02);
+  }
+}
+
+@keyframes crew-eye-scan {
+  0%,
+  100% {
+    transform: translateX(-0.8px);
+  }
+  25% {
+    transform: translateX(0.8px) translateY(-0.4px);
+  }
+  50% {
+    transform: translateX(-0.2px) translateY(0.2px);
+  }
+  75% {
+    transform: translateX(1px);
+  }
+}
+
+@keyframes crew-eye-blink {
+  0%,
+  88%,
+  100% {
+    transform: scaleY(1);
+  }
+  92% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes crew-lean {
+  0% {
+    transform: translateX(0) rotate(0deg);
+  }
+  38% {
+    transform: translateX(3px) rotate(5deg) scale(1.02, 0.98);
+  }
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+}
+
+@keyframes crew-needs-hop {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  76% {
+    transform: translateY(1px) scale(1.06, 0.92);
+  }
+  84% {
+    transform: translateY(-6px) scale(0.95, 1.07);
+  }
+  92% {
+    transform: translateY(0) scale(1.03, 0.97);
+  }
+}
+
+@keyframes crew-halo {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes crew-report-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  34% {
+    transform: translateY(-4.5px) scale(0.94, 1.08);
+  }
+  58% {
+    transform: translateY(0) scale(1.07, 0.93);
+  }
+  78% {
+    transform: translateY(-1.5px) scale(0.98, 1.02);
+  }
+}
+
+@keyframes crew-slump {
+  0% {
+    transform: translateX(-3px) rotate(-4deg);
+  }
+  35% {
+    transform: translateX(3px) rotate(3deg);
+  }
+  70% {
+    transform: translateX(-1px) rotate(-1.5deg);
+  }
+  100% {
+    transform: translateY(2px) rotate(0deg) scale(0.97, 0.96);
+  }
+}
+
+@keyframes crew-thanks-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(-8px) scale(0.92, 1.1);
+  }
+  55% {
+    transform: translateY(0) scale(1.12, 0.9);
+  }
+  78% {
+    transform: translateY(-3px) scale(0.97, 1.03);
+  }
+}
+
+@keyframes crew-wave {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-3px) rotate(-6deg);
+  }
+  60% {
+    transform: translateY(-2px) rotate(5deg);
+  }
+}
+
+@keyframes crew-arc-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes crew-ambient-drift {
+  0% {
+    background-position: 0 0, 22px 34px;
+  }
+  100% {
+    background-position: 0 -128px, 22px -150px;
+  }
+}
+
+@keyframes crew-pill-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--warning) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--warning) 18%, transparent);
+  }
+}
+
+@keyframes crew-channel-ripple {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+
+/* Tactile press squash, slow rest breathe after one-shots, and focus peek. */
+.crew-creature-control:active .crew-creature-body {
+  transform: translateY(1px) scale(0.93, 1.06);
+  transition-duration: 90ms;
+}
+
+.crew-creature[data-motion="still"] .crew-creature-body {
+  transform: none;
+}
+
+.crew-creature-control:active .crew-creature[data-motion="still"] .crew-creature-body {
+  transform: none;
+}
+
+.crew-creature[data-state="delegating"] .dirijen-agent-avatar,
+.crew-creature[data-state="failed"] .dirijen-agent-avatar {
+  animation: crew-rest-breathe 5200ms ease-in-out 900ms infinite;
+}
+
+.crew-creature[data-state="failed"] .dirijen-agent-avatar {
+  animation-delay: 620ms;
+}
+
+.crew-creature[data-motion="calm"][data-state="delegating"] .dirijen-agent-avatar,
+.crew-creature[data-motion="calm"][data-state="failed"] .dirijen-agent-avatar {
+  animation-duration: 7600ms;
+}
+
+.crew-creature[data-motion="still"] .dirijen-agent-avatar {
+  animation: none !important;
+}
+
+.crew-creature[data-state="listening"] .dirijen-agent-eyes-group {
+  transition: translate var(--duration-fast) var(--ease-standard);
+}
+
+body:has([data-ui="composer-shell"]:focus-within)
+  .crew-creature[data-state="listening"]
+  .dirijen-agent-eyes-group {
+  translate: 0 1.2px;
+}
+
+@keyframes crew-rest-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-0.8px) scale(1.012, 0.992);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crew-creature .dirijen-agent-body-group,
+  .crew-creature .dirijen-agent-avatar,
+  .crew-creature .dirijen-agent-eyes-group,
+  .crew-creature[data-state-pulse="true"] .crew-creature-body,
+  .crew-creature-needs::before,
+  .crew-arc-line-svg,
+  .crew-arc-spark-svg,
+  .crew-channel-ripple,
+  .crew-needs-chip,
+  .crew-state-dot,
+  .crew-mosaic-cell,
+  .crew-pill-trigger,
+  .crew-dock,
+  .crew-world,
+  .crew-world[data-world="ambient"] .crew-stage-backdrop::after {
+    animation: none !important;
+  }
+
+  .crew-creature-control:hover .crew-creature-body,
+  .crew-creature-control[aria-expanded="true"] .crew-creature-body,
+  .crew-creature-control:active .crew-creature-body {
+    transform: none;
   }
 }

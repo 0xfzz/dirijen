@@ -17,6 +17,7 @@ import {
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef } from 'react';
+import { LiveCrewLifecycle } from '../coordination/lifecycle/live-crew-lifecycle.tsx';
 import { DisplaySessionProvider } from '../display/adapter.tsx';
 import { useApp, useSessionSync } from '../hooks/app-context.tsx';
 import { formatGitBranchLabel, useSessionGitContext } from '../hooks/use-git-context.ts';
@@ -46,6 +47,7 @@ interface SessionPaneProps {
   readonly paneNumber?: number | undefined;
   readonly slotIndex?: number | undefined;
   readonly hidden?: boolean | undefined;
+  readonly hideHeader?: boolean | undefined;
   readonly splitCandidates?: readonly SplitCandidate[] | undefined;
   readonly onSnapshotChange: (snapshot: PaneThreadSnapshot) => void;
 }
@@ -65,10 +67,12 @@ export function SessionPane({
   paneNumber,
   slotIndex,
   hidden = false,
+  hideHeader,
   splitCandidates,
   onSnapshotChange,
 }: SessionPaneProps) {
   const { compact, onFocusPane, onClosePane, onClearSlot, onToggleMaximizePane } = usePaneActions();
+  const effectiveHideHeader = hideHeader ?? (compact && multiPane);
   const toast = useToast();
   const { client, events } = useApp();
   const { upsertSession } = useSessionSync();
@@ -128,17 +132,32 @@ export function SessionPane({
       .catch(() => {});
   }, [client, isFocused, session.id, session.state, session.updatedAt, upsertSession]);
 
-  const jumpToAttention = (): void => {
-    const cards = paneRef.current?.querySelectorAll('[data-block="attention"]');
-    const target = cards?.[cards.length - 1];
-    if (target instanceof HTMLElement) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  };
-
   // The transcript hands back its own handle, so the capability cannot drift from
   // the DOM the transcript actually renders.
   const transcriptViewportRef = useRef<TranscriptViewportHandle | null>(null);
+
+  const jumpToAttention = (): void => {
+    // Prefer the mutable message model so virtualized (>50 messages) live cards
+    // are reachable even before their rows mount, and ignore settled receipts.
+    let attentionMessageId: string | undefined;
+    for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
+      const message = thread.messages[index];
+      if (message?.blocks.some((block) => block.type === 'attention' && block.outcome === undefined)) {
+        attentionMessageId = message.id;
+        break;
+      }
+    }
+    if (attentionMessageId !== undefined) {
+      transcriptViewportRef.current?.scrollToMessage(attentionMessageId);
+    }
+    const liveCards = paneRef.current?.querySelectorAll(
+      '[data-live="true"] [data-block="attention"], [data-live="true"][data-block="attention"]',
+    );
+    const target = liveCards?.[liveCards.length - 1];
+    if (target instanceof HTMLElement) {
+      requestAnimationFrame(() => target.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    }
+  };
 
   const transcriptViewport = useMemo<TranscriptViewportCapability>(
     () => ({
@@ -198,9 +217,13 @@ export function SessionPane({
       aria-label={`Session pane: ${title}`}
       data-ui="session-pane"
       data-pane-session-id={session.id}
+      data-thread-container=""
       data-pane-active={isFocused ? 'true' : 'false'}
       data-pane-maximized={isMaximized ? 'true' : 'false'}
       onPointerDownCapture={() => {
+        if (!isFocused) onFocusPane(session.id);
+      }}
+      onFocusCapture={() => {
         if (!isFocused) onFocusPane(session.id);
       }}
       className={cn(
@@ -218,14 +241,14 @@ export function SessionPane({
       ) : null}
       <Overridable
         id="thread.header"
-        props={{ session, title, compact, hidden: compact && multiPane }}
+        props={{ session, title, compact, hidden: effectiveHideHeader }}
         fallback={() => (
           <ThreadHeader
             session={session}
             title={title}
             waitingCount={waitingCount}
             showShellControls={!multiPane}
-            hidden={compact && multiPane}
+            hidden={effectiveHideHeader}
             isFocusedPane={multiPane && isFocused}
             isMaximizedPane={isMaximized}
             paneNumber={paneNumber}
@@ -243,6 +266,8 @@ export function SessionPane({
           </Alert>
         </div>
       )}
+
+      <LiveCrewLifecycle placement="header" sessionId={session.id} />
 
       <DisplaySessionProvider session={session}>
         <Slot id="transcript.above" context={{ session, busy, messages: thread.messages }} />
