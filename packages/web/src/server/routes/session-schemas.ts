@@ -1,3 +1,4 @@
+import type { PromptReference } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 
@@ -98,6 +99,35 @@ export const archiveSchema = v.object({
 export const setWorkspaceSchema = v.object({
   workspaceId: nonBlankString,
 });
+
+const draftPromptReferenceSchema = v.looseObject({
+  id: v.string(),
+  kind: v.pipe(
+    v.string(),
+    v.check((value) => value.trim() !== '', 'kind must be a non-empty string'),
+  ),
+  name: v.string(),
+  detail: v.string(),
+  token: v.string(),
+  path: v.string(),
+  serialized: v.string(),
+  range: v.optional(
+    v.looseObject({
+      start: v.number(),
+      end: v.number(),
+    }),
+  ),
+});
+
+/** Keep valid persisted draft references, dropping malformed/unknown records. */
+export function parseDraftReferences(raw: readonly Record<string, unknown>[]): PromptReference[] {
+  const references: PromptReference[] = [];
+  for (const item of raw) {
+    const parsed = v.safeParse(draftPromptReferenceSchema, item);
+    if (parsed.success) references.push(parsed.output);
+  }
+  return references;
+}
 
 export const updateDraftSchema = v.object({
   text: nonNulString,

@@ -19,6 +19,7 @@ import {
   type MessageCoordinationTarget,
   renderCoordinationMentionBlock,
 } from '@dirijen/web-sdk';
+import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 
 export interface AgentAttachOptionsInput {
@@ -74,142 +75,154 @@ export interface CompileCoordinationMentionsInput {
   readonly proseText: string;
 }
 
-const COST_TIERS: ReadonlySet<string> = new Set(['free', 'economy', 'standard', 'frontier']);
-const ATTACH_OPTION_KEYS: ReadonlySet<string> = new Set(['role', 'name', 'autoSettle']);
-const SPAWN_OPTION_KEYS: ReadonlySet<string> = new Set([
-  'role',
-  'name',
-  'autoSettle',
-  'workspaceMode',
-  'baseRef',
-  'fromParticipantId',
-  'dependsOn',
-  'includeDirty',
-  'effort',
-  'permissionMode',
-  'maxCostTier',
-]);
+const COST_TIER_VALUES = ['free', 'economy', 'standard', 'frontier'] as const;
 
 function invalid(message: string): never {
   throw new HttpError(400, 'INVALID_BODY', message);
 }
 
-function optionalString(record: Record<string, unknown>, key: string, label: string): string | undefined {
-  const raw = record[key];
-  if (raw === undefined) return undefined;
-  if (typeof raw !== 'string') invalid(`${label}.${key} must be a string`);
-  const trimmed = raw.trim();
-  return trimmed === '' ? undefined : trimmed;
+const optionalTrimmedString = v.optional(
+  v.pipe(
+    v.string(),
+    v.transform((value) => value.trim()),
+    v.transform((value) => (value === '' ? undefined : value)),
+  ),
+);
+
+const optionalUniqueStrings = v.optional(
+  v.pipe(
+    v.array(v.string()),
+    v.transform((items) => {
+      const cleaned = items
+        .map((item) => item.trim())
+        .filter((item, index, arr) => item !== '' && arr.indexOf(item) === index);
+      return cleaned.length > 0 ? cleaned : undefined;
+    }),
+  ),
+);
+
+const attachOptionsSchema = v.strictObject({
+  role: optionalTrimmedString,
+  name: optionalTrimmedString,
+  autoSettle: v.optional(v.picklist(['on_turn_end', 'explicit_only'])),
+});
+
+const spawnOptionsSchema = v.strictObject({
+  role: optionalTrimmedString,
+  name: optionalTrimmedString,
+  autoSettle: v.optional(v.picklist(['on_turn_end', 'explicit_only'])),
+  workspaceMode: v.optional(v.picklist(['shared', 'isolated', 'readonly'])),
+  baseRef: optionalTrimmedString,
+  fromParticipantId: optionalTrimmedString,
+  dependsOn: optionalUniqueStrings,
+  includeDirty: v.optional(v.boolean()),
+  effort: optionalTrimmedString,
+  permissionMode: optionalTrimmedString,
+  maxCostTier: v.optional(v.picklist(COST_TIER_VALUES)),
+});
+
+const trimmedField = v.pipe(
+  v.string(),
+  v.transform((value) => value.trim()),
+);
+const optionalTrimmedField = v.optional(
+  v.pipe(
+    trimmedField,
+    v.transform((value) => (value === '' ? undefined : value)),
+  ),
+);
+const requiredTrimmedField = (message: string) =>
+  v.pipe(
+    trimmedField,
+    v.check((value) => value !== '', message),
+  );
+
+const targetBaseFields = {
+  name: optionalTrimmedField,
+  id: optionalTrimmedField,
+  token: v.optional(v.string()),
+  adapterId: optionalTrimmedField,
+  agentOptions: v.optional(v.unknown()),
+};
+
+const agentSessionTargetSchema = v.object({
+  ...targetBaseFields,
+  kind: v.literal('agent-session'),
+  sessionId: requiredTrimmedField("agent-session reference requires a non-empty 'sessionId'"),
+});
+
+const agentProfileTargetSchema = v.object({
+  ...targetBaseFields,
+  kind: v.literal('agent-profile'),
+  profileId: requiredTrimmedField("agent-profile reference requires a non-empty 'profileId'"),
+  model: v.optional(
+    v.union([v.string(), v.null()], "agent-profile reference 'model' must be a string or null"),
+  ),
+  costTier: v.optional(
+    v.picklist(COST_TIER_VALUES, "agent-profile reference 'costTier' must be free|economy|standard|frontier"),
+  ),
+});
+
+const targetReferenceSchema = v.union([agentSessionTargetSchema, agentProfileTargetSchema]);
+
+function optionsIssueMessage(label: string, issue: v.BaseIssue<unknown>): string {
+  const base = `${label}.agentOptions`;
+  const key = issue.path?.[0]?.key;
+  if (key === undefined) return `${base} must be an object`;
+  switch (String(key)) {
+    case 'autoSettle':
+      return `${base}.autoSettle must be on_turn_end or explicit_only`;
+    case 'workspaceMode':
+      return `${base}.workspaceMode must be shared, isolated, or readonly`;
+    case 'includeDirty':
+      return `${base}.includeDirty must be a boolean`;
+    case 'maxCostTier':
+      return `${base}.maxCostTier must be free|economy|standard|frontier`;
+    case 'dependsOn':
+      return `${base}.dependsOn must be an array of strings`;
+    default:
+      return issue.type === 'strict_object'
+        ? `${base}.${String(key)} is not supported`
+        : `${base}.${String(key)} must be a string`;
+  }
+}
+
+function compactOptions<T extends Record<string, unknown>>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
+}
+
+function withoutUndefinedValues(record: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 }
 
 function parseAttachOptions(raw: unknown, label: string): AgentAttachOptionsInput {
   if (raw === undefined) return {};
   if (!isRecord(raw)) invalid(`${label}.agentOptions must be an object`);
-  for (const [key, value] of Object.entries(raw)) {
-    if (value !== undefined && !ATTACH_OPTION_KEYS.has(key)) {
-      invalid(`${label}.agentOptions.${key} is not supported`);
-    }
-  }
-  const role = optionalString(raw, 'role', `${label}.agentOptions`);
-  const name = optionalString(raw, 'name', `${label}.agentOptions`);
-  const autoSettleRaw = raw['autoSettle'];
-  let autoSettle: 'on_turn_end' | 'explicit_only' | undefined;
-  if (autoSettleRaw !== undefined) {
-    if (autoSettleRaw !== 'on_turn_end' && autoSettleRaw !== 'explicit_only') {
-      invalid(`${label}.agentOptions.autoSettle must be on_turn_end or explicit_only`);
-    }
-    autoSettle = autoSettleRaw;
-  }
-  return {
-    ...(role !== undefined ? { role } : {}),
-    ...(name !== undefined ? { name } : {}),
-    ...(autoSettle !== undefined ? { autoSettle } : {}),
-  };
+  const parsed = v.safeParse(attachOptionsSchema, withoutUndefinedValues(raw));
+  if (!parsed.success) invalid(optionsIssueMessage(label, parsed.issues[0]));
+  return compactOptions(parsed.output) as AgentAttachOptionsInput;
 }
 
 function parseSpawnOptions(raw: unknown, label: string): AgentSpawnOptionsInput {
   if (raw === undefined) return {};
   if (!isRecord(raw)) invalid(`${label}.agentOptions must be an object`);
-  for (const [key, value] of Object.entries(raw)) {
-    if (value !== undefined && !SPAWN_OPTION_KEYS.has(key)) {
-      invalid(`${label}.agentOptions.${key} is not supported`);
-    }
-  }
-  const role = optionalString(raw, 'role', `${label}.agentOptions`);
-  const name = optionalString(raw, 'name', `${label}.agentOptions`);
-  const effort = optionalString(raw, 'effort', `${label}.agentOptions`);
-  const permissionMode = optionalString(raw, 'permissionMode', `${label}.agentOptions`);
-  const baseRef = optionalString(raw, 'baseRef', `${label}.agentOptions`);
-  const fromParticipantId = optionalString(raw, 'fromParticipantId', `${label}.agentOptions`);
-  const dependsOnRaw = raw['dependsOn'];
-  let dependsOn: readonly string[] | undefined;
-  if (dependsOnRaw !== undefined) {
-    if (!Array.isArray(dependsOnRaw) || !dependsOnRaw.every((item) => typeof item === 'string')) {
-      invalid(`${label}.agentOptions.dependsOn must be an array of strings`);
-    }
-    const cleaned = dependsOnRaw
-      .map((item) => item.trim())
-      .filter((item, index, arr) => item !== '' && arr.indexOf(item) === index);
-    if (cleaned.length > 0) dependsOn = cleaned;
-  }
-  const workspaceRaw = raw['workspaceMode'];
-  let workspaceMode: 'shared' | 'isolated' | 'readonly' | undefined;
-  if (workspaceRaw !== undefined) {
-    if (workspaceRaw !== 'shared' && workspaceRaw !== 'isolated' && workspaceRaw !== 'readonly') {
-      invalid(`${label}.agentOptions.workspaceMode must be shared, isolated, or readonly`);
-    }
-    workspaceMode = workspaceRaw;
-  }
-  const includeDirtyRaw = raw['includeDirty'];
-  if (includeDirtyRaw !== undefined && typeof includeDirtyRaw !== 'boolean') {
-    invalid(`${label}.agentOptions.includeDirty must be a boolean`);
-  }
-  const autoSettleRaw = raw['autoSettle'];
-  let autoSettle: 'on_turn_end' | 'explicit_only' | undefined;
-  if (autoSettleRaw !== undefined) {
-    if (autoSettleRaw !== 'on_turn_end' && autoSettleRaw !== 'explicit_only') {
-      invalid(`${label}.agentOptions.autoSettle must be on_turn_end or explicit_only`);
-    }
-    autoSettle = autoSettleRaw;
-  }
-  const maxCostRaw = raw['maxCostTier'];
-  let maxCostTier: AgentCostTier | undefined;
-  if (maxCostRaw !== undefined) {
-    if (typeof maxCostRaw !== 'string' || !COST_TIERS.has(maxCostRaw)) {
-      invalid(`${label}.agentOptions.maxCostTier must be free|economy|standard|frontier`);
-    }
-    maxCostTier = maxCostRaw as AgentCostTier;
-  }
-  return {
-    ...(role !== undefined ? { role } : {}),
-    ...(name !== undefined ? { name } : {}),
-    ...(workspaceMode !== undefined ? { workspaceMode } : {}),
-    ...(baseRef !== undefined ? { baseRef } : {}),
-    ...(fromParticipantId !== undefined ? { fromParticipantId } : {}),
-    ...(dependsOn !== undefined ? { dependsOn } : {}),
-    ...(typeof includeDirtyRaw === 'boolean' ? { includeDirty: includeDirtyRaw } : {}),
-    ...(effort !== undefined ? { effort } : {}),
-    ...(permissionMode !== undefined ? { permissionMode } : {}),
-    ...(maxCostTier !== undefined ? { maxCostTier } : {}),
-    ...(autoSettle !== undefined ? { autoSettle } : {}),
-  };
+  const parsed = v.safeParse(spawnOptionsSchema, withoutUndefinedValues(raw));
+  if (!parsed.success) invalid(optionsIssueMessage(label, parsed.issues[0]));
+  return compactOptions(parsed.output) as AgentSpawnOptionsInput;
 }
 
 function parseTargetReference(raw: Record<string, unknown>): ParsedCoordinationTarget | null {
   const kindRaw = raw['kind'];
   if (kindRaw !== 'agent-session' && kindRaw !== 'agent-profile') return null;
-  const labelRaw = typeof raw['name'] === 'string' && raw['name'].trim() !== '' ? raw['name'].trim() : '';
-  const rawId = typeof raw['id'] === 'string' && raw['id'].trim() !== '' ? raw['id'].trim() : '';
-  const rawToken = typeof raw['token'] === 'string' ? raw['token'] : '';
-  if (kindRaw === 'agent-session') {
-    const sessionId = typeof raw['sessionId'] === 'string' ? raw['sessionId'].trim() : '';
-    if (sessionId === '') invalid("agent-session reference requires a non-empty 'sessionId'");
-    const label = labelRaw || sessionId;
-    const referenceId = rawId || `agent-session:${sessionId}`;
-    const adapterId =
-      typeof raw['adapterId'] === 'string' && raw['adapterId'].trim() !== ''
-        ? raw['adapterId'].trim()
-        : undefined;
+  const parsed = v.safeParse(targetReferenceSchema, raw);
+  if (!parsed.success) invalid(parsed.issues[0]?.message ?? 'invalid delegation reference');
+  const reference = parsed.output;
+  const labelRaw = reference.name ?? '';
+  const rawId = reference.id ?? '';
+  const rawToken = reference.token ?? '';
+  if (reference.kind === 'agent-session') {
+    const label = labelRaw || reference.sessionId;
+    const referenceId = rawId || `agent-session:${reference.sessionId}`;
     return {
       referenceId,
       kind: 'agent-session',
@@ -217,46 +230,27 @@ function parseTargetReference(raw: Record<string, unknown>): ParsedCoordinationT
       name: label,
       token: rawToken || `@agent:${label.replace(/\s+/g, '-')}`,
       serialized: label,
-      path: sessionId,
-      sessionId,
-      ...(adapterId !== undefined ? { adapterId } : {}),
-      agentOptions: parseAttachOptions(raw['agentOptions'], 'agent-session'),
+      path: reference.sessionId,
+      sessionId: reference.sessionId,
+      ...(reference.adapterId !== undefined ? { adapterId: reference.adapterId } : {}),
+      agentOptions: parseAttachOptions(reference.agentOptions, 'agent-session'),
     };
   }
-  const profileId = typeof raw['profileId'] === 'string' ? raw['profileId'].trim() : '';
-  if (profileId === '') invalid("agent-profile reference requires a non-empty 'profileId'");
-  const label = labelRaw || profileId;
-  const referenceId = rawId || `agent-profile:${profileId}`;
-  const adapterId =
-    typeof raw['adapterId'] === 'string' && raw['adapterId'].trim() !== ''
-      ? raw['adapterId'].trim()
-      : undefined;
-  const modelRaw = raw['model'];
-  if (modelRaw !== undefined && modelRaw !== null && typeof modelRaw !== 'string') {
-    invalid("agent-profile reference 'model' must be a string or null");
-  }
-  const model = typeof modelRaw === 'string' ? modelRaw : modelRaw === null ? null : undefined;
-  const costRaw = raw['costTier'];
-  let costTier: AgentCostTier | undefined;
-  if (costRaw !== undefined) {
-    if (typeof costRaw !== 'string' || !COST_TIERS.has(costRaw)) {
-      invalid("agent-profile reference 'costTier' must be free|economy|standard|frontier");
-    }
-    costTier = costRaw as AgentCostTier;
-  }
+  const label = labelRaw || reference.profileId;
+  const referenceId = rawId || `agent-profile:${reference.profileId}`;
   return {
     referenceId,
     kind: 'agent-profile',
     label,
     name: label,
-    token: rawToken || `@spawn:${profileId}`,
+    token: rawToken || `@spawn:${reference.profileId}`,
     serialized: label,
-    path: profileId,
-    profileId,
-    ...(adapterId !== undefined ? { adapterId } : {}),
-    ...(model !== undefined ? { model } : {}),
-    ...(costTier !== undefined ? { costTier } : {}),
-    agentOptions: parseSpawnOptions(raw['agentOptions'], 'agent-profile'),
+    path: reference.profileId,
+    profileId: reference.profileId,
+    ...(reference.adapterId !== undefined ? { adapterId: reference.adapterId } : {}),
+    ...(reference.model !== undefined ? { model: reference.model } : {}),
+    ...(reference.costTier !== undefined ? { costTier: reference.costTier } : {}),
+    agentOptions: parseSpawnOptions(reference.agentOptions, 'agent-profile'),
   };
 }
 

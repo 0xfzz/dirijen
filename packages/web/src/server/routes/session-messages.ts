@@ -3,7 +3,7 @@
  */
 
 import type { Dirijen, PromptOpts, Turn } from '@dirijen/protocol';
-import type { PromptReference, SessionAuthSnapshot } from '@dirijen/web-sdk';
+import type { SessionAuthSnapshot } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
@@ -12,40 +12,11 @@ import { bindSubmittedPromptSeq, prepareInboundPromptContext } from './prompt-co
 import {
   messagesQuerySchema,
   nativeHistoryQuerySchema,
+  parseDraftReferences,
   promptHistoryQuerySchema,
   promptSchema,
   updateDraftSchema,
 } from './session-schemas.ts';
-
-/** Runtime guard for draft references arriving as untyped JSON records.
- *  Accepts any non-empty kind string so plugin-registered reference kinds persist. */
-function isPromptReference(
-  value: Record<string, unknown>,
-): value is PromptReference & Record<string, unknown> {
-  if (
-    typeof value['id'] !== 'string' ||
-    typeof value['kind'] !== 'string' ||
-    value['kind'].trim() === '' ||
-    typeof value['name'] !== 'string' ||
-    typeof value['detail'] !== 'string' ||
-    typeof value['token'] !== 'string' ||
-    typeof value['path'] !== 'string' ||
-    typeof value['serialized'] !== 'string'
-  ) {
-    return false;
-  }
-  const range = value['range'];
-  if (
-    range !== undefined &&
-    (typeof range !== 'object' ||
-      range === null ||
-      typeof Reflect.get(range, 'start') !== 'number' ||
-      typeof Reflect.get(range, 'end') !== 'number')
-  ) {
-    return false;
-  }
-  return true;
-}
 
 async function resolveSessionAuthSnapshot(
   dirijen: Dirijen,
@@ -273,7 +244,7 @@ export const sessionMessageRoutes: WireModule = {
       const id = c.req.param('id');
       await dirijen.sessions.get(id);
       const body = await parseJsonBody(c, updateDraftSchema);
-      const refs = (body.references ?? []).filter(isPromptReference);
+      const refs = parseDraftReferences(body.references ?? []);
       let saveText = body.text;
       let saveRefs = refs;
       if (hooks !== undefined) {

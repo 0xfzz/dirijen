@@ -6,7 +6,7 @@
 
 import { basename } from 'node:path';
 import { CoordError, type CoordService } from '@dirijen/coordination';
-import { stat } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen, PromptContextReference, PromptOpts, RecallConfig, Session } from '@dirijen/protocol';
 import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/runtime';
 import {
@@ -20,6 +20,7 @@ import {
   relativeReferencePath,
 } from '@dirijen/web-sdk';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
+import * as v from 'valibot';
 import type { ClientState } from '../client-state.ts';
 import { attachmentDiskPath } from '../files/attachments.ts';
 import { HttpError } from '../http.ts';
@@ -30,6 +31,40 @@ import { compileCoordinationMentions, splitPromptReferences } from './coordinati
  * Default new or imported sessions to `'bypass'` when the adapter declares it,
  * so harnesses do not stall on repetitive tool permission prompts by default.
  */
+const requiredTrimmedString = v.pipe(
+  v.string(),
+  v.transform((value) => value.trim()),
+  v.check((value) => value !== ''),
+);
+
+const lenientString = v.pipe(
+  v.unknown(),
+  v.transform((value) => (typeof value === 'string' ? value : undefined)),
+);
+
+const lenientTrimmedString = v.pipe(
+  v.unknown(),
+  v.transform((value) => {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  }),
+);
+
+const sessionReferenceSchema = v.object({
+  kind: v.literal('session'),
+  sessionId: requiredTrimmedString,
+  token: v.optional(lenientString),
+  serialized: v.optional(lenientString),
+  adapterId: v.optional(lenientTrimmedString),
+  name: v.optional(lenientTrimmedString),
+});
+
+const nativeRefFieldsSchema = v.object({
+  nativeId: v.optional(lenientTrimmedString),
+  cwd: v.optional(lenientTrimmedString),
+});
+
 export async function resolveDefaultPermissionMode(
   dirijen: Pick<Dirijen, 'adapters'>,
   adapterId: string,
@@ -53,19 +88,20 @@ export function resolveSessionContextReferences(
   rawText: string,
   references: readonly Record<string, unknown>[] | undefined,
 ): { text: string; contextRefs: PromptContextReference[]; syntheticSessionText: boolean } {
-  const sessionReferences = (references ?? []).filter(
-    (ref) =>
-      ref['kind'] === 'session' && typeof ref['sessionId'] === 'string' && ref['sessionId'].trim() !== '',
-  );
+  const sessionReferences: v.InferOutput<typeof sessionReferenceSchema>[] = [];
+  for (const raw of references ?? []) {
+    const parsed = v.safeParse(sessionReferenceSchema, raw);
+    if (parsed.success) sessionReferences.push(parsed.output);
+  }
   if (sessionReferences.length === 0) {
     return { text: rawText, contextRefs: [], syntheticSessionText: false };
   }
 
   const tokensToStrip = new Set<string>();
   for (const ref of sessionReferences) {
-    if (typeof ref['token'] === 'string' && ref['token'] !== '') tokensToStrip.add(ref['token']);
-    if (typeof ref['serialized'] === 'string' && ref['serialized'] !== '') {
-      tokensToStrip.add(ref['serialized']);
+    if (ref.token !== undefined && ref.token !== '') tokensToStrip.add(ref.token);
+    if (ref.serialized !== undefined && ref.serialized !== '') {
+      tokensToStrip.add(ref.serialized);
     }
   }
   const promptText =
@@ -82,20 +118,13 @@ export function resolveSessionContextReferences(
   const queryText = promptText.trim();
   for (const ref of sessionReferences) {
     if (contextRefs.length >= 5) break;
-    const refSessionId = (ref['sessionId'] as string).trim();
-    if (seenSessionIds.has(refSessionId)) continue;
-    seenSessionIds.add(refSessionId);
-    const adapterId =
-      typeof ref['adapterId'] === 'string' && ref['adapterId'].trim() !== ''
-        ? ref['adapterId'].trim()
-        : undefined;
-    const refTitle =
-      typeof ref['name'] === 'string' && ref['name'].trim() !== '' ? ref['name'].trim() : undefined;
+    if (seenSessionIds.has(ref.sessionId)) continue;
+    seenSessionIds.add(ref.sessionId);
     contextRefs.push({
-      sessionId: refSessionId,
+      sessionId: ref.sessionId,
       ...(queryText !== '' ? { query: queryText } : {}),
-      ...(refTitle !== undefined ? { title: refTitle } : {}),
-      ...(adapterId !== undefined ? { adapterId } : {}),
+      ...(ref.name !== undefined ? { title: ref.name } : {}),
+      ...(ref.adapterId !== undefined ? { adapterId: ref.adapterId } : {}),
     });
   }
   const syntheticSessionText = promptText === '' && contextRefs.length > 0;
@@ -107,29 +136,25 @@ function parseNativeSessionRef(
   ref: PromptContextReference,
   rawRef: Record<string, unknown> | undefined,
 ): { adapterId: string; nativeId: string; cwd?: string } | null {
-  if (typeof ref.adapterId === 'string' && ref.adapterId !== '' && typeof rawRef?.['nativeId'] === 'string') {
-    const nativeId = rawRef['nativeId'].trim();
-    if (nativeId !== '') {
-      const cwd =
-        typeof rawRef['cwd'] === 'string' && rawRef['cwd'].trim() !== '' ? rawRef['cwd'].trim() : undefined;
-      return { adapterId: ref.adapterId, nativeId, ...(cwd !== undefined ? { cwd } : {}) };
-    }
+  const parsedFields = v.safeParse(nativeRefFieldsSchema, rawRef ?? {});
+  const nativeId = parsedFields.success ? parsedFields.output.nativeId : undefined;
+  const cwd = parsedFields.success ? parsedFields.output.cwd : undefined;
+  if (ref.adapterId !== undefined && ref.adapterId !== '' && nativeId !== undefined) {
+    return { adapterId: ref.adapterId, nativeId, ...(cwd !== undefined ? { cwd } : {}) };
   }
   if (!ref.sessionId.startsWith('native:')) return null;
   const firstColon = ref.sessionId.indexOf(':');
   const secondColon = ref.sessionId.indexOf(':', firstColon + 1);
   if (secondColon === -1) return null;
   const adapterId = ref.sessionId.slice(firstColon + 1, secondColon).trim();
-  const nativeId = ref.sessionId.slice(secondColon + 1).trim();
-  if (adapterId === '' || nativeId === '') return null;
-  const cwd =
-    typeof rawRef?.['cwd'] === 'string' && rawRef['cwd'].trim() !== '' ? rawRef['cwd'].trim() : undefined;
-  return { adapterId, nativeId, ...(cwd !== undefined ? { cwd } : {}) };
+  const fallbackNativeId = ref.sessionId.slice(secondColon + 1).trim();
+  if (adapterId === '' || fallbackNativeId === '') return null;
+  return { adapterId, nativeId: fallbackNativeId, ...(cwd !== undefined ? { cwd } : {}) };
 }
 
 async function resolveImportCwd(candidate: string | undefined, fallback: string): Promise<string> {
   if (candidate !== undefined && candidate !== '') {
-    const isDir = await stat(candidate).then(
+    const isDir = await nodeFileSystem.stat(candidate).then(
       (info) => info.isDirectory(),
       () => false,
     );
@@ -252,9 +277,8 @@ export async function materializeSessionContextReferences(
 
   const rawBySessionId = new Map<string, Record<string, unknown>>();
   for (const raw of references ?? []) {
-    if (raw['kind'] === 'session' && typeof raw['sessionId'] === 'string') {
-      rawBySessionId.set(raw['sessionId'].trim(), raw);
-    }
+    const parsed = v.safeParse(sessionReferenceSchema, raw);
+    if (parsed.success) rawBySessionId.set(parsed.output.sessionId, raw);
   }
 
   const existing =
