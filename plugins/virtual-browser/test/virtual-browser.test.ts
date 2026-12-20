@@ -113,10 +113,12 @@ async function startTargetPage(): Promise<{ url: string; close: () => Promise<vo
 
 async function waitForTitle(
   base: string,
-  want: string,
+  want: string | readonly string[],
   timeoutMs = 25_000,
   requireFrame = false,
+  expectedUrl?: string,
 ): Promise<FrameBody> {
+  const wanted = typeof want === 'string' ? [want] : want;
   const deadline = Date.now() + timeoutMs;
   let last: FrameBody | null = null;
   while (Date.now() < deadline) {
@@ -124,7 +126,14 @@ async function waitForTitle(
     assert.equal(res.status, 200);
     last = (await res.json()) as FrameBody;
     const hasFrame = last.dataBase64 !== null && last.dataBase64 !== '';
-    if (last.title === want && last.loading === false && (!requireFrame || hasFrame)) return last;
+    if (
+      wanted.includes(last.title) &&
+      last.loading === false &&
+      (expectedUrl === undefined || last.url === expectedUrl) &&
+      (!requireFrame || hasFrame)
+    ) {
+      return last;
+    }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   assert.fail(
@@ -249,8 +258,11 @@ test('virtual browser serves frames, forwards input, navigates history, and stop
   await waitForTitle(server.url, 'second-page');
   const back = await post('/back');
   assert.equal(back.status, 200);
+  assert.equal(back.body.url, target.url, 'back returns to the first page');
   assert.equal(back.body.canGoForward, true, 'forward becomes available after going back');
-  await waitForTitle(server.url, 'hello-local');
+  // Back/forward cache can restore the first page with the script-mutated title
+  // ('hi!'), while a fresh load has 'hello-local'; both mean history navigated.
+  await waitForTitle(server.url, ['hello-local', 'hi!'], 25_000, false, target.url);
 
   const stopped = await post('/stop');
   assert.equal(stopped.body.state, 'stopped');
