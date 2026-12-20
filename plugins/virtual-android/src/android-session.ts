@@ -3,7 +3,7 @@
  * and control sockets, H.264 frame fan-out, serialized input, screenshots, and
  * idle cleanup. Switching devices stops the previous session first.
  */
-import { createConnection, type Socket } from 'node:net';
+import type { Socket } from 'node:net';
 import { clamp, errorMessage, sleep } from '@dirijen/web-sdk';
 import { captureAndroidScreenshot, probeForegroundPackage } from './adb.ts';
 import { launchScrcpy, type ScrcpyLaunch } from './scrcpy-launcher.ts';
@@ -67,46 +67,17 @@ class SocketReader {
   }
 }
 
-function connectSocket(port: number, timeoutMs: number): Promise<Socket> {
-  return new Promise<Socket>((resolve, reject) => {
-    const socket = createConnection({ host: '127.0.0.1', port });
-    socket.setNoDelay(true);
-    const timer = setTimeout(
-      () => {
-        socket.destroy();
-        reject(new Error('Timed out connecting to the scrcpy loopback port.'));
-      },
-      Math.max(100, timeoutMs),
-    );
-    socket.once('connect', () => {
-      clearTimeout(timer);
-      resolve(socket);
-    });
-    socket.once('error', (error) => {
-      clearTimeout(timer);
-      socket.destroy();
-      reject(error);
-    });
-  });
-}
-
-async function connectWithRetry(port: number, deadlineMs: number, launch: ScrcpyLaunch): Promise<Socket> {
+async function acceptWithRetry(launch: ScrcpyLaunch, deadlineMs: number): Promise<Socket> {
   const deadline = Date.now() + deadlineMs;
-  let lastError: unknown = null;
   while (Date.now() < deadline) {
     if (launch.exited()) {
       throw new Error(`scrcpy server exited before connecting.\n${launch.logs()}`.trim());
     }
-    try {
-      return await connectSocket(port, Math.min(1_000, Math.max(100, deadline - Date.now())));
-    } catch (error) {
-      lastError = error;
-      await sleep(100);
-    }
+    const remaining = deadline - Date.now();
+    const socket = await launch.acceptConnection(Math.min(250, Math.max(25, remaining)));
+    if (socket !== null) return socket;
   }
-  throw new Error(
-    `Timed out connecting to the scrcpy server (${errorMessage(lastError)}).\n${launch.logs()}`.trim(),
-  );
+  throw new Error(`Timed out waiting for the scrcpy server to connect.\n${launch.logs()}`.trim());
 }
 
 export class VirtualAndroidSession {
@@ -169,12 +140,12 @@ export class VirtualAndroidSession {
         settings,
       });
       this.#launch = launch;
-      const videoSocket = await connectWithRetry(launch.localPort, DEFAULT_STARTUP_TIMEOUT_MS, launch);
+      const videoSocket = await acceptWithRetry(launch, DEFAULT_STARTUP_TIMEOUT_MS);
       this.#videoSocket = videoSocket;
       const reader = new SocketReader(videoSocket);
       const deviceMetaBytes = await reader.readExact(64);
       const deviceName = Buffer.from(deviceMetaBytes).toString('utf8').replace(/\0+$/g, '').trim();
-      const headerBytes = await reader.readExact(12);
+      const headerBytes = await reader.readExact(protocol.videoHeaderBytes);
       const header = protocol.parseVideoHeader(headerBytes);
       if (header.codecId === 0) throw new Error('scrcpy server disabled the video stream.');
       if (header.codecId === 1) throw new Error('scrcpy server reported a video configuration error.');
@@ -184,7 +155,7 @@ export class VirtualAndroidSession {
       if (header.width <= 0 || header.height <= 0) {
         throw new Error('scrcpy server returned invalid video dimensions.');
       }
-      const controlSocket = await connectWithRetry(launch.localPort, 5_000, launch);
+      const controlSocket = await acceptWithRetry(launch, 5_000);
       this.#controlSocket = controlSocket;
       this.#protocol = protocol;
       this.#metadata = {
@@ -268,23 +239,45 @@ export class VirtualAndroidSession {
     }
   }
 
+  #applySessionSize(width: number, height: number): void {
+    if (width <= 0 || height <= 0) {
+      throw new Error('scrcpy server returned invalid video dimensions.');
+    }
+    const metadata = this.#metadata;
+    if (metadata === null || (metadata.width === width && metadata.height === height)) return;
+    this.#metadata = { ...metadata, width, height };
+    const frame = this.#metadataFrame();
+    if (frame === null) return;
+    for (const subscriber of [...this.#subscribers]) {
+      try {
+        subscriber.controller.enqueue(frame);
+      } catch {
+        this.#subscribers.delete(subscriber);
+      }
+    }
+  }
+
   async #pumpVideo(reader: SocketReader): Promise<void> {
     const protocol = this.#protocol;
     if (protocol === null) throw new Error('scrcpy protocol is not initialized.');
     for (;;) {
       const headerBytes = await reader.readExact(12);
-      const frame = protocol.parseFrameHeader(headerBytes);
-      if (frame.size > MAX_VIDEO_FRAME_BYTES) {
-        throw new Error(`scrcpy video packet is too large (${frame.size} bytes).`);
+      const record = protocol.parseRecordHeader(headerBytes);
+      if (record.kind === 'session') {
+        this.#applySessionSize(record.width, record.height);
+        continue;
       }
-      const payload = await reader.readExact(frame.size);
-      if (frame.config) {
+      if (record.size > MAX_VIDEO_FRAME_BYTES) {
+        throw new Error(`scrcpy video packet is too large (${record.size} bytes).`);
+      }
+      const payload = await reader.readExact(record.size);
+      if (record.config) {
         this.#codecConfig = payload;
-        this.#broadcast(ANDROID_STREAM_KIND.codecConfig, frame.pts, payload);
+        this.#broadcast(ANDROID_STREAM_KIND.codecConfig, record.pts, payload);
       } else {
         this.#broadcast(
-          frame.keyFrame ? ANDROID_STREAM_KIND.keyframe : ANDROID_STREAM_KIND.video,
-          frame.pts,
+          record.keyFrame ? ANDROID_STREAM_KIND.keyframe : ANDROID_STREAM_KIND.video,
+          record.pts,
           payload,
         );
       }

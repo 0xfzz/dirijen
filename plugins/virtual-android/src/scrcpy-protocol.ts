@@ -11,10 +11,6 @@ import { clamp } from '@dirijen/web-sdk';
 export const SCRCPY_H264_CODEC_ID = 0x68323634; // 'h264'
 export const SUPPORTED_SCRCPY_MAJORS = ['3', '4'] as const;
 
-const PACKET_FLAG_CONFIG = 1n << 63n;
-const PACKET_FLAG_KEY_FRAME = 1n << 62n;
-const PTS_MASK = (1n << 62n) - 1n;
-
 export interface ScrcpyVideoHeader {
   readonly codecId: number;
   readonly width: number;
@@ -27,6 +23,14 @@ export interface ScrcpyFrameHeader {
   readonly config: boolean;
   readonly keyFrame: boolean;
 }
+
+export interface ScrcpySessionHeader {
+  readonly kind: 'session';
+  readonly width: number;
+  readonly height: number;
+}
+
+export type ScrcpyRecordHeader = ScrcpySessionHeader | ({ readonly kind: 'frame' } & ScrcpyFrameHeader);
 
 export const ANDROID_KEY_ACTION = { down: 0, up: 1 } as const;
 export const ANDROID_MOTION_ACTION = { down: 0, up: 1, move: 2 } as const;
@@ -61,7 +65,11 @@ export const ANDROID_KEYCODE = {
 
 export interface ScrcpyProtocol {
   readonly version: string;
+  /** Bytes following the 64-byte device name before the first video packet. */
+  readonly videoHeaderBytes: number;
   parseVideoHeader(buffer: Uint8Array): ScrcpyVideoHeader;
+  /** Parse either a version 4 session/resolution update or a video frame header. */
+  parseRecordHeader(buffer: Uint8Array): ScrcpyRecordHeader;
   parseFrameHeader(buffer: Uint8Array): ScrcpyFrameHeader;
   encodeInjectKeycode(input: {
     readonly action: number;
@@ -120,9 +128,48 @@ function encodeUtf8Bounded(text: string, maxBytes: number): Uint8Array {
 }
 
 function createProtocol(version: string): ScrcpyProtocol {
+  const majorFour = version.startsWith('4.');
+  const configFlag = majorFour ? 1n << 62n : 1n << 63n;
+  const keyFrameFlag = majorFour ? 1n << 61n : 1n << 62n;
+  const ptsMask = majorFour ? (1n << 61n) - 1n : (1n << 62n) - 1n;
+
+  const parseRecordHeader = (buffer: Uint8Array): ScrcpyRecordHeader => {
+    if (buffer.length < 12) throw new Error('scrcpy stream header is truncated.');
+    const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    if (majorFour && (view.getUint32(0, false) & 0x80000000) !== 0) {
+      return {
+        kind: 'session',
+        width: view.getUint32(4, false),
+        height: view.getUint32(8, false),
+      };
+    }
+    const flags = view.getBigInt64(0, false);
+    const size = view.getUint32(8, false);
+    return {
+      kind: 'frame',
+      pts: Number(flags & ptsMask),
+      size,
+      config: (flags & configFlag) !== 0n,
+      keyFrame: (flags & keyFrameFlag) !== 0n,
+    };
+  };
+
   return {
     version,
+    videoHeaderBytes: majorFour ? 16 : 12,
     parseVideoHeader(buffer) {
+      if (majorFour) {
+        if (buffer.length < 16) throw new Error('scrcpy video header is truncated.');
+        const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+        if ((view.getUint32(4, false) & 0x80000000) === 0) {
+          throw new Error('scrcpy video header is missing session metadata.');
+        }
+        return {
+          codecId: view.getUint32(0, false),
+          width: view.getUint32(8, false),
+          height: view.getUint32(12, false),
+        };
+      }
       if (buffer.length < 12) throw new Error('scrcpy video header is truncated.');
       const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
       return {
@@ -131,18 +178,20 @@ function createProtocol(version: string): ScrcpyProtocol {
         height: view.getUint32(8, false),
       };
     },
+    parseRecordHeader,
     parseFrameHeader(buffer) {
-      if (buffer.length < 12) throw new Error('scrcpy frame header is truncated.');
-      const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-      const flags = view.getBigInt64(0, false);
-      const size = view.getUint32(8, false);
+      const record = parseRecordHeader(buffer);
+      if (record.kind === 'session') {
+        throw new Error('scrcpy session metadata is not a video frame header.');
+      }
       return {
-        pts: Number(flags & PTS_MASK),
-        size,
-        config: (flags & PACKET_FLAG_CONFIG) !== 0n,
-        keyFrame: (flags & PACKET_FLAG_KEY_FRAME) !== 0n,
+        pts: record.pts,
+        size: record.size,
+        config: record.config,
+        keyFrame: record.keyFrame,
       };
     },
+
     encodeInjectKeycode(input) {
       const bytes = new Uint8Array(14);
       const view = new DataView(bytes.buffer);
