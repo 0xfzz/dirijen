@@ -107,12 +107,14 @@ function renderOverlayPage(pageId: string, onBack: () => void): ReactNode {
         const rendered = contribution.spec.render({ pageId, onBack });
         if (contribution.layer === 'builtin') return rendered;
         return (
-          <PluginErrorBoundary
-            pluginId={contribution.pluginId}
-            resetKey={`${contribution.pluginId}:${pageId}`}
-          >
-            {renderWithPluginSdk(contribution.sdk, rendered)}
-          </PluginErrorBoundary>
+          <div data-slot="plugin-overlay-page" className="flex h-dvh min-h-0 flex-col overflow-hidden">
+            <PluginErrorBoundary
+              pluginId={contribution.pluginId}
+              resetKey={`${contribution.pluginId}:${pageId}`}
+            >
+              {renderWithPluginSdk(contribution.sdk, rendered)}
+            </PluginErrorBoundary>
+          </div>
         );
       }}
     />

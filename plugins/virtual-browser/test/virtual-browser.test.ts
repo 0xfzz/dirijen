@@ -88,6 +88,8 @@ test('virtual-browser passes the plugin UI lint and builds standalone artifacts'
   const css = await readFile(join(PLUGIN_ROOT, 'dist/styles.css'), 'utf8');
   assert.match(css, /^@layer dirijen-plugins \{/);
   assert.ok(css.includes('virtual-browser-viewport'), 'standalone viewport styles compiled');
+  assert.match(css, /@container workbench \(min-width:480px\)/, 'workbench toolbar container queries compiled');
+  assert.match(css, /@container workbench \(min-width:540px\)/, 'browser direct-action container queries compiled');
 });
 
 async function startTargetPage(): Promise<{ url: string; close: () => Promise<void> }> {

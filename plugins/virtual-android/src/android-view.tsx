@@ -2,33 +2,14 @@ import { errorMessage } from '@dirijen/web-sdk';
 import { openOverlayPage } from '@dirijen/web-sdk/client';
 import { usePluginSdk, usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
 import {
-  Alert,
-  AlertDescription,
-  Badge,
   Button,
-  EmptyState,
-  IconButton,
-  Select,
+  StandalonePageTemplate,
   StatusBadge,
   useToast,
+  WorkbenchAlert,
+  WorkbenchMetaBar,
 } from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
-import {
-  AndroidLogo,
-  ArrowLeft,
-  ArrowSquareOut,
-  ArrowsClockwise,
-  Camera,
-  CaretLeft,
-  DeviceMobile,
-  House,
-  Play,
-  Power,
-  SpinnerGap,
-  SquaresFour,
-  Stop,
-  WarningCircle,
-} from '@phosphor-icons/react';
+import { AndroidLogo } from '@phosphor-icons/react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -39,12 +20,16 @@ import {
   useState,
 } from 'react';
 import { useAndroidAnnotation } from './android-annotation.ts';
+import { AndroidDeviceNav } from './android-device-nav.tsx';
+import { AndroidStage } from './android-stage.tsx';
 import { useAndroidStreamMirror } from './android-stream-mirror.ts';
+import { AndroidToolbar } from './android-toolbar.tsx';
 import { type AndroidStreamMetadata, HANDLED_KEYS, mapCanvasPoint } from './android-view-helpers.ts';
 import { AndroidAnnotationEditor } from './annotation/editor.tsx';
 import {
   type AndroidDevicesResponse,
   type AndroidInputEvent,
+  type AndroidNavAction,
   type AndroidSessionMetadata,
   type AndroidStatus,
   PAGE_PATH,
@@ -63,7 +48,6 @@ export function openVirtualAndroidPage(): void {
 export interface AndroidViewProps {
   readonly variant: 'page' | 'panel';
   readonly active?: boolean;
-  readonly autoOpen?: boolean;
   readonly onBack?: (() => void) | undefined;
   readonly onOpenFullPage?: (() => void) | undefined;
 }
@@ -102,16 +86,13 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
 
   const {
     annotation,
-    setAnnotation,
     annotationBusy,
     annotationError,
-    clearAnnotationError,
+    closeAnnotation,
     openAnnotationEditor,
     attachAnnotation,
   } = useAndroidAnnotation({ apiCall, statusState: status?.state, busy });
   const annotationOpen = annotation !== null;
-  const annotationOpenRef = useRef(annotationOpen);
-  annotationOpenRef.current = annotationOpen;
 
   const loadDevices = useCallback(async (): Promise<void> => {
     try {
@@ -172,7 +153,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
 
   const sendInput = useCallback(
     (event: AndroidInputEvent): void => {
-      if (status?.serial === null || status === null || status.state !== 'running') return;
+      if (status === null || status.serial === null || status.state !== 'running') return;
       inputChainRef.current = inputChainRef.current
         .then(() =>
           apiCall('POST', `${API_BASE}/input`, {
@@ -252,8 +233,21 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
     await startMirror(serial);
   }, [startMirror, status?.serial, stopMirror]);
 
+  const handleStop = useCallback((): void => {
+    closeAnnotation();
+    void stopMirror();
+  }, [closeAnnotation, stopMirror]);
+
+  const selectSerial = useCallback(
+    (next: string): void => {
+      setSelectedSerial(next);
+      if (next !== '') void setStoredSerial(next).catch(() => undefined);
+    },
+    [setStoredSerial],
+  );
+
   const sendNav = useCallback(
-    (action: 'back' | 'home' | 'app-switch' | 'power'): void => {
+    (action: AndroidNavAction): void => {
       sendInput({ type: 'nav', action });
     },
     [sendInput],
@@ -344,311 +338,167 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
             : { label: 'Stopped', tone: 'neutral' as const, pulse: false };
 
   const isPage = variant === 'page';
-  const shownError = error ?? status?.error ?? null;
+  const selectedDeviceReady =
+    devices?.devices.some((device) => device.serial === selectedSerial && device.state === 'device') === true;
 
-  return (
-    <div data-slot="virtual-android" className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      {isPage ? (
-        <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-3 py-1.5">
-          {onBack !== undefined ? (
-            <IconButton label="Back to Dirijen" variant="ghost" size="icon-sm" onClick={onBack}>
-              <ArrowLeft size={16} aria-hidden="true" />
-            </IconButton>
+  // One prioritized alert region: action/stream/status errors only. Environment
+  // and device-list problems render once inside the stopped stage.
+  const alertMessage = error ?? streamError ?? status?.error ?? (running ? (devices?.error ?? null) : null);
+  const alertAction =
+    running && streamError !== null ? (
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        disabled={busy}
+        onClick={() => void reconnectMirror()}
+      >
+        Reconnect
+      </Button>
+    ) : !running && error !== null && selectedDeviceReady ? (
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        disabled={busy}
+        onClick={() => void startMirror(selectedSerial)}
+      >
+        Retry
+      </Button>
+    ) : undefined;
+
+  const metaTitle =
+    metadata === null
+      ? null
+      : [
+          metadata.model.trim(),
+          metadata.serial.trim(),
+          metadata.androidVersion.trim() === '' ? null : `Android ${metadata.androidVersion.trim()}`,
+        ]
+          .filter((part): part is string => part !== null && part !== '')
+          .join(' · ');
+  const selectedDevice = devices?.devices.find((device) => device.serial === selectedSerial);
+  const idleMetaTitle =
+    selectedDevice === undefined
+      ? 'No device selected'
+      : `${selectedDevice.model ?? selectedDevice.serial} · ${selectedDevice.serial}`;
+
+  const toolbar = (
+    <AndroidToolbar
+      variant={variant}
+      devices={devices}
+      selectedSerial={selectedSerial}
+      activeSerial={status?.serial ?? null}
+      running={running}
+      busy={busy}
+      annotationBusy={annotationBusy}
+      onSelectSerial={selectSerial}
+      onStart={() => void startMirror(selectedSerial)}
+      onRefresh={() => void loadDevices()}
+      onAnnotate={() => void openAnnotationEditor()}
+      onReconnect={() => void reconnectMirror()}
+      onStop={handleStop}
+      onOpenFullPage={onOpenFullPage}
+    />
+  );
+
+  const metaBar = (
+    <WorkbenchMetaBar
+      className={isPage ? undefined : 'bg-sidebar/95'}
+      leading={
+        <>
+          {!isPage ? (
+            <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
+              {stateBadge.label}
+            </StatusBadge>
           ) : null}
-          <AndroidLogo size={18} aria-hidden="true" className="text-muted-foreground" />
-          <span className="text-ui-sm font-medium">Virtual Android</span>
-          <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
-            {stateBadge.label}
-          </StatusBadge>
-          <span className="ml-auto hidden max-w-md truncate text-ui-xs text-muted-foreground lg:block">
-            Mirror an authorized Android device through adb + scrcpy. No audio, clipboard, or APK automation.
-          </span>
-        </div>
-      ) : null}
-
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-background/95 px-3 py-1.5">
-        {!isPage ? (
-          <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm" className="mr-1 shrink-0">
-            {stateBadge.label}
-          </StatusBadge>
-        ) : null}
-        <div className="w-56 min-w-0 shrink">
-          <Select
-            value={selectedSerial}
-            onValueChange={(next) => {
-              setSelectedSerial(next);
-              if (next !== '') void setStoredSerial(next).catch(() => undefined);
-            }}
-            aria-label="Android device"
-            options={
-              devices?.devices.length
-                ? devices.devices.map((device) => ({
-                    value: device.serial,
-                    label: `${device.model ?? device.serial} · ${device.serial} (${device.state})`,
-                  }))
-                : [{ value: '', label: 'No devices detected' }]
-            }
-          />
-        </div>
-        <Button
-          type="button"
-          size="xs"
-          disabled={busy || selectedSerial === ''}
-          onClick={() => void startMirror(selectedSerial)}
-        >
-          {busy ? (
-            <SpinnerGap size={13} className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Play size={13} aria-hidden="true" />
-          )}
-          {running ? 'Switch / restart' : 'Start mirror'}
-        </Button>
-        <IconButton
-          label="Refresh Android devices"
-          variant="ghost"
-          size="icon-sm"
-          disabled={busy}
-          onClick={() => void loadDevices()}
-        >
-          <ArrowsClockwise size={15} aria-hidden="true" />
-        </IconButton>
-        {running ? (
-          <>
-            <IconButton
-              label="Android Back"
-              variant="ghost"
-              size="icon-sm"
-              disabled={annotationOpen}
-              onClick={() => sendNav('back')}
-            >
-              <CaretLeft size={16} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label="Android Home"
-              variant="ghost"
-              size="icon-sm"
-              disabled={annotationOpen}
-              onClick={() => sendNav('home')}
-            >
-              <House size={15} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label="Android Recents"
-              variant="ghost"
-              size="icon-sm"
-              disabled={annotationOpen}
-              onClick={() => sendNav('app-switch')}
-            >
-              <SquaresFour size={15} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label="Android Power"
-              variant="ghost"
-              size="icon-sm"
-              disabled={annotationOpen}
-              onClick={() => sendNav('power')}
-            >
-              <Power size={15} aria-hidden="true" />
-            </IconButton>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={busy || annotationBusy}
-              onClick={() => void openAnnotationEditor()}
-            >
-              {annotationBusy ? (
-                <SpinnerGap size={13} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Camera size={13} aria-hidden="true" />
-              )}
-              Annotate
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={busy}
-              onClick={() => void reconnectMirror()}
-            >
-              Reconnect
-            </Button>
-            <IconButton
-              label="Stop Android mirror"
-              variant="ghost"
-              size="icon-sm"
-              disabled={busy}
-              onClick={() => void stopMirror()}
-            >
-              <Stop size={15} aria-hidden="true" />
-            </IconButton>
-          </>
-        ) : null}
-        {onOpenFullPage !== undefined ? (
-          <IconButton label="Open full page" variant="ghost" size="icon-sm" onClick={onOpenFullPage}>
-            <ArrowSquareOut size={15} aria-hidden="true" />
-          </IconButton>
-        ) : null}
-      </div>
-
-      {metadata !== null ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1 text-ui-xs text-muted-foreground">
-          <span className="min-w-0 truncate">
-            {metadata.model} · {metadata.serial}
-            {metadata.androidVersion !== '' ? ` · Android ${metadata.androidVersion}` : ''}
-          </span>
-          <span className="shrink-0 font-mono tabular-nums">
+          <span className="min-w-0 truncate">{metaTitle ?? idleMetaTitle}</span>
+        </>
+      }
+      trailing={
+        metadata !== null ? (
+          <span className="tabular-nums">
             {metadata.width}×{metadata.height}
           </span>
-        </div>
-      ) : null}
+        ) : undefined
+      }
+    />
+  );
 
-      {shownError !== null ? (
-        <div className="p-2 pb-0">
-          <Alert variant="destructive" size="compact">
-            <WarningCircle size={16} aria-hidden="true" />
-            <AlertDescription className="break-words">{shownError}</AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
-      {streamError !== null ? (
-        <div className="p-2 pb-0">
-          <Alert variant="destructive" size="compact">
-            <WarningCircle size={16} aria-hidden="true" />
-            <AlertDescription className="break-words">{streamError}</AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
-      {devices?.error !== null && devices?.error !== undefined && running ? (
-        <div className="p-2 pb-0">
-          <Alert variant="default" size="compact">
-            <WarningCircle size={16} aria-hidden="true" />
-            <AlertDescription className="break-words">{devices.error}</AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
+  const stage = (
+    <AndroidStage
+      running={running}
+      annotationOpen={annotationOpen}
+      devices={devices}
+      selectedSerial={selectedSerial}
+      busy={busy}
+      onSelectDevice={selectSerial}
+      onRefreshDevices={() => void loadDevices()}
+      canvasRef={canvasRef}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={finishPointer}
+      onPointerCancel={finishPointer}
+      onKeyDown={onCanvasKeyDown}
+      onKeyUp={onCanvasKeyUp}
+      metadata={metadata}
+    />
+  );
 
-      {running ? (
-        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 p-2">
-          <canvas
-            ref={canvasRef}
-            tabIndex={annotationOpen ? -1 : 0}
-            aria-label="Android device mirror"
-            data-slot="virtual-android-canvas"
-            className={cn(
-              'virtual-android-canvas mx-auto block max-h-full max-w-full rounded-md border border-border bg-background outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
-              annotationOpen ? 'pointer-events-none' : 'touch-none',
-            )}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={finishPointer}
-            onPointerCancel={finishPointer}
-            onKeyDown={onCanvasKeyDown}
-            onKeyUp={onCanvasKeyUp}
-            onContextMenu={(event) => event.preventDefault()}
-          />
-          <Badge
-            variant="secondary"
-            size="sm"
-            shape="pill"
-            className="pointer-events-none absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 bg-background/85 px-2.5 py-1 text-ui-2xs font-normal text-muted-foreground shadow-elev-1"
-          >
-            <span className="touch-or-compact:hidden">
-              Tap/click to touch · type for the device · wheel scrolls
-            </span>
-            <span className="hidden touch-or-compact:inline">Tap to touch · type for the device</span>
-          </Badge>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3">
-          {devices !== null && !devices.adbAvailable ? (
-            <Alert variant="destructive" size="compact" className="mb-2">
-              <WarningCircle size={16} aria-hidden="true" />
-              <AlertDescription>{devices.error ?? 'adb is not available.'}</AlertDescription>
-            </Alert>
-          ) : null}
-          {devices?.adbAvailable && !devices.scrcpyServerAvailable ? (
-            <Alert variant="destructive" size="compact" className="mb-2">
-              <WarningCircle size={16} aria-hidden="true" />
-              <AlertDescription>{devices.error ?? 'scrcpy-server is not available.'}</AlertDescription>
-            </Alert>
-          ) : null}
-          {devices === null ? (
-            <div className="flex flex-1 items-center justify-center gap-2 text-ui-sm text-muted-foreground">
-              <SpinnerGap size={18} className="animate-spin" aria-hidden="true" />
-              Checking adb devices…
-            </div>
-          ) : devices.devices.length === 0 ? (
-            <EmptyState
-              variant="sheet"
-              icon={<DeviceMobile size={28} aria-hidden="true" />}
-              title="No Android devices"
-              hint="Connect a device or start an emulator, authorize USB debugging, then refresh."
-              action={
-                <Button type="button" size="sm" onClick={() => void loadDevices()}>
-                  <ArrowsClockwise size={14} aria-hidden="true" />
-                  Refresh devices
-                </Button>
-              }
-            />
-          ) : (
-            <div className="mx-auto flex w-full max-w-2xl flex-col gap-2">
-              <div className="text-ui-xs text-muted-foreground">
-                Select an authorized device, then start the scrcpy mirror.
-              </div>
-              {devices.devices.map((device) => {
-                const ready = device.state === 'device';
-                return (
-                  <div
-                    key={device.serial}
-                    className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2.5"
-                  >
-                    <DeviceMobile size={18} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-ui-sm font-medium">{device.model ?? device.serial}</div>
-                      <div className="truncate font-mono text-ui-xs text-muted-foreground">
-                        {device.serial}
-                      </div>
-                    </div>
-                    <StatusBadge
-                      tone={ready ? 'success' : device.state === 'unauthorized' ? 'warning' : 'neutral'}
-                      size="sm"
-                    >
-                      {device.state}
-                    </StatusBadge>
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled={!ready || busy}
-                      onClick={() => void startMirror(device.serial)}
-                    >
-                      <Play size={13} aria-hidden="true" />
-                      Start mirror
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+  const deviceNav = running ? <AndroidDeviceNav disabled={annotationOpen} onNav={sendNav} /> : null;
 
-      {annotation !== null ? (
-        <AndroidAnnotationEditor
-          open
-          imageSrc={annotation.imageSrc}
-          imageSize={annotation.imageSize}
-          target={annotation.target}
-          busy={annotationBusy}
-          error={annotationError}
-          onCancel={() => {
-            if (annotationBusy) return;
-            setAnnotation(null);
-            clearAnnotationError();
-          }}
-          onApply={(input) => attachAnnotation(input)}
-        />
-      ) : null}
-    </div>
+  const annotationDialog =
+    annotation !== null ? (
+      <AndroidAnnotationEditor
+        open
+        imageSrc={annotation.imageSrc}
+        imageSize={annotation.imageSize}
+        target={annotation.target}
+        busy={annotationBusy}
+        error={annotationError}
+        onCancel={closeAnnotation}
+        onApply={(inputValue) => attachAnnotation(inputValue)}
+      />
+    ) : null;
+
+  if (!isPage) {
+    return (
+      <div
+        data-slot="virtual-android"
+        data-variant="panel"
+        className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar text-foreground"
+      >
+        {toolbar}
+        {metaBar}
+        <WorkbenchAlert message={alertMessage} action={alertAction} />
+        {stage}
+        {deviceNav}
+        {annotationDialog}
+      </div>
+    );
+  }
+
+  return (
+    <StandalonePageTemplate
+      layout="workbench"
+      slot="virtual-android"
+      title="Virtual Android"
+      description="Mirror an authorized Android device through adb + scrcpy. No audio, clipboard, or APK automation."
+      icon={<AndroidLogo size={18} aria-hidden="true" />}
+      onBack={onBack}
+      mainId="virtual-android-main"
+      meta={
+        <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
+          {stateBadge.label}
+        </StatusBadge>
+      }
+      toolbar={toolbar}
+    >
+      {metaBar}
+      <WorkbenchAlert message={alertMessage} action={alertAction} />
+      {stage}
+      {deviceNav}
+      {annotationDialog}
+    </StandalonePageTemplate>
   );
 }

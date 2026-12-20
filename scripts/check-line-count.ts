@@ -35,7 +35,6 @@ const ALLOWLIST = new Set<string>([
   'plugins/aquarium/src/canvas-renderer.ts',
   'plugins/aquarium/src/simulation.ts',
   'plugins/virtual-browser/src/browser-session.ts',
-  'plugins/virtual-browser/src/browser-view.tsx',
 ]);
 
 const SKIP = new Set(['node_modules', 'dist', 'test', 'tests', 'bench', 'scripts', 'docs', 'examples', '.state']);

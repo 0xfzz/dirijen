@@ -110,6 +110,12 @@ export function useAndroidAnnotation({ apiCall, statusState, busy }: UseAndroidA
     [sdk, toast],
   );
 
+  const closeAnnotation = useCallback((): void => {
+    if (annotationBusy) return;
+    setAnnotation(null);
+    setAnnotationError(null);
+  }, [annotationBusy]);
+
   return {
     annotation,
     setAnnotation,
@@ -117,6 +123,7 @@ export function useAndroidAnnotation({ apiCall, statusState, busy }: UseAndroidA
     annotationError,
     openAnnotationEditor,
     attachAnnotation,
+    closeAnnotation,
     clearAnnotationError: useCallback(() => setAnnotationError(null), []),
   };
 }

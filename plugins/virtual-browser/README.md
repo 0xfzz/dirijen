@@ -11,17 +11,19 @@ Two surfaces share **one** browser session on the server:
 
 - **`/browser`** — the full-page browser (open it from the sidebar footer
   menu, the command palette via “Open virtual browser”, `Ctrl+Shift+B`, or by
-  visiting the URL). Auto-starts Chromium on arrival.
+  visiting the URL). Uses the shared viewport-height workbench shell with a
+  `main` landmark and skip link, and auto-starts Chromium on arrival.
 - **Browser inspector panel** — the same browser in a compact panel beside
   the active chat. It never launches Chromium by itself; pressing **Open**
-  does.
+  does, and it keeps the same toolbar/meta/stage structure without a second
+  page header.
 
 ## How it stays lightweight
 
 - **Zero cost while stopped.** Chromium is spawned lazily on the first
-  **Open** and killed on **Stop** (Power button), on plugin disable/unload,
-  and automatically after `idleMinutes` (default 10) without viewing or
-  input.
+  **Open** and killed on **Stop browser** (square stop control), on plugin
+  disable/unload, and automatically after `idleMinutes` (default 10) without
+  viewing or input.
 - **No browser-automation dependency.** The plugin speaks the Chrome
   DevTools Protocol directly (one WebSocket) and finds a Chromium-family
   binary on the host — nothing extra is bundled or installed.
@@ -46,16 +48,29 @@ it (e.g. `bunx playwright install chromium`).
 
 ## Controls
 
+- **Toolbar layout** — history controls lead the session row, the address
+  input keeps a usable minimum width and pairs with **Open** / **Go**, and
+  secondary actions (`Annotate`, full-page switch, viewport presets) move into
+  a **More** menu when the surface is narrow (for example a 389px inspector
+  panel). **Stop browser** stays directly visible while running. Layout follows
+  the workbench container width, not just the browser viewport.
 - **Address bar** — bare hosts gain `http://` (`localhost:5173` works),
   multi-word text becomes a web search.
-- **Back / Forward / Reload / Stop**, viewport presets (Desktop, Laptop,
-  Tablet, Mobile) on the full page.
+- **Viewport presets** — Desktop, Laptop, Tablet, and Mobile live in the
+  toolbar on wide full-page surfaces and in the overflow menu on narrow ones.
+- **Meta bar** — shows the page title and URL (or `No page loaded`), a loading
+  spinner while navigating, and the live virtual viewport dimensions.
 - **Pointer** — click, drag, hover, right-click, and wheel scrolling are
-  forwarded at the virtual viewport's coordinates.
+  forwarded at the virtual viewport's coordinates inside the shared framed
+  stage.
 - **Keyboard** — click the viewport to focus it, then type; keystrokes,
   Enter/Backspace/arrows/Tab/F-keys, and Ctrl/Alt/Meta chords go to the page.
+- **Annotation** — while running, **Annotate** (toolbar on wide surfaces,
+  More menu on narrow ones) captures a screenshot into the shared annotation
+  editor and attaches the annotated PNG to the composer with page context.
 - The last visited URL and recent pages are remembered (plugin storage) and
-  offered as one-click picks when the browser is stopped.
+  offered as quick one-click picks in the stopped-stage empty state; **Open**
+  remains the single primary CTA in the toolbar.
 
 ## Settings (Settings → Plugins → Virtual Browser)
 

@@ -197,6 +197,8 @@ test('android plugin passes UI lint and builds standalone artifacts', async () =
   const css = await readFile(join(PLUGIN_ROOT, 'dist/styles.css'), 'utf8');
   assert.match(css, /^@layer dirijen-plugins \{/);
   assert.ok(css.includes('virtual-android-canvas'));
+  assert.match(css, /@container workbench \(min-width:480px\)/, 'workbench toolbar container queries compiled');
+  assert.match(css, /@container workbench \(min-width:640px\)/, 'android direct-action container queries compiled');
 });
 
 test('fake adb script supports device discovery and scrcpy session end-to-end', async () => {

@@ -41,6 +41,16 @@ Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` 
 
 `sdk.ui.panel(...)` registers into `ExtensionPoints.inspectorPanel` (unified with built-in panels like Files/Changes/Overview/MCP/Logs), while `sdk.pages.register(...)` registers full-page surfaces on `ExtensionPoints.overlayPage` rendered cleanly at `/<page.route>` inside the host router. Both clean up automatically when a plugin disables or unloads.
 
+**Overlay page height contract:** built-in document pages (`/gallery`, `/plugins`) stay document-scrollable, but every non-builtin plugin overlay page is wrapped by the host in a definite full-height region:
+
+```html
+<div data-slot="plugin-overlay-page" class="flex h-dvh min-h-0 flex-col overflow-hidden">…</div>
+```
+
+Plugin pages should either use `StandalonePageTemplate` with `layout="workbench"` (which also provides the `@container/workbench` query container, `h1`, `<main>`, skip link, and safe-area insets) or fill the wrapper with `h-full min-h-0`. Avoid document-scrolling roots for workbench surfaces: let the stage own the remaining height with `min-h-0 flex-1`.
+
+Inspector panel bodies sit inside the host `InspectorPanelTemplate` body container (`flex min-h-0 flex-1 flex-col`, `@container/inspector`) and should not render a second page header; use a root with `min-h-0 flex-1` and `@container/workbench` so toolbar/stage rules follow the panel width rather than the viewport.
+
 ## Host routing
 
 The host app addresses state by path, not by query string: `/session/<sessionId>` is one conversation, `/pane/<paneId>` is one saved pane (its members, template, slots, and split sizes all come from `GET /api/panes/:id`), `/plugins` and `/gallery` are built-in `overlayPage` routes, and plugins can register additional routes via `sdk.pages.register(...)`.
@@ -70,6 +80,7 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 Exports the shared Dirijen design system:
 
 - **Atoms — 24 primitives (`src/ui/components/ui/`):** `Alert`, `Badge`, `Button`, `Card`, `Checkbox`, `Collapsible`, `Dialog`, `DropdownMenu`, `Input`, `Kbd`, `Label`, `Popover`, `RadioGroup`, `ScrollArea`, `Select`, `Separator`, `Sheet`, `Skeleton`, `SvgCanvas`, `Switch`, `Tabs`, `Textarea`, `Toast`, `Tooltip`. (`AgentAvatar` keeps a compatibility re-export shim here; its implementation is a shared organism.)
-- **Molecules (`src/ui/components/`):** `ChoiceChips`, `CopyButton`, `EmptyState`, `FactList`, `Field`, `IconButton`, `ListFrame`, `OptionListItem`, `PaneHeading`, `SearchInput`, `SegmentedControl`, `StatusBadge` (+ `StatusDot`, `StatusGlyph`, `StatusTone`).
+- **Molecules (`src/ui/components/`):** `ChoiceChips`, `CopyButton`, `EmptyState`, `FactList`, `Field`, `IconButton`, `ListFrame`, `MediaFrame`, `MediaStage`, `OptionListItem`, `PaneHeading`, `SearchInput`, `SegmentedControl`, `StandalonePageTemplate`, `StatusBadge` (+ `StatusDot`, `StatusGlyph`, `StatusTone`), `WorkbenchAlert`, `WorkbenchMetaBar`, `WorkbenchToolbar`.
+- **Remote workbench contract:** `StandalonePageTemplate` supports `layout: 'document' | 'workbench'` (workbench pins `h-dvh min-h-0 overflow-hidden`, adds `@container/workbench`, a toolbar slot, skip link, and `<main>`). `WorkbenchToolbar` lays out leading/primary/actions as one row at `>= 640px` of the workbench container and stacks session/action rows below that (driven by the named container, not viewport `compact:` rules). `WorkbenchMetaBar` is the `min-h-9` metadata strip, `MediaStage` is the `bg-muted/20` pedestal with a shared hint badge slot, `MediaFrame` attaches the host previewer frame (`rounded-lg border border-border bg-background shadow-elev-1`) to the media child, and `WorkbenchAlert` is the single prioritized compact alert region.
 - **Shared organisms (`src/ui/components/composed/`):** `AgentAvatar`, `AttachmentStrip`, `FolderBrowser`, `SchemaSettingsForm`, `ToastProvider` (`useToast`).
 - **Utilities:** `@dirijen/web-sdk/ui/utils` (`cn`, `resolvePortalContainer`) and `@dirijen/web-sdk/ui/format` (`shortPath`, `folderName`, `formatRelativeTime`, `deriveTitleFromText`, `copyToClipboard`).
