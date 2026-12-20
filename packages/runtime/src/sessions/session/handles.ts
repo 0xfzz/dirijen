@@ -4,6 +4,7 @@
 
 import type { AdapterCtx, AgentAdapter, AgentSession, Session, SessionLaunch } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
+import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Option, Scope } from 'effect';
 import { DEFAULT_IDLE_HANDLE_TTL_MS, DEFAULT_MAX_OPEN_HANDLES } from '../../defaults.ts';
 
 /** An open long-lived session, with the launch facts it was opened with. */
@@ -24,11 +25,17 @@ export interface HandlePoolOptions {
    * Default {@link DEFAULT_IDLE_HANDLE_TTL_MS}; a non-positive value disables sweeping.
    */
   idleHandleTtlMs?: number;
+  /** Maximum time to wait for `adapter.openSession`, in ms. Non-positive disables the bound. */
+  openTimeoutMs?: number;
+  /** Optional Effect clock (tests inject TestClock; production uses the live clock). */
+  clock?: Clock.Clock;
   /** Handles that must never be evicted (a running turn, blocking attention, …). */
   isPinned?: (sessionId: string) => boolean;
   /** Per-session in-memory launch overrides (`env` / `addDirs`). */
   launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
 }
+
+export const DEFAULT_HANDLE_OPEN_TIMEOUT_MS = 60_000;
 
 export type LiveHandleField = 'model' | 'mode' | 'effort';
 
@@ -136,13 +143,22 @@ export function createHandlePool(
   interface InFlightOpen {
     promise: Promise<HandleEntry>;
     cancel(): void;
+    interrupt(): Promise<void>;
   }
 
+  const poolScope = Scope.makeUnsafe();
   const handles = new Map<string, HandleEntry>();
   const inFlight = new Map<string, InFlightOpen>();
-  const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const graceTimers = Effect.runSync(FiberMap.make<string, void>().pipe(Scope.provide(poolScope)));
+  const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
+  const runFork = <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> =>
+    effectContext === undefined ? Effect.runFork(effect) : Effect.runForkWith(effectContext)(effect);
+  const runPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    effectContext === undefined ? Effect.runPromise(effect) : Effect.runPromiseWith(effectContext)(effect);
+  let poolClosed = false;
   const maxOpenHandles = Math.max(1, Math.floor(opts.maxOpenHandles ?? DEFAULT_MAX_OPEN_HANDLES));
   const idleHandleTtlMs = opts.idleHandleTtlMs ?? DEFAULT_IDLE_HANDLE_TTL_MS;
+  const openTimeoutMs = opts.openTimeoutMs ?? DEFAULT_HANDLE_OPEN_TIMEOUT_MS;
   const isPinned = (sessionId: string): boolean => opts.isPinned?.(sessionId) ?? false;
   const launchOverrideFor = (sessionId: string): SessionLaunchOverride | undefined =>
     opts.launchOverrides?.(sessionId);
@@ -151,29 +167,33 @@ export function createHandlePool(
     entry.lastUsedAt = ctx.clock.now();
   };
 
-  const clearGraceTimer = (sessionId: string): void => {
-    const timer = graceTimers.get(sessionId);
-    if (!timer) return;
-    clearTimeout(timer);
-    graceTimers.delete(sessionId);
-  };
-
-  const close = async (sessionId: string): Promise<void> => {
-    clearGraceTimer(sessionId);
-    const pending = inFlight.get(sessionId);
-    if (pending) {
-      pending.cancel();
-      await pending.promise.catch(() => {});
-    }
-    const entry = handles.get(sessionId);
-    if (!entry) return;
-    handles.delete(sessionId);
+  const closeHandleQuietly = async (handle: AgentSession, sessionId: string): Promise<void> => {
     try {
-      await entry.handle.close();
+      await handle.close();
     } catch (error) {
       ctx.log.error({ msg: 'closing a live session failed', sessionId, error: String(error) });
     }
   };
+
+  const clearGraceTimer = (sessionId: string): void => {
+    if (Option.isNone(FiberMap.getUnsafe(graceTimers, sessionId))) return;
+    Effect.runSync(FiberMap.remove(graceTimers, sessionId));
+  };
+
+  const closeInternal = async (sessionId: string, clearTimer: boolean): Promise<void> => {
+    if (clearTimer) clearGraceTimer(sessionId);
+    const pending = inFlight.get(sessionId);
+    if (pending) {
+      pending.cancel();
+      await pending.interrupt().catch(() => undefined);
+      await pending.promise.catch(() => undefined);
+    }
+    const entry = handles.get(sessionId);
+    if (!entry) return;
+    handles.delete(sessionId);
+    await closeHandleQuietly(entry.handle, sessionId);
+  };
+  const close = (sessionId: string): Promise<void> => closeInternal(sessionId, true);
 
   /** Close every unpinned handle idle longer than the TTL. Runs on `open()`, never on a timer. */
   const sweepExpired = async (): Promise<void> => {
@@ -228,15 +248,55 @@ export function createHandlePool(
     }
 
     const state = { cancelled: false };
-    const promise = (async (): Promise<HandleEntry> => {
+    const openProgram = Effect.gen(function* () {
       if (!handles.has(session.id)) {
-        await sweepExpired();
-        await evictOverflow(session.id);
+        yield* Effect.promise(() => sweepExpired());
+        yield* Effect.promise(() => evictOverflow(session.id));
       }
-      const handle = await openSession(launch);
+      const acquireHandle = Effect.callback<AgentSession, unknown>((resume, signal) => {
+        let settled = false;
+        const resolve = (effect: Effect.Effect<AgentSession, unknown>): void => {
+          if (settled) return;
+          settled = true;
+          if (signal.aborted) return;
+          resume(effect);
+        };
+        try {
+          void openSession(launch).then(
+            (handle) => {
+              if (signal.aborted) {
+                void closeHandleQuietly(handle, session.id);
+                return;
+              }
+              resolve(Effect.succeed(handle));
+            },
+            (error: unknown) => resolve(Effect.fail(error)),
+          );
+        } catch (error) {
+          resolve(Effect.fail(error));
+        }
+        return Effect.void;
+      });
+      const handle =
+        openTimeoutMs > 0
+          ? yield* acquireHandle.pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(openTimeoutMs),
+                orElse: () =>
+                  Effect.fail(
+                    new DirijenError(
+                      'INVALID_STATE',
+                      `session '${session.id}' handle open timed out after ${openTimeoutMs}ms`,
+                    ),
+                  ),
+              }),
+            )
+          : yield* acquireHandle;
       if (state.cancelled) {
-        await handle.close().catch(() => {});
-        throw new DirijenError('INVALID_STATE', `session '${session.id}' handle closed while opening`);
+        yield* Effect.promise(() => closeHandleQuietly(handle, session.id));
+        return yield* Effect.fail(
+          new DirijenError('INVALID_STATE', `session '${session.id}' handle closed while opening`),
+        );
       }
       const entry: HandleEntry = {
         handle,
@@ -253,12 +313,20 @@ export function createHandlePool(
         session.forkFrom = null;
       }
       return entry;
-    })();
+    });
+    const fiber = runFork(openProgram);
+    const promise = runPromise(Fiber.join(fiber)).catch((error: unknown) => {
+      if (state.cancelled) {
+        throw new DirijenError('INVALID_STATE', `session '${session.id}' handle closed while opening`);
+      }
+      throw error;
+    });
     const record: InFlightOpen = {
       promise,
       cancel: () => {
         state.cancelled = true;
       },
+      interrupt: () => Effect.runPromise(Fiber.interrupt(fiber)),
     };
 
     inFlight.set(session.id, record);
@@ -284,11 +352,18 @@ export function createHandlePool(
 
     scheduleGraceClose(sessionId, graceMs) {
       clearGraceTimer(sessionId);
-      // Not unref'd: the turn must settle, so the process stays up for the grace period.
-      graceTimers.set(
-        sessionId,
-        setTimeout(() => void close(sessionId), graceMs),
+      const fiber = runFork(
+        Effect.sleep(Duration.millis(Math.max(0, graceMs))).pipe(
+          Effect.andThen(Effect.promise(() => closeInternal(sessionId, false))),
+          Effect.catchCause((cause) => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              ctx.log.error({ msg: 'grace close failed', sessionId, error: String(Cause.squash(cause)) });
+            }
+            return Effect.void;
+          }),
+        ),
       );
+      FiberMap.setUnsafe(graceTimers, sessionId, fiber);
     },
 
     async resolveForTurn(session, adapter, launch) {
@@ -372,6 +447,20 @@ export function createHandlePool(
     },
 
     async closeAll() {
+      for (const pending of [...inFlight.values()]) {
+        pending.cancel();
+        await pending.interrupt().catch(() => undefined);
+        await pending.promise.catch(() => undefined);
+      }
+      if (!poolClosed) {
+        poolClosed = true;
+        await Effect.runPromise(Scope.close(poolScope, Exit.void)).catch((error: unknown) => {
+          ctx.log.error({
+            msg: 'closing handle pool scope failed',
+            error: String(error),
+          });
+        });
+      }
       for (const sessionId of [...handles.keys()]) await close(sessionId);
     },
   };

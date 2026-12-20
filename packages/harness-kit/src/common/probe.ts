@@ -1,7 +1,15 @@
 /** Talking to the installed binary: probing, listing models, logging in. */
 import { join } from 'node:path';
 import { readJsonFrom } from '@dirijen/platform';
-import type { AdapterCtx, AgentAdapter, AuthState, Model, ProbeResult } from '@dirijen/protocol/adapter';
+import type {
+  AdapterCtx,
+  AgentAdapter,
+  AuthState,
+  ByteStream,
+  Model,
+  ProbeResult,
+} from '@dirijen/protocol/adapter';
+import { Cause, Duration, Effect } from 'effect';
 import { mergeRuntimeEnv, resolveHomeDir, sanitizeAuthLabel } from '../data/helpers.ts';
 import { uniqueModels } from '../data/models-spec.ts';
 import type { AuthSpec, LoginSpec, ModelsSpec, ProbeAuthSpec, ProbeSpec } from '../spec.ts';
@@ -14,6 +22,61 @@ function compactEnv(env: Record<string, string | undefined>): Record<string, str
   return out;
 }
 
+function stopChild(ctx: AdapterCtx, spawned: { stop(): Promise<number> }): Effect.Effect<void> {
+  return Effect.promise(() => spawned.stop()).pipe(
+    Effect.asVoid,
+    Effect.catchCause((cause) => {
+      if (!Cause.hasInterruptsOnly(cause)) {
+        ctx.log.debug({ msg: 'stopping probe child failed', error: String(Cause.squash(cause)) });
+      }
+      return Effect.void;
+    }),
+  );
+}
+
+function collectLines(
+  ctx: AdapterCtx,
+  stream: ByteStream,
+  onLine: (line: string) => void,
+  stop?: () => boolean,
+  onError?: (error: unknown) => void,
+): Effect.Effect<void> {
+  let iterator: AsyncIterator<string> | undefined;
+  return Effect.gen(function* () {
+    iterator = ctx.lines(stream)[Symbol.asyncIterator]();
+    const activeIterator = iterator;
+    for (;;) {
+      const next = yield* Effect.tryPromise({
+        try: () => activeIterator.next(),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catchCause((cause) => {
+          if (!Cause.hasInterruptsOnly(cause)) onError?.(Cause.squash(cause));
+          return Effect.succeed({ done: true, value: undefined } as IteratorResult<string>);
+        }),
+      );
+      if (next.done) return;
+      yield* Effect.sync(() => onLine(next.value));
+      if (stop?.()) return;
+    }
+  }).pipe(
+    Effect.ensuring(
+      Effect.promise(() =>
+        Promise.resolve(iterator?.return?.()).then(
+          () => undefined,
+          (error: unknown) => onError?.(error),
+        ),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(50),
+          orElse: () => Effect.sync(() => onError?.(new Error('probe stream iterator cleanup timed out'))),
+        }),
+        Effect.asVoid,
+      ),
+    ),
+  );
+}
+
 async function readStdout(
   ctx: AdapterCtx,
   binary: string,
@@ -21,23 +84,40 @@ async function readStdout(
   env: Record<string, string> | undefined,
   opts: { timeoutMs?: number; cap?: number } = {},
 ): Promise<string> {
-  const signal = opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined;
+  const timeoutSignal = opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined;
   const cap = opts.cap ?? 1_048_576;
-  const child = ctx.spawn(binary, args, {
-    ...(env !== undefined ? { env } : {}),
-    ...(signal !== undefined ? { signal } : {}),
-  });
   let text = '';
-  try {
-    for await (const line of ctx.lines(child.stdout)) {
-      text += `${line}\n`;
-      if (text.length > cap) break;
+  const program = Effect.gen(function* () {
+    const child = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        ctx.spawn(binary, args, {
+          ...(env !== undefined ? { env } : {}),
+          ...(timeoutSignal !== undefined ? { signal: timeoutSignal } : {}),
+        }),
+      ),
+      (spawned) => stopChild(ctx, spawned),
+    );
+    const collect = collectLines(
+      ctx,
+      child.stdout,
+      (line) => {
+        text += `${line}\n`;
+      },
+      () => text.length > cap,
+      (error) => ctx.log.debug({ msg: 'probe stdout read failed', error: String(error) }),
+    );
+    if (opts.timeoutMs !== undefined && opts.timeoutMs > 0) {
+      yield* collect.pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(opts.timeoutMs),
+          orElse: () => Effect.void,
+        }),
+      );
+    } else {
+      yield* collect;
     }
-  } catch {
-    /* the CLI may exit before we finish reading */
-  } finally {
-    await child.stop();
-  }
+  });
+  await Effect.runPromise(Effect.scoped(program));
   return text;
 }
 
@@ -49,29 +129,51 @@ async function runCommandCapture(
   timeoutMs = 3_000,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const cap = 65_536;
-  const child = ctx.spawn(binary, [...args], { env, signal: AbortSignal.timeout(timeoutMs) });
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
   let stdout = '';
   let stderr = '';
-  const collect = async (stream: Parameters<AdapterCtx['lines']>[0], append: (chunk: string) => void) => {
-    try {
-      for await (const line of ctx.lines(stream)) {
-        append(`${line}\n`);
-      }
-    } catch {
-      /* stream closed on exit or abort */
-    }
-  };
-  await Promise.allSettled([
-    collect(child.stdout, (s) => {
-      if (stdout.length < cap) stdout += s;
-    }),
-    collect(child.stderr, (s) => {
-      if (stderr.length < cap) stderr += s;
-    }),
-  ]);
-  const exitCode = await child.exited;
-  await child.stop();
-  return { stdout, stderr, exitCode };
+  const program = Effect.gen(function* () {
+    const child = yield* Effect.acquireRelease(
+      Effect.sync(() => ctx.spawn(binary, [...args], { env, signal: timeoutSignal })),
+      (spawned) => stopChild(ctx, spawned),
+    );
+    const work = Effect.all(
+      [
+        collectLines(
+          ctx,
+          child.stdout,
+          (line) => {
+            if (stdout.length < cap) stdout += `${line}\n`;
+          },
+          undefined,
+          (error) => ctx.log.debug({ msg: 'probe command stdout read failed', error: String(error) }),
+        ),
+        collectLines(
+          ctx,
+          child.stderr,
+          (line) => {
+            if (stderr.length < cap) stderr += `${line}\n`;
+          },
+          undefined,
+          (error) => ctx.log.debug({ msg: 'probe command stderr read failed', error: String(error) }),
+        ),
+        Effect.promise(() => child.exited),
+      ],
+      { concurrency: 'unbounded' },
+    );
+    const result = yield* work.pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(timeoutMs),
+        orElse: () => Effect.succeed(null),
+      }),
+    );
+    return {
+      stdout,
+      stderr,
+      exitCode: result === null ? -1 : result[2],
+    };
+  });
+  return Effect.runPromise(Effect.scoped(program));
 }
 
 function resolveProbeFilePath(
@@ -246,13 +348,20 @@ export function loginWith(
     const merged = compactEnv(mergeRuntimeEnv(ctx, { ...defaultEnv, ...opts.env }));
     const interactiveTty = Boolean(process.stdin?.isTTY && process.stdout?.isTTY) && !opts.signal;
     if (interactiveTty) {
-      const child = ctx.spawn(command, args, {
-        env: merged,
-        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-        stdio: 'inherit',
+      const program = Effect.gen(function* () {
+        const child = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            ctx.spawn(command, args, {
+              env: merged,
+              ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+              stdio: 'inherit',
+            }),
+          ),
+          (spawned) => stopChild(ctx, spawned),
+        );
+        return yield* Effect.promise(() => child.exited);
       });
-      const code = await child.exited;
-      await child.stop();
+      const code = await Effect.runPromise(Effect.scoped(program));
       return {
         ok: code === 0,
         detail: code === 0 ? 'login completed' : `login exited with ${code}`,
@@ -262,23 +371,49 @@ export function loginWith(
     // Headless context (e.g. @dirijen/web HTTP request): pipe stdio with bounded
     // output capture and a bounded timeout (default 60s) so OAuth URLs / device
     // codes surface in `detail` instead of hanging on unread stdin.
-    const timeout = AbortSignal.timeout(login.timeoutMs ?? 60_000);
+    const timeoutMs = login.timeoutMs ?? 60_000;
+    const timeout = AbortSignal.timeout(timeoutMs);
     const signal = opts.signal !== undefined ? AbortSignal.any([opts.signal, timeout]) : timeout;
-    const child = ctx.spawn(command, args, { env: merged, signal, stdio: 'pipe' });
-    child.end();
     let output = '';
-    const collect = async (stream: Parameters<AdapterCtx['lines']>[0]) => {
-      try {
-        for await (const line of ctx.lines(stream)) {
-          if (output.length < 4096) output += `${line}\n`;
-        }
-      } catch {
-        /* stream closed */
-      }
-    };
-    await Promise.allSettled([collect(child.stdout), collect(child.stderr)]);
-    const code = await child.exited;
-    await child.stop();
+    const program = Effect.gen(function* () {
+      const child = yield* Effect.acquireRelease(
+        Effect.sync(() => ctx.spawn(command, args, { env: merged, signal, stdio: 'pipe' })),
+        (spawned) => stopChild(ctx, spawned),
+      );
+      child.end();
+      const work = Effect.all(
+        [
+          collectLines(
+            ctx,
+            child.stdout,
+            (line) => {
+              if (output.length < 4096) output += `${line}\n`;
+            },
+            undefined,
+            (error) => ctx.log.debug({ msg: 'probe login stdout read failed', error: String(error) }),
+          ),
+          collectLines(
+            ctx,
+            child.stderr,
+            (line) => {
+              if (output.length < 4096) output += `${line}\n`;
+            },
+            undefined,
+            (error) => ctx.log.debug({ msg: 'probe login stderr read failed', error: String(error) }),
+          ),
+          Effect.promise(() => child.exited),
+        ],
+        { concurrency: 'unbounded' },
+      );
+      const result = yield* work.pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(timeoutMs),
+          orElse: () => Effect.succeed(null),
+        }),
+      );
+      return result === null ? -1 : result[2];
+    });
+    const code = await Effect.runPromise(Effect.scoped(program));
     const detailText = output.trim();
     return {
       ok: code === 0,

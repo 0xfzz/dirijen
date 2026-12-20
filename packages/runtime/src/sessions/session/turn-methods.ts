@@ -20,7 +20,7 @@ export interface SessionTurnMethodDeps {
   readonly queue: ReturnType<typeof import('./queue.ts').createPromptQueue>;
   readonly turns: ReturnType<typeof import('./turn.ts').createTurnRunner>;
   readonly recallRuntime: ReturnType<typeof import('../../recall-runtime.ts').createRecallRuntime>;
-  readonly ctx: SessionsOptions['ctx'];
+  readonly ctx?: SessionsOptions['ctx'];
   readonly store: SessionsOptions['store'];
   readonly bus: SessionsOptions['bus'];
   readonly registry: SessionsOptions['registry'];
@@ -52,7 +52,6 @@ export function createSessionTurnMethods(
     queue,
     turns,
     recallRuntime,
-    ctx,
     store,
     bus,
     registry,
@@ -113,12 +112,13 @@ export function createSessionTurnMethods(
           ? { ...promptOpts, effort: sessionEffort }
           : promptOpts;
       const started = turns.start(session, adapter, text, effectiveOpts, {
-        beforeRun: async () => {
+        beforeRun: async (signal?: AbortSignal) => {
           const outcome = await recallRuntime.recallForPrompt({
             session,
             text,
             opts: effectiveOpts.recall,
             ...(effectiveOpts.context !== undefined ? { explicitContext: effectiveOpts.context } : {}),
+            ...(signal !== undefined ? { signal } : {}),
           });
           const blocks = [outcome.context, effectiveOpts.referencedContext].filter(
             (block): block is string => typeof block === 'string' && block.trim() !== '',
@@ -132,9 +132,7 @@ export function createSessionTurnMethods(
       });
       if (promptOpts.await !== false) return started.run();
 
-      void started.run().catch((error: unknown) => {
-        ctx.log.error({ msg: 'turn failed after prompt returned', sessionId: id, error: String(error) });
-      });
+      turns.runInBackground(started);
       return started.turn;
     },
 

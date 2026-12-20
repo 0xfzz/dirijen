@@ -21,18 +21,23 @@ import { redactSecrets } from '../redact.ts';
 import { buildSessionView } from '../views/compiler.ts';
 import type { CompiledTranscript } from '../views/ir.ts';
 import { hashText } from '../views/tokenizer.ts';
+import { awaitWithSignal, recallAbortError, throwIfAborted } from './abort.ts';
 import { inScope, normalizeCwd } from './config.ts';
 import { escapeUntrusted, hasSubstantiveExplicitQuery, substantiveQueryTerms } from './query.ts';
 import type { GatheredReference, GatherResult } from './types.ts';
 
 export interface GatherRuntimeDeps {
   readonly deps: RecallRuntimeDeps;
-  readonly viewFor: (session: Session, opts?: SessionViewOptions) => Promise<SessionView>;
+  readonly viewFor: (
+    session: Session,
+    opts?: SessionViewOptions,
+    signal?: AbortSignal,
+  ) => Promise<SessionView>;
   readonly compileFor: (
     session: Session,
-    opts?: { source?: RecallSource; redact?: boolean },
+    opts?: { source?: RecallSource; redact?: boolean; signal?: AbortSignal },
   ) => Promise<CompiledTranscript>;
-  readonly detectCompaction: (session: Session) => Promise<boolean>;
+  readonly detectCompaction: (session: Session, signal?: AbortSignal) => Promise<boolean>;
   readonly search: (query: SessionSearchQuery) => Promise<SessionSearchHit[]>;
 }
 
@@ -48,7 +53,10 @@ export function createGather(ctx: GatherRuntimeDeps) {
     scope?: RecallScope;
     includeRecovery?: boolean;
     autoSearch?: boolean;
+    signal?: AbortSignal;
   }): Promise<GatherResult> => {
+    const signal = input.signal;
+    throwIfAborted(signal);
     const scope = input.scope ?? input.config.scope ?? 'cwd';
     const maxSessions = Math.min(
       8,
@@ -70,18 +78,33 @@ export function createGather(ctx: GatherRuntimeDeps) {
       explicit = false,
     ): Promise<boolean> => {
       if (used.has(target.id)) return false;
-      let view = await viewFor(target, viewOpts);
+      throwIfAborted(signal);
+      let view = await awaitWithSignal(viewFor(target, viewOpts, signal), signal);
+      throwIfAborted(signal);
       if (view.tokens === 0 && viewOpts.view === 'adaptive') {
-        view = await viewFor(target, {
-          view: 'brief',
-          ...(viewOpts.maxTokens !== undefined ? { maxTokens: viewOpts.maxTokens } : {}),
-        });
+        view = await awaitWithSignal(
+          viewFor(
+            target,
+            {
+              view: 'brief',
+              ...(viewOpts.maxTokens !== undefined ? { maxTokens: viewOpts.maxTokens } : {}),
+            },
+            signal,
+          ),
+          signal,
+        );
+        throwIfAborted(signal);
       }
       if (view.markdown.trim() === '') return false;
       const budget = Math.min(viewOpts.maxTokens ?? remaining(), remaining());
       let markdown = view.markdown;
       if (view.tokens > budget) {
-        const capped = buildSessionView(await compileFor(target), {
+        const compiled = await awaitWithSignal(
+          compileFor(target, signal !== undefined ? { signal } : {}),
+          signal,
+        );
+        throwIfAborted(signal);
+        const capped = buildSessionView(compiled, {
           ...viewOpts,
           view: view.view,
           maxTokens: budget,
@@ -122,6 +145,7 @@ export function createGather(ctx: GatherRuntimeDeps) {
     const explicitRefs = input.explicit ?? [];
     const explicitBudget = Math.max(120, Math.floor((maxTokens * 0.85) / Math.max(1, explicitRefs.length)));
     for (const ref of explicitRefs) {
+      throwIfAborted(signal);
       const target = deps.getSession(ref.sessionId);
       if (target === undefined) continue;
       const effectiveQuery = ref.query ?? (query !== '' ? query : undefined);
@@ -152,7 +176,12 @@ export function createGather(ctx: GatherRuntimeDeps) {
     }
 
     // Compaction recovery: recover pre-compaction detail from the same session.
-    if ((input.includeRecovery ?? true) && autoTerms.length > 0 && (await detectCompaction(input.session))) {
+    if (
+      (input.includeRecovery ?? true) &&
+      autoTerms.length > 0 &&
+      (await awaitWithSignal(detectCompaction(input.session, signal), signal))
+    ) {
+      throwIfAborted(signal);
       const target = input.session;
       try {
         const candidate: RecallPreviewCandidate = {
@@ -174,8 +203,10 @@ export function createGather(ctx: GatherRuntimeDeps) {
           },
           candidate,
         );
-      } catch {
+      } catch (error) {
+        if (signal?.aborted) throw recallAbortError(signal);
         // Recovery is best effort; normal recall still proceeds.
+        void error;
       }
     }
 
@@ -190,7 +221,8 @@ export function createGather(ctx: GatherRuntimeDeps) {
       excludeSessionId: input.session.id,
       ...(scope === 'cwd' ? { cwd: input.session.cwd } : {}),
     };
-    let hits = await search(storeQuery);
+    let hits = await awaitWithSignal(search(storeQuery), signal);
+    throwIfAborted(signal);
     hits = hits.filter((hit) => {
       if (input.config.exclude?.sessionIds?.includes(hit.sessionId)) return false;
       if (
@@ -226,8 +258,10 @@ export function createGather(ctx: GatherRuntimeDeps) {
     }> = [];
     for (const provider of deps.providers ?? []) {
       if (provider.search === undefined) continue;
+      throwIfAborted(signal);
       try {
-        const candidates = await provider.search(providerContext);
+        const candidates = await awaitWithSignal(provider.search(providerContext), signal);
+        throwIfAborted(signal);
         for (const candidate of candidates) {
           const target = deps.getSession(candidate.sessionId);
           if (target === undefined || target.id === input.session.id) continue;
@@ -262,8 +296,10 @@ export function createGather(ctx: GatherRuntimeDeps) {
             ...(candidate.reason !== undefined ? { reason: candidate.reason } : {}),
           });
         }
-      } catch {
+      } catch (error) {
+        if (signal?.aborted) throw recallAbortError(signal);
         // Provider failures fail open; local recall still runs.
+        void error;
       }
     }
 
@@ -310,15 +346,20 @@ export function createGather(ctx: GatherRuntimeDeps) {
     }
     for (const ranker of deps.rankers ?? []) {
       if (ranker.rank === undefined) continue;
+      throwIfAborted(signal);
       try {
-        const ordered = await ranker.rank(
-          filtered.map((item) => ({
-            sessionId: item.hit.sessionId,
-            score: item.score,
-            ...(item.reason !== undefined ? { reason: item.reason } : {}),
-          })),
-          providerContext,
+        const ordered = await awaitWithSignal(
+          ranker.rank(
+            filtered.map((item) => ({
+              sessionId: item.hit.sessionId,
+              score: item.score,
+              ...(item.reason !== undefined ? { reason: item.reason } : {}),
+            })),
+            providerContext,
+          ),
+          signal,
         );
+        throwIfAborted(signal);
         const position = new Map(ordered.map((candidate, index) => [candidate.sessionId, index]));
         const bonus = new Map(ordered.map((candidate) => [candidate.sessionId, candidate.score]));
         filtered.sort((a, b) => {
@@ -327,8 +368,10 @@ export function createGather(ctx: GatherRuntimeDeps) {
           if (left !== right) return left - right;
           return (bonus.get(b.hit.sessionId) ?? b.score) - (bonus.get(a.hit.sessionId) ?? a.score);
         });
-      } catch {
+      } catch (error) {
+        if (signal?.aborted) throw recallAbortError(signal);
         // Ranker failures fail open; keep prior order.
+        void error;
       }
     }
 
@@ -346,6 +389,7 @@ export function createGather(ctx: GatherRuntimeDeps) {
 
     const autoSlots = Math.max(0, maxSessions - references.length);
     for (const item of deduped.slice(0, autoSlots)) {
+      throwIfAborted(signal);
       const target = item.session;
       if (target === undefined) continue;
       const perSession = Math.max(120, Math.floor(remaining() / Math.max(1, autoSlots - references.length)));
@@ -361,10 +405,13 @@ export function createGather(ctx: GatherRuntimeDeps) {
       };
       try {
         await addReference(target, { view: 'adaptive', query, maxTokens: perSession }, candidate);
-      } catch {
+      } catch (error) {
+        if (signal?.aborted) throw recallAbortError(signal);
         // Skip an unreadable candidate; recall stays fail-open.
+        void error;
       }
     }
+    throwIfAborted(signal);
     return { query, scope, references, totalTokens, redactionCount };
   };
 

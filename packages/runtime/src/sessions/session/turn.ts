@@ -19,11 +19,11 @@ import type {
   RunOptions,
   RuntimeEvent,
   Session,
-  SessionLaunch,
   StreamItem,
   Turn,
 } from '@dirijen/protocol';
 import { DirijenError, errorMessage } from '@dirijen/protocol';
+import { Cause, Deferred, Effect, Fiber } from 'effect';
 import type { AttentionRouter } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
 import {
@@ -35,8 +35,10 @@ import {
 } from './handles.ts';
 import type { Lifecycle } from './lifecycle.ts';
 import type { EventReducer } from './reducer.ts';
+import { consumeTurnEffect } from './turn-consume.ts';
+import { endedState, launchFromOptions, linkSignals, mergeSignals } from './turn-helpers.ts';
 
-export { launchFor };
+export { endedState, launchFor, mergeSignals };
 
 /**
  * How long an interrupted live session gets to unwind on its own before the
@@ -73,6 +75,8 @@ interface LiveTurn {
   turn: Turn;
   /** Resolves once the turn has fully unwound (its process tree is gone). */
   settled: Promise<void>;
+  markSettled(): void;
+  fiber?: Fiber.Fiber<Turn, unknown>;
 }
 
 /** A started turn: its handle now, its outcome when `run()` resolves. */
@@ -93,7 +97,7 @@ export interface TurnRunner {
     text: string,
     opts: PromptOpts,
     recall?: {
-      beforeRun?: () => Promise<{
+      beforeRun?: (signal?: AbortSignal) => Promise<{
         outboundText?: string;
         event?:
           | Omit<Extract<RuntimeEvent, { type: 'recall.applied' }>, 'sessionId' | 'turnId'>
@@ -144,45 +148,11 @@ export interface TurnRunner {
   rollback(session: Session, adapter: AgentAdapter, turnId: string): Promise<void>;
   /** Abort every live turn and wait for all of them. */
   abortAll(reason: string): Promise<void>;
+  /** Supervise a non-awaited prompt turn until it settles, logging failures. */
+  runInBackground(started: StartedTurn): void;
   /** Close every open handle. Called once, at shutdown. */
   closeAll(): Promise<void>;
 }
-
-/** Compose two abort signals without leaking listeners. */
-export function mergeSignals(a: AbortSignal, b: AbortSignal | undefined): AbortSignal {
-  if (!b) return a;
-  if (b.aborted) return b;
-  const controller = new AbortController();
-  const abort = (source: AbortSignal): void => controller.abort(source.reason);
-  if (a.aborted) abort(a);
-  a.addEventListener('abort', () => abort(a), { once: true });
-  b.addEventListener('abort', () => abort(b), { once: true });
-  return controller.signal;
-}
-
-/** How a finished turn leaves the session. */
-export function endedState(stopReason: string, hasSurvivingQuestion: boolean): Session['state'] {
-  if (stopReason === 'cancelled') return 'cancelled';
-  if (stopReason === 'error') return 'errored';
-  // A turn-ending ask: the turn is over but a question is outstanding, so the
-  // session is `blocked` — visible and promptable because no turn
-  // is running (see `assertPromptable`).
-  return hasSurvivingQuestion ? 'blocked' : 'idle';
-}
-
-/** The launch facts inside a turn's options: everything except the per-turn parts. */
-const launchFromOptions = (options: RunOptions): SessionLaunch => ({
-  sessionId: options.sessionId,
-  cwd: options.cwd,
-  ...(options.model !== undefined ? { model: options.model } : {}),
-  ...(options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {}),
-  ...(options.effort !== undefined ? { effort: options.effort } : {}),
-  ...(options.addDirs !== undefined ? { addDirs: options.addDirs } : {}),
-  ...(options.resume !== undefined ? { resume: options.resume } : {}),
-  ...(options.fork !== undefined ? { fork: options.fork } : {}),
-  ...(options.mcpServers !== undefined ? { mcpServers: options.mcpServers } : {}),
-  ...(options.env !== undefined ? { env: options.env } : {}),
-});
 
 const isTurnStartedFor =
   (turnId: string) =>
@@ -196,6 +166,14 @@ const isTurnStartedFor =
 export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   const { ctx, bus, router, lifecycle } = deps;
   const live = new Map<string, LiveTurn>();
+  const background = new Set<Fiber.Fiber<void>>();
+  const trackBackground = (fiber: Fiber.Fiber<void>): void => {
+    background.add(fiber);
+    void Effect.runPromise(Fiber.await(fiber)).then(
+      () => background.delete(fiber),
+      () => background.delete(fiber),
+    );
+  };
   // A handle is pinned while its session could still need the live process:
   // a turn is running, the session is starting/working/blocked, or a question
   // is outstanding. The pool never evicts those (see `handles.ts`).
@@ -328,116 +306,6 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   };
 
   /**
-   * Drive the adapter to completion, folding every event into the turn and the
-   * session. Returns the stop reason; never throws for a caller-visible failure.
-   */
-  const consume = async (
-    session: Session,
-    adapter: AgentAdapter,
-    turn: Turn,
-    source: () => Promise<AsyncIterable<AgentEvent>>,
-    signal: AbortSignal,
-  ): Promise<string> => {
-    let stopReason = 'unknown';
-    // Lifetimes opened by this turn and not yet closed. A background task (or
-    // subagent) may legitimately outlive a NORMAL turn end — the harness
-    // resumes the agent when it finishes — so these are only reconciled when
-    // the turn ends ABNORMALLY (hard interrupt, crash, process death): then
-    // nothing will ever deliver their finish, and leaving them `running`
-    // strands a spinner in the transcript forever. Transports that track
-    // their own open lifetimes (the ACP hold) close theirs first; whatever
-    // is still open here is what they missed, and this is the backstop.
-    const openTasks = new Set<string>();
-    const openSubagents = new Set<string>();
-    const closeOpenLifetimes = (): void => {
-      if (openTasks.size === 0 && openSubagents.size === 0) return;
-      const publish = (event: AgentEvent): void => {
-        const item = bus.publishAgent({
-          sessionId: session.id,
-          adapterId: adapter.id,
-          parentSessionId: session.parentSessionId,
-          turnId: turn.id,
-          event,
-        });
-        session.lastSeq = item.seq;
-        deps.reduce(session, event);
-      };
-      for (const taskId of openTasks) publish({ type: 'task.finished', taskId, status: 'cancelled' });
-      for (const agentId of openSubagents)
-        publish({ type: 'subagent.finished', agentId, status: 'cancelled' });
-      const parts: string[] = [];
-      if (openTasks.size > 0) {
-        parts.push(
-          `${openTasks.size} background task${openTasks.size === 1 ? ' was' : 's were'} still running`,
-        );
-      }
-      if (openSubagents.size > 0) {
-        parts.push(
-          `${openSubagents.size} subagent${openSubagents.size === 1 ? ' was' : 's were'} still running`,
-        );
-      }
-      publish({
-        type: 'notice',
-        level: 'warning',
-        message: `the turn ended while ${parts.join(', ')} — marked cancelled in the transcript`,
-      });
-      openTasks.clear();
-      openSubagents.clear();
-    };
-    try {
-      for await (const event of await source()) {
-        const item = bus.publishAgent({
-          sessionId: session.id,
-          adapterId: adapter.id,
-          parentSessionId: session.parentSessionId,
-          turnId: turn.id,
-          event,
-        });
-        session.lastSeq = item.seq;
-        deps.reduce(session, event);
-
-        if (event.type === 'task.started') openTasks.add(event.taskId);
-        else if (event.type === 'task.finished') openTasks.delete(event.taskId);
-        else if (event.type === 'subagent.started') openSubagents.add(event.agentId);
-        else if (event.type === 'subagent.finished') openSubagents.delete(event.agentId);
-
-        if (event.type === 'session.started' && event.model) turn.model = event.model;
-        if (event.type === 'text.delta' && !event.agentId) turn.text += event.text;
-        if (event.type === 'turn.completed') {
-          stopReason = event.stopReason;
-          turn.stopReason = event.stopReason;
-          if (event.structured !== undefined) turn.structured = event.structured;
-        }
-        // A FATAL error EVENT ends the turn too, not just a thrown one.
-        if (event.type === 'error' && event.fatal) stopReason = 'error';
-      }
-    } catch (error) {
-      if (!signal.aborted) {
-        const message = errorMessage(error);
-        session.error = message;
-        bus.publishAgent({
-          sessionId: session.id,
-          adapterId: adapter.id,
-          parentSessionId: session.parentSessionId,
-          turnId: turn.id,
-          event: { type: 'error', message, fatal: true },
-        });
-        stopReason = 'error';
-      }
-    }
-    // Caller-initiated aborts must win over any refusal reported by the harness.
-    const finalReason = signal.aborted ? 'cancelled' : stopReason;
-    // Abnormal end: nothing will ever finish what this turn opened (the
-    // process is being torn down, grace-closed, or already gone), so close
-    // its lifetimes here rather than stranding them at `running`. A normal
-    // completion leaves them open for the harness's own later finish.
-    if (finalReason === 'cancelled' || finalReason === 'error' || finalReason === 'unknown') {
-      closeOpenLifetimes();
-    }
-    return finalReason;
-  };
-
-  /**
    * A request that outlives its turn is either:
    *   blocking     -> it died with the process, never leave it actionable
    *   turn-ending  -> STILL VALID: the agent asked and finished, so the answer is
@@ -491,7 +359,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
       const model = opts.model ?? session.model;
       const abort = new AbortController();
-      const signal = mergeSignals(abort.signal, opts.signal);
+      const linkedSignal = linkSignals(abort.signal, opts.signal);
+      const signal = linkedSignal.signal;
       const turn: Turn = {
         id: nextTurnId(),
         sessionId: session.id,
@@ -503,11 +372,17 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         ...(model ? { model } : {}),
         ...(opts.effort ? { effort: opts.effort } : {}),
       };
-      let markSettled!: () => void;
-      const settled = new Promise<void>((resolve) => {
-        markSettled = resolve;
-      });
-      live.set(session.id, { abort, turn, settled });
+      const settledDeferred = Deferred.makeUnsafe<void>();
+      const settled = Effect.runPromise(Deferred.await(settledDeferred)).catch(() => undefined);
+      const entry: LiveTurn = {
+        abort,
+        turn,
+        settled,
+        markSettled: () => {
+          Deferred.doneUnsafe(settledDeferred, Effect.void);
+        },
+      };
+      live.set(session.id, entry);
 
       bus.publishRuntime(
         {
@@ -523,39 +398,107 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       );
       lifecycle.setState(session, 'working');
 
-      const run = async (): Promise<Turn> => {
-        const recallOutcome =
-          recall?.beforeRun !== undefined ? await recall.beforeRun().catch(() => undefined) : undefined;
-        if (recallOutcome?.event !== undefined) {
-          const event = recallOutcome.event;
-          if (event.type === 'recall.applied') {
-            bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
-          } else {
-            bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
-          }
-        }
-        const outboundText = recallOutcome?.outboundText ?? text;
-        const attention = bindAttention(session, adapter, signal, opts);
-        const options = launchOptions(session, outboundText, model, opts, signal, attention);
+      const run = (): Promise<Turn> => {
         let stopReason = 'unknown';
-        try {
-          stopReason = await consume(
+        const finalize = Effect.gen(function* () {
+          linkedSignal.dispose();
+          if (live.get(session.id) === entry) live.delete(session.id);
+          if (abort.signal.aborted && stopReason === 'unknown') stopReason = 'cancelled';
+          try {
+            settle(session, turn, stopReason);
+          } catch (error) {
+            ctx.log.error({
+              msg: 'settling a turn failed',
+              sessionId: session.id,
+              error: errorMessage(error),
+            });
+          }
+          if (stopReason === 'error' || stopReason === 'unknown') {
+            yield* Effect.promise(() => handlePool.close(session.id)).pipe(
+              Effect.catchCause((cause) => {
+                if (!Cause.hasInterruptsOnly(cause)) {
+                  ctx.log.error({
+                    msg: 'closing handle after failed turn failed',
+                    sessionId: session.id,
+                    error: String(Cause.squash(cause)),
+                  });
+                }
+                return Effect.void;
+              }),
+            );
+          }
+          handlePool.clearGraceTimer(session.id);
+          try {
+            deps.onSettled?.(session.id);
+          } catch (error) {
+            ctx.log.error({
+              msg: 'onSettled failed after turn',
+              sessionId: session.id,
+              error: errorMessage(error),
+            });
+          }
+        }).pipe(
+          Effect.catchCause((cause) => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              ctx.log.error({
+                msg: 'turn cleanup failed',
+                sessionId: session.id,
+                error: String(Cause.squash(cause)),
+              });
+            }
+            return Effect.void;
+          }),
+          Effect.ensuring(Effect.sync(() => entry.markSettled())),
+        );
+
+        const program = Effect.gen(function* () {
+          let recallOutcome:
+            | {
+                outboundText?: string;
+                event?:
+                  | Omit<Extract<RuntimeEvent, { type: 'recall.applied' }>, 'sessionId' | 'turnId'>
+                  | Omit<Extract<RuntimeEvent, { type: 'recall.skipped' }>, 'sessionId' | 'turnId'>;
+              }
+            | undefined;
+          if (recall?.beforeRun !== undefined) {
+            const beforeRun = recall.beforeRun;
+            recallOutcome = yield* Effect.tryPromise({
+              try: () => beforeRun(signal),
+              catch: (error) => error,
+            }).pipe(
+              Effect.catchCause((cause) => {
+                if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
+                return Effect.succeed(undefined);
+              }),
+            );
+          }
+          if (recallOutcome?.event !== undefined) {
+            const event = recallOutcome.event;
+            if (event.type === 'recall.applied') {
+              bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
+            } else {
+              bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
+            }
+          }
+          const outboundText = recallOutcome?.outboundText ?? text;
+          const attention = bindAttention(session, adapter, signal, opts);
+          const options = launchOptions(session, outboundText, model, opts, signal, attention);
+          stopReason = yield* consumeTurnEffect(
+            { ctx, bus, reduce: deps.reduce },
             session,
             adapter,
             turn,
             () => sourceFor(session, adapter, options),
             signal,
           );
-        } finally {
-          live.delete(session.id);
-          markSettled();
-          settle(session, turn, stopReason);
-          // A failed harness process cannot be trusted with the next turn.
-          if (stopReason === 'error' || stopReason === 'unknown') await handlePool.close(session.id);
-          handlePool.clearGraceTimer(session.id);
-          deps.onSettled?.(session.id);
-        }
-        return turn;
+          return turn;
+        }).pipe(Effect.ensuring(finalize));
+        const fiber = Effect.runFork(program);
+        entry.fiber = fiber;
+        return Effect.runPromise(Fiber.join(fiber)).catch((error: unknown) => {
+          if (abort.signal.aborted) return turn;
+          throw error;
+        });
       };
       return { turn, run };
     },
@@ -563,14 +506,23 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     abort(sessionId, reason) {
       const entry = live.get(sessionId);
       if (!entry) return;
+      if (entry.abort.signal.aborted) return;
       entry.abort.abort(new DirijenError('INVALID_STATE', reason));
+      entry.fiber?.interruptUnsafe();
       const open = handlePool.get(sessionId);
-      if (open) {
-        void open.interrupt?.().catch((error: unknown) => {
-          ctx.log.error({ msg: 'interrupt failed', sessionId, error: String(error) });
-        });
-        handlePool.scheduleGraceClose(sessionId, graceMs);
+      const interrupt = open?.interrupt;
+      if (interrupt) {
+        const interruptTask = Effect.promise(() => interrupt.call(open)).pipe(
+          Effect.catchCause((cause) => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              ctx.log.error({ msg: 'interrupt failed', sessionId, error: String(Cause.squash(cause)) });
+            }
+            return Effect.void;
+          }),
+        );
+        trackBackground(Effect.runFork(interruptTask));
       }
+      handlePool.scheduleGraceClose(sessionId, graceMs);
     },
 
     async settled(sessionId) {
@@ -640,12 +592,60 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     },
 
     async abortAll(reason) {
-      const all = [...live.values()];
-      for (const entry of all) entry.abort.abort(new DirijenError('INVALID_STATE', reason));
-      await Promise.all(all.map((entry) => entry.settled));
-      live.clear();
+      const all = [...live.entries()];
+      for (const [sessionId, entry] of all) {
+        if (entry.abort.signal.aborted) continue;
+        entry.abort.abort(new DirijenError('INVALID_STATE', reason));
+        entry.fiber?.interruptUnsafe();
+        const open = handlePool.get(sessionId);
+        const interrupt = open?.interrupt;
+        if (interrupt) {
+          const interruptTask = Effect.promise(() => interrupt.call(open)).pipe(
+            Effect.catchCause((cause) => {
+              if (!Cause.hasInterruptsOnly(cause)) {
+                ctx.log.error({ msg: 'interrupt failed', sessionId, error: String(Cause.squash(cause)) });
+              }
+              return Effect.void;
+            }),
+          );
+          trackBackground(Effect.runFork(interruptTask));
+        }
+        handlePool.scheduleGraceClose(sessionId, graceMs);
+      }
+      await Promise.all(all.map(([, entry]) => entry.settled));
     },
 
-    closeAll: handlePool.closeAll,
+    runInBackground(started) {
+      const fiber = Effect.runFork(
+        Effect.promise(() => started.run()).pipe(
+          Effect.asVoid,
+          Effect.catchCause((cause) => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              ctx.log.error({
+                msg: 'turn failed after prompt returned',
+                sessionId: started.turn.sessionId,
+                error: String(Cause.squash(cause)),
+              });
+            }
+            return Effect.void;
+          }),
+        ),
+      );
+      trackBackground(fiber);
+    },
+
+    async closeAll() {
+      await this.abortAll('runtime closing');
+      for (const fiber of [...background]) {
+        await Effect.runPromise(Fiber.interrupt(fiber)).catch((error: unknown) => {
+          ctx.log.error({
+            msg: 'interrupting background task during close failed',
+            error: errorMessage(error),
+          });
+        });
+      }
+      background.clear();
+      await handlePool.closeAll();
+    },
   };
 }

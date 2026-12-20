@@ -4,10 +4,15 @@
  * Centralizes child spawning, line-framed JSON parsing, pending request
  * tracking with EOF failure propagation, stderr logging, and clean process-tree
  * shutdown so wrappers do not duplicate stdio plumbing.
+ *
+ * The public surface stays Promise/AsyncIterable based. Internally, reader
+ * loops, pending waits, timeouts, and child lifetimes are supervised by Effect
+ * scopes so close/interrupt paths cannot leave work behind.
  */
 
 import { createCtx } from '@dirijen/platform';
 import { type AdapterCtx, type ByteStream, type Child, DirijenError } from '@dirijen/protocol/adapter';
+import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Scope } from 'effect';
 import { isRecord } from '../data/get.ts';
 
 /**
@@ -43,11 +48,25 @@ export interface JsonRpcStdioOptions {
   readonly onMessage: (record: Record<string, unknown>) => void;
   /** Optional grace wait after stdin EOF before forcing tree termination. */
   readonly gracefulExitMs?: number;
+  /** Optional Effect clock; tests inject TestClock. */
+  readonly clock?: Clock.Clock;
+}
+
+export interface JsonRpcRequestOptions {
+  /** Fail and remove the pending entry if no response arrives in time. */
+  readonly timeoutMs?: number;
+  /** Abort waiting and remove the pending entry. */
+  readonly signal?: AbortSignal;
 }
 
 export interface JsonRpcStdioTransport {
   send(payload: unknown): void;
-  request<T = unknown>(key: string, label: string, payload: unknown): Promise<T>;
+  request<T = unknown>(
+    key: string,
+    label: string,
+    payload: unknown,
+    options?: JsonRpcRequestOptions,
+  ): Promise<T>;
   resolvePending(key: string, value: unknown): boolean;
   rejectPending(key: string, error: unknown): boolean;
   readonly exited: Promise<number>;
@@ -56,8 +75,7 @@ export interface JsonRpcStdioTransport {
 
 interface PendingEntry {
   readonly label: string;
-  resolve(value: unknown): void;
-  reject(error: unknown): void;
+  readonly deferred: Deferred.Deferred<unknown, unknown>;
 }
 
 /** Start a long-lived JSONL stdio child transport backed by `AdapterCtx`. */
@@ -71,12 +89,20 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
     ...(opts.env !== undefined ? { env: opts.env } : {}),
   });
   const pending = new Map<string, PendingEntry>();
+  const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
+  const runPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    effectContext === undefined ? Effect.runPromise(effect) : Effect.runPromiseWith(effectContext)(effect);
+  const readerScope = Scope.makeUnsafe();
+  const readerFibers: Fiber.Fiber<void>[] = [];
   let closed = false;
 
   const rejectAll = (reason: string): void => {
     for (const [key, entry] of pending) {
       pending.delete(key);
-      entry.reject(new DirijenError('INVALID_STATE', `${entry.label}: ${reason}`));
+      Deferred.doneUnsafe(
+        entry.deferred,
+        Effect.fail(new DirijenError('INVALID_STATE', `${entry.label}: ${reason}`)),
+      );
     }
   };
 
@@ -85,55 +111,154 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
     child.write(`${JSON.stringify(payload)}\n`);
   };
 
-  const readLines = opts.lineReader ?? ((stream: ByteStream) => ctx.lines(stream));
+  const startReader = (name: string, program: Effect.Effect<void, unknown>): void => {
+    const fiber = Effect.runFork(
+      program.pipe(
+        Effect.catchCause((cause) => {
+          if (!Cause.hasInterruptsOnly(cause)) {
+            ctx.log.debug({
+              msg: `${label} ${name} reader failed`,
+              error: String(Cause.squash(cause)),
+            });
+          }
+          return Effect.void;
+        }),
+      ),
+    );
+    readerFibers.push(fiber);
+    Effect.runSync(Scope.addFinalizer(readerScope, Fiber.interrupt(fiber)));
+  };
 
-  void (async () => {
-    try {
-      for await (const line of readLines(child.stdout)) {
-        if (!line.trim()) continue;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(line);
-        } catch {
-          ctx.log.debug({ msg: `${label} non-json stdout`, line });
-          continue;
-        }
-        if (isRecord(parsed)) opts.onMessage(parsed);
+  const readIterator = (
+    source: AsyncIterable<string>,
+    onLine: (line: string) => void,
+  ): Effect.Effect<void, unknown> => {
+    let iterator: AsyncIterator<string> | undefined;
+    return Effect.gen(function* () {
+      iterator = source[Symbol.asyncIterator]();
+      const activeIterator = iterator;
+      for (;;) {
+        const result = yield* Effect.tryPromise({
+          try: () => activeIterator.next(),
+          catch: (error) => error,
+        });
+        if (result.done) return;
+        yield* Effect.sync(() => onLine(result.value));
       }
-    } catch {
-      /* pipe closed with the process */
-    }
-    rejectAll(`${label} exited`);
-  })();
+    }).pipe(
+      Effect.ensuring(
+        Effect.promise(() =>
+          Promise.resolve(iterator?.return?.()).then(
+            () => undefined,
+            (error: unknown) => {
+              ctx.log.debug({
+                msg: `${label} line iterator cleanup failed`,
+                error: String(error),
+              });
+            },
+          ),
+        ).pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(50),
+            orElse: () =>
+              Effect.sync(() => {
+                ctx.log.debug({ msg: `${label} line iterator cleanup timed out` });
+              }),
+          }),
+          Effect.asVoid,
+        ),
+      ),
+    );
+  };
 
-  void (async () => {
-    try {
-      for await (const line of ctx.lines(child.stderr)) {
-        ctx.log.debug({ msg: `${label} stderr`, line });
+  const stdoutSource = (opts.lineReader ?? ((stream: ByteStream) => ctx.lines(stream)))(child.stdout);
+  startReader(
+    'stdout',
+    readIterator(stdoutSource, (line) => {
+      if (!line.trim()) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        ctx.log.debug({ msg: `${label} non-json stdout`, line });
+        return;
       }
-    } catch {
-      /* pipe closed with the process */
-    }
-  })();
+      if (isRecord(parsed)) opts.onMessage(parsed);
+    }).pipe(Effect.ensuring(Effect.sync(() => rejectAll(`${label} exited`)))),
+  );
+  startReader(
+    'stderr',
+    readIterator(ctx.lines(child.stderr), (line) => {
+      ctx.log.debug({ msg: `${label} stderr`, line });
+    }),
+  );
 
   return {
     send,
 
-    request<T = unknown>(key: string, reqLabel: string, payload: unknown): Promise<T> {
+    request<T = unknown>(
+      key: string,
+      reqLabel: string,
+      payload: unknown,
+      requestOpts?: JsonRpcRequestOptions,
+    ): Promise<T> {
       if (closed) {
         return Promise.reject(new DirijenError('INVALID_STATE', `${reqLabel}: ${label} is closed`));
       }
-      return new Promise<T>((resolve, reject) => {
-        pending.set(key, { label: reqLabel, resolve: resolve as (v: unknown) => void, reject });
-        send(payload);
+      const signal = requestOpts?.signal;
+      if (signal?.aborted) {
+        return Promise.reject(new DirijenError('INVALID_STATE', `${reqLabel}: request was aborted`));
+      }
+      const deferred = Deferred.makeUnsafe<unknown, unknown>();
+      pending.set(key, { label: reqLabel, deferred });
+      let wait: Effect.Effect<unknown, unknown> = Deferred.await(deferred);
+      if (signal !== undefined) {
+        wait = Effect.raceFirst(
+          wait,
+          Effect.callback<never, unknown>((resume) => {
+            const onAbort = (): void => {
+              resume(Effect.fail(new DirijenError('INVALID_STATE', `${reqLabel}: request was aborted`)));
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+            return Effect.sync(() => signal.removeEventListener('abort', onAbort));
+          }),
+        );
+      }
+      if (requestOpts?.timeoutMs !== undefined && requestOpts.timeoutMs > 0) {
+        wait = wait.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(requestOpts.timeoutMs),
+            orElse: () =>
+              Effect.fail(
+                new DirijenError(
+                  'INVALID_STATE',
+                  `${reqLabel}: no response within ${requestOpts.timeoutMs}ms`,
+                ),
+              ),
+          }),
+        );
+      }
+      const cleanup = Effect.sync(() => {
+        if (pending.get(key)?.deferred === deferred) pending.delete(key);
       });
+      try {
+        send(payload);
+      } catch (error) {
+        if (pending.get(key)?.deferred === deferred) pending.delete(key);
+        throw error;
+      }
+      const promise = runPromise(wait.pipe(Effect.ensuring(cleanup))) as Promise<T>;
+      // Keep rejection observability with the caller while preventing an
+      // unhandled-rejection event if close/timeout settles before the caller awaits.
+      void promise.catch(() => undefined);
+      return promise;
     },
 
     resolvePending(key: string, value: unknown): boolean {
       const entry = pending.get(key);
       if (!entry) return false;
       pending.delete(key);
-      entry.resolve(value);
+      Deferred.doneUnsafe(entry.deferred, Effect.succeed(value));
       return true;
     },
 
@@ -141,7 +266,7 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
       const entry = pending.get(key);
       if (!entry) return false;
       pending.delete(key);
-      entry.reject(error);
+      Deferred.doneUnsafe(entry.deferred, Effect.fail(error));
       return true;
     },
 
@@ -151,11 +276,32 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
       if (closed) return;
       closed = true;
       rejectAll(`${label} closed`);
-      child.end();
-      if (opts.gracefulExitMs && opts.gracefulExitMs > 0) {
-        await Promise.race([child.exited, ctx.sleep(opts.gracefulExitMs).catch(() => undefined)]);
+      try {
+        child.end();
+        const gracefulExitMs = opts.gracefulExitMs;
+        if (gracefulExitMs !== undefined && gracefulExitMs > 0) {
+          await runPromise(
+            Effect.promise(() => child.exited).pipe(
+              Effect.timeoutOption(Duration.millis(gracefulExitMs)),
+              Effect.asVoid,
+            ),
+          ).catch((error: unknown) => {
+            ctx.log.debug({ msg: `${label} graceful exit wait failed`, error: String(error) });
+          });
+        }
+      } finally {
+        try {
+          await child.stop();
+        } catch (error) {
+          ctx.log.error({ msg: `${label} child stop failed`, error: String(error) });
+        }
+        try {
+          await runPromise(Scope.close(readerScope, Exit.void));
+        } catch (error) {
+          ctx.log.error({ msg: `${label} reader scope close failed`, error: String(error) });
+        }
+        readerFibers.length = 0;
       }
-      await child.stop();
     },
   };
 }
@@ -195,26 +341,45 @@ export function createCoreCliRunner(injectedCtx?: AdapterCtx): CliRunner {
     const timeoutMs = opts.timeoutMs ?? 3_000;
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signal = opts.signal !== undefined ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
-    const child = ctx.spawn(cmd, [...args], {
-      ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
-      ...(opts.env !== undefined ? { env: opts.env } : {}),
-      signal,
-    });
-    try {
-      const [stdout, stderr, exitCode] = await Promise.all([
-        readStreamText(child.stdout),
-        readStreamText(child.stderr),
-        child.exited,
-      ]);
+    const program = Effect.gen(function* () {
+      const child = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          ctx.spawn(cmd, [...args], {
+            ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+            ...(opts.env !== undefined ? { env: opts.env } : {}),
+            signal,
+          }),
+        ),
+        (spawned) =>
+          Effect.promise(() => spawned.stop()).pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) => {
+              if (!Cause.hasInterruptsOnly(cause)) {
+                ctx.log.debug({ msg: `${cmd} child stop failed`, error: String(Cause.squash(cause)) });
+              }
+              return Effect.void;
+            }),
+          ),
+      );
+      const [stdout, stderr, exitCode] = yield* Effect.promise(() =>
+        Promise.all([readStreamText(child.stdout), readStreamText(child.stderr), child.exited]),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(timeoutMs),
+          orElse: () =>
+            Effect.fail(new DirijenError('ADAPTER_FAILED', `${cmd} timed out after ${timeoutMs}ms`)),
+        }),
+      );
       if (timeoutSignal.aborted) {
-        throw new DirijenError('ADAPTER_FAILED', `${cmd} timed out after ${timeoutMs}ms`);
+        return yield* Effect.fail(
+          new DirijenError('ADAPTER_FAILED', `${cmd} timed out after ${timeoutMs}ms`),
+        );
       }
       if (opts.signal?.aborted) {
-        opts.signal.throwIfAborted();
+        return yield* Effect.fail(opts.signal.reason ?? new Error(`${cmd} was aborted`));
       }
       return { exitCode, stdout, stderr };
-    } finally {
-      await child.stop().catch(() => {});
-    }
+    });
+    return Effect.runPromise(Effect.scoped(program));
   };
 }

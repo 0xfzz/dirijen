@@ -61,6 +61,7 @@ test('layer dependency DAG holds across protocol, platform, harness-kit, acp, ex
   assert.deepEqual(Object.keys((await manifest('harness-kit')).dependencies ?? {}).sort(), [
     '@dirijen/platform',
     '@dirijen/protocol',
+    'effect',
     'valibot',
   ]);
   assert.deepEqual(Object.keys((await manifest('runtime')).dependencies ?? {}).sort(), [
@@ -133,6 +134,40 @@ test('wrapper/toolkit packages do not import the runtime engine', async () => {
     [],
     'wrappers, toolkits, platform, and web-sdk must not import the runtime engine',
   );
+});
+
+test('web-sdk, platform, plugins, and adapters stay Effect-free', async () => {
+  const offenders: string[] = [];
+  const checkedPackages = ['web-sdk', 'platform'];
+  for (const entry of await readdir(join(PKGS, '..', 'plugins'), { withFileTypes: true })) {
+    if (entry.isDirectory()) checkedPackages.push(`../plugins/${entry.name}`);
+  }
+  for (const entry of await packageNames()) {
+    const pkg = await manifest(entry);
+    if (pkg.name?.startsWith('@dirijen/adapter-')) checkedPackages.push(entry);
+  }
+  const scan = async (root: string, label: string): Promise<void> => {
+    const pkgPath = join(PKGS, root, 'package.json');
+    let pkg: Manifest;
+    try {
+      pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as Manifest;
+    } catch {
+      return;
+    }
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'] as const) {
+      const deps = (pkg as Record<string, unknown>)[field];
+      if (deps && typeof deps === 'object' && !Array.isArray(deps) && Object.hasOwn(deps, 'effect')) {
+        offenders.push(`${label} package.json ${field} must not include effect`);
+      }
+    }
+    for (const file of await sourceFilesUnder(join(PKGS, root, 'src'))) {
+      for (const spec of importSpecsOf(await readFile(file, 'utf8'))) {
+        if (spec === 'effect' || spec.startsWith('effect/')) offenders.push(`${file} -> ${spec}`);
+      }
+    }
+  };
+  for (const pkg of checkedPackages) await scan(pkg, pkg);
+  assert.deepEqual(offenders, [], 'boundary packages must stay Effect-free');
 });
 
 test('plugins depend only on SDK/contracts and never import the runtime engine', async () => {

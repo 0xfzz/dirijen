@@ -22,6 +22,7 @@ import type {
   AttentionRequestDraft,
   PendingAttention,
 } from '@dirijen/protocol';
+import { Clock, Context, Deferred, Duration, Effect } from 'effect';
 import type { Bus } from './bus.ts';
 import type { PolicyEngine } from './policy.ts';
 import { bindOutcome, intentFrom, noAnswerOutcome } from './policy.ts';
@@ -80,11 +81,16 @@ export interface RouterOptions {
   policy: PolicyEngine;
   /** Prefix for generated request ids, for readability in logs. */
   idPrefix?: string;
+  /** Optional Effect clock; tests use TestClock. */
+  clock?: Clock.Clock;
 }
 
 export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
   const { ctx, store, bus, policy } = opts;
   const prefix = opts.idPrefix ?? 'att';
+  const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
+  const runPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    effectContext === undefined ? Effect.runPromise(effect) : Effect.runPromiseWith(effectContext)(effect);
 
   let counter = 0;
   // Ids must not collide with anything restored from a previous run.
@@ -96,10 +102,7 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
   }
 
   interface Waiter {
-    resolve: (outcome: AttentionOutcome) => void;
-    timer: ReturnType<typeof setTimeout> | null;
-    onAbort: (() => void) | null;
-    signal: AbortSignal | undefined;
+    readonly deferred: Deferred.Deferred<AttentionOutcome>;
   }
   const waiters = new Map<string, Waiter>();
 
@@ -107,11 +110,7 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
     const waiter = waiters.get(requestId);
     if (!waiter) return;
     waiters.delete(requestId);
-    if (waiter.timer) clearTimeout(waiter.timer);
-    if (waiter.onAbort && waiter.signal) {
-      waiter.signal.removeEventListener('abort', waiter.onAbort);
-    }
-    waiter.resolve(outcome);
+    Deferred.doneUnsafe(waiter.deferred, Effect.succeed(outcome));
   };
 
   const router: AttentionRouter = {
@@ -246,31 +245,61 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
       }
 
       // 4. Wait. A UI answers via `attention.answer()`.
-      return await new Promise<AttentionOutcome>((resolve) => {
-        const waiter: Waiter = { resolve, timer: null, onAbort: null, signal: o.signal };
-        waiters.set(requestId, waiter);
-        if (o.timeoutMs !== undefined && o.timeoutMs > 0) {
-          waiter.timer = setTimeout(() => {
-            const outcome = noAnswerOutcome(o.onNoAnswer, record.request);
-            ctx.log.info({ msg: 'attention timed out', requestId, ms: o.timeoutMs });
-            router.answer(record.request.sessionId, requestId, record.request.generation, outcome, 'timeout');
-          }, o.timeoutMs);
+      const deferred = Deferred.makeUnsafe<AttentionOutcome>();
+      const waiter: Waiter = { deferred };
+      waiters.set(requestId, waiter);
+
+      const currentOutcome = (): AttentionOutcome | undefined => {
+        const current = store.getRequest(requestId);
+        return current && current.phase !== 'pending'
+          ? (current.outcome ?? { type: 'cancelled' })
+          : undefined;
+      };
+      const cancelOnAbort = (): AttentionOutcome => {
+        const existing = currentOutcome();
+        if (existing !== undefined) return existing;
+        const outcome: AttentionOutcome = { type: 'cancelled' };
+        router.answer(record.request.sessionId, requestId, record.request.generation, outcome, 'timeout');
+        return outcome;
+      };
+      const expireOnTimeout = (): AttentionOutcome => {
+        const existing = currentOutcome();
+        if (existing !== undefined) return existing;
+        const outcome = noAnswerOutcome(o.onNoAnswer, record.request);
+        ctx.log.info({ msg: 'attention timed out', requestId, ms: o.timeoutMs });
+        router.answer(record.request.sessionId, requestId, record.request.generation, outcome, 'timeout');
+        return outcome;
+      };
+
+      let wait: Effect.Effect<AttentionOutcome> = Deferred.await(deferred);
+      if (o.signal) {
+        if (o.signal.aborted) {
+          waiters.delete(requestId);
+          return cancelOnAbort();
         }
-        if (o.signal) {
-          waiter.onAbort = () => {
-            // A cancelled turn leaves nothing persisted (ch. 9 §9.2.1).
-            router.answer(
-              record.request.sessionId,
-              requestId,
-              record.request.generation,
-              { type: 'cancelled' },
-              'timeout',
-            );
-          };
-          if (o.signal.aborted) waiter.onAbort();
-          else o.signal.addEventListener('abort', waiter.onAbort, { once: true });
-        }
+        wait = Effect.raceFirst(
+          wait,
+          Effect.callback<AttentionOutcome>((resume) => {
+            const onAbort = (): void => {
+              resume(Effect.sync(cancelOnAbort));
+            };
+            o.signal?.addEventListener('abort', onAbort, { once: true });
+            return Effect.sync(() => o.signal?.removeEventListener('abort', onAbort));
+          }),
+        );
+      }
+      if (o.timeoutMs !== undefined && o.timeoutMs > 0) {
+        wait = wait.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(o.timeoutMs),
+            orElse: () => Effect.sync(expireOnTimeout),
+          }),
+        );
+      }
+      const cleanup = Effect.sync(() => {
+        if (waiters.get(requestId) === waiter) waiters.delete(requestId);
       });
+      return await runPromise(wait.pipe(Effect.ensuring(cleanup)));
     },
 
     get: (requestId) => store.getRequest(requestId),

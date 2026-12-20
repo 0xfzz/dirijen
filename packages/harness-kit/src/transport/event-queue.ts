@@ -2,8 +2,11 @@
  * Wake-based single-consumer async event queue.
  *
  * Replaces busy-polling (`setTimeout(..., 2)`) and duplicated queue/wake/emit
- * loops across ACP and T2 RPC adapters.
+ * loops across ACP and T2 RPC adapters. Waiters are Effect `Deferred`s whose
+ * AbortSignal bridges are removed on wake, close, fail, or abort.
  */
+
+import { Deferred, Effect } from 'effect';
 
 export interface EventQueue<T> {
   /** Enqueue an item and wake any pending waiter. Ignored once closed or failed. */
@@ -34,7 +37,7 @@ export interface EventQueue<T> {
 
 export function createEventQueue<T>(): EventQueue<T> {
   const items: T[] = [];
-  let waiter: (() => void) | null = null;
+  let waiter: Deferred.Deferred<void> | null = null;
   let closed = false;
   let hasFailed = false;
   let failure: unknown;
@@ -42,20 +45,40 @@ export function createEventQueue<T>(): EventQueue<T> {
   const notify = (): void => {
     const resume = waiter;
     waiter = null;
-    resume?.();
+    if (resume) Deferred.doneUnsafe(resume, Effect.void);
   };
 
-  const wait = async (signal?: AbortSignal): Promise<void> => {
-    if (items.length > 0 || closed || hasFailed || signal?.aborted) return;
-    await new Promise<void>((resolve) => {
-      const done = (): void => {
-        if (waiter === done) waiter = null;
-        signal?.removeEventListener('abort', done);
-        resolve();
-      };
-      waiter = done;
-      signal?.addEventListener('abort', done, { once: true });
-    });
+  const wait = (signal?: AbortSignal): Promise<void> => {
+    if (items.length > 0 || closed || hasFailed || signal?.aborted) return Promise.resolve();
+    const deferred = Deferred.makeUnsafe<void>();
+    waiter = deferred;
+
+    let program: Effect.Effect<void> = Deferred.await(deferred);
+    if (signal !== undefined) {
+      program = Effect.raceFirst(
+        program,
+        Effect.callback<void>((resume) => {
+          if (signal.aborted) {
+            resume(Effect.void);
+            return Effect.void;
+          }
+          const onAbort = (): void => {
+            resume(Effect.void);
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+          return Effect.sync(() => signal.removeEventListener('abort', onAbort));
+        }),
+      );
+    }
+    return Effect.runPromise(
+      program.pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (waiter === deferred) waiter = null;
+          }),
+        ),
+      ),
+    );
   };
 
   return {
