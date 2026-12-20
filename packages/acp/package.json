@@ -22,7 +22,8 @@
     "@dirijen/harness-kit": "*",
     "@dirijen/platform": "*",
     "@dirijen/protocol": "*",
-    "effect": "4.2.1"
+    "effect": "4.2.1",
+    "valibot": "1.5.0"
   },
   "devDependencies": {
     "@dirijen/runtime": "*",

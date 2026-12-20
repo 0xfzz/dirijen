@@ -2,7 +2,7 @@
  * Runtime-store lock lifecycle and owner-only database permissions.
  */
 import { readJsonFrom } from '@dirijen/platform';
-import { type AdapterCtx, StateLockedError } from '@dirijen/protocol';
+import { type AdapterCtx, isRecord, StateLockedError } from '@dirijen/protocol';
 
 export async function secureDbPermissions(ctx: AdapterCtx, dbPath: string): Promise<void> {
   if (ctx.process.platform === 'win32') return;
@@ -34,7 +34,8 @@ export function createStateLock(ctx: AdapterCtx, dir: string, lockPath: string):
         }
         let holder = 0;
         try {
-          holder = Number((await readJsonFrom<{ pid?: number }>(ctx.fs, lockPath)).pid);
+          const decoded = await readJsonFrom(ctx.fs, lockPath);
+          if (isRecord(decoded) && typeof decoded['pid'] === 'number') holder = decoded['pid'];
         } catch {
           /* torn or empty lock: treat as stale */
         }

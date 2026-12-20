@@ -18,7 +18,6 @@ import {
   AdapterInvalidError,
   AdapterNotFoundError,
   AGENT_EVENT_TYPES,
-  type AgentAdapter,
   type AgentEvent,
   ATTENTION_KINDS,
   ATTENTION_OPTION_KINDS,
@@ -179,7 +178,8 @@ test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enf
     () =>
       defineAdapter({
         ...makeMinimalDefinition(),
-        run: null as unknown as AgentAdapter['run'],
+        // @ts-expect-error runtime authoring guard receives an invalid value
+        run: null,
       }),
     /'run' is required/,
   );
@@ -187,7 +187,8 @@ test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enf
     () =>
       defineAdapter({
         ...makeMinimalDefinition(),
-        probe: null as unknown as AgentAdapter['probe'],
+        // @ts-expect-error runtime authoring guard receives an invalid value
+        probe: null,
       }),
     /'probe' is required/,
   );
@@ -216,7 +217,6 @@ test('property: normalizeLaunchEnv handles undefined, maps, and KEY=VALUE lists 
           fc.constant('NO_EQUALS'),
           fc.constant('=leading-equals'),
           fc.constant('   =blank-key'),
-          fc.constant(42 as unknown as string),
           fc.tuple(envKeyArb, envValArb).map(([k, v]) => `${k}=${v}`),
         ),
         { maxLength: 20 },
@@ -230,6 +230,9 @@ test('property: normalizeLaunchEnv handles undefined, maps, and KEY=VALUE lists 
     ),
     fcParams,
   );
+
+  // @ts-expect-error runtime guard ignores malformed non-string entries
+  assert.deepEqual(normalizeLaunchEnv([42, 'A=1']), { A: '1' });
 });
 
 test('property: withLaunchEnv is identity for empty env and overrides caller env across all adapter methods', async () => {

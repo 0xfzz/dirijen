@@ -1,8 +1,12 @@
 /**
  * Runtime-store row decoders: SQLite JSON text -> protocol records.
  */
-import { isRecord, type PendingAttention, type Session, type StreamItem } from '@dirijen/protocol';
-import { isPendingAttentionRecord, isSessionRecord, isStreamItemRecord } from '../store-validators.ts';
+import type { PendingAttention, Session, StreamItem } from '@dirijen/protocol';
+import {
+  decodePendingAttentionRecord,
+  decodeSessionRecord,
+  decodeStreamItemRecord,
+} from '../store-validators.ts';
 
 type Warn = (message: string) => void;
 
@@ -15,18 +19,12 @@ export function decodeSessionRows(
   for (const row of rows) {
     try {
       const parsed: unknown = JSON.parse(row.data_json);
-      if (!isSessionRecord(parsed)) {
+      const decoded = decodeSessionRecord(parsed);
+      if (decoded === undefined) {
         warn('skipping malformed SQLite session row');
         continue;
       }
-      // Strip the removed lineage field from legacy records.
-      if (isRecord(parsed)) delete parsed['handoffFrom'];
-      // Deliberately NOT normalized: `availableEfforts` absence tells clients
-      // that a persisted session predates effort learning.
-      out.push([
-        parsed.id,
-        { ...parsed, commands: parsed.commands ?? [], forkFrom: parsed.forkFrom ?? null },
-      ]);
+      out.push([decoded.id, decoded]);
     } catch {
       warn('skipping malformed SQLite session row');
     }
@@ -42,11 +40,12 @@ export function decodeAttentionRows(
   for (const row of rows) {
     try {
       const parsed: unknown = JSON.parse(row.data_json);
-      if (!isPendingAttentionRecord(parsed)) {
+      const decoded = decodePendingAttentionRecord(parsed);
+      if (decoded === undefined) {
         warn('skipping malformed SQLite attention row');
         continue;
       }
-      out.push(parsed);
+      out.push(decoded);
     } catch {
       warn('skipping malformed SQLite attention row');
     }
@@ -56,8 +55,7 @@ export function decodeAttentionRows(
 
 export function decodeStreamItemJson(raw: string): StreamItem | undefined {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return isStreamItemRecord(parsed) ? parsed : undefined;
+    return decodeStreamItemRecord(JSON.parse(raw) as unknown);
   } catch {
     return undefined;
   }

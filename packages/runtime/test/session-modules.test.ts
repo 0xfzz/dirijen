@@ -8,7 +8,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentAdapter, CreateSession, Session } from '@dirijen/protocol';
-import { DirijenError, InvalidStateError, ModelError } from '@dirijen/protocol';
+import { CONTRACT_VERSION, DirijenError, InvalidStateError, ModelError } from '@dirijen/protocol';
+import { createBus } from '../src/bus.ts';
 import type { PolicyEngine } from '../src/policy.ts';
 import { createSessionFactory } from '../src/sessions/session/factory.ts';
 import {
@@ -23,19 +24,60 @@ import {
 import { endedState, mergeSignals } from '../src/sessions/session/turn.ts';
 import type { Store } from '../src/store.ts';
 
-/** Only the fields the code under test reads; the rest is deliberately absent. */
-const adapter = (over: Record<string, unknown> = {}): AgentAdapter =>
-  ({
-    id: 'fake',
-    name: 'Fake',
-    capabilities: {},
-    attention: { structured: true },
-    auth: { allowed: ['api-key'], orchestratorConsumerOAuth: 'allowed' },
-    ...over,
-  }) as unknown as AgentAdapter;
+const baseAdapter: AgentAdapter = {
+  contract: CONTRACT_VERSION,
+  id: 'fake',
+  name: 'Fake',
+  tier: 'T2',
+  capabilities: { streaming: true, resume: false, mcp: false, images: false },
+  auth: { allowed: ['api-key'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+  attention: {
+    structured: true,
+    kinds: [],
+    outcomes: [],
+    persistence: 'none',
+    policyBinding: false,
+    policyIntercept: false,
+  },
+  probe: async () => ({ installed: false, reason: 'test double' }),
+  async *run() {},
+};
+const adapter = (
+  over: Partial<Omit<AgentAdapter, 'capabilities' | 'attention'>> & {
+    capabilities?: Partial<AgentAdapter['capabilities']>;
+    attention?: Partial<AgentAdapter['attention']>;
+  } = {},
+): AgentAdapter => {
+  const { capabilities, attention, ...rest } = over;
+  return {
+    ...baseAdapter,
+    ...rest,
+    capabilities: { ...baseAdapter.capabilities, ...capabilities },
+    attention: { ...baseAdapter.attention, ...attention },
+  };
+};
 
-const session = (over: Partial<Session> = {}): Session =>
-  ({ state: 'idle', availableModes: [], ...over }) as Session;
+const baseSession: Session = {
+  id: 'ses_test',
+  adapterId: 'fake',
+  parentSessionId: null,
+  cwd: '/tmp',
+  state: 'idle',
+  nativeId: null,
+  forkFrom: null,
+  commands: [],
+  availableModes: [],
+  availableEfforts: [],
+  createdAt: 0,
+  updatedAt: 0,
+  lastSeq: 0,
+  pendingAttention: [],
+  generation: 0,
+  preAuthorized: false,
+  onNoAnswer: 'deny',
+  preAuthorize: null,
+};
+const session = (over: Partial<Session> = {}): Session => ({ ...baseSession, ...over });
 
 test('requireCapability — only an explicit false refuses', () => {
   assert.doesNotThrow(() => requireCapability(adapter({ capabilities: {} }), 'fork', 'fork'));
@@ -56,7 +98,7 @@ test('assertSelectable — refuses a model the adapter cannot apply', () => {
 
 test('assertKnownMode — prefers what the harness reported over the declared map', () => {
   const declared = adapter({ permissionModes: () => [{ id: 'ask' }] });
-  const learned = session({ availableModes: [{ id: 'plan' }] } as Partial<Session>);
+  const learned = session({ availableModes: [{ id: 'plan' }] });
   assert.doesNotThrow(() => assertKnownMode(declared, 'plan', learned));
   assert.throws(() => assertKnownMode(declared, 'ask', learned), /not a mode/);
   // Nothing known at all must never block: "we could not list" is not "no".
@@ -65,7 +107,7 @@ test('assertKnownMode — prefers what the harness reported over the declared ma
 
 test('knownEfforts/assertKnownEffort — learned (per-model) levels beat the declared list', () => {
   const declared = adapter({ effortLevels: () => [{ id: 'low' }, { id: 'high' }] });
-  const learned = session({ availableEfforts: [{ id: 'medium', name: 'Medium' }] } as Partial<Session>);
+  const learned = session({ availableEfforts: [{ id: 'medium', name: 'Medium' }] });
   assert.deepEqual(knownEfforts(declared, learned), [{ id: 'medium', name: 'Medium' }]);
   assert.deepEqual(knownEfforts(declared), [{ id: 'low' }, { id: 'high' }]);
   assert.deepEqual(knownEfforts(adapter()), []);
@@ -119,11 +161,39 @@ test('mergeSignals — either side aborting aborts the merged signal', () => {
 
 // --- factory ---------------------------------------------------------------
 
-const fakeStore = (existing: string[] = []): Store =>
-  ({
-    getSession: (id: string) => (existing.includes(id) ? ({ id } as Session) : undefined),
-  }) as unknown as Store;
-const policy = (empty: boolean): PolicyEngine => ({ isEmpty: () => empty }) as unknown as PolicyEngine;
+const fakeStore = (existing: string[] = []): Store => {
+  const sessions = new Map(existing.map((id) => [id, session({ id })]));
+  return {
+    readonly: false,
+    search: () => [],
+    putSession: (s) => {
+      sessions.set(s.id, s);
+    },
+    touchSession: () => {},
+    getSession: (id) => sessions.get(id),
+    allSessions: () => [...sessions.values()],
+    deleteSession: (id) => {
+      sessions.delete(id);
+    },
+    putRequest: () => {},
+    getRequest: () => undefined,
+    sessionRequests: () => [],
+    append: () => {},
+    readLog: async () => [],
+    load: async () => {},
+    flush: async () => {},
+    close: async () => {},
+    recallStats: () => ({ sessions: sessions.size, chunks: 0 }),
+    rebuildSearchIndex: () => ({ sessions: sessions.size, chunks: 0 }),
+  };
+};
+const policy = (empty: boolean): PolicyEngine => ({
+  add: () => 0,
+  isEmpty: () => empty,
+  rules: () => [],
+  explain: () => ({ action: 'reject_once', rule: null, reason: 'test' }),
+  forgetSession: () => 0,
+});
 const init: CreateSession = { adapterId: 'fake', cwd: '/tmp' };
 
 test('factory — a session id never collides with one already on disk', () => {
@@ -141,28 +211,13 @@ test('factory — a session id never collides with one already on disk', () => {
 
 test('factory — a session id never reuses an id still present in bus history', () => {
   const factory = createSessionFactory({
-    store: {
-      ...fakeStore(['ses_1', 'ses_3']),
-      allSessions: () => [{ id: 'ses_1' } as Session, { id: 'ses_3' } as Session],
-    } as unknown as Store,
-    bus: {
-      items: () => [
-        {
-          stream: 'runtime',
-          seq: 1,
-          at: 1,
-          sessionId: 'ses_2',
-          event: { type: 'session.deleted', sessionId: 'ses_2' },
-        },
-        {
-          stream: 'runtime',
-          seq: 2,
-          at: 2,
-          sessionId: 'ses_4',
-          event: { type: 'session.deleted', sessionId: 'ses_4' },
-        },
-      ],
-    },
+    store: fakeStore(['ses_1', 'ses_3']),
+    bus: (() => {
+      const bus = createBus({ now: () => 0 });
+      bus.publishRuntime({ type: 'session.deleted', sessionId: 'ses_2' }, 'ses_2');
+      bus.publishRuntime({ type: 'session.deleted', sessionId: 'ses_4' }, 'ses_4');
+      return bus;
+    })(),
     policy: policy(false),
     defaultOnNoAnswer: 'deny',
     now: () => 9,

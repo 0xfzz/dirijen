@@ -36,7 +36,7 @@ export function wrapperSpecifiers(flags: readonly string[], env: string | undefi
 
 async function readJsonFile(path: string): Promise<Record<string, unknown> | null> {
   try {
-    const raw = await readPlatformJsonFile<unknown>(path);
+    const raw = await readPlatformJsonFile(path);
     return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
       : null;

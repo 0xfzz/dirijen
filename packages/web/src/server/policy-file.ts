@@ -9,7 +9,7 @@ import { HttpError } from './http.ts';
 export async function readPolicyRulesFile(file: string): Promise<unknown[]> {
   let parsed: unknown;
   try {
-    parsed = await readJsonFile<unknown>(file);
+    parsed = await readJsonFile(file);
   } catch (error) {
     if (error instanceof SyntaxError) {
       throw new HttpError(400, 'INVALID_BODY', `not valid JSON in '${file}': ${String(error)}`);

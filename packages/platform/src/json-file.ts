@@ -8,9 +8,19 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { writeFileAtomic } from './atomic-write.ts';
 
-/** Parse JSON text with one error path. */
-export function parseJsonText<T = unknown>(text: string): T {
-  return JSON.parse(text) as T;
+/**
+ * Validates a parsed JSON value into a typed value, or throws when the shape is
+ * wrong. Callers that cannot supply a decoder get `unknown` and must narrow it
+ * themselves; typed reads always go through a decoder (e.g. a Valibot parse).
+ */
+export type JsonDecoder<T> = (value: unknown) => T;
+
+/** Parse JSON text with one error path. Returns raw `unknown` unless decoded. */
+export function parseJsonText(text: string): unknown;
+export function parseJsonText<T>(text: string, decode: JsonDecoder<T>): T;
+export function parseJsonText<T>(text: string, decode?: JsonDecoder<T>): unknown {
+  const parsed: unknown = JSON.parse(text);
+  return decode === undefined ? parsed : decode(parsed);
 }
 
 /** Structural slice of `AdapterCtx.fs` needed to read JSON through an injectable source. */
@@ -19,18 +29,35 @@ export interface JsonTextSource {
 }
 
 /** Read and parse JSON through an injectable text source (e.g. `AdapterCtx.fs`). */
-export async function readJsonFrom<T = unknown>(source: JsonTextSource, path: string): Promise<T> {
-  return parseJsonText<T>(await source.read(path));
+export async function readJsonFrom(source: JsonTextSource, path: string): Promise<unknown>;
+export async function readJsonFrom<T>(
+  source: JsonTextSource,
+  path: string,
+  decode: JsonDecoder<T>,
+): Promise<T>;
+export async function readJsonFrom<T>(
+  source: JsonTextSource,
+  path: string,
+  decode?: JsonDecoder<T>,
+): Promise<unknown> {
+  const text = await source.read(path);
+  return decode === undefined ? parseJsonText(text) : parseJsonText(text, decode);
 }
 
 /** Read and parse JSON from `path`. Throws when missing or malformed. */
-export async function readJsonFile<T = unknown>(path: string): Promise<T> {
-  return parseJsonText<T>(await readFile(path, 'utf8'));
+export async function readJsonFile(path: string): Promise<unknown>;
+export async function readJsonFile<T>(path: string, decode: JsonDecoder<T>): Promise<T>;
+export async function readJsonFile<T>(path: string, decode?: JsonDecoder<T>): Promise<unknown> {
+  const text = await readFile(path, 'utf8');
+  return decode === undefined ? parseJsonText(text) : parseJsonText(text, decode);
 }
 
 /** Synchronous variant for synchronous metadata lookups; still throws on bad JSON. */
-export function readJsonFileSync<T = unknown>(path: string): T {
-  return parseJsonText<T>(readFileSync(path, 'utf8'));
+export function readJsonFileSync(path: string): unknown;
+export function readJsonFileSync<T>(path: string, decode: JsonDecoder<T>): T;
+export function readJsonFileSync<T>(path: string, decode?: JsonDecoder<T>): unknown {
+  const text = readFileSync(path, 'utf8');
+  return decode === undefined ? parseJsonText(text) : parseJsonText(text, decode);
 }
 
 export interface WriteJsonAtomicOptions {

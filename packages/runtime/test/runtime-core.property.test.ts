@@ -4,13 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx, createDefaultSqlDriver } from '@dirijen/platform';
-import {
-  type AgentAdapter,
-  type AgentEvent,
-  CONTRACT_VERSION,
-  type Message,
-  type StreamItem,
-} from '@dirijen/protocol';
+import { type AgentAdapter, CONTRACT_VERSION, type Message, type StreamItem } from '@dirijen/protocol';
 import fc from 'fast-check';
 import { createBus } from '../src/bus.ts';
 import { canTransition, transition } from '../src/fsm.ts';
@@ -21,7 +15,14 @@ import { RingBuffer } from '../src/ring-buffer.ts';
 import { createModelCatalog } from '../src/sessions/session/models.ts';
 import { createStore } from '../src/store.ts';
 import { migrateLegacyState } from '../src/store-migrate.ts';
-import { isPendingAttentionRecord, isSessionRecord, isStreamItemRecord } from '../src/store-validators.ts';
+import {
+  decodePendingAttentionRecord,
+  decodeSessionRecord,
+  decodeStreamItemRecord,
+  isPendingAttentionRecord,
+  isSessionRecord,
+  isStreamItemRecord,
+} from '../src/store-validators.ts';
 import { createProjector, project } from '../src/transcript.ts';
 import { fcParams } from './setup-fc.ts';
 
@@ -63,7 +64,7 @@ test('property: RingBuffer matches reference bounded queue across push, shift, a
   );
 });
 
-test('property: store-validators accept valid rows and reject malformed shapes', () => {
+test('property: store-validators enforce full session, attention, and stream shapes', () => {
   fc.assert(
     fc.property(fc.anything(), (value) => {
       assert.equal(typeof isSessionRecord(value), 'boolean');
@@ -73,12 +74,98 @@ test('property: store-validators accept valid rows and reject malformed shapes',
     fcParams,
   );
 
+  const validSession = {
+    id: 'ses_1',
+    adapterId: 'a1',
+    parentSessionId: null,
+    cwd: '/workspace',
+    state: 'idle',
+    nativeId: null,
+    forkFrom: null,
+    commands: [],
+    availableModes: [],
+    availableEfforts: [],
+    createdAt: 1,
+    updatedAt: 2,
+    lastSeq: 0,
+    pendingAttention: [],
+    generation: 1,
+    preAuthorized: false,
+    onNoAnswer: 'deny',
+    preAuthorize: null,
+  };
+  assert.equal(isSessionRecord(validSession), true);
+  assert.equal(isSessionRecord({ ...validSession, commands: 'not-an-array' }), false);
+  assert.equal(isSessionRecord({ ...validSession, availableModes: [{}] }), false);
+  assert.equal(isSessionRecord({ ...validSession, parentSessionId: undefined }), false);
+  assert.equal(isSessionRecord({ ...validSession, preAuthorize: { allow: [1], deny: [] } }), false);
   assert.equal(
-    isStreamItemRecord({ seq: 1, stream: 'agent', sessionId: 123, event: { type: 'text.delta' } }),
+    isSessionRecord({ ...validSession, mcpStatus: [{ name: 'm', status: 'bogus', source: 'runtime' }] }),
     false,
   );
-  assert.equal(isPendingAttentionRecord({ request: { id: 'r1', sessionId: 's1' } }), true);
-  assert.equal(isPendingAttentionRecord({ request: { id: 1 } }), false);
+
+  const decodedLegacy = decodeSessionRecord({
+    ...validSession,
+    commands: undefined,
+    forkFrom: undefined,
+    parentSessionId: undefined,
+    lastSeq: undefined,
+    handoffFrom: { legacy: true },
+  });
+  assert.ok(decodedLegacy);
+  assert.deepEqual(decodedLegacy.commands, []);
+  assert.equal(decodedLegacy.forkFrom, null);
+  assert.equal(decodedLegacy.parentSessionId, null);
+  assert.equal(decodedLegacy.lastSeq, 0);
+  assert.equal('handoffFrom' in decodedLegacy, false);
+
+  const validItem = {
+    seq: 1,
+    stream: 'agent',
+    at: 10,
+    sessionId: 'ses_1',
+    adapterId: 'a1',
+    parentSessionId: null,
+    event: { type: 'text.delta', text: 'hi' },
+  };
+  assert.equal(isStreamItemRecord(validItem), true);
+  assert.equal(isStreamItemRecord({ ...validItem, event: { type: 'text.delta' } }), false);
+  assert.equal(isStreamItemRecord({ ...validItem, seq: Number.NaN }), false);
+  assert.equal(isStreamItemRecord({ seq: 1, stream: 'runtime', at: 1, sessionId: null, event: {} }), false);
+  assert.equal(isStreamItemRecord({ ...validItem, parentSessionId: undefined }), false);
+  const decodedLegacyItem = decodeStreamItemRecord({ ...validItem, parentSessionId: undefined });
+  assert.ok(decodedLegacyItem);
+  assert.equal(decodedLegacyItem.stream, 'agent');
+  if (decodedLegacyItem.stream === 'agent') {
+    assert.equal(decodedLegacyItem.parentSessionId, null);
+  }
+
+  const attentionRequest = {
+    id: 'r1',
+    sessionId: 's1',
+    generation: 1,
+    kind: 'permission',
+    title: 'Allow?',
+    createdAt: 1,
+    canDefer: false,
+  };
+  assert.equal(isPendingAttentionRecord({ request: attentionRequest, phase: 'pending' }), true);
+  assert.equal(isPendingAttentionRecord({ request: { id: 'r1', sessionId: 's1' }, phase: 'pending' }), false);
+  assert.equal(
+    isPendingAttentionRecord({
+      request: attentionRequest,
+      phase: 'answered',
+      outcome: { type: 'selected' },
+    }),
+    false,
+  );
+  assert.equal(isPendingAttentionRecord({ request: attentionRequest, phase: 'bogus' }), false);
+  const legacyAttention = decodePendingAttentionRecord({
+    request: { ...attentionRequest, canDefer: undefined },
+    phase: 'pending',
+  });
+  assert.ok(legacyAttention);
+  assert.equal(legacyAttention.request.canDefer, false);
 });
 
 test('property: transition strict throws on illegal moves while lenient invokes onIllegal', () => {
@@ -124,7 +211,12 @@ test('policy coerces error shapes cleanly and registry rejects contract mismatch
     async *run() {},
   };
   assert.throws(
-    () => registry.register({ ...base, contract: 999 as unknown as typeof CONTRACT_VERSION }),
+    () =>
+      registry.register({
+        ...base,
+        // @ts-expect-error runtime version guard receives an unsupported contract major
+        contract: 999,
+      }),
     /declares contract=999/,
   );
   assert.throws(() => registry.register({ ...base, id: '' }), /declares contract=/);
@@ -585,11 +677,8 @@ test('store & store-migrate cover legacy migration, malformed rows, FTS fallback
         adapterId: 'a1',
         parentSessionId: null,
         turnId: 't1',
-        event: {
-          type: i % 2 === 0 ? 'error' : 'session.info',
-          message: `err_${i}`,
-          title: `ttl_${i}`,
-        } as unknown as AgentEvent,
+        event:
+          i % 2 === 0 ? { type: 'error', message: `err_${i}` } : { type: 'session.info', title: `ttl_${i}` },
       });
     }
 

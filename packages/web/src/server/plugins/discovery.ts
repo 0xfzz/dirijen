@@ -56,7 +56,7 @@ async function packageVersion(dir: string, fs: FileSystem): Promise<string | und
   const pkgPath = join(dir, 'package.json');
   if (!fs.existsSync(pkgPath)) return undefined;
   try {
-    const pkg = await readJsonFile<unknown>(pkgPath);
+    const pkg = await readJsonFile(pkgPath);
     return isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : undefined;
   } catch {
     return undefined;
@@ -71,7 +71,7 @@ export async function readPluginManifest(
   const manifestPath = join(dir, MANIFEST_FILE);
   if (fs.existsSync(manifestPath)) {
     try {
-      const parsed = await readJsonFile<unknown>(manifestPath);
+      const parsed = await readJsonFile(manifestPath);
       const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
       if (isRecord(candidate) && isPluginManifest(candidate)) {
         const manifest: DirijenPluginManifest = candidate;
@@ -87,7 +87,7 @@ export async function readPluginManifest(
   const pkgPath = join(dir, 'package.json');
   if (!fs.existsSync(pkgPath)) return null;
   try {
-    const pkg = await readJsonFile<unknown>(pkgPath);
+    const pkg = await readJsonFile(pkgPath);
     if (!isRecord(pkg) || !isRecord(pkg['dirijen'])) return null;
     const candidate = pkg['dirijen'];
     if (!isPluginManifest(candidate)) return null;

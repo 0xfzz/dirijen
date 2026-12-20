@@ -13,6 +13,7 @@
 import { DirijenError } from '@dirijen/protocol/adapter';
 import { Cause, Deferred, Duration, Effect, Exit, Option } from 'effect';
 import { AcpRpcAbortedError, AcpRpcClosedError, type AcpRpcError, AcpRpcTimeoutError } from '../errors.ts';
+import { decodeRpcResponse } from './envelope.ts';
 import type { RpcMessage } from './protocol.ts';
 
 export interface RpcRequestOptions {
@@ -35,7 +36,7 @@ export interface RpcClient {
   /** Answer a request that came FROM the peer. */
   respond(id: string | number, result: unknown): void;
   /** Feed an incoming response in. Returns true when it settled a pending request. */
-  settle(message: RpcMessage): boolean;
+  settle(message: unknown): boolean;
   /** Reject all in-flight requests (for example on stdout EOF or child exit). */
   rejectAll(reason: string): void;
   /** Diagnostic count of unresolved requests (optional for simple test doubles). */
@@ -137,8 +138,9 @@ export function createRpcClient(write: (frame: string) => void, options: RpcClie
 
     respond: (id, result) => send({ jsonrpc: '2.0', id, result }),
 
-    settle(message) {
-      if (message.id === undefined || message.method !== undefined) return false;
+    settle(input) {
+      const message = decodeRpcResponse(input);
+      if (!message || message.id === undefined) return false;
       const key = String(message.id);
       const entry = pending.get(key);
       if (!entry) return false;

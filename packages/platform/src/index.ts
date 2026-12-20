@@ -20,6 +20,7 @@ export {
   type GitRunner,
 } from './git.ts';
 export {
+  type JsonDecoder,
   type JsonTextSource,
   parseJsonText,
   readJsonFile,

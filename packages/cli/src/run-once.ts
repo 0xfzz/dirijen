@@ -39,7 +39,7 @@ export function assistantText(messages: readonly Message[]): string {
 
 /** Read a policy JSON file (either `[...]` or `{ "policy": [...] }`). */
 export async function readPolicyRules(file: string): Promise<unknown[]> {
-  const raw = await readJsonFile<unknown>(file);
+  const raw = await readJsonFile(file);
   const rules = Array.isArray(raw)
     ? raw
     : typeof raw === 'object' && raw !== null && 'policy' in raw && Array.isArray(raw.policy)

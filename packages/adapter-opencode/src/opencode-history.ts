@@ -280,7 +280,7 @@ export async function readOpencodeHistory(opts: ReadOpencodeHistoryOptions): Pro
     if (status !== 0) {
       throw new Error(`opencode session export failed (exit status ${status})`);
     }
-    const doc: unknown = await readJsonFile<unknown>(file);
+    const doc: unknown = await readJsonFile(file);
     return pageNewestFirst(messagesFromExport(doc, opts.nativeId), opts.cursor, opts.limit);
   } catch (caught) {
     throw toError(caught);

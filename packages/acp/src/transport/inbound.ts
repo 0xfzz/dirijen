@@ -18,6 +18,7 @@ import type {
 } from '@dirijen/protocol/adapter';
 import { Cause, Effect, Fiber } from 'effect';
 import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
+import { decodeRpcEnvelope } from './envelope.ts';
 import {
   type AcpPermissionFields,
   type AcpQuestion,
@@ -25,7 +26,6 @@ import {
   ELICITATION_METHOD,
   elicitationResult,
   optionForOutcome,
-  type RpcMessage,
 } from './protocol.ts';
 import type { RpcClient } from './rpc.ts';
 import { eventsFromUpdate, type UpdateMarker } from './updates.ts';
@@ -111,7 +111,7 @@ const AGENT_ID_EVENT_TYPES = new Set<string>([
 const withAgentId = (event: AgentEvent, agentId: string): AgentEvent =>
   AGENT_ID_EVENT_TYPES.has(event.type) ? ({ ...event, agentId } as AgentEvent) : event;
 
-export type InboundHandler = ((message: RpcMessage) => Promise<void>) & {
+export type InboundHandler = ((message: unknown) => Promise<void>) & {
   /** Cancel and await fire-and-forget question dispatches owned by this handler. */
   close(): Promise<void>;
 };
@@ -241,7 +241,9 @@ export function createInboundHandler(
     rpc.respond(id, elicitationResult(outcome));
   };
 
-  const handler = (async (message: RpcMessage) => {
+  const handler = (async (input: unknown) => {
+    const message = decodeRpcEnvelope(input);
+    if (!message) return;
     if (rpc.settle(message)) return;
     if (message.method === 'session/request_permission' && message.id !== undefined) {
       return onPermissionRequest(message.id, message.params);

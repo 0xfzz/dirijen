@@ -14,6 +14,7 @@ import type {
 } from '@dirijen/protocol/adapter';
 import { DirijenError } from '@dirijen/protocol/adapter';
 import type { ElicitationSpec, SubagentChannelSpec, TaskLivenessSpec } from '../spec.ts';
+import { decodeRpcMessage } from './envelope.ts';
 import { type EstablishedSession, sessionStartedEvent } from './handshake.ts';
 import { createInboundHandler } from './inbound.ts';
 import {
@@ -33,12 +34,8 @@ export async function pump(
 ): Promise<void> {
   for await (const line of lines) {
     if (!line.trim()) continue;
-    let message: RpcMessage;
-    try {
-      message = JSON.parse(line) as RpcMessage;
-    } catch {
-      continue;
-    }
+    const message = decodeRpcMessage(line);
+    if (!message) continue;
     await handle(message);
   }
 }

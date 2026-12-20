@@ -316,7 +316,7 @@ test('eventsFromUpdate and inbound cover raw fallbacks, question rejections, emp
     (async function* () {
       yield '   ';
       yield '{bad json';
-      yield JSON.stringify({ method: 'ping' });
+      yield JSON.stringify({ jsonrpc: '2.0', method: 'ping' });
     })(),
     async (m) => {
       handled.push(m);
@@ -392,7 +392,7 @@ test('defineAcpAdapter getters, stderr logging, runAcp abort/cancel unwind, and 
          { id: 'theme', name: 'Theme', category: 'other', type: 'select', currentValue: 'dark', options: [{ value: 'dark', name: 'Dark' }, { value: 'light', name: 'Light' }] }
        ];
        process.stderr.write('agent booting stderr\\n');
-       const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+       const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
        rl.on('line', (line) => {
          const msg = JSON.parse(line);
          if (msg.method === 'initialize') {

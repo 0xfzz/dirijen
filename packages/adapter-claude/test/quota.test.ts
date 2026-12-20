@@ -90,17 +90,21 @@ test('fetchClaudeQuota sends the bearer token and maps the windows', async () =>
   const calls: Array<{ url: string; authorization?: string }> = [];
   const originalFetch = globalThis.fetch;
   const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    const authorization = new Headers(init?.headers).get('authorization');
-    calls.push({
-      url: String(url),
-      ...(authorization === null ? {} : { authorization }),
-    });
-    return new Response(JSON.stringify({ five_hour: { utilization: 97, resets_at: RESET } }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
-  }) as unknown as typeof fetch;
+  const fetchStub = Object.assign(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      const authorization = new Headers(init?.headers).get('authorization');
+      calls.push({
+        url: String(url),
+        ...(authorization === null ? {} : { authorization }),
+      });
+      return new Response(JSON.stringify({ five_hour: { utilization: 97, resets_at: RESET } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+    { preconnect: () => {} },
+  );
+  globalThis.fetch = fetchStub;
   process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'test-token';
   try {
     const windows = await fetchClaudeQuota({});
@@ -128,10 +132,14 @@ test('fetchClaudeQuota without a token reports nothing and never calls out', asy
   const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
   const originalDir = process.env['CLAUDE_CONFIG_DIR'];
   let called = false;
-  globalThis.fetch = (async () => {
-    called = true;
-    throw new Error('must not be called');
-  }) as unknown as typeof fetch;
+  const refusingFetch = Object.assign(
+    async () => {
+      called = true;
+      throw new Error('must not be called');
+    },
+    { preconnect: () => {} },
+  );
+  globalThis.fetch = refusingFetch;
   delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
   process.env['CLAUDE_CONFIG_DIR'] = '/nonexistent-dirijen-test-config';
   try {
@@ -157,12 +165,16 @@ test('an isolated config dir reads ITS credential file, not the shell token', as
   const authorizations: Array<string | undefined> = [];
   const originalFetch = globalThis.fetch;
   const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-    authorizations.push(new Headers(init?.headers).get('authorization') ?? undefined);
-    return new Response(JSON.stringify({ five_hour: { utilization: 10, resets_at: RESET } }), {
-      status: 200,
-    });
-  }) as unknown as typeof fetch;
+  const fetchStub = Object.assign(
+    async (_url: string | URL | Request, init?: RequestInit) => {
+      authorizations.push(new Headers(init?.headers).get('authorization') ?? undefined);
+      return new Response(JSON.stringify({ five_hour: { utilization: 10, resets_at: RESET } }), {
+        status: 200,
+      });
+    },
+    { preconnect: () => {} },
+  );
+  globalThis.fetch = fetchStub;
   process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'shell-token';
   try {
     const windows = await fetchClaudeQuota({ CLAUDE_CONFIG_DIR: dir });
@@ -178,7 +190,10 @@ test('an isolated config dir reads ITS credential file, not the shell token', as
 
 test('fetchClaudeQuota surfaces a non-OK endpoint answer as a thrown read', async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response('nope', { status: 401 })) as unknown as typeof fetch;
+  const unauthorizedFetch = Object.assign(async () => new Response('nope', { status: 401 }), {
+    preconnect: () => {},
+  });
+  globalThis.fetch = unauthorizedFetch;
   try {
     await assert.rejects(fetchClaudeQuota({ CLAUDE_CODE_OAUTH_TOKEN: 'test-token' }), /answered 401/);
   } finally {

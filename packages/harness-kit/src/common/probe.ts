@@ -225,7 +225,7 @@ async function evaluateAuthSpec(
     }
     if (spec.nonEmptyJson) {
       try {
-        const parsed = await readJsonFrom<unknown>(ctx.fs, path);
+        const parsed = await readJsonFrom(ctx.fs, path);
         const empty =
           parsed === null ||
           typeof parsed !== 'object' ||

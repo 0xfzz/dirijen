@@ -187,7 +187,7 @@ test('S6 — a legacy removed-feature table and field are dropped and stripped o
     try {
       const loaded = store.getSession('ses_legacy');
       assert.ok(loaded, 'legacy session loads cleanly');
-      assert.equal((loaded as unknown as Record<string, unknown>)[removedField], undefined);
+      assert.equal(Reflect.get(loaded, removedField), undefined);
       assert.equal(Object.hasOwn(loaded, removedField), false);
     } finally {
       await store.close();

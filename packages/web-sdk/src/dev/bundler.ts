@@ -7,6 +7,7 @@ import { readJsonFileSync } from '@dirijen/platform';
 import { existsSync, mkdir, mkdtemp, readFile, rm, watch, writeFile } from '@dirijen/platform/fs';
 import { errorMessage } from '@dirijen/protocol';
 import { wrapPluginLayer } from '../client/plugins/theme-registry.ts';
+import { isRecord } from '../shared/primitives.ts';
 
 export interface BundlerResolveArgs {
   readonly path: string;
@@ -136,9 +137,11 @@ export function deriveBrowserSdkSpecifiers(
   pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
 ): string[] {
   try {
-    const raw = readJsonFileSync<{ exports?: Record<string, unknown> }>(pkgPath);
+    const raw = readJsonFileSync(pkgPath);
+    const exportsField = isRecord(raw) ? raw['exports'] : undefined;
+    const exportsMap = isRecord(exportsField) ? exportsField : {};
     const out: string[] = [];
-    for (const key of Object.keys(raw.exports ?? {})) {
+    for (const key of Object.keys(exportsMap)) {
       if (SERVER_OR_NON_RUNTIME_SUBPATHS.has(key)) continue;
       if (key.includes('*') || key.endsWith('.css')) continue;
       out.push(key === '.' ? '@dirijen/web-sdk' : `@dirijen/web-sdk/${key.slice(2)}`);
@@ -207,8 +210,9 @@ export function resolveSdkPackageJson(
 
   for (const pkgPath of tryPaths) {
     if (!existsSync(pkgPath)) continue;
-    const raw = readJsonFileSync<{ exports?: Record<string, unknown> }>(pkgPath);
-    return { pkgDir: dirname(pkgPath), exportsMap: raw.exports ?? {} };
+    const raw = readJsonFileSync(pkgPath);
+    const exportsField = isRecord(raw) ? raw['exports'] : undefined;
+    return { pkgDir: dirname(pkgPath), exportsMap: isRecord(exportsField) ? exportsField : {} };
   }
   throw new Error('Could not locate @dirijen/web-sdk/package.json');
 }
@@ -364,8 +368,14 @@ export function resolveTailwindCompileDeps(
     try {
       const req = createRequire(base);
       const cliPkgPath = req.resolve('@tailwindcss/cli/package.json');
-      const cliPkg = readJsonFileSync<{ bin?: string | Record<string, string> }>(cliPkgPath);
-      const relBin = typeof cliPkg.bin === 'string' ? cliPkg.bin : cliPkg.bin?.['tailwindcss'];
+      const cliPkg = readJsonFileSync(cliPkgPath);
+      const binField = isRecord(cliPkg) ? cliPkg['bin'] : undefined;
+      const relBin =
+        typeof binField === 'string'
+          ? binField
+          : isRecord(binField) && typeof binField['tailwindcss'] === 'string'
+            ? binField['tailwindcss']
+            : undefined;
       if (!relBin) continue;
       const bin = resolve(dirname(cliPkgPath), relBin);
       const themeCss = req.resolve('tailwindcss/theme.css');
@@ -548,8 +558,8 @@ export async function watchPlugin(options: WatchPluginOptions = {}): Promise<{ c
     const manifestPath = join(root, 'dirijen.plugin.json');
     if (existsSync(manifestPath)) {
       try {
-        const parsed = readJsonFileSync<{ id?: string }>(manifestPath);
-        if (parsed.id) return parsed.id;
+        const parsed = readJsonFileSync(manifestPath);
+        if (isRecord(parsed) && typeof parsed['id'] === 'string' && parsed['id'] !== '') return parsed['id'];
       } catch {
         // Ignore malformed manifest during edits.
       }

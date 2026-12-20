@@ -345,7 +345,7 @@ test('spawnChild handles piped I/O, inherit mode, missing binaries, signals, and
   assert.equal(await preAborted.exited, -1);
 
   const killedDirect = spawnChild(process.execPath, ['-e', 'setInterval(()=>{}, 1000);'], {}, log);
-  assert.equal(killedDirect.write(undefined as unknown as string), false);
+  assert.equal(Reflect.apply(killedDirect.write, killedDirect, [undefined]), false);
   killedDirect.kill('SIGKILL');
   assert.equal(await killedDirect.exited, -1);
 
@@ -383,7 +383,7 @@ test('spawnChild handles piped I/O, inherit mode, missing binaries, signals, and
   }
   epipeChild.write('x'.repeat(128 * 1024));
   await sleep(20);
-  epipeChild.write(undefined as unknown as string);
+  Reflect.apply(epipeChild.write, epipeChild, [undefined]);
   assert.equal(await epipeChild.exited, 0);
 });
 
