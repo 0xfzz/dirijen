@@ -1,8 +1,9 @@
 /**
- * Shared structural validators for plugin and adapter manifests.
+ * Shared valibot schemas for plugin and adapter manifest validation.
  */
 
-import type { PluginSettingProperty, PluginSettingsSchema } from '../plugins/manifest.ts';
+import { isRecord } from '@dirijen/protocol';
+import * as v from 'valibot';
 
 export const SLUG_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -14,35 +15,66 @@ export const ALLOWED_SETTING_TYPES: ReadonlySet<string> = new Set([
   'array',
 ]);
 
+type CheckMessage = v.ErrorMessage<v.CheckIssue<unknown>>;
+
+function checked(predicate: (value: unknown) => boolean, message: CheckMessage): v.GenericSchema<unknown> {
+  return v.pipe(v.unknown(), v.check(predicate, message));
+}
+
 /** Collect problems in a `settingsSchema` object (`[]` when valid). */
 export function settingsSchemaProblems(schema: unknown): string[] {
-  const problems: string[] = [];
-  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) {
-    problems.push('settingsSchema must be an object');
-    return problems;
-  }
-  const candidate = schema as Partial<PluginSettingsSchema>;
-  if (candidate.type !== 'object') problems.push("settingsSchema.type must be 'object'");
-  const properties = candidate.properties;
-  if (properties === undefined) return problems;
-  if (typeof properties !== 'object' || properties === null || Array.isArray(properties)) {
-    problems.push('settingsSchema.properties must be an object');
-    return problems;
-  }
-  for (const [key, raw] of Object.entries(properties)) {
-    const property = raw as Partial<PluginSettingProperty>;
-    if (typeof property !== 'object' || property === null) {
-      problems.push(`settingsSchema.properties.${key} must be an object`);
+  const root = v.safeParse(
+    checked((value) => isRecord(value), 'settingsSchema must be an object'),
+    schema,
+  );
+  if (!root.success) return root.issues.map((issue) => issue.message);
+
+  const schemaRecord = schema as Record<string, unknown>;
+  const shape = v.safeParse(
+    v.looseObject({
+      type: checked((value) => value === 'object', "settingsSchema.type must be 'object'"),
+      properties: v.optional(
+        checked((value) => isRecord(value), 'settingsSchema.properties must be an object'),
+      ),
+    }),
+    { type: schemaRecord['type'], properties: schemaRecord['properties'], ...schemaRecord },
+  );
+  const problems = shape.success ? [] : shape.issues.map((issue) => issue.message);
+
+  if (!isRecord(schema) || !isRecord(schema['properties'])) return problems;
+  for (const [key, raw] of Object.entries(schema['properties'])) {
+    const prefix = `settingsSchema.properties.${key}`;
+    const propertyGate = v.safeParse(
+      checked((value) => isRecord(value), `${prefix} must be an object`),
+      raw,
+    );
+    if (!propertyGate.success) {
+      problems.push(...propertyGate.issues.map((issue) => issue.message));
       continue;
     }
-    if (typeof property.type !== 'string' || !ALLOWED_SETTING_TYPES.has(property.type)) {
-      problems.push(`settingsSchema.properties.${key}.type is not a supported setting type`);
-    }
-    if (property.type === 'array' && property.items === undefined) {
-      problems.push(`settingsSchema.properties.${key}.items is required for an array setting`);
-    }
-    if (property.enum !== undefined && !Array.isArray(property.enum)) {
-      problems.push(`settingsSchema.properties.${key}.enum must be an array`);
+
+    const propertyRecord = raw as Record<string, unknown>;
+    const property = v.safeParse(
+      v.looseObject({
+        type: checked(
+          (value) => typeof value === 'string' && ALLOWED_SETTING_TYPES.has(value),
+          `${prefix}.type is not a supported setting type`,
+        ),
+        items: checked(
+          (value) => !(propertyRecord['type'] === 'array' && value === undefined),
+          `${prefix}.items is required for an array setting`,
+        ),
+        enum: v.optional(checked((value) => Array.isArray(value), `${prefix}.enum must be an array`)),
+      }),
+      {
+        type: propertyRecord['type'],
+        items: propertyRecord['items'],
+        enum: propertyRecord['enum'],
+        ...propertyRecord,
+      },
+    );
+    if (!property.success) {
+      problems.push(...property.issues.map((issue) => issue.message));
     }
   }
   return problems;

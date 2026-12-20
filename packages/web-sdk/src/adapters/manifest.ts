@@ -19,7 +19,8 @@
 // would drag core's runtime (sqlite driver, `createRequire`) into the browser
 // bundle, because this module is re-exported from the shared SDK barrel.
 import type { AdapterSource } from '@dirijen/protocol';
-import { CONTRACT_VERSION } from '@dirijen/protocol';
+import { CONTRACT_VERSION, isRecord } from '@dirijen/protocol';
+import * as v from 'valibot';
 import type { PluginSettingsSchema } from '../plugins/manifest.ts';
 import { SLUG_ID_RE, settingsSchemaProblems } from '../shared/manifest-validation.ts';
 
@@ -79,8 +80,64 @@ function relativePathProblem(field: string, value: unknown): string | null {
   return null;
 }
 
+function relativePathSchema(field: string): v.GenericSchema<unknown> {
+  return v.pipe(
+    v.unknown(),
+    v.check(
+      (value) => relativePathProblem(field, value) === null,
+      (issue) => relativePathProblem(field, issue.input) ?? `${field} must be a valid relative path`,
+    ),
+  );
+}
+
+function optionalStringSchema(message: string): v.GenericSchema<unknown> {
+  return v.pipe(
+    v.unknown(),
+    v.check((value) => typeof value === 'string', message),
+  );
+}
+
+const adapterManifestSchema = v.looseObject({
+  id: v.pipe(
+    v.unknown(),
+    v.check(
+      (value) => typeof value === 'string' && SLUG_ID_RE.test(value),
+      'id must be a lowercase slug matching ^[a-z0-9][a-z0-9-]*$',
+    ),
+  ),
+  displayName: v.pipe(
+    v.unknown(),
+    v.check(
+      (value) => typeof value === 'string' && value.trim() !== '',
+      'displayName must be a non-empty string',
+    ),
+  ),
+  description: v.optional(optionalStringSchema('description must be a string')),
+  contractVersion: v.pipe(
+    v.unknown(),
+    v.check(
+      (value) => value === CONTRACT_VERSION,
+      (issue) => `contractVersion must be ${CONTRACT_VERSION} (got ${String(issue.input)})`,
+    ),
+  ),
+  version: v.optional(optionalStringSchema('version must be a string')),
+  entry: relativePathSchema('entry'),
+  homepage: v.optional(optionalStringSchema('homepage must be a string')),
+  icons: v.optional(
+    v.object({
+      light: v.optional(relativePathSchema('icons.light')),
+      dark: v.optional(relativePathSchema('icons.dark')),
+    }),
+  ),
+});
+
+const manifestObjectSchema = v.pipe(
+  v.unknown(),
+  v.check((value) => isRecord(value), 'manifest must be an object'),
+);
+
 /**
- * Validate a manifest-shaped object.
+ * Validate a manifest-shaped object with valibot.
  *
  * Returns every problem found, not the first: a host showing "why this harness
  * was rejected" is far more useful with the whole list than with a single line.
@@ -92,47 +149,29 @@ export function isAdapterManifest(input: unknown): input is DirijenAdapterManife
 }
 
 export function validateAdapterManifest(input: unknown): string[] {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-    return ['manifest must be an object'];
-  }
-  const manifest = input as Partial<DirijenAdapterManifest>;
-  const problems: string[] = [];
+  const objectGate = v.safeParse(manifestObjectSchema, input);
+  if (!objectGate.success) return objectGate.issues.map((issue) => issue.message);
 
-  if (typeof manifest.id !== 'string' || !SLUG_ID_RE.test(manifest.id)) {
-    problems.push('id must be a lowercase slug matching ^[a-z0-9][a-z0-9-]*$');
+  const record = input as Record<string, unknown>;
+  const parsed = v.safeParse(adapterManifestSchema, {
+    id: record['id'],
+    displayName: record['displayName'],
+    description: record['description'],
+    contractVersion: record['contractVersion'],
+    version: record['version'],
+    entry: record['entry'],
+    homepage: record['homepage'],
+    icons: record['icons'],
+    ...record,
+  });
+  const problems = parsed.success
+    ? []
+    : parsed.issues.map((issue) => {
+        const key = issue.path?.at(-1)?.key;
+        return key === 'icons' ? 'icons must be an object' : issue.message;
+      });
+  if (isRecord(input) && input['settingsSchema'] !== undefined) {
+    problems.push(...settingsSchemaProblems(input['settingsSchema']));
   }
-  if (typeof manifest.displayName !== 'string' || manifest.displayName.trim() === '') {
-    problems.push('displayName must be a non-empty string');
-  }
-  if (manifest.description !== undefined && typeof manifest.description !== 'string') {
-    problems.push('description must be a string');
-  }
-  if (manifest.contractVersion !== CONTRACT_VERSION) {
-    problems.push(`contractVersion must be ${CONTRACT_VERSION} (got ${String(manifest.contractVersion)})`);
-  }
-  if (manifest.version !== undefined && typeof manifest.version !== 'string') {
-    problems.push('version must be a string');
-  }
-  const entryProblem = relativePathProblem('entry', manifest.entry);
-  if (entryProblem !== null) problems.push(entryProblem);
-
-  if (manifest.homepage !== undefined && typeof manifest.homepage !== 'string') {
-    problems.push('homepage must be a string');
-  }
-  if (manifest.icons !== undefined) {
-    if (typeof manifest.icons !== 'object' || manifest.icons === null) {
-      problems.push('icons must be an object');
-    } else {
-      for (const key of ['light', 'dark'] as const) {
-        const value = manifest.icons[key];
-        if (value === undefined) continue;
-        const problem = relativePathProblem(`icons.${key}`, value);
-        if (problem !== null) problems.push(problem);
-      }
-    }
-  }
-  if (manifest.settingsSchema !== undefined)
-    problems.push(...settingsSchemaProblems(manifest.settingsSchema));
-
   return problems;
 }

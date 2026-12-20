@@ -11,6 +11,8 @@
  * a plugin never reaches into another plugin to sequence itself.
  */
 
+import { isRecord } from '@dirijen/protocol';
+
 /** Where a plugin came from, highest precedence first when IDs collide. */
 export type PluginLayer = 'kernel' | 'builtin' | 'harness' | 'user' | 'override';
 
@@ -161,6 +163,7 @@ export function defineDirijenPlugin(manifest: DirijenPluginManifest): DirijenPlu
   return manifest;
 }
 
+import * as v from 'valibot';
 import { SLUG_ID_RE, settingsSchemaProblems } from '../shared/manifest-validation.ts';
 
 const PLUGIN_LAYERS: ReadonlySet<string> = new Set<PluginLayer>([
@@ -189,6 +192,65 @@ const PLUGIN_CAPABILITIES: ReadonlySet<string> = new Set<PluginCapability>([
   'events:publish',
 ]);
 
+function checked(
+  predicate: (value: unknown) => boolean,
+  message: v.ErrorMessage<v.CheckIssue<unknown>>,
+): v.GenericSchema<unknown> {
+  return v.pipe(v.unknown(), v.check(predicate, message));
+}
+
+const pluginManifestSchema = v.looseObject({
+  id: checked(
+    (value) => typeof value === 'string' && SLUG_ID_RE.test(value),
+    'id must match ^[a-z0-9][a-z0-9-]*$',
+  ),
+  displayName: checked(
+    (value) => typeof value === 'string' && value.trim() !== '',
+    'displayName is required',
+  ),
+  apiVersion: checked((value) => typeof value === 'string' && value.trim() !== '', 'apiVersion is required'),
+  version: v.optional(
+    checked(
+      (value) => typeof value === 'string' && value.trim() !== '',
+      'version must be a non-empty string',
+    ),
+  ),
+  layer: v.optional(
+    checked(
+      (value) => typeof value === 'string' && PLUGIN_LAYERS.has(value),
+      `layer must be one of ${[...PLUGIN_LAYERS].join(', ')}`,
+    ),
+  ),
+  priority: v.optional(
+    checked(
+      (value) => typeof value === 'number' && Number.isFinite(value),
+      'priority must be a finite number',
+    ),
+  ),
+  capabilities: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.check((value) => Array.isArray(value), 'capabilities must be an array'),
+      v.check(
+        (value) =>
+          !Array.isArray(value) ||
+          value.every((cap) => typeof cap === 'string' && PLUGIN_CAPABILITIES.has(cap)),
+        (issue) => {
+          const unknown = (issue.input as readonly unknown[]).filter(
+            (cap) => !PLUGIN_CAPABILITIES.has(String(cap)),
+          );
+          return `unknown capabilities: ${unknown.join(', ')}`;
+        },
+      ),
+    ),
+  ),
+  requires: v.optional(checked((value) => Array.isArray(value), 'requires must be an array')),
+  after: v.optional(checked((value) => Array.isArray(value), 'after must be an array')),
+  before: v.optional(checked((value) => Array.isArray(value), 'before must be an array')),
+});
+
+const pluginManifestObjectSchema = checked((value) => isRecord(value), 'manifest is not an object');
+
 /** Cheap structural validation used by discovery; the scaffold uses a template instead. */
 /** Type-guard form of {@link validatePluginManifest}: true when the value is usable as a manifest. */
 export function isPluginManifest(manifest: unknown): manifest is DirijenPluginManifest {
@@ -196,41 +258,26 @@ export function isPluginManifest(manifest: unknown): manifest is DirijenPluginMa
 }
 
 export function validatePluginManifest(manifest: unknown): string[] {
-  const problems: string[] = [];
-  if (typeof manifest !== 'object' || manifest === null) return ['manifest is not an object'];
-  const m = manifest as Partial<DirijenPluginManifest>;
-  if (typeof m.id !== 'string' || !SLUG_ID_RE.test(m.id)) {
-    problems.push('id must match ^[a-z0-9][a-z0-9-]*$');
-  }
-  if (typeof m.displayName !== 'string' || m.displayName.trim() === '') {
-    problems.push('displayName is required');
-  }
-  if (typeof m.apiVersion !== 'string' || m.apiVersion.trim() === '') {
-    problems.push('apiVersion is required');
-  }
-  if (m.version !== undefined && (typeof m.version !== 'string' || m.version.trim() === '')) {
-    problems.push('version must be a non-empty string');
-  }
-  if (m.layer !== undefined && !PLUGIN_LAYERS.has(m.layer)) {
-    problems.push(`layer must be one of ${[...PLUGIN_LAYERS].join(', ')}`);
-  }
-  if (m.priority !== undefined && (typeof m.priority !== 'number' || !Number.isFinite(m.priority))) {
-    problems.push('priority must be a finite number');
-  }
-  if (m.capabilities !== undefined) {
-    if (!Array.isArray(m.capabilities)) {
-      problems.push('capabilities must be an array');
-    } else {
-      const unknown = m.capabilities.filter((cap) => !PLUGIN_CAPABILITIES.has(String(cap)));
-      if (unknown.length > 0) problems.push(`unknown capabilities: ${unknown.join(', ')}`);
-    }
-  }
-  for (const key of ['requires', 'after', 'before'] as const) {
-    const value = m[key];
-    if (value !== undefined && !Array.isArray(value)) problems.push(`${key} must be an array`);
-  }
-  if (m.settingsSchema !== undefined) {
-    problems.push(...settingsSchemaProblems(m.settingsSchema));
+  const objectGate = v.safeParse(pluginManifestObjectSchema, manifest);
+  if (!objectGate.success) return objectGate.issues.map((issue) => issue.message);
+
+  const record = manifest as Record<string, unknown>;
+  const parsed = v.safeParse(pluginManifestSchema, {
+    id: record['id'],
+    displayName: record['displayName'],
+    apiVersion: record['apiVersion'],
+    version: record['version'],
+    layer: record['layer'],
+    priority: record['priority'],
+    capabilities: record['capabilities'],
+    requires: record['requires'],
+    after: record['after'],
+    before: record['before'],
+    ...record,
+  });
+  const problems = parsed.success ? [] : parsed.issues.map((issue) => issue.message);
+  if (isRecord(manifest) && manifest['settingsSchema'] !== undefined) {
+    problems.push(...settingsSchemaProblems(manifest['settingsSchema']));
   }
   return problems;
 }

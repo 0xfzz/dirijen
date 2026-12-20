@@ -391,6 +391,11 @@ test('shared/manifest-validation, schema-validation, plugin-settings, http-error
     value: { reqStr: 'valid', defNum: 7, intVal: 2, boolVal: true, arrVal: ['x'], extra: 99 },
   });
   assert.equal(schemaConstraintsForProperty({ type: 'string', enum: ['a'] }, true).kind, 'enum');
+  const emptyEnum = validatePluginSettings(
+    { type: 'object', properties: { mode: { type: 'string', enum: [] } } },
+    { mode: 'x' },
+  );
+  assert.equal(emptyEnum.ok, false, 'an empty enum rejects every value');
 
   const err = new HttpError(418, 'TEAPOT', 'short', { k: 1 });
   assert.equal(err.status, 418);

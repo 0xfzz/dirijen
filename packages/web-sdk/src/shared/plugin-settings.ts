@@ -9,6 +9,7 @@
  * richer schema validates inside its own `onSettingsChange`.
  */
 
+import * as v from 'valibot';
 import type { PluginSettingProperty, PluginSettingsSchema } from '../plugins/manifest.ts';
 import { type SchemaFieldConstraints, validateSchemaValue } from './schema-validation.ts';
 
@@ -35,24 +36,25 @@ export function schemaConstraintsForProperty(
   };
 }
 
-function matchesType(property: PluginSettingProperty, value: unknown): boolean {
+function propertyTypeSchema(property: PluginSettingProperty): v.GenericSchema<unknown> {
+  const message = `must be of type ${property.type}`;
   switch (property.type) {
     case 'string':
-      return typeof value === 'string';
+      return v.string(message);
     case 'number':
-      return typeof value === 'number' && Number.isFinite(value);
+      return v.pipe(v.number(message), v.finite(message));
     case 'integer':
-      return typeof value === 'number' && Number.isInteger(value);
+      return v.pipe(v.number(message), v.integer(message));
     case 'boolean':
-      return typeof value === 'boolean';
+      return v.boolean(message);
     case 'array':
-      return Array.isArray(value);
-    default: {
-      const exhaustive: never = property.type;
-      return exhaustive;
-    }
+      return v.array(v.unknown(), message);
+    default:
+      return v.never(message);
   }
 }
+
+const ROOT_SETTINGS_SCHEMA = v.record(v.string(), v.unknown());
 
 /**
  * Validate `raw` against `schema`, filling `default` for absent properties.
@@ -63,11 +65,12 @@ export function validatePluginSettings(
   raw: unknown,
 ): SettingsValidation {
   if (!schema) return { ok: true, value: (raw as Record<string, unknown>) ?? {} };
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  const root = v.safeParse(ROOT_SETTINGS_SCHEMA, raw);
+  if (!root.success || Array.isArray(raw)) {
     return { ok: false, problems: ['settings must be an object'] };
   }
 
-  const input = raw as Record<string, unknown>;
+  const input = root.output;
   const properties = schema.properties ?? {};
   const requiredSet = new Set(schema.required ?? []);
   const problems: string[] = [];
@@ -83,20 +86,40 @@ export function validatePluginSettings(
       if (requiredSet.has(key)) problems.push(`'${key}' is required`);
       continue;
     }
-    if (!matchesType(property, candidate)) {
-      problems.push(`'${key}' must be of type ${property.type}`);
+
+    const typed = v.safeParse(propertyTypeSchema(property), candidate);
+    if (!typed.success) {
+      problems.push(`'${key}' ${typed.issues[0].message}`);
       continue;
     }
-    if (property.enum && !property.enum.includes(candidate as string | number)) {
-      problems.push(`'${key}' must be one of: ${property.enum.join(', ')}`);
-      continue;
+
+    if (property.enum !== undefined) {
+      const allowed = property.enum;
+      const enumSchema = v.pipe(
+        v.unknown(),
+        v.check(
+          (item: unknown) => allowed.includes(item as string | number),
+          `must be one of: ${allowed.join(', ')}`,
+        ),
+      );
+      const enumResult = v.safeParse(enumSchema, candidate);
+      if (!enumResult.success) {
+        problems.push(`'${key}' ${enumResult.issues[0].message}`);
+        continue;
+      }
     }
-    const constraintErr = validateSchemaValue(
-      schemaConstraintsForProperty(property, requiredSet.has(key)),
-      candidate,
+
+    const constraints = schemaConstraintsForProperty(property, requiredSet.has(key));
+    const constraintSchema = v.pipe(
+      v.unknown(),
+      v.check(
+        (item: unknown) => validateSchemaValue(constraints, item) === null,
+        (issue) => validateSchemaValue(constraints, issue.input) ?? 'Invalid value.',
+      ),
     );
-    if (constraintErr !== null) {
-      problems.push(`'${key}': ${constraintErr}`);
+    const constrained = v.safeParse(constraintSchema, candidate);
+    if (!constrained.success) {
+      problems.push(`'${key}': ${constrained.issues[0].message}`);
       continue;
     }
     value[key] = candidate;
