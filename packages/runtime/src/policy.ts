@@ -25,12 +25,7 @@ import type {
   Decision,
   PolicyIntent,
 } from '@dirijen/protocol';
-import { AdapterInvalidError, never } from '@dirijen/protocol';
-
-// Local on purpose: core has zero runtime dependencies, so it cannot share the
-// guard in @dirijen/exec's data helpers.
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+import { AdapterInvalidError, isRecord, never } from '@dirijen/protocol';
 
 export type PolicyAction =
   | 'allow_once'
@@ -86,19 +81,38 @@ export interface PolicyEngine {
   forgetSession(sessionId: string): number;
 }
 
-function escapeRegExp(ch: string): string {
-  return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /** `*` = any run of characters, `?` = one. Anchored. */
 export function globToRegExp(glob: string): RegExp {
-  let out = '^';
-  for (const ch of glob) {
-    if (ch === '*') out += '.*';
-    else if (ch === '?') out += '.';
-    else out += escapeRegExp(ch);
-  }
-  return new RegExp(`${out}$`);
+  const source = [...glob].map((ch) => (ch === '*' ? '.*' : ch === '?' ? '.' : RegExp.escape(ch))).join('');
+  return new RegExp(`^${source}$`);
+}
+
+export interface GlobMatcher {
+  test(value: string): boolean;
+}
+
+const SAFE_BUN_GLOB_PATTERN = /^[A-Za-z0-9 _.,:;=+@%#&$|<>'"/?-]+$/;
+const SAFE_BUN_GLOB_VALUE = /^[A-Za-z0-9 _.,:;=+@%#&$|<>'"-]+$/;
+
+function escapeBunGlobLiterals(glob: string): string {
+  return [...glob].map((ch) => (ch === '*' || ch === '?' ? ch : `\\${ch}`)).join('');
+}
+
+/**
+ * Compile a policy glob once.
+ *
+ * Bun.Glob is the fast path for flat command/tool/agent strings. It treats `/`
+ * as a path separator and brackets/braces as glob syntax, so path-like or
+ * exotic values fall back to the anchored RegExp.escape compiler above. Both
+ * paths share the same `*`/`?` contract and are covered by the policy tests.
+ */
+export function compileGlobMatcher(pattern: string): GlobMatcher {
+  const regex = globToRegExp(pattern);
+  if (!SAFE_BUN_GLOB_PATTERN.test(pattern)) return { test: (value) => regex.test(value) };
+  const bunGlob = new Bun.Glob(escapeBunGlobLiterals(pattern));
+  return {
+    test: (value) => (SAFE_BUN_GLOB_VALUE.test(value) ? bunGlob.match(value) : regex.test(value)),
+  };
 }
 
 const isGlob = (pattern: string): boolean => pattern.includes('*') || pattern.includes('?');
@@ -111,8 +125,8 @@ const MATCH_ALL: FieldMatcher = () => true;
 function compileFieldMatcher(pattern: string | undefined): FieldMatcher {
   if (pattern === undefined || pattern === '*' || pattern === '') return MATCH_ALL;
   if (isGlob(pattern)) {
-    const regex = globToRegExp(pattern);
-    return (value) => value !== undefined && regex.test(value);
+    const matcher = compileGlobMatcher(pattern);
+    return (value) => value !== undefined && matcher.test(value);
   }
   return (value) => value === pattern;
 }

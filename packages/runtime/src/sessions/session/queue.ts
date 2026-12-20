@@ -4,6 +4,7 @@
 
 import type { PromptOpts, Turn } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
+import { Effect, Option, Queue } from 'effect';
 import type { Bus } from '../../bus.ts';
 
 interface QueuedPrompt {
@@ -21,12 +22,22 @@ export interface PromptQueue {
 }
 
 export function createPromptQueue(bus: Bus): PromptQueue {
-  const queues = new Map<string, QueuedPrompt[]>();
+  const queues = new Map<string, Queue.Queue<QueuedPrompt>>();
+
+  const queueFor = (sessionId: string): Queue.Queue<QueuedPrompt> => {
+    const existing = queues.get(sessionId);
+    if (existing !== undefined) return existing;
+    const created = Effect.runSync(Queue.unbounded<QueuedPrompt>());
+    queues.set(sessionId, created);
+    return created;
+  };
 
   const rejectSession = (sessionId: string, reason: string): void => {
-    const queue = queues.get(sessionId) ?? [];
+    const queue = queues.get(sessionId);
+    if (queue === undefined) return;
     queues.delete(sessionId);
-    for (const item of queue) {
+    const pending = Effect.runSync(Queue.takeAll(queue));
+    for (const item of pending) {
       item.reject(new DirijenError('INVALID_STATE', reason, 'The queued prompt was not run.'));
     }
   };
@@ -34,15 +45,16 @@ export function createPromptQueue(bus: Bus): PromptQueue {
   return {
     enqueue(sessionId, text, opts) {
       return new Promise<Turn>((resolve, reject) => {
-        const queue = queues.get(sessionId) ?? [];
-        queue.push({ text, opts, resolve, reject });
-        queues.set(sessionId, queue);
+        const queue = queueFor(sessionId);
+        const item: QueuedPrompt = { text, opts, resolve, reject };
+        Effect.runSync(Queue.offer(queue, item));
+        const position = Effect.runSync(Queue.size(queue));
         bus.publishRuntime(
           {
             type: 'prompt.queued',
             sessionId,
             text,
-            position: queue.length,
+            position,
             ...(opts.clientRequestId ? { clientRequestId: opts.clientRequestId } : {}),
           },
           sessionId,
@@ -52,9 +64,14 @@ export function createPromptQueue(bus: Bus): PromptQueue {
 
     drain(sessionId, dispatch) {
       const queue = queues.get(sessionId);
-      const next = queue?.shift();
-      if (!queue || !next) return;
-      if (queue.length === 0) queues.delete(sessionId);
+      if (queue === undefined) return;
+      const polled = Effect.runSync(Queue.poll(queue));
+      if (Option.isNone(polled)) {
+        queues.delete(sessionId);
+        return;
+      }
+      if (Effect.runSync(Queue.size(queue)) === 0) queues.delete(sessionId);
+      const next = polled.value;
       dispatch(next.text, { ...next.opts, onBusy: 'reject' }).then(next.resolve, next.reject);
     },
 

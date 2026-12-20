@@ -8,6 +8,9 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { writeJsonAtomic } from '@dirijen/platform';
 import {
   chmodSync,
   existsSync,
@@ -16,9 +19,7 @@ import {
   renameSync,
   unlinkSync,
   writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+} from '@dirijen/platform/fs';
 import { type CoordServer, createCoordClient, createCoordServer } from './broker.ts';
 import { type CoordService, ensureCoordinatorParticipant } from './service.ts';
 import { ALL_COORD_SCOPES, CoordError, type Participant } from './types.ts';
@@ -259,7 +260,7 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
     ...(opts.webUrl !== undefined ? { webUrl: opts.webUrl } : {}),
   };
   writeSecureFile(paths.token, `${issued.token}\n`);
-  writeSecureFile(paths.descriptor, `${JSON.stringify(descriptor, null, 2)}\n`);
+  await writeJsonAtomic(paths.descriptor, descriptor);
 
   return {
     descriptor,

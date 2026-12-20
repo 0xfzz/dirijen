@@ -2,7 +2,7 @@
  * View lowerings over the compiled IR. Every lowering only selects, hides,
  * truncates or annotates existing nodes; full-view line numbers never change.
  */
-import { DirijenError } from '@dirijen/protocol';
+import { DirijenError, errorMessage } from '@dirijen/protocol';
 import { type CompiledTranscript, emitNodes, type IrNode, SEP, type SectionRole, walkNodes } from './ir.ts';
 import { countTokens, truncateTokens } from './tokenizer.ts';
 
@@ -73,10 +73,7 @@ export function compileSafePattern(pattern: string, flags = ''): RegExp {
     const cleanFlags = flags.replace(/[gy]/g, '');
     return new RegExp(pattern, cleanFlags);
   } catch (error) {
-    throw new DirijenError(
-      'INVALID_STATE',
-      `invalid search pattern: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw new DirijenError('INVALID_STATE', `invalid search pattern: ${errorMessage(error)}`);
   }
 }
 

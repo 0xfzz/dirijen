@@ -15,18 +15,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-
-// Imported by PACKAGE NAME — the adapter's only view of core.
-import { CONTRACT_VERSION as ADAPTER_CONTRACT, exampleAdapter } from '@dirijen/adapter-example';
 // The consumer surface, also by package name.
 import { CONTRACT_VERSION } from '@dirijen/protocol';
 import { createDirijen } from '@dirijen/runtime';
+// The synthetic fixture lives inside the runtime test tree and imports only the
+// adapter port, so this built-in test does not require a concrete adapter package.
+import { CONTRACT_VERSION as ADAPTER_CONTRACT, syntheticAdapter } from './fixtures/third-party-adapter.ts';
 
 test('F — an adapter in another package imports @dirijen/protocol/adapter and runs', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-third-'));
   try {
     const dirijen = await createDirijen({
-      adapters: [exampleAdapter],
+      adapters: [syntheticAdapter],
       stateDir: join(dir, 'state'),
       interactive: false,
     });
@@ -35,19 +35,19 @@ test('F — an adapter in another package imports @dirijen/protocol/adapter and 
       // Same contract version on both sides of the boundary.
       assert.equal(ADAPTER_CONTRACT, CONTRACT_VERSION);
 
-      const info = await dirijen.adapters.get('example');
-      assert.equal(info.id, 'example');
+      const info = await dirijen.adapters.get('synthetic-example');
+      assert.equal(info.id, 'synthetic-example');
       assert.equal(info.tier, 'T2');
       assert.equal(info.source, 'user', 'installed by the caller');
 
       const session = await dirijen.sessions.create({
-        adapterId: 'example',
+        adapterId: 'synthetic-example',
         cwd: dir,
         onNoAnswer: 'deny',
       });
       const turn = await dirijen.sessions.prompt(session.id, 'hello');
       assert.equal(turn.stopReason, 'end_turn');
-      assert.match(turn.text, /example-agent/);
+      assert.match(turn.text, /synthetic-agent/);
 
       // Core normalized it exactly like any wrapper: the transcript is host-agnostic.
       const messages = await dirijen.sessions.messages(session.id);
@@ -67,11 +67,10 @@ test('F — an adapter in another package imports @dirijen/protocol/adapter and 
 });
 
 test('G — a third-party adapter cannot reach core internals', async () => {
-  // The package boundary is real: the example package declares only
-  // `@dirijen/protocol` as a dependency and imports only `/adapter`.
+  // The package boundary is real: the synthetic fixture imports only `/adapter`.
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(
-    new URL('../../adapter-example/src/index.ts', import.meta.url).pathname,
+    new URL('./fixtures/third-party-adapter.ts', import.meta.url).pathname,
     'utf8',
   );
 

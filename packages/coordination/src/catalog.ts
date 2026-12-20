@@ -11,10 +11,11 @@
  * are host/workspace data validated dynamically against `dirijen.adapters`.
  */
 
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { writeJsonAtomic } from '@dirijen/platform';
+import { existsSync, readFileSync } from '@dirijen/platform/fs';
 import type { AdapterInfo, Dirijen, Model } from '@dirijen/protocol';
+import { errorMessage } from '@dirijen/protocol';
 import { minCostTier } from './authority.ts';
 import type { CoordStore } from './store.ts';
 import {
@@ -83,7 +84,7 @@ function parseCatalogFile(
     if (opts.strict === true) {
       throw new CoordError(
         'INVALID_STATE',
-        `malformed ${source} catalog JSON at '${path}': ${error instanceof Error ? error.message : String(error)}`,
+        `malformed ${source} catalog JSON at '${path}': ${errorMessage(error)}`,
       );
     }
     return [];
@@ -134,12 +135,9 @@ function parseCatalogFile(
   return entries;
 }
 
-function writeCatalogFile(path: string, entries: readonly AgentCatalogEntry[]): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+async function writeCatalogFile(path: string, entries: readonly AgentCatalogEntry[]): Promise<void> {
   const payload = entries.map(({ source: _source, ...rest }) => rest);
-  writeFileSync(tmp, `${JSON.stringify({ version: 1, entries: payload }, null, 2)}\n`, 'utf8');
-  renameSync(tmp, path);
+  await writeJsonAtomic(path, { version: 1, entries: payload });
 }
 
 function sortEntries<T extends AgentCatalogEntry>(entries: readonly T[], preferredCostTier?: CostTier): T[] {
@@ -570,7 +568,7 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
     return withFileLock(filePath, async () => {
       const existing = parseCatalogFile(filePath, scope, { strict: true }).filter((e) => e.id !== id);
       existing.push(normalized);
-      writeCatalogFile(filePath, sortEntries(existing));
+      await writeCatalogFile(filePath, sortEntries(existing));
       return normalized;
     });
   };
@@ -586,7 +584,7 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
       const existing = parseCatalogFile(filePath, scope, { strict: true });
       const filtered = existing.filter((e) => e.id !== id);
       if (filtered.length === existing.length) return false;
-      writeCatalogFile(filePath, filtered);
+      await writeCatalogFile(filePath, filtered);
       return true;
     });
   };

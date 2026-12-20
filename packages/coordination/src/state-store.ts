@@ -6,6 +6,7 @@
  * compact journal notifications (`state.updated` / `state.deleted`).
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import type { JournalService } from './journal.ts';
 import type { CoordStore } from './store.ts';
 import {
@@ -43,10 +44,7 @@ function serializeValue(value: unknown): string {
   try {
     encoded = JSON.stringify(value === undefined ? null : value);
   } catch (error) {
-    throw new CoordError(
-      'INVALID_STATE',
-      `state value must be JSON-serializable: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw new CoordError('INVALID_STATE', `state value must be JSON-serializable: ${errorMessage(error)}`);
   }
   if (encoded === undefined) encoded = 'null';
   if (encoded.includes('\0')) {

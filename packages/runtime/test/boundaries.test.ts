@@ -3,17 +3,17 @@
  *
  *   protocol/          ─▶ (nothing)
  *   platform/          ─▶ protocol                    (only)
- *   adapter-utils/     ─▶ protocol, platform          (no engine, no exec)
- *   exec/              ─▶ protocol, platform, adapter-utils
- *   acp/               ─▶ protocol, platform, adapter-utils   (never exec)
- *   runtime/           ─▶ protocol, platform          (only)
+ *   harness-kit/       ─▶ protocol, platform          (no engine, no exec)
+ *   exec/              ─▶ protocol, platform, harness-kit
+ *   acp/               ─▶ protocol, platform, harness-kit   (never exec)
+ *   runtime/           ─▶ protocol, platform, effect  (only)
  *   adapter-* / src    ─✗─ @dirijen/runtime (deps & src)
  *   runtime/src        ─✗─ adapter-* / cli / web
  */
 
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -53,21 +53,39 @@ async function filesUnder(dir: string): Promise<string[]> {
   return out;
 }
 
-test('layer dependency DAG holds across protocol, platform, adapter-utils, acp, exec, and runtime', async () => {
+test('layer dependency DAG holds across protocol, platform, harness-kit, acp, exec, and runtime', async () => {
   assert.deepEqual(Object.keys((await manifest('protocol')).dependencies ?? {}), []);
   assert.deepEqual(Object.keys((await manifest('platform')).dependencies ?? {}).sort(), [
     '@dirijen/protocol',
   ]);
-  assert.deepEqual(Object.keys((await manifest('adapter-utils')).dependencies ?? {}).sort(), [
+  assert.deepEqual(Object.keys((await manifest('harness-kit')).dependencies ?? {}).sort(), [
     '@dirijen/platform',
     '@dirijen/protocol',
+    'valibot',
   ]);
   assert.deepEqual(Object.keys((await manifest('runtime')).dependencies ?? {}).sort(), [
     '@dirijen/platform',
     '@dirijen/protocol',
+    'effect',
+    'valibot',
   ]);
   const acpDeps = Object.keys((await manifest('acp')).dependencies ?? {});
   assert.equal(acpDeps.includes('@dirijen/exec'), false, '@dirijen/acp must not depend on @dirijen/exec');
+});
+
+test('acp and exec keep runtime out of production dependency fields', async () => {
+  for (const name of ['acp', 'exec']) {
+    const pkg = await manifest(name);
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'] as const) {
+      const deps = (pkg as Record<string, unknown>)[field];
+      if (deps === null || typeof deps !== 'object' || Array.isArray(deps)) continue;
+      assert.equal(
+        Object.hasOwn(deps, '@dirijen/runtime'),
+        false,
+        `${pkg.name} ${field} must not include @dirijen/runtime`,
+      );
+    }
+  }
 });
 
 test('platform/src stays a pure OS/SQLite seam without engine imports', async () => {
@@ -75,14 +93,16 @@ test('platform/src stays a pure OS/SQLite seam without engine imports', async ()
   const platformDir = join(PKGS, 'platform', 'src');
   for (const file of await filesUnder(platformDir)) {
     for (const spec of importSpecsOf(await readFile(file, 'utf8'))) {
-      const ok = spec === '@dirijen/protocol' || spec.startsWith('node:') || spec.startsWith('./');
+      const relativeInside =
+        spec.startsWith('.') && !relative(platformDir, resolve(dirname(file), spec)).startsWith('..');
+      const ok = spec === '@dirijen/protocol' || spec.startsWith('node:') || relativeInside;
       if (!ok) offenders.push(`${file} -> ${spec}`);
     }
   }
   assert.deepEqual(offenders, [], 'packages/platform/src must stay isolated from engine and toolkit modules');
 });
 
-test('wrapper/toolkit packages neither depend on nor import @dirijen/runtime in src/', async () => {
+test('wrapper/toolkit packages do not import the runtime engine (web-sdk may use the pure prompt-block subpath)', async () => {
   const offenders: string[] = [];
   for (const dir of await packageNames()) {
     const pkg = await manifest(dir);
@@ -91,18 +111,19 @@ test('wrapper/toolkit packages neither depend on nor import @dirijen/runtime in 
       pkg.name.startsWith('@dirijen/adapter-') ||
       [
         '@dirijen/platform',
-        '@dirijen/adapter-utils',
+        '@dirijen/harness-kit',
         '@dirijen/exec',
         '@dirijen/acp',
         '@dirijen/web-sdk',
       ].includes(pkg.name);
     if (!isWrapperSide) continue;
-    if (pkg.dependencies?.['@dirijen/runtime']) {
+    if (pkg.name !== '@dirijen/web-sdk' && pkg.dependencies?.['@dirijen/runtime']) {
       offenders.push(`${pkg.name} package.json dependencies must not include @dirijen/runtime`);
     }
     for (const file of await filesUnder(join(PKGS, dir, 'src'))) {
       for (const spec of importSpecsOf(await readFile(file, 'utf8'))) {
         if (spec === '@dirijen/runtime' || spec.startsWith('@dirijen/runtime/')) {
+          if (pkg.name === '@dirijen/web-sdk' && spec === '@dirijen/runtime/prompt-block') continue;
           offenders.push(`${file} -> ${spec}`);
         }
       }
@@ -111,9 +132,63 @@ test('wrapper/toolkit packages neither depend on nor import @dirijen/runtime in 
   assert.deepEqual(
     offenders,
     [],
-    'wrappers, toolkits, platform, and web-sdk must neither depend on nor import @dirijen/runtime in src/',
+    'wrappers, toolkits, platform, and web-sdk must not import the runtime engine; web-sdk may import the pure @dirijen/runtime/prompt-block subpath',
   );
 });
+
+test('plugins depend only on SDK/contracts and never import the runtime engine', async () => {
+  const pluginsRoot = join(PKGS, '..', 'plugins');
+  const offenders: string[] = [];
+  for (const entry of await readdir(pluginsRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pluginDir = join(pluginsRoot, entry.name);
+    const pkgPath = join(pluginDir, 'package.json');
+    let pkg: Manifest;
+    try {
+      pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as Manifest;
+    } catch {
+      continue;
+    }
+    for (const dep of Object.keys(pkg.dependencies ?? {})) {
+      if (
+        dep === '@dirijen/runtime' ||
+        dep === '@dirijen/web' ||
+        dep === '@dirijen/cli' ||
+        dep === '@dirijen/coordination' ||
+        dep === '@dirijen/exec'
+      ) {
+        offenders.push(`${pkg.name ?? entry.name} dependency -> ${dep}`);
+      }
+    }
+    for (const file of await sourceFilesUnder(join(pluginDir, 'src'))) {
+      for (const spec of importSpecsOf(await readFile(file, 'utf8'))) {
+        if (
+          spec === '@dirijen/runtime' ||
+          spec.startsWith('@dirijen/runtime/') ||
+          spec === '@dirijen/web' ||
+          spec === '@dirijen/cli' ||
+          spec === '@dirijen/coordination' ||
+          spec === '@dirijen/exec'
+        ) {
+          offenders.push(`${file} -> ${spec}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], 'plugins must stay free of engine/server packages');
+});
+
+async function sourceFilesUnder(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...(await sourceFilesUnder(path)));
+    else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) out.push(path);
+  }
+  return out;
+}
 
 test('runtime hosts (cli, web) carry @dirijen/runtime in production dependencies', async () => {
   for (const name of ['cli', 'web']) {

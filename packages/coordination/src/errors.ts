@@ -4,6 +4,7 @@
  * stable error contract.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import { Data } from 'effect';
 import { CoordError } from './types.ts';
 
@@ -26,10 +27,7 @@ export type GitRunFailure = GitSpawnError | GitTimeoutError | GitOutputExceededE
 export function gitFailureToCoordError(error: GitRunFailure): Error {
   switch (error._tag) {
     case 'GitSpawnError':
-      return new CoordError(
-        'WORKTREE_UNAVAILABLE',
-        error.cause instanceof Error ? error.cause.message : String(error.cause),
-      );
+      return new CoordError('WORKTREE_UNAVAILABLE', errorMessage(error.cause));
     case 'GitTimeoutError':
       return new CoordError(
         'WORKTREE_UNAVAILABLE',
@@ -73,9 +71,7 @@ export function brokerFailureToCoordError(error: BrokerClientFailure): Error {
     case 'BrokerConnectError':
       return new CoordError(
         'INVALID_STATE',
-        `failed to connect to coordination broker: ${
-          error.cause instanceof Error ? error.cause.message : String(error.cause)
-        }`,
+        `failed to connect to coordination broker: ${errorMessage(error.cause)}`,
       );
     case 'BrokerTimeoutError':
       return new CoordError(

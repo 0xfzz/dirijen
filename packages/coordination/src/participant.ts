@@ -5,33 +5,22 @@
  * `(adapterId, model, costTier)` resolved through P9 Agent Catalog.
  */
 
-import type { Dirijen } from '@dirijen/protocol';
-import { attenuateChildCaps, attenuateChildScopes, isDescendant, sanitizeChildEnv } from './authority.ts';
+import { errorMessage } from '@dirijen/protocol';
+import { attenuateChildCaps, attenuateChildScopes, isDescendant } from './authority.ts';
 import { newParticipantId, participantAddress } from './ids.ts';
-import type { JournalService } from './journal.ts';
-import type { ParentWakeService } from './parent-wake.ts';
+import { createParticipantOperations } from './participant/operations.ts';
+import type { ParticipantService, ParticipantServiceOptions } from './participant/shared.ts';
+import { createSpawn } from './participant/spawn.ts';
 import {
   isActiveWorkerSlot,
   isRootCoordinator,
   isTerminalParticipantState,
   transitionParticipant,
 } from './participant-fsm.ts';
-import type { CoordStore, QueuedBriefPayload } from './store.ts';
-import type {
-  AttachParticipantInput,
-  AuthorityPort,
-  CatalogPort,
-  CoordCaps,
-  CoordHooksPort,
-  LeaseClaims,
-  MailboxPort,
-  Participant,
-  ParticipantId,
-  ParticipantPort,
-  SpawnParticipantInput,
-  WorkspaceLease,
-  WorkspacePort,
-} from './types.ts';
+
+export type { ParticipantService, ParticipantServiceOptions };
+
+import type { AttachParticipantInput, LeaseClaims, Participant } from './types.ts';
 import {
   ALL_COORD_SCOPES,
   CoordError,
@@ -39,70 +28,6 @@ import {
   PARTICIPANT_DEFAULT_CAPS,
   PARTICIPANT_DEFAULT_SCOPES,
 } from './types.ts';
-import type { WatchService } from './watch.ts';
-
-export interface ParticipantService extends ParticipantPort {
-  promoteNextQueued(rootId: ParticipantId): Promise<void>;
-  /**
-   * Ensure this origin web session owns a unique coordination run root and is
-   * attached as its root-scoped coordinator with launch env cached.
-   */
-  ensureOriginRun(input: {
-    readonly sessionId: string;
-    readonly cwd?: string;
-    readonly name?: string;
-    readonly allowWorkingSession?: boolean;
-  }): Promise<Participant>;
-  rehydrateActiveTokens(): Promise<void>;
-  launchOverrideForSession(sessionId: string): { env: Record<string, string> } | undefined;
-  setEndpointResolver(fn: () => string | undefined): void;
-  shutdown(): void;
-}
-
-export interface ParticipantServiceOptions {
-  readonly store: CoordStore;
-  readonly journal: JournalService;
-  readonly mailbox: MailboxPort;
-  readonly authority: AuthorityPort;
-  readonly catalog: CatalogPort;
-  readonly watch: WatchService;
-  readonly parentWake?: ParentWakeService;
-  readonly dirijen?: Dirijen;
-  readonly workspace?: WorkspacePort;
-  readonly hooks?: CoordHooksPort;
-  readonly stateDir?: string;
-  readonly endpoint?: string;
-  readonly now?: () => number;
-}
-
-function sanitizeSlug(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return cleaned || 'agent';
-}
-
-function buildDispatchEnvelope(participant: Participant, brief: string, maxCostTier: string): string {
-  const label = participant.name ? `${participant.role} (${participant.name})` : participant.role;
-  const modelInfo = participant.model
-    ? `${participant.adapterId ?? 'adapter'}:${participant.model}`
-    : (participant.adapterId ?? 'fixed');
-  const profilePart = participant.profileId ? ` profile=${participant.profileId}` : '';
-  const costPart = participant.costTier ? ` cost=${participant.costTier}` : '';
-  const wsPart = participant.workspace ? ` worktree=${participant.workspace.worktreePath}` : '';
-
-  return [
-    `[Dirijen Agent] role="${label}" id=${participant.id} root=${participant.rootId}${profilePart} model=${modelInfo}${costPart}${wsPart}`,
-    'CLI verbs: `dirijen agent progress "<msg>"` | `dirijen agent ask "<q>" --wait` | `dirijen agent inbox --unread` | `dirijen agent report --outcome succeeded|failed|blocked --summary "<res>"`',
-    `Budget ceiling for child spawns (if allowed): maxCostTier=${maxCostTier}.`,
-    '',
-    '## Assigned Brief',
-    brief,
-  ].join('\n');
-}
-
 export function createParticipantService(opts: ParticipantServiceOptions): ParticipantService {
   const {
     store,
@@ -123,646 +48,53 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
 
   const sessionTokenCache = new Map<string, { token: string; participant: Participant }>();
 
-  const cleanupCreatedSession = async (sessionId: string | null): Promise<void> => {
-    if (sessionId === null || !dirijen) return;
-    sessionTokenCache.delete(sessionId);
-    try {
-      await dirijen.sessions.interrupt(sessionId);
-    } catch {
-      // Best-effort interrupt before deleting an unattached session.
-    }
-    try {
-      await dirijen.sessions.delete(sessionId);
-    } catch {
-      try {
-        await dirijen.sessions.close(sessionId);
-      } catch {
-        // Best-effort cleanup if delete/close fails.
-      }
-    }
-  };
+  const {
+    ensureSessionTokenCached,
+    cleanupCreatedSession,
+    recycleIdleHandleForEnv,
+    ensureRootCoordinator,
+    assertWithinRunBudgets,
+    uniqueNameInRoot,
+    dispatchTurnAsync,
+    promoteNextQueued,
+    get,
+    resolve,
+    list,
+    close,
+    launchOverrideForSession,
+  } = createParticipantOperations({
+    store,
+    journal,
+    authority,
+    watch,
+    ...(parentWake !== undefined ? { parentWake } : {}),
+    ...(hooks !== undefined ? { hooks } : {}),
+    ...(dirijen !== undefined ? { dirijen } : {}),
+    ...(stateDir !== undefined ? { stateDir } : {}),
+    now,
+    isClosed: () => closed,
+    getEndpoint: () => endpointResolver(),
+    sessionTokenCache,
+  });
 
-  const buildAgentEnv = (participant: Participant, token: string): Record<string, string> => {
-    const endpoint = endpointResolver();
-    return {
-      DIRIJEN_AGENT_ID: participant.id,
-      DIRIJEN_AGENT_ROOT: participant.rootId,
-      DIRIJEN_AGENT_ROLE: participant.role,
-      ...(participant.parentId !== null ? { DIRIJEN_AGENT_PARENT: participant.parentId } : {}),
-      DIRIJEN_AGENT_DEPTH: String(participant.depth),
-      DIRIJEN_AGENT_TOKEN: token,
-      ...(endpoint !== undefined && endpoint !== '' ? { DIRIJEN_AGENT_ENDPOINT: endpoint } : {}),
-      ...(stateDir !== undefined && stateDir !== '' ? { DIRIJEN_STATE_DIR: stateDir } : {}),
-    };
-  };
-
-  /**
-   * Close a cached idle harness handle before a session gains `DIRIJEN_AGENT_*`
-   * env, so the next turn opens a fresh process with the launch override. A busy
-   * session with a live handle cannot be recycled; fail closed rather than run
-   * the coordinator/attached peer without coordination credentials.
-   */
-  const recycleIdleHandleForEnv = async (sessionId: string, allowWorkingSession = false): Promise<void> => {
-    if (!dirijen) return;
-    let session: Awaited<ReturnType<Dirijen['sessions']['get']>>;
-    try {
-      session = await dirijen.sessions.get(sessionId);
-    } catch {
-      return;
-    }
-    if (session.state === 'starting' || session.state === 'working' || session.state === 'blocked') {
-      if (allowWorkingSession) return;
-      throw new CoordError(
-        'INVALID_STATE',
-        `session '${sessionId}' is ${session.state}; its live harness cannot receive coordination env`,
-        'Wait for the current turn to finish, then retry.',
-      );
-    }
-    try {
-      if (typeof dirijen.sessions.resume === 'function') {
-        await dirijen.sessions.resume(sessionId);
-      }
-    } catch {
-      // Adapters without resume cannot proactively recycle an idle handle; the
-      // next fresh launch still picks up launchOverrides.
-    }
-  };
-
-  const ensureRootCoordinator = (cwd: string, explicitRootId?: ParticipantId): Participant => {
-    if (explicitRootId !== undefined) {
-      const existing = store.getParticipant(explicitRootId);
-      if (existing !== null) return existing;
-    }
-    const byCwd = store.findCoordinatorByCwd(cwd);
-    if (byCwd !== null) return byCwd;
-
-    const ts = now();
-    const id = explicitRootId ?? newParticipantId();
-    const coord: Participant = {
-      id,
-      address: participantAddress(id),
-      rootId: id,
-      parentId: null,
-      depth: 0,
-      role: 'coordinator',
-      sessionId: null,
-      adapterId: null,
-      model: null,
-      cwd,
-      state: 'running',
-      turnCount: 0,
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    store.transaction(() => {
-      store.putParticipant(coord);
-      if (store.getRun(id) === null) {
-        store.putRun({
-          id,
-          originSessionId: null,
-          cwd,
-          state: 'active',
-          deadlineAt: null,
-          createdAt: ts,
-          updatedAt: ts,
-        });
-      }
-    });
-    return coord;
-  };
-
-  const assertWithinRunBudgets = (
-    rootId: ParticipantId,
-    caps: CoordCaps | undefined,
-    additionalTurns: number,
-  ): void => {
-    const run = store.getRun(rootId);
-    if (run !== null) {
-      if (run.state !== 'active') {
-        throw new CoordError('INVALID_STATE', `run '${rootId}' is ${run.state}`);
-      }
-      if (run.deadlineAt !== null && now() >= run.deadlineAt) {
-        throw new CoordError('CAP_EXCEEDED', `run '${rootId}' exceeded deadlineAt`);
-      }
-      if (caps?.maxRunDurationMs !== undefined && now() >= run.createdAt + caps.maxRunDurationMs) {
-        throw new CoordError(
-          'CAP_EXCEEDED',
-          `run '${rootId}' exceeded maxRunDurationMs (${caps.maxRunDurationMs})`,
-        );
-      }
-    }
-    if (caps?.maxTotalTurns !== undefined && additionalTurns > 0) {
-      const totalTurns = store.sumTurnsByRoot(rootId);
-      if (totalTurns + additionalTurns > caps.maxTotalTurns) {
-        throw new CoordError('CAP_EXCEEDED', `run '${rootId}' reached maxTotalTurns (${caps.maxTotalTurns})`);
-      }
-    }
-  };
-
-  const uniqueNameInRoot = (rootId: ParticipantId, requestedName: string | undefined): string | undefined => {
-    if (requestedName === undefined || requestedName.trim() === '') return undefined;
-    const base = sanitizeSlug(requestedName);
-    if (store.getParticipantByName(rootId, base) === null) return base;
-    for (let i = 2; i < 1000; i += 1) {
-      const candidate = `${base}-${i}`;
-      if (store.getParticipantByName(rootId, candidate) === null) return candidate;
-    }
-    return `${base}-${Date.now().toString(36)}`;
-  };
-
-  const dispatchTurnAsync = async (
-    participant: Participant,
-    text: string,
-    turnTimeoutMs: number,
-    promptOpts?: { onBusy?: 'queue' | 'steer' },
-  ): Promise<void> => {
-    if (!dirijen || !participant.sessionId) return;
-    await watch.watch(participant.id);
-    watch.armTimeout(participant.id, turnTimeoutMs);
-    void dirijen.sessions
-      .prompt(participant.sessionId, text, {
-        await: false,
-        ...(promptOpts?.onBusy !== undefined ? { onBusy: promptOpts.onBusy } : {}),
-      })
-      .catch(async (err: unknown) => {
-        if (closed) return;
-        const message = err instanceof Error ? err.message : String(err);
-        await watch.markFailed(participant.id, message);
-      });
-  };
-
-  const promoteNextQueued = async (rootId: ParticipantId): Promise<void> => {
-    if (closed) return;
-    const depCancelled: Participant[] = [];
-    const promoted: { running: Participant; pending: QueuedBriefPayload | null }[] = store.transaction(() => {
-      const results: { running: Participant; pending: QueuedBriefPayload | null }[] = [];
-      const allInRoot = store.listParticipants({ rootId });
-      const byId = new Map(allInRoot.map((p) => [p.id, p]));
-      let changed = true;
-      while (changed) {
-        changed = false;
-        for (let i = 0; i < allInRoot.length; i += 1) {
-          const candidate = allInRoot[i];
-          if (candidate === undefined || candidate.state !== 'queued') continue;
-          const deps = candidate.dependsOn ?? [];
-          if (deps.length === 0) continue;
-          const depStates = deps.map((depId) => byId.get(depId)?.state ?? 'failed');
-          const failedDep = depStates.some((s) => s === 'failed' || s === 'cancelled');
-          if (failedDep && candidate.onDepFailure !== 'run_anyway') {
-            const targetState = candidate.onDepFailure === 'cancel' ? 'cancelled' : 'failed';
-            const tx = transitionParticipant(
-              store,
-              candidate.id,
-              targetState === 'cancelled' ? 'cancelled' : 'failed',
-              () => ({ error: 'dependency_failed', updatedAt: now() }),
-              { skipIfTerminal: true },
-            );
-            if (tx !== null) {
-              store.setQueuedBrief(candidate.id, null);
-              depCancelled.push(tx.updated);
-              allInRoot[i] = tx.updated;
-              byId.set(tx.updated.id, tx.updated);
-              changed = true;
-            }
-          }
-        }
-      }
-
-      let activeCount = allInRoot.filter((p) => isActiveWorkerSlot(p)).length;
-      for (const candidate of allInRoot) {
-        if (candidate.state !== 'queued') continue;
-        const deps = candidate.dependsOn ?? [];
-        const allDepsMet = deps.every((depId) => {
-          const depState = byId.get(depId)?.state;
-          if (depState === undefined) return true;
-          return isTerminalParticipantState(depState);
-        });
-        if (!allDepsMet) continue;
-
-        const maxConcurrent = candidate.caps?.maxConcurrent ?? DEFAULT_COORD_CAPS.maxConcurrent;
-        if (activeCount >= maxConcurrent) continue;
-
-        const pending = store.getQueuedBrief(candidate.id);
-        const tx = transitionParticipant(
-          store,
-          candidate.id,
-          'running',
-          (cur) => {
-            if (cur.state !== 'queued') return null;
-            return {
-              turnCount: cur.turnCount + 1,
-              updatedAt: now(),
-              clearTerminalMetadata: true,
-            };
-          },
-          { skipIfTerminal: true },
-        );
-        if (tx === null) continue;
-        store.setQueuedBrief(candidate.id, null);
-        activeCount += 1;
-        results.push({ running: tx.updated, pending });
-      }
-      return results;
-    });
-
-    for (const cancelled of depCancelled) {
-      await authority.revoke(cancelled.id);
-      if (cancelled.state === 'cancelled') {
-        await journal.append({
-          type: 'participant.cancelled',
-          rootId: cancelled.rootId,
-          subjectId: cancelled.id,
-          data: { participantId: cancelled.id, reason: 'dependency_failed' },
-        });
-      }
-      const settledEvent = await journal.append({
-        type: 'participant.settled',
-        rootId: cancelled.rootId,
-        subjectId: cancelled.id,
-        data: {
-          participantId: cancelled.id,
-          state: cancelled.state,
-          outcome: 'failed',
-          reason: 'dependency_failed',
-        },
-      });
-      await hooks?.onSettled?.({
-        participant: cancelled,
-        source: cancelled.state === 'cancelled' ? 'cancel' : 'error',
-      });
-      if (parentWake !== undefined && cancelled.wakeParentOnEvent !== false && cancelled.parentId !== null) {
-        const parent = store.getParticipant(cancelled.parentId);
-        if (parent !== null) {
-          parentWake.wakeForParticipant(
-            parent,
-            `- ${cancelled.name ?? cancelled.id} (${cancelled.role}) ${cancelled.state}: dependency_failed`,
-            settledEvent.seq,
-          );
-        }
-      }
-    }
-
-    for (const item of promoted) {
-      if (item.pending !== null) {
-        await dispatchTurnAsync(item.running, item.pending.brief, item.pending.timeoutMs);
-        await journal.append({
-          type: 'participant.prompted',
-          rootId: item.running.rootId,
-          subjectId: item.running.id,
-          data: { participantId: item.running.id, turnCount: item.running.turnCount },
-        });
-      }
-    }
-  };
-
-  const spawn: ParticipantService['spawn'] = async (
-    input: SpawnParticipantInput,
-    callerClaims?: LeaseClaims,
-  ) => {
-    if (callerClaims !== undefined && callerClaims.kind !== 'coordinator') {
-      if (input.rootId !== undefined && input.rootId !== callerClaims.rootId) {
-        throw new CoordError('UNAUTHORISED', 'non-coordinator cannot spawn into another root');
-      }
-      if (
-        input.parentId !== undefined &&
-        input.parentId !== callerClaims.subjectId &&
-        !isDescendant(store, callerClaims.subjectId, input.parentId)
-      ) {
-        throw new CoordError('UNAUTHORISED', 'non-coordinator cannot spoof parentId');
-      }
-    }
-
-    const requestedRootId =
-      callerClaims !== undefined && callerClaims.kind !== 'coordinator'
-        ? callerClaims.rootId
-        : (input.rootId ?? callerClaims?.rootId);
-    const rootCoord = ensureRootCoordinator(input.cwd, requestedRootId);
-    const rootId = rootCoord.id;
-    const idempotencyKey =
-      input.idempotencyKey !== undefined && input.idempotencyKey.trim() !== ''
-        ? input.idempotencyKey.trim()
-        : undefined;
-    if (idempotencyKey !== undefined) {
-      const existing = store.getParticipantByIdempotencyKey(rootId, idempotencyKey);
-      if (existing !== null) return existing;
-    }
-
-    const deferPrompt = input.deferPrompt === true;
-    const brief = input.brief ?? '';
-    if (!deferPrompt && brief.trim() === '') {
-      throw new CoordError('INVALID_STATE', 'spawn brief is required unless deferPrompt is true');
-    }
-    const parentId =
-      callerClaims !== undefined && callerClaims.kind !== 'coordinator'
-        ? (input.parentId ?? callerClaims.subjectId)
-        : (input.parentId ?? callerClaims?.subjectId ?? rootId);
-    const parent = store.getParticipant(parentId) ?? rootCoord;
-    if (parent.rootId !== rootId) {
-      throw new CoordError('UNAUTHORISED', 'parentId belongs to a different root');
-    }
-    const depth = parent.depth + 1;
-
-    const effectiveClaims: LeaseClaims = callerClaims ?? {
-      leaseId: 'lse_coord' as LeaseClaims['leaseId'],
-      subjectId: rootId,
-      kind: 'coordinator',
-      rootId,
-      parentId: null,
-      depth: 0,
-      scopes: ALL_COORD_SCOPES,
-      caps: DEFAULT_COORD_CAPS,
-    };
-
-    const childCaps: CoordCaps = attenuateChildCaps(effectiveClaims.caps, input.caps);
-    const requestedScopes =
-      input.inspectParticipantIds !== undefined && input.inspectParticipantIds.length > 0
-        ? [...new Set([...(input.scopes ?? PARTICIPANT_DEFAULT_SCOPES), 'workspace-diff' as const])]
-        : input.scopes;
-    const childScopes = attenuateChildScopes(effectiveClaims.scopes, requestedScopes);
-
-    const dependsOn = input.dependsOn?.filter((depId) => depId.trim() !== '');
-    if (dependsOn !== undefined && dependsOn.length > 0) {
-      for (const depId of dependsOn) {
-        const dep = store.getParticipant(depId);
-        if (dep === null) {
-          throw new CoordError('PARTICIPANT_NOT_FOUND', `dependency participant '${depId}' not found`);
-        }
-        if (dep.rootId !== rootId) {
-          throw new CoordError(
-            'TARGET_IN_OTHER_RUN',
-            `dependency participant '${depId}' belongs to another root`,
-          );
-        }
-        if ((dep.state === 'failed' || dep.state === 'cancelled') && input.onDepFailure !== 'run_anyway') {
-          throw new CoordError(
-            'INVALID_STATE',
-            `dependency participant '${depId}' already ended in state '${dep.state}'`,
-          );
-        }
-      }
-    }
-    if (input.fromParticipantId !== undefined) {
-      const src = store.getParticipant(input.fromParticipantId);
-      if (src === null || src.rootId !== rootId) {
-        throw new CoordError(
-          'PARTICIPANT_NOT_FOUND',
-          `fromParticipantId '${input.fromParticipantId}' not found in run '${rootId}'`,
-        );
-      }
-    }
-    if (input.inspectParticipantIds !== undefined) {
-      for (const inspectId of input.inspectParticipantIds) {
-        const target = store.getParticipant(inspectId);
-        if (target === null || target.rootId !== rootId) {
-          throw new CoordError(
-            'PARTICIPANT_NOT_FOUND',
-            `inspectParticipantId '${inspectId}' not found in run '${rootId}'`,
-          );
-        }
-      }
-    }
-
-    if (depth > childCaps.maxDepth) {
-      throw new CoordError(
-        'MAX_DEPTH_EXCEEDED',
-        `spawn depth ${depth} exceeds maxDepth ${childCaps.maxDepth}`,
-      );
-    }
-    if (store.countParticipantsByRoot(rootId) >= childCaps.maxParticipants) {
-      throw new CoordError(
-        'CAP_EXCEEDED',
-        `root '${rootId}' reached maxParticipants (${childCaps.maxParticipants})`,
-      );
-    }
-    assertWithinRunBudgets(rootId, childCaps, deferPrompt ? 0 : 1);
-
-    const resolved = await catalog.resolveSpawnTarget({
-      ...(input.profileId !== undefined ? { profileId: input.profileId } : {}),
-      ...(input.match !== undefined ? { match: input.match } : {}),
-      ...(input.adapterId !== undefined ? { adapterId: input.adapterId } : {}),
-      ...(input.model !== undefined ? { model: input.model } : {}),
-      ...(input.maxCostTier !== undefined ? { maxCostTier: input.maxCostTier } : {}),
-      cwd: input.cwd,
-      claims: effectiveClaims,
-    });
-
-    if (hooks?.beforeSpawn !== undefined) {
-      const decision = await hooks.beforeSpawn({ input, resolved, rootId });
-      if (decision?.cancel === true) {
-        throw new CoordError('UNAUTHORISED', decision.reason ?? 'spawn cancelled by hook');
-      }
-    }
-
-    const participantId = newParticipantId();
-    const effort = input.effort ?? resolved.effort;
-    const permissionMode = input.permissionMode ?? resolved.permissionMode;
-
-    let workspaceLease: WorkspaceLease | undefined;
-    let issuedLeaseToken: string | undefined;
-    let createdSessionId: string | null = null;
-
-    try {
-      if (input.workspaceMode === 'isolated' || input.workspaceMode === 'readonly') {
-        if (!workspace) {
-          throw new CoordError(
-            'WORKTREE_UNAVAILABLE',
-            `${input.workspaceMode} workspace requested but WorkspacePort is not configured`,
-          );
-        }
-        const initialSlug = uniqueNameInRoot(rootId, input.name) ?? participantId;
-        workspaceLease = await workspace.create({
-          rootCwd: input.cwd,
-          participantId,
-          rootId,
-          slug: initialSlug,
-          ...(input.includeDirty !== undefined ? { includeDirty: input.includeDirty } : {}),
-          ...(input.baseRef !== undefined ? { baseRef: input.baseRef } : {}),
-          ...(input.fromParticipantId !== undefined ? { fromParticipantId: input.fromParticipantId } : {}),
-          ...(input.workspaceMode === 'readonly' ? { readonly: true } : {}),
-        });
-      }
-
-      const lease = await authority.issue({
-        subjectId: participantId,
-        kind: 'participant',
-        rootId,
-        parentId: parent.id,
-        depth,
-        scopes: childScopes,
-        caps: childCaps,
-      });
-      issuedLeaseToken = lease.token;
-
-      const resolvedEndpoint = endpointResolver();
-      const baseEnv: Record<string, string> = {
-        DIRIJEN_AGENT_ID: participantId,
-        DIRIJEN_AGENT_ROOT: rootId,
-        DIRIJEN_AGENT_ROLE: input.role,
-        DIRIJEN_AGENT_PARENT: parent.id,
-        DIRIJEN_AGENT_DEPTH: String(depth),
-        DIRIJEN_AGENT_TOKEN: lease.token,
-        ...(resolvedEndpoint !== undefined && resolvedEndpoint !== ''
-          ? { DIRIJEN_AGENT_ENDPOINT: resolvedEndpoint }
-          : {}),
-        ...(stateDir !== undefined && stateDir !== '' ? { DIRIJEN_STATE_DIR: stateDir } : {}),
-      };
-      const childEnv = sanitizeChildEnv(process.env, baseEnv, input.env);
-
-      if (dirijen) {
-        const session = await dirijen.sessions.create({
-          adapterId: resolved.adapterId,
-          ...(resolved.model !== null ? { model: resolved.model } : {}),
-          ...(effort !== undefined ? { effort } : {}),
-          ...(permissionMode !== undefined ? { permissionMode } : {}),
-          onNoAnswer: 'deny',
-          cwd: workspaceLease?.worktreePath ?? input.cwd,
-          ...(parent.sessionId !== null ? { parentSessionId: parent.sessionId } : {}),
-          env: childEnv,
-          ...(workspaceLease !== undefined ? { addDirs: [input.cwd] } : {}),
-        });
-        createdSessionId = session.id;
-      }
-
-      const commitOutcome = store.transaction(() => {
-        if (idempotencyKey !== undefined) {
-          const racedExisting = store.getParticipantByIdempotencyKey(rootId, idempotencyKey);
-          if (racedExisting !== null) {
-            return {
-              participant: racedExisting,
-              shouldQueue: false,
-              envelope: undefined,
-              deduplicated: true,
-            };
-          }
-        }
-        const currentInRoot = store.listParticipants({ rootId });
-        if (currentInRoot.length >= childCaps.maxParticipants) {
-          throw new CoordError(
-            'CAP_EXCEEDED',
-            `root '${rootId}' reached maxParticipants (${childCaps.maxParticipants})`,
-          );
-        }
-        const name = uniqueNameInRoot(rootId, input.name);
-        const activeCount = currentInRoot.filter((p) => isActiveWorkerSlot(p)).length;
-        const byId = new Map(currentInRoot.map((p) => [p.id, p]));
-        const hasPendingDep =
-          dependsOn?.some((depId) => {
-            const st = byId.get(depId)?.state;
-            return st !== undefined && !isTerminalParticipantState(st);
-          }) ?? false;
-        const shouldQueue = !deferPrompt && (hasPendingDep || activeCount >= childCaps.maxConcurrent);
-        if (!deferPrompt && !shouldQueue) {
-          assertWithinRunBudgets(rootId, childCaps, 1);
-        }
-        const ts = now();
-
-        const participant: Participant = {
-          id: participantId,
-          address: participantAddress(participantId),
-          rootId,
-          parentId: parent.id,
-          depth,
-          role: input.role,
-          ...(name !== undefined ? { name } : {}),
-          sessionId: createdSessionId,
-          ...(resolved.profileId !== undefined ? { profileId: resolved.profileId } : {}),
-          adapterId: resolved.adapterId,
-          model: resolved.model,
-          ...(effort !== undefined ? { effort } : {}),
-          costTier: resolved.costTier,
-          cwd: workspaceLease?.worktreePath ?? input.cwd,
-          state: deferPrompt ? 'waiting' : shouldQueue ? 'queued' : 'running',
-          turnCount: deferPrompt || shouldQueue ? 0 : 1,
-          caps: childCaps,
-          ...(input.autoSettle !== undefined ? { autoSettle: input.autoSettle } : {}),
-          ...(input.wakeParentOnEvent !== undefined ? { wakeParentOnEvent: input.wakeParentOnEvent } : {}),
-          ...(workspaceLease !== undefined ? { workspace: workspaceLease } : {}),
-          ...(dependsOn !== undefined && dependsOn.length > 0 ? { dependsOn } : {}),
-          ...(input.onDepFailure !== undefined ? { onDepFailure: input.onDepFailure } : {}),
-          ...(input.inspectParticipantIds !== undefined && input.inspectParticipantIds.length > 0
-            ? { inspectParticipantIds: input.inspectParticipantIds }
-            : {}),
-          ...(input.meta !== undefined ? { meta: input.meta } : {}),
-          createdAt: ts,
-          updatedAt: ts,
-        };
-        store.putParticipant(participant, idempotencyKey);
-        const envelope = !deferPrompt
-          ? buildDispatchEnvelope(participant, brief, childCaps.maxCostTier)
-          : undefined;
-        if (shouldQueue && envelope !== undefined) {
-          store.setQueuedBrief(participant.id, { brief: envelope, timeoutMs: childCaps.turnTimeoutMs });
-        }
-        return { participant, shouldQueue, envelope, deduplicated: false };
-      });
-
-      if (commitOutcome.deduplicated) {
-        await cleanupCreatedSession(createdSessionId);
-        if (issuedLeaseToken !== undefined) await authority.revoke(participantId);
-        if (workspaceLease !== undefined && workspace) await workspace.discard(workspaceLease);
-        return commitOutcome.participant;
-      }
-
-      const { participant, shouldQueue, envelope } = commitOutcome;
-      if (createdSessionId !== null && issuedLeaseToken !== undefined) {
-        sessionTokenCache.set(createdSessionId, { token: issuedLeaseToken, participant });
-      }
-
-      await journal.append({
-        type: 'participant.spawned',
-        rootId: participant.rootId,
-        subjectId: participant.id,
-        data: {
-          participantId: participant.id,
-          address: participant.address,
-          role: participant.role,
-          ...(participant.name !== undefined ? { name: participant.name } : {}),
-          ...(participant.profileId !== undefined ? { profileId: participant.profileId } : {}),
-          adapterId: participant.adapterId,
-          model: participant.model,
-          costTier: participant.costTier,
-          sessionId: participant.sessionId,
-          cwd: participant.cwd,
-          state: participant.state,
-          ...(deferPrompt ? { deferred: true } : {}),
-        },
-      });
-
-      if (!deferPrompt && envelope !== undefined && !shouldQueue) {
-        await dispatchTurnAsync(participant, envelope, childCaps.turnTimeoutMs);
-        await journal.append({
-          type: 'participant.prompted',
-          rootId: participant.rootId,
-          subjectId: participant.id,
-          data: { participantId: participant.id, turnCount: participant.turnCount },
-        });
-      }
-
-      if (hooks?.afterSpawn !== undefined) {
-        await hooks.afterSpawn({ participant });
-      }
-
-      return participant;
-    } catch (error) {
-      await cleanupCreatedSession(createdSessionId);
-      if (issuedLeaseToken !== undefined) {
-        try {
-          await authority.revoke(participantId);
-        } catch {
-          // Best-effort lease cleanup.
-        }
-      }
-      if (workspaceLease !== undefined && workspace) {
-        try {
-          await workspace.discard(workspaceLease);
-        } catch {
-          // Best-effort worktree cleanup.
-        }
-      }
-      throw error;
-    }
-  };
-
+  const spawn = createSpawn({
+    now,
+    endpointResolver: () => endpointResolver(),
+    sessionTokenCache,
+    store,
+    journal,
+    authority,
+    catalog,
+    dirijen,
+    workspace,
+    hooks,
+    stateDir,
+    cleanupCreatedSession,
+    ensureRootCoordinator,
+    assertWithinRunBudgets,
+    uniqueNameInRoot,
+    dispatchTurnAsync,
+  });
   const attach: ParticipantService['attach'] = async (
     input: AttachParticipantInput,
     callerClaims?: LeaseClaims,
@@ -920,50 +252,6 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
       },
     });
     return participant;
-  };
-
-  const get: ParticipantService['get'] = async (id) => store.getParticipant(id);
-
-  const resolve: ParticipantService['resolve'] = async (idOrName, rootId) => {
-    const trimmed = idOrName.trim();
-    if (trimmed.startsWith('agent:')) {
-      return store.getParticipantByAddress(trimmed as Participant['address']);
-    }
-    const byId = store.getParticipant(trimmed as ParticipantId);
-    if (byId !== null) return byId;
-    if (rootId !== undefined) {
-      return store.getParticipantByName(rootId, trimmed);
-    }
-    const matches = store.listParticipants().filter((p) => p.name === trimmed);
-    return matches.length === 1 ? (matches[0] ?? null) : null;
-  };
-
-  const list: ParticipantService['list'] = async (filter) => store.listParticipants(filter);
-
-  const ensureSessionTokenCached = async (participant: Participant): Promise<void> => {
-    if (participant.sessionId === null || sessionTokenCache.has(participant.sessionId)) return;
-    const isCoordinator = isRootCoordinator(participant);
-    const priorLease = store.getLatestLeaseBySubject(participant.id);
-    const expiresAt =
-      priorLease?.expiresAt !== null && priorLease?.expiresAt !== undefined
-        ? priorLease.expiresAt
-        : undefined;
-    if (expiresAt !== undefined && expiresAt <= now()) {
-      await authority.revoke(participant.id);
-    }
-    const lease = await authority.issue({
-      subjectId: participant.id,
-      kind: isCoordinator ? 'coordinator' : 'participant',
-      rootId: participant.rootId,
-      parentId: participant.parentId,
-      depth: participant.depth,
-      scopes: isCoordinator ? ALL_COORD_SCOPES : (priorLease?.scopes ?? PARTICIPANT_DEFAULT_SCOPES),
-      caps: isCoordinator
-        ? DEFAULT_COORD_CAPS
-        : (priorLease?.caps ?? participant.caps ?? PARTICIPANT_DEFAULT_CAPS),
-      ...(expiresAt !== undefined && expiresAt > now() ? { expiresAt } : {}),
-    });
-    sessionTokenCache.set(participant.sessionId, { token: lease.token, participant });
   };
 
   const ensureOriginRun: ParticipantService['ensureOriginRun'] = async (input) => {
@@ -1124,7 +412,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
       watch.armTimeout(updated.id, turnTimeoutMs);
       void dirijen.sessions.steer(updated.sessionId, text).catch(async (err: unknown) => {
         if (closed) return;
-        const message = err instanceof Error ? err.message : String(err);
+        const message = errorMessage(err);
         await watch.markFailed(updated.id, message);
       });
     } else {
@@ -1226,46 +514,6 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     }
 
     await promoteNextQueued(participant.rootId);
-  };
-
-  const close: ParticipantService['close'] = async (id, closeOpts) => {
-    const existing = store.getParticipant(id);
-    if (existing?.sessionId !== null && existing?.sessionId !== undefined) {
-      sessionTokenCache.delete(existing.sessionId);
-    }
-    watch.evictParticipant(id, existing?.sessionId);
-    await authority.revoke(id);
-    if (closeOpts?.closeSession === true && dirijen && existing?.sessionId) {
-      try {
-        await dirijen.sessions.close(existing.sessionId);
-      } catch {
-        // Best-effort session close on participant teardown.
-      }
-    }
-  };
-
-  const launchOverrideForSession = (sessionId: string): { env: Record<string, string> } | undefined => {
-    const cached = sessionTokenCache.get(sessionId);
-    if (cached !== undefined) {
-      return { env: buildAgentEnv(cached.participant, cached.token) };
-    }
-    const participant = store.getParticipantBySessionId(sessionId);
-    if (!participant || participant.sessionId === null) return undefined;
-    // Note: if host restarted, `launchOverrides` is synchronous, so pre-warming
-    // or lazily issuing on attach/boot is preferred; return non-secret env
-    // if no token is cached yet (token re-issuance happens in async boot).
-    const endpoint = endpointResolver();
-    return {
-      env: {
-        DIRIJEN_AGENT_ID: participant.id,
-        DIRIJEN_AGENT_ROOT: participant.rootId,
-        DIRIJEN_AGENT_ROLE: participant.role,
-        ...(participant.parentId !== null ? { DIRIJEN_AGENT_PARENT: participant.parentId } : {}),
-        DIRIJEN_AGENT_DEPTH: String(participant.depth),
-        ...(endpoint !== undefined && endpoint !== '' ? { DIRIJEN_AGENT_ENDPOINT: endpoint } : {}),
-        ...(stateDir !== undefined && stateDir !== '' ? { DIRIJEN_STATE_DIR: stateDir } : {}),
-      },
-    };
   };
 
   return {

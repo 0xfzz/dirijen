@@ -15,6 +15,7 @@
 import { join, resolve } from 'node:path';
 import {
   createDefaultSqlDriver,
+  ensureColumn,
   type SqlDatabase,
   type SqlDriver,
   type SqlStatement,
@@ -32,6 +33,8 @@ import type {
 import { isRecord, StateLockedError } from '@dirijen/protocol';
 import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
 import { eventMeta, migrateLegacyState } from './store-migrate.ts';
+import { CORE_SCHEMA_SQL } from './store-schema.ts';
+import { excerpt, extractIndexText, SEARCH_INDEX_VERSION } from './store-search.ts';
 import { isPendingAttentionRecord, isSessionRecord, isStreamItemRecord } from './store-validators.ts';
 
 export interface Store {
@@ -138,101 +141,9 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
   let clearSearchStmt: SqlStatement | null = null;
   let clearChunksStmt: SqlStatement | null = null;
 
-  /** Bumped when index extraction/columns change; a mismatch triggers one rebuild. */
-  const SEARCH_INDEX_VERSION = 2;
-
   /** Sessions touched since the last coalesced flush, keyed by id. */
   const dirtySessions = new Map<string, Session>();
   let touchFlushScheduled = false;
-
-  /**
-   * The searchable text one log item contributes, or `null` when it carries
-   * none: user prompts verbatim, a completed turn's reported text, adapter
-   * errors, and a session title the adapter chose. Everything else (deltas,
-   * tool frames, usage) is transcript material, not recall material.
-   */
-  const indexEntryText = (value: unknown): string => {
-    if (typeof value === 'string') return value;
-    if (value === undefined || value === null) return '';
-    try {
-      return JSON.stringify(value) ?? String(value);
-    } catch {
-      return String(value);
-    }
-  };
-
-  /**
-   * The searchable text one log item contributes, or `null` when it carries
-   * none. Covers prompts, streamed assistant/thinking text, tool calls and
-   * results, diffs, errors, compaction markers, titles, and the legacy
-   * completed-turn text field.
-   */
-  const extractIndexText = (item: StreamItem): { text: string; role: string; blockType?: string } | null => {
-    if (!item.sessionId || !isRecord(item.event)) return null;
-    const event = item.event;
-    if (item.stream === 'runtime' && event.type === 'prompt.submitted') {
-      return typeof event.text === 'string' && event.text !== ''
-        ? { text: event.text, role: 'user', blockType: 'text' }
-        : null;
-    }
-    if (item.stream === 'runtime') return null;
-    if (event.type === 'text.delta') {
-      return typeof event.text === 'string' && event.text !== ''
-        ? { text: event.text, role: 'assistant', blockType: 'text' }
-        : null;
-    }
-    if (event.type === 'thinking.delta') {
-      return typeof event.text === 'string' && event.text !== ''
-        ? { text: event.text, role: 'assistant', blockType: 'thinking' }
-        : null;
-    }
-    if (event.type === 'tool.call') {
-      const parts = [
-        typeof event.name === 'string' ? event.name : '',
-        typeof event.title === 'string' ? event.title : '',
-        event.locations !== undefined ? indexEntryText(event.locations) : '',
-        event.input !== undefined ? indexEntryText(event.input) : '',
-      ].filter((part) => part !== '');
-      return parts.length > 0 ? { text: parts.join('\n'), role: 'tool', blockType: 'tool_call' } : null;
-    }
-    if (event.type === 'tool.result') {
-      const parts = [
-        typeof event.name === 'string' ? event.name : '',
-        typeof event.status === 'string' ? event.status : '',
-        event.result !== undefined ? indexEntryText(event.result) : '',
-      ].filter((part) => part !== '');
-      return parts.length > 0 ? { text: parts.join('\n'), role: 'tool', blockType: 'tool_result' } : null;
-    }
-    if (event.type === 'diff') {
-      const parts = [
-        typeof event.path === 'string' ? event.path : '',
-        typeof event.change === 'string' ? event.change : '',
-        typeof event.unified === 'string' ? event.unified : '',
-      ].filter((part) => part !== '');
-      return parts.length > 0 ? { text: parts.join('\n'), role: 'tool', blockType: 'diff' } : null;
-    }
-    if (event.type === 'turn.completed') {
-      const eventRecord: Record<string, unknown> | undefined = isRecord(event) ? event : undefined;
-      const text = eventRecord?.['text'];
-      return typeof text === 'string' && text !== '' ? { text, role: 'assistant', blockType: 'text' } : null;
-    }
-    if (event.type === 'error') {
-      return typeof event.message === 'string' && event.message !== ''
-        ? { text: event.message, role: 'assistant', blockType: 'error' }
-        : null;
-    }
-    if (event.type === 'compaction') {
-      return typeof event.status === 'string'
-        ? { text: `[compaction: ${event.status}]`, role: 'system', blockType: 'compaction' }
-        : null;
-    }
-    if (event.type === 'session.info') {
-      return typeof event.title === 'string' && event.title !== ''
-        ? { text: event.title, role: 'session', blockType: 'session' }
-        : null;
-    }
-    return null;
-  };
 
   /** Index one chunk: replace its FTS row, then keep the plain row for fallback scans. */
   const indexChunk = (
@@ -318,28 +229,6 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     const title = session.title ?? '';
     const body = [title, session.cwd].filter(Boolean).join(' ');
     indexChunk(session.id, 0, 'session', title, session.cwd, body);
-  };
-
-  /** One search excerpt: ±80 chars around the first term hit, whitespace collapsed, capped. */
-  const excerpt = (body: string, terms: readonly string[]): string => {
-    const lower = body.toLowerCase();
-    let index = -1;
-    let termLength = 0;
-    for (const term of terms) {
-      const found = lower.indexOf(term.toLowerCase());
-      if (found >= 0 && (index === -1 || found < index)) {
-        index = found;
-        termLength = term.length;
-      }
-    }
-    const centre = Math.max(index, 0);
-    const start = Math.max(0, centre - 80);
-    const end = Math.min(body.length, centre + termLength + 80);
-    let snippet = body.slice(start, end).replace(/\s+/g, ' ').trim();
-    if (snippet.length > 220) snippet = snippet.slice(0, 220);
-    if (start > 0) snippet = `…${snippet}`;
-    if (end < body.length) snippet = `${snippet}…`;
-    return snippet;
   };
 
   /** Write every dirty session in one transaction; a no-op when nothing is dirty or the DB is not open. */
@@ -747,69 +636,10 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         await ctx.fs.mkdir(dir);
         if (!opts.unlocked) await acquireLock();
         db = driver.open(dbPath);
-        db.exec(`
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA temp_store = MEMORY;
-        -- Bounded WAL growth (64MB); cache/mmap already capped at 16MB/64MB.
-        PRAGMA journal_size_limit = 67108864;
-        PRAGMA cache_size = -16384;
-        PRAGMA mmap_size = 67108864;
-        CREATE TABLE IF NOT EXISTS core_sessions (
-          id TEXT PRIMARY KEY,
-          data_json TEXT NOT NULL,
-          updated_at INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS core_attention (
-          id TEXT PRIMARY KEY,
-          session_id TEXT NOT NULL,
-          data_json TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_core_attention_session ON core_attention(session_id);
-        CREATE TABLE IF NOT EXISTS core_events (
-          seq INTEGER PRIMARY KEY,
-          session_id TEXT,
-          stream TEXT NOT NULL,
-          event_type TEXT NOT NULL,
-          data_json TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_core_events_session ON core_events(session_id, seq);
-        CREATE TABLE IF NOT EXISTS core_search_chunks (
-          session_id TEXT NOT NULL,
-          seq INTEGER NOT NULL,
-          role TEXT NOT NULL,
-          content TEXT NOT NULL,
-          block_type TEXT,
-          source TEXT NOT NULL DEFAULT 'dirijen-log',
-          PRIMARY KEY (session_id, seq)
-        );
-        CREATE VIRTUAL TABLE IF NOT EXISTS core_session_search USING fts5(
-          session_id UNINDEXED,
-          seq UNINDEXED,
-          role UNINDEXED,
-          title,
-          cwd,
-          body,
-          tokenize = 'porter unicode61'
-        );
-        CREATE TABLE IF NOT EXISTS core_meta (
-          key TEXT PRIMARY KEY,
-          value TEXT NOT NULL
-        );
-      `);
+        db.exec(CORE_SCHEMA_SQL);
         // Additive columns for databases created before Recall 2.0.
-        const chunkColumns = new Set(
-          (db.prepare('PRAGMA table_info(core_search_chunks)').all() as Array<{ name: string }>).map(
-            (row) => row.name,
-          ),
-        );
-        if (!chunkColumns.has('block_type')) {
-          db.exec('ALTER TABLE core_search_chunks ADD COLUMN block_type TEXT');
-        }
-        if (!chunkColumns.has('source')) {
-          db.exec("ALTER TABLE core_search_chunks ADD COLUMN source TEXT NOT NULL DEFAULT 'dirijen-log'");
-        }
+        ensureColumn(db, 'core_search_chunks', 'block_type', 'TEXT');
+        ensureColumn(db, 'core_search_chunks', 'source', "TEXT NOT NULL DEFAULT 'dirijen-log'");
         // Drop the removed capsule table from pre-existing databases.
         db.exec('DROP INDEX IF EXISTS idx_core_handoffs_source; DROP TABLE IF EXISTS core_handoffs;');
         await secureDbPermissions(dbPath);

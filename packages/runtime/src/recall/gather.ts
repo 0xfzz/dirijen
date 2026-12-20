@@ -1,0 +1,377 @@
+/**
+ * Recall candidate gathering extracted from `recall-runtime.ts`.
+ */
+import type {
+  PromptContextReference,
+  RecallConfig,
+  RecallPreviewCandidate,
+  RecallProviderContext,
+  RecallReference,
+  RecallScope,
+  RecallSource,
+  Session,
+  SessionSearchHit,
+  SessionSearchQuery,
+  SessionView,
+  SessionViewKind,
+  SessionViewOptions,
+} from '@dirijen/protocol';
+import type { RecallRuntimeDeps } from '../recall-runtime.ts';
+import { redactSecrets } from '../redact.ts';
+import { buildSessionView } from '../views/compiler.ts';
+import type { CompiledTranscript } from '../views/ir.ts';
+import { hashText } from '../views/tokenizer.ts';
+import {
+  escapeUntrusted,
+  hasSubstantiveExplicitQuery,
+  inScope,
+  normalizeCwd,
+  substantiveQueryTerms,
+} from './helpers.ts';
+import type { GatheredReference, GatherResult } from './types.ts';
+
+export interface GatherRuntimeDeps {
+  readonly deps: RecallRuntimeDeps;
+  readonly viewFor: (session: Session, opts?: SessionViewOptions) => Promise<SessionView>;
+  readonly compileFor: (
+    session: Session,
+    opts?: { source?: RecallSource; redact?: boolean },
+  ) => Promise<CompiledTranscript>;
+  readonly detectCompaction: (session: Session) => Promise<boolean>;
+  readonly search: (query: SessionSearchQuery) => Promise<SessionSearchHit[]>;
+}
+
+export function createGather(ctx: GatherRuntimeDeps) {
+  const { deps, viewFor, compileFor, detectCompaction, search } = ctx;
+  const gather = async (input: {
+    session: Session;
+    query: string;
+    config: RecallConfig;
+    explicit?: readonly PromptContextReference[];
+    maxSessions?: number;
+    maxTokens?: number;
+    scope?: RecallScope;
+    includeRecovery?: boolean;
+    autoSearch?: boolean;
+  }): Promise<GatherResult> => {
+    const scope = input.scope ?? input.config.scope ?? 'cwd';
+    const maxSessions = Math.min(
+      8,
+      Math.max(1, Math.floor(input.maxSessions ?? input.config.maxSessions ?? 2)),
+    );
+    const maxTokens = Math.max(120, Math.floor(input.maxTokens ?? input.config.maxTokens ?? 1200));
+    const query = input.query.trim();
+    const autoTerms = substantiveQueryTerms(query);
+    const references: GatheredReference[] = [];
+    const used = new Set<string>();
+    let totalTokens = 0;
+    let redactionCount = 0;
+    const remaining = (): number => Math.max(80, maxTokens - totalTokens);
+
+    const addReference = async (
+      target: Session,
+      viewOpts: SessionViewOptions,
+      candidate: RecallPreviewCandidate,
+      explicit = false,
+    ): Promise<boolean> => {
+      if (used.has(target.id)) return false;
+      let view = await viewFor(target, viewOpts);
+      if (view.tokens === 0 && viewOpts.view === 'adaptive') {
+        view = await viewFor(target, {
+          view: 'brief',
+          ...(viewOpts.maxTokens !== undefined ? { maxTokens: viewOpts.maxTokens } : {}),
+        });
+      }
+      if (view.markdown.trim() === '') return false;
+      const budget = Math.min(viewOpts.maxTokens ?? remaining(), remaining());
+      let markdown = view.markdown;
+      if (view.tokens > budget) {
+        const capped = buildSessionView(await compileFor(target), {
+          ...viewOpts,
+          view: view.view,
+          maxTokens: budget,
+        });
+        markdown = capped.markdown;
+        view = capped;
+      }
+      if (markdown.trim() === '') return false;
+      const viewRedacted = redactSecrets(markdown);
+      redactionCount += (view.redactionCount ?? 0) + viewRedacted.count;
+      const safeMarkdown = escapeUntrusted(viewRedacted.text);
+      const pointers = view.pointers.slice(0, 20);
+      const reference: RecallReference = {
+        sessionId: target.id,
+        ...(target.title !== undefined ? { title: escapeUntrusted(redactSecrets(target.title).text) } : {}),
+        adapterId: target.adapterId,
+        updatedAt: target.updatedAt,
+        view: view.view,
+        pointers,
+        tokens: view.tokens,
+        digestHash: hashText(markdown),
+        truncated: view.truncated,
+        source: view.source,
+      };
+      references.push({
+        reference,
+        markdown: safeMarkdown,
+        session: target,
+        candidate: { ...candidate, view },
+        ...(explicit ? { explicit: true } : {}),
+      });
+      used.add(target.id);
+      totalTokens += view.tokens;
+      return true;
+    };
+
+    // Explicit server-resolved references are included first and force-included.
+    const explicitRefs = input.explicit ?? [];
+    const explicitBudget = Math.max(120, Math.floor((maxTokens * 0.85) / Math.max(1, explicitRefs.length)));
+    for (const ref of explicitRefs) {
+      const target = deps.getSession(ref.sessionId);
+      if (target === undefined) continue;
+      const effectiveQuery = ref.query ?? (query !== '' ? query : undefined);
+      const viewKind: SessionViewKind =
+        ref.view ??
+        (ref.grep !== undefined || hasSubstantiveExplicitQuery(effectiveQuery, ref.title ?? target.title)
+          ? 'adaptive'
+          : 'brief');
+      const sessionViewOpts: SessionViewOptions = {
+        view: viewKind,
+        ...(ref.grep !== undefined ? { grep: ref.grep } : {}),
+        ...((viewKind === 'adaptive' || viewKind === 'transposed') && effectiveQuery !== undefined
+          ? { query: effectiveQuery }
+          : {}),
+        maxTokens: Math.max(120, Math.floor(ref.maxTokens ?? explicitBudget)),
+      };
+      const candidate: RecallPreviewCandidate = {
+        sessionId: target.id,
+        ...(target.title !== undefined ? { title: target.title } : {}),
+        adapterId: target.adapterId,
+        cwd: target.cwd,
+        updatedAt: target.updatedAt,
+        score: 100,
+        reason: 'explicit reference',
+        snippets: [],
+      };
+      await addReference(target, sessionViewOpts, candidate, true);
+    }
+
+    // Compaction recovery: recover pre-compaction detail from the same session.
+    if ((input.includeRecovery ?? true) && autoTerms.length > 0 && (await detectCompaction(input.session))) {
+      const target = input.session;
+      try {
+        const candidate: RecallPreviewCandidate = {
+          sessionId: target.id,
+          ...(target.title !== undefined ? { title: target.title } : {}),
+          adapterId: target.adapterId,
+          cwd: target.cwd,
+          updatedAt: target.updatedAt,
+          score: 50,
+          reason: 'compaction recovery',
+          snippets: [],
+        };
+        await addReference(
+          target,
+          {
+            view: 'adaptive',
+            query,
+            maxTokens: Math.max(120, Math.floor(Math.min(remaining(), maxTokens / 2))),
+          },
+          candidate,
+        );
+      } catch {
+        // Recovery is best effort; normal recall still proceeds.
+      }
+    }
+
+    if (input.autoSearch === false || references.length >= maxSessions || autoTerms.length === 0) {
+      return { query, scope, references, totalTokens, redactionCount };
+    }
+
+    const autoQuery = autoTerms.join(' ');
+    const storeQuery: SessionSearchQuery = {
+      q: autoQuery,
+      limit: 20,
+      excludeSessionId: input.session.id,
+      ...(scope === 'cwd' ? { cwd: input.session.cwd } : {}),
+    };
+    let hits = await search(storeQuery);
+    hits = hits.filter((hit) => {
+      if (input.config.exclude?.sessionIds?.includes(hit.sessionId)) return false;
+      if (
+        input.config.include?.adapterIds !== undefined &&
+        !input.config.include.adapterIds.includes(hit.adapterId)
+      ) {
+        return false;
+      }
+      if (
+        input.config.include?.sessionIds !== undefined &&
+        !input.config.include.sessionIds.includes(hit.sessionId)
+      ) {
+        return false;
+      }
+      const session = deps.getSession(hit.sessionId);
+      if (session === undefined) return false;
+      if (!inScope(session.cwd, input.session.cwd, scope)) return false;
+      return true;
+    });
+
+    const providerContext: RecallProviderContext = {
+      sessionId: input.session.id,
+      cwd: input.session.cwd,
+      scope,
+      query,
+    };
+    const providerRanked: Array<{
+      hit: SessionSearchHit;
+      session: Session | undefined;
+      score: number;
+      matchedTerms: number;
+      reason?: string;
+    }> = [];
+    for (const provider of deps.providers ?? []) {
+      if (provider.search === undefined) continue;
+      try {
+        const candidates = await provider.search(providerContext);
+        for (const candidate of candidates) {
+          const target = deps.getSession(candidate.sessionId);
+          if (target === undefined || target.id === input.session.id) continue;
+          if (input.config.exclude?.sessionIds?.includes(target.id)) continue;
+          if (
+            input.config.include?.adapterIds !== undefined &&
+            !input.config.include.adapterIds.includes(target.adapterId)
+          ) {
+            continue;
+          }
+          if (
+            input.config.include?.sessionIds !== undefined &&
+            !input.config.include.sessionIds.includes(target.id)
+          ) {
+            continue;
+          }
+          if (!inScope(target.cwd, input.session.cwd, scope)) continue;
+          providerRanked.push({
+            hit: {
+              sessionId: target.id,
+              adapterId: target.adapterId,
+              title: target.title ?? null,
+              cwd: target.cwd,
+              updatedAt: target.updatedAt,
+              nativeId: target.nativeId,
+              score: candidate.score,
+              snippets: [],
+            },
+            session: target,
+            score: candidate.score,
+            matchedTerms: 1,
+            ...(candidate.reason !== undefined ? { reason: candidate.reason } : {}),
+          });
+        }
+      } catch {
+        // Provider failures fail open; local recall still runs.
+      }
+    }
+
+    const now = deps.now();
+    const currentCwd = normalizeCwd(input.session.cwd);
+    const ranked: Array<{
+      hit: SessionSearchHit;
+      session: Session | undefined;
+      score: number;
+      matchedTerms: number;
+      reason?: string;
+    }> = hits.map((hit) => {
+      const session = deps.getSession(hit.sessionId);
+      const matchedTerms = autoTerms.filter((term) =>
+        hit.snippets.some((snippet) => snippet.excerpt.toLowerCase().includes(term)),
+      ).length;
+      const ageDays = session !== undefined ? Math.max(0, (now - hit.updatedAt) / 86_400_000) : 30;
+      const recency = 1 / (1 + ageDays * 0.1);
+      const scopeBoost = session !== undefined && normalizeCwd(session.cwd) === currentCwd ? 2 : 0.25;
+      const lineage =
+        session !== undefined &&
+        (session.parentSessionId === input.session.id ||
+          input.session.parentSessionId === session.id ||
+          (session.forkFrom !== null && input.session.forkFrom === session.forkFrom))
+          ? 0.5
+          : 0;
+      const base = Math.max(hit.score, matchedTerms * 0.5);
+      const score = base + recency + scopeBoost + lineage;
+      return { hit, session, score, matchedTerms };
+    });
+    const minScore = input.config.minScore ?? 0.05;
+    let filtered = ranked
+      .filter(
+        (item) =>
+          item.session !== undefined &&
+          (item.matchedTerms > 0 || item.reason !== undefined) &&
+          item.score >= minScore,
+      )
+      .sort((a, b) => b.score - a.score || b.hit.updatedAt - a.hit.updatedAt);
+    if (providerRanked.length > 0) {
+      filtered = [...filtered, ...providerRanked].sort(
+        (a, b) => b.score - a.score || b.hit.updatedAt - a.hit.updatedAt,
+      );
+    }
+    for (const ranker of deps.rankers ?? []) {
+      if (ranker.rank === undefined) continue;
+      try {
+        const ordered = await ranker.rank(
+          filtered.map((item) => ({
+            sessionId: item.hit.sessionId,
+            score: item.score,
+            ...(item.reason !== undefined ? { reason: item.reason } : {}),
+          })),
+          providerContext,
+        );
+        const position = new Map(ordered.map((candidate, index) => [candidate.sessionId, index]));
+        const bonus = new Map(ordered.map((candidate) => [candidate.sessionId, candidate.score]));
+        filtered.sort((a, b) => {
+          const left = position.get(a.hit.sessionId) ?? Number.POSITIVE_INFINITY;
+          const right = position.get(b.hit.sessionId) ?? Number.POSITIVE_INFINITY;
+          if (left !== right) return left - right;
+          return (bonus.get(b.hit.sessionId) ?? b.score) - (bonus.get(a.hit.sessionId) ?? a.score);
+        });
+      } catch {
+        // Ranker failures fail open; keep prior order.
+      }
+    }
+
+    // Collapse repeated/duplicate sessions (same cwd + normalized title) keeping best.
+    const seenKeys = new Set<string>();
+    const deduped: typeof filtered = [];
+    for (const item of filtered) {
+      if (item.session === undefined) continue;
+      const title = (item.session.title ?? '').trim().toLowerCase();
+      const key = `${normalizeCwd(item.session.cwd)}|${title}`;
+      if (title !== '' && seenKeys.has(key)) continue;
+      if (title !== '') seenKeys.add(key);
+      deduped.push(item);
+    }
+
+    const autoSlots = Math.max(0, maxSessions - references.length);
+    for (const item of deduped.slice(0, autoSlots)) {
+      const target = item.session;
+      if (target === undefined) continue;
+      const perSession = Math.max(120, Math.floor(remaining() / Math.max(1, autoSlots - references.length)));
+      const candidate: RecallPreviewCandidate = {
+        sessionId: target.id,
+        ...(target.title !== undefined ? { title: target.title } : {}),
+        adapterId: target.adapterId,
+        cwd: target.cwd,
+        updatedAt: target.updatedAt,
+        score: Math.round(item.score * 1000) / 1000,
+        reason: item.reason ?? `matched ${item.matchedTerms} term${item.matchedTerms === 1 ? '' : 's'}`,
+        snippets: item.hit.snippets,
+      };
+      try {
+        await addReference(target, { view: 'adaptive', query, maxTokens: perSession }, candidate);
+      } catch {
+        // Skip an unreadable candidate; recall stays fail-open.
+      }
+    }
+    return { query, scope, references, totalTokens, redactionCount };
+  };
+
+  return gather;
+}

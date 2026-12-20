@@ -7,7 +7,8 @@
  * if at least one request is still pending when the debounce fires.
  */
 
-import { createDirijenBlockPrompt, type Dirijen, type DirijenBlockAttributes } from '@dirijen/protocol';
+import type { Dirijen } from '@dirijen/protocol';
+import { createDirijenBlockPrompt, type DirijenBlockAttributes } from '@dirijen/runtime/prompt-block';
 import type { CoordStore } from './store.ts';
 import type { CoordMessage, Participant, ParticipantId } from './types.ts';
 

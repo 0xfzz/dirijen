@@ -46,7 +46,7 @@ harness is a new adapter value passed in `adapters`, never a change here.
 | Attention routing (idempotency, generation guard) and the policy engine | How a given harness asks (control frames, `session/request_permission`, …) |
 | Transcript projection (`project`, incremental) of the event log | Harness-specific transcript repair or Markdown export formatting |
 | The SQLite **store** (sessions, event log, FTS5 search/recall, locking, migrations), `recall`/`search`, and secret redaction (`redactSecrets`) | UI, HTTP servers, listeners, CLI/conformance runner (`@dirijen/web`, `@dirijen/cli`, `@dirijen/web-sdk`) |
-| Adapter registry/lookup for values passed in by the host | Concrete OS & SQLite bindings — `@dirijen/platform` (`createCtx`, SQLite drivers) and transport toolkits (`@dirijen/adapter-utils`, `@dirijen/exec`, `@dirijen/acp`) |
+| Adapter registry/lookup for values passed in by the host | Concrete OS & SQLite bindings — `@dirijen/platform` (`createCtx`, SQLite drivers) and transport toolkits (`@dirijen/harness-kit`, `@dirijen/exec`, `@dirijen/acp`) |
 
 **No HTTP, no UI.** This package opens no listeners and renders nothing. Hosts
 (`@dirijen/web`, `@dirijen/cli`, scripts) call `createDirijen(...)` and serve the
@@ -67,6 +67,7 @@ defaulting to `createDefaultSqlDriver`).
 |---|---|---|
 | `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions`, `project`, `redactSecrets`, `REDACTED`, plus convenience re-exports of `@dirijen/platform` |
 | `@dirijen/platform` | wrappers, toolkits, hosts | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` (zero engine imports) |
+| `@dirijen/runtime/prompt-block` | browser-safe web-sdk contracts, plugins, coordination | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports, safe to bundle for browser code |
 
 Everything else — `Dirijen`, `Session`, `AgentEvent`, `CONTRACT_VERSION`, the
 `AdapterCtx` types — is imported from `@dirijen/protocol` (and

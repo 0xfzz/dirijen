@@ -23,7 +23,7 @@ import type {
   StreamItem,
   Turn,
 } from '@dirijen/protocol';
-import { DirijenError } from '@dirijen/protocol';
+import { DirijenError, errorMessage } from '@dirijen/protocol';
 import type { AttentionRouter } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
 import {
@@ -413,7 +413,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       }
     } catch (error) {
       if (!signal.aborted) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         session.error = message;
         bus.publishAgent({
           sessionId: session.id,

@@ -21,6 +21,7 @@ export {
   type SqlRunResult,
   type SqlStatement,
 } from '@dirijen/platform';
+export * from './prompt-block.ts';
 export { REDACTED, redactSecrets } from './redact.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
 export type { SessionLaunchOverride } from './sessions/session/handles.ts';

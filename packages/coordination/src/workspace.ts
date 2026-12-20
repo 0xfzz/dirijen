@@ -7,11 +7,18 @@
  * automatic cleanup on clean landing.
  */
 
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { Cause, Duration, Effect, Exit, Option } from 'effect';
+import { createCliGitRunner } from '@dirijen/platform';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from '@dirijen/platform/fs';
+import { Cause, Effect, Exit, Option } from 'effect';
 import {
   GitOutputExceededError,
   type GitRunFailure,
@@ -54,11 +61,11 @@ const GIT_IDENTITY_ARGS = [
 ] as const;
 
 /**
- * Run one git command as a scoped Effect.
+ * Run one git command as a scoped Effect over the shared platform runner.
  *
- * The child process is an acquired resource: its finalizer SIGKILLs it if it is
- * still alive, so timeout, output overflow, and caller interruption all tear
- * the subprocess down through one path instead of hand-rolled `settled` flags.
+ * The platform runner owns child lifecycle, timeout termination, and output
+ * bounds; this adapter maps its failure codes back onto coordination's typed
+ * Effect failures.
  */
 export function runGitEffect(
   cwd: string,
@@ -68,50 +75,28 @@ export function runGitEffect(
   const command = args[0] ?? '';
   const timeoutMs = opts?.timeoutMs ?? GIT_TIMEOUT_MS;
   const limitBytes = opts?.maxOutputBytes ?? GIT_MAX_OUTPUT_BYTES;
-  const acquireChild = Effect.acquireRelease(
-    Effect.sync(() => spawn('git', [...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'] })),
-    (child) =>
-      Effect.sync(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      }),
-  );
-  return Effect.gen(function* () {
-    const child = yield* acquireChild;
-    return yield* Effect.callback<GitRunResult, GitRunFailure>((resume) => {
-      const outChunks: Buffer[] = [];
-      const errChunks: Buffer[] = [];
-      let totalBytes = 0;
-      const onData = (target: Buffer[]) => (chunk: Buffer) => {
-        totalBytes += chunk.length;
-        if (totalBytes > limitBytes) {
-          resume(Effect.fail(new GitOutputExceededError({ limitBytes })));
-          return;
-        }
-        target.push(chunk);
-      };
-      child.stdout.on('data', onData(outChunks));
-      child.stderr.on('data', onData(errChunks));
-      child.on('error', (cause) => resume(Effect.fail(new GitSpawnError({ command, cause }))));
-      child.on('close', (code) => {
-        resume(
-          Effect.succeed({
-            stdout: Buffer.concat(outChunks).toString('utf8'),
-            stderr: Buffer.concat(errChunks).toString('utf8'),
-            exitCode: code ?? 1,
-          }),
-        );
+  const runner = createCliGitRunner({ timeoutMs: GIT_TIMEOUT_MS, maxBytes: GIT_MAX_OUTPUT_BYTES });
+  return Effect.tryPromise({
+    try: async () => {
+      const result = await runner.exec(cwd, args, {
+        timeoutMs,
+        maxBytes: limitBytes,
+        ...(opts?.input !== undefined ? { input: opts.input } : {}),
       });
-      child.stdin.on('error', () => undefined);
-      if (opts?.input !== undefined) child.stdin.write(opts.input);
-      child.stdin.end();
-    });
-  }).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.millis(timeoutMs),
-      orElse: () => Effect.fail(new GitTimeoutError({ command, timeoutMs })),
-    }),
-    Effect.scoped,
-  );
+      if (result.ok) {
+        return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode };
+      }
+      if (result.code === 'timeout') throw new GitTimeoutError({ command, timeoutMs });
+      if (result.code === 'cap') throw new GitOutputExceededError({ limitBytes });
+      throw new GitSpawnError({ command, cause: new Error(result.message) });
+    },
+    catch: (error) =>
+      error instanceof GitTimeoutError ||
+      error instanceof GitOutputExceededError ||
+      error instanceof GitSpawnError
+        ? error
+        : new GitSpawnError({ command, cause: error }),
+  });
 }
 
 const DEFAULT_GIT_RUNNER: GitRunner = {
