@@ -7,10 +7,10 @@ import { createPortal } from 'react-dom';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import type { FloatingAnchor } from '@/lib/mention-anchor.ts';
 
-interface FloatingMentionPillProps {
+interface SelectionMentionPillProps {
   reference: PromptReference | null;
   anchor: FloatingAnchor | null;
-  portalTarget?: HTMLElement | null | undefined;
+  portalTarget?: Element | null | undefined;
   onClear: () => void;
   containerDataUi: string;
   buttonDataUi?: string;
@@ -19,10 +19,10 @@ interface FloatingMentionPillProps {
 }
 
 /**
- * Shared floating action pill shown when lines or diff hunks are selected
- * for one-click composer mentioning.
+ * Shared floating action pill shown for text highlights, code line selections,
+ * and diff row selections.
  */
-export function FloatingMentionPill({
+export function SelectionMentionPill({
   reference,
   anchor,
   portalTarget,
@@ -31,13 +31,14 @@ export function FloatingMentionPill({
   buttonDataUi,
   clearAriaLabel,
   labelMaxWidthClass = 'max-w-44',
-}: FloatingMentionPillProps) {
+}: SelectionMentionPillProps) {
   const toast = useToast();
   if (reference === null || anchor === null) return null;
 
   return createPortal(
     <div
-      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) flex popover-max-w items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 shadow-elev-2"
+      data-slot="selection-mention-pill"
+      className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) flex popover-max-w items-center gap-1 rounded-xl border border-border bg-popover p-1 pl-3 text-popover-foreground shadow-elev-3"
       style={
         {
           '--mention-top': `${anchor.top}px`,
@@ -47,17 +48,17 @@ export function FloatingMentionPill({
       data-ui={containerDataUi}
     >
       <span
-        className={`truncate font-mono text-ui-xs text-muted-foreground ${labelMaxWidthClass}`}
+        className={`truncate text-muted-foreground type-identifier ${labelMaxWidthClass}`}
         title={reference.detail}
       >
         {reference.name}
       </span>
+      <span className="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
       <Button
         type="button"
         variant="default"
         size="xs"
-        shape="pill"
-        className="gap-1 px-2.5"
+        className="h-7 gap-1.5 rounded-lg px-2.5"
         onPointerDown={(event) => event.preventDefault()}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
@@ -74,12 +75,11 @@ export function FloatingMentionPill({
         type="button"
         variant="ghost"
         size="icon-sm"
-        shape="pill"
         aria-label={clearAriaLabel}
         onClick={onClear}
-        className="size-6 text-muted-foreground hover:text-foreground"
+        className="rounded-lg text-muted-foreground hover:text-foreground"
       >
-        <X size={12} aria-hidden="true" />
+        <X size={14} aria-hidden="true" />
       </Button>
     </div>,
     resolvePortalContainer(portalTarget ?? null),

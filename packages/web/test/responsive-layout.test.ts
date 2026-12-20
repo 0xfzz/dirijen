@@ -678,7 +678,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     );
     await assertClean('phone-320 files code preview');
 
-    // Code gutter tap + small scroll preserves FloatingMentionPill and adds line mention on mobile
+    // Code gutter tap + small scroll preserves SelectionMentionPill and adds line mention on mobile
     await browser.clickSelector('button[aria-label="Select line 2"]');
     await browser.waitFor(() =>
       browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="code-mention-pill"]'))`),

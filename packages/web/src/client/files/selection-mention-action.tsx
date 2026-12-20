@@ -5,22 +5,20 @@ import {
   MENTION_OWN_ATTRIBUTE,
 } from '@dirijen/web-sdk';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { Button, useToast } from '@dirijen/web-sdk/ui';
 import { resolvePortalContainer } from '@dirijen/web-sdk/ui/utils';
-import { At } from '@phosphor-icons/react';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { mentionInComposer } from '@/lib/composer-mention.ts';
-import { clampFloatingAnchor } from '@/lib/mention-anchor.ts';
+import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
 import { clampMentionSnippet } from './code-preview-perf.ts';
+import { SelectionMentionBar } from './selection-mention-bar.tsx';
+import { SelectionMentionPill } from './selection-mention-pill.tsx';
 
 interface SelectionTarget {
   readonly owner: Element;
   readonly label: string;
   readonly context: string | undefined;
   readonly text: string;
-  readonly top: number;
-  readonly left: number;
+  readonly anchor: FloatingAnchor;
 }
 
 interface SelectionMark {
@@ -131,11 +129,6 @@ function sameSelectionMark(a: SelectionMark | null, b: SelectionMark | null): bo
   );
 }
 
-function shortMentionLabel(label: string): string {
-  const parts = label.split(/[\\/]/).filter((part) => part !== '');
-  return parts[parts.length - 1] ?? label;
-}
-
 function selectionTarget(range: Range | null): SelectionTarget | null {
   if (range === null || range.collapsed) return null;
   const text = range.toString();
@@ -150,14 +143,13 @@ function selectionTarget(range: Range | null): SelectionTarget | null {
   const context = owner.getAttribute(MENTION_CONTEXT_ATTRIBUTE)?.trim() ?? '';
   const rect = range.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
-  const { top, left } = clampFloatingAnchor(rect, { maxWidth: 208, height: 44 });
+  const anchor = clampFloatingAnchor(rect, { maxWidth: 320, height: 44 });
   return {
     owner,
     label,
     context: context === '' ? undefined : context,
     text,
-    top,
-    left,
+    anchor,
   };
 }
 
@@ -171,7 +163,6 @@ function selectionTarget(range: Range | null): SelectionTarget | null {
  */
 export function SelectionMentionAction() {
   const isTouchOrCompact = useTouchOrCompact();
-  const toast = useToast();
   const [target, setTarget] = useState<SelectionTarget | null>(null);
   const dismissed = useRef<SelectionMark | null>(null);
   const pressingPillRef = useRef(false);
@@ -197,7 +188,9 @@ export function SelectionMentionAction() {
       const node = event.target;
       if (
         node instanceof Element &&
-        node.closest('[data-ui="selection-mention"], [data-ui="selection-mention-bar"]') !== null
+        node.closest(
+          '[data-ui="selection-mention"], [data-ui="selection-mention-pill"], [data-ui="selection-mention-bar"]',
+        ) !== null
       ) {
         pressingPillRef.current = true;
         return;
@@ -246,92 +239,34 @@ export function SelectionMentionAction() {
   });
   if (reference === null) return null;
 
-  return createPortal(
-    isTouchOrCompact ? (
-      <div
-        data-ui="selection-mention-bar"
-        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-(--z-popover) flex items-center justify-between gap-2 rounded-xl border border-border bg-popover/95 px-3 py-2 text-popover-foreground shadow-elev-3 backdrop-blur-md"
-      >
-        <span className="min-w-0 truncate text-ui-xs text-muted-foreground">
-          {shortMentionLabel(target.label)}
-        </span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onPointerDown={(event) => {
-              pressingPillRef.current = true;
-              event.preventDefault();
-            }}
-            onClick={() => {
-              pressingPillRef.current = false;
-              dismissed.current = markOf(activeSelectionRange());
-              setTarget(null);
-            }}
-          >
-            Dismiss
-          </Button>
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            data-ui="selection-mention"
-            className="gap-1.5"
-            title={`Mention ${reference.detail}`}
-            onPointerDown={(event) => {
-              pressingPillRef.current = true;
-              event.preventDefault();
-            }}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
-            onClick={() => {
-              pressingPillRef.current = false;
-              dismissed.current = markOf(activeSelectionRange());
-              mentionInComposer(reference);
-              toast.push(`Added ${reference.name} to prompt`, 'info');
-              setTarget(null);
-            }}
-          >
-            <At size={13} aria-hidden="true" />
-            <span>Mention</span>
-          </Button>
-        </div>
-      </div>
-    ) : (
-      <Button
-        type="button"
-        variant="default"
-        size="sm"
-        className="fixed top-(--mention-top) left-(--mention-left) z-(--z-popover) popover-max-w gap-1.5 rounded-full shadow-elev-2"
-        style={
-          {
-            '--mention-top': `${target.top}px`,
-            '--mention-left': `${target.left}px`,
-          } as CSSProperties
-        }
-        title={`Mention ${reference.detail}`}
-        onPointerDown={(event) => {
-          pressingPillRef.current = true;
-          event.preventDefault();
-        }}
-        onMouseDown={(event) => {
-          event.preventDefault();
-        }}
-        onClick={() => {
-          pressingPillRef.current = false;
-          dismissed.current = markOf(activeSelectionRange());
-          mentionInComposer(reference);
-          toast.push(`Added ${reference.name} to prompt`, 'info');
-          setTarget(null);
-        }}
-        data-ui="selection-mention"
-      >
-        <At size={13} aria-hidden="true" />
-        <span className="max-w-48 truncate">Mention {shortMentionLabel(target.label)}</span>
-      </Button>
-    ),
-    resolvePortalContainer(target.owner),
+  const dismiss = (): void => {
+    dismissed.current = markOf(activeSelectionRange());
+    setTarget(null);
+  };
+
+  if (isTouchOrCompact) {
+    return createPortal(
+      <SelectionMentionBar
+        reference={reference}
+        onClear={dismiss}
+        containerDataUi="selection-mention-bar"
+        mentionButtonDataUi="selection-mention"
+        clearAriaLabel="Dismiss selection mention"
+        floating
+      />,
+      resolvePortalContainer(target.owner),
+    );
+  }
+
+  return (
+    <SelectionMentionPill
+      reference={reference}
+      anchor={target.anchor}
+      portalTarget={target.owner}
+      onClear={dismiss}
+      containerDataUi="selection-mention-pill"
+      buttonDataUi="selection-mention"
+      clearAriaLabel="Dismiss selection mention"
+    />
   );
 }

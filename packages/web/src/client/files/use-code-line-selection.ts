@@ -44,6 +44,29 @@ function anchorFromRect(rect: DOMRect, scroller: HTMLElement | null): FloatingAn
   });
 }
 
+interface NativeSelectionMark {
+  readonly start: Node;
+  readonly startOffset: number;
+  readonly end: Node;
+  readonly endOffset: number;
+}
+
+function markOfRange(range: Range): NativeSelectionMark {
+  return {
+    start: range.startContainer,
+    startOffset: range.startOffset,
+    end: range.endContainer,
+    endOffset: range.endOffset,
+  };
+}
+
+function sameSelectionMark(a: NativeSelectionMark | null, b: NativeSelectionMark | null): boolean {
+  if (a === null || b === null) return false;
+  return (
+    a.start === b.start && a.startOffset === b.startOffset && a.end === b.end && a.endOffset === b.endOffset
+  );
+}
+
 /**
  * Manages gutter click/shift+click/drag line selection, native text selection,
  * and floating mention anchor positioning inside `CodePreview`.
@@ -62,14 +85,27 @@ export function useCodeLineSelection({
   const [rangeExtending, setRangeExtending] = useState(false);
   const [anchor, setAnchor] = useState<FloatingAnchor | null>(null);
   const gutterDragAnchor = useRef<number | null>(null);
+  const nativeSelectionActiveRef = useRef(false);
+  const dismissedNativeMarkRef = useRef<NativeSelectionMark | null>(null);
 
   const clearSelection = useCallback((): void => {
+    const container = containerRef.current;
+    const sel = document.getSelection();
+    let dismissedMark: NativeSelectionMark | null = null;
+    if (container !== null && sel !== null && !sel.isCollapsed && sel.rangeCount > 0) {
+      const range = sel.getRangeAt(0);
+      if (container.contains(range.commonAncestorContainer)) {
+        dismissedMark = markOfRange(range);
+      }
+    }
+    dismissedNativeMarkRef.current = dismissedMark;
+    nativeSelectionActiveRef.current = false;
     setSelectedRange(null);
     setSelectedTextOverride(null);
     setRangeExtending(false);
     setAnchor(null);
     gutterDragAnchor.current = null;
-  }, []);
+  }, [containerRef]);
 
   usePointerDragEnd(() => {
     gutterDragAnchor.current = null;
@@ -78,36 +114,92 @@ export function useCodeLineSelection({
   // Listen for native text selection inside this code view (plus touch handle release).
   useEffect(() => {
     let frame = 0;
+    const clearNativeState = (): void => {
+      setSelectedRange(null);
+      setSelectedTextOverride(null);
+      setAnchor(null);
+    };
+    const syncNativeSelection = (): void => {
+      const container = containerRef.current;
+      const sel = document.getSelection();
+      if (container === null || sel === null || sel.isCollapsed || sel.rangeCount === 0) {
+        dismissedNativeMarkRef.current = null;
+        if (nativeSelectionActiveRef.current) {
+          nativeSelectionActiveRef.current = false;
+          clearNativeState();
+        }
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      if (!container.contains(range.commonAncestorContainer)) {
+        dismissedNativeMarkRef.current = null;
+        if (nativeSelectionActiveRef.current) {
+          nativeSelectionActiveRef.current = false;
+          clearNativeState();
+        }
+        return;
+      }
+      const selectedStr = range.toString();
+      if (selectedStr.trim() === '') {
+        dismissedNativeMarkRef.current = null;
+        if (nativeSelectionActiveRef.current) {
+          nativeSelectionActiveRef.current = false;
+          clearNativeState();
+        }
+        return;
+      }
+
+      const mark = markOfRange(range);
+      if (sameSelectionMark(mark, dismissedNativeMarkRef.current)) return;
+
+      const normalized = rangeLines(container, range);
+      if (normalized === null) return;
+
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+
+      dismissedNativeMarkRef.current = null;
+      nativeSelectionActiveRef.current = true;
+      setSelectedRange(normalized);
+      setSelectedTextOverride(selectedStr);
+      setAnchor(anchorFromRect(rect, container));
+    };
     const onSelectionChange = (): void => {
       if (gutterDragAnchor.current !== null) return;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const container = containerRef.current;
-        const sel = document.getSelection();
-        if (container === null || sel === null || sel.isCollapsed || sel.rangeCount === 0) return;
+      frame = requestAnimationFrame(syncNativeSelection);
+    };
+    const onPointerDown = (event: PointerEvent): void => {
+      if (gutterDragAnchor.current !== null || !nativeSelectionActiveRef.current) return;
+      const container = containerRef.current;
+      const target = event.target;
+      if (container === null || !(target instanceof Node) || container.contains(target)) return;
+      if (target instanceof Element && target.closest('[data-ui="code-mention-pill"]') !== null) {
+        return;
+      }
+      const sel = document.getSelection();
+      let dismissedMark: NativeSelectionMark | null = null;
+      if (sel !== null && !sel.isCollapsed && sel.rangeCount > 0) {
         const range = sel.getRangeAt(0);
-        if (!container.contains(range.commonAncestorContainer)) return;
-        const selectedStr = range.toString();
-        if (selectedStr.trim() === '') return;
-
-        const normalized = rangeLines(container, range);
-        if (normalized === null) return;
-
-        const rect = range.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) return;
-        setSelectedRange(normalized);
-        setSelectedTextOverride(selectedStr);
-        setAnchor(anchorFromRect(rect, container));
-      });
+        if (container.contains(range.commonAncestorContainer)) {
+          dismissedMark = markOfRange(range);
+        }
+      }
+      dismissedNativeMarkRef.current = dismissedMark;
+      nativeSelectionActiveRef.current = false;
+      cancelAnimationFrame(frame);
+      clearNativeState();
     };
     document.addEventListener('selectionchange', onSelectionChange);
     document.addEventListener('pointerup', onSelectionChange);
     document.addEventListener('pointercancel', onSelectionChange);
+    document.addEventListener('pointerdown', onPointerDown);
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('selectionchange', onSelectionChange);
       document.removeEventListener('pointerup', onSelectionChange);
       document.removeEventListener('pointercancel', onSelectionChange);
+      document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [containerRef]);
 
@@ -165,6 +257,8 @@ export function useCodeLineSelection({
 
   const selectGutterLine = useCallback(
     (lineNum: number, shiftKey: boolean, target: HTMLElement): void => {
+      dismissedNativeMarkRef.current = null;
+      nativeSelectionActiveRef.current = false;
       document.getSelection()?.removeAllRanges();
       setSelectedTextOverride(null);
       if ((shiftKey || rangeExtending) && selectedRange !== null) {

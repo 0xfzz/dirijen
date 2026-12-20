@@ -1136,3 +1136,179 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
     await booted.dispose();
   }
 });
+
+test('browser e2e: markdown highlights and source selections share the same mention pill and dismiss with native selection', {
+  timeout: 90_000,
+}, async (t) => {
+  const binary = findChromiumBinary();
+  if (binary === null) {
+    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
+      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+    }
+    t.skip('No Chromium binary installed locally');
+    return;
+  }
+
+  const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-selection-pill-'));
+  t.after(() => rm(repoDir, { recursive: true, force: true }));
+  await initRepoWithCommit(repoDir);
+
+  const booted = await boot({
+    wrappers: { adapters: [], adapterSpecs: [] },
+    spec: demoSpec({ fast: true, noPermission: true }),
+  });
+  const browser = await BrowserPage.launch(binary);
+
+  try {
+    await browser.goto(booted.server.url);
+    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('#new-session-folder-trigger');
+    await browser.fillSelector('#new-session-cwd', repoDir);
+    await browser.pressKey('Escape');
+    await browser.clickSelector('button[aria-label="Create conversation"]');
+    await browser.waitFor(() => browser.evaluate<boolean>(`location.pathname.startsWith('/session/')`), {
+      label: 'session creation routes to the new conversation',
+      timeoutMs: 60_000,
+    });
+
+    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="files-browser"]'))`),
+      { label: 'Files browser opens' },
+    );
+    await browser.clickButtonByText('README.md', { rootSelector: '[data-ui="files-browser"]' });
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="files-markdown-rendered"] p'))`),
+      { label: 'README.md renders as markdown' },
+    );
+
+    // Highlight rendered markdown prose and capture the shared pill styling.
+    await browser.evaluate(`(() => {
+      const p = document.querySelector('[data-ui="files-markdown-rendered"] p');
+      if (!p) return;
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      const sel = document.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    })()`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `Boolean(document.querySelector('[data-ui="selection-mention-pill"] [data-slot="selection-mention-pill"]')) ||
+           Boolean(document.querySelector('[data-slot="selection-mention-pill"] [data-ui="selection-mention"]'))`,
+        ),
+      { label: 'Markdown highlight shows the shared mention pill' },
+    );
+    const markdownPill = await browser.evaluate<{ className: string; hasClear: boolean }>(`(() => {
+      const pill = document.querySelector('[data-ui="selection-mention-pill"]');
+      const clear = pill?.querySelector('button[aria-label="Dismiss selection mention"]');
+      return { className: pill instanceof HTMLElement ? pill.className : '', hasClear: clear !== null };
+    })()`);
+    assert.equal(markdownPill.hasClear, true, 'shared pill has the clear action');
+
+    // Switch to Markdown source mode: same shared pill component must render there.
+    await browser.evaluate(`(() => {
+      const buttons = [...document.querySelectorAll('[data-ui="files-preview"] [data-slot="segmented-control"] button')];
+      const source = buttons.find((button) => (button.textContent ?? '').trim() === 'Source');
+      source?.click();
+    })()`);
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`Boolean(document.querySelector('button[aria-label="Select line 3"]'))`),
+      { label: 'Markdown Source mode renders CodePreview' },
+    );
+
+    const selectSourceText = `(() => {
+      const row = document.querySelector('[data-line-number="3"]');
+      if (!row) return false;
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      let node = null;
+      while (walker.nextNode()) {
+        if ((walker.currentNode.textContent ?? '').includes('Initial readme.')) {
+          node = walker.currentNode;
+          break;
+        }
+      }
+      if (!node) return false;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, Math.min(14, (node.textContent ?? '').length));
+      const sel = document.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+      return true;
+    })()`;
+    assert.equal(await browser.evaluate<boolean>(selectSourceText), true);
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="code-mention-pill"]'))`),
+      { label: 'Native source highlight shows the shared mention pill' },
+    );
+    const sourcePill = await browser.evaluate<{ slot: string; className: string }>(`(() => {
+      const pill = document.querySelector('[data-ui="code-mention-pill"]');
+      return {
+        slot: pill?.getAttribute('data-slot') ?? '',
+        className: pill instanceof HTMLElement ? pill.className : '',
+      };
+    })()`);
+    assert.equal(sourcePill.slot, 'selection-mention-pill');
+    assert.equal(
+      sourcePill.className,
+      markdownPill.className,
+      'markdown and source use the same pill styling',
+    );
+    // Let the row/gutter color transition settle before comparing computed backgrounds.
+    await new Promise((r) => setTimeout(r, 220));
+    const gutterHighlight = await browser.evaluate<{
+      selected: string | null;
+      rowBackground: string;
+      gutterBackground: string;
+    }>(`(() => {
+      const row = document.querySelector('[data-line-number="3"]');
+      const gutter = document.querySelector('button[aria-label="Select line 3"]');
+      return {
+        selected: gutter?.getAttribute('data-selected') ?? null,
+        rowBackground: row instanceof HTMLElement ? getComputedStyle(row).backgroundColor : '',
+        gutterBackground: gutter instanceof HTMLElement ? getComputedStyle(gutter).backgroundColor : '',
+      };
+    })()`);
+    assert.equal(gutterHighlight.selected, 'true', 'selected line number marks itself as selected');
+    assert.equal(
+      gutterHighlight.gutterBackground,
+      gutterHighlight.rowBackground,
+      'selected gutter shares the selected row highlight',
+    );
+
+    // Clearing the native highlight must dismiss the source pill.
+    await browser.evaluate(`(() => {
+      const sel = document.getSelection();
+      sel?.removeAllRanges();
+      document.dispatchEvent(new Event('selectionchange'));
+    })()`);
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[data-ui="code-mention-pill"]') === null`),
+      { label: 'Collapsing native selection closes the source mention pill' },
+    );
+
+    // Mentioning while the native highlight is active must also close the pill.
+    assert.equal(await browser.evaluate<boolean>(selectSourceText), true);
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="code-mention-pill"]'))`),
+      { label: 'Native source highlight reopens the mention pill' },
+    );
+    await browser.clickButtonByText('Mention', { rootSelector: '[data-ui="code-mention-pill"]' });
+    await new Promise((r) => setTimeout(r, 120));
+    const afterMention = await browser.evaluate<boolean>(`(() => {
+      const pill = document.querySelector('[data-ui="code-mention-pill"]');
+      const composer = document.querySelector('[data-ui="composer-input"]')?.textContent ?? '';
+      return pill === null && composer.includes('README.md:3');
+    })()`);
+    assert.equal(afterMention, true, 'Mentioning from an active native highlight closes the pill');
+  } finally {
+    await browser.close();
+    await booted.dispose();
+  }
+});

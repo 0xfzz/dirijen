@@ -33,9 +33,9 @@ import {
   tryFormatJson,
   WRAPPED_WINDOW_CHUNK,
 } from './code-preview-perf.ts';
-import { FloatingMentionPill } from './floating-mention-pill.tsx';
-import { MobileSelectionBar } from './mobile-selection-bar.tsx';
 import { useZoomScale, ZoomToolbarControls } from './previewers/zoom.tsx';
+import { SelectionMentionBar } from './selection-mention-bar.tsx';
+import { SelectionMentionPill } from './selection-mention-pill.tsx';
 import { CodeFindBar, useCodeFind } from './use-code-find.tsx';
 import { useCodeLineSelection } from './use-code-line-selection.ts';
 import { useVirtualCodeWindow } from './use-virtual-code-window.ts';
@@ -158,8 +158,8 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       {...{ [MENTION_OWN_ATTRIBUTE]: '' }}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
-        <div className="flex items-center gap-2 text-ui-2xs text-muted-foreground">
-          <Badge variant="outline" size="sm" className="font-mono">
+        <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+          <Badge variant="outline" size="sm" mono>
             {language}
           </Badge>
           <span className="tabular-nums">{lines.length.toLocaleString()} lines</span>
@@ -232,7 +232,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       {showPerformanceNotice || jsonFormatError !== null ? (
         <div
           data-ui="code-large-file-banner"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-1 text-ui-2xs text-muted-foreground"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-1 text-ui-xs text-muted-foreground"
         >
           <div className="flex items-center gap-1.5">
             <Lightning size={12} className="shrink-0 text-warning" aria-hidden="true" />
@@ -261,7 +261,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 size="xs"
                 disabled={wrappedOffset === 0}
                 onClick={() => setWrappedOffset((prev) => Math.max(0, prev - WRAPPED_WINDOW_CHUNK))}
-                className="h-5 px-1.5 text-ui-2xs touch-or-compact:h-9 touch-or-compact:px-2.5"
+                className="h-5 px-1.5 text-ui-xs touch-or-compact:h-9 touch-or-compact:px-2.5"
               >
                 Prev {WRAPPED_WINDOW_CHUNK}
               </Button>
@@ -275,7 +275,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     Math.min(Math.max(0, lines.length - WRAPPED_WINDOW_CHUNK), prev + WRAPPED_WINDOW_CHUNK),
                   )
                 }
-                className="h-5 px-1.5 text-ui-2xs touch-or-compact:h-9 touch-or-compact:px-2.5"
+                className="h-5 px-1.5 text-ui-xs touch-or-compact:h-9 touch-or-compact:px-2.5"
               >
                 Next {WRAPPED_WINDOW_CHUNK}
               </Button>
@@ -301,7 +301,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
         ref={zoom.attachContainer}
         onScroll={handleScroll}
         data-no-swipe="true"
-        className="min-h-0 flex-1 overflow-auto overscroll-x-contain font-mono text-ui-xs leading-5"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain type-code"
         style={
           zoom.scale !== 1 ? { fontSize: `${codeFontSizePx}px`, lineHeight: `${lineHeightPx}px` } : undefined
         }
@@ -351,6 +351,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                   variant="ghost"
                   size="xs"
                   aria-label={`Select line ${lineNum}`}
+                  data-selected={selected ? 'true' : undefined}
                   onPointerDown={(event) => {
                     if (event.button !== 0 || event.pointerType === 'touch') {
                       pointerSelectedOnDownRef.current = false;
@@ -371,7 +372,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     selection.extendGutterDrag(lineNum, event.buttons, event.currentTarget);
                   }}
                   className={cn(
-                    'sticky left-0 z-10 h-auto min-h-0 shrink-0 justify-end rounded-none border-r border-border-subtle bg-code px-2 py-0 font-mono text-ui-2xs leading-5 tabular-nums select-none hover:bg-accent/60 coarse:before:-inset-y-0 coarse:before:inset-x-0',
+                    `sticky left-0 z-10 h-auto min-h-0 shrink-0 justify-end rounded-none border-r px-2 py-0 type-code tabular-nums select-none coarse:before:-inset-y-0 coarse:before:inset-x-0`,
                     lines.length >= 100_000
                       ? 'w-16'
                       : lines.length >= 10_000
@@ -379,7 +380,9 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                         : lines.length >= 1_000
                           ? 'w-12'
                           : 'w-11',
-                    selected ? 'font-semibold text-info' : 'text-subtle-foreground',
+                    selected
+                      ? 'border-info-border bg-info-soft font-semibold text-info hover:bg-info-soft'
+                      : 'border-border-subtle bg-code text-subtle-foreground hover:bg-accent/60',
                   )}
                 >
                   {lineNum}
@@ -387,7 +390,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 <span
                   className={cn(
                     'min-w-0 flex-1 pl-3 pr-3 text-foreground',
-                    zoom.scale === 1 ? 'leading-5' : null,
+                    zoom.scale === 1 ? `type-code` : null,
                     wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
                   )}
                 >
@@ -399,7 +402,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                       size="xs"
                       data-ui="expand-long-line"
                       onClick={() => toggleExpandLongLine(lineNum)}
-                      className="ml-2 inline-flex h-4 px-1.5 py-0 align-middle font-mono text-ui-2xs leading-none text-muted-foreground touch-or-compact:h-8 touch-or-compact:px-2.5"
+                      className="ml-2 inline-flex h-4 px-1.5 py-0 align-middle type-identifier text-muted-foreground touch-or-compact:h-8 touch-or-compact:px-2.5"
                     >
                       {`+${lineSlice.hiddenChars.toLocaleString()} chars · Show full line`}
                     </Button>
@@ -412,7 +415,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       </div>
 
       {compact ? (
-        <MobileSelectionBar
+        <SelectionMentionBar
           reference={selection.mentionReference}
           selectedText={selection.selectedText}
           rangeExtending={selection.rangeExtending}
@@ -421,7 +424,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
           containerDataUi="code-mention-pill"
         />
       ) : (
-        <FloatingMentionPill
+        <SelectionMentionPill
           reference={selection.mentionReference}
           anchor={selection.anchor}
           portalTarget={containerRef.current}

@@ -41,8 +41,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { FloatingMentionPill } from '@/files/floating-mention-pill.tsx';
-import { MobileSelectionBar } from '@/files/mobile-selection-bar.tsx';
+import { SelectionMentionBar } from '@/files/selection-mention-bar.tsx';
+import { SelectionMentionPill } from '@/files/selection-mention-pill.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
 import { openFileSignal } from '@/lib/shell-signals.ts';
@@ -340,7 +340,7 @@ export function GitDiffView({
           ) : null
         ) : (
           <div className="space-y-3">
-            <div className="text-ui-2xs text-subtle-foreground">
+            <div className="text-ui-xs text-subtle-foreground">
               {compact
                 ? 'Tap line numbers to select lines, or swipe text to read and copy.'
                 : 'Click or drag line numbers to mention a range in your prompt.'}
@@ -364,8 +364,8 @@ export function GitDiffView({
                         data-ui="git-diff-gap-divider"
                         className={
                           isFirst
-                            ? 'flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
-                            : 'flex flex-wrap items-center justify-between gap-2 border-y border-border bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground'
+                            ? 'flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1 text-ui-xs text-muted-foreground'
+                            : 'flex flex-wrap items-center justify-between gap-2 border-y border-border bg-muted/40 px-2.5 py-1 text-ui-xs text-muted-foreground'
                         }
                       >
                         {isFirst ? (
@@ -376,7 +376,7 @@ export function GitDiffView({
                               size="xs"
                               data-ui="git-diff-expand-above"
                               onClick={() => expand('above', hunk.index, Math.min(20, remainingBefore))}
-                              className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                              className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                             >
                               <ArrowUp size={11} aria-hidden="true" />
                               <span>
@@ -395,7 +395,7 @@ export function GitDiffView({
                             size="xs"
                             data-ui="git-diff-expand-gap"
                             onClick={() => expand('above', hunk.index, remainingBefore)}
-                            className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                            className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                           >
                             <ArrowUp size={11} aria-hidden="true" />
                             <span>
@@ -412,7 +412,7 @@ export function GitDiffView({
                                   size="xs"
                                   data-ui="git-diff-expand-below"
                                   onClick={() => expand('below', prevHunkIndex, 20)}
-                                  className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                                  className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                                 >
                                   <ArrowDown size={11} aria-hidden="true" />
                                   <span>Show 20 below</span>
@@ -424,7 +424,7 @@ export function GitDiffView({
                                 size="xs"
                                 data-ui="git-diff-expand-above"
                                 onClick={() => expand('above', hunk.index, 20)}
-                                className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                                className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                               >
                                 <ArrowUp size={11} aria-hidden="true" />
                                 <span>Show 20 above</span>
@@ -438,8 +438,8 @@ export function GitDiffView({
                       </div>
                     ) : null}
 
-                    <div className="flex items-center justify-between gap-2 border-y border-border-subtle bg-muted/25 px-2.5 py-1 text-ui-2xs text-muted-foreground">
-                      <span className="min-w-0 truncate font-mono" title={hunk.context || hunk.header}>
+                    <div className="flex items-center justify-between gap-2 border-y border-border-subtle bg-muted/25 px-2.5 py-1 text-ui-xs text-muted-foreground">
+                      <span className="min-w-0 truncate type-identifier" title={hunk.context || hunk.header}>
                         {hunk.context ? (
                           <>
                             <span className="text-foreground/80">{hunk.context}</span>
@@ -457,7 +457,7 @@ export function GitDiffView({
                         variant="ghost"
                         size="xs"
                         onClick={() => mentionHunk(hunk)}
-                        className="h-5 shrink-0 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-8"
+                        className="h-5 shrink-0 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-8"
                         title="Mention this hunk in prompt"
                       >
                         <At size={11} aria-hidden="true" />
@@ -491,7 +491,7 @@ export function GitDiffView({
                     )}
 
                     {isLast && canExpandTrailingLines && (remainingAfter === null || remainingAfter > 0) ? (
-                      <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/40 px-2.5 py-1 text-ui-2xs text-muted-foreground">
+                      <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/40 px-2.5 py-1 text-ui-xs text-muted-foreground">
                         <Button
                           type="button"
                           variant="ghost"
@@ -504,7 +504,7 @@ export function GitDiffView({
                               remainingAfter !== null ? Math.min(20, remainingAfter) : 20,
                             )
                           }
-                          className="h-5 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                          className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
                         >
                           <ArrowDown size={11} aria-hidden="true" />
                           <span>
@@ -528,7 +528,7 @@ export function GitDiffView({
       </div>
 
       {compact ? (
-        <MobileSelectionBar
+        <SelectionMentionBar
           reference={mentionReference}
           selectedText={selectedText}
           rangeExtending={rangeExtending}
@@ -538,7 +538,7 @@ export function GitDiffView({
           mentionButtonDataUi="git-panel-mention-button"
         />
       ) : (
-        <FloatingMentionPill
+        <SelectionMentionPill
           reference={mentionReference}
           anchor={anchor}
           portalTarget={scrollRef.current}
@@ -573,7 +573,7 @@ export function GitDiffView({
                 variant="outline"
                 size="xs"
                 onClick={() => setPickerOpen(true)}
-                className="h-10 gap-1 px-2.5 font-mono text-ui-xs tabular-nums"
+                className="h-10 gap-1 px-2.5 text-ui-xs tabular-nums"
               >
                 <span>
                   {selectedIndex + 1} / {files.length}
@@ -651,7 +651,8 @@ export function GitDiffView({
                   <Badge
                     variant={gitToneBadgeVariant(itemBadge.tone)}
                     size="sm"
-                    className="size-5 shrink-0 justify-center px-0 font-mono"
+                    className="size-5 shrink-0 justify-center px-0"
+                    mono
                   >
                     {itemBadge.mark}
                   </Badge>
