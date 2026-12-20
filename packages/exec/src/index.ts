@@ -61,6 +61,7 @@ export {
   updateJsonConfigObject,
   validateSpec,
 } from '@dirijen/harness-kit';
+export * from './adapter-loader.ts';
 export * from './adapters/common.ts';
 export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
 export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';

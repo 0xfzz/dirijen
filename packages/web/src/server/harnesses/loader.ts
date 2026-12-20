@@ -2,12 +2,9 @@
  * Harness module loading: contained resolution, cache-busted import, and the
  * ONE export convention every adapter package follows.
  *
- * Resolution order (identical to `@dirijen/cli`, so a harness that works in the
- * terminal works in the browser and vice versa):
- *
- *   1. `createAdapter(options?)` — the BYOH factory;
- *   2. `default` as a function — a package that only exports a factory;
- *   3. `default` as a value — an `AgentAdapter`, an `ExecAdapterSpec`, or an array.
+ * The export convention (`createAdapter`, default factory, default value/array)
+ * lives in `@dirijen/exec`'s shared adapter loader, so a harness that works in
+ * the terminal works in the browser and vice versa.
  *
  * Everything is resolved through `realpath` and checked against the package root,
  * so a symlink cannot make the host import code from outside the harness it
@@ -15,8 +12,8 @@
  * it, re-importing an edited wrapper returns the module the process already has.
  */
 
-import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
-import { importContainedModule, resolveContainedEntry } from '@dirijen/platform';
+import { importAdapterModule, resolveAdapterExports } from '@dirijen/exec';
+import { resolveContainedEntry } from '@dirijen/platform';
 import type { AgentAdapter } from '@dirijen/protocol';
 import { Cause, Effect, Exit, Option } from 'effect';
 import type { DiscoveredHarness } from './discovery.ts';
@@ -30,29 +27,7 @@ import {
   HarnessModuleImportError,
 } from './errors.ts';
 
-export function isAdapter(value: unknown): value is AgentAdapter {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as AgentAdapter).run === 'function' &&
-    typeof (value as AgentAdapter).id === 'string'
-  );
-}
-
-export function isExecSpec(value: unknown): value is AdapterSpec {
-  return typeof value === 'object' && value !== null && 'launch' in value && 'rules' in value;
-}
-
-function toAdapter(value: unknown): AgentAdapter | null {
-  if (isAdapter(value)) return value;
-  if (isExecSpec(value)) return defineExecAdapter(value);
-  return null;
-}
-
-type HarnessModule = {
-  createAdapter?: unknown;
-  default?: unknown;
-};
+export { isAdapter, isExecSpec } from '@dirijen/exec';
 
 export interface LoadedHarness {
   readonly adapter: AgentAdapter;
@@ -89,35 +64,19 @@ export function loadHarnessEffect(
     }
 
     const mod = yield* Effect.tryPromise({
-      try: () => importContainedModule<HarnessModule>(entryPath),
+      try: () => importAdapterModule(entryPath),
       catch: (cause) => new HarnessModuleImportError({ harnessId: harness.id, entryPath, cause }),
     });
 
-    const fromFactory =
-      typeof mod.createAdapter === 'function'
-        ? yield* Effect.tryPromise({
-            try: async () => (mod.createAdapter as (opts: unknown) => unknown)(settings),
-            catch: (cause) => new HarnessFactoryError({ harnessId: harness.id, cause }),
-          })
-        : undefined;
-    const adapter = toAdapter(fromFactory);
-    if (adapter !== null) return { adapter, entryPath };
-
-    const fallback =
-      typeof mod.default === 'function'
-        ? yield* Effect.tryPromise({
-            try: async () => (mod.default as (opts: unknown) => unknown)(settings),
-            catch: (cause) => new HarnessFactoryError({ harnessId: harness.id, cause }),
-          })
-        : mod.default;
-    const exported = Array.isArray(fallback) ? fallback : [fallback];
-    const adapters = exported
-      .map(toAdapter)
-      .filter((candidate): candidate is AgentAdapter => candidate !== null);
-
-    if (adapters.length === 0) {
+    const resolved = yield* Effect.promise(() => resolveAdapterExports(mod, { settings }));
+    if (!resolved.ok) {
+      if (resolved.reason === 'factory-failed') {
+        return yield* Effect.fail(new HarnessFactoryError({ harnessId: harness.id, cause: resolved.cause }));
+      }
       return yield* Effect.fail(new HarnessExportMissingError({ harnessId: harness.id }));
     }
+
+    const adapters = resolved.adapters;
     if (adapters.length > 1) {
       const match = adapters.find((candidate) => candidate.id === harness.id);
       if (match !== undefined) return { adapter: match, entryPath };
