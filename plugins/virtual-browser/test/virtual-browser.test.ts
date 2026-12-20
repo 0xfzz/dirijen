@@ -111,17 +111,25 @@ async function startTargetPage(): Promise<{ url: string; close: () => Promise<vo
   };
 }
 
-async function waitForTitle(base: string, want: string, timeoutMs = 25_000): Promise<FrameBody> {
+async function waitForTitle(
+  base: string,
+  want: string,
+  timeoutMs = 25_000,
+  requireFrame = false,
+): Promise<FrameBody> {
   const deadline = Date.now() + timeoutMs;
   let last: FrameBody | null = null;
   while (Date.now() < deadline) {
     const res = await fetch(`${base}${API}/frame?after=0&timeout=250`);
     assert.equal(res.status, 200);
     last = (await res.json()) as FrameBody;
-    if (last.title === want && last.loading === false) return last;
+    const hasFrame = last.dataBase64 !== null && last.dataBase64 !== '';
+    if (last.title === want && last.loading === false && (!requireFrame || hasFrame)) return last;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  assert.fail(`timed out waiting for title ${JSON.stringify(want)} (last: ${JSON.stringify(last?.title)})`);
+  assert.fail(
+    `timed out waiting for title ${JSON.stringify(want)}${requireFrame ? ' and a frame' : ''} (last: ${JSON.stringify(last?.title)})`,
+  );
 }
 
 test('virtual browser serves frames, forwards input, navigates history, and stops cleanly', async (t) => {
@@ -190,7 +198,10 @@ test('virtual browser serves frames, forwards input, navigates history, and stop
   assert.equal(opened.body.state, 'running');
   assert.ok(opened.body.url.startsWith(target.url));
 
-  const settled = await waitForTitle(server.url, 'hello-local');
+  // The title can settle from Page.loadEventFired just before the first
+  // screencast frame is delivered, especially on a busy CI runner. Wait for
+  // both before inspecting the JPEG payload.
+  const settled = await waitForTitle(server.url, 'hello-local', 25_000, true);
   assert.ok(settled.dataBase64 !== null && settled.dataBase64 !== '', 'a screencast frame arrived');
   const jpeg = Buffer.from(settled.dataBase64 ?? '', 'base64');
   assert.equal(jpeg[0], 0xff, 'frame is JPEG (SOI)');
