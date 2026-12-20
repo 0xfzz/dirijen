@@ -9,7 +9,7 @@
 import { relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
-import { readFile, type Stats, stat } from '@dirijen/platform/fs';
+import { type FileStat, nodeFileSystem } from '@dirijen/platform/fs';
 import { assetMimeTypeFor } from '@dirijen/web-sdk';
 import { isPathInside } from './files/fs-safety.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
@@ -63,7 +63,7 @@ function negotiateEncoding(req: Request, mime: string, size: number): AcceptedEn
  * equivalent representations (RFC 9110 §8.8.3), so one ETag is correct and
  * keeps revalidation working when Accept-Encoding varies between requests.
  */
-function variantEtagFor(info: Stats, _encoding: AcceptedEncoding): string {
+function variantEtagFor(info: FileStat, _encoding: AcceptedEncoding): string {
   return weakEtagFor(info);
 }
 
@@ -82,7 +82,7 @@ function cacheControlFor(decodedPath: string, versioned = false): string {
   return 'no-cache';
 }
 
-function weakEtagFor(info: Stats): string {
+function weakEtagFor(info: FileStat): string {
   return `W/"${info.size.toString(16)}-${Math.trunc(info.mtimeMs).toString(16)}"`;
 }
 
@@ -141,10 +141,10 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
   const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
   const hasBunFile = Boolean(bun && typeof bun.file === 'function');
   const cache = new Map<string, CachedAsset>();
-  const siblingCache = new Map<string, Stats | null>();
+  const siblingCache = new Map<string, FileStat | null>();
   let cachedBytesTotal = 0;
 
-  const getSiblingInfo = async (siblingPath: string, info: Stats): Promise<Stats | null> => {
+  const getSiblingInfo = async (siblingPath: string, info: FileStat): Promise<FileStat | null> => {
     const key = `${siblingPath}|${info.size}|${Math.trunc(info.mtimeMs)}`;
     const hit = siblingCache.get(key);
     if (hit !== undefined) {
@@ -152,7 +152,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
       siblingCache.set(key, hit);
       return hit;
     }
-    const result = await stat(siblingPath).catch(() => null);
+    const result = await nodeFileSystem.stat(siblingPath).catch(() => null);
     if (siblingCache.size >= 256) {
       const oldest = siblingCache.keys().next().value;
       if (oldest !== undefined) siblingCache.delete(oldest);
@@ -197,12 +197,12 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
     if (!isPathInside(base, target)) return null;
 
     let filePath = target;
-    let info: Stats;
+    let info: FileStat;
     try {
-      info = await stat(filePath);
+      info = await nodeFileSystem.stat(filePath);
       if (info.isDirectory()) {
         filePath = resolve(filePath, 'index.html');
-        info = await stat(filePath);
+        info = await nodeFileSystem.stat(filePath);
       }
     } catch {
       return null;
@@ -257,7 +257,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
         return new Response(bun.file(siblingPath), { status: 200, headers });
       }
       try {
-        const data = await readFile(siblingPath);
+        const data = await nodeFileSystem.readFile(siblingPath);
         return new Response(bodyBytes(data), { status: 200, headers });
       } catch {
         return null;
@@ -273,7 +273,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
       } else {
         let raw: Buffer;
         try {
-          raw = await readFile(filePath);
+          raw = await nodeFileSystem.readFile(filePath);
         } catch {
           return null;
         }
@@ -317,7 +317,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
     }
 
     try {
-      const data = await readFile(filePath);
+      const data = await nodeFileSystem.readFile(filePath);
       return new Response(bodyBytes(data), { status: 200, headers });
     } catch {
       return null;

@@ -8,7 +8,7 @@
  */
 
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
-import { realpath, stat } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { type AdapterIconUrls, assetMimeTypeFor } from '@dirijen/web-sdk';
 import { isPathInside, readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
 import { type DiscoveredHarness, resolveHarnessIcon } from './discovery.ts';
@@ -27,6 +27,7 @@ export interface ContainedIconAsset {
 export async function computeIconUrls(
   id: string,
   discovered: DiscoveredHarness | undefined,
+  fs: FileSystem = nodeFileSystem,
 ): Promise<AdapterIconUrls | null> {
   if (discovered === undefined) return null;
   const light = resolveHarnessIcon(discovered, 'light');
@@ -37,7 +38,7 @@ export async function computeIconUrls(
     const rootResolved = resolve(discovered.root);
     const assetResolved = resolve(assetPath);
     if (!isPathInside(rootResolved, assetResolved)) return null;
-    const info = await stat(assetResolved).catch(() => null);
+    const info = await fs.stat(assetResolved).catch(() => null);
     if (info === null || !info.isFile()) return null;
     const rel = relative(rootResolved, assetResolved).split('\\').join('/');
     return `/api/adapters/${encodeURIComponent(id)}/assets/${rel}?rev=${Math.trunc(info.mtimeMs)}`;
@@ -52,6 +53,7 @@ export async function computeIconUrls(
 export async function readContainedIcon(
   discovered: DiscoveredHarness | undefined,
   relPath: string,
+  fs: FileSystem = nodeFileSystem,
 ): Promise<ContainedIconAsset | null> {
   if (discovered === undefined) return null;
 
@@ -61,15 +63,15 @@ export async function readContainedIcon(
   const ext = extname(relPath).toLowerCase();
   if (!ALLOWED_ICON_EXTS.has(ext)) return null;
 
-  const rootReal = await realpath(resolve(discovered.root)).catch(() => null);
+  const rootReal = await fs.realpath(resolve(discovered.root)).catch(() => null);
   if (rootReal === null) return null;
 
   const candidate = join(rootReal, ...segments);
-  const parentReal = await realpath(dirname(candidate)).catch(() => null);
+  const parentReal = await fs.realpath(dirname(candidate)).catch(() => null);
   if (parentReal === null || !isPathInside(rootReal, parentReal)) return null;
 
   const safeTarget = join(parentReal, basename(candidate));
-  const bounded = await readBoundedFile(safeTarget, MAX_ICON_BYTES, { probeOverflow: true });
+  const bounded = await readBoundedFile(safeTarget, MAX_ICON_BYTES, { probeOverflow: true }, fs);
   if (!bounded.ok || bounded.size > MAX_ICON_BYTES) return null;
 
   return {

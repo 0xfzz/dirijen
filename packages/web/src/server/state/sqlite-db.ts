@@ -18,7 +18,7 @@ import {
   type SqlDriver,
   type SqlStatement,
 } from '@dirijen/platform';
-import { chmod, mkdir, stat } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 
 export interface WebDatabase {
   readonly db: SqlDatabase;
@@ -29,8 +29,8 @@ export interface WebDatabase {
 
 async function chmodIfExists(path: string, mode: number): Promise<void> {
   try {
-    await stat(path);
-    await chmod(path, mode);
+    await nodeFileSystem.stat(path);
+    await nodeFileSystem.chmod(path, mode);
   } catch {
     /* file absent */
   }
@@ -209,7 +209,7 @@ export async function openWebDatabase(
 ): Promise<WebDatabase> {
   const dbPath = stateDir ? join(stateDir, 'dirijen.db') : null;
   if (stateDir) {
-    await mkdir(stateDir, { recursive: true, mode: 0o700 });
+    await nodeFileSystem.mkdir(stateDir, { recursive: true, mode: 0o700 });
   }
   const db = sqlDriver.open(dbPath ?? ':memory:');
   db.exec(`

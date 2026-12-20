@@ -8,7 +8,7 @@
  */
 
 import { basename, dirname, join, resolve } from 'node:path';
-import { existsSync } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import { errorMessage } from '@dirijen/protocol';
 import type { Subworkspace } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
@@ -247,7 +247,7 @@ export async function createGitWorktree(
   const parentDir = dirname(mainEntry.repoRoot);
   let targetPath = join(parentDir, `${baseName}--${slug}`);
   let suffix = 2;
-  while (existsSync(targetPath)) {
+  while (nodeFileSystem.existsSync(targetPath)) {
     targetPath = join(parentDir, `${baseName}--${slug}-${suffix}`);
     suffix += 1;
   }

@@ -6,7 +6,7 @@
  */
 
 import { sep } from 'node:path';
-import { constants, type FileHandle, open } from '@dirijen/platform/fs';
+import { constants, type FileHandlePort, type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 
 export type SafeOpenErrorCode = 'symlink' | 'permission' | 'not_found' | 'not_file';
 
@@ -46,12 +46,12 @@ export function splitSafeSubpath(
  */
 export async function openSafeRegularFile(
   absPath: string,
-  openFn: typeof open = open,
+  openFn: FileSystem['open'] = nodeFileSystem.open,
 ): Promise<
-  | { readonly ok: true; readonly handle: FileHandle; readonly size: number; readonly mtimeMs: number }
+  | { readonly ok: true; readonly handle: FileHandlePort; readonly size: number; readonly mtimeMs: number }
   | { readonly ok: false; readonly code: SafeOpenErrorCode; readonly message: string }
 > {
-  let handle: FileHandle;
+  let handle: FileHandlePort;
   try {
     handle = await openFn(absPath, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (error) {
@@ -83,8 +83,9 @@ export async function readBoundedFile(
   absPath: string,
   maxBytes: number,
   options?: { readonly probeOverflow?: boolean },
+  fs: FileSystem = nodeFileSystem,
 ): Promise<BoundedFileResult> {
-  const opened = await openSafeRegularFile(absPath);
+  const opened = await openSafeRegularFile(absPath, fs.open);
   if (!opened.ok) return opened;
 
   const cap = options?.probeOverflow ? maxBytes + 1 : maxBytes;

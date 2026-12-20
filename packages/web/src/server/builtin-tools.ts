@@ -12,7 +12,7 @@
 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import type { IntegrationKind, IntegrationTarget } from '@dirijen/protocol';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -57,7 +57,7 @@ const BUILTIN_TOOL_CONTRIBUTIONS: readonly BuiltinToolContribution[] = [
     async load() {
       let content: string;
       try {
-        content = await readFile(SKILL_PATH, 'utf8');
+        content = await nodeFileSystem.readFile(SKILL_PATH, 'utf8');
       } catch {
         throw new Error('built-in recall skill is unavailable');
       }
@@ -73,7 +73,7 @@ const BUILTIN_TOOL_CONTRIBUTIONS: readonly BuiltinToolContribution[] = [
     async load() {
       let content: string;
       try {
-        content = await readFile(AGENT_SKILL_PATH, 'utf8');
+        content = await nodeFileSystem.readFile(AGENT_SKILL_PATH, 'utf8');
       } catch {
         throw new Error('built-in dirijen-agent skill is unavailable');
       }

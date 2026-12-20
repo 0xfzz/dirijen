@@ -11,7 +11,7 @@
  */
 
 import type { CoordService } from '@dirijen/coordination';
-import { stat } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
 import type { GitPanelScope } from '@dirijen/web-sdk';
 import type { Hono } from 'hono';
@@ -63,7 +63,7 @@ export async function requireDirectory(dirPath: string): Promise<void> {
   if (trimmed === '' || trimmed.includes('\0')) {
     throw new HttpError(400, 'INVALID_BODY', 'directory path must be a non-empty string');
   }
-  const info = await stat(trimmed).catch(() => null);
+  const info = await nodeFileSystem.stat(trimmed).catch(() => null);
   if (!info?.isDirectory()) {
     throw new HttpError(400, 'INVALID_BODY', `directory does not exist: ${trimmed}`);
   }

@@ -16,7 +16,7 @@
  *   bun server.ts --no-auth                 # explicit opt-out for local loopback dev only
  */
 import { errorMessage } from '@dirijen/protocol';
-import { existsSync, readFileSync, readFile } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,7 +134,7 @@ async function resolvePasswordOption(opts: StartOptions): Promise<string | undef
   const inline = opts.password ?? opts.token;
   if (inline !== undefined) return inline;
   if (opts.passwordFile !== undefined) {
-    const raw = await readFile(opts.passwordFile, 'utf8');
+    const raw = await nodeFileSystem.readFile(opts.passwordFile, 'utf8');
     return raw.replace(/\r?\n$/, '');
   }
   return undefined;
@@ -582,7 +582,7 @@ function applyEnvFile(filePath: string): void {
     process.loadEnvFile(filePath);
     return;
   }
-  const content = readFileSync(filePath, 'utf8');
+  const content = nodeFileSystem.readFileSync(filePath, 'utf8');
   for (const rawLine of content.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (trimmed === '' || trimmed.startsWith('#')) continue;
@@ -613,7 +613,7 @@ function applyEnvFile(filePath: string): void {
 export function loadCliEnvFiles(explicitEnvFile?: string): void {
   if (explicitEnvFile !== undefined) {
     const resolved = resolve(explicitEnvFile);
-    if (!existsSync(resolved)) {
+    if (!nodeFileSystem.existsSync(resolved)) {
       throw new Error(`env file not found: ${resolved}`);
     }
     applyEnvFile(resolved);
@@ -629,7 +629,7 @@ export function loadCliEnvFiles(explicitEnvFile?: string): void {
   for (const candidate of candidates) {
     if (seen.has(candidate)) continue;
     seen.add(candidate);
-    if (existsSync(candidate)) {
+    if (nodeFileSystem.existsSync(candidate)) {
       applyEnvFile(candidate);
     }
   }

@@ -12,7 +12,7 @@
  */
 
 import { join, resolve } from 'node:path';
-import { stat } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import { assetMimeTypeFor, type DirijenPluginManifest, hasGrantedCapability } from '@dirijen/web-sdk';
 import { type PluginKvScope, resolvePluginOrder } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
@@ -93,7 +93,7 @@ async function computePluginAssetRev(plugin: {
   if (plugin.clientUrl === undefined && plugin.stylesUrl === undefined) return undefined;
   const parts: string[] = [String(plugin.loadOrder)];
   for (const rel of ['dist/client.js', 'dist/styles.css']) {
-    const info = await stat(join(plugin.sourcePath, rel)).catch(() => null);
+    const info = await nodeFileSystem.stat(join(plugin.sourcePath, rel)).catch(() => null);
     if (info !== null) {
       parts.push(`${Math.trunc(info.mtimeMs)}-${info.size}`);
     }
@@ -147,7 +147,7 @@ export function createPluginRoutesModule(
       app.post('/api/plugins/install', async (c) => {
         const body = await parseJsonBody(c, installSchema);
         const source = resolve(body.path);
-        const info = await stat(source).catch(() => null);
+        const info = await nodeFileSystem.stat(source).catch(() => null);
         if (!info?.isDirectory()) {
           throw new HttpError(400, 'INVALID_BODY', `plugin path is not a directory: ${source}`);
         }

@@ -7,7 +7,7 @@
  */
 
 import { basename, dirname, join } from 'node:path';
-import { lstat, readdir, realpath } from '@dirijen/platform/fs';
+import { type FileEntry, type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type {
   SessionDirEntry,
   SessionFilesListData,
@@ -57,13 +57,13 @@ function failure(code: FileErrorCode, message: string): FileFailure {
   return { ok: false, code, message };
 }
 
-async function resolveEntry(rootAbs: string, rel: string): Promise<FileResolution> {
+async function resolveEntry(rootAbs: string, rel: string, fs: FileSystem): Promise<FileResolution> {
   const sanctioned = sanitizeRelPath(rel);
   if (!sanctioned.ok) return failure('bad_request', sanctioned.error);
 
   let rootReal: string;
   try {
-    rootReal = await realpath(rootAbs);
+    rootReal = await fs.realpath(rootAbs);
   } catch {
     return failure('unknown_session', 'project directory is unavailable');
   }
@@ -75,7 +75,7 @@ async function resolveEntry(rootAbs: string, rel: string): Promise<FileResolutio
 
   let parentReal: string;
   try {
-    parentReal = await realpath(dirname(joined));
+    parentReal = await fs.realpath(dirname(joined));
   } catch {
     return failure('not_found', 'path does not exist');
   }
@@ -85,7 +85,7 @@ async function resolveEntry(rootAbs: string, rel: string): Promise<FileResolutio
 
   const abs = join(parentReal, basename(joined));
   try {
-    if ((await lstat(abs)).isSymbolicLink()) {
+    if ((await fs.lstat(abs)).isSymbolicLink()) {
       return failure('symlink', 'symbolic links are not supported');
     }
   } catch {
@@ -114,13 +114,14 @@ export async function listDirectory(
   rootAbs: string,
   rel: string,
   includeHidden: boolean,
+  fs: FileSystem = nodeFileSystem,
 ): Promise<(SessionFilesListData & { ok: true }) | FileFailure> {
-  const resolved = await resolveEntry(rootAbs, rel);
+  const resolved = await resolveEntry(rootAbs, rel, fs);
   if (!resolved.ok) return resolved;
 
-  let dirents: Array<{ name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }>;
+  let dirents: FileEntry[];
   try {
-    dirents = await readdir(resolved.abs, { withFileTypes: true });
+    dirents = await fs.readdir(resolved.abs, { withFileTypes: true });
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOTDIR') return failure('not_directory', 'not a directory');
@@ -152,7 +153,7 @@ export async function listDirectory(
       continue;
     }
     try {
-      const stats = await lstat(join(resolved.abs, entry.name));
+      const stats = await fs.lstat(join(resolved.abs, entry.name));
       entries.push({
         name: entry.name,
         path: entryPath,
@@ -179,10 +180,11 @@ export async function listDirectory(
 export async function readText(
   rootAbs: string,
   rel: string,
+  fs: FileSystem = nodeFileSystem,
 ): Promise<(SessionFilesTextData & { ok: true }) | FileFailure> {
-  const resolved = await resolveEntry(rootAbs, rel);
+  const resolved = await resolveEntry(rootAbs, rel, fs);
   if (!resolved.ok) return resolved;
-  const bytes = await readBoundedFile(resolved.abs, TEXT_PREVIEW_MAX_BYTES);
+  const bytes = await readBoundedFile(resolved.abs, TEXT_PREVIEW_MAX_BYTES, undefined, fs);
   if (!bytes.ok) return failure(bytes.code, bytes.message);
 
   const { buffer, size, mtimeMs } = bytes;
@@ -214,6 +216,7 @@ const SKIP_DIRS = new Set([
 export async function searchPaths(
   rootAbs: string,
   query: string,
+  fs: FileSystem = nodeFileSystem,
 ): Promise<(SessionFilesSearchData & { ok: true }) | FileFailure> {
   const trimmed = query.trim();
   if (trimmed === '') return failure('bad_request', 'a search query is required');
@@ -227,14 +230,9 @@ export async function searchPaths(
   while (stack.length > 0 && matches.length < MAX_SEARCH_RESULTS && visited < MAX_VISIT) {
     const current = stack.pop();
     if (current === undefined) break;
-    let dirents: Array<{
-      name: string;
-      isDirectory(): boolean;
-      isFile(): boolean;
-      isSymbolicLink(): boolean;
-    }>;
+    let dirents: FileEntry[];
     try {
-      dirents = await readdir(current.dir, { withFileTypes: true });
+      dirents = await fs.readdir(current.dir, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -308,16 +306,19 @@ function forcesAttachment(mime: string | null): boolean {
   return !isInlineSafeMediaType(mime);
 }
 
-export async function openFileDownload(options: {
-  root: string;
-  path: string;
-  attachment: boolean;
-  range?: string | undefined;
-}): Promise<FileDownloadResult> {
-  const resolved = await resolveEntry(options.root, options.path);
+export async function openFileDownload(
+  options: {
+    root: string;
+    path: string;
+    attachment: boolean;
+    range?: string | undefined;
+  },
+  fs: FileSystem = nodeFileSystem,
+): Promise<FileDownloadResult> {
+  const resolved = await resolveEntry(options.root, options.path, fs);
   if (!resolved.ok) return resolved;
 
-  const opened = await openSafeRegularFile(resolved.abs);
+  const opened = await openSafeRegularFile(resolved.abs, fs.open);
   if (!opened.ok) return failure(opened.code, opened.message);
   const { handle, size } = opened;
 

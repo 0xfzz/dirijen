@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { stat } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { HttpError } from '@dirijen/web-sdk/server';
 
 export type InstallTarget =
@@ -17,6 +17,7 @@ export async function classifyInstallSource(
   raw: string,
   cwd: string,
   explicitKind?: 'path' | 'package',
+  fs: FileSystem = nodeFileSystem,
 ): Promise<InstallTarget> {
   const trimmed = raw.trim();
   if (trimmed === '') throw new HttpError(400, 'INVALID_BODY', 'source is required');
@@ -27,7 +28,7 @@ export async function classifyInstallSource(
   }
 
   const candidate = resolve(cwd, trimmed);
-  const info = await stat(candidate).catch(() => null);
+  const info = await fs.stat(candidate).catch(() => null);
   if (explicitKind === 'path') {
     if (info === null) {
       throw new HttpError(400, 'INVALID_BODY', `local harness path '${trimmed}' does not exist`);
@@ -40,7 +41,11 @@ export async function classifyInstallSource(
 }
 
 /** Where a package specifier actually lives on disk, for manifest + icon reads. */
-export async function packageRootOf(specifier: string, cwd: string): Promise<string | null> {
+export async function packageRootOf(
+  specifier: string,
+  cwd: string,
+  fs: FileSystem = nodeFileSystem,
+): Promise<string | null> {
   const require = createRequire(join(cwd, 'noop.js'));
   let entry: string;
   try {
@@ -54,7 +59,7 @@ export async function packageRootOf(specifier: string, cwd: string): Promise<str
   }
   let dir = dirname(entry);
   for (let depth = 0; depth < 12; depth += 1) {
-    const info = await stat(join(dir, 'package.json')).catch(() => null);
+    const info = await fs.stat(join(dir, 'package.json')).catch(() => null);
     if (info?.isFile()) return dir;
     const parent = dirname(dir);
     if (parent === dir) break;

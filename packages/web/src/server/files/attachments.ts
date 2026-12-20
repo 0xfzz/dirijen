@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readJsonFile } from '@dirijen/platform';
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type {
   Attachment,
   MessageAttachment,
@@ -100,16 +100,17 @@ function basenameFromUri(uri: string): string {
 export async function createAttachmentStore(
   stateDir?: string,
   injectedDb?: WebDatabase,
+  fs: FileSystem = nodeFileSystem,
 ): Promise<AttachmentStore> {
   const ownedTmp = stateDir === undefined;
   const dir = stateDir
     ? join(stateDir, 'attachments')
-    : await mkdtemp(join(tmpdir(), 'dirijen-web-attachments-'));
+    : await fs.mkdtemp(join(tmpdir(), 'dirijen-web-attachments-'));
   const resolvedRoot = resolve(dir);
   const legacyIndexFile = join(resolvedRoot, 'index.json');
   const records = new Map<string, StoredAttachment>();
 
-  await mkdir(resolvedRoot, { recursive: true, mode: 0o700 });
+  await fs.mkdir(resolvedRoot, { recursive: true, mode: 0o700 });
   const webDb = injectedDb ?? (stateDir ? await openWebDatabase(stateDir, true) : null);
 
   if (webDb) {
@@ -217,13 +218,13 @@ export async function createAttachmentStore(
       const targetRoot =
         cwdRoot !== undefined ? resolve(cwdRoot, ...ATTACHMENT_WORKSPACE_SEGMENTS) : resolvedRoot;
       if (targetRoot !== resolvedRoot) {
-        await mkdir(targetRoot, { recursive: true, mode: 0o700 });
+        await fs.mkdir(targetRoot, { recursive: true, mode: 0o700 });
       }
       const filePath = ensureContained(join(targetRoot, `${id}-${storageName}`));
       const workspacePath =
         cwdRoot !== undefined ? normalizeWorkspaceAttachmentPath(relative(cwdRoot, filePath)) : null;
 
-      await writeFile(filePath, input.data, { mode: 0o600 });
+      await fs.writeFile(filePath, input.data, { mode: 0o600 });
       const record: StoredAttachment = {
         id,
         name,
@@ -256,7 +257,7 @@ export async function createAttachmentStore(
       }
       const safePath = ensureContained(record.filePath);
       try {
-        const bytes = await readFile(safePath);
+        const bytes = await fs.readFile(safePath);
         return { record, bytes };
       } catch {
         throw new HttpError(404, 'NOT_FOUND', `attachment '${id}' is no longer on disk`);
@@ -269,7 +270,7 @@ export async function createAttachmentStore(
       if (!record) return;
       records.delete(id);
       const safePath = ensureContained(record.filePath);
-      await unlink(safePath).catch(() => {});
+      await fs.unlink(safePath).catch(() => {});
       deleteRecord(id);
     },
 
@@ -339,7 +340,7 @@ export async function createAttachmentStore(
         await webDb.close();
       }
       if (ownedTmp) {
-        await rm(resolvedRoot, { recursive: true, force: true }).catch(() => {});
+        await fs.rm(resolvedRoot, { recursive: true, force: true }).catch(() => {});
       }
     },
   };

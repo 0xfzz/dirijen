@@ -14,7 +14,7 @@
 
 import { join, resolve } from 'node:path';
 import { readJsonFile } from '@dirijen/platform';
-import { existsSync, readdir, stat } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import {
   type DirijenPluginManifest,
   type DiscoveredPlugin,
@@ -52,9 +52,9 @@ export function layerForSource(source: PluginSourceType): PluginLayer {
 const MANIFEST_FILE = 'dirijen.plugin.json';
 
 /** Read `package.json#version` when a manifest does not declare its own version. */
-async function packageVersion(dir: string): Promise<string | undefined> {
+async function packageVersion(dir: string, fs: FileSystem): Promise<string | undefined> {
   const pkgPath = join(dir, 'package.json');
-  if (!existsSync(pkgPath)) return undefined;
+  if (!fs.existsSync(pkgPath)) return undefined;
   try {
     const pkg = await readJsonFile<unknown>(pkgPath);
     return isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : undefined;
@@ -64,15 +64,18 @@ async function packageVersion(dir: string): Promise<string | undefined> {
 }
 
 /** Parse `dirijen.plugin.json`, else the `dirijen` key of `package.json`. */
-export async function readPluginManifest(dir: string): Promise<DirijenPluginManifest | null> {
+export async function readPluginManifest(
+  dir: string,
+  fs: FileSystem = nodeFileSystem,
+): Promise<DirijenPluginManifest | null> {
   const manifestPath = join(dir, MANIFEST_FILE);
-  if (existsSync(manifestPath)) {
+  if (fs.existsSync(manifestPath)) {
     try {
       const parsed = await readJsonFile<unknown>(manifestPath);
       const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
       if (isRecord(candidate) && isPluginManifest(candidate)) {
         const manifest: DirijenPluginManifest = candidate;
-        const version = manifest.version ?? (await packageVersion(dir));
+        const version = manifest.version ?? (await packageVersion(dir, fs));
         return version === undefined ? manifest : { ...manifest, version };
       }
       return null;
@@ -82,7 +85,7 @@ export async function readPluginManifest(dir: string): Promise<DirijenPluginMani
   }
 
   const pkgPath = join(dir, 'package.json');
-  if (!existsSync(pkgPath)) return null;
+  if (!fs.existsSync(pkgPath)) return null;
   try {
     const pkg = await readJsonFile<unknown>(pkgPath);
     if (!isRecord(pkg) || !isRecord(pkg['dirijen'])) return null;
@@ -96,19 +99,19 @@ export async function readPluginManifest(dir: string): Promise<DirijenPluginMani
   }
 }
 
-async function isDirectory(path: string): Promise<boolean> {
+async function isDirectory(path: string, fs: FileSystem): Promise<boolean> {
   try {
-    return (await stat(path)).isDirectory();
+    return (await fs.stat(path)).isDirectory();
   } catch {
     return false;
   }
 }
 
-async function discoverInSource(source: PluginSource): Promise<DiscoveredPlugin[]> {
+async function discoverInSource(source: PluginSource, fs: FileSystem): Promise<DiscoveredPlugin[]> {
   const found: DiscoveredPlugin[] = [];
 
   const consider = async (dir: string): Promise<void> => {
-    const manifest = await readPluginManifest(dir);
+    const manifest = await readPluginManifest(dir, fs);
     if (!manifest) return;
     // Trust comes from the source, never from the plugin's own claim: a plugin
     // cannot promote itself into `builtin` to defeat --safe-mode.
@@ -126,14 +129,14 @@ async function discoverInSource(source: PluginSource): Promise<DiscoveredPlugin[
 
   let entries: string[];
   try {
-    entries = await readdir(source.dir);
+    entries = await fs.readdir(source.dir);
   } catch {
     return found;
   }
   for (const name of entries.sort()) {
     if (name.startsWith('.')) continue;
     const child = join(source.dir, name);
-    if (await isDirectory(child)) await consider(child);
+    if (await isDirectory(child, fs)) await consider(child);
   }
   return found;
 }
@@ -143,11 +146,14 @@ async function discoverInSource(source: PluginSource): Promise<DiscoveredPlugin[
  * list may contain duplicate ids; `resolvePluginOrder` dedupes keeping the first
  * (highest-precedence) occurrence.
  */
-export async function discoverPlugins(sources: readonly PluginSource[]): Promise<DiscoveredPlugin[]> {
+export async function discoverPlugins(
+  sources: readonly PluginSource[],
+  fs: FileSystem = nodeFileSystem,
+): Promise<DiscoveredPlugin[]> {
   const ordered = [...sources].sort((a, b) => PLUGIN_SOURCE_RANK[a.type] - PLUGIN_SOURCE_RANK[b.type]);
   const results: DiscoveredPlugin[] = [];
   for (const source of ordered) {
-    results.push(...(await discoverInSource(source)));
+    results.push(...(await discoverInSource(source, fs)));
   }
   return results;
 }
@@ -158,6 +164,7 @@ export function defaultPluginSources(
   home: string,
   cliDirs: readonly string[] = [],
   hostPluginsDir?: string,
+  fs: FileSystem = nodeFileSystem,
 ): PluginSource[] {
   const sources: PluginSource[] = [
     ...cliDirs.map((dir) => ({ type: 'cli' as const, dir })),
@@ -168,7 +175,7 @@ export function defaultPluginSources(
     hostPluginsDir !== undefined &&
     resolve(hostPluginsDir) !== resolve(cwd, 'plugins') &&
     resolve(hostPluginsDir) !== resolve(cwd, '.ansambel', 'plugins') &&
-    existsSync(hostPluginsDir)
+    fs.existsSync(hostPluginsDir)
   ) {
     sources.push({ type: 'workspace', dir: hostPluginsDir });
   }

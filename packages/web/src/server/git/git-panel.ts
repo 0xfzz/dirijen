@@ -6,7 +6,7 @@
  */
 
 import { relative, resolve } from 'node:path';
-import { realpath } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import {
   type GitPanelBlobOutcome,
   type GitPanelCommit,
@@ -56,10 +56,10 @@ function runGit(
 
 async function resolveContained(root: string, path: string): Promise<string | undefined> {
   if (!isRepoPath(path)) return undefined;
-  const base = await realpath(root).catch(() => undefined);
+  const base = await nodeFileSystem.realpath(root).catch(() => undefined);
   if (base === undefined) return undefined;
   const candidate = resolve(root, path);
-  const real = await realpath(candidate).catch(() => candidate);
+  const real = await nodeFileSystem.realpath(candidate).catch(() => candidate);
   if (!isPathInside(base, real)) return undefined;
   return candidate;
 }
@@ -708,7 +708,7 @@ async function readGitContextUncached(
   runner: GitRunner = defaultGitRunner,
 ): Promise<SessionGitContext> {
   const normalizedCwd = resolve(cwd);
-  const realCwd = await realpath(normalizedCwd).catch(() => normalizedCwd);
+  const realCwd = await nodeFileSystem.realpath(normalizedCwd).catch(() => normalizedCwd);
 
   const [statusRes, revParseRes] = await Promise.all([
     runGit(runner, normalizedCwd, [...GLOBAL_SAFETY_ARGS, 'status', '--porcelain=v2', '--branch', '-z']),
@@ -743,9 +743,9 @@ async function readGitContextUncached(
     const rawCommonDir = lines[2];
 
     if (rawTop !== undefined) {
-      const resolvedTop = await realpath(resolve(normalizedCwd, rawTop)).catch(() =>
-        resolve(normalizedCwd, rawTop),
-      );
+      const resolvedTop = await nodeFileSystem
+        .realpath(resolve(normalizedCwd, rawTop))
+        .catch(() => resolve(normalizedCwd, rawTop));
       repoRoot = resolvedTop;
       const rel = relative(resolvedTop, realCwd).replace(/\\/g, '/');
       if (rel !== '' && !rel.startsWith('..')) {
@@ -753,12 +753,12 @@ async function readGitContextUncached(
       }
     }
     if (rawGitDir !== undefined && rawCommonDir !== undefined) {
-      const absGitDir = await realpath(resolve(normalizedCwd, rawGitDir)).catch(() =>
-        resolve(normalizedCwd, rawGitDir),
-      );
-      const absCommonDir = await realpath(resolve(normalizedCwd, rawCommonDir)).catch(() =>
-        resolve(normalizedCwd, rawCommonDir),
-      );
+      const absGitDir = await nodeFileSystem
+        .realpath(resolve(normalizedCwd, rawGitDir))
+        .catch(() => resolve(normalizedCwd, rawGitDir));
+      const absCommonDir = await nodeFileSystem
+        .realpath(resolve(normalizedCwd, rawCommonDir))
+        .catch(() => resolve(normalizedCwd, rawCommonDir));
       isLinkedWorktree = absGitDir !== absCommonDir;
     }
   }

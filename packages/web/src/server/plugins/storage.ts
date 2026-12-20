@@ -5,6 +5,7 @@
  * (not `node:fs`) and the host decides where the user plugin directory lives.
  */
 
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { createManagedDirStorage } from '../shared/managed-dir-storage.ts';
 import type { PluginSource } from './discovery.ts';
 
@@ -19,8 +20,11 @@ export interface PluginStoragePort {
 }
 
 /** Filesystem-backed storage rooted at `userPluginsDir` (or disabled when `null`). */
-export function createFsPluginStorage(userPluginsDir: string | null): PluginStoragePort {
-  const base = createManagedDirStorage(userPluginsDir, 'plugin');
+export function createFsPluginStorage(
+  userPluginsDir: string | null,
+  fs: FileSystem = nodeFileSystem,
+): PluginStoragePort {
+  const base = createManagedDirStorage(userPluginsDir, 'plugin', fs);
   return {
     targetFor: base.targetFor,
     exists: base.exists,

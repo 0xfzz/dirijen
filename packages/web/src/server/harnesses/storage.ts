@@ -6,7 +6,7 @@
  */
 
 import { basename, dirname, extname, join } from 'node:path';
-import { cp, mkdir, readdir, rm } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { createManagedDirStorage } from '../shared/managed-dir-storage.ts';
 
 export interface HarnessStoragePort {
@@ -27,8 +27,11 @@ export function isModuleFile(path: string): boolean {
   return MODULE_EXTS.has(extname(path).toLowerCase());
 }
 
-export function createFsHarnessStorage(userAdaptersDir: string | null): HarnessStoragePort {
-  const base = createManagedDirStorage(userAdaptersDir, 'adapter');
+export function createFsHarnessStorage(
+  userAdaptersDir: string | null,
+  fs: FileSystem = nodeFileSystem,
+): HarnessStoragePort {
+  const base = createManagedDirStorage(userAdaptersDir, 'adapter', fs);
 
   return {
     targetFor: base.targetFor,
@@ -38,18 +41,18 @@ export function createFsHarnessStorage(userAdaptersDir: string | null): HarnessS
 
     async installModule(source, target) {
       const managedTarget = base.assertManaged(target);
-      await rm(managedTarget, { recursive: true, force: true });
-      await mkdir(managedTarget, { recursive: true });
-      await cp(source, join(managedTarget, basename(source)));
+      await fs.rm(managedTarget, { recursive: true, force: true });
+      await fs.mkdir(managedTarget, { recursive: true });
+      await fs.cp(source, join(managedTarget, basename(source)));
 
       // Sibling `assets/` and `dirijen.adapter.json` come along when present.
       const sourceDir = dirname(source);
-      const siblings = await readdir(sourceDir).catch(() => [] as string[]);
+      const siblings = await fs.readdir(sourceDir).catch(() => [] as string[]);
       if (siblings.includes('assets')) {
-        await cp(join(sourceDir, 'assets'), join(managedTarget, 'assets'), { recursive: true });
+        await fs.cp(join(sourceDir, 'assets'), join(managedTarget, 'assets'), { recursive: true });
       }
       if (siblings.includes('dirijen.adapter.json')) {
-        await cp(join(sourceDir, 'dirijen.adapter.json'), join(managedTarget, 'dirijen.adapter.json'));
+        await fs.cp(join(sourceDir, 'dirijen.adapter.json'), join(managedTarget, 'dirijen.adapter.json'));
       }
     },
   };

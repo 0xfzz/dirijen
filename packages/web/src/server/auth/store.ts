@@ -4,7 +4,7 @@
  */
 
 import { join } from 'node:path';
-import { readFile } from '@dirijen/platform/fs';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 import { randomBase64Url } from './crypto.ts';
 
@@ -116,7 +116,7 @@ export class AuthStatePersistence {
     // One-time import from legacy `auth-state.json` when SQLite auth tables are fresh.
     if (this.stateDir) {
       try {
-        const raw = await readFile(join(this.stateDir, 'auth-state.json'), 'utf8');
+        const raw = await nodeFileSystem.readFile(join(this.stateDir, 'auth-state.json'), 'utf8');
         const parsed = JSON.parse(raw) as Partial<PersistedAuthState>;
         if (
           parsed.version === 1 &&
