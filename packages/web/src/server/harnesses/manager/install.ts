@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { rename, rm, stat } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import type {
@@ -20,6 +20,7 @@ import { type EntrySnapshot, type HarnessEntry, harnessLoadFailureToHttp } from 
 
 export interface ManagerInstallDeps {
   readonly options: AdapterHarnessManagerOptions;
+  readonly fs?: FileSystem;
   readonly storage: HarnessStoragePort;
   readonly store: HarnessLifecycleStore;
   readonly entries: Map<string, HarnessEntry>;
@@ -51,6 +52,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
     unload,
     upsertDiscovered,
   } = deps;
+  const fs = deps.fs ?? nodeFileSystem;
   const validateSettings = (
     manifest: DirijenAdapterManifest | null,
     raw: Record<string, unknown> | undefined,
@@ -111,7 +113,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
         let sourceDiscovered = discovered;
         let copyFrom = placement.copyFrom;
         if (resolved.source !== discovered.root && placement.packageSpec === undefined) {
-          const reResolved = await describeHarnessPath(resolved.source, discovered.source);
+          const reResolved = await describeHarnessPath(resolved.source, discovered.source, undefined, fs);
           if (reResolved === null) {
             throw new HttpError(
               400,
@@ -175,11 +177,11 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
             managedPath = managed;
             const staging = `${managed}.staging-${Date.now()}-${randomBytes(4).toString('hex')}`;
             try {
-              const info = await stat(copyFrom);
+              const info = await fs.stat(copyFrom);
               if (info.isDirectory()) await storage.installDirectory(copyFrom, staging);
               else if (isModuleFile(copyFrom)) await storage.installModule(copyFrom, staging);
               else throw new HttpError(400, 'INVALID_BODY', 'source must be a directory or a module file');
-              const copied = await describeHarnessPath(staging, 'user');
+              const copied = await describeHarnessPath(staging, 'user', undefined, fs);
               if (copied === null) {
                 throw new HttpError(400, 'INVALID_BODY', 'the installed copy has no loadable module entry');
               }
@@ -206,21 +208,21 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
 
           let target = effectiveDiscovered;
           if (stagedPath !== null && stagedTarget !== null && managedPath !== null) {
-            const hadManaged = (await stat(managedPath).catch(() => null)) !== null;
+            const hadManaged = (await fs.stat(managedPath).catch(() => null)) !== null;
             if (hadManaged) {
               backupPath = `${managedPath}.rollback-${Date.now()}-${randomBytes(4).toString('hex')}`;
-              await rename(managedPath, backupPath);
+              await fs.rename(managedPath, backupPath);
             }
             try {
-              await rename(stagedPath, managedPath);
+              await fs.rename(stagedPath, managedPath);
             } catch (error) {
-              if (backupPath !== null) await rename(backupPath, managedPath).catch(() => undefined);
+              if (backupPath !== null) await fs.rename(backupPath, managedPath).catch(() => undefined);
               backupPath = null;
               throw error;
             }
             swapped = true;
             stagedPath = null;
-            const copied = await describeHarnessPath(managedPath, 'user');
+            const copied = await describeHarnessPath(managedPath, 'user', undefined, fs);
             if (copied === null) {
               throw new HttpError(400, 'INVALID_BODY', 'the installed copy has no loadable module entry');
             }
@@ -247,7 +249,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
           }
           persist(entry.record);
           if (backupPath !== null) {
-            await rm(backupPath, { recursive: true, force: true }).catch(() => undefined);
+            await fs.rm(backupPath, { recursive: true, force: true }).catch(() => undefined);
             backupPath = null;
           }
           entry.probe = await adapters
@@ -265,13 +267,13 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
             await storage.uninstall(stagedPath).catch(() => false);
           }
           if (swapped && managedPath !== null) {
-            await rm(managedPath, { recursive: true, force: true }).catch(() => undefined);
+            await fs.rm(managedPath, { recursive: true, force: true }).catch(() => undefined);
             if (backupPath !== null) {
-              await rename(backupPath, managedPath).catch(() => undefined);
+              await fs.rename(backupPath, managedPath).catch(() => undefined);
             }
           } else if (backupPath !== null && managedPath !== null) {
-            const hasManaged = (await stat(managedPath).catch(() => null)) !== null;
-            if (!hasManaged) await rename(backupPath, managedPath).catch(() => undefined);
+            const hasManaged = (await fs.stat(managedPath).catch(() => null)) !== null;
+            if (!hasManaged) await fs.rename(backupPath, managedPath).catch(() => undefined);
           }
           const currentEntry = entries.get(effectiveId);
           if (existingUnloaded && previousEntry !== undefined && previousSnapshot !== null) {

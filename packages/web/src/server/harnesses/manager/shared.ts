@@ -4,6 +4,7 @@
 /**
  * Shared harness-manager entry types and small mappers.
  */
+import type { FileSystem } from '@dirijen/platform/fs';
 import type { AdapterSource, AgentAdapter, ProbeResult } from '@dirijen/protocol';
 import type {
   AdapterIconUrls,
@@ -78,8 +79,9 @@ export interface EntrySnapshot {
 export async function resolveLocalHarness(
   request: AdapterInstallRequest,
   cwd: string,
+  fs?: FileSystem,
 ): Promise<DiscoveredHarness> {
-  const target = await classifyInstallSource(request.source, cwd, request.kind);
+  const target = await classifyInstallSource(request.source, cwd, request.kind, fs);
   if (target.kind === 'package') {
     throw new HttpError(
       400,
@@ -87,7 +89,7 @@ export async function resolveLocalHarness(
       'preview needs a local directory or module file; install a package, then probe it',
     );
   }
-  const discovered = await describeHarnessPath(target.path, 'user');
+  const discovered = await describeHarnessPath(target.path, 'user', undefined, fs);
   if (discovered === null) {
     throw new HttpError(
       400,

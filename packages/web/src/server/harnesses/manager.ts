@@ -9,24 +9,19 @@
  * `./installer.ts`, and filesystem persistence uses `HarnessStoragePort`.
  */
 
-import { CONTRACT_VERSION, errorMessage } from '@dirijen/protocol';
-import type { AdapterInstallRequest, DecoratedAdapterInfo, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
-import { formatIdentifierLabel } from '@dirijen/web-sdk';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
+import type { AdapterInstallRequest, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
 import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
-import { Cause, Effect, Exit, FiberSet, Option, Scope } from 'effect';
+import { Cause, Effect, Exit, FiberSet, Scope } from 'effect';
 import { computeIconUrls, readContainedIcon } from './assets.ts';
-import { type DiscoveredHarness, describeHarnessPath, discoverHarnesses } from './discovery.ts';
-import {
-  formatHarnessActivationFailure,
-  formatHarnessDiscoveryFailure,
-  HarnessExportMissingError,
-  HarnessRegisterError,
-} from './errors.ts';
+import { type DiscoveredHarness, describeHarnessPath } from './discovery.ts';
 import { classifyInstallSource, packageRootOf } from './installer.ts';
-import { loadHarness, loadHarnessEffect } from './loader.ts';
 import { createManagerInstall } from './manager/install.ts';
 import { createPluginProviderRegistrar } from './manager/plugin-providers.ts';
-import { defaultRecord, type HarnessEntry, managedStatusOf, resolveLocalHarness } from './manager/shared.ts';
+import { createManagerProbe } from './manager/probe.ts';
+import { createManagerSettings } from './manager/settings.ts';
+import { resolveLocalHarness } from './manager/shared.ts';
+import { createManagerState } from './manager/state.ts';
 import {
   AdapterRegistryService,
   createHarnessControlLayer,
@@ -34,7 +29,7 @@ import {
   HarnessStoreService,
 } from './services.ts';
 import { createFsHarnessStorage, userAdaptersDirFromSources } from './storage.ts';
-import { createSqliteHarnessStore, type HarnessStateRecord } from './store.ts';
+import { createSqliteHarnessStore } from './store.ts';
 
 export type { HarnessSource } from './discovery.ts';
 
@@ -46,10 +41,11 @@ export async function createAdapterHarnessManager(
   options: AdapterHarnessManagerOptions,
 ): Promise<AdapterHarnessManager> {
   const { cwd } = options;
+  const fs: FileSystem = options.fs ?? nodeFileSystem;
   const defaultStore =
     options.store ?? (options.db !== undefined ? createSqliteHarnessStore(options.db) : undefined);
   const defaultStorage =
-    options.storage ?? createFsHarnessStorage(userAdaptersDirFromSources(options.sources));
+    options.storage ?? createFsHarnessStorage(userAdaptersDirFromSources(options.sources), fs);
   const defaultAdapters = options.dirijen?.adapters;
   const servicesLayer =
     options.services ??
@@ -75,7 +71,6 @@ export async function createAdapterHarnessManager(
       };
     }).pipe(Effect.provide(servicesLayer)),
   );
-  const entries = new Map<string, HarnessEntry>();
   // Manager-owned Closeable scope: provider disposals are scoped fibers and
   // `dispose()` awaits them before closing, so none outlive the manager.
   const managerScope = await Effect.runPromise(Scope.make());
@@ -85,161 +80,29 @@ export async function createAdapterHarnessManager(
     options.logBuffer?.push({ level, source: 'web', message, ...(data ? { data } : {}) });
   };
 
-  const persist = (record: HarnessStateRecord): void => {
-    store.save({ ...record, updatedAt: Date.now() });
-  };
-
-  const cancelHookError = (reason: string): HttpError => new HttpError(400, 'INVALID_BODY', reason);
-  const stateCancelError = (reason: string): HttpError => new HttpError(409, 'INVALID_STATE', reason);
-
-  const snapshotOf = async (entry: HarnessEntry): Promise<ManagedAdapterSnapshot> => {
-    const adapterInfo: DecoratedAdapterInfo | null =
-      entry.adapter === null
-        ? null
-        : await adapters
-            .get(entry.id)
-            .then((info) => ({ ...info, iconUrls: entry.iconUrls }))
-            .catch(() => null);
-    const description = entry.manifest?.description ?? entry.adapter?.description;
-    return {
-      id: entry.id,
-      displayName: entry.manifest?.displayName ?? entry.adapter?.name ?? formatIdentifierLabel(entry.id),
-      ...(description === undefined ? {} : { description }),
-      version: entry.version,
-      contractVersion: entry.manifest?.contractVersion ?? CONTRACT_VERSION,
-      source: entry.source,
-      sourcePath: entry.sourcePath,
-      enabled: entry.record.enabled,
-      status: managedStatusOf(entry),
-      error: entry.error,
-      iconUrls: entry.iconUrls,
-      settings: entry.record.settings,
-      settingsSchema: entry.manifest?.settingsSchema ?? null,
-      adapterInfo,
-      probe: adapterInfo?.probe ?? entry.probe,
-    };
-  };
-
-  const entryFor = (id: string): HarnessEntry => {
-    const entry = entries.get(id);
-    if (entry === undefined) {
-      throw new HttpError(404, 'ADAPTER_NOT_FOUND', `no managed harness '${id}'`);
-    }
-    return entry;
-  };
-
-  /**
-   * Instantiate `entry` from disk (or use `entry.provided`) and hot-swap it into
-   * core WITHOUT tearing down an existing active adapter or running turns first.
-   */
-  const instantiateAndSwap = async (
-    entry: HarnessEntry,
-    candidateDiscovered: DiscoveredHarness | undefined = entry.discovered,
-  ): Promise<boolean> => {
-    const program = Effect.gen(function* () {
-      const registry = yield* AdapterRegistryService;
-      const adapter =
-        entry.provided ??
-        (candidateDiscovered === undefined
-          ? null
-          : (yield* loadHarnessEffect(candidateDiscovered, entry.record.settings)).adapter);
-      if (adapter === null) {
-        return yield* Effect.fail(new HarnessExportMissingError({ harnessId: entry.id }));
-      }
-      yield* Effect.tryPromise({
-        try: () => registry.register(adapter, { source: entry.source }),
-        catch: (cause) => new HarnessRegisterError({ harnessId: entry.id, cause }),
-      });
-      return adapter;
-    });
-    const exit = await Effect.runPromiseExit(program.pipe(Effect.provide(servicesLayer)));
-    if (Exit.isSuccess(exit)) {
-      entry.adapter = exit.value;
-      entry.error = null;
-      if (entry.record.lastError !== null) {
-        entry.record = { ...entry.record, lastError: null };
-        persist(entry.record);
-      }
-      return true;
-    }
-    const expected = Cause.findErrorOption(exit.cause);
-    if (Option.isSome(expected)) {
-      entry.error = formatHarnessActivationFailure(expected.value);
-      log('warn', `harness '${entry.id}' failed to load`, { error: entry.error });
-      entry.record = { ...entry.record, lastError: entry.error };
-      persist(entry.record);
-      return false;
-    }
-    // A defect is a host/harness bug, not a load failure: log the full cause and
-    // propagate instead of masking it as a persisted validation error.
-    log('error', `harness '${entry.id}' crashed while loading`, {
-      cause: Cause.pretty(exit.cause),
-    });
-    throw Cause.squash(exit.cause);
-  };
-
-  const unload = async (entry: HarnessEntry, unloadOpts: { force?: boolean } = {}): Promise<void> => {
-    if (entry.adapter === null) return;
-    try {
-      await adapters.unregister(entry.id, unloadOpts);
-    } catch (error) {
-      throw new HttpError(
-        409,
-        'ADAPTER_ACTIVE',
-        errorMessage(error),
-        'Interrupt the running turn, or disable with force.',
-      );
-    }
-    entry.adapter = null;
-  };
-
-  const upsertDiscovered = async (discovered: DiscoveredHarness): Promise<HarnessEntry> => {
-    const iconUrls = await computeIconUrls(discovered.id, discovered);
-    const existing = entries.get(discovered.id);
-    if (existing !== undefined && existing.origin === 'discovered') {
-      existing.discovered = discovered;
-      existing.iconUrls = iconUrls;
-      existing.manifest = discovered.manifest;
-      existing.version = discovered.version;
-      existing.sourcePath = discovered.root;
-      return existing;
-    }
-    const record = store.load(discovered.id) ?? defaultRecord(discovered.id);
-    const entry: HarnessEntry = {
-      id: discovered.id,
-      source: discovered.source,
-      sourcePath: discovered.root,
-      origin: 'discovered',
-      discovered,
-      iconUrls,
-      manifest: discovered.manifest,
-      version: discovered.version,
-      record,
-      adapter: null,
-      probe: null,
-      error: record.lastError,
-    };
-    entries.set(discovered.id, entry);
-    return entry;
-  };
-
-  /** Re-discover from the roots and add anything new. */
-  const refreshDiscovery = async (): Promise<DiscoveredHarness[]> => {
-    const discovered = await discoverHarnesses(options.sources, {
-      cwd,
-      noDefaultAdapters: options.noDefaultAdapters ?? false,
-      onDiagnostic: (failure) =>
-        log('warn', 'harness candidate skipped', {
-          reason: failure._tag,
-          detail: formatHarnessDiscoveryFailure(failure),
-        }),
-    });
-    for (const candidate of discovered) await upsertDiscovered(candidate);
-    return discovered;
-  };
-
-  const { validateSettings, installDiscovered } = createManagerInstall({
+  const {
+    entries,
+    persist,
+    cancelHookError,
+    stateCancelError,
+    snapshotOf,
+    entryFor,
+    instantiateAndSwap,
+    unload,
+    upsertDiscovered,
+    refreshDiscovery,
+  } = createManagerState({
     options,
+    fs,
+    store,
+    adapters,
+    servicesLayer,
+    log,
+  });
+
+  const { installDiscovered } = createManagerInstall({
+    options,
+    fs,
     storage,
     store,
     entries,
@@ -254,7 +117,23 @@ export async function createAdapterHarnessManager(
   });
 
   const resolveLocal = (request: AdapterInstallRequest): Promise<DiscoveredHarness> =>
-    resolveLocalHarness(request, cwd);
+    resolveLocalHarness(request, cwd, fs);
+  const { preview, probe } = createManagerProbe({
+    options,
+    entryFor,
+    adapters,
+    snapshotOf,
+    stateCancelError,
+    resolveLocal,
+  });
+  const { updateSettings } = createManagerSettings({
+    options,
+    entryFor,
+    persist,
+    snapshotOf,
+    instantiateAndSwap,
+    cancelHookError,
+  });
 
   const scheduleDisposal = (pluginId: string, task: () => Promise<void>): void => {
     const fiber = Effect.runFork(
@@ -288,14 +167,14 @@ export async function createAdapterHarnessManager(
       // Package installs have no directory under a discovery root; re-resolve them.
       for (const record of store.all()) {
         if (record.packageSpec === null || entries.has(record.id)) continue;
-        const root = await packageRootOf(record.packageSpec, cwd);
+        const root = await packageRootOf(record.packageSpec, cwd, fs);
         if (root === null) {
           log('warn', `harness '${record.id}' package is no longer installed`, {
             packageSpec: record.packageSpec,
           });
           continue;
         }
-        const discovered = await describeHarnessPath(root, 'npm');
+        const discovered = await describeHarnessPath(root, 'npm', undefined, fs);
         if (discovered === null) continue;
         const entry = await upsertDiscovered(discovered);
         entry.record = { ...entry.record, ...record };
@@ -326,38 +205,21 @@ export async function createAdapterHarnessManager(
 
     async readIcon(id, relPath) {
       const entry = entryFor(id);
-      return readContainedIcon(entry.discovered, relPath);
+      return readContainedIcon(entry.discovered, relPath, fs);
     },
 
     registerPluginProvider,
 
-    async preview(request) {
-      const discovered = await resolveLocal(request);
-      const { adapter } = await loadHarness(discovered, request.settings ?? {});
-      const probe = await adapter.probe(undefined).catch(() => null);
-      const description = discovered.manifest?.description;
-      return {
-        id: discovered.id,
-        displayName: discovered.manifest?.displayName ?? adapter.name,
-        ...(description === undefined ? {} : { description }),
-        version: discovered.version,
-        contractVersion: discovered.manifest?.contractVersion ?? CONTRACT_VERSION,
-        tier: adapter.tier,
-        capabilities: adapter.capabilities,
-        probe,
-        settingsSchema: discovered.manifest?.settingsSchema ?? null,
-        source: discovered.root,
-      };
-    },
+    preview,
 
     async install(request) {
-      const target = await classifyInstallSource(request.source, cwd, request.kind);
+      const target = await classifyInstallSource(request.source, cwd, request.kind, fs);
       if (target.kind === 'package') {
-        const root = await packageRootOf(target.specifier, cwd);
+        const root = await packageRootOf(target.specifier, cwd, fs);
         if (root === null) {
           throw new HttpError(404, 'ADAPTER_NOT_FOUND', `package '${target.specifier}' is not installed`);
         }
-        const discovered = await describeHarnessPath(root, 'npm');
+        const discovered = await describeHarnessPath(root, 'npm', undefined, fs);
         if (discovered === null) {
           throw new HttpError(
             400,
@@ -367,7 +229,7 @@ export async function createAdapterHarnessManager(
         }
         return installDiscovered(discovered, request, { packageSpec: target.specifier });
       }
-      const discovered = await describeHarnessPath(target.path, 'user');
+      const discovered = await describeHarnessPath(target.path, 'user', undefined, fs);
       if (discovered === null) {
         throw new HttpError(
           400,
@@ -436,9 +298,12 @@ export async function createAdapterHarnessManager(
           const target = entryFor(resolved.adapterId);
           let nextDiscovered = target.discovered;
           if (target.discovered !== undefined) {
-            const rediscovered = await describeHarnessPath(target.discovered.root, target.source).catch(
-              () => null,
-            );
+            const rediscovered = await describeHarnessPath(
+              target.discovered.root,
+              target.source,
+              undefined,
+              fs,
+            ).catch(() => null);
             if (rediscovered !== null) {
               nextDiscovered = rediscovered;
             }
@@ -455,7 +320,7 @@ export async function createAdapterHarnessManager(
           }
           if (nextDiscovered !== undefined) {
             target.discovered = nextDiscovered;
-            target.iconUrls = await computeIconUrls(target.id, nextDiscovered);
+            target.iconUrls = await computeIconUrls(target.id, nextDiscovered, fs);
             target.manifest = nextDiscovered.manifest;
             target.version = nextDiscovered.version;
           }
@@ -469,66 +334,9 @@ export async function createAdapterHarnessManager(
       return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
     },
 
-    async probe(id) {
-      entryFor(id);
-      const after = await executeHookedOperation({
-        hooks: options.hooks,
-        beforeHook: 'adapter.beforeProbe',
-        afterHook: 'adapter.afterProbe',
-        cancelError: stateCancelError,
-        input: { adapterId: id },
-        async run(resolved) {
-          const target = entryFor(resolved.adapterId);
-          if (target.adapter === null) {
-            throw new HttpError(409, 'ADAPTER_DISABLED', `harness '${target.id}' is not loaded`);
-          }
-          target.probe = await adapters.refresh(target.id).then((info) => info.probe);
-          const snapshot = await snapshotOf(target);
-          return {
-            result: snapshot,
-            afterPayload: { adapter: snapshot, restartRequired: false as const },
-          };
-        },
-      });
-      return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
-    },
+    probe,
 
-    async updateSettings(id, settings) {
-      entryFor(id);
-      const after = await executeHookedOperation({
-        hooks: options.hooks,
-        beforeHook: 'adapter.beforeUpdateSettings',
-        afterHook: 'adapter.afterUpdateSettings',
-        cancelError: cancelHookError,
-        input: { adapterId: id, settings },
-        async run(resolved) {
-          const target = entryFor(resolved.adapterId);
-          const validated = validateSettings(target.manifest, resolved.settings);
-          const previousRecord = target.record;
-          target.record = { ...target.record, settings: validated };
-          if (target.record.enabled) {
-            const swapped = await instantiateAndSwap(target);
-            if (!swapped) {
-              // Keep the running adapter and last known-good settings intact if reload fails.
-              target.record = { ...previousRecord, lastError: target.error };
-              persist(target.record);
-              const snapshot = await snapshotOf(target);
-              return {
-                result: snapshot,
-                afterPayload: { adapter: snapshot, restartRequired: false as const },
-              };
-            }
-          }
-          persist(target.record);
-          const snapshot = await snapshotOf(target);
-          return {
-            result: snapshot,
-            afterPayload: { adapter: snapshot, restartRequired: false as const },
-          };
-        },
-      });
-      return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
-    },
+    updateSettings,
 
     async uninstall(id) {
       const target = entryFor(id);

@@ -1,3 +1,4 @@
+import type { FileSystem } from '@dirijen/platform/fs';
 import type { AdapterInfo, Dirijen } from '@dirijen/protocol';
 import type {
   AdapterIconUrls,
@@ -33,6 +34,8 @@ export interface AdapterHarnessManagerOptions {
   readonly storage?: HarnessStoragePort;
   /** Overridable lifecycle store for tests. */
   readonly store?: HarnessLifecycleStore;
+  /** Injectable filesystem port; defaults to the platform Node/Bun binding. */
+  readonly fs?: FileSystem;
   /**
    * Complete override for the control-plane ports. When omitted, a Layer is
    * built from `store`/`storage`/`adapters` (or their defaults).
