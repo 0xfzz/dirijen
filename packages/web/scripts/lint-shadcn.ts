@@ -72,6 +72,16 @@ const MAX_SHADOW_TOKENS = 5;
 const INSET_HIGHLIGHT_RE = /inset[^;{}]*rgba\(\s*255\s*,\s*255\s*,\s*255/;
 /** `animate-pulse` is reserved for Skeleton; status liveness uses the halo ring. */
 const PULSE_ALLOWED_FILES = new Set(['skeleton.tsx']);
+/** Explicit mono variants are the only places raw font-family utilities remain. */
+const RAW_FONT_FAMILY_ALLOWED_FILES = new Set([
+  'packages/web-sdk/src/ui/components/ui/badge.tsx',
+  'packages/web-sdk/src/ui/components/ui/textarea.tsx',
+]);
+/** 11px is reserved for keyboard keycaps and dense diff tables. */
+const RAW_2XS_ALLOWED_FILES = new Set([
+  'packages/web-sdk/src/ui/components/ui/kbd.tsx',
+  'packages/web/src/client/git/diff-tables.tsx',
+]);
 /** Shadow utilities retired in favour of the single `--elev-*` ladder. */
 const LEGACY_SHADOW_UTILITIES = [
   'shadow-card',
@@ -713,6 +723,7 @@ export function validateDesignContract(
   const reusableDir = dirname(uiDir);
   for (const file of sourceFiles) {
     const relPath = relative(rootDir, file);
+    const normalizedFile = file.replace(/\\/g, '/');
     const inUiPrimitive = file.startsWith(`${uiDir}/`);
     const inSharedComponent = file.startsWith(`${reusableDir}/`);
     const inSdkUiSource = sdkRoot !== undefined && file.startsWith(join(sdkRoot, 'src', 'ui'));
@@ -788,6 +799,63 @@ export function validateDesignContract(
           rule: 'design/ui-type-tokens',
           message:
             'UI files must use text-ui-* tokens instead of raw text-xs/sm/base/lg/xl/2xl/3xl/4xl classes.',
+        });
+      }
+      const familyMatch = /(?:^|[\s"'`:])font-(sans|mono)(?=$|[\s"'`:])/.exec(line);
+      if (
+        familyMatch !== null &&
+        ![...RAW_FONT_FAMILY_ALLOWED_FILES].some((allowed) => normalizedFile.endsWith(allowed))
+      ) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/typography-family',
+          message:
+            'Raw font-sans/font-mono is disallowed; use a semantic type-* role or an explicit primitive mono variant.',
+        });
+      }
+      if (/(?:^|[\s"'`:])leading-[^\s"'`:]+/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/typography-leading',
+          message: 'Raw leading-* utilities are disallowed; use a semantic type-* role.',
+        });
+      }
+      if (/(?:^|[\s"'`:])tracking-(?:tight|wide|wider|normal)(?=$|[\s"'`:])/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/typography-tracking',
+          message: 'Raw tracking-* utilities are disallowed; use a semantic type-* role.',
+        });
+      }
+      if (/(?:^|[\s"'`:])uppercase(?=$|[\s"'`:])/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/typography-case',
+          message: 'Raw uppercase is disallowed; use type-overline or another semantic type-* role.',
+        });
+      }
+      if (/(?:^|[\s"'`:])font-bold(?=$|[\s"'`:])/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/typography-weight',
+          message: 'font-bold is disallowed; use a semantic type-* role (max weight 600).',
+        });
+      }
+      if (
+        /(?:^|[\s"'`:])text-ui-2xs(?=$|[\s"'`:])/.test(line) &&
+        ![...RAW_2XS_ALLOWED_FILES].some((allowed) => normalizedFile.endsWith(allowed))
+      ) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/typography-2xs-exception',
+          message:
+            'text-ui-2xs is reserved for Kbd and dense diff tables; use type-caption/type-body or another role.',
         });
       }
       if (

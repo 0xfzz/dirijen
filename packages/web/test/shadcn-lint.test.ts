@@ -148,7 +148,7 @@ test('design contract catches sub-floor type, shadow sprawl, inset highlights, p
   await writeFile(
     join(uiDir, 'bad.tsx'),
     `export function Bad() {
-  return <div data-slot="bad" className="bg-popover text-[10px] text-sm active:scale-95 active:translate-y-[1px] shadow-panel animate-pulse backdrop-blur-md" />;
+  return <div data-slot="bad" className="bg-popover text-[10px] text-sm active:scale-95 active:translate-y-[1px] shadow-panel animate-pulse backdrop-blur-md font-mono text-ui-2xs leading-snug tracking-wide uppercase font-bold" />;
 }`,
   );
 
@@ -161,6 +161,12 @@ test('design contract catches sub-floor type, shadow sprawl, inset highlights, p
   assert.ok(rules.has('design/pulse-owner'));
   assert.ok(rules.has('design/no-blur-surface'));
   assert.ok(rules.has('design/ui-type-tokens'));
+  assert.ok(rules.has('design/typography-family'));
+  assert.ok(rules.has('design/typography-leading'));
+  assert.ok(rules.has('design/typography-tracking'));
+  assert.ok(rules.has('design/typography-case'));
+  assert.ok(rules.has('design/typography-weight'));
+  assert.ok(rules.has('design/typography-2xs-exception'));
 });
 
 test('oxlintrc override file paths all exist (no stale lint exceptions)', async () => {
