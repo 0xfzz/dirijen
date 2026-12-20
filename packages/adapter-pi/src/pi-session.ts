@@ -9,7 +9,8 @@ import {
   isRecord,
   num,
   str,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
+import { errorMessage } from '@dirijen/protocol';
 import {
   type AdapterCtx,
   type AgentEvent,
@@ -96,10 +97,7 @@ export async function openPiSession(
   } catch (error) {
     await rpc.close();
     if (launch.resume) {
-      const classified = classifyResumeError(
-        error instanceof Error ? error.message : String(error),
-        launch.resume,
-      );
+      const classified = classifyResumeError(errorMessage(error), launch.resume);
       if (classified) throw classified;
     }
     throw error;
@@ -261,7 +259,7 @@ export async function openPiSession(
         ...(tokensAfter !== undefined ? { tokensAfter } : {}),
       };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       yield { type: 'compaction', status: 'failed' };
       yield {
         type: 'error',
@@ -439,7 +437,7 @@ export async function openPiSession(
       const done = rpc
         .request('bash', { command })
         .then((res) => ({ ok: true as const, data: isRecord(res) ? res : {} }))
-        .catch((err) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }));
+        .catch((err) => ({ ok: false as const, error: errorMessage(err) }));
 
       let settled = false;
       void done.then(() => {

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createEventQueue } from '@dirijen/adapter-utils';
+import { createEventQueue } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import type { AgentEvent, AttentionOutcome, RunOptions } from '@dirijen/protocol/adapter';
 import fc from 'fast-check';

@@ -22,7 +22,7 @@ import type {
   PermissionsSpec,
   ProbeAuthSpec,
   ProbeSpec,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
 import type { AgentEventType, Command, McpServerStatus, QuotaWindow, Usage } from '@dirijen/protocol/adapter';
 
 export type {

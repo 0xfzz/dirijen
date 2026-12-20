@@ -11,7 +11,18 @@
  * Returns `undefined` for any missing link rather than throwing, because harness
  * output is untrusted JSON and a missing field is a normal event.
  */
+
 import { isRecord } from '@dirijen/protocol';
+import * as v from 'valibot';
+
+export const jsonObjectSchema = v.pipe(
+  v.unknown(),
+  v.check(
+    (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+    'expected a JSON object',
+  ),
+  v.transform((value) => value as Record<string, unknown>),
+);
 
 export { isRecord };
 

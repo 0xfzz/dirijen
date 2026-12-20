@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { truncateText } from '@dirijen/exec';
 import {
   type AdapterInfo,
   type AgentAdapter,
@@ -21,7 +22,6 @@ import {
   installSkills,
   relativeAge,
   renderTranscript,
-  truncateChars,
 } from '../src/cli/commands.ts';
 import { loadWrappers, wrapperSpecifiers } from '../src/cli/wrappers.ts';
 import { runConformance } from '../src/conformance/suite.ts';
@@ -217,10 +217,10 @@ test('property: assistantText joins only top-level assistant text blocks in orde
   );
 });
 
-test('property: truncateChars never exceeds max length for positive bounds', () => {
+test('property: truncateText never exceeds max length for positive bounds', () => {
   fc.assert(
     fc.property(fc.string({ maxLength: 60 }), fc.integer({ min: -5, max: 70 }), (text, max) => {
-      const result = truncateChars(text, max);
+      const result = truncateText(text, max);
       if (max <= 0) {
         assert.equal(result, '');
       } else if (text.length <= max) {

@@ -3,7 +3,7 @@
  * turns (`transport.ts`) and long-lived sessions (`session.ts`).
  */
 
-import { createEventQueue, type EventQueue, isRecord, obj } from '@dirijen/adapter-utils';
+import { createEventQueue, type EventQueue, isRecord, obj } from '@dirijen/harness-kit';
 import type {
   AdapterCtx,
   AgentEvent,
@@ -423,17 +423,9 @@ async function waitForEvent(
   signal: AbortSignal | undefined,
   ms: number,
 ): Promise<void> {
-  const controller = new AbortController();
-  const onAbort = (): void => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(onAbort, Math.max(0, ms));
-  timer.unref();
-  try {
-    await queue.wait(controller.signal);
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
-  }
+  const timeout = AbortSignal.timeout(Math.max(0, ms));
+  const waitSignal = signal !== undefined ? AbortSignal.any([signal, timeout]) : timeout;
+  await queue.wait(waitSignal);
 }
 
 /** Send `session/prompt` and yield events via the wake-based queue until the turn completes. */

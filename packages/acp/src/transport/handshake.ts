@@ -7,7 +7,8 @@
  * and each rule is refused in one place.
  */
 
-import { classifyResumeError } from '@dirijen/adapter-utils';
+import { classifyResumeError } from '@dirijen/harness-kit';
+import { errorMessage } from '@dirijen/protocol';
 import type {
   AgentEvent,
   ConfigOption,
@@ -87,7 +88,7 @@ export interface EstablishedSession {
   effortUnsupported?: boolean;
 }
 
-const errorMessage = (reply: RpcMessage): string =>
+const replyErrorMessage = (reply: RpcMessage): string =>
   String(asRecord(reply.error)?.['message'] ?? JSON.stringify(reply.error));
 
 /** A transport the agent did not advertise MUST NOT be sent: stdio is the baseline. */
@@ -147,7 +148,7 @@ async function openSession(
     }
     const reply = await rpc.request(method, { sessionId: opts.resume, cwd: opts.cwd, mcpServers });
     if (reply.error !== undefined) {
-      const classified = classifyResumeError(errorMessage(reply), opts.resume);
+      const classified = classifyResumeError(replyErrorMessage(reply), opts.resume);
       if (classified) throw classified;
     }
     return reply;
@@ -183,7 +184,7 @@ export async function applyModel(
   if (reply.error !== undefined) {
     throw new ModelError(
       'MODEL_REJECTED',
-      `the harness rejected model '${opts.model}': ${errorMessage(reply)}`,
+      `the harness rejected model '${opts.model}': ${replyErrorMessage(reply)}`,
     );
   }
   return reply.result;
@@ -211,7 +212,7 @@ export async function applyEffort(
   if (reply.error !== undefined) {
     throw new DirijenError(
       'ADAPTER_FAILED',
-      `the harness rejected thinking/effort level '${effort}': ${errorMessage(reply)}`,
+      `the harness rejected thinking/effort level '${effort}': ${replyErrorMessage(reply)}`,
     );
   }
   return reply.result;
@@ -259,7 +260,10 @@ export async function applyMode(
   }
   const reply = await rpc.request(set.method, set.params({ session: sessionId, mode: modeId }));
   if (reply.error !== undefined) {
-    throw new DirijenError('ADAPTER_FAILED', `the harness rejected mode '${modeId}': ${errorMessage(reply)}`);
+    throw new DirijenError(
+      'ADAPTER_FAILED',
+      `the harness rejected mode '${modeId}': ${replyErrorMessage(reply)}`,
+    );
   }
 }
 
@@ -337,28 +341,16 @@ function handshakeFailureToError(error: AcpHandshakeFailure): Error {
   switch (error._tag) {
     case 'AcpHandshakeError':
       if (error.cause instanceof DirijenError) return error.cause;
-      return new DirijenError(
-        'ADAPTER_FAILED',
-        error.cause instanceof Error ? error.cause.message : String(error.cause),
-      );
+      return new DirijenError('ADAPTER_FAILED', errorMessage(error.cause));
     case 'AcpResumeError':
       if (error.cause instanceof DirijenError) return error.cause;
-      return new DirijenError(
-        'ADAPTER_FAILED',
-        error.cause instanceof Error ? error.cause.message : String(error.cause),
-      );
+      return new DirijenError('ADAPTER_FAILED', errorMessage(error.cause));
     case 'AcpModelUnsupportedError':
       if (error.cause instanceof ModelError) return error.cause;
-      return new ModelError(
-        'MODEL_UNSUPPORTED',
-        error.cause instanceof Error ? error.cause.message : String(error.cause),
-      );
+      return new ModelError('MODEL_UNSUPPORTED', errorMessage(error.cause));
     case 'AcpModelRejectedError':
       if (error.cause instanceof ModelError) return error.cause;
-      return new ModelError(
-        'MODEL_REJECTED',
-        error.cause instanceof Error ? error.cause.message : String(error.cause),
-      );
+      return new ModelError('MODEL_REJECTED', errorMessage(error.cause));
   }
 }
 

@@ -2,7 +2,6 @@
  * OpenCode MCP config discovery (`opencode.json` / `opencode.jsonc`, user + project).
  */
 
-import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   type AdapterIntegrationMethods,
@@ -14,6 +13,7 @@ import {
   resolveHomeDir,
   updateJsonConfigObject,
 } from '@dirijen/exec';
+import { stat } from '@dirijen/platform/fs';
 import { type McpServerSpec, type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
 
 async function readScopeConfigs(dir: string, scope: string): Promise<McpServerStatus[]> {

@@ -44,7 +44,7 @@ await dirijen.close();
 |---|---|
 | **`@dirijen/protocol`** | the protocol: the pure contract — types, constants, errors, pure helpers; zero deps, zero I/O |
 | `@dirijen/platform` | concrete `createCtx`, `SqlDriver`, and runtime-portable SQLite drivers |
-| `@dirijen/adapter-utils` | shared helper utilities and `BaseSpec` types for wrappers and toolkits |
+| `@dirijen/harness-kit` | shared helper utilities and `BaseSpec` types for wrappers and toolkits |
 | `@dirijen/runtime` | the harness-agnostic engine (`createDirijen`, sessions, FSM, bus, attention, policy, transcript, store, recall) |
 | `@dirijen/coordination` | composable multi-agent coordination primitives |
 | `@dirijen/exec` | wrapper-side toolkit and `defineExecAdapter` builder for stdio/NDJSON CLIs |
@@ -88,7 +88,7 @@ or a client.
 | **T2** | a **hand-written adapter** (`defineAdapter`) | `adapter-example` |
 
 The protocol exposes only `@dirijen/protocol/adapter` to wrapper authors (with
-`@dirijen/adapter-utils`, `@dirijen/exec`, `@dirijen/acp`, and `@dirijen/platform` sitting alongside as
+`@dirijen/harness-kit`, `@dirijen/exec`, `@dirijen/acp`, and `@dirijen/platform` sitting alongside as
 optional toolkits/bindings). Everything specific to a harness lives in its
 wrapper and nowhere else, and tests enforce that.
 

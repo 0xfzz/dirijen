@@ -6,7 +6,7 @@
  * decoded as UTF-8 chunks and split strictly on `\n` (stripping optional `\r`).
  */
 
-import { readLfLines, startJsonRpcStdioTransport, str } from '@dirijen/adapter-utils';
+import { readLfLines, startJsonRpcStdioTransport, str } from '@dirijen/harness-kit';
 import { type AdapterCtx, DirijenError } from '@dirijen/protocol/adapter';
 
 export { readLfLines };

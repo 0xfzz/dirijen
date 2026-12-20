@@ -10,11 +10,13 @@
  * Legacy v1 (`{ info: { role, time, modelID }, parts }`) is kept as a fallback
  * for exports created before v2.
  */
-import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
+
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRecord, num, pageNewestFirst } from '@dirijen/exec';
-import { createCtx } from '@dirijen/platform';
+import { createCtx, readJsonFile } from '@dirijen/platform';
+import { mkdtemp, open, rm } from '@dirijen/platform/fs';
+import { toError } from '@dirijen/protocol';
 import type {
   AdapterCtx,
   Block,
@@ -276,10 +278,10 @@ export async function readOpencodeHistory(opts: ReadOpencodeHistoryOptions): Pro
     if (status !== 0) {
       throw new Error(`opencode session export failed (exit status ${status})`);
     }
-    const doc: unknown = JSON.parse(await readFile(file, 'utf8'));
+    const doc: unknown = await readJsonFile<unknown>(file);
     return pageNewestFirst(messagesFromExport(doc, opts.nativeId), opts.cursor, opts.limit);
   } catch (caught) {
-    throw caught instanceof Error ? caught : new Error(String(caught));
+    throw toError(caught);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

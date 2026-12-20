@@ -7,9 +7,10 @@
  * session's title is its first prompt (`type:"last-prompt"`, field `lastPrompt`),
  * else its first user text block, else its `summary` line on older builds.
  */
-import { type FileHandle, open, readdir, stat } from 'node:fs/promises';
+
 import { join } from 'node:path';
 import { extractTextBlocks, isRecord, resolveConfigDir, truncateSessionTitle } from '@dirijen/exec';
+import { type FileHandle, open, readdir, stat } from '@dirijen/platform/fs';
 import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
 
 /** How much of a transcript is read to find its title. Titles are near the top. */

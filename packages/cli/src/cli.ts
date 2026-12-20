@@ -14,6 +14,7 @@
  * at all — and read-only ones work while another process holds the state lock.
  */
 import { resolve } from 'node:path';
+import { errorMessage } from '@dirijen/protocol';
 import { createDirijen, createDirijenReadOnly } from '@dirijen/runtime';
 import { parseArgs } from './cli/args.ts';
 import { type CliContext, COMMANDS, HELP } from './cli/commands.ts';
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   process.stderr.write(`dirijen: ${message}\n`);
   process.exitCode = 1;
 });

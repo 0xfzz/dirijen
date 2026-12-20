@@ -411,12 +411,12 @@ test('loadReadOnlyAdapters — discovers valid adapters and skips examples', asy
   const root = await mkdtemp(join(tmpdir(), 'dirijen-ro-adapters-'));
   try {
     const adapterDir = join(root, 'packages', 'adapter-synthetic');
-    const exampleDir = join(root, 'packages', 'adapter-example');
+    const exampleDir = join(root, 'packages', 'adapter-flagged-example');
     await mkdir(adapterDir, { recursive: true });
     await mkdir(exampleDir, { recursive: true });
     await writeFile(
       join(adapterDir, 'package.json'),
-      JSON.stringify({ name: '@dirijen/adapter-synthetic', main: './index.mjs' }),
+      JSON.stringify({ name: '@example/harness-synthetic', main: './index.mjs' }),
       'utf8',
     );
     await writeFile(
@@ -436,7 +436,7 @@ test('loadReadOnlyAdapters — discovers valid adapters and skips examples', asy
     );
     await writeFile(
       join(exampleDir, 'package.json'),
-      JSON.stringify({ name: '@dirijen/adapter-example', dirijenExample: true, main: './index.mjs' }),
+      JSON.stringify({ name: '@example/harness-flagged-example', dirijenExample: true, main: './index.mjs' }),
       'utf8',
     );
     await writeFile(join(exampleDir, 'index.mjs'), 'throw new Error("should not load example");\n', 'utf8');
@@ -444,7 +444,7 @@ test('loadReadOnlyAdapters — discovers valid adapters and skips examples', asy
     const loaded = await loadReadOnlyAdapters({ cwd: root, home: root, cliEntryPath: join(root, 'cli.ts') });
     assert.ok(loaded.some((a) => a.id === 'synthetic-ro'));
     assert.equal(
-      loaded.some((a) => a.id === 'example'),
+      loaded.some((a) => a.id === 'flagged-example'),
       false,
     );
   } finally {

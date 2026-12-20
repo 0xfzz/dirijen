@@ -1,6 +1,6 @@
 /** Reading models out of an ACP handshake. */
 
-import { uniqueModels } from '@dirijen/adapter-utils';
+import { uniqueModels } from '@dirijen/harness-kit';
 import type { Model } from '@dirijen/protocol/adapter';
 import type { ModelSessionSpec } from './spec.ts';
 

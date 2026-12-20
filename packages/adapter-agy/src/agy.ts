@@ -36,7 +36,7 @@ import {
   resolveHomeDir,
   sanitizeAuthLabel,
   str,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
 import type {
   AgentEvent,
   AttentionOption,

@@ -91,13 +91,28 @@ export function extractTextBlocks(blocks: unknown, separator = '\n'): string | u
   return parts.length > 0 ? parts.join(separator) : undefined;
 }
 
+export interface TruncateOptions {
+  readonly ellipsis?: string;
+  /** When the suffix itself would exceed `maxLen`, prefer a plain prefix (session titles). */
+  readonly preferPrefixWhenTight?: boolean;
+}
+
+/** Cap text at `maxLen` characters, optionally ending the cut with an ellipsis. */
+export function truncateText(text: string, maxLen: number, opts: TruncateOptions = {}): string {
+  if (maxLen <= 0) return '';
+  if (text.length <= maxLen) return text;
+  const suffix = opts.ellipsis ?? '…';
+  if (maxLen <= suffix.length) {
+    return opts.preferPrefixWhenTight === true ? text.slice(0, maxLen) : suffix.slice(0, maxLen);
+  }
+  return `${text.slice(0, maxLen - suffix.length)}${suffix}`;
+}
+
 /** Collapse whitespace and cap a session title at `maxLen` characters (default 80) with `...`. */
 export function truncateSessionTitle(text: string | undefined, maxLen = 80): string | undefined {
   const normalized = (text ?? '').trim().replace(/\s+/g, ' ');
   if (normalized === '') return undefined;
-  if (normalized.length <= maxLen) return normalized;
-  if (maxLen <= 3) return normalized.slice(0, Math.max(0, maxLen));
-  return `${normalized.slice(0, maxLen - 3)}...`;
+  return truncateText(normalized, maxLen, { ellipsis: '...', preferPrefixWhenTight: true });
 }
 
 /**

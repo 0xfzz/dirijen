@@ -26,6 +26,7 @@
     "@dirijen/protocol": "*",
     "@dirijen/coordination": "*",
     "@dirijen/exec": "*",
+    "@dirijen/platform": "*",
     "@dirijen/runtime": "*"
   },
   "devDependencies": {

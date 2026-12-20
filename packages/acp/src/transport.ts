@@ -127,7 +127,8 @@ export function markersOf(harness: {
  */
 export async function waitForUnwind(promise: Promise<RpcMessage> | undefined, ms: number): Promise<void> {
   if (!promise) return;
-  let timer: NodeJS.Timeout | undefined;
+  const timeout = AbortSignal.timeout(ms);
+  let onTimeout: (() => void) | undefined;
   try {
     await Promise.race([
       promise.then(
@@ -135,12 +136,13 @@ export async function waitForUnwind(promise: Promise<RpcMessage> | undefined, ms
         () => undefined,
       ),
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, ms);
-        timer.unref();
+        onTimeout = () => resolve();
+        if (timeout.aborted) onTimeout();
+        else timeout.addEventListener('abort', onTimeout, { once: true });
       }),
     ]);
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    if (onTimeout !== undefined) timeout.removeEventListener('abort', onTimeout);
   }
 }
 

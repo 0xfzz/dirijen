@@ -1,8 +1,9 @@
 /**
  * Pi's own persisted transcript, paged newest-first for `readNativeHistory`.
  */
-import { readFile } from 'node:fs/promises';
-import { extractTextBlocks, isRecord, num, pageNewestFirst, str } from '@dirijen/adapter-utils';
+
+import { extractTextBlocks, isRecord, num, pageNewestFirst, str } from '@dirijen/harness-kit';
+import { readFile } from '@dirijen/platform/fs';
 import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { extractContentText, toolKindFor, toolLocationsFor, usageFromPi } from './pi-events.ts';
 import { findPiSessionFile } from './pi-sessions.ts';

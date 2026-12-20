@@ -17,7 +17,7 @@
       "name": "@dirijen/acp",
       "version": "0.1.0",
       "dependencies": {
-        "@dirijen/adapter-utils": "*",
+        "@dirijen/harness-kit": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
         "effect": "4.2.1",
@@ -33,7 +33,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@dirijen/acp": "*",
-        "@dirijen/adapter-utils": "*",
+        "@dirijen/harness-kit": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
       },
@@ -48,6 +48,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@dirijen/exec": "*",
+        "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
       },
       "devDependencies": {
@@ -100,24 +101,12 @@
       "name": "@dirijen/adapter-pi",
       "version": "0.1.0",
       "dependencies": {
-        "@dirijen/adapter-utils": "*",
+        "@dirijen/harness-kit": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
-        "fast-check": "^4.11.0",
-        "typescript": "^7.1.2",
-      },
-    },
-    "packages/adapter-utils": {
-      "name": "@dirijen/adapter-utils",
-      "version": "0.1.0",
-      "dependencies": {
-        "@dirijen/platform": "*",
-        "@dirijen/protocol": "*",
-      },
-      "devDependencies": {
         "fast-check": "^4.11.0",
         "typescript": "^7.1.2",
       },
@@ -131,6 +120,7 @@
       "dependencies": {
         "@dirijen/coordination": "*",
         "@dirijen/exec": "*",
+        "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
         "@dirijen/runtime": "*",
       },
@@ -145,10 +135,11 @@
       "dependencies": {
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
+        "@dirijen/runtime": "*",
         "effect": "4.2.1",
+        "valibot": "^1.5.0",
       },
       "devDependencies": {
-        "@dirijen/runtime": "*",
         "fast-check": "^4.11.0",
         "typescript": "^7.1.2",
       },
@@ -157,13 +148,26 @@
       "name": "@dirijen/exec",
       "version": "0.1.0",
       "dependencies": {
-        "@dirijen/adapter-utils": "*",
+        "@dirijen/harness-kit": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
         "effect": "4.2.1",
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
+        "fast-check": "^4.11.0",
+        "typescript": "^7.1.2",
+      },
+    },
+    "packages/harness-kit": {
+      "name": "@dirijen/harness-kit",
+      "version": "0.1.0",
+      "dependencies": {
+        "@dirijen/platform": "*",
+        "@dirijen/protocol": "*",
+        "valibot": "^1.5.0",
+      },
+      "devDependencies": {
         "fast-check": "^4.11.0",
         "typescript": "^7.1.2",
       },
@@ -177,6 +181,21 @@
       "devDependencies": {
         "fast-check": "^4.11.0",
         "typescript": "^7.1.2",
+      },
+    },
+    "packages/plugin-annotation": {
+      "name": "@dirijen/plugin-annotation",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "@phosphor-icons/react": "^2.1.10",
+        "@types/react": "^19",
+        "typescript": "^7.1.2",
+      },
+      "peerDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
       },
     },
     "packages/protocol": {
@@ -193,9 +212,10 @@
       "dependencies": {
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
+        "effect": "4.2.1",
+        "valibot": "^1.5.0",
       },
       "devDependencies": {
-        "@dirijen/adapter-example": "*",
         "fast-check": "^4.11.0",
         "typescript": "^7.1.2",
       },
@@ -237,13 +257,6 @@
         "tailwindcss": "^4.3.5",
         "typescript": "^7.1.2",
       },
-      "optionalDependencies": {
-        "@dirijen/adapter-agy": "*",
-        "@dirijen/adapter-claude": "*",
-        "@dirijen/adapter-codex": "*",
-        "@dirijen/adapter-opencode": "*",
-        "@dirijen/adapter-pi": "*",
-      },
     },
     "packages/web-sdk": {
       "name": "@dirijen/web-sdk",
@@ -251,6 +264,7 @@
       "dependencies": {
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
+        "@dirijen/runtime": "*",
         "@radix-ui/react-dropdown-menu": "^2.2.1",
         "@radix-ui/react-scroll-area": "^1.4.0",
         "@radix-ui/react-separator": "^1.2.0",
@@ -332,10 +346,31 @@
         "react-dom": "^19.0.0",
       },
     },
+    "plugins/virtual-android": {
+      "name": "@dirijen-plugins/virtual-android",
+      "version": "0.1.0",
+      "dependencies": {
+        "@dirijen/platform": "*",
+        "@dirijen/plugin-annotation": "*",
+        "hono": "^4.13.23",
+      },
+      "devDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "@phosphor-icons/react": "^2.1.10",
+        "typescript": "^7.1.2",
+      },
+      "peerDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+      },
+    },
     "plugins/virtual-browser": {
       "name": "@dirijen-plugins/virtual-browser",
       "version": "0.1.0",
       "dependencies": {
+        "@dirijen/platform": "*",
+        "@dirijen/plugin-annotation": "*",
         "hono": "^4.13.23",
       },
       "devDependencies": {
@@ -381,6 +416,8 @@
 
     "@dirijen-plugins/quick-prompt": ["@dirijen-plugins/quick-prompt@workspace:plugins/quick-prompt"],
 
+    "@dirijen-plugins/virtual-android": ["@dirijen-plugins/virtual-android@workspace:plugins/virtual-android"],
+
     "@dirijen-plugins/virtual-browser": ["@dirijen-plugins/virtual-browser@workspace:plugins/virtual-browser"],
 
     "@dirijen/acp": ["@dirijen/acp@workspace:packages/acp"],
@@ -397,15 +434,17 @@
 
     "@dirijen/adapter-pi": ["@dirijen/adapter-pi@workspace:packages/adapter-pi"],
 
-    "@dirijen/adapter-utils": ["@dirijen/adapter-utils@workspace:packages/adapter-utils"],
-
     "@dirijen/cli": ["@dirijen/cli@workspace:packages/cli"],
 
     "@dirijen/coordination": ["@dirijen/coordination@workspace:packages/coordination"],
 
     "@dirijen/exec": ["@dirijen/exec@workspace:packages/exec"],
 
+    "@dirijen/harness-kit": ["@dirijen/harness-kit@workspace:packages/harness-kit"],
+
     "@dirijen/platform": ["@dirijen/platform@workspace:packages/platform"],
+
+    "@dirijen/plugin-annotation": ["@dirijen/plugin-annotation@workspace:packages/plugin-annotation"],
 
     "@dirijen/protocol": ["@dirijen/protocol@workspace:packages/protocol"],
 

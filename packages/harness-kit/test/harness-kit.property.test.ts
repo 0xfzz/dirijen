@@ -1,5 +1,5 @@
 /**
- * Property-based & exhaustive edge-case tests for `@dirijen/adapter-utils` using `fast-check`.
+ * Property-based & exhaustive edge-case tests for `@dirijen/harness-kit` using `fast-check`.
  *
  * Covers:
  * - `common/capabilities.ts` (`capabilitiesFor`, `attentionFor`)
@@ -62,7 +62,7 @@ function expectInstalled(result: ProbeResult): Extract<ProbeResult, { installed:
 }
 
 async function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
-  const dir = await mkdtemp(join(tmpdir(), 'dirijen-adapter-utils-fc-'));
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-harness-kit-fc-'));
   try {
     await fn(dir);
   } finally {

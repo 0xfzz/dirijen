@@ -13,10 +13,12 @@
  * ask the context to load wrappers first; every other
  * context method is only ever called when a command actually needs it.
  */
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { truncateText } from '@dirijen/exec';
+import { copyFile, mkdir, stat } from '@dirijen/platform/fs';
 import {
   ATTENTION_KINDS,
   type AttentionKind,
@@ -126,13 +128,6 @@ function parseCount(flag: string, value: string | undefined): number | undefined
   return count;
 }
 
-/** Truncate to at most `max` characters, marking the cut with an ellipsis. */
-export function truncateChars(text: string, max: number): string {
-  if (max <= 0) return '';
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1)}…`;
-}
-
 /** A short relative age for a millisecond timestamp: `just now`, `5m ago`, … */
 export function relativeAge(updatedAt: number, now: number = Date.now()): string {
   const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
@@ -165,7 +160,7 @@ function toolTarget(block: ToolCallBlock): string | undefined {
   if (location?.path)
     return location.line !== undefined ? `${location.path}:${location.line}` : location.path;
   const input = block.input;
-  if (typeof input === 'string' && input.trim()) return truncateChars(input.replace(/\s+/g, ' ').trim(), 80);
+  if (typeof input === 'string' && input.trim()) return truncateText(input.replace(/\s+/g, ' ').trim(), 80);
   if (input && typeof input === 'object' && !Array.isArray(input)) {
     const record = input as Record<string, unknown>;
     for (const key of [
@@ -194,7 +189,7 @@ function compactToolLine(block: ToolCallBlock): string {
   const target = toolTarget(block);
   const head = target ? `${block.name}(${target})` : block.name;
   const output = block.output ?? (typeof block.result === 'string' ? block.result : undefined);
-  const shown = output ? ` ${truncateChars(output.replace(/\s+/g, ' ').trim(), 200)}` : '';
+  const shown = output ? ` ${truncateText(output.replace(/\s+/g, ' ').trim(), 200)}` : '';
   return `${head} -> ${block.status}${shown}`;
 }
 
@@ -484,7 +479,7 @@ const read: Command = (ctx) => {
         ...(maxTokens !== undefined ? { maxTokens } : {}),
       });
       if (format === 'json') return printJson(ctx, view);
-      const output = maxChars !== undefined ? truncateChars(view.markdown, maxChars) : view.markdown;
+      const output = maxChars !== undefined ? truncateText(view.markdown, maxChars) : view.markdown;
       if (output.trim() === '') return ctx.out('');
       ctx.out(output);
     });
@@ -498,7 +493,7 @@ const read: Command = (ctx) => {
         ...(maxChars !== undefined ? { maxChars } : {}),
       });
       if (format === 'json') return printJson(ctx, digest);
-      return ctx.out(maxChars !== undefined ? truncateChars(digest.markdown, maxChars) : digest.markdown);
+      return ctx.out(maxChars !== undefined ? truncateText(digest.markdown, maxChars) : digest.markdown);
     }
     let messages = await dirijen.sessions.messages(id, tail !== undefined ? { limit: tail } : undefined);
     if (messages.length === 0 && typeof dirijen.sessions.nativeHistory === 'function') {
@@ -522,7 +517,7 @@ const read: Command = (ctx) => {
     if (format === 'json') return printJson(ctx, messages);
     const lines = renderTranscript(messages, { compact, markdown: format === 'markdown' });
     // `--max-chars` caps the printed transcript (never JSON, which must stay valid).
-    if (maxChars !== undefined) return ctx.out(truncateChars(lines.join('\n'), maxChars));
+    if (maxChars !== undefined) return ctx.out(truncateText(lines.join('\n'), maxChars));
     for (const line of lines) ctx.out(line);
   });
 };

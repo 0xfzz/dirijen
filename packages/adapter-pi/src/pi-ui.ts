@@ -3,7 +3,7 @@
  * `AttentionRequestDraft` / `AgentEvent[]` / `extension_ui_response`.
  */
 
-import { str } from '@dirijen/adapter-utils';
+import { str } from '@dirijen/harness-kit';
 import type { AgentEvent, AttentionOutcome, AttentionRequestDraft } from '@dirijen/protocol/adapter';
 
 const CONFIRM_OPTIONS = [

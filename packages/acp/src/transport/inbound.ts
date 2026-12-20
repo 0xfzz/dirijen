@@ -7,7 +7,7 @@
  *   - a notification    -> mapped onto events and queued for the turn loop
  */
 
-import { obj } from '@dirijen/adapter-utils';
+import { obj } from '@dirijen/harness-kit';
 import type {
   AdapterCtx,
   AgentEvent,

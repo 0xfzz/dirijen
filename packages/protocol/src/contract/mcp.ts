@@ -23,7 +23,7 @@ export interface McpServerStatus {
   transport?: 'stdio' | 'http' | 'sse';
   /** Redacted command/basename or URL origin — never raw env secrets or tokens. */
   target?: string;
-  /** Origin label such as `user`, `project`, `claudeai`, or `dynamic`. */
+  /** Origin label such as `user`, `project`, `provider`, or `dynamic`. */
   scope?: string;
   tools?: string[];
   error?: string;

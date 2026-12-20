@@ -5,7 +5,7 @@
  * its end. The same mapping rules and control channel a per-turn process uses apply,
  * compiled per turn so each turn carries its own attention binding.
  */
-import { isRecord } from '@dirijen/adapter-utils';
+import { isRecord } from '@dirijen/harness-kit';
 import {
   type AdapterCtx,
   type AgentEvent,

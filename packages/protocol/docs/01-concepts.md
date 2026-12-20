@@ -159,7 +159,6 @@ src/
 ├─ errors.ts           DirijenError codes and typed classes
 ├─ ids.ts              branded-id guards (`as*`/`is*`) + `isRecord`
 ├─ permissions.ts      the canonical permission-mode catalog
-├─ prompt-block.ts     prompt block helpers
 └─ index.ts            interface B types (what clients import)
 ```
 

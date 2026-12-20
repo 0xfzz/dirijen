@@ -235,8 +235,8 @@ cli  →  workspace  →  npm  →  user  →  builtin
 `cli` is an explicit `--adapter <path|package>`; `workspace` is
 `<cwd>/adapters` and `<cwd>/.dirijen/adapters`; `npm` is an installed
 `node_modules/@dirijen/adapter-*`; `user` is `~/.dirijen/adapters` (where installs
-land); `builtin` is the wrappers that ship with the host. A lower id wins the
-earlier tier, so a local BYO harness overrides a shipped wrapper of the same id.
+land); `builtin` is the installed/workspace wrappers discovered by convention. A lower id wins the
+earlier tier, so a local BYO harness overrides an installed wrapper of the same id.
 
 ### Install at runtime (no restart)
 

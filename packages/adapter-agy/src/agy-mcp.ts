@@ -16,7 +16,7 @@ import {
   resolveHomeDir,
   sanitizeMcpTarget,
   updateJsonConfigObject,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
 import type { McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
 
 /** Parse `agy mcp list` whitespace/tab table when `mcp_config.json` is unavailable. */

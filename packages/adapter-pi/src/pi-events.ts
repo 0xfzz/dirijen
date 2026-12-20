@@ -3,7 +3,7 @@
  * Dirijen `AgentEvent[]`.
  */
 
-import { classifyFailureMessage, extractTextBlocks, isRecord, num, str } from '@dirijen/adapter-utils';
+import { classifyFailureMessage, extractTextBlocks, isRecord, num, str } from '@dirijen/harness-kit';
 import type { AgentEvent, ConfigOption, ToolKind, ToolLocation, Usage } from '@dirijen/protocol/adapter';
 
 export interface PiEventState {

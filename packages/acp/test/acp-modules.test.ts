@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createEventQueue } from '@dirijen/adapter-utils';
+import { createEventQueue } from '@dirijen/harness-kit';
 import type { AgentEvent, AttentionOutcome } from '@dirijen/protocol/adapter';
 import {
   establishSession,

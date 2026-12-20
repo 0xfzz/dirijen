@@ -6,14 +6,8 @@
  * `@dirijen/coordination`.
  */
 
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { resolve } from 'node:path';
 import {
-  type CoordClient,
   CoordError,
-  type CoordErrorCode,
   type CoordEvent,
   type CoordHostDescriptor,
   type CoordMessage,
@@ -22,21 +16,36 @@ import {
   type CoordStateEntry,
   channelAddress,
   coordDbPath,
-  createCoordClient,
   createCoordService,
-  type DiscoveredAdapterInfo,
   type EventReadResult,
   isPidAlive,
   type Participant,
   type ParticipantArtifact,
-  pingCoordHost,
-  type ResolvedCatalogEntry,
   readCoordHostDescriptor,
-  readCoordToken,
   startCoordHost,
   type WaitResult,
 } from '@dirijen/coordination';
+import { errorMessage } from '@dirijen/protocol';
 import { createDirijen } from '@dirijen/runtime';
+import { catalog } from './agent/commands/catalog.ts';
+import { spawnCmd } from './agent/commands/spawn.ts';
+
+import {
+  type AgentCommand,
+  clientFor,
+  exitCodeFor,
+  isParticipantEnv,
+  parseJsonObjectFlag,
+  parseListFlag,
+  parseNonNegativeInt,
+  parseTimeoutMs,
+  printEventLine,
+  printJson,
+  printMessageLine,
+  printPendingAskHint,
+  restPositionals,
+  stateDirFor,
+} from './agent/helpers.ts';
 import type { CliContext } from './commands.ts';
 import { loadReadOnlyAdapters, wrapperSpecifiers } from './wrappers.ts';
 
@@ -106,260 +115,6 @@ or attached anything yet. Prepare each entry with the CLI before relying on it:
 - Do not bypass catalog readiness, model binding, cost ceilings, frontier
   authorization, or caps; report exit 2/4/5 failures to the user.`;
 
-function stateDirFor(ctx: CliContext): string {
-  const flag = ctx.args.flag('state-dir')?.trim();
-  if (flag !== undefined && flag !== '') return resolve(flag);
-  const env = process.env['DIRIJEN_STATE_DIR']?.trim();
-  if (env !== undefined && env !== '') return resolve(env);
-  return resolve(homedir(), '.dirijen');
-}
-
-function parseTimeoutMs(ctx: CliContext, fallbackSeconds: number): number {
-  const raw = ctx.args.flag('timeout');
-  if (raw === undefined) return fallbackSeconds * 1000;
-  const seconds = Number(raw);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error(`--timeout must be a non-negative number of seconds (got '${raw}')`);
-  }
-  return Math.floor(seconds * 1000);
-}
-
-function parseNonNegativeInt(raw: string | undefined, flag: string): number | undefined {
-  if (raw === undefined) return undefined;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0) {
-    throw new Error(`--${flag} must be a non-negative integer (got '${raw}')`);
-  }
-  return value;
-}
-
-function parseListFlag(ctx: CliContext, flag: string): string[] | undefined {
-  const values = ctx.args
-    .all(flag)
-    .flatMap((item) => item.split(','))
-    .map((item) => item.trim())
-    .filter((item) => item !== '');
-  return values.length > 0 ? values : undefined;
-}
-
-function parseJsonObjectFlag(ctx: CliContext, flag: string): Record<string, unknown> | undefined {
-  const raw = ctx.args.flag(flag);
-  if (raw === undefined) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new CoordError(
-      'INVALID_STATE',
-      `--${flag} must be valid JSON object: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new CoordError('INVALID_STATE', `--${flag} must be a JSON object`);
-  }
-  return parsed as Record<string, unknown>;
-}
-
-function restPositionals(ctx: CliContext, startIndex: number): string[] {
-  const words: string[] = [];
-  for (
-    let index = startIndex, value = ctx.args.positional(index);
-    value !== undefined;
-    index += 1, value = ctx.args.positional(index)
-  ) {
-    words.push(value);
-  }
-  return words;
-}
-
-function printJson(ctx: CliContext, value: unknown): void {
-  ctx.out(JSON.stringify(value, null, 2));
-}
-
-interface PendingAskSummary {
-  readonly messageId: string;
-  readonly kind: string;
-  readonly body: string;
-  readonly options?: readonly string[];
-  readonly delegatedAllowed?: boolean;
-  readonly replyCommand: string;
-}
-
-function messageOptionPairs(message: CoordMessage): { readonly id: string; readonly label: string }[] {
-  return (message.options ?? []).map((option) => {
-    const colon = option.indexOf(':');
-    if (colon > 0) {
-      return { id: option.slice(0, colon).trim(), label: option.slice(colon + 1).trim() };
-    }
-    return { id: option.trim(), label: option.trim() };
-  });
-}
-
-function replyCommandFor(message: CoordMessage): string {
-  const pairs = messageOptionPairs(message);
-  if (message.kind === 'escalation') {
-    const attentionKind = message.meta?.['attentionKind'];
-    if (attentionKind === 'question' && pairs.length === 0) {
-      return `dirijen agent reply ${message.id} --answer "<your answer>"`;
-    }
-    if (pairs.length > 0) {
-      return `dirijen agent reply ${message.id} --option <${pairs.map((pair) => pair.id).join('|')}>`;
-    }
-    return `dirijen agent reply ${message.id} --answer "<your answer>"`;
-  }
-  return `dirijen agent reply ${message.id} --answer "<your answer>"`;
-}
-
-function pendingAskSummary(message: CoordMessage): PendingAskSummary {
-  const pairs = messageOptionPairs(message);
-  const delegatedAllowed =
-    typeof message.meta?.['delegatedAllowed'] === 'boolean'
-      ? (message.meta['delegatedAllowed'] as boolean)
-      : undefined;
-  return {
-    messageId: message.id,
-    kind: message.kind,
-    body: message.body,
-    ...(pairs.length > 0
-      ? { options: pairs.map((pair) => (pair.id === pair.label ? pair.id : `${pair.id}: ${pair.label}`)) }
-      : {}),
-    ...(delegatedAllowed !== undefined ? { delegatedAllowed } : {}),
-    replyCommand: replyCommandFor(message),
-  };
-}
-
-function pendingAskForParticipant(
-  participant: Participant,
-  pendingQuestions: readonly CoordMessage[] | undefined,
-): PendingAskSummary | undefined {
-  const match = (pendingQuestions ?? []).find(
-    (message) =>
-      message.from === participant.address &&
-      (message.kind === 'question' || message.kind === 'escalation') &&
-      (message.status === 'pending' || message.status === 'delivered'),
-  );
-  return match !== undefined ? pendingAskSummary(match) : undefined;
-}
-
-function printPendingAskHint(ctx: CliContext, message: CoordMessage): void {
-  const summary = pendingAskSummary(message);
-  if (summary.options !== undefined && summary.options.length > 0) {
-    ctx.out(`  options: ${summary.options.join(', ')}`);
-  }
-  if (summary.delegatedAllowed === false) {
-    ctx.out('  note: this escalation requires coordinator or human approval');
-  }
-  ctx.out(`  reply: ${summary.replyCommand}`);
-}
-
-function printEventLine(ctx: CliContext, event: CoordEvent): void {
-  const subject = event.subjectId !== undefined ? ` ${event.subjectId}` : '';
-  ctx.out(`${event.seq} ${event.type}${subject} ${JSON.stringify(event.data)}`);
-}
-
-function printMessageLine(ctx: CliContext, message: CoordMessage): void {
-  ctx.out(`${message.id} ${message.kind} ${message.status} ${message.from} -> ${message.to} ${message.body}`);
-  if (
-    (message.kind === 'question' || message.kind === 'escalation') &&
-    (message.status === 'pending' || message.status === 'delivered')
-  ) {
-    printPendingAskHint(ctx, message);
-  }
-}
-
-function inferTransport(endpoint: string): 'unix' | 'pipe' | 'tcp' {
-  if (endpoint.startsWith('tcp://') || /^[^/]+:\d+$/.test(endpoint)) return 'tcp';
-  return endpoint.startsWith('/') ? 'unix' : 'pipe';
-}
-
-async function ensureCoordinatorHost(ctx: CliContext): Promise<void> {
-  const stateDir = stateDirFor(ctx);
-  if (await pingCoordHost(stateDir, 500)) return;
-  const entry = process.argv[1];
-  if (entry === undefined) {
-    throw new Error('cannot auto-start coordination broker: CLI entry path is unknown');
-  }
-  const adapterArgs = ctx.args.all('adapter').flatMap((spec) => ['--adapter', spec]);
-  const child = spawn(process.execPath, [entry, 'agent', '--state-dir', stateDir, ...adapterArgs, 'daemon'], {
-    detached: true,
-    stdio: 'ignore',
-    cwd: process.cwd(),
-    env: process.env,
-  });
-  child.unref();
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    await new Promise<void>((done) => {
-      setTimeout(done, 30);
-    });
-    if (await pingCoordHost(stateDir, 300)) {
-      return;
-    }
-  }
-  throw new Error('timed out waiting for the coordination broker to start');
-}
-
-async function clientFor(ctx: CliContext): Promise<CoordClient> {
-  const envEndpoint = process.env['DIRIJEN_AGENT_ENDPOINT']?.trim();
-  const envToken = process.env['DIRIJEN_AGENT_TOKEN']?.trim();
-  if (envEndpoint !== undefined && envEndpoint !== '') {
-    if (envToken === undefined || envToken === '') {
-      throw new CoordError('UNAUTHORISED', 'DIRIJEN_AGENT_ENDPOINT is set without DIRIJEN_AGENT_TOKEN');
-    }
-    return createCoordClient({
-      endpoint: envEndpoint,
-      transport: inferTransport(envEndpoint),
-      token: envToken,
-    });
-  }
-  await ensureCoordinatorHost(ctx);
-  const stateDir = stateDirFor(ctx);
-  const descriptor = readCoordHostDescriptor(stateDir);
-  const token = readCoordToken(stateDir);
-  if (descriptor === null || token === null) {
-    throw new CoordError(
-      'UNAUTHORISED',
-      'no coordination host is running',
-      'Run `dirijen agent daemon` or start dirijen-web.',
-    );
-  }
-  return createCoordClient({
-    endpoint: descriptor.endpoint,
-    transport: descriptor.transport,
-    token,
-  });
-}
-
-const COORD_EXIT_CODE: Readonly<Record<CoordErrorCode, number>> = {
-  UNAUTHORISED: 4,
-  LEASE_REVOKED: 4,
-  MAX_DEPTH_EXCEEDED: 4,
-  CAP_EXCEEDED: 4,
-  COST_TIER_EXCEEDED: 4,
-  MODEL_NOT_CATALOGED: 4,
-  WORKTREE_CONFLICT: 5,
-  TARGET_IN_OTHER_RUN: 5,
-  VERSION_CONFLICT: 5,
-  INVALID_STATE: 2,
-  MODEL_REQUIRED: 2,
-  MODEL_NOT_FOUND: 2,
-  CATALOG_NO_MATCH: 2,
-  PARTICIPANT_NOT_FOUND: 2,
-  MESSAGE_NOT_FOUND: 2,
-  WORKTREE_UNAVAILABLE: 2,
-};
-
-function exitCodeFor(error: CoordError): number {
-  return COORD_EXIT_CODE[error.code];
-}
-
-type AgentCommand = (ctx: CliContext) => Promise<void>;
-
-function isParticipantEnv(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env['DIRIJEN_AGENT_PARENT'] !== undefined) return true;
-  const role = env['DIRIJEN_AGENT_ROLE'];
-  return role !== undefined && role !== 'coordinator';
-}
-
 const guide: AgentCommand = async (ctx) => {
   const requestedRole = ctx.args.flag('role');
   const role = requestedRole ?? (isParticipantEnv() ? 'participant' : 'coordinator');
@@ -369,258 +124,6 @@ const guide: AgentCommand = async (ctx) => {
     ctx.out('');
     ctx.out(COORDINATION_MENTIONS_GUIDE);
   }
-};
-
-const catalog: AgentCommand = async (ctx) => {
-  const client = await clientFor(ctx);
-  const sub = ctx.args.positional(1);
-  const cwd = ctx.args.flag('cwd') ?? process.cwd();
-
-  if (sub === 'set') {
-    const profileId = ctx.args.positional(2);
-    const adapterId = ctx.args.flag('adapter');
-    const model = ctx.args.flag('model');
-    const costTier = ctx.args.flag('cost') ?? 'standard';
-    const goodFor = ctx.args.flag('good-for');
-    if (!profileId || !adapterId || model === undefined || !goodFor) {
-      throw new Error(
-        'usage: dirijen agent catalog set <profileId> --adapter <id> --model <id|none> --cost <tier> --capabilities <a,b> --good-for "<text>"',
-      );
-    }
-    const capabilities = parseListFlag(ctx, 'capabilities') ?? [];
-    const title = ctx.args.flag('title') ?? profileId;
-    const avoidFor = ctx.args.flag('avoid-for');
-    const effort = ctx.args.flag('effort');
-    const permissionMode = ctx.args.flag('permission');
-    const priority = parseNonNegativeInt(ctx.args.flag('priority'), 'priority') ?? 0;
-    const enabled = !ctx.args.has('disable');
-    const scope = ctx.args.flag('scope') ?? 'db';
-
-    const entry = await client.call('catalog.set', {
-      id: profileId,
-      title,
-      adapterId,
-      model: model === 'none' ? null : model,
-      costTier,
-      capabilities,
-      goodFor,
-      ...(avoidFor !== undefined ? { avoidFor } : {}),
-      ...(effort !== undefined ? { effort } : {}),
-      ...(permissionMode !== undefined ? { permissionMode } : {}),
-      priority,
-      enabled,
-      scope,
-      cwd,
-    });
-    if (ctx.args.has('json')) return printJson(ctx, entry);
-    return ctx.out(`saved profile ${profileId} (${adapterId}:${model}) [${costTier}]`);
-  }
-
-  if (sub === 'remove') {
-    const profileId = ctx.args.positional(2);
-    if (!profileId) throw new Error('usage: dirijen agent catalog remove <profileId>');
-    const scope = ctx.args.flag('scope') ?? 'db';
-    const res = await client.call<{ removed: boolean }>('catalog.remove', { id: profileId, scope, cwd });
-    if (ctx.args.has('json')) return printJson(ctx, res);
-    return ctx.out(res.removed ? `removed ${profileId}` : `profile '${profileId}' not found in ${scope}`);
-  }
-
-  if (ctx.args.has('discover')) {
-    const discovered = await client.call<readonly DiscoveredAdapterInfo[]>('catalog.discover');
-    if (ctx.args.has('json')) return printJson(ctx, discovered);
-    for (const adapter of discovered) {
-      ctx.out(
-        `${adapter.adapterId} (${adapter.adapterName}) ready=${adapter.ready} selectable=${adapter.selectable}`,
-      );
-      for (const m of adapter.models) {
-        const profiles = m.catalogProfileIds.length > 0 ? ` [${m.catalogProfileIds.join(',')}]` : '';
-        ctx.out(`  - ${m.id}${profiles}`);
-      }
-    }
-    return;
-  }
-
-  const forCaps = parseListFlag(ctx, 'for');
-  const maxCostTier = ctx.args.flag('max-cost');
-  const excludeProfiles = parseListFlag(ctx, 'exclude');
-  if (forCaps !== undefined && forCaps.length > 0) {
-    const rec = await client.call<ResolvedCatalogEntry>('catalog.recommend', {
-      capabilities: forCaps,
-      ...(maxCostTier !== undefined ? { maxCostTier } : {}),
-      ...(excludeProfiles !== undefined ? { excludeProfiles } : {}),
-      cwd,
-    });
-    if (ctx.args.has('json')) return printJson(ctx, rec);
-    return ctx.out(
-      `${rec.id} ${rec.adapterId}:${rec.model ?? 'fixed'} cost=${rec.costTier} caps=${rec.capabilities.join(',')} — ${rec.goodFor}`,
-    );
-  }
-
-  const entries = await client.call<ResolvedCatalogEntry[]>('catalog.list', {
-    cwd,
-    onlyReady: !ctx.args.has('all'),
-    ...(maxCostTier !== undefined ? { maxCostTier } : {}),
-  });
-  if (ctx.args.has('json')) return printJson(ctx, entries);
-  if (entries.length === 0) {
-    ctx.out('no catalog profiles configured (use `dirijen agent catalog set` or `--discover`)');
-    return;
-  }
-  for (const e of entries) {
-    const modelLabel = `${e.adapterId}:${e.model ?? 'fixed'}`;
-    const readyLabel = e.ready ? 'yes' : `no(${e.unavailableReason ?? 'unavailable'})`;
-    ctx.out(
-      `${e.id} ${modelLabel} cost=${e.costTier} ready=${readyLabel} caps=${e.capabilities.join(',')} — ${e.goodFor}`,
-    );
-  }
-};
-
-const spawnCmd: AgentCommand = async (ctx) => {
-  const client = await clientFor(ctx);
-  const profileId = ctx.args.flag('profile');
-  const forCaps = parseListFlag(ctx, 'for');
-  const adapterId = ctx.args.flag('adapter');
-  const model = ctx.args.flag('model');
-  const maxCostTier = ctx.args.flag('max-cost');
-  const maxChildCostTier = ctx.args.flag('max-child-cost');
-  const role = ctx.args.flag('role');
-  const name = ctx.args.flag('name');
-  const rootId = ctx.args.flag('root');
-  const parentId = ctx.args.flag('parent');
-  const parentSessionId =
-    parentId === undefined && !isParticipantEnv() ? process.env['DIRIJEN_SESSION_ID'] : undefined;
-  const effort = ctx.args.flag('effort');
-  const permissionMode = ctx.args.flag('permission');
-  const workspaceMode = ctx.args.flag('workspace') ?? 'shared';
-  const includeDirty = ctx.args.has('include-dirty');
-  const allowSpawn = ctx.args.has('allow-spawn');
-  const explicitSettle = ctx.args.has('explicit-settle');
-  const wakeParent = ctx.args.has('wake-parent');
-  const cwd = ctx.args.flag('cwd') ?? process.cwd();
-  const excludeProfiles = parseListFlag(ctx, 'exclude');
-  const idempotencyKey = ctx.args.flag('idempotency-key');
-  const meta = parseJsonObjectFlag(ctx, 'meta');
-  const maxTurns = parseNonNegativeInt(ctx.args.flag('max-turns'), 'max-turns');
-  const maxConcurrent = parseNonNegativeInt(ctx.args.flag('max-concurrent'), 'max-concurrent');
-  const maxDepth = parseNonNegativeInt(ctx.args.flag('max-depth'), 'max-depth');
-  const turnTimeoutSeconds = parseNonNegativeInt(ctx.args.flag('turn-timeout'), 'turn-timeout');
-  const baseRef = ctx.args.flag('base-ref');
-  const fromParticipantId = ctx.args.flag('from-participant');
-  const dependsOn = parseListFlag(ctx, 'depends-on');
-  const onDepFailure = ctx.args.flag('on-dep-failure');
-  const inspectParticipantIds = parseListFlag(ctx, 'inspect');
-
-  const deferPrompt = ctx.args.has('defer');
-  let brief = ctx.args.flag('task') ?? '';
-  if (ctx.args.has('task-stdin')) {
-    brief = readFileSync(0, 'utf8');
-  }
-  if (!role || (!deferPrompt && brief.trim() === '')) {
-    throw new Error(
-      'usage: dirijen agent spawn (--profile <id> | --for <caps> | --adapter <id> --model <id>) --role <label> [--task "<brief>"] [--defer]',
-    );
-  }
-
-  const scopes = allowSpawn
-    ? [
-        'spawn',
-        'message',
-        'inbox',
-        'report',
-        'cancel-self',
-        'cancel-child',
-        'journal-read',
-        'workspace-diff',
-        'workspace-integrate',
-      ]
-    : undefined;
-  const caps: Record<string, unknown> = {
-    ...(maxChildCostTier !== undefined ? { maxCostTier: maxChildCostTier } : {}),
-    ...(maxTurns !== undefined ? { maxTurnsPerParticipant: maxTurns } : {}),
-    ...(maxConcurrent !== undefined ? { maxConcurrent } : {}),
-    ...(maxDepth !== undefined ? { maxDepth } : {}),
-    ...(turnTimeoutSeconds !== undefined ? { turnTimeoutMs: turnTimeoutSeconds * 1000 } : {}),
-  };
-
-  const participant = await client.call<Participant>('participants.spawn', {
-    ...(profileId !== undefined ? { profileId } : {}),
-    ...(forCaps !== undefined
-      ? {
-          match: {
-            capabilities: forCaps,
-            ...(maxCostTier !== undefined ? { maxCostTier } : {}),
-            ...(excludeProfiles !== undefined ? { excludeProfiles } : {}),
-          },
-        }
-      : {}),
-    ...(adapterId !== undefined ? { adapterId } : {}),
-    ...(model !== undefined ? { model } : {}),
-    ...(maxCostTier !== undefined ? { maxCostTier } : {}),
-    cwd,
-    role,
-    ...(name !== undefined ? { name } : {}),
-    brief,
-    ...(deferPrompt ? { deferPrompt: true } : {}),
-    ...(rootId !== undefined ? { rootId } : {}),
-    ...(parentId !== undefined ? { parentId } : {}),
-    ...(parentSessionId !== undefined ? { parentSessionId } : {}),
-    ...(effort !== undefined ? { effort } : {}),
-    ...(permissionMode !== undefined ? { permissionMode } : {}),
-    workspaceMode,
-    includeDirty,
-    ...(baseRef !== undefined ? { baseRef } : {}),
-    ...(fromParticipantId !== undefined ? { fromParticipantId } : {}),
-    ...(dependsOn !== undefined ? { dependsOn } : {}),
-    ...(onDepFailure !== undefined ? { onDepFailure } : {}),
-    ...(inspectParticipantIds !== undefined ? { inspectParticipantIds } : {}),
-    ...(scopes !== undefined ? { scopes } : {}),
-    ...(Object.keys(caps).length > 0 ? { caps } : {}),
-    autoSettle: explicitSettle ? 'explicit_only' : 'on_turn_end',
-    ...(wakeParent ? { wakeParentOnEvent: true } : {}),
-    ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
-    ...(meta !== undefined ? { meta } : {}),
-  });
-
-  if (ctx.args.has('wait')) {
-    const timeoutMs = parseTimeoutMs(ctx, 300);
-    await client.call<WaitResult>('wait', {
-      afterSeq: 0,
-      rootId: participant.rootId,
-      types: ['participant.settled'],
-      subjectId: participant.id,
-      timeoutMs,
-    });
-    const latest = await client.call<{
-      participants: Participant[];
-      pendingQuestions?: CoordMessage[];
-    }>('coord.status', {
-      rootId: participant.rootId,
-    });
-    const settled = latest.participants.find((p) => p.id === participant.id) ?? participant;
-    const pendingAsk = pendingAskForParticipant(settled, latest.pendingQuestions);
-    if (ctx.args.has('json')) {
-      return printJson(ctx, pendingAsk !== undefined ? { ...settled, pendingAsk } : settled);
-    }
-    ctx.out(
-      `${settled.id} ${settled.state} ${settled.adapterId}:${settled.model ?? 'fixed'} ${settled.report?.summary ?? ''}`,
-    );
-    if (pendingAsk !== undefined) {
-      ctx.out(`pending ${pendingAsk.kind} ${pendingAsk.messageId}: ${pendingAsk.body}`);
-      if (pendingAsk.options !== undefined && pendingAsk.options.length > 0) {
-        ctx.out(`options: ${pendingAsk.options.join(', ')}`);
-      }
-      if (pendingAsk.delegatedAllowed === false) {
-        ctx.out('note: this escalation requires coordinator or human approval');
-      }
-      ctx.out(`reply: ${pendingAsk.replyCommand}`);
-    }
-    return;
-  }
-
-  if (ctx.args.has('json')) return printJson(ctx, participant);
-  ctx.out(
-    `spawned ${participant.id} address=${participant.address} model=${participant.adapterId}:${participant.model ?? 'fixed'} cost=${participant.costTier ?? 'standard'} state=${participant.state}`,
-  );
 };
 
 const attachCmd: AgentCommand = async (ctx) => {
@@ -1106,10 +609,7 @@ const stateCmd: AgentCommand = async (ctx) => {
     try {
       return JSON.parse(raw);
     } catch (error) {
-      throw new CoordError(
-        'INVALID_STATE',
-        `invalid JSON for --value: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      throw new CoordError('INVALID_STATE', `invalid JSON for --value: ${errorMessage(error)}`);
     }
   };
 

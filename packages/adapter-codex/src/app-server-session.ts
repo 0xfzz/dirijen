@@ -3,6 +3,7 @@
  */
 
 import { classifyResumeError, createEventQueue, obj, str } from '@dirijen/exec';
+import { errorMessage } from '@dirijen/protocol';
 import {
   type AdapterCtx,
   type AgentEvent,
@@ -82,10 +83,7 @@ async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promi
   } catch (error) {
     await rpc.close();
     if (launch.resume) {
-      const classified = classifyResumeError(
-        error instanceof Error ? error.message : String(error),
-        launch.resume,
-      );
+      const classified = classifyResumeError(errorMessage(error), launch.resume);
       if (classified) throw classified;
     }
     throw error;

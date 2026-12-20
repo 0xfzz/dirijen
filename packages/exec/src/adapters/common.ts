@@ -21,7 +21,7 @@ export {
   modelsWith,
   probeWith,
   validateSpec,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
 export * from './common/launch.ts';
 export * from './common/rules.ts';
 export * from './common/validate.ts';

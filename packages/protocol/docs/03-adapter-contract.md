@@ -372,7 +372,7 @@ may appear **only** in its wrapper's package.
 ### The boundary rule
 
 ```
-wrappers             ─▶ @dirijen/protocol/adapter  (plus optional @dirijen/platform, @dirijen/adapter-utils, @dirijen/exec, @dirijen/acp)
+wrappers             ─▶ @dirijen/protocol/adapter  (plus optional @dirijen/platform, @dirijen/harness-kit, @dirijen/exec, @dirijen/acp)
 runtime              ─▶ @dirijen/protocol, @dirijen/platform
 protocol             ─✗─ node:*, bun:*, any package import  ← packages/protocol/test/purity.test.ts
 runtime              ─✗─ wrappers, @dirijen/exec, @dirijen/acp  ← packages/runtime/test/boundaries.test.ts

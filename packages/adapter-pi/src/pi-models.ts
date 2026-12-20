@@ -2,7 +2,7 @@
  * Pi model catalog formatting, resolution, and RPC listing.
  */
 
-import { isRecord, num, str, uniqueModels } from '@dirijen/adapter-utils';
+import { isRecord, num, str, uniqueModels } from '@dirijen/harness-kit';
 import type { AdapterCtx, Model } from '@dirijen/protocol/adapter';
 import { startPiRpc } from './rpc.ts';
 

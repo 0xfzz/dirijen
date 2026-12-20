@@ -2,7 +2,7 @@
  * `@dirijen/exec` — the exec/NDJSON wrapper builder.
  *
  * Wrappers for stdio/NDJSON CLIs use `defineExecAdapter` and the exec spec
- * types/helpers here (`@dirijen/adapter-utils` supplies the transport-neutral
+ * types/helpers here (`@dirijen/harness-kit` supplies the transport-neutral
  * helpers, re-exported below for convenience); `@dirijen/protocol` knows only
  * `AgentAdapter` / `AgentSession`.
  */
@@ -56,10 +56,11 @@ export {
   str,
   stripJsonc,
   truncateSessionTitle,
+  truncateText,
   uniqueModels,
   updateJsonConfigObject,
   validateSpec,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
 export * from './adapters/common.ts';
 export { type BuilderDeps, defineExecAdapter } from './adapters/exec.ts';
 export { REPLAY_ATTENTION, replayMapLine } from './adapters/replay.ts';

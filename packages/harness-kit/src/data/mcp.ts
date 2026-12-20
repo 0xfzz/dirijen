@@ -3,14 +3,15 @@
  * and config-file readers used by harness adapters without duplicating logic.
  */
 
-import { readFile } from 'node:fs/promises';
+import { readFile } from '@dirijen/platform/fs';
 import type {
   AdapterCtx,
   McpServerConnectionState,
   McpServerSource,
   McpServerStatus,
 } from '@dirijen/protocol/adapter';
-import { isRecord, str } from './get.ts';
+import * as v from 'valibot';
+import { isRecord, jsonObjectSchema, str } from './get.ts';
 
 const MCP_STATUS_MAP: Readonly<Record<string, McpServerConnectionState>> = Object.freeze({
   connected: 'connected',
@@ -261,7 +262,8 @@ export async function readJsonConfig(
     } else {
       parsed = JSON.parse(raw);
     }
-    return isRecord(parsed) ? parsed : undefined;
+    const object = v.safeParse(jsonObjectSchema, parsed);
+    return object.success ? object.output : undefined;
   } catch {
     return undefined;
   }

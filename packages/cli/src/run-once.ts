@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readJsonFile } from '@dirijen/platform';
 import type { DirijenEvent, DirijenOptions, HarnessState, Message } from '@dirijen/protocol';
 import { createDirijen } from '@dirijen/runtime';
 
@@ -39,7 +39,7 @@ export function assistantText(messages: readonly Message[]): string {
 
 /** Read a policy JSON file (either `[...]` or `{ "policy": [...] }`). */
 export async function readPolicyRules(file: string): Promise<unknown[]> {
-  const raw = JSON.parse(await readFile(file, 'utf8')) as unknown;
+  const raw = await readJsonFile<unknown>(file);
   const rules = Array.isArray(raw)
     ? raw
     : typeof raw === 'object' && raw !== null && 'policy' in raw && Array.isArray(raw.policy)

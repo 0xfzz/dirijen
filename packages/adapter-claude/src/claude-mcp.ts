@@ -2,7 +2,6 @@
  * Claude Code MCP discovery + runtime init extraction.
  */
 
-import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   type AdapterIntegrationMethods,
@@ -18,6 +17,7 @@ import {
   str,
   updateJsonConfigObject,
 } from '@dirijen/exec';
+import { stat } from '@dirijen/platform/fs';
 import { type McpServerSpec, type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
 
 const normalizeServerKey = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_');

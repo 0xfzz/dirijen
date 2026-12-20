@@ -6,7 +6,7 @@
  * whether a harness is wrapped over ACP is that wrapper's decision.
  */
 
-import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/adapter-utils';
+import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/harness-kit';
 import type { AgentEvent, AttentionRequestDraft, Usage } from '@dirijen/protocol/adapter';
 import type { UpdateMarker } from './transport/updates.ts';
 

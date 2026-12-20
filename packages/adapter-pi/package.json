@@ -21,7 +21,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dirijen/adapter-utils": "*",
+    "@dirijen/harness-kit": "*",
     "@dirijen/platform": "*",
     "@dirijen/protocol": "*"
   },

@@ -1,5 +1,5 @@
 /** The stdio attention convention and the line -> event rule engine. Pure and replayable. */
-import { isRecord } from '@dirijen/adapter-utils';
+import { isRecord } from '@dirijen/harness-kit';
 import {
   AGENT_EVENT_TYPES,
   type AgentEvent,

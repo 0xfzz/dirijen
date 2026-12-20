@@ -13,7 +13,7 @@
  * `rate_limit_event`), and a `limits[]` array of labelled rows. Windows are
  * translated to core's neutral `QuotaWindow` here and nowhere else.
  */
-import { readFile } from 'node:fs/promises';
+
 import { join } from 'node:path';
 import {
   epochMillis,
@@ -25,6 +25,7 @@ import {
   resolveHomeDir,
   str,
 } from '@dirijen/exec';
+import { readFile } from '@dirijen/platform/fs';
 import type { AdapterCtx, QuotaWindow } from '@dirijen/protocol/adapter';
 import { CLAUDE_WINDOW_SECONDS } from './claude.ts';
 

@@ -10,7 +10,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { get, str } from '@dirijen/adapter-utils';
+import { get, str } from '@dirijen/harness-kit';
 import type { Dirijen } from '@dirijen/protocol';
 import type { DirijenError } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';

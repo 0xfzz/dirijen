@@ -16,9 +16,11 @@
  * and are skipped. A step whose bytes do not parse is skipped too, so a future agy
  * that changes a field degrades to a thinner thread, never an error.
  */
+
 import { join } from 'node:path';
-import { pageNewestFirst, resolveHomeDir } from '@dirijen/adapter-utils';
+import { pageNewestFirst, resolveHomeDir } from '@dirijen/harness-kit';
 import { openSqlDatabase, type SqlDriver } from '@dirijen/platform';
+import { toError } from '@dirijen/protocol';
 import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { findAgyStorePaths } from './agy-sessions.ts';
 
@@ -202,6 +204,6 @@ export async function readAgyHistory(
       db.close();
     }
   } catch (caught) {
-    throw caught instanceof Error ? caught : new Error(String(caught));
+    throw toError(caught);
   }
 }

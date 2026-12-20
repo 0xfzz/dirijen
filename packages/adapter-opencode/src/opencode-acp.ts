@@ -22,7 +22,7 @@
  * is the same harness over a protocol that can. The exec spec (`opencodeSpec`) stays for
  * one-shot runs.
  */
-import { readFileSync } from 'node:fs';
+
 import {
   type AcpAdapterSpec,
   compactionEvents,
@@ -31,6 +31,7 @@ import {
   type SubagentFrame,
 } from '@dirijen/acp';
 import { get, obj, str } from '@dirijen/exec';
+import { readFileSync } from '@dirijen/platform/fs';
 import type { AdapterCtx, AgentAdapter, AgentEvent, AttentionRequestDraft } from '@dirijen/protocol/adapter';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';

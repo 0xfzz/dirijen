@@ -11,11 +11,17 @@
  *
  * Exec specs are compiled into adapters using `@dirijen/exec`.
  */
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineExecAdapter, type ExecAdapterSpec } from '@dirijen/exec';
+import {
+  importContainedModule,
+  readJsonFile as readPlatformJsonFile,
+  resolveContainedEntry,
+} from '@dirijen/platform';
+import { readdir, realpath, stat } from '@dirijen/platform/fs';
 import type { AgentAdapter } from '@dirijen/protocol';
 
 export interface Wrappers {
@@ -41,14 +47,9 @@ const isAdapter = (value: unknown): value is AgentAdapter =>
 const isExecSpec = (value: unknown): value is ExecAdapterSpec =>
   typeof value === 'object' && value !== null && 'launch' in value && 'rules' in value;
 
-const isInsideDir = (root: string, candidate: string): boolean => {
-  const rel = relative(root, candidate);
-  return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);
-};
-
 async function readJsonFile(path: string): Promise<Record<string, unknown> | null> {
   try {
-    const raw = JSON.parse(await readFile(path, 'utf8'));
+    const raw = await readPlatformJsonFile<unknown>(path);
     return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
       : null;
@@ -79,7 +80,7 @@ async function toImportable(specifier: string, cwd: string): Promise<string> {
 
   const target = resolve(cwd, specifier);
   const info = await stat(target).catch(() => null);
-  if (!info?.isDirectory()) return pathToFileURL(target).href;
+  if (!info?.isDirectory()) return target;
 
   const manifest = await readJsonFile(join(target, 'dirijen.adapter.json'));
   const pkg = manifest ? null : await readJsonFile(join(target, 'package.json'));
@@ -91,23 +92,16 @@ async function toImportable(specifier: string, cwd: string): Promise<string> {
         : undefined;
 
   if (relEntry) {
-    const resolvedEntry = resolve(target, relEntry);
-    if (!isInsideDir(target, resolvedEntry)) {
+    const resolvedEntry = resolveContainedEntry(target, relEntry);
+    if (resolvedEntry === null) {
       throw new Error(`${specifier}: entry path '${relEntry}' escapes the adapter directory`);
     }
-    return pathToFileURL(resolvedEntry).href;
+    return resolvedEntry;
   }
 
   for (const fallback of ['index.ts', 'index.mjs', 'index.js']) {
-    const candidate = join(target, fallback);
-    if (
-      await stat(candidate).then(
-        (s) => s.isFile(),
-        () => false,
-      )
-    ) {
-      return pathToFileURL(candidate).href;
-    }
+    const resolvedEntry = resolveContainedEntry(target, fallback);
+    if (resolvedEntry !== null) return resolvedEntry;
   }
 
   throw new Error(`${specifier}: directory has no dirijen.adapter.json, package.json entry, or index file`);
@@ -143,7 +137,9 @@ export async function loadWrappers(specifiers: readonly string[], cwd = process.
   const wrappers: Wrappers = { adapters: [] };
   for (const specifier of specifiers) {
     const importTarget = await toImportable(specifier, cwd);
-    const mod = (await import(importTarget)) as ModuleShape;
+    const mod = isAbsolute(importTarget)
+      ? await importContainedModule<ModuleShape>(importTarget)
+      : ((await import(importTarget)) as ModuleShape);
     for (const item of await resolveExports(specifier, mod)) {
       if (isAdapter(item)) wrappers.adapters.push(item);
       else if (isExecSpec(item)) wrappers.adapters.push(defineExecAdapter(item));

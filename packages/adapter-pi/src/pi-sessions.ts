@@ -2,16 +2,10 @@
  * Pi's persisted sessions on disk, read from `~/.pi/agent/sessions/` (or
  * `PI_CODING_AGENT_SESSION_DIR` / `PI_CODING_AGENT_DIR/sessions`).
  */
-import { createReadStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+
 import { join } from 'node:path';
-import {
-  extractTextBlocks,
-  isRecord,
-  resolveHomeDir,
-  str,
-  truncateSessionTitle,
-} from '@dirijen/adapter-utils';
+import { extractTextBlocks, isRecord, resolveHomeDir, str, truncateSessionTitle } from '@dirijen/harness-kit';
+import { createReadStream, readdir, stat } from '@dirijen/platform/fs';
 import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
 import { readLfLines } from './rpc.ts';
 

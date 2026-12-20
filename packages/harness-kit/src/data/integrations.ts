@@ -6,8 +6,9 @@
  * MCP config format through handlers supplied by its wrapper.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { writeJsonAtomic } from '@dirijen/platform';
+import { mkdir, readFile, writeFile } from '@dirijen/platform/fs';
 import type {
   IntegrationInspectOptions,
   IntegrationInstallOptions,
@@ -16,7 +17,8 @@ import type {
   McpServerSpec,
   McpServerStatus,
 } from '@dirijen/protocol/adapter';
-import { isRecord } from './get.ts';
+import * as v from 'valibot';
+import { jsonObjectSchema } from './get.ts';
 import { resolveHomeDir } from './helpers.ts';
 import { sanitizeMcpTarget, stripJsonc } from './mcp.ts';
 
@@ -285,8 +287,9 @@ export async function readMutableConfigObject(
   }
   try {
     const parsed: unknown = JSON.parse(opts.allowJsonc ? stripJsonc(raw) : raw);
-    if (!isRecord(parsed)) throw new Error('not an object');
-    return parsed;
+    const object = v.safeParse(jsonObjectSchema, parsed);
+    if (!object.success) throw new Error('not an object');
+    return object.output;
   } catch {
     throw new Error('existing harness config is not a valid JSON object');
   }
@@ -300,8 +303,7 @@ export async function updateJsonConfigObject(
 ): Promise<void> {
   const data = await readMutableConfigObject(filePath, opts);
   mutate(data);
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  await writeJsonAtomic(filePath, data);
 }
 
 export function mcpEnvRecord(server: McpServerSpec): Record<string, string> | undefined {

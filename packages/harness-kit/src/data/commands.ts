@@ -6,8 +6,8 @@
  * `CommandDirectorySource` spec.
  */
 
-import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { readdir, readFile } from '@dirijen/platform/fs';
 import { type Command, validCommands } from '@dirijen/protocol/adapter';
 
 export interface CommandDirectorySource {

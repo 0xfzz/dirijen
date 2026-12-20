@@ -8,7 +8,7 @@
  * without a parser or a path language.
  */
 
-import { permissionModesFrom } from '@dirijen/adapter-utils';
+import { permissionModesFrom } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,

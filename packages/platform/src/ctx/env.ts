@@ -62,21 +62,7 @@ export async function which(cmd: string): Promise<string | null> {
   return Bun.which(cmd, { PATH: pathEnv });
 }
 
-/** Resolve after `ms`, or reject with the signal's reason if aborted first. */
-export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason);
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
+export { sleep } from '../sleep.ts';
 
 /** A logger that writes JSON lines to stderr, unless a sink is injected or it is silenced. */
 export function createLogger(opts: CtxOptions): AdapterCtx['log'] {

@@ -62,22 +62,32 @@ export function answeredWithin<T>(
   work: Promise<T>,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new DirijenError('INVALID_STATE', `${label} did not answer in time`)),
-      ms,
-    );
-    timer.unref();
+    const timeout = AbortSignal.timeout(ms);
+    let settled = false;
+    const onTimeout = (): void => {
+      if (settled) return;
+      settled = true;
+      reject(new DirijenError('INVALID_STATE', `${label} did not answer in time`));
+    };
+    timeout.addEventListener('abort', onTimeout, { once: true });
+    if (timeout.aborted) onTimeout();
     exited.then(() => {
-      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      timeout.removeEventListener('abort', onTimeout);
       reject(new DirijenError('INVALID_STATE', `${label} failed: the harness process exited`));
     });
     work.then(
       (value) => {
-        clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        timeout.removeEventListener('abort', onTimeout);
         resolve(value);
       },
       (error: unknown) => {
-        clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        timeout.removeEventListener('abort', onTimeout);
         reject(error);
       },
     );

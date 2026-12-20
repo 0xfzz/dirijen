@@ -2,7 +2,7 @@
  * Pi binary, version, and credential detection.
  */
 
-import { createCoreCliRunner, isRecord, sanitizeAuthLabel } from '@dirijen/adapter-utils';
+import { createCoreCliRunner, isRecord, sanitizeAuthLabel } from '@dirijen/harness-kit';
 import type { AdapterCtx, AuthState, ProbeResult } from '@dirijen/protocol/adapter';
 import { piAgentDir } from './pi-sessions.ts';
 

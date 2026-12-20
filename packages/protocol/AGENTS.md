@@ -67,9 +67,9 @@ When a harness can't express something the protocol needs, there are two options
 | Consumer types (`Dirijen`, `Session`, `Turn`, `Message`, …) and the session/attention *shapes* | Running sessions, turns, interrupt, resume or fork — that is `@dirijen/runtime` |
 | Attention kinds/outcomes and policy *types* | The attention router and policy engine — `@dirijen/runtime` |
 | Constants, branded-id guards (`as*`/`is*`), permission-mode ids, typed errors (`DirijenError` family), `assertNever` | Persistence, the ordered bus, SQLite, recall, and SQLite drivers — `@dirijen/runtime` |
-| Pure helpers: `defineAdapter`, `normalizeLaunchEnv`, `withLaunchEnv`, `mergeMcpStatus`, `toAttentionOptionKind`, `isCommandName`, `validCommands`, `toDirijenEvent`, `createDirijenBlockPrompt`, `createDirijenCustomBlock` | The `AdapterCtx` *implementation* (`createCtx`), `SqlDriver` port, and SQLite drivers — `@dirijen/platform` |
-| The `AdapterCtx` *interface* used for injection | Shared adapter utilities (`@dirijen/adapter-utils`), transport builders (`@dirijen/exec`, `@dirijen/acp`), and wrapper packaging |
-| — | UI, HTTP servers, listeners, CLI/conformance runner, orchestration (`@dirijen/web`, `@dirijen/cli`) |
+| Pure helpers: `defineAdapter`, `normalizeLaunchEnv`, `withLaunchEnv`, `mergeMcpStatus`, `toAttentionOptionKind`, `isCommandName`, `validCommands`, `toDirijenEvent` | The `AdapterCtx` *implementation* (`createCtx`), `SqlDriver` port, and SQLite drivers — `@dirijen/platform` |
+| The `AdapterCtx` *interface* used for injection | Shared adapter utilities (`@dirijen/harness-kit`), transport builders (`@dirijen/exec`, `@dirijen/acp`), and wrapper packaging |
+| — | Dirijen prompt-block format/parser (runtime prompt decoration), UI, HTTP servers, listeners, CLI/conformance runner, orchestration (`@dirijen/web`, `@dirijen/cli`) |
 
 **Transports.** The protocol keeps **zero** transport builders. NDJSON-over-stdio (`defineExecAdapter`,
 `runExec`, `replayMapLine`, field readers) lives in `@dirijen/exec`, and ACP lives in
@@ -93,7 +93,7 @@ If importing `@dirijen/protocol` gives you behaviour, something has leaked in �
 | `@dirijen/protocol/adapter` | wrapper authors | `defineAdapter` (+ `AdapterDefinition`, `normalizeLaunchEnv`, `withLaunchEnv`, `AdapterLaunchOptions`), the adapter contract types, the `AdapterCtx` interface, typed errors (`DirijenError`, `AdapterInvalidError`, `ModelError`), `PERMISSION_MODE_IDS` |
 
 There are no other entrypoints: the old `./contract` subpath is gone, and consumers
-never need a deep import. (Shared helpers like `get`/`str`/`num` live in `@dirijen/adapter-utils`;
+never need a deep import. (Shared helpers like `get`/`str`/`num` live in `@dirijen/harness-kit`;
 exec spec helpers like `defineExecAdapter`, `replayMapLine` live in `@dirijen/exec`;
 `runOnce` and conformance checks live in `@dirijen/cli`; `createCtx` and SQLite drivers
 live in `@dirijen/platform`.)
@@ -110,7 +110,7 @@ The `@dirijen/cli` binary loads them with `--adapter <module>` or `DIRIJEN_ADAPT
 |---|---|
 | `packages/protocol` | **the protocol** (this package): the pure contract, zero deps, zero I/O |
 | `packages/platform` | `@dirijen/platform`: concrete `createCtx` + `SqlDriver` + SQLite driver (`bun:sqlite`) |
-| `packages/adapter-utils` | `@dirijen/adapter-utils`: transport-neutral helpers & `BaseSpec` types for wrappers and toolkits |
+| `packages/harness-kit` | `@dirijen/harness-kit`: transport-neutral helpers & `BaseSpec` types for wrappers and toolkits |
 | `packages/runtime` | `@dirijen/runtime`: the harness-agnostic engine (sessions, bus, FSM, policy, attention, transcript, store, recall) |
 | `packages/coordination` | `@dirijen/coordination`: composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, catalog) |
 | `packages/exec` | `@dirijen/exec`: exec/NDJSON wrapper builder (`defineExecAdapter`) and shared adapter helpers |

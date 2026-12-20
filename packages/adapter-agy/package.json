@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@dirijen/acp": "*",
-    "@dirijen/adapter-utils": "*",
+    "@dirijen/harness-kit": "*",
     "@dirijen/platform": "*",
     "@dirijen/protocol": "*"
   },

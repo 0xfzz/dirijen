@@ -192,24 +192,13 @@ export function createCoreCliRunner(injectedCtx?: AdapterCtx): CliRunner {
   const ctx = injectedCtx ?? createCtx({ quiet: true });
   return async (cmd, args, opts = {}) => {
     opts.signal?.throwIfAborted();
-    const controller = new AbortController();
     const timeoutMs = opts.timeoutMs ?? 3_000;
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
-    timer.unref();
-
-    const onCallerAbort = (): void => {
-      controller.abort(opts.signal?.reason);
-    };
-    opts.signal?.addEventListener('abort', onCallerAbort, { once: true });
-
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = opts.signal !== undefined ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
     const child = ctx.spawn(cmd, [...args], {
       ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
-      signal: controller.signal,
+      signal,
     });
     try {
       const [stdout, stderr, exitCode] = await Promise.all([
@@ -217,7 +206,7 @@ export function createCoreCliRunner(injectedCtx?: AdapterCtx): CliRunner {
         readStreamText(child.stderr),
         child.exited,
       ]);
-      if (timedOut) {
+      if (timeoutSignal.aborted) {
         throw new DirijenError('ADAPTER_FAILED', `${cmd} timed out after ${timeoutMs}ms`);
       }
       if (opts.signal?.aborted) {
@@ -225,8 +214,6 @@ export function createCoreCliRunner(injectedCtx?: AdapterCtx): CliRunner {
       }
       return { exitCode, stdout, stderr };
     } finally {
-      clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', onCallerAbort);
       await child.stop().catch(() => {});
     }
   };

@@ -21,8 +21,9 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dirijen/protocol": "*",
-    "@dirijen/exec": "*"
+    "@dirijen/exec": "*",
+    "@dirijen/platform": "*",
+    "@dirijen/protocol": "*"
   },
   "devDependencies": {
     "@dirijen/runtime": "*",

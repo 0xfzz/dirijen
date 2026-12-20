@@ -1,5 +1,5 @@
 /**
- * `@dirijen/adapter-utils` — transport-neutral helpers and base specs for
+ * `@dirijen/harness-kit` — transport-neutral helpers and base specs for
  * Dirijen harness wrappers and protocol toolkits (`@dirijen/exec`, `@dirijen/acp`, …).
  */
 
@@ -31,6 +31,7 @@ export {
   resolveHomeDir,
   sanitizeAuthLabel,
   truncateSessionTitle,
+  truncateText,
 } from './data/helpers.ts';
 export {
   type AdapterIntegrationHandlers,

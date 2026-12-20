@@ -7,7 +7,7 @@
  * Usage: bun scripts/coverage-strict.mjs [package ...] [--lines=N] [--funcs=N] [--branches=N]
  * Thresholds default to 100 and may also be set via COVERAGE_LINES /
  * COVERAGE_FUNCS / COVERAGE_BRANCHES. With no package args it covers protocol,
- * platform, adapter-utils, runtime, exec, acp, cli, web-sdk and web. `web`
+ * platform, harness-kit, runtime, exec, acp, cli, web-sdk and web. `web`
  * runs its test files directly (no pre-build), mirroring its test:coverage
  * flags (`--timeout 60000 --max-concurrency 4`) minus the build step; without
  * those flags its heavier suites time out under coverage instrumentation.
@@ -34,7 +34,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PACKAGES = [
   'protocol',
   'platform',
-  'adapter-utils',
+  'harness-kit',
   'runtime',
   'coordination',
   'exec',

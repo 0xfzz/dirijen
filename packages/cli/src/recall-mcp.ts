@@ -5,6 +5,7 @@
 
 import { createInterface } from 'node:readline';
 import type { Dirijen, RecallScope, SessionSearchQuery, SessionViewKind } from '@dirijen/protocol';
+import { errorMessage } from '@dirijen/protocol';
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -209,14 +210,14 @@ export async function handleMcpMessage(
         });
       } catch (error) {
         return reply({
-          content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }],
+          content: [{ type: 'text', text: errorMessage(error) }],
           isError: true,
         });
       }
     }
     return fail(-32601, `method not found: ${request.method ?? ''}`);
   } catch (error) {
-    return fail(-32603, error instanceof Error ? error.message : String(error));
+    return fail(-32603, errorMessage(error));
   }
 }
 

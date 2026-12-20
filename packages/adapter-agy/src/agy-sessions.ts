@@ -24,10 +24,11 @@
  *      since a scope we cannot apply would otherwise filter to nothing and look
  *      exactly like "this harness has no sessions".
  */
-import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
+
 import { join } from 'node:path';
-import { createCoreCliRunner, resolveHomeDir } from '@dirijen/adapter-utils';
+import { createCoreCliRunner, resolveHomeDir } from '@dirijen/harness-kit';
 import { createCtx, openSqlDatabase, type SqlDatabase, type SqlDriver } from '@dirijen/platform';
+import { type Dirent, existsSync, readdirSync, readFileSync } from '@dirijen/platform/fs';
 import type { AdapterCtx, NativeSessionInfo } from '@dirijen/protocol/adapter';
 
 /** Two or more spaces separate columns, which keeps "42.3 MB" as one cell. */

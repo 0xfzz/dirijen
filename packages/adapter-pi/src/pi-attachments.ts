@@ -8,11 +8,11 @@
  * therefore passed as structured file references in `message` while supported
  * raster images continue riding in `images[]`.
  */
-import { open, readFile, stat } from 'node:fs/promises';
+
 import { basename, extname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { open, readFile, stat } from '@dirijen/platform/fs';
 import type { AdapterCtx, Attachment } from '@dirijen/protocol/adapter';
-import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/protocol/adapter';
 
 export interface PiImageAttachment {
   type: 'image';
@@ -116,6 +116,23 @@ function tryDecodeUtf8Text(bytes: Uint8Array): string | undefined {
   }
 }
 
+function escapeXmlAttribute(value: string): string {
+  return value
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function renderPiFileBlock(attributes: Readonly<Record<string, string | number>>, body?: string): string {
+  const attrs = Object.entries(attributes)
+    .filter(([, value]) => String(value).trim() !== '')
+    .map(([key, value]) => ` ${key}="${escapeXmlAttribute(String(value))}"`)
+    .join('');
+  return body === undefined ? `<file${attrs} />` : `<file${attrs}>\n${body}\n</file>`;
+}
+
 export async function preparePiPromptAttachments(
   ctx: AdapterCtx,
   cwd: string,
@@ -127,9 +144,7 @@ export async function preparePiPromptAttachments(
   }
 
   const images: PiImageAttachment[] = [];
-  const filesBlock = createDirijenBlockPrompt('attached_files', {
-    note: 'Inspect attached files at their path using file tools when needed.',
-  });
+  const fileBlocks: string[] = [];
 
   for (const attachment of attachments) {
     const dataMatch = /^data:([^;,]+)?(;base64)?,(.*)$/is.exec(attachment.uri);
@@ -156,10 +171,12 @@ export async function preparePiPromptAttachments(
       const displayName = attachment.name?.trim() || 'inline-attachment';
       const displayMime = attachment.mediaType?.trim() || dataMatch[1]?.trim() || 'application/octet-stream';
       const inlineText = tryDecodeUtf8Text(rawBytes);
-      createDirijenCustomBlock(filesBlock, 'file', {
-        attributes: { name: displayName, mediaType: displayMime, bytes: rawBytes.byteLength },
-        ...(inlineText !== undefined ? { body: inlineText } : {}),
-      });
+      fileBlocks.push(
+        renderPiFileBlock(
+          { name: displayName, mediaType: displayMime, bytes: rawBytes.byteLength },
+          inlineText,
+        ),
+      );
       continue;
     }
 
@@ -195,21 +212,21 @@ export async function preparePiPromptAttachments(
       mimeType: displayMime,
       bytes: info.size,
     });
-    createDirijenCustomBlock(filesBlock, 'file', {
-      attributes: {
+    fileBlocks.push(
+      renderPiFileBlock({
         name: displayName,
         path: filePath,
         mediaType: displayMime,
         bytes: info.size,
-      },
-    });
+      }),
+    );
   }
 
-  if (filesBlock.children.length === 0) {
+  if (fileBlocks.length === 0) {
     return { message: prompt, images };
   }
 
-  const block = filesBlock.render();
+  const block = `<dirijen_attached_files note="Inspect attached files at their path using file tools when needed.">\n${fileBlocks.join('\n')}\n</dirijen_attached_files>`;
   const message = prompt.trim() === '' ? block : `${prompt}\n\n${block}`;
   return { message, images };
 }

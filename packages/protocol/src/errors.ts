@@ -150,3 +150,13 @@ export function never(value: never, context = 'unhandled variant'): never {
 
 /** Alias matching the conventional exhaustive-switch helper name. */
 export const assertNever = never;
+
+/** Human-readable message for an unknown thrown value. */
+export function errorMessage(error: unknown, fallback?: string): string {
+  return error instanceof Error ? error.message : (fallback ?? String(error));
+}
+
+/** Narrow an unknown thrown value to an `Error`, preserving real errors. */
+export function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}

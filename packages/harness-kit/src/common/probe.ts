@@ -20,11 +20,12 @@ async function readStdout(
   env: Record<string, string> | undefined,
   opts: { timeoutMs?: number; cap?: number } = {},
 ): Promise<string> {
-  const abort = new AbortController();
+  const signal = opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined;
   const cap = opts.cap ?? 1_048_576;
-  const timer = opts.timeoutMs ? setTimeout(() => abort.abort(), opts.timeoutMs) : undefined;
-  timer?.unref();
-  const child = ctx.spawn(binary, args, { ...(env !== undefined ? { env } : {}), signal: abort.signal });
+  const child = ctx.spawn(binary, args, {
+    ...(env !== undefined ? { env } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  });
   let text = '';
   try {
     for await (const line of ctx.lines(child.stdout)) {
@@ -34,7 +35,6 @@ async function readStdout(
   } catch {
     /* the CLI may exit before we finish reading */
   } finally {
-    if (timer) clearTimeout(timer);
     await child.stop();
   }
   return text;
@@ -47,11 +47,8 @@ async function runCommandCapture(
   env: Record<string, string>,
   timeoutMs = 3_000,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  const abort = new AbortController();
   const cap = 65_536;
-  const timer = setTimeout(() => abort.abort(), timeoutMs);
-  timer?.unref();
-  const child = ctx.spawn(binary, [...args], { env, signal: abort.signal });
+  const child = ctx.spawn(binary, [...args], { env, signal: AbortSignal.timeout(timeoutMs) });
   let stdout = '';
   let stderr = '';
   const collect = async (stream: Parameters<AdapterCtx['lines']>[0], append: (chunk: string) => void) => {
@@ -72,7 +69,6 @@ async function runCommandCapture(
     }),
   ]);
   const exitCode = await child.exited;
-  clearTimeout(timer);
   await child.stop();
   return { stdout, stderr, exitCode };
 }
@@ -265,12 +261,9 @@ export function loginWith(
     // Headless context (e.g. @dirijen/web HTTP request): pipe stdio with bounded
     // output capture and a bounded timeout (default 60s) so OAuth URLs / device
     // codes surface in `detail` instead of hanging on unread stdin.
-    const abort = new AbortController();
-    const onCallerAbort = () => abort.abort();
-    opts.signal?.addEventListener('abort', onCallerAbort, { once: true });
-    const timer = setTimeout(() => abort.abort(), login.timeoutMs ?? 60_000);
-    timer.unref();
-    const child = ctx.spawn(command, args, { env: merged, signal: abort.signal, stdio: 'pipe' });
+    const timeout = AbortSignal.timeout(login.timeoutMs ?? 60_000);
+    const signal = opts.signal !== undefined ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    const child = ctx.spawn(command, args, { env: merged, signal, stdio: 'pipe' });
     child.end();
     let output = '';
     const collect = async (stream: Parameters<AdapterCtx['lines']>[0]) => {
@@ -284,8 +277,6 @@ export function loginWith(
     };
     await Promise.allSettled([collect(child.stdout), collect(child.stderr)]);
     const code = await child.exited;
-    clearTimeout(timer);
-    opts.signal?.removeEventListener('abort', onCallerAbort);
     await child.stop();
     const detailText = output.trim();
     return {

@@ -19,7 +19,7 @@ import {
   obj,
   quotaStatusForPercent,
   str,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, QuotaWindow } from '@dirijen/protocol/adapter';
 

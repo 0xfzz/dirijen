@@ -6,7 +6,7 @@
  * a literal. The transport (`../transport.ts`) is the only place that does I/O.
  */
 
-import { obj } from '@dirijen/adapter-utils';
+import { obj } from '@dirijen/harness-kit';
 import {
   type Attachment,
   type AttentionOption,

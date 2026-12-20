@@ -2,7 +2,7 @@
  * ACP `session/update` translation via a declarative handler registry.
  */
 
-import { obj } from '@dirijen/adapter-utils';
+import { obj } from '@dirijen/harness-kit';
 import {
   type AgentEvent,
   type ConfigOption,

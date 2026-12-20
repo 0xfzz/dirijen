@@ -71,7 +71,7 @@ flowchart BT
 
   subgraph H["Harness layer"]
     direction LR
-    T["Shared toolkits<br/>adapter-utils · exec · acp"]
+    T["Shared toolkits<br/>harness-kit · exec · acp"]
     A["Harness adapters<br/>adapter-claude · codex · opencode · agy · pi"]
   end
 
@@ -95,7 +95,7 @@ flowchart BT
 | Layer | Packages | Purpose |
 |---|---|---|
 | Foundation | `@dirijen/protocol`, `@dirijen/platform` | The contract plus the small OS/SQLite layer used to run it. |
-| Harness layer | `@dirijen/adapter-*`, `@dirijen/exec`, `@dirijen/acp`, `@dirijen/adapter-utils` | One adapter per harness, plus shared helpers for exec-based and ACP-based adapters. |
+| Harness layer | `@dirijen/adapter-*`, `@dirijen/exec`, `@dirijen/acp`, `@dirijen/harness-kit` | One adapter per harness, plus shared helpers for exec-based and ACP-based adapters. |
 | Engine | `@dirijen/runtime`, `@dirijen/coordination` | Runs sessions, turns, events, attention, transcripts, storage, search, recall, and multi-agent coordination primitives. |
 | Apps and extensions | `@dirijen/cli`, `@dirijen/web`, `@dirijen/web-sdk`, `plugins/*` | User-facing products and extensions built on the layers below. |
 

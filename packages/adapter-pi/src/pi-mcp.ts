@@ -5,7 +5,6 @@
  * `mcp.json` files (not third-party extension files like `mcp-adapter.json`).
  */
 
-import { realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
   type AdapterIntegrationMethods,
@@ -17,7 +16,8 @@ import {
   resolveHomeDir,
   str,
   updateJsonConfigObject,
-} from '@dirijen/adapter-utils';
+} from '@dirijen/harness-kit';
+import { realpath } from '@dirijen/platform/fs';
 import type { McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
 import { mergeMcpStatus } from '@dirijen/protocol/adapter';
 import { piAgentDir } from './pi-sessions.ts';

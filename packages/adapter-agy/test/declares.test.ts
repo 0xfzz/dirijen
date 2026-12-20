@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { acpCapabilities } from '@dirijen/acp';
-import { permissionModesFrom } from '@dirijen/adapter-utils';
+import { permissionModesFrom } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import { agySpec } from '../src/agy.ts';
 import agy, { createAdapter, createAgyAdapter } from '../src/index.ts';

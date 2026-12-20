@@ -16,9 +16,10 @@
  * from the start of the file and the file only ever appends, so an index stays true
  * while a live session keeps writing: paging older never shifts.
  */
-import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+
 import { join } from 'node:path';
 import { pageNewestFirst, resolveConfigDir } from '@dirijen/exec';
+import { chmod, mkdir, readdir, readFile, stat, writeFile } from '@dirijen/platform/fs';
 import type { Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { parseClaudeTranscript } from './claude-transcript.ts';
 
