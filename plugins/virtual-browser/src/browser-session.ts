@@ -509,9 +509,26 @@ export class VirtualBrowserSession {
             : null;
         if (frame !== null && frame['parentId'] === undefined && typeof frame['url'] === 'string') {
           this.#url = frame['url'];
-          this.#loading = true;
+          // BFCache restores do not emit Page.loadEventFired; keeping loading
+          // true here would leave the UI stuck and the title stale.
+          const navigationType = typeof params['type'] === 'string' ? params['type'] : '';
+          if (navigationType === 'BackForwardCacheRestore') {
+            this.#loading = false;
+            void this.#refreshTitle();
+          } else {
+            this.#loading = true;
+          }
           void this.#refreshHistory();
         }
+        return;
+      }
+      case 'Page.frameStoppedLoading': {
+        this.#loading = false;
+        void this.#refreshTitle();
+        void this.#refreshHistory();
+        // Screencast can refuse to start while the first page is still
+        // loading; retry once a complete page exists.
+        if (!this.#screencastActive && this.#state === 'running') void this.#startScreencast();
         return;
       }
       case 'Page.loadEventFired': {
