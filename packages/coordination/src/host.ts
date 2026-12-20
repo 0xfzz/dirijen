@@ -20,6 +20,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from '@dirijen/platform/fs';
+import { Cause, Clock, Context, Effect, Fiber } from 'effect';
 import { type CoordServer, createCoordClient, createCoordServer } from './broker.ts';
 import { type CoordService, ensureCoordinatorParticipant } from './service.ts';
 import { ALL_COORD_SCOPES, CoordError, type Participant } from './types.ts';
@@ -172,6 +173,8 @@ export interface StartCoordHostOptions {
   readonly idleTtlMs?: number;
   readonly onIdle?: () => void;
   readonly now?: () => number;
+  /** Optional Effect clock; tests use TestClock. */
+  readonly clock?: Clock.Clock;
 }
 
 export interface CoordHost {
@@ -208,34 +211,54 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
   });
 
   const transport: CoordHostDescriptor['transport'] = process.platform === 'win32' ? 'pipe' : 'unix';
-  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
+  const runFork = <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> =>
+    effectContext === undefined ? Effect.runFork(effect) : Effect.runForkWith(effectContext)(effect);
+  let idleFiber: Fiber.Fiber<void> | null = null;
   let closed = false;
   let serverRef: CoordServer | null = null;
 
   const scheduleIdleCheck = (): void => {
-    if (opts.idleTtlMs === undefined || opts.idleTtlMs <= 0 || opts.onIdle === undefined || closed) return;
-    if (idleTimer !== null) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      if (closed) return;
-      const connCount = serverRef?.connectionCount() ?? 0;
-      const activeParticipants = service.store
-        .listParticipants()
-        .filter(
-          (p) =>
-            p.sessionId !== null &&
-            (p.state === 'queued' || p.state === 'running' || p.state === 'waiting' || p.state === 'blocked'),
-        );
-      const pendingAsks = service.store.listMessages({
-        status: ['pending', 'delivered'],
-        kind: ['question', 'escalation'],
-        limit: 1,
-      });
-      if (connCount === 0 && activeParticipants.length === 0 && pendingAsks.length === 0) {
-        opts.onIdle?.();
-      } else {
-        scheduleIdleCheck();
-      }
-    }, opts.idleTtlMs);
+    const idleTtlMs = opts.idleTtlMs;
+    if (idleTtlMs === undefined || idleTtlMs <= 0 || opts.onIdle === undefined || closed) return;
+    if (idleFiber !== null) idleFiber.interruptUnsafe();
+    idleFiber = runFork(
+      Effect.sleep(idleTtlMs).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            idleFiber = null;
+            if (closed) return;
+            const connCount = serverRef?.connectionCount() ?? 0;
+            const activeParticipants = service.store
+              .listParticipants()
+              .filter(
+                (p) =>
+                  p.sessionId !== null &&
+                  (p.state === 'queued' ||
+                    p.state === 'running' ||
+                    p.state === 'waiting' ||
+                    p.state === 'blocked'),
+              );
+            const pendingAsks = service.store.listMessages({
+              status: ['pending', 'delivered'],
+              kind: ['question', 'escalation'],
+              limit: 1,
+            });
+            if (connCount === 0 && activeParticipants.length === 0 && pendingAsks.length === 0) {
+              opts.onIdle?.();
+            } else {
+              scheduleIdleCheck();
+            }
+          }),
+        ),
+        Effect.catchCause((cause) => {
+          if (!Cause.hasInterruptsOnly(cause)) {
+            console.warn('[coordination] host idle check failed:', String(Cause.squash(cause)));
+          }
+          return Effect.void;
+        }),
+      ),
+    );
   };
 
   const server = await createCoordServer({
@@ -271,7 +294,11 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
     async close() {
       if (closed) return;
       closed = true;
-      if (idleTimer !== null) clearTimeout(idleTimer);
+      if (idleFiber !== null) {
+        const fiber = idleFiber;
+        idleFiber = null;
+        await Effect.runPromise(Fiber.interrupt(fiber)).catch(() => undefined);
+      }
       await server.close();
       const ownsFiles = () => readCoordHostDescriptor(stateDir)?.pid === process.pid;
       unlinkIfOwned(paths.descriptor, ownsFiles);

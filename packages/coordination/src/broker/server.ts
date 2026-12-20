@@ -5,6 +5,7 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
 import { chmodSync, unlinkSync } from '@dirijen/platform/fs';
+import { Cause, Effect, Fiber } from 'effect';
 import type { CoordService } from '../service.ts';
 import { dispatchCoordRequest } from './dispatch.ts';
 import { MAX_FRAME_BYTES, parseTcpEndpoint } from './types.ts';
@@ -30,6 +31,8 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
   const transport = opts.transport ?? (endpoint.startsWith('/') ? 'unix' : 'pipe');
   const now = opts.now ?? (() => Date.now());
   const sockets = new Set<Socket>();
+  const activeFibers = new Set<Fiber.Fiber<void>>();
+  const fibersBySocket = new Map<Socket, Set<Fiber.Fiber<void>>>();
 
   if (transport === 'unix') {
     try {
@@ -49,6 +52,8 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
     let buffer = '';
     let inFlight = 0;
     const pendingLines: string[] = [];
+    const connectionFibers = new Set<Fiber.Fiber<void>>();
+    fibersBySocket.set(socket, connectionFibers);
 
     const writeLine = (payload: string): void => {
       if (!socket.destroyed) socket.write(payload);
@@ -59,10 +64,27 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
         const nextLine = pendingLines.shift();
         if (nextLine === undefined) break;
         inFlight += 1;
-        void handleLine(socket, nextLine, disconnectController.signal).finally(() => {
-          inFlight -= 1;
-          drainLines();
-        });
+        let fiber: Fiber.Fiber<void>;
+        fiber = Effect.runFork(
+          Effect.promise(() => handleLine(socket, nextLine, disconnectController.signal)).pipe(
+            Effect.catchCause((cause) => {
+              if (!Cause.hasInterruptsOnly(cause)) {
+                console.warn('[coordination] broker handler failed:', String(Cause.squash(cause)));
+              }
+              return Effect.void;
+            }),
+            Effect.ensuring(
+              Effect.sync(() => {
+                connectionFibers.delete(fiber);
+                activeFibers.delete(fiber);
+                inFlight -= 1;
+                drainLines();
+              }),
+            ),
+          ),
+        );
+        connectionFibers.add(fiber);
+        activeFibers.add(fiber);
       }
     };
 
@@ -107,7 +129,14 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
     });
     const onDisconnect = (): void => {
       decoder.end();
+      pendingLines.length = 0;
       disconnectController.abort();
+      for (const fiber of connectionFibers) {
+        fiber.interruptUnsafe();
+        activeFibers.delete(fiber);
+      }
+      connectionFibers.clear();
+      fibersBySocket.delete(socket);
       sockets.delete(socket);
       opts.activeConnectionsChanged?.(sockets.size);
     };
@@ -166,12 +195,24 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
         endpoint,
         transport,
         connectionCount: () => sockets.size,
-        close: () =>
-          new Promise<void>((done) => {
-            for (const socket of [...sockets]) socket.destroy();
-            sockets.clear();
+        async close(): Promise<void> {
+          for (const socket of [...sockets]) socket.destroy();
+          sockets.clear();
+          const fibers = [...activeFibers];
+          for (const fiber of fibers) fiber.interruptUnsafe();
+          await Promise.all(
+            fibers.map((fiber) =>
+              Effect.runPromise(Fiber.interrupt(fiber)).catch((error: unknown) => {
+                console.warn('[coordination] broker fiber interrupt failed:', String(error));
+              }),
+            ),
+          );
+          activeFibers.clear();
+          fibersBySocket.clear();
+          await new Promise<void>((done) => {
             server.close(() => done());
-          }),
+          });
+        },
       });
     };
     server.once('error', onError);

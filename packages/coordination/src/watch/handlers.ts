@@ -5,7 +5,7 @@ import type { AttentionOutcome, Dirijen, StreamItem } from '@dirijen/protocol';
 
 import { errorMessage } from '@dirijen/protocol';
 import type { Effect as EffectValue } from 'effect';
-import { Duration, Effect, type FiberMap, FiberSet } from 'effect';
+import { Cause, Duration, Effect, type FiberMap, FiberSet } from 'effect';
 import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
 import { DEFAULT_COORD_CAPS, type Participant, type ParticipantId } from '../types.ts';
 import type { WatchOptions, WatchService } from '../watch.ts';
@@ -20,8 +20,8 @@ export interface WatchHandlerDeps {
   readonly textBuffers: Map<string, string>;
   readonly queuedCounts: Map<string, number>;
   readonly isClosed: () => boolean;
-  readonly getSubscriptionAbort: () => AbortController | null;
-  readonly setSubscriptionAbort: (value: AbortController | null) => void;
+  readonly getSubscriptionRunning: () => boolean;
+  readonly setSubscriptionRunning: (value: boolean) => void;
   readonly getLagReconcileInFlight: () => Promise<void> | null;
   readonly setLagReconcileInFlight: (value: Promise<void> | null) => void;
   readonly getLagTimerArmed: () => boolean;
@@ -72,8 +72,8 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
     textBuffers,
     queuedCounts,
     isClosed,
-    getSubscriptionAbort,
-    setSubscriptionAbort,
+    getSubscriptionRunning,
+    setSubscriptionRunning,
     getLagReconcileInFlight,
     setLagReconcileInFlight,
     getLagTimerArmed,
@@ -405,19 +405,65 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
   };
 
   const ensureSubscribed = (): void => {
-    if (!dirijen || getSubscriptionAbort() !== null || isClosed()) return;
-    const controller = new AbortController();
-    setSubscriptionAbort(controller);
-    void (async () => {
-      try {
-        for await (const item of dirijen.events.subscribe()) {
-          if (controller.signal.aborted || isClosed()) break;
-          await handleStreamItem(item);
+    if (!dirijen || getSubscriptionRunning() || isClosed()) return;
+    setSubscriptionRunning(true);
+    const subscription = Effect.scoped(
+      Effect.gen(function* () {
+        const iterator = yield* Effect.acquireRelease(
+          Effect.sync(() => dirijen.events.subscribe()[Symbol.asyncIterator]()),
+          (it) =>
+            Effect.promise(() =>
+              Promise.resolve(it.return?.()).then(
+                () => undefined,
+                (error: unknown) => {
+                  console.warn('[dirijen] watch event iterator cleanup failed:', String(error));
+                },
+              ),
+            ).pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(100),
+                orElse: () =>
+                  Effect.sync(() => {
+                    console.warn('[dirijen] watch event iterator cleanup timed out');
+                  }),
+              }),
+              Effect.asVoid,
+            ),
+        );
+        for (;;) {
+          if (isClosed()) return;
+          const next = yield* Effect.tryPromise({
+            try: () => iterator.next(),
+            catch: (error) => error,
+          }).pipe(
+            Effect.catchCause((cause) => {
+              if (!Cause.hasInterruptsOnly(cause)) {
+                console.warn('[dirijen] watch event read failed:', String(Cause.squash(cause)));
+              }
+              return Effect.succeed({ done: true, value: undefined } as IteratorResult<StreamItem>);
+            }),
+          );
+          if (next.done || isClosed()) return;
+          yield* Effect.tryPromise({
+            try: () => handleStreamItem(next.value),
+            catch: (error) => error,
+          });
         }
-      } catch {
-        // Subscription ended on runtime close.
-      }
-    })();
+      }),
+    ).pipe(
+      Effect.catchCause((cause) => {
+        if (!Cause.hasInterruptsOnly(cause)) {
+          console.warn('[dirijen] watch event subscription failed:', Cause.pretty(cause));
+        }
+        return Effect.void;
+      }),
+      Effect.ensuring(
+        Effect.sync(() => {
+          setSubscriptionRunning(false);
+        }),
+      ),
+    );
+    FiberSet.addUnsafe(tasks, fork(subscription));
   };
 
   const reconcileOnBoot: WatchService['reconcileOnBoot'] = async () => {

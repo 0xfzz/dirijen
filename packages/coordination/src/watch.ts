@@ -50,7 +50,7 @@ export function createWatch(opts: WatchOptions): WatchService {
   const textBuffers = new Map<string, string>();
   const queuedCounts = new Map<string, number>();
 
-  let subscriptionAbort: AbortController | null = null;
+  let subscriptionRunning = false;
   let lagReconcileInFlight: Promise<void> | null = null;
   let lagTimerArmed = false;
   let closed = false;
@@ -518,9 +518,9 @@ export function createWatch(opts: WatchOptions): WatchService {
     textBuffers,
     queuedCounts,
     isClosed: () => closed,
-    getSubscriptionAbort: () => subscriptionAbort,
-    setSubscriptionAbort: (value) => {
-      subscriptionAbort = value;
+    getSubscriptionRunning: () => subscriptionRunning,
+    setSubscriptionRunning: (value) => {
+      subscriptionRunning = value;
     },
     getLagReconcileInFlight: () => lagReconcileInFlight,
     setLagReconcileInFlight: (value) => {
@@ -588,13 +588,11 @@ export function createWatch(opts: WatchOptions): WatchService {
     evictParticipant,
     close() {
       closed = true;
-      if (subscriptionAbort !== null) {
-        subscriptionAbort.abort();
-        subscriptionAbort = null;
-      }
-      // Closing interrupts every countdown and supervised task, and completes
-      // only after all finalizers finish so shutdown is awaited by callers.
-      return Effect.runPromise(Scope.close(watchScope, Exit.void));
+      // Closing interrupts every countdown, the event subscription, and
+      // supervised tasks; it completes only after all finalizers finish.
+      return Effect.runPromise(Scope.close(watchScope, Exit.void)).finally(() => {
+        subscriptionRunning = false;
+      });
     },
   };
 }

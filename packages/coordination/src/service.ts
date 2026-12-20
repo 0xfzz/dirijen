@@ -105,7 +105,11 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
   const now = opts.now;
   const stateDir = opts.stateDir ?? (opts.path !== undefined ? dirname(opts.path) : undefined);
 
-  const journal = createJournal({ store, ...(now !== undefined ? { now } : {}) });
+  const journal = createJournal({
+    store,
+    ...(now !== undefined ? { now } : {}),
+    ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
+  });
   const mailbox = createMailbox({
     store,
     journal,
@@ -159,6 +163,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     store,
     ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
     ...(opts.wakeDebounceMs !== undefined ? { wakeDebounceMs: opts.wakeDebounceMs } : {}),
+    ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
   });
   const workspace =
     opts.workspace ?? createWorkspaceService({ store, journal, ...(now !== undefined ? { now } : {}) });
@@ -301,7 +306,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     async close() {
       participants.shutdown();
       await watch.close();
-      parentWake.close();
+      await parentWake.close();
       journal.close();
       store.close();
     },

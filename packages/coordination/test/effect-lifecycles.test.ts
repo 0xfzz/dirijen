@@ -11,9 +11,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { Cause, Effect, Exit, Option, Scope } from 'effect';
 import { TestClock } from 'effect/testing';
-import { coordCallEffect } from '../src/broker.ts';
+import { coordCallEffect, createCoordClient } from '../src/broker.ts';
 import { GitSpawnError, gitFailureToCoordError } from '../src/errors.ts';
+import { startCoordHost } from '../src/host.ts';
 import { participantAddress } from '../src/ids.ts';
+import { createParentWake } from '../src/parent-wake.ts';
 import { coordDbPath, createCoordService } from '../src/service.ts';
 import type { ParticipantId } from '../src/types.ts';
 import { runGitEffect } from '../src/workspace.ts';
@@ -175,4 +177,187 @@ test('WatchService is deterministic under TestClock and close cancels pending ti
   await service.watch.close();
   await Effect.runPromise(clock.adjust(2000));
   assert.equal(service.store.getParticipant(id2)?.state, 'running');
+});
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 100; i += 1) await Promise.resolve();
+}
+
+test('journal wait timeout runs under TestClock and abort cleans up waiters', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'coord-journal-clock-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const clockScope = Scope.makeUnsafe();
+  const clock = await Effect.runPromise(TestClock.make().pipe(Scope.provide(clockScope)));
+  const service = createCoordService({ path: coordDbPath(dir), stateDir: dir, clock });
+  t.after(async () => {
+    await service.close();
+    await Effect.runPromise(Scope.close(clockScope, Exit.void));
+  });
+  const head = await service.journal.head();
+  const timed = service.journal.wait({ afterSeq: head, timeoutMs: 1000 });
+  await flushMicrotasks();
+  await Effect.runPromise(clock.adjust(1000));
+  await flushMicrotasks();
+  const result = await timed;
+  assert.equal(result.settled, false);
+  assert.deepEqual(result.events, []);
+
+  const controller = new AbortController();
+  const aborted = service.journal.wait({ afterSeq: head, signal: controller.signal });
+  await flushMicrotasks();
+  controller.abort();
+  const abortedResult = await aborted;
+  assert.equal(abortedResult.settled, false);
+  // No timeout fiber should later mutate anything.
+  await Effect.runPromise(clock.adjust(2000));
+  await flushMicrotasks();
+  assert.equal(abortedResult.settled, false);
+});
+
+test('parent wake debounce and close run under TestClock without retained prompt fibers', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'coord-wake-clock-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const clockScope = Scope.makeUnsafe();
+  const clock = await Effect.runPromise(TestClock.make().pipe(Scope.provide(clockScope)));
+  const service = createCoordService({ path: coordDbPath(dir), stateDir: dir, clock });
+  const prompts: string[] = [];
+  const dirijen = {
+    sessions: {
+      prompt: async (_sessionId: string, text: string) => {
+        prompts.push(text);
+        return {};
+      },
+    },
+  };
+  const wake = createParentWake({
+    store: service.store,
+    dirijen: dirijen as never,
+    wakeDebounceMs: 100,
+    clock,
+  });
+  t.after(async () => {
+    await wake.close();
+    await service.close();
+    await Effect.runPromise(Scope.close(clockScope, Exit.void));
+  });
+  const participantId = 'p_wake_clock' as ParticipantId;
+  const ts = clock.currentTimeMillisUnsafe();
+  service.store.putParticipant({
+    id: participantId,
+    address: participantAddress(participantId),
+    rootId: participantId,
+    parentId: null,
+    depth: 0,
+    role: 'worker',
+    sessionId: 'ses_wake_clock',
+    adapterId: null,
+    model: null,
+    cwd: '/workspace',
+    state: 'running',
+    turnCount: 1,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  const participant = service.store.getParticipant(participantId);
+  assert.ok(participant);
+  wake.wakeForParticipant(participant, '- lifecycle event');
+  await flushMicrotasks();
+  assert.equal(prompts.length, 0);
+  await Effect.runPromise(clock.adjust(99));
+  await flushMicrotasks();
+  assert.equal(prompts.length, 0);
+  await Effect.runPromise(clock.adjust(1));
+  for (let i = 0; i < 100 && prompts.length === 0; i += 1) await Promise.resolve();
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0] ?? '', /lifecycle event/);
+
+  wake.wakeForParticipant(participant, '- cancelled event');
+  await flushMicrotasks();
+  await wake.close();
+  await Effect.runPromise(clock.adjust(100));
+  await flushMicrotasks();
+  assert.equal(prompts.length, 1);
+});
+
+test('coord host idle timer fires and close interrupts a pending recheck under TestClock', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'coord-host-idle-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const clockScope = Scope.makeUnsafe();
+  const clock = await Effect.runPromise(TestClock.make().pipe(Scope.provide(clockScope)));
+  t.after(() => Effect.runPromise(Scope.close(clockScope, Exit.void)));
+
+  const stateA = join(dir, 'a');
+  const serviceA = createCoordService({ path: coordDbPath(stateA), stateDir: stateA, clock });
+  let idleA = 0;
+  const hostA = await startCoordHost({
+    service: serviceA,
+    stateDir: stateA,
+    mode: 'daemon',
+    idleTtlMs: 1000,
+    onIdle: () => {
+      idleA += 1;
+    },
+    clock,
+  });
+  try {
+    await Effect.runPromise(clock.adjust(999));
+    await flushMicrotasks();
+    assert.equal(idleA, 0);
+    await Effect.runPromise(clock.adjust(1));
+    for (let i = 0; i < 100 && idleA === 0; i += 1) await Promise.resolve();
+    assert.equal(idleA, 1);
+  } finally {
+    await hostA.close();
+    await serviceA.close();
+  }
+
+  const stateB = join(dir, 'b');
+  const serviceB = createCoordService({ path: coordDbPath(stateB), stateDir: stateB, clock });
+  let idleB = 0;
+  const hostB = await startCoordHost({
+    service: serviceB,
+    stateDir: stateB,
+    mode: 'daemon',
+    idleTtlMs: 1000,
+    onIdle: () => {
+      idleB += 1;
+    },
+    clock,
+  });
+  try {
+    await Effect.runPromise(clock.adjust(500));
+    await hostB.close();
+    await Effect.runPromise(clock.adjust(2000));
+    await flushMicrotasks();
+    assert.equal(idleB, 0, 'close cancels the pending idle check');
+  } finally {
+    await serviceB.close();
+  }
+});
+
+test('closing the coord host cancels an in-flight broker wait without hanging', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'coord-host-inflight-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const stateDir = join(dir, 'state');
+  const service = createCoordService({ path: coordDbPath(stateDir), stateDir });
+  const host = await startCoordHost({ service, stateDir, mode: 'daemon', cwd: dir });
+  try {
+    const head = await service.journal.head();
+    const client = createCoordClient({
+      endpoint: host.descriptor.endpoint,
+      transport: host.descriptor.transport,
+      token: host.token,
+    });
+    const pending = client.call('wait', { afterSeq: head, timeoutMs: 10_000 }).then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await host.close();
+    const outcome = await pending;
+    assert.equal(outcome.ok, false);
+  } finally {
+    await host.close();
+    await service.close();
+  }
 });

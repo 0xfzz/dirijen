@@ -7,6 +7,7 @@
  * aborts — zero polling.
  */
 
+import { Cause, Clock, Context, Deferred, Duration, Effect, type Fiber } from 'effect';
 import { assertEventType } from './events.ts';
 import type { CoordStore } from './store.ts';
 import type {
@@ -26,6 +27,8 @@ export interface JournalService extends JournalPort {
 export interface JournalOptions {
   readonly store: CoordStore;
   readonly now?: () => number;
+  /** Optional Effect clock; tests use TestClock. */
+  readonly clock?: Clock.Clock;
 }
 
 interface Waiter {
@@ -36,8 +39,9 @@ interface Waiter {
   readonly mode: WaitInput['mode'] | undefined;
   readonly interruptTypes: readonly string[] | undefined;
   readonly match: (event: CoordEvent) => boolean;
-  readonly resolve: (result: WaitResult) => void;
-  timer: ReturnType<typeof setTimeout> | null;
+  readonly deferred: Deferred.Deferred<WaitResult>;
+  settled: boolean;
+  timeoutFiber: Fiber.Fiber<void> | null;
   cleanupAbort: (() => void) | null;
 }
 
@@ -109,6 +113,11 @@ export function createJournal(opts: JournalOptions): JournalService {
   const { store } = opts;
   const now = opts.now ?? (() => Date.now());
   const waiters = new Set<Waiter>();
+  const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
+  const runFork = <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> =>
+    effectContext === undefined ? Effect.runFork(effect) : Effect.runForkWith(effectContext)(effect);
+  const runPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    effectContext === undefined ? Effect.runPromise(effect) : Effect.runPromiseWith(effectContext)(effect);
   const subscribers = new Set<(event: CoordEvent) => void>();
 
   const replay = (input: ReadEventsInput): EventReadResult => store.readEvents(input);
@@ -182,15 +191,22 @@ export function createJournal(opts: JournalOptions): JournalService {
   };
 
   const cleanupWaiter = (waiter: Waiter): void => {
-    if (waiter.timer !== null) {
-      clearTimeout(waiter.timer);
-      waiter.timer = null;
+    if (waiter.timeoutFiber !== null) {
+      waiter.timeoutFiber.interruptUnsafe();
+      waiter.timeoutFiber = null;
     }
     if (waiter.cleanupAbort !== null) {
       waiter.cleanupAbort();
       waiter.cleanupAbort = null;
     }
     waiters.delete(waiter);
+  };
+
+  const settleWaiter = (waiter: Waiter, result: WaitResult): void => {
+    if (waiter.settled) return;
+    waiter.settled = true;
+    cleanupWaiter(waiter);
+    Deferred.doneUnsafe(waiter.deferred, Effect.succeed(result));
   };
 
   const tryResolveWaiter = (waiter: Waiter): void => {
@@ -203,8 +219,7 @@ export function createJournal(opts: JournalOptions): JournalService {
       ...(waiter.interruptTypes !== undefined ? { interruptTypes: waiter.interruptTypes } : {}),
     });
     if (!settled) return;
-    cleanupWaiter(waiter);
-    waiter.resolve({
+    settleWaiter(waiter, {
       settled: true,
       headSeq: result.headSeq,
       events: result.events,
@@ -285,43 +300,61 @@ export function createJournal(opts: JournalOptions): JournalService {
         });
       }
       const subjects = effectiveSubjectIds(input.subjectId, input.subjectIds);
-      return new Promise<WaitResult>((resolve) => {
-        const settleUnresolved = (): void => {
-          if (!waiters.has(waiter)) return;
-          cleanupWaiter(waiter);
-          const snapshot = replayWait(input);
-          resolve({
-            settled: false,
-            headSeq: snapshot.result.headSeq,
-            events: snapshot.result.events,
-            truncated: snapshot.result.truncated,
-          });
-        };
-
-        const waiter: Waiter = {
-          afterSeq: input.afterSeq,
-          rootId: input.rootId,
-          types: input.types,
-          subjectIds: subjects,
-          mode: input.mode,
-          interruptTypes: input.interruptTypes,
-          match: (event) =>
-            matchesWaitFilter(event, waiter.rootId, waiter.types, waiter.subjectIds, waiter.interruptTypes),
-          resolve,
-          timer: null,
-          cleanupAbort: null,
-        };
-        if (input.timeoutMs !== undefined) {
-          const timeoutMs = Math.max(0, input.timeoutMs);
-          waiter.timer = setTimeout(settleUnresolved, timeoutMs);
-        }
-        if (input.signal !== undefined) {
-          const onAbort = (): void => settleUnresolved();
-          input.signal.addEventListener('abort', onAbort, { once: true });
-          waiter.cleanupAbort = () => input.signal?.removeEventListener('abort', onAbort);
-        }
-        waiters.add(waiter);
-      });
+      const deferred = Deferred.makeUnsafe<WaitResult>();
+      let waiter!: Waiter;
+      const settleUnresolved = (): void => {
+        if (waiter.settled) return;
+        const snapshot = replayWait(input);
+        settleWaiter(waiter, {
+          settled: false,
+          headSeq: snapshot.result.headSeq,
+          events: snapshot.result.events,
+          truncated: snapshot.result.truncated,
+        });
+      };
+      waiter = {
+        afterSeq: input.afterSeq,
+        rootId: input.rootId,
+        types: input.types,
+        subjectIds: subjects,
+        mode: input.mode,
+        interruptTypes: input.interruptTypes,
+        match: (event) =>
+          matchesWaitFilter(event, waiter.rootId, waiter.types, waiter.subjectIds, waiter.interruptTypes),
+        deferred,
+        settled: false,
+        timeoutFiber: null,
+        cleanupAbort: null,
+      };
+      waiters.add(waiter);
+      if (input.timeoutMs !== undefined) {
+        const timeoutMs = Math.max(0, input.timeoutMs);
+        const fiber = runFork(
+          Effect.sleep(Duration.millis(timeoutMs)).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                waiter.timeoutFiber = null;
+                settleUnresolved();
+              }),
+            ),
+            Effect.catchCause((cause) => {
+              if (!Cause.hasInterruptsOnly(cause)) {
+                console.warn('[coordination] journal wait timer failed:', String(Cause.squash(cause)));
+              }
+              return Effect.void;
+            }),
+          ),
+        );
+        waiter.timeoutFiber = fiber;
+      }
+      if (input.signal !== undefined) {
+        const signal = input.signal;
+        const onAbort = (): void => settleUnresolved();
+        signal.addEventListener('abort', onAbort, { once: true });
+        waiter.cleanupAbort = () => signal.removeEventListener('abort', onAbort);
+        if (signal.aborted) settleUnresolved();
+      }
+      return runPromise(Deferred.await(deferred));
     },
 
     subscribe(listener) {
@@ -333,12 +366,11 @@ export function createJournal(opts: JournalOptions): JournalService {
 
     close() {
       for (const waiter of [...waiters]) {
-        cleanupWaiter(waiter);
         const snapshot = replay({
           afterSeq: waiter.afterSeq,
           ...(waiter.rootId !== undefined ? { rootId: waiter.rootId } : {}),
         });
-        waiter.resolve({
+        settleWaiter(waiter, {
           settled: false,
           headSeq: snapshot.headSeq,
           events: [],

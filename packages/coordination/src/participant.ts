@@ -6,6 +6,7 @@
  */
 
 import { errorMessage } from '@dirijen/protocol';
+import { Cause, Effect, Fiber } from 'effect';
 import { attenuateChildCaps, attenuateChildScopes, isDescendant } from './authority.ts';
 import { newParticipantId, participantAddress } from './ids.ts';
 import { createParticipantOperations } from './participant/operations.ts';
@@ -45,6 +46,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
   const now = opts.now ?? (() => Date.now());
   let endpointResolver: () => string | undefined = () => opts.endpoint;
   let closed = false;
+  const background = new Set<Fiber.Fiber<void>>();
 
   const sessionTokenCache = new Map<string, { token: string; participant: Participant }>();
 
@@ -408,13 +410,26 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
 
     const turnTimeoutMs = updated.caps?.turnTimeoutMs ?? DEFAULT_COORD_CAPS.turnTimeoutMs;
     if (dirijen && promptOpts.onBusy === 'steer' && updated.sessionId !== null) {
+      const steerSessionId = updated.sessionId;
       await watch.watch(updated.id);
       watch.armTimeout(updated.id, turnTimeoutMs);
-      void dirijen.sessions.steer(updated.sessionId, text).catch(async (err: unknown) => {
-        if (closed) return;
-        const message = errorMessage(err);
-        await watch.markFailed(updated.id, message);
-      });
+      const steerFiber = Effect.runFork(
+        Effect.promise(() => dirijen.sessions.steer(steerSessionId, text)).pipe(
+          Effect.asVoid,
+          Effect.catchCause((cause) =>
+            Effect.gen(function* () {
+              if (closed || Cause.hasInterruptsOnly(cause)) return;
+              const message = errorMessage(Cause.squash(cause));
+              yield* Effect.promise(() => watch.markFailed(updated.id, message));
+            }),
+          ),
+        ),
+      );
+      background.add(steerFiber);
+      void Effect.runPromise(Fiber.await(steerFiber)).then(
+        () => background.delete(steerFiber),
+        () => background.delete(steerFiber),
+      );
     } else {
       await dispatchTurnAsync(updated, text, turnTimeoutMs, {
         onBusy: promptOpts.onBusy ?? 'queue',
@@ -534,6 +549,8 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     },
     shutdown() {
       closed = true;
+      for (const fiber of background) fiber.interruptUnsafe();
+      background.clear();
       sessionTokenCache.clear();
     },
   };

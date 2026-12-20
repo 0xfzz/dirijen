@@ -9,6 +9,7 @@
 
 import type { Dirijen } from '@dirijen/protocol';
 import { createDirijenBlockPrompt, type DirijenBlockAttributes } from '@dirijen/protocol/prompt-block';
+import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Scope } from 'effect';
 import type { CoordStore } from './store.ts';
 import type { CoordMessage, Participant, ParticipantId } from './types.ts';
 
@@ -24,7 +25,6 @@ interface WakeItem {
 }
 
 interface WakeBuffer {
-  readonly timer: ReturnType<typeof setTimeout>;
   readonly items: WakeItem[];
 }
 
@@ -35,13 +35,15 @@ export interface ParentWakeService {
   wakeForParticipant(participant: Participant, summaryLine: string, eventSeq?: number): void;
   /** Suppress pending wakes for events the participant's session already observed. */
   markObserved(participantId: ParticipantId, eventSeqs: readonly number[]): void;
-  close(): void;
+  close(): Promise<void>;
 }
 
 export interface ParentWakeOptions {
   readonly store: CoordStore;
   readonly dirijen?: Dirijen;
   readonly wakeDebounceMs?: number;
+  /** Optional Effect clock; tests use TestClock. */
+  readonly clock?: Clock.Clock;
 }
 
 function oneLine(text: string): string {
@@ -218,6 +220,12 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
   const wakeDebounceMs = opts.wakeDebounceMs ?? DEFAULT_WAKE_DEBOUNCE_MS;
   const buffers = new Map<ParticipantId, WakeBuffer>();
   const observedSeqs = new Map<ParticipantId, Set<number>>();
+  const wakeScope = Scope.makeUnsafe();
+  const debounceTimers = Effect.runSync(FiberMap.make<ParticipantId, void>().pipe(Scope.provide(wakeScope)));
+  const promptFibers = new Set<Fiber.Fiber<void>>();
+  const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
+  const runFork = <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> =>
+    effectContext === undefined ? Effect.runFork(effect) : Effect.runForkWith(effectContext)(effect);
   let closed = false;
 
   const recordObserved = (participantId: ParticipantId, eventSeqs: readonly number[]): void => {
@@ -248,6 +256,7 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
     const target = store.getParticipant(targetId);
     if (target?.sessionId === null || target?.sessionId === undefined) return;
     if (target.state === 'cancelled' || target.state === 'failed') return;
+    const targetSessionId = target.sessionId;
 
     const askItems = active.filter((item) => item.message !== undefined);
     const lifecycleItems = active.filter((item) => item.message === undefined);
@@ -276,9 +285,28 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
       });
       digest = block.render();
     }
-    void dirijen.sessions.prompt(target.sessionId, digest, { await: false, onBusy: 'queue' }).catch(() => {
-      // Best-effort wakeup; the pending ask remains visible in status/inbox.
-    });
+    let promptFiber!: Fiber.Fiber<void>;
+    promptFiber = runFork(
+      Effect.tryPromise({
+        try: () => dirijen.sessions.prompt(targetSessionId, digest, { await: false, onBusy: 'queue' }),
+        catch: (error) => error,
+      }).pipe(
+        Effect.asVoid,
+        Effect.catchCause((cause) => {
+          if (!Cause.hasInterruptsOnly(cause)) {
+            // Best-effort wakeup; the pending ask remains visible in status/inbox.
+            console.warn('[coordination] parent wake prompt failed:', String(Cause.squash(cause)));
+          }
+          return Effect.void;
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            promptFibers.delete(promptFiber);
+          }),
+        ),
+      ),
+    );
+    promptFibers.add(promptFiber);
   };
 
   const schedule = (target: Participant, item: WakeItem, askGuidance: boolean): void => {
@@ -290,14 +318,19 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
       existing.items.push(item);
       return;
     }
-    const buffer: WakeBuffer = {
-      timer: setTimeout(() => {
-        const current = buffers.get(target.id);
-        if (current === buffer) flush(target.id, buffer);
-      }, wakeDebounceMs),
-      items: [item],
-    };
+    const buffer: WakeBuffer = { items: [item] };
     buffers.set(target.id, buffer);
+    const fiber = runFork(
+      Effect.sleep(Duration.millis(wakeDebounceMs)).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            const current = buffers.get(target.id);
+            if (current === buffer) flush(target.id, buffer);
+          }),
+        ),
+      ),
+    );
+    FiberMap.setUnsafe(debounceTimers, target.id, fiber);
   };
 
   return {
@@ -334,10 +367,22 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
     markObserved(participantId, eventSeqs) {
       recordObserved(participantId, eventSeqs);
     },
-    close() {
+    async close() {
+      if (closed) return;
       closed = true;
-      for (const buffer of buffers.values()) clearTimeout(buffer.timer);
       buffers.clear();
+      for (const fiber of promptFibers) fiber.interruptUnsafe();
+      await Promise.all(
+        [...promptFibers].map((fiber) =>
+          Effect.runPromise(Fiber.interrupt(fiber)).catch((error: unknown) => {
+            console.warn('[coordination] interrupting parent wake prompt failed:', String(error));
+          }),
+        ),
+      );
+      promptFibers.clear();
+      await Effect.runPromise(Scope.close(wakeScope, Exit.void)).catch((error: unknown) => {
+        console.warn('[coordination] closing parent wake scope failed:', String(error));
+      });
     },
   };
 }
