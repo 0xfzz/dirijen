@@ -499,7 +499,7 @@ test('inspector waiting rows use kind labels and jump to the live card', () => {
 });
 
 test('gallery generic card previews an unknown kind and both feedback states', () => {
-  const sections = readSource('gallery/gallery-workspace-sections.tsx');
+  const sections = readSource('gallery/sections/attention.tsx');
   assert.ok(sections.includes("'checkpoint' as AttentionRequest['kind']"));
   assert.ok(sections.includes("request.id === 'att_gallery_generic'"));
   assert.ok(!sections.includes("<GenericCard request={requestOf('permission')}"));

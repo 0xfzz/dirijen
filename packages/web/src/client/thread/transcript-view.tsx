@@ -1,11 +1,17 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: transcript scroller is keyboard focusable
 // biome-ignore-all lint/a11y/useSemanticElements: transcript scroller uses an explicit region role
-import { Button, Overridable, Skeleton } from '@dirijen/web-sdk/ui';
-import { ArrowDown, CircleNotch } from '@phosphor-icons/react';
+import { Button } from '@dirijen/web-sdk/ui';
+import { ArrowDown } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type RunningBackgroundTask, runningBackgroundTasks } from './running-tasks.ts';
-import { ThreadEmptyCanvas } from './thread-empty-canvas.tsx';
+import type { RunningBackgroundTask } from './running-tasks.ts';
 import { MessageRow } from './transcript-message-row.tsx';
+import {
+  TranscriptBusyIndicator,
+  TranscriptEarlierControls,
+  TranscriptEmptyPlaceholder,
+  TranscriptLoadingPlaceholder,
+  TranscriptVirtualBody,
+} from './transcript-view-parts.tsx';
 /**
  * What a caller outside the transcript may ask of it.
  *
@@ -24,6 +30,11 @@ import {
   VISIBLE_WINDOW_STEP,
 } from './transcript-view-types.ts';
 import {
+  usePendingVirtualFocus,
+  useVirtualRowMeasurement,
+  useVirtualTrackAnchor,
+} from './use-transcript-virtual-effects.ts';
+import {
   createVirtualTranscriptAdapter,
   createWindowComputer,
   estimateMessageHeight,
@@ -37,6 +48,7 @@ import {
 
 export type { TranscriptViewportHandle } from './transcript-view-types.ts';
 
+import { scrollTranscriptToTask, useTranscriptViewport } from './use-transcript-viewport.ts';
 import { useVirtualTranscriptSync } from './use-transcript-virtual-sync.ts';
 
 export function TranscriptView({
@@ -149,112 +161,26 @@ export function TranscriptView({
     }
   }
 
-  // Background tasks still marked running anywhere in the transcript: derived
-  // from the same fold the rows render, so the strip (in SessionPane) can
-  // never disagree with the blocks it points at.
-  const runningTasks = useMemo(() => runningBackgroundTasks(messages), [messages]);
-
   const jumpToTask = useCallback((task: RunningBackgroundTask): void => {
-    const scroller = scrollerRef.current;
-    if (scroller === null) return;
-    const taskSelector = `[data-block="task"][data-task-id="${CSS.escape(task.taskId)}"]`;
-    const reveal = (): void => {
-      const node =
-        scroller.querySelector(taskSelector) ??
-        scroller.querySelector(`[data-message-id="${CSS.escape(task.messageId)}"]`);
-      if (node instanceof HTMLElement) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    };
-    // The block may sit inside a folded activity group: open the group
-    // first (its header trigger is the group's first button), then scroll
-    // once the expansion has laid out.
-    const group = scroller.querySelector(taskSelector)?.closest('[data-block="activity_group"]');
-    if (group instanceof HTMLElement && group.dataset['state'] === 'closed') {
-      group.querySelector('button')?.click();
-      requestAnimationFrame(reveal);
-    } else {
-      reveal();
-    }
+    scrollTranscriptToTask(scrollerRef.current, task);
   }, []);
 
-  useEffect(() => {
-    if (viewportRef === undefined) return;
-    viewportRef.current = {
-      scrollToBottom: () => {
-        const node = scrollerRef.current;
-        if (node === null) return;
-        if (isVirtual) {
-          // Mount the tail first (bottom anchor), then glide to it; scrolling
-          // to the spacer-estimated height alone would land on blank space.
-          autoFollowRef.current = true;
-          pinnedRef.current = true;
-          setPinned(true);
-          updateVirtualFocus(null);
-          updateVirtualStartFloor(null);
-          updateVirtualScroll({
-            scrollTop: Number.POSITIVE_INFINITY,
-            viewportHeight: virtualScrollRef.current.viewportHeight,
-          });
-          requestAnimationFrame(() => {
-            const current = scrollerRef.current;
-            if (current !== null) current.scrollTo({ top: current.scrollHeight, behavior: 'smooth' });
-          });
-          return;
-        }
-        node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
-      },
-      scrollToMessage: (messageId: string) => {
-        const scroller = scrollerRef.current;
-        if (scroller === null) return;
-        const existing = scroller.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
-        if (existing instanceof HTMLElement) {
-          existing.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
-        if (!isVirtual) return;
-        const index = messages.findIndex((message) => message.id === messageId);
-        if (index < 0) return;
-        // Expand/position the window on the target BEFORE the DOM query
-        // (layout effect scrolls once mounted); never a silent no-op.
-        autoFollowRef.current = false;
-        pinnedRef.current = false;
-        setPinned(false);
-        pendingTaskJumpRef.current = null;
-        pendingFocusMessageIdRef.current = messageId;
-        updateVirtualFocus({ index, nonce: Date.now() });
-      },
-      scrollToBackgroundTask: (taskId: string) => {
-        const task = runningTasks.find((candidate) => candidate.taskId === taskId);
-        if (task === undefined) return;
-        if (isVirtual) {
-          const index = messages.findIndex((message) => message.id === task.messageId);
-          const win = virtualWindowRef.current;
-          const mounted = index >= 0 && win !== null && index >= win.startIndex && index < win.endIndex;
-          if (index >= 0 && !mounted) {
-            autoFollowRef.current = false;
-            pinnedRef.current = false;
-            setPinned(false);
-            pendingFocusMessageIdRef.current = null;
-            pendingTaskJumpRef.current = task;
-            updateVirtualFocus({ index, nonce: Date.now() });
-            return;
-          }
-        }
-        jumpToTask(task);
-      },
-    };
-    return () => {
-      viewportRef.current = null;
-    };
-  }, [
+  useTranscriptViewport({
+    viewportRef,
     isVirtual,
-    jumpToTask,
     messages,
-    runningTasks,
+    scrollerRef,
+    autoFollowRef,
+    pinnedRef,
+    setPinned,
+    pendingTaskJumpRef,
+    pendingFocusMessageIdRef,
+    virtualScrollRef,
+    virtualWindowRef,
     updateVirtualFocus,
     updateVirtualScroll,
     updateVirtualStartFloor,
-    viewportRef,
-  ]);
+  });
 
   const hiddenCount = Math.max(0, messages.length - visibleLimit);
   const visibleMessages = useMemo(
@@ -598,157 +524,46 @@ export function TranscriptView({
   // Measure mounted virtual rows into the height cache (ResizeObserver), so
   // spacer geometry uses real heights once a row has been seen — including
   // the streaming tail growing and activity groups expanding/collapsing.
-  const virtualRenderedKey =
-    virtualWindow === null
-      ? ''
-      : `${virtualWindow.startIndex}:${virtualWindow.endIndex}:${messages[virtualWindow.startIndex]?.id ?? ''}:${messages[virtualWindow.endIndex - 1]?.id ?? ''}`;
-  useLayoutEffect(() => {
-    void virtualRenderedKey; // rendered-slice trigger for re-measuring new rows
-    if (!isVirtual) return;
-    const body = virtualBodyRef.current;
-    const adapter = virtualAdapterRef.current;
-    if (body === null || adapter === null) return;
-    const rows = Array.from(body.querySelectorAll<HTMLElement>('[data-virtual-row-id]'));
-    let changed = false;
-    for (const row of rows) {
-      const id = row.dataset['virtualRowId'];
-      if (id !== undefined && adapter.recordMeasured(id, row.offsetHeight)) changed = true;
-    }
-    let rafId: number | null = null;
-    const schedule = (): void => {
-      if (rafId !== null || typeof requestAnimationFrame !== 'function') return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        setMeasuredVersion((value) => value + 1);
-      });
-    };
-    if (changed) schedule();
-    const cleanupTimers = (): void => {
-      if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-      rafId = null;
-    };
-    if (typeof ResizeObserver === 'undefined') return cleanupTimers;
-    const observer = new ResizeObserver((entries) => {
-      let any = false;
-      for (const entry of entries) {
-        const target = entry.target;
-        if (target instanceof HTMLElement) {
-          const id = target.dataset['virtualRowId'];
-          if (id !== undefined && adapter.recordMeasured(id, target.offsetHeight)) any = true;
-        }
-      }
-      if (any) schedule();
-    });
-    for (const row of rows) observer.observe(row);
-    return () => {
-      observer.disconnect();
-      cleanupTimers();
-    };
-  }, [isVirtual, virtualRenderedKey]);
-
-  // Pending programmatic jumps (scroll-to-message / background task) whose
-  // target was unmounted: the focus window has now mounted it, so scroll
+  useVirtualRowMeasurement({
+    isVirtual,
+    messages,
+    virtualWindow,
+    virtualBodyRef,
+    virtualAdapterRef,
+    setMeasuredVersion,
+  });
   // exactly, then hand the anchor back to plain scroll position.
-  useLayoutEffect(() => {
-    if (!isVirtual || virtualWindow === null) return;
-    const scroller = scrollerRef.current;
-    if (scroller === null) return;
-    const settleFocusAnchor = (messageId: string): void => {
-      const index = messages.findIndex((message) => message.id === messageId);
-      updateVirtualFocus(null);
-      if (index >= 0) {
-        const viewportHeight = virtualScrollRef.current.viewportHeight;
-        updateVirtualScroll({
-          scrollTop: Math.max(0, offsetForIndex(effectiveHeightsRef.current, index) - viewportHeight / 2),
-          viewportHeight,
-        });
-      }
-    };
-    if (pendingTaskJumpRef.current !== null) {
-      const task = pendingTaskJumpRef.current;
-      const row = scroller.querySelector(`[data-message-id="${CSS.escape(task.messageId)}"]`);
-      if (row instanceof HTMLElement) {
-        pendingTaskJumpRef.current = null;
-        jumpToTask(task);
-        settleFocusAnchor(task.messageId);
-      }
-      return;
-    }
-    const pendingId = pendingFocusMessageIdRef.current;
-    if (pendingId !== null) {
-      const row = scroller.querySelector(`[data-message-id="${CSS.escape(pendingId)}"]`);
-      if (row instanceof HTMLElement) {
-        pendingFocusMessageIdRef.current = null;
-        autoFollowRef.current = false;
-        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        settleFocusAnchor(pendingId);
-      }
-    }
-  }, [isVirtual, jumpToTask, messages, updateVirtualFocus, updateVirtualScroll, virtualWindow]);
-
-  // Thread identity changes while virtualized: prepended older pages shift
-  // every index (compensate scrollTop + anchors by the prepended height so
-  // the reading position is stable); a different first message is a thread
-  // switch (restart pinned to the tail). Crossing the threshold upward
-  // adopts the current DOM scroll position as the anchor instead of jumping.
-  useLayoutEffect(() => {
-    const track = prevVirtualTrackRef.current;
-    const firstId = messages[0]?.id ?? null;
-    const becameVirtual = isVirtual && !track.wasVirtual;
-    if (becameVirtual && !autoFollowRef.current) {
-      const node = scrollerRef.current;
-      const body = virtualBodyRef.current;
-      if (node !== null && body !== null) {
-        const relativeTop = node.getBoundingClientRect().top - body.getBoundingClientRect().top;
-        updateVirtualScroll({
-          scrollTop: Math.max(0, relativeTop),
-          viewportHeight: node.clientHeight > 0 ? node.clientHeight : virtualScrollRef.current.viewportHeight,
-        });
-      }
-      track.firstId = firstId;
-      track.wasVirtual = true;
-      return;
-    }
-    track.wasVirtual = isVirtual;
-    if (!isVirtual) {
-      track.firstId = firstId;
-      return;
-    }
-    if (track.firstId === null || track.firstId === firstId) {
-      track.firstId = firstId;
-      return;
-    }
-    const prepended = messages.findIndex((message) => message.id === track.firstId);
-    if (prepended > 0) {
-      let delta = 0;
-      const heights = effectiveHeightsRef.current;
-      for (let i = 0; i < prepended && i < heights.length; i += 1) delta += heights[i] ?? 0;
-      const node = scrollerRef.current;
-      if (node !== null && delta > 0) node.scrollTop += delta;
-      updateVirtualScroll({
-        scrollTop: virtualScrollRef.current.scrollTop + delta,
-        viewportHeight: virtualScrollRef.current.viewportHeight,
-      });
-      if (virtualStartFloorRef.current !== null) {
-        updateVirtualStartFloor(virtualStartFloorRef.current + prepended);
-      }
-      if (virtualFocusRef.current !== null) {
-        updateVirtualFocus({
-          index: virtualFocusRef.current.index + prepended,
-          nonce: virtualFocusRef.current.nonce,
-        });
-      }
-    } else {
-      autoFollowRef.current = true;
-      pendingFocusMessageIdRef.current = null;
-      pendingTaskJumpRef.current = null;
-      updateVirtualFocus(null);
-      updateVirtualStartFloor(null);
-      updateVirtualScroll({ scrollTop: 0, viewportHeight: virtualScrollRef.current.viewportHeight });
-    }
-    track.firstId = firstId;
-  }, [isVirtual, messages, updateVirtualFocus, updateVirtualScroll, updateVirtualStartFloor]);
-
+  usePendingVirtualFocus({
+    isVirtual,
+    virtualWindow,
+    messages,
+    scrollerRef,
+    pendingTaskJumpRef,
+    pendingFocusMessageIdRef,
+    autoFollowRef,
+    virtualScrollRef,
+    effectiveHeightsRef,
+    jumpToTask,
+    updateVirtualFocus,
+    updateVirtualScroll,
+  });
+  useVirtualTrackAnchor({
+    isVirtual,
+    messages,
+    prevVirtualTrackRef,
+    scrollerRef,
+    virtualBodyRef,
+    virtualScrollRef,
+    virtualStartFloorRef,
+    virtualFocusRef,
+    effectiveHeightsRef,
+    pendingFocusMessageIdRef,
+    pendingTaskJumpRef,
+    autoFollowRef,
+    updateVirtualFocus,
+    updateVirtualScroll,
+    updateVirtualStartFloor,
+  });
   return (
     <div className="relative min-h-0 flex-1">
       <div
@@ -765,91 +580,38 @@ export function TranscriptView({
             messages.length === 0 && !loading ? 'flex min-h-full flex-col' : isVirtual ? '' : 'space-y-6'
           }`}
         >
-          {(isVirtual ? virtualHiddenAbove > 0 : hiddenCount > 0) ? (
-            <div className="flex justify-center">
-              <Button type="button" variant="outline" size="sm" onClick={showEarlier}>
-                {`Show earlier messages (${isVirtual ? virtualHiddenAbove : hiddenCount} older)`}
-              </Button>
-            </div>
-          ) : null}
-          {hasOlder ? (
-            <div className="flex justify-center">
-              <Button type="button" variant="outline" size="sm" onClick={onLoadOlder} disabled={loadingOlder}>
-                {loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}
-              </Button>
-            </div>
-          ) : null}
+          <TranscriptEarlierControls
+            isVirtual={isVirtual}
+            virtualHiddenAbove={virtualHiddenAbove}
+            hiddenCount={hiddenCount}
+            showEarlier={showEarlier}
+            hasOlder={hasOlder}
+            onLoadOlder={onLoadOlder}
+            loadingOlder={loadingOlder}
+          />
           {loading && messages.length === 0 ? (
-            <Overridable
-              id="transcript.loading"
-              props={{ loading }}
-              fallback={() => (
-                <div className="space-y-4 py-8">
-                  <div className="flex justify-end">
-                    <Skeleton className="h-10 w-56 rounded-2xl" />
-                  </div>
-                  <div className="space-y-2">
-                    <Skeleton className="h-4 w-3/4" />
-                    <Skeleton className="h-4 w-2/3" />
-                    <Skeleton className="h-4 w-1/2" />
-                  </div>
-                  <div className="text-center text-ui-xs text-muted-foreground">Loading conversation…</div>
-                </div>
-              )}
-            />
+            <TranscriptLoadingPlaceholder loading={loading} />
           ) : messages.length === 0 ? (
-            <Overridable
-              id="transcript.empty"
-              props={{ busy, session, branchLabel: emptyBranchLabel, dirtyCount: emptyDirtyCount }}
-              fallback={() => (
-                <div className="my-auto pb-[6vh] touch-or-compact:my-0 touch-or-compact:mt-auto touch-or-compact:pb-2">
-                  <ThreadEmptyCanvas
-                    session={session}
-                    branchLabel={emptyBranchLabel}
-                    dirtyCount={emptyDirtyCount}
-                    busy={busy}
-                    onSelectStarter={onSelectStarter}
-                  />
-                </div>
-              )}
+            <TranscriptEmptyPlaceholder
+              busy={busy}
+              session={session}
+              emptyBranchLabel={emptyBranchLabel}
+              emptyDirtyCount={emptyDirtyCount}
+              onSelectStarter={onSelectStarter}
             />
           ) : isVirtual && virtualWindow !== null ? (
-            // Virtual body: spacers carry the unmounted rows' estimated /
-            // measured heights; each mounted row wrapper carries the fixed
-            // gap (ROW_GAP_PX margin) the spacer math assumes. Rows keep
-            // memo + content-visibility inside MessageRow itself.
-            <div ref={virtualBodyRef}>
-              {virtualWindow.topSpacerPx > 0 ? (
-                <div
-                  aria-hidden="true"
-                  data-virtual-spacer="top"
-                  style={{ height: virtualWindow.topSpacerPx }}
-                />
-              ) : null}
-              {messages.slice(virtualWindow.startIndex, virtualWindow.endIndex).map((message) => (
-                <div key={message.id} data-virtual-row-id={message.id} style={{ marginBottom: ROW_GAP_PX }}>
-                  <MessageRow message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
-                </div>
-              ))}
-              {virtualWindow.bottomSpacerPx > 0 ? (
-                <div
-                  aria-hidden="true"
-                  data-virtual-spacer="bottom"
-                  style={{ height: virtualWindow.bottomSpacerPx }}
-                />
-              ) : null}
-            </div>
+            <TranscriptVirtualBody
+              virtualBodyRef={virtualBodyRef}
+              messages={messages}
+              virtualWindow={virtualWindow}
+              resolveAttachmentUrl={resolveAttachmentUrl}
+            />
           ) : (
             visibleMessages.map((message) => (
               <MessageRow key={message.id} message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
             ))
           )}
-          {busy ? (
-            <div role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-              <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
-              <span>Working…</span>
-            </div>
-          ) : null}
+          {busy ? <TranscriptBusyIndicator /> : null}
         </div>
       </div>
       {/* The only floating overlay: a transient scroll affordance, small enough

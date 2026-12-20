@@ -330,7 +330,7 @@ test('coordination error copy maps typed codes and skill docs match the template
     new URL('../../../.agents/skills/dirijen-agent/SKILL.md', import.meta.url),
     'utf8',
   );
-  const cliSource = readFileSync(new URL('../../cli/src/cli/agent.ts', import.meta.url), 'utf8');
+  const cliSource = readFileSync(new URL('../../cli/src/cli/agent/help.ts', import.meta.url), 'utf8');
   for (const required of [
     '<dirijen_coordination_mentions>',
     'kind="spawn"',

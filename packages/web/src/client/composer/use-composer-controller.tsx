@@ -11,7 +11,6 @@ import {
   type ComposerAttachmentCapability,
   ComposerAttachmentCapabilityToken,
   type CoordinationApi,
-  completionProviderExtensionPoint,
   drainPendingComposerArtifacts,
   type SessionApi,
   type SystemApi,
@@ -22,32 +21,27 @@ import {
   type WireClient,
 } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
-import { PluginErrorBoundary, useProvideScopedCapability } from '@dirijen/web-sdk/ui';
+import { useProvideScopedCapability } from '@dirijen/web-sdk/ui';
 import { type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSessionGitContext } from '../hooks/use-git-context.ts';
-import { subscribeMentionRequests, takePendingMentionRequests } from '../lib/composer-mention.ts';
-import { hasBlockingCoordinationIssue, preflightCoordinationTargets } from '../lib/preflight.ts';
+import { hasBlockingCoordinationIssue } from '../lib/preflight.ts';
 import { useShellActions } from '../lib/shell-actions.ts';
 import { hasDraggedSessionType, readDraggedSession } from '../sidebar/session-drag.ts';
 import { sessionKnownTitle } from '../sidebar/session-title.ts';
 import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { availability, steerAvailability } from '../thread/controls/capability.ts';
 import { buildSessionPromptReferenceFromSession } from './completion-logic.ts';
-import { type CompletionProvider, createSlashCommandProvider } from './completion-providers.tsx';
+import { createSlashCommandProvider } from './completion-providers.tsx';
 import { hasDraggedReferenceType, readDraggedReferenceId } from './composer-toolbar.tsx';
 import { useMentionPalette } from './mention-palette.tsx';
-import {
-  buildAgentProfileReference,
-  buildSessionAttachReference,
-  findMentionPaletteMatch,
-} from './mention-sources.ts';
 import type { PromptSurfaceHandle } from './prompt-editor.tsx';
 import type { SessionMentionDialogClient } from './session-mention-dialog.tsx';
 import { useAttachmentDrafts } from './use-attachment-drafts.ts';
 import { useProviderAutocomplete } from './use-autocomplete.ts';
+import { useComposerMentionRequests } from './use-composer-mention-requests.ts';
 import { useComposerMentions } from './use-composer-mentions.ts';
+import { useComposerPreflight } from './use-composer-preflight.ts';
 import { type OptimisticPromptMeta, useComposerSubmit } from './use-composer-submit.ts';
+import { usePluginCompletions } from './use-plugin-completions.tsx';
 import { usePromptDraftSync } from './use-prompt-draft-sync.ts';
 import { useTextBufferCapability } from './use-text-buffer-capability.ts';
 
@@ -217,86 +211,8 @@ export function useComposerController({
   const commands = useMemo(() => session?.commands ?? [], [session?.commands]);
   const slashProvider = useMemo(() => createSlashCommandProvider(commands), [commands]);
 
-  const pluginCompletionContributions = useExtensionContributions(completionProviderExtensionPoint);
-  const pluginEntries = useMemo(
-    () =>
-      pluginCompletionContributions.map((contribution) => ({
-        contribution,
-        provider: contribution.spec.createProvider({ session }),
-      })),
-    [pluginCompletionContributions, session],
-  );
-  const pluginPaletteSources = useMemo(
-    () =>
-      pluginEntries.map(({ contribution, provider }) => ({
-        id: contribution.spec.id,
-        label: provider.label,
-        provider,
-        renderItem: (item: unknown) => (
-          <PluginErrorBoundary
-            pluginId={contribution.pluginId}
-            resetKey={`${contribution.pluginId}:${provider.id}`}
-          >
-            {renderWithPluginSdk(contribution.sdk, provider.renderItem(item))}
-          </PluginErrorBoundary>
-        ),
-      })),
-    [pluginEntries],
-  );
-  const customCompletionProvider = useMemo<CompletionProvider<unknown>>(() => {
-    let activeIndex = 0;
-    const findMatchOwner = (text: string, cursor: number) => {
-      for (let index = 0; index < pluginEntries.length; index += 1) {
-        const entry = pluginEntries[index];
-        if (entry === undefined) continue;
-        const matched = entry.provider.match(text, cursor);
-        if (matched !== null) {
-          activeIndex = index;
-          return { ...entry, matched };
-        }
-      }
-      return null;
-    };
-    const activeEntry = (): (typeof pluginEntries)[number] | undefined =>
-      pluginEntries[activeIndex] ?? pluginEntries[0];
-    return {
-      id: pluginEntries[activeIndex]?.provider.id ?? 'plugin-completion',
-      label: 'Suggestions',
-      ariaLabel: 'Suggestions',
-      shortcutHint: 'Tab · Enter',
-      keyOf: (item) => {
-        const entry = activeEntry();
-        return entry ? `${entry.provider.id}:${entry.provider.keyOf(item)}` : String(item);
-      },
-      match: (text, cursor) => {
-        if (pluginEntries.length === 0) return null;
-        const owner = findMatchOwner(text, cursor);
-        return owner?.matched ?? null;
-      },
-      loadItems: (match, signal) => activeEntry()?.provider.loadItems(match, signal) ?? [],
-      emptyMessage: (loading) => activeEntry()?.provider.emptyMessage(loading) ?? '',
-      ...(pluginEntries.some((entry) => entry.provider.shouldAcceptTabOrEnter !== undefined)
-        ? {
-            shouldAcceptTabOrEnter: (item: unknown, text: string) =>
-              activeEntry()?.provider.shouldAcceptTabOrEnter?.(item, text) ?? true,
-          }
-        : {}),
-      apply: (item, match, text) =>
-        activeEntry()?.provider.apply(item, match, text) ?? { text, caret: match.end },
-      renderItem: (item) => {
-        const entry = activeEntry();
-        if (!entry) return null;
-        return (
-          <PluginErrorBoundary
-            pluginId={entry.contribution.pluginId}
-            resetKey={`${entry.contribution.pluginId}:${entry.provider.id}`}
-          >
-            {renderWithPluginSdk(entry.contribution.sdk, entry.provider.renderItem(item))}
-          </PluginErrorBoundary>
-        );
-      },
-    };
-  }, [pluginEntries]);
+  const { pluginPaletteSources, customCompletionProvider, hasPluginCompletions } =
+    usePluginCompletions(session);
 
   const slashMenu = useProviderAutocomplete(slashProvider, {
     text: draftSync.text,
@@ -340,7 +256,7 @@ export function useComposerController({
   const customMenu = useProviderAutocomplete(customCompletionProvider, {
     text: draftSync.text,
     cursorPos: draftSync.cursorPos,
-    disabled: slashMenu.open || mentionPalette.open || pluginCompletionContributions.length === 0,
+    disabled: slashMenu.open || mentionPalette.open || !hasPluginCompletions,
     onApply: draftSync.focusWithCaret,
   });
 
@@ -380,68 +296,11 @@ export function useComposerController({
         ? `mention-opt-${mentionPalette.activeKey}`
         : undefined;
 
-  const targetReferences = useMemo(
-    () => references.filter((ref) => ref.kind === 'agent-session' || ref.kind === 'agent-profile'),
-    [references],
+  const { targetCount, preflightIssues, coordinationBlocked } = useComposerPreflight(
+    client,
+    session,
+    references,
   );
-  const [preflightCatalog, setPreflightCatalog] = useState<
-    Awaited<ReturnType<NonNullable<ComposerClient['coordinationCatalog']>>>['entries'] | undefined
-  >(undefined);
-  const [preflightRun, setPreflightRun] = useState<
-    Awaited<ReturnType<NonNullable<ComposerClient['coordinationRun']>>> | undefined
-  >(undefined);
-  const targetCount = targetReferences.length;
-  const sessionIdForPreflight = session?.id;
-  const sessionCwdForPreflight = session?.cwd;
-  useEffect(() => {
-    if (targetCount === 0) {
-      setPreflightCatalog(undefined);
-      setPreflightRun(undefined);
-      return;
-    }
-    let cancelled = false;
-    void Promise.allSettled([
-      client.coordinationCatalog !== undefined
-        ? client
-            .coordinationCatalog(
-              sessionCwdForPreflight !== undefined ? { cwd: sessionCwdForPreflight } : undefined,
-            )
-            .then((res) => res.entries)
-        : Promise.resolve(undefined),
-      sessionIdForPreflight !== undefined && client.coordinationRun !== undefined
-        ? client.coordinationRun(sessionIdForPreflight)
-        : Promise.resolve(undefined),
-    ]).then(([catalogResult, runResult]) => {
-      if (cancelled) return;
-      setPreflightCatalog(catalogResult.status === 'fulfilled' ? catalogResult.value : undefined);
-      setPreflightRun(runResult.status === 'fulfilled' ? runResult.value : undefined);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    client.coordinationCatalog,
-    client.coordinationRun,
-    sessionCwdForPreflight,
-    sessionIdForPreflight,
-    targetCount,
-  ]);
-  const { gitContext } = useSessionGitContext(session);
-  const preflightIssues = useMemo(
-    () =>
-      preflightCoordinationTargets(targetReferences, {
-        ...(session !== undefined ? { activeSessionId: session.id } : {}),
-        ...(gitContext !== undefined ? { isGitRepo: gitContext.isGitRepo } : {}),
-        ...(preflightRun !== undefined
-          ? { rootId: preflightRun.rootId, participants: preflightRun.participants }
-          : {}),
-        ...(preflightRun?.caps !== undefined ? { caps: preflightRun.caps } : {}),
-        ...(preflightCatalog !== undefined ? { catalogEntries: preflightCatalog } : {}),
-      }),
-    [gitContext, preflightCatalog, preflightRun, session, targetReferences],
-  );
-  const coordinationBlocked = hasBlockingCoordinationIssue(preflightIssues);
-
   const resetSlashMenu = slashMenu.reset;
   const resetCustomMenu = customMenu.reset;
   const { refusal, clearRefusal, sending, stopping, send, sendDirect, stop } = useComposerSubmit({
@@ -592,108 +451,24 @@ export function useComposerController({
     });
   }, [busy, composerCapability, sendDirect]);
 
-  const insertMentionTrigger = (trigger: string): void => {
-    const surface = textareaRef.current;
-    const caret = surface?.getSelectionRange().start ?? draftSync.text.length;
-    if (findMentionPaletteMatch(draftSync.text, caret) !== null) {
-      mentionPalette.reset();
-      surface?.focus();
-      return;
-    }
-    const before = draftSync.text.slice(0, caret);
-    const after = draftSync.text.slice(caret);
-    const needsLeadingSpace = before !== '' && !/[\s([{'"`,]$/.test(before);
-    const insert = `${needsLeadingSpace ? ' ' : ''}${trigger}`;
-    customMenu.reset();
-    mentionPalette.reset();
-    draftSync.focusWithCaret(`${before}${insert}${after}`, before.length + insert.length);
-  };
-
-  const triggerMentionAtCursor = (): void => {
-    insertMentionTrigger('@');
-  };
-
-  const [spawnAgentOpen, setSpawnAgentOpen] = useState(false);
-  const [delegateSessionOpen, setDelegateSessionOpen] = useState(false);
-
-  const insertMentionTriggerRef = useRef(insertMentionTrigger);
-  insertMentionTriggerRef.current = insertMentionTrigger;
-  const sessionCwdForMentions = session?.cwd;
-  useEffect(() => {
-    const handleRequests = (): void => {
-      const requests = takePendingMentionRequests();
-      for (const request of requests) {
-        if (request.kind === 'trigger') {
-          insertMentionTriggerRef.current(request.trigger ?? '@');
-          continue;
-        }
-        if (request.mentionKind === 'agent-session' && request.sessionId === undefined) {
-          setDelegateSessionOpen(true);
-          continue;
-        }
-        if (request.mentionKind === 'agent-session' && request.sessionId !== undefined) {
-          const sessionId = request.sessionId;
-          const fallback = buildSessionAttachReference({
-            id: sessionId,
-            adapterId: '',
-            ...(request.label !== undefined ? { title: request.label } : {}),
-          });
-          if (fallback !== null) addPromptReference(fallback);
-          if (client.session !== undefined && fallback !== null) {
-            void client
-              .session(sessionId)
-              .then((fetched) => {
-                const ref = buildSessionAttachReference(fetched);
-                if (ref !== null) {
-                  updatePromptReference(fallback.id, (current) => ({
-                    ...current,
-                    name: ref.name,
-                    detail: ref.detail,
-                    adapterId: ref.adapterId,
-                  }));
-                }
-              })
-              .catch(() => {});
-          }
-          continue;
-        }
-        if (request.mentionKind === 'agent-profile' && request.profileId === undefined) {
-          setSpawnAgentOpen(true);
-          continue;
-        }
-        if (request.mentionKind === 'agent-profile' && request.profileId !== undefined) {
-          const profileId = request.profileId;
-          const catalog = client.coordinationCatalog;
-          if (catalog === undefined) {
-            setSpawnAgentOpen(true);
-            continue;
-          }
-          void catalog(sessionCwdForMentions !== undefined ? { cwd: sessionCwdForMentions } : undefined)
-            .then((res) => {
-              const profile = res.entries.find((entry) => entry.id === profileId);
-              if (profile !== undefined) {
-                const reference = buildAgentProfileReference(profile);
-                if (reference !== null) addPromptReference(reference);
-                else setSpawnAgentOpen(true);
-              } else {
-                setSpawnAgentOpen(true);
-              }
-            })
-            .catch(() => {
-              setSpawnAgentOpen(true);
-            });
-        }
-      }
-    };
-    handleRequests();
-    return subscribeMentionRequests(handleRequests);
-  }, [addPromptReference, client, sessionCwdForMentions, updatePromptReference]);
-
-  const triggerSlashMenu = (): void => {
-    const nextText = draftSync.text.startsWith('/') ? draftSync.text : `/${draftSync.text}`;
-    slashMenu.reset();
-    draftSync.focusWithCaret(nextText, nextText.length);
-  };
+  const {
+    triggerMentionAtCursor,
+    triggerSlashMenu,
+    spawnAgentOpen,
+    setSpawnAgentOpen,
+    delegateSessionOpen,
+    setDelegateSessionOpen,
+  } = useComposerMentionRequests({
+    client,
+    session,
+    draftSync,
+    textareaRef,
+    slashMenu,
+    mentionPalette,
+    customMenu,
+    addPromptReference,
+    updatePromptReference,
+  });
 
   const [sessionDragOver, setSessionDragOver] = useState(false);
   const sessionDragDepthRef = useRef(0);

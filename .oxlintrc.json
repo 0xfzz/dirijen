@@ -174,6 +174,7 @@
         "packages/web/src/client/files/previewers/archive-preview.tsx",
         "packages/web/src/client/files/previewers/binary-preview.tsx",
         "packages/web/src/client/files/previewers/csv-preview.tsx",
+        "packages/web/src/client/files/previewers/csv-preview-lazy.tsx",
         "packages/web/src/client/files/previewers/email-preview.tsx",
         "packages/web/src/client/files/previewers/image-preview.tsx",
         "packages/web/src/client/files/previewers/markdown-preview.tsx",
@@ -182,7 +183,8 @@
         "packages/web/src/client/files/previewers/visual-source-preview.tsx",
         "packages/web/src/client/git/diff-tables.tsx",
         "packages/web/src/client/thread/pane-template-preview.tsx",
-        "packages/web/src/client/thread/transcript-view.tsx"
+        "packages/web/src/client/thread/transcript-view.tsx",
+        "packages/web/src/client/thread/transcript-view-parts.tsx"
       ],
       "rules": {
         "shadcn/no-inline-styles": "off"
@@ -222,6 +224,7 @@
         "packages/web/src/client/settings/settings-dialog.tsx",
         "packages/web/src/client/composer/autocomplete-popover.tsx",
         "packages/web/src/client/thread/transcript-view.tsx",
+        "packages/web/src/client/thread/transcript-view-parts.tsx",
         "packages/web/src/client/thread/controls/export-control.tsx",
         "packages/web/src/client/transcript/markdown.tsx",
         "packages/web/src/client/attention/question-card.tsx",

@@ -1,16 +1,9 @@
-import { MAX_WORKSPACE_PANE_SESSIONS, type Session, type Workspace } from '@dirijen/web-sdk';
-import {
-  provideScopedCapability,
-  resolveScopedCapability,
-  ShellActionCapabilityToken,
-  TextBufferCapabilityToken,
-  updateHostStoreState,
-} from '@dirijen/web-sdk/client';
+import type { Session } from '@dirijen/web-sdk';
+import { updateHostStoreState } from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useShellLayout as usePersistedShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
 import { Overridable, ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
@@ -23,12 +16,10 @@ import {
   useShellShortcuts,
   useShellTitle,
 } from './hooks/use-shell-effects.ts';
-import { requestComposerMention } from './lib/composer-mention.ts';
 import { focusSearchSignal } from './lib/shell-signals.ts';
 import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
 import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
 import { useInspectorPanelRegistry } from './panels/registry.tsx';
-import type { SettingsSectionId } from './settings/settings-dialog.tsx';
 /**
  * The three-region shell:
  *
@@ -40,23 +31,23 @@ import type { SettingsSectionId } from './settings/settings-dialog.tsx';
  * both side regions become overlay sheets.
  */
 import { LazyShellDialogs, type ShellProps } from './shell/shell-contracts.ts';
+import { useShellCapabilities } from './shell/use-shell-capabilities.ts';
 import { useShellCommands } from './shell/use-shell-commands.ts';
+import { useShellDialogs } from './shell/use-shell-dialogs.ts';
 import { useShellLayout } from './shell/use-shell-layout.ts';
-import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
-import { SessionsSidebar, type SidebarActions } from './sidebar/sessions-sidebar.tsx';
+import { useShellPaneActions, useShellSidebarActions } from './shell/use-shell-region-actions.ts';
+import { useShellSessionActions } from './shell/use-shell-session-actions.ts';
+import { sessionTitle } from './sidebar/session-title.ts';
+import { SessionsSidebar } from './sidebar/sessions-sidebar.tsx';
 import { WorkspaceShellTemplate } from './templates/index.ts';
 import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
-import { toggleSessionArchive } from './thread/controls/archive.ts';
-import { refusalOf } from './thread/controls/refusal.tsx';
-import type { NewSessionDraft } from './thread/onboarding-state.tsx';
-import {
-  defaultTemplateForCount,
-  openWorkspacePaneState,
-  paneNameFromSessions,
-  resolveGridSlots,
-} from './thread/panes.ts';
+import { resolveGridSlots } from './thread/panes.ts';
 import type { PaneThreadSnapshot } from './thread/session-pane.tsx';
-import { type PaneActions, ThreadPane } from './thread/thread-pane.tsx';
+import { ThreadPane } from './thread/thread-pane.tsx';
+
+const LazySelectionMentionAction = lazy(() =>
+  import('@/files/selection-mention-action.tsx').then((mod) => ({ default: mod.SelectionMentionAction })),
+);
 
 export type { ShellProps } from './shell/shell-contracts.ts';
 
@@ -152,28 +143,53 @@ export function Shell({
     onResetDetail,
     onKeyboardDetailStep,
   } = useShellLayout({ compact, layout, remember });
-  const [detailTab, setDetailTab] = useState<InspectorTab>('overview');
-  const [newSessionDraft, setNewSessionDraft] = useState<NewSessionDraft>({ nonce: 0, tab: 'new' });
-  const [workspaceDialog, setWorkspaceDialog] = useState<{
-    open: boolean;
-    workspace: Workspace | null;
-  }>({ open: false, workspace: null });
-  const [worktreeTarget, setWorktreeTarget] = useState<Workspace | null>(null);
-  const [settingsDialog, setSettingsDialog] = useState<{ open: boolean; tab: SettingsSectionId }>({
-    open: initialSettingsTab !== undefined,
-    tab: initialSettingsTab ?? 'general',
+  const paneManager = usePaneManager({
+    client,
+    panes: sessionsState.panes,
+    paneSessions,
+    sessionById,
+    currentPaneState,
+    commitPaneState,
+    upsertPane: sessionsState.upsertPane,
+    removePane: sessionsState.removePane,
   });
 
-  useEffect(() => {
-    setSettingsDialog((prev) => {
-      if (initialSettingsTab === undefined) {
-        return prev.open ? { ...prev, open: false } : prev;
-      }
-      return prev.open && prev.tab === initialSettingsTab ? prev : { open: true, tab: initialSettingsTab };
-    });
-  }, [initialSettingsTab]);
-  const [renameTarget, setRenameTarget] = useState<Session | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
+  const [detailTab, setDetailTab] = useState<InspectorTab>('overview');
+  const {
+    newSessionDraft,
+    setNewSessionDraft,
+    workspaceDialog,
+    setWorkspaceDialog,
+    worktreeTarget,
+    setWorktreeTarget,
+    settingsDialog,
+    setSettingsDialog,
+    renameTarget,
+    setRenameTarget,
+    deleteTarget,
+    setDeleteTarget,
+    dialogsEverOpenedRef,
+  } = useShellDialogs({
+    compact,
+    initialSettingsTab,
+    paneDialogOpen: paneManager.paneDialog.open,
+    setSessionsOpen,
+    setDetailOpen,
+    setDetailMaximized,
+  });
+
+  const { openNewSession, archiveSession, moveSessionToWorkspace, onboarding } = useShellSessionActions({
+    client,
+    sessionsState,
+    allSessions,
+    compact,
+    onSelect,
+    setSessionsOpen,
+    newSessionDraft,
+    setNewSessionDraft,
+    setWorktreeTarget,
+    setSettingsDialog,
+  });
 
   // Commands read live state through refs so clicking an inspector tab does not
   // unregister and re-register global commands and scoped capabilities.
@@ -339,7 +355,7 @@ export function Shell({
 
   const openSettingsShortcut = useCallback(() => {
     setSettingsDialog({ open: true, tab: 'general' });
-  }, []);
+  }, [setSettingsDialog]);
 
   useShellShortcuts({
     currentPaneState,
@@ -348,66 +364,6 @@ export function Shell({
     onToggleSidebar: toggleSidebarShortcut,
     onOpenSettings: openSettingsShortcut,
   });
-
-  const recentFolders = useMemo(() => {
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const candidate of [sessionsState.serverCwd, ...allSessions.map((s) => s.cwd)]) {
-      if (!candidate || candidate.trim() === '' || seen.has(candidate)) continue;
-      seen.add(candidate);
-      out.push(candidate);
-    }
-    return out;
-  }, [allSessions, sessionsState.serverCwd]);
-
-  const openNewSession = useCallback(
-    (tab: 'new' | 'resume' = 'new', cwd?: string, workspaceId?: string) => {
-      setNewSessionDraft((prev) => ({
-        nonce: prev.nonce + 1,
-        tab,
-        cwd,
-        workspaceId,
-      }));
-      onSelect(null);
-      if (compact) setSessionsOpen(false);
-    },
-    [compact, onSelect, setSessionsOpen],
-  );
-
-  const archiveSession = useCallback(
-    (target: Session) => {
-      void toggleSessionArchive(client, target)
-        .then((toggled) => {
-          sessionsState.upsertSession(toggled.session);
-          toast.push(toggled.note, 'success');
-        })
-        .catch((error: unknown) => {
-          toast.push(refusalOf(error).message, 'destructive');
-        });
-    },
-    [client, sessionsState.upsertSession, toast],
-  );
-
-  const moveSessionToWorkspace = useCallback(
-    (sessionId: string, targetWorkspaceId: string) => {
-      const targetSession = allSessions.find((candidate) => candidate.id === sessionId);
-      const targetWs = sessionsState.workspaces.find((candidate) => candidate.id === targetWorkspaceId);
-      if (!targetSession || !targetWs || targetSession.workspaceId === targetWs.id) return;
-
-      sessionsState.upsertSession({ ...targetSession, workspaceId: targetWs.id });
-      void client
-        .setWorkspace(targetSession.id, { workspaceId: targetWs.id })
-        .then((updated) => {
-          sessionsState.upsertSession(updated);
-          toast.push(`Moved “${sessionListTitle(updated)}” to “${targetWs.name}”.`, 'success');
-        })
-        .catch((error: unknown) => {
-          sessionsState.upsertSession(targetSession);
-          toast.push(refusalOf(error).message, 'destructive');
-        });
-    },
-    [allSessions, client, sessionsState, toast],
-  );
 
   const attentionSlot: AttentionSlot = {
     lookup: (requestId) => attention.byId(requestId),
@@ -422,38 +378,6 @@ export function Shell({
     }),
     [sessionsState.removeSession, sessionsState.upsertSession, sessionsState.upsertWorkspace],
   );
-
-  const onboarding = {
-    adapters: sessionsState.adapters,
-    sessions: sessionsState.sessions as Session[],
-    workspaces: sessionsState.workspaces,
-    serverCwd: sessionsState.serverCwd,
-    recentFolders,
-    refreshing: sessionsState.loading,
-    onRefresh: sessionsState.refresh,
-    draft: newSessionDraft,
-    onSelectSession: onSelect,
-    onWorkspaceCreated: (created: Workspace) => {
-      sessionsState.upsertWorkspace(created);
-    },
-    onCreateWorktree: (target: Workspace) => setWorktreeTarget(target),
-    onManageHarnesses: () => {
-      if (compact) setSessionsOpen(false);
-      setSettingsDialog({ open: true, tab: 'harnesses' });
-    },
-    onSessionCreated: (created: Session) => {
-      forgetSessionTitle(created.id);
-      sessionsState.upsertSession(created);
-      void client
-        .workspaces()
-        .then((spaces) => {
-          for (const space of spaces) sessionsState.upsertWorkspace(space);
-        })
-        .catch(() => {});
-      onSelect(created.id);
-      if (compact) setSessionsOpen(false);
-    },
-  };
 
   const panelRegistry = useInspectorPanelRegistry();
   const effectiveDetailTab: InspectorTab = panelRegistry.resolveActiveId(detailTab, session !== undefined);
@@ -506,133 +430,26 @@ export function Shell({
     setDetailMaximized,
   ]);
 
-  const paneManager = usePaneManager({
+  useShellCapabilities({
     client,
-    panes: sessionsState.panes,
-    paneSessions,
+    toast,
     sessionById,
-    currentPaneState,
     commitPaneState,
     upsertPane: sessionsState.upsertPane,
-    removePane: sessionsState.removePane,
-  });
-
-  useEffect(() => {
-    const openSessionsInSplit = (sessionIds: readonly string[]): void => {
-      const valid = sessionIds.filter((id) => sessionById.has(id));
-      if (valid.length === 0) return;
-      if (valid.length === 1) {
-        paneManager.handleOpenInPane(valid[0] as string);
-        return;
-      }
-      if (valid.length > MAX_WORKSPACE_PANE_SESSIONS) {
-        toast.push(`Opening the first ${MAX_WORKSPACE_PANE_SESSIONS} sessions in split panes.`, 'info');
-      }
-      const limited = valid.slice(0, MAX_WORKSPACE_PANE_SESSIONS);
-      const members = limited
-        .map((id) => sessionById.get(id))
-        .filter((entry): entry is Session => entry !== undefined);
-      void client
-        .createPane({
-          name: paneNameFromSessions(members),
-          sessionIds: limited,
-          settings: {
-            template: defaultTemplateForCount(limited.length),
-            slots: limited,
-          },
-        })
-        .then((created) => {
-          sessionsState.upsertPane(created);
-          commitPaneState(openWorkspacePaneState(created, new Set(sessionById.keys()), limited[0]));
-        })
-        .catch((error: unknown) => {
-          toast.push(refusalOf(error).message, 'destructive');
-        });
-    };
-    return provideScopedCapability(
-      ShellActionCapabilityToken,
-      {},
-      {
-        openInspectorPanel: (panelId) => {
-          inspectorStateRef.current = { open: true, tab: panelId as InspectorTab };
-          openDetailDrawer(panelId as InspectorTab);
-        },
-        openSessions: (sessionIds) => {
-          const first = sessionIds[0];
-          if (first !== undefined) onSelect(first);
-        },
-        openSessionsInSplit,
-        openSettingsSection: (section) => {
-          setSettingsDialog({ open: true, tab: section as SettingsSectionId });
-        },
-        focusComposer: () => {
-          resolveScopedCapability(TextBufferCapabilityToken)?.focus();
-        },
-        insertComposerMention: (kind, payload) => {
-          requestComposerMention(kind, payload);
-        },
-      },
-    );
-  }, [
-    client,
-    commitPaneState,
+    handleOpenInPane: paneManager.handleOpenInPane,
     onSelect,
     openDetailDrawer,
-    paneManager.handleOpenInPane,
-    sessionById,
-    sessionsState.upsertPane,
-    toast,
-  ]);
+    inspectorStateRef,
+    setSettingsDialog,
+  });
 
-  const handleCreateNamedPaneForActiveSession = useCallback(() => {
-    paneManager.openCreatePaneDialog();
-  }, [paneManager.openCreatePaneDialog]);
-
-  const paneActions = useMemo<PaneActions>(
-    () => ({
-      onEditPaneSetup:
-        paneManager.matchingSavedPane !== undefined
-          ? () => {
-              if (paneManager.matchingSavedPane) {
-                paneManager.openEditPaneDialog(paneManager.matchingSavedPane);
-              }
-            }
-          : undefined,
-      onCreateNamedPane: handleCreateNamedPaneForActiveSession,
-      onAssignSlotSession: paneManager.handleAssignSlotSession,
-      onClearSlot: paneManager.handleClearSlot,
-      onChangeTemplate: paneManager.handleChangeTemplate,
-      onChangeSizes: paneManager.handleChangeSizes,
-      onResetSizes: paneManager.handleResetSizes,
-      onToggleMaximizePane: paneManager.handleToggleMaximizePane,
-      onToggleSessions: toggleSessions,
-      onSelectSession: (id) => onSelect(id),
-      onTogglePanel: toggleDetailTab,
-      onDeleteSession: (target) => setDeleteTarget(target),
-      onFocusPane: paneManager.handleFocusPane,
-      onClosePane: paneManager.handleClosePane,
-      onOpenInPane: paneManager.handleOpenInPane,
-      onCollapsePanes: paneManager.handleCollapsePanes,
-    }),
-    [
-      handleCreateNamedPaneForActiveSession,
-      onSelect,
-      paneManager.handleAssignSlotSession,
-      paneManager.handleClearSlot,
-      paneManager.handleChangeTemplate,
-      paneManager.handleChangeSizes,
-      paneManager.handleResetSizes,
-      paneManager.handleToggleMaximizePane,
-      paneManager.handleFocusPane,
-      paneManager.handleClosePane,
-      paneManager.handleOpenInPane,
-      paneManager.handleCollapsePanes,
-      paneManager.matchingSavedPane,
-      paneManager.openEditPaneDialog,
-      toggleDetailTab,
-      toggleSessions,
-    ],
-  );
+  const paneActions = useShellPaneActions({
+    paneManager,
+    onSelect,
+    onToggleSessions: toggleSessions,
+    onTogglePanel: toggleDetailTab,
+    onDeleteSession: setDeleteTarget,
+  });
 
   const openGallery = useCallback((): void => {
     if (compact) {
@@ -642,63 +459,24 @@ export function Shell({
     onOpenGallery?.();
   }, [compact, onOpenGallery, setSessionsOpen, setDetailOpen]);
 
-  const sidebarActions = useMemo<SidebarActions>(
-    () => ({
-      onSelect: (id) => onSelect(id),
-      onOpenInPane: paneManager.handleOpenInPane,
-      onOpenPane: paneManager.handleOpenPane,
-      onCreatePane: (initialSession, initialTemplate) =>
-        paneManager.openCreatePaneDialog(initialSession ? [initialSession.id] : undefined, initialTemplate),
-      onEditPane: paneManager.openEditPaneDialog,
-      onDeletePane: paneManager.handleDeletePane,
-      onAssignSessionToPane: paneManager.handleAssignSessionToPane,
-      onRemoveSessionFromPane: paneManager.handleRemoveSessionFromPane,
-      onRefresh: sessionsState.refresh,
-      onCreate: () => openNewSession('new'),
-      onCreateInWorkspace: (cwd, workspaceId) => openNewSession('new', cwd, workspaceId),
-      onCreateWorkspace: () => setWorkspaceDialog({ open: true, workspace: null }),
-      onEditWorkspace: (target) => setWorkspaceDialog({ open: true, workspace: target }),
-      onCreateWorktree: (target) => setWorktreeTarget(target),
-      onOpenSettings: (section) => {
-        if (compact) setSessionsOpen(false);
-        setSettingsDialog({ open: true, tab: (section ?? 'general') as SettingsSectionId });
-      },
-      onOpenPolicy: () => {
-        if (compact) setSessionsOpen(false);
-        setSettingsDialog({ open: true, tab: 'policy' });
-      },
-      onOpenPlugins: () => {
-        if (compact) setSessionsOpen(false);
-        setSettingsDialog({ open: true, tab: 'plugins' });
-      },
-      onOpenGallery: onOpenGallery === undefined ? undefined : openGallery,
-      onLogout,
-      onRenameSession: (target) => setRenameTarget(target),
-      onArchiveSession: archiveSession,
-      onDeleteSession: (target) => setDeleteTarget(target),
-      onMoveSessionToWorkspace: moveSessionToWorkspace,
-      onNavigated: compact ? () => setSessionsOpen(false) : undefined,
-    }),
-    [
-      archiveSession,
-      compact,
-      moveSessionToWorkspace,
-      onOpenGallery,
-      onLogout,
-      onSelect,
-      openGallery,
-      openNewSession,
-      paneManager.handleAssignSessionToPane,
-      paneManager.handleDeletePane,
-      paneManager.handleOpenInPane,
-      paneManager.handleOpenPane,
-      paneManager.handleRemoveSessionFromPane,
-      paneManager.openCreatePaneDialog,
-      paneManager.openEditPaneDialog,
-      sessionsState.refresh,
-      setSessionsOpen,
-    ],
-  );
+  const sidebarActions = useShellSidebarActions({
+    paneManager,
+    compact,
+    onSelect,
+    onOpenGallery,
+    onLogout,
+    openGallery,
+    openNewSession,
+    archiveSession,
+    moveSessionToWorkspace,
+    onRefresh: sessionsState.refresh,
+    setSessionsOpen,
+    setWorkspaceDialog,
+    setWorktreeTarget,
+    setSettingsDialog,
+    setRenameTarget,
+    setDeleteTarget,
+  });
 
   const mainPane = (
     <ScopeProvider
@@ -791,25 +569,6 @@ export function Shell({
     />
   );
 
-  const dialogsEverOpenedRef = useRef(false);
-  const anyDialogOpen =
-    workspaceDialog.open ||
-    paneManager.paneDialog.open ||
-    worktreeTarget !== null ||
-    renameTarget !== null ||
-    deleteTarget !== null ||
-    settingsDialog.open;
-  if (anyDialogOpen) dialogsEverOpenedRef.current = true;
-
-  // Compact: drawers are modal sheets, so opening any dialog must dismiss both
-  // first — otherwise two top-layer overlays trap each other's pointer events.
-  useEffect(() => {
-    if (!compact || !anyDialogOpen) return;
-    setSessionsOpen(false);
-    setDetailOpen(false);
-    setDetailMaximized(false);
-  }, [anyDialogOpen, compact, setDetailMaximized, setDetailOpen, setSessionsOpen]);
-
   return (
     <SessionSyncProvider sync={sessionSync}>
       <AttentionSlotProvider slot={attentionSlot}>
@@ -878,7 +637,9 @@ export function Shell({
                       />
                     </Suspense>
                   ) : null}
-                  <SelectionMentionAction />
+                  <Suspense fallback={null}>
+                    <LazySelectionMentionAction />
+                  </Suspense>
                 </>
               }
               layout={layout}
