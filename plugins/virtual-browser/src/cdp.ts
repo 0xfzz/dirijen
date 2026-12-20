@@ -8,7 +8,13 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accessSync, constants as fsConstants, mkdtemp, readdirSync } from '@dirijen/platform/fs';
+import {
+  accessSync,
+  constants as fsConstants,
+  mkdtemp,
+  readdirSync,
+  readFileSync,
+} from '@dirijen/platform/fs';
 import type { BrowserViewport } from './shared.ts';
 
 export type CdpEventListener = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
@@ -289,36 +295,83 @@ export async function launchBrowser(
     '--disable-gpu',
     '--disable-dev-shm-usage',
     '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-default-apps',
+    '--disable-sync',
+    '--metrics-recording-only',
+    '--password-store=basic',
+    '--use-mock-keychain',
     '--mute-audio',
     '--hide-scrollbars',
     ...(runningAsRoot || process.env['DIRIJEN_VIRTUAL_BROWSER_NO_SANDBOX'] === '1' ? ['--no-sandbox'] : []),
     'about:blank',
   ];
   const proc = spawn(executablePath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const timeoutMs = 30_000;
+  const devToolsPortPath = join(userDataDir, 'DevToolsActivePort');
   return await new Promise<LaunchedBrowser>((resolve, reject) => {
     let buffer = '';
+    let settled = false;
+    let poll: ReturnType<typeof setInterval> | null = null;
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      if (poll !== null) clearInterval(poll);
+      proc.off('error', onError);
+      proc.off('exit', onExit);
+    };
+    const succeed = (devToolsUrl: string): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ process: proc, devToolsUrl, userDataDir, executablePath });
+    };
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const readPortFile = (): string | null => {
+      try {
+        const [port = '', wsPath = ''] = readFileSync(devToolsPortPath, 'utf8').split(/\r?\n/);
+        const trimmedPort = port.trim();
+        const trimmedPath = wsPath.trim();
+        if (/^\d+$/.test(trimmedPort) && trimmedPath.startsWith('/')) {
+          return `ws://127.0.0.1:${trimmedPort}${trimmedPath}`;
+        }
+      } catch {
+        // File is created lazily once DevTools is listening.
+      }
+      return null;
+    };
     const timer = setTimeout(() => {
       proc.kill('SIGKILL');
-      reject(new Error(`Chromium did not report a DevTools endpoint within 15s. ${bufferTail(buffer)}`));
-    }, 15_000);
+      fail(
+        new Error(
+          `Chromium did not report a DevTools endpoint within ${timeoutMs / 1000}s. ${bufferTail(buffer)}`,
+        ),
+      );
+    }, timeoutMs);
     const onData = (chunk: Buffer): void => {
       buffer = `${buffer}${chunk.toString('utf8')}`.slice(-8192);
       const match = /DevTools listening on (ws:\/\/\S+)/.exec(buffer);
-      if (match?.[1] !== undefined) {
-        clearTimeout(timer);
-        resolve({ process: proc, devToolsUrl: match[1], userDataDir, executablePath });
-      }
+      if (match?.[1] !== undefined) succeed(match[1]);
+    };
+    const onError = (error: Error): void => fail(error);
+    const onExit = (code: number | null): void => {
+      fail(new Error(`Chromium exited before DevTools started (code ${code}). ${bufferTail(buffer)}`));
     };
     proc.stderr?.on('data', onData);
     proc.stdout?.on('data', onData);
-    proc.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    proc.once('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chromium exited before DevTools started (code ${code}). ${bufferTail(buffer)}`));
-    });
+    proc.once('error', onError);
+    proc.once('exit', onExit);
+    poll = setInterval(() => {
+      const devToolsUrl = readPortFile();
+      if (devToolsUrl !== null) succeed(devToolsUrl);
+    }, 50);
+    const initialUrl = readPortFile();
+    if (initialUrl !== null) succeed(initialUrl);
   });
 }
 
