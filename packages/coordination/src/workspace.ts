@@ -9,7 +9,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { createCliGitRunner } from '@dirijen/platform';
+import { createCliGitRunner, type GitRunner } from '@dirijen/platform';
 import {
   copyFileSync,
   existsSync,
@@ -31,14 +31,12 @@ import type { JournalService } from './journal.ts';
 import type { CoordStore } from './store.ts';
 import { CoordError, type WorkspaceLease, type WorkspacePort } from './types.ts';
 
+export type { GitRunner };
+
 export interface GitRunResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
-}
-
-export interface GitRunner {
-  run(cwd: string, args: readonly string[], opts?: { readonly input?: string }): Promise<GitRunResult>;
 }
 
 export interface WorkspaceServiceOptions {
@@ -67,7 +65,13 @@ const GIT_IDENTITY_ARGS = [
  * bounds; this adapter maps its failure codes back onto coordination's typed
  * Effect failures.
  */
-export function runGitEffect(
+const DEFAULT_GIT_RUNNER: GitRunner = createCliGitRunner({
+  timeoutMs: GIT_TIMEOUT_MS,
+  maxBytes: GIT_MAX_OUTPUT_BYTES,
+});
+
+function runGitEffectWithRunner(
+  runner: GitRunner,
   cwd: string,
   args: readonly string[],
   opts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
@@ -75,7 +79,6 @@ export function runGitEffect(
   const command = args[0] ?? '';
   const timeoutMs = opts?.timeoutMs ?? GIT_TIMEOUT_MS;
   const limitBytes = opts?.maxOutputBytes ?? GIT_MAX_OUTPUT_BYTES;
-  const runner = createCliGitRunner({ timeoutMs: GIT_TIMEOUT_MS, maxBytes: GIT_MAX_OUTPUT_BYTES });
   return Effect.tryPromise({
     try: async () => {
       const result = await runner.exec(cwd, args, {
@@ -99,15 +102,27 @@ export function runGitEffect(
   });
 }
 
-const DEFAULT_GIT_RUNNER: GitRunner = {
-  async run(cwd, args, opts) {
-    const exit = await Effect.runPromiseExit(runGitEffect(cwd, args, opts));
-    if (Exit.isSuccess(exit)) return exit.value;
-    const expected = Cause.findErrorOption(exit.cause);
-    if (Option.isSome(expected)) throw gitFailureToCoordError(expected.value);
-    throw Cause.squash(exit.cause);
-  },
-};
+/** Run one git command through the shared platform port as a typed Effect. */
+export function runGitEffect(
+  cwd: string,
+  args: readonly string[],
+  opts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
+): Effect.Effect<GitRunResult, GitRunFailure> {
+  return runGitEffectWithRunner(DEFAULT_GIT_RUNNER, cwd, args, opts);
+}
+
+async function gitExec(
+  runner: GitRunner,
+  cwd: string,
+  args: readonly string[],
+  opts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
+): Promise<GitRunResult> {
+  const exit = await Effect.runPromiseExit(runGitEffectWithRunner(runner, cwd, args, opts));
+  if (Exit.isSuccess(exit)) return exit.value;
+  const expected = Cause.findErrorOption(exit.cause);
+  if (Option.isSome(expected)) throw gitFailureToCoordError(expected.value);
+  throw Cause.squash(exit.cause);
+}
 
 function sanitizeSlug(raw: string): string {
   const cleaned = raw
@@ -126,7 +141,7 @@ function ensureInside(parent: string, child: string): void {
 }
 
 async function ensureDirijenExcluded(git: GitRunner, repoRoot: string): Promise<void> {
-  const commonRes = await git.run(repoRoot, ['rev-parse', '--git-common-dir']);
+  const commonRes = await gitExec(git, repoRoot, ['rev-parse', '--git-common-dir']);
   if (commonRes.exitCode !== 0) return;
   const rawCommon = commonRes.stdout.trim();
   const commonDir = isAbsolute(rawCommon) ? rawCommon : resolve(repoRoot, rawCommon);
@@ -143,6 +158,11 @@ async function ensureDirijenExcluded(git: GitRunner, repoRoot: string): Promise<
 export function createWorkspaceService(opts: WorkspaceServiceOptions): WorkspacePort {
   const { store, journal } = opts;
   const git = opts.git ?? DEFAULT_GIT_RUNNER;
+  const runGit = (
+    cwd: string,
+    args: readonly string[],
+    gitOpts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
+  ): Promise<GitRunResult> => gitExec(git, cwd, args, gitOpts);
   const now = opts.now ?? (() => Date.now());
   const integrateLocks = new Map<string, Promise<unknown>>();
 
@@ -162,16 +182,16 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
 
   const cleanupWorktree = async (lease: WorkspaceLease): Promise<void> => {
     if (existsSync(lease.worktreePath)) {
-      await git.run(lease.rootCwd, ['worktree', 'remove', '--force', lease.worktreePath]);
+      await runGit(lease.rootCwd, ['worktree', 'remove', '--force', lease.worktreePath]);
     }
-    await git.run(lease.rootCwd, ['worktree', 'prune']);
+    await runGit(lease.rootCwd, ['worktree', 'prune']);
     if (!lease.branch.startsWith('dirijen/readonly/')) {
-      await git.run(lease.rootCwd, ['branch', '-D', lease.branch]);
+      await runGit(lease.rootCwd, ['branch', '-D', lease.branch]);
     }
   };
 
   const listWorktreeUntracked = async (worktreePath: string, seededSkillPath?: string): Promise<string[]> => {
-    const statusRes = await git.run(worktreePath, ['status', '--porcelain=v1', '-uall']);
+    const statusRes = await runGit(worktreePath, ['status', '--porcelain=v1', '-uall']);
     if (statusRes.exitCode !== 0) return [];
     const excludedSkill = seededSkillPath;
     const untracked: string[] = [];
@@ -189,10 +209,10 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
     const persisted = store.getWorkspaceByParticipant(lease.participantId);
     const seededSkillPath = lease.seededSkillPath ?? persisted?.seededSkillPath;
     const untracked = await listWorktreeUntracked(lease.worktreePath, seededSkillPath);
-    const trackedDirty = await git.run(lease.worktreePath, ['diff', '--name-only', 'HEAD']);
+    const trackedDirty = await runGit(lease.worktreePath, ['diff', '--name-only', 'HEAD']);
     if (untracked.length === 0 && trackedDirty.stdout.trim() === '') return;
 
-    const addRes = await git.run(lease.worktreePath, ['add', '-A']);
+    const addRes = await runGit(lease.worktreePath, ['add', '-A']);
     if (addRes.exitCode !== 0) {
       throw new CoordError(
         'WORKTREE_UNAVAILABLE',
@@ -200,7 +220,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
       );
     }
     if (seededSkillPath !== undefined) {
-      const resetRes = await git.run(lease.worktreePath, ['reset', 'HEAD', '--', seededSkillPath]);
+      const resetRes = await runGit(lease.worktreePath, ['reset', 'HEAD', '--', seededSkillPath]);
       if (resetRes.exitCode !== 0) {
         throw new CoordError(
           'WORKTREE_UNAVAILABLE',
@@ -208,9 +228,9 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
         );
       }
     }
-    const stagedCheck = await git.run(lease.worktreePath, ['diff', '--cached', '--quiet']);
+    const stagedCheck = await runGit(lease.worktreePath, ['diff', '--cached', '--quiet']);
     if (stagedCheck.exitCode !== 0) {
-      const commitRes = await git.run(lease.worktreePath, [
+      const commitRes = await runGit(lease.worktreePath, [
         ...GIT_IDENTITY_ARGS,
         'commit',
         '--no-verify',
@@ -227,7 +247,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
   };
 
   const create: WorkspacePort['create'] = async (input) => {
-    const topRes = await git.run(input.rootCwd, ['rev-parse', '--show-toplevel']);
+    const topRes = await runGit(input.rootCwd, ['rev-parse', '--show-toplevel']);
     if (topRes.exitCode !== 0) {
       throw new CoordError(
         'WORKTREE_UNAVAILABLE',
@@ -253,7 +273,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
         targetRef = srcLease.branch;
       }
 
-      const headRes = await git.run(repoRoot, ['rev-parse', '--verify', `${targetRef}^{commit}`]);
+      const headRes = await runGit(repoRoot, ['rev-parse', '--verify', `${targetRef}^{commit}`]);
       if (headRes.exitCode !== 0 || headRes.stdout.trim() === '') {
         throw new CoordError(
           'WORKTREE_UNAVAILABLE',
@@ -287,7 +307,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
         ? `dirijen/readonly/${baseCommit.slice(0, 12)}`
         : `dirijen/coord/${safeRootSegment}/${slug}`;
       if (!isReadonly) {
-        const checkBranch = await git.run(repoRoot, ['check-ref-format', '--branch', branch]);
+        const checkBranch = await runGit(repoRoot, ['check-ref-format', '--branch', branch]);
         if (checkBranch.exitCode !== 0) {
           throw new CoordError('WORKTREE_UNAVAILABLE', `invalid branch name '${branch}'`);
         }
@@ -296,7 +316,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
       const addArgs = isReadonly
         ? ['worktree', 'add', '--detach', worktreePath, baseCommit]
         : ['worktree', 'add', '-b', branch, worktreePath, baseCommit];
-      const addRes = await git.run(repoRoot, addArgs);
+      const addRes = await runGit(repoRoot, addArgs);
       if (addRes.exitCode !== 0) {
         throw new CoordError(
           'WORKTREE_UNAVAILABLE',
@@ -305,15 +325,15 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
       }
 
       if (input.includeDirty === true && !isReadonly) {
-        const dirtyDiff = await git.run(repoRoot, ['diff', '--binary', 'HEAD']);
+        const dirtyDiff = await runGit(repoRoot, ['diff', '--binary', 'HEAD']);
         if (dirtyDiff.exitCode === 0 && dirtyDiff.stdout.trim() !== '') {
-          const applyRes = await git.run(worktreePath, ['apply', '--binary', '--allow-empty'], {
+          const applyRes = await runGit(worktreePath, ['apply', '--binary', '--allow-empty'], {
             input: dirtyDiff.stdout,
           });
           if (applyRes.exitCode !== 0) {
-            await git.run(repoRoot, ['worktree', 'remove', '--force', worktreePath]);
-            await git.run(repoRoot, ['worktree', 'prune']);
-            await git.run(repoRoot, ['branch', '-D', branch]);
+            await runGit(repoRoot, ['worktree', 'remove', '--force', worktreePath]);
+            await runGit(repoRoot, ['worktree', 'prune']);
+            await runGit(repoRoot, ['branch', '-D', branch]);
             throw new CoordError(
               'WORKTREE_UNAVAILABLE',
               `failed to apply parent dirty changes into worktree: ${applyRes.stderr.trim()}`,
@@ -368,9 +388,9 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
     }
     const persisted = store.getWorkspaceByParticipant(lease.participantId);
     const seededSkillPath = lease.seededSkillPath ?? persisted?.seededSkillPath;
-    const statRes = await git.run(lease.worktreePath, ['diff', '--stat', lease.baseCommit]);
+    const statRes = await runGit(lease.worktreePath, ['diff', '--stat', lease.baseCommit]);
     const patchRes =
-      diffOpts.stat === true ? { stdout: '' } : await git.run(lease.worktreePath, ['diff', lease.baseCommit]);
+      diffOpts.stat === true ? { stdout: '' } : await runGit(lease.worktreePath, ['diff', lease.baseCommit]);
     const untracked = await listWorktreeUntracked(lease.worktreePath, seededSkillPath);
     return {
       stat: statRes.stdout.trim(),
@@ -388,7 +408,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
     },
   ): Promise<{ readonly status: 'integrated' | 'conflict'; readonly message?: string }> => {
     if (integrateOpts.strategy === 'merge') {
-      const res = await git.run(targetCwd, [
+      const res = await runGit(targetCwd, [
         ...GIT_IDENTITY_ARGS,
         'merge',
         '--no-verify',
@@ -399,7 +419,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
       ]);
       if (res.exitCode !== 0) {
         if (integrateOpts.keepConflict !== true) {
-          await git.run(targetCwd, ['merge', '--abort']);
+          await runGit(targetCwd, ['merge', '--abort']);
         }
         return { status: 'conflict', message: res.stderr.trim() || res.stdout.trim() };
       }
@@ -407,7 +427,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
     }
     if (integrateOpts.strategy === 'cherry-pick') {
       const range = `${lease.baseCommit}..${lease.branch}`;
-      const revList = await git.run(targetCwd, ['rev-list', '--reverse', range]);
+      const revList = await runGit(targetCwd, ['rev-list', '--reverse', range]);
       if (revList.exitCode !== 0) {
         throw new CoordError(
           'WORKTREE_UNAVAILABLE',
@@ -419,17 +439,17 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
         .map((s) => s.trim())
         .filter((s) => s !== '');
       if (commits.length > 0) {
-        const res = await git.run(targetCwd, [...GIT_IDENTITY_ARGS, 'cherry-pick', ...commits]);
+        const res = await runGit(targetCwd, [...GIT_IDENTITY_ARGS, 'cherry-pick', ...commits]);
         if (res.exitCode !== 0) {
           if (integrateOpts.keepConflict !== true) {
-            await git.run(targetCwd, ['cherry-pick', '--abort']);
+            await runGit(targetCwd, ['cherry-pick', '--abort']);
           }
           return { status: 'conflict', message: res.stderr.trim() || res.stdout.trim() };
         }
       }
       return { status: 'integrated' };
     }
-    const patch = await git.run(targetCwd, ['diff', '--binary', `${lease.baseCommit}..${lease.branch}`]);
+    const patch = await runGit(targetCwd, ['diff', '--binary', `${lease.baseCommit}..${lease.branch}`]);
     if (patch.exitCode !== 0) {
       throw new CoordError(
         'WORKTREE_UNAVAILABLE',
@@ -438,14 +458,14 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
     }
     if (patch.stdout.trim() !== '') {
       if (integrateOpts.keepConflict !== true) {
-        const checkRes = await git.run(targetCwd, ['apply', '--check', '--binary'], {
+        const checkRes = await runGit(targetCwd, ['apply', '--check', '--binary'], {
           input: patch.stdout,
         });
         if (checkRes.exitCode !== 0) {
           return { status: 'conflict', message: checkRes.stderr.trim() || checkRes.stdout.trim() };
         }
       }
-      const applyRes = await git.run(targetCwd, ['apply', '--3way', '--binary'], {
+      const applyRes = await runGit(targetCwd, ['apply', '--3way', '--binary'], {
         input: patch.stdout,
       });
       if (applyRes.exitCode !== 0) {
@@ -478,7 +498,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
       // Fail fast if root repo is already mid-merge/rebase/cherry-pick (for real integrates).
       if (integrateOpts.dryRun !== true) {
         for (const ref of ['MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD']) {
-          const mid = await git.run(lease.rootCwd, ['rev-parse', '-q', '--verify', ref]);
+          const mid = await runGit(lease.rootCwd, ['rev-parse', '-q', '--verify', ref]);
           if (mid.exitCode === 0) {
             throw new CoordError(
               'WORKTREE_CONFLICT',
@@ -499,7 +519,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
           `${sanitizeSlug(lease.participantId)}-${randomBytes(4).toString('hex')}`,
         );
         mkdirSync(dirname(stagingPath), { recursive: true });
-        const stageAdd = await git.run(lease.rootCwd, ['worktree', 'add', '--detach', stagingPath, 'HEAD']);
+        const stageAdd = await runGit(lease.rootCwd, ['worktree', 'add', '--detach', stagingPath, 'HEAD']);
         if (stageAdd.exitCode !== 0) {
           throw new CoordError(
             'WORKTREE_UNAVAILABLE',
@@ -513,8 +533,8 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
           });
           return { ...outcome, dryRun: true };
         } finally {
-          await git.run(lease.rootCwd, ['worktree', 'remove', '--force', stagingPath]);
-          await git.run(lease.rootCwd, ['worktree', 'prune']);
+          await runGit(lease.rootCwd, ['worktree', 'remove', '--force', stagingPath]);
+          await runGit(lease.rootCwd, ['worktree', 'prune']);
           rmSync(stagingPath, { recursive: true, force: true });
         }
       }

@@ -10,7 +10,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { writeJsonAtomic } from '@dirijen/platform';
+import { readJsonFileSync, writeJsonAtomic } from '@dirijen/platform';
 import {
   chmodSync,
   existsSync,
@@ -75,7 +75,7 @@ export function readCoordHostDescriptor(stateDir: string): CoordHostDescriptor |
   const path = coordHostPath(stateDir);
   if (!existsSync(path)) return null;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    const parsed: unknown = readJsonFileSync(path);
     const record = asRecord(parsed);
     if (record === null) return null;
     const version = record['version'];

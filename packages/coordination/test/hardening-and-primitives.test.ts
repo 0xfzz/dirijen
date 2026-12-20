@@ -325,9 +325,9 @@ test('hardening: store pagination exact-page truncated=false & workspace preserv
 
     // Failing commit in worktree must abort integrate BEFORE removing worktree (R3)
     const failingCommitGit: GitRunner = {
-      async run(cwd, args, opts) {
+      async exec(cwd, args, opts) {
         if (args.includes('commit')) {
-          return { stdout: '', stderr: 'simulated hook failure', exitCode: 1 };
+          return { ok: true, stdout: '', stderr: 'simulated hook failure', exitCode: 1, truncated: false };
         }
         try {
           const stdout = execFileSync('git', [...args], {
@@ -335,13 +335,15 @@ test('hardening: store pagination exact-page truncated=false & workspace preserv
             input: opts?.input,
             encoding: 'utf8',
           });
-          return { stdout, stderr: '', exitCode: 0 };
+          return { ok: true, stdout, stderr: '', exitCode: 0, truncated: false };
         } catch (err) {
           const e = err as { status?: number; stdout?: string; stderr?: string };
           return {
+            ok: true,
             stdout: e.stdout ?? '',
             stderr: e.stderr ?? '',
             exitCode: e.status ?? 1,
+            truncated: false,
           };
         }
       },

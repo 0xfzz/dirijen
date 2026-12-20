@@ -12,8 +12,8 @@
  */
 
 import { join, resolve } from 'node:path';
-import { writeJsonAtomic } from '@dirijen/platform';
-import { existsSync, readFileSync } from '@dirijen/platform/fs';
+import { readJsonFileSync, writeJsonAtomic } from '@dirijen/platform';
+import { existsSync } from '@dirijen/platform/fs';
 import type { AdapterInfo, Dirijen, Model } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import { minCostTier } from './authority.ts';
@@ -79,7 +79,7 @@ function parseCatalogFile(
   if (!path || !existsSync(path)) return [];
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
+    parsed = readJsonFileSync(path);
   } catch (error) {
     if (opts.strict === true) {
       throw new CoordError(

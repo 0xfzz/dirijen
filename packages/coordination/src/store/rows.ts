@@ -1,6 +1,11 @@
 /**
  * Valibot-backed row decoders for the coordination SQLite tables.
+ *
+ * Every table has one schema; the exported decoders are thin projections onto
+ * the public coordination types. Malformed/legacy values fall back to the same
+ * defaults as the former hand-written `text`/`number` helpers.
  */
+import { isRecord } from '@dirijen/protocol';
 import * as v from 'valibot';
 import type {
   Address,
@@ -48,11 +53,12 @@ export interface QueuedBriefPayload {
 
 type Row = Record<string, unknown>;
 
+const RowSchema = v.record(v.string(), v.unknown());
+
+/** Normalize a SQLite result row; non-objects become an empty row. */
 export const asRow = (value: unknown): Row => {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Row;
-  }
-  return {};
+  const parsed = v.safeParse(RowSchema, value);
+  return parsed.success ? parsed.output : {};
 };
 
 export const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -110,17 +116,34 @@ const CapsSchema = v.object({
   maxTotalTurns: v.optional(v.pipe(v.number(), v.finite())),
   maxRunDurationMs: v.optional(v.pipe(v.number(), v.finite())),
 });
-const WorkspaceRowSchema = v.object({
-  id: v.string(),
-  participant_id: v.string(),
-  root_cwd: v.string(),
-  worktree_path: v.string(),
-  branch: v.string(),
-  base_commit: v.string(),
-  created_at: v.number(),
-  seeded_skill_path: v.optional(v.nullable(v.string())),
-  integrated_at: v.optional(v.nullable(v.number())),
-});
+
+/** Field schema that coerces any present value and supplies a fallback for a missing key. */
+function field<T>(transform: (value: unknown) => T, fallback: T) {
+  return v.optional(v.pipe(v.unknown(), v.transform(transform)), fallback);
+}
+
+const TextField = field((value) => (typeof value === 'string' ? value : ''), '');
+const OptionalTextField = field(
+  (value) => (typeof value === 'string' ? value : undefined),
+  undefined as string | undefined,
+);
+const NullableTextField = field((value) => (typeof value === 'string' ? value : null), null as string | null);
+const NumberField = field((value) => (typeof value === 'number' ? value : Number(value ?? 0)), 0);
+const NullableNumberField = field(
+  (value) => (value === null || value === undefined ? null : Number(value)),
+  null as number | null,
+);
+const JsonRecordField = field((value) => parseRecord(value), {} as Record<string, unknown>);
+const JsonStringArrayField = field(
+  (value) => parseStringArray(value),
+  undefined as readonly string[] | undefined,
+);
+const CostTierField = field((value) => parseCostTier(value), undefined as CostTier | undefined);
+const metaJsonField = () =>
+  field(
+    (raw) => (typeof raw === 'string' && raw !== '' ? parseRecord(raw) : undefined),
+    undefined as Record<string, unknown> | undefined,
+  );
 
 export function parseJson(raw: unknown): unknown {
   if (typeof raw !== 'string') return undefined;
@@ -148,11 +171,11 @@ export function parseCostTier(raw: unknown): CostTier | undefined {
   return parsed.success ? parsed.output : undefined;
 }
 
-export function parseReport(raw: unknown): ParticipantReport | undefined {
-  const record = parseRecord(raw);
-  const base = v.safeParse(ReportSchema, record);
+function parseReportValue(value: unknown): ParticipantReport | undefined {
+  if (!isRecord(value)) return undefined;
+  const base = v.safeParse(ReportSchema, value);
   if (!base.success) return undefined;
-  const artifactsRaw = record['artifacts'];
+  const artifactsRaw = value['artifacts'];
   const artifacts = Array.isArray(artifactsRaw)
     ? artifactsRaw.flatMap((item) => {
         const parsed = v.safeParse(ReportArtifactSchema, item);
@@ -163,6 +186,28 @@ export function parseReport(raw: unknown): ParticipantReport | undefined {
     outcome: base.output.outcome,
     summary: base.output.summary,
     ...(artifacts !== undefined && artifacts.length > 0 ? { artifacts } : {}),
+  };
+}
+
+/** Parse a stored `report` JSON string; malformed values are ignored. */
+export function parseReport(raw: unknown): ParticipantReport | undefined {
+  return parseReportValue(parseRecord(raw));
+}
+
+function parseCapsValue(value: unknown): CoordCaps {
+  const parsed = v.safeParse(CapsSchema, isRecord(value) ? value : {});
+  const caps = parsed.success ? parsed.output : DEFAULT_COORD_CAPS;
+  return {
+    maxDepth: caps.maxDepth,
+    maxConcurrent: caps.maxConcurrent,
+    maxParticipants: caps.maxParticipants,
+    maxTurnsPerParticipant: caps.maxTurnsPerParticipant,
+    maxMessagesPerRoot: caps.maxMessagesPerRoot,
+    turnTimeoutMs: caps.turnTimeoutMs,
+    maxCostTier: caps.maxCostTier,
+    allowUncatalogedModels: caps.allowUncatalogedModels,
+    ...(caps.maxTotalTurns !== undefined ? { maxTotalTurns: caps.maxTotalTurns } : {}),
+    ...(caps.maxRunDurationMs !== undefined ? { maxRunDurationMs: caps.maxRunDurationMs } : {}),
   };
 }
 
@@ -184,207 +229,271 @@ export function parseWorkspace(raw: unknown): WorkspaceLease | undefined {
   };
 }
 
-export function parseParticipant(row: Row): Participant {
-  const data = parseRecord(row['data_json']);
-  const reportRecord = data['report'];
-  const report =
-    typeof reportRecord === 'object' && reportRecord !== null && !Array.isArray(reportRecord)
-      ? parseReport(JSON.stringify(reportRecord))
-      : undefined;
-  const reportSource = text(data['reportSource']);
-  const error = optionalText(data['error']);
-  const role = text(row['role']);
-  const name = optionalText(row['name']) ?? optionalText(data['name']);
-  const profileId = optionalText(row['profile_id']) ?? optionalText(data['profileId']);
-  const adapterId = nullableText(row['adapter_id']);
-  const model = nullableText(row['model']) ?? nullableText(data['model']);
-  const effort = optionalText(data['effort']);
-  const costTier = parseCostTier(row['cost_tier']) ?? parseCostTier(data['costTier']);
-  const turnCount = typeof data['turnCount'] === 'number' ? data['turnCount'] : 0;
-  const autoSettle =
-    data['autoSettle'] === 'on_turn_end' || data['autoSettle'] === 'explicit_only'
-      ? data['autoSettle']
-      : undefined;
-  const wakeParentOnEvent =
-    typeof data['wakeParentOnEvent'] === 'boolean' ? data['wakeParentOnEvent'] : undefined;
-  const caps =
-    typeof data['caps'] === 'object' && data['caps'] !== null && !Array.isArray(data['caps'])
-      ? parseCaps(JSON.stringify(data['caps']))
-      : undefined;
-  const workspace = parseWorkspace(data['workspace']);
+const ParticipantDataSchema = v.object({
+  name: OptionalTextField,
+  profileId: OptionalTextField,
+  model: NullableTextField,
+  effort: OptionalTextField,
+  costTier: CostTierField,
+  turnCount: field((value) => (typeof value === 'number' ? value : 0), 0),
+  autoSettle: field(
+    (value) => (value === 'on_turn_end' || value === 'explicit_only' ? value : undefined),
+    undefined as 'on_turn_end' | 'explicit_only' | undefined,
+  ),
+  wakeParentOnEvent: field(
+    (value) => (typeof value === 'boolean' ? value : undefined),
+    undefined as boolean | undefined,
+  ),
+  caps: field((value) => parseCapsValue(value), undefined as CoordCaps | undefined),
+  workspace: field((value) => parseWorkspace(value), undefined as WorkspaceLease | undefined),
+  report: field((value) => parseReportValue(value), undefined as ParticipantReport | undefined),
+  reportSource: field(
+    (value) => (value === 'explicit_cli' || value === 'implicit_turn_end' ? value : undefined),
+    undefined as 'explicit_cli' | 'implicit_turn_end' | undefined,
+  ),
+  error: OptionalTextField,
+  meta: field(
+    (value) => (isRecord(value) ? value : undefined),
+    undefined as Record<string, unknown> | undefined,
+  ),
+  dependsOn: field(
+    (value) =>
+      Array.isArray(value)
+        ? (value.filter((item): item is string => typeof item === 'string') as ParticipantId[])
+        : undefined,
+    undefined as readonly ParticipantId[] | undefined,
+  ),
+  onDepFailure: field(
+    (value) => (value === 'fail' || value === 'cancel' || value === 'run_anyway' ? value : undefined),
+    undefined as 'fail' | 'cancel' | 'run_anyway' | undefined,
+  ),
+  inspectParticipantIds: field(
+    (value) =>
+      Array.isArray(value)
+        ? (value.filter((item): item is string => typeof item === 'string') as ParticipantId[])
+        : undefined,
+    undefined as readonly ParticipantId[] | undefined,
+  ),
+});
 
-  const meta =
-    typeof data['meta'] === 'object' && data['meta'] !== null && !Array.isArray(data['meta'])
-      ? (data['meta'] as Record<string, unknown>)
-      : undefined;
-  const dependsOnRaw = Array.isArray(data['dependsOn'])
-    ? (data['dependsOn'].filter((item): item is string => typeof item === 'string') as ParticipantId[])
-    : undefined;
-  const onDepFailure =
-    data['onDepFailure'] === 'fail' ||
-    data['onDepFailure'] === 'cancel' ||
-    data['onDepFailure'] === 'run_anyway'
-      ? data['onDepFailure']
-      : undefined;
-  const inspectParticipantIdsRaw = Array.isArray(data['inspectParticipantIds'])
-    ? (data['inspectParticipantIds'].filter(
-        (item): item is string => typeof item === 'string',
-      ) as ParticipantId[])
-    : undefined;
+const ParticipantRowSchema = v.object({
+  id: TextField,
+  address: TextField,
+  root_id: TextField,
+  parent_id: NullableTextField,
+  depth: NumberField,
+  role: TextField,
+  name: OptionalTextField,
+  session_id: NullableTextField,
+  profile_id: OptionalTextField,
+  adapter_id: NullableTextField,
+  model: NullableTextField,
+  cost_tier: OptionalTextField,
+  cwd: TextField,
+  state: TextField,
+  data_json: JsonRecordField,
+  created_at: NumberField,
+  updated_at: NumberField,
+});
+
+export function parseParticipant(row: Row): Participant {
+  const r = v.parse(ParticipantRowSchema, asRow(row));
+  const data = v.parse(ParticipantDataSchema, r.data_json);
+  const name = r.name ?? data.name;
+  const profileId = r.profile_id ?? data.profileId;
+  const model = r.model ?? data.model;
+  const costTier = parseCostTier(r.cost_tier) ?? data.costTier;
+  const report = data.report;
+  const caps = data.caps;
+  const workspace = data.workspace;
+  const meta = data.meta;
+  const dependsOnRaw = data.dependsOn;
+  const inspectParticipantIdsRaw = data.inspectParticipantIds;
 
   return {
-    id: text(row['id']) as ParticipantId,
-    address: text(row['address']) as Address,
-    rootId: text(row['root_id']) as ParticipantId,
-    parentId: nullableText(row['parent_id']) as ParticipantId | null,
-    depth: number(row['depth']),
-    role,
+    id: r.id as ParticipantId,
+    address: r.address as Address,
+    rootId: r.root_id as ParticipantId,
+    parentId: r.parent_id as ParticipantId | null,
+    depth: r.depth,
+    role: r.role,
     ...(name !== undefined && name !== '' ? { name } : {}),
-    sessionId: nullableText(row['session_id']),
+    sessionId: r.session_id,
     ...(profileId !== undefined && profileId !== '' ? { profileId } : {}),
-    adapterId,
+    adapterId: r.adapter_id,
     model,
-    ...(effort !== undefined ? { effort } : {}),
+    ...(data.effort !== undefined ? { effort: data.effort } : {}),
     ...(costTier !== undefined ? { costTier } : {}),
-    cwd: text(row['cwd']),
-    state: text(row['state']) as ParticipantState,
-    turnCount,
+    cwd: r.cwd,
+    state: r.state as ParticipantState,
+    turnCount: data.turnCount,
     ...(caps !== undefined ? { caps } : {}),
-    ...(autoSettle !== undefined ? { autoSettle } : {}),
-    ...(wakeParentOnEvent !== undefined ? { wakeParentOnEvent } : {}),
+    ...(data.autoSettle !== undefined ? { autoSettle: data.autoSettle } : {}),
+    ...(data.wakeParentOnEvent !== undefined ? { wakeParentOnEvent: data.wakeParentOnEvent } : {}),
     ...(workspace !== undefined ? { workspace } : {}),
     ...(report !== undefined ? { report } : {}),
-    ...(reportSource === 'explicit_cli' || reportSource === 'implicit_turn_end' ? { reportSource } : {}),
-    ...(error !== undefined ? { error } : {}),
+    ...(data.reportSource !== undefined ? { reportSource: data.reportSource } : {}),
+    ...(data.error !== undefined ? { error: data.error } : {}),
     ...(dependsOnRaw !== undefined && dependsOnRaw.length > 0 ? { dependsOn: dependsOnRaw } : {}),
-    ...(onDepFailure !== undefined ? { onDepFailure } : {}),
+    ...(data.onDepFailure !== undefined ? { onDepFailure: data.onDepFailure } : {}),
     ...(inspectParticipantIdsRaw !== undefined && inspectParticipantIdsRaw.length > 0
       ? { inspectParticipantIds: inspectParticipantIdsRaw }
       : {}),
     ...(meta !== undefined ? { meta } : {}),
-    createdAt: number(row['created_at']),
-    updatedAt: number(row['updated_at']),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
   };
 }
+
+const RunRowSchema = v.object({
+  id: TextField,
+  origin_session_id: NullableTextField,
+  cwd: TextField,
+  kind: OptionalTextField,
+  title: OptionalTextField,
+  state: TextField,
+  meta_json: metaJsonField(),
+  deadline_at: NullableNumberField,
+  created_at: NumberField,
+  updated_at: NumberField,
+});
 
 export function parseRunRow(row: Row): CoordRun {
-  const originSessionId = nullableText(row['origin_session_id']);
-  const kind = optionalText(row['kind']);
-  const title = optionalText(row['title']);
-  const metaRaw = row['meta_json'];
-  const meta = typeof metaRaw === 'string' && metaRaw !== '' ? parseRecord(metaRaw) : undefined;
-  const rawState = text(row['state']);
+  const r = v.parse(RunRowSchema, asRow(row));
   const state: CoordRunState =
-    rawState === 'completed' || rawState === 'failed' || rawState === 'cancelled' ? rawState : 'active';
+    r.state === 'completed' || r.state === 'failed' || r.state === 'cancelled' ? r.state : 'active';
   return {
-    id: text(row['id']) as ParticipantId,
-    originSessionId,
-    cwd: text(row['cwd']),
-    ...(kind !== undefined && kind !== '' ? { kind } : {}),
-    ...(title !== undefined && title !== '' ? { title } : {}),
+    id: r.id as ParticipantId,
+    originSessionId: r.origin_session_id,
+    cwd: r.cwd,
+    ...(r.kind !== undefined && r.kind !== '' ? { kind: r.kind } : {}),
+    ...(r.title !== undefined && r.title !== '' ? { title: r.title } : {}),
     state,
-    ...(meta !== undefined ? { meta } : {}),
-    deadlineAt: nullableNumber(row['deadline_at']),
-    createdAt: number(row['created_at']),
-    updatedAt: number(row['updated_at']),
+    ...(r.meta_json !== undefined ? { meta: r.meta_json } : {}),
+    deadlineAt: r.deadline_at,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
   };
 }
+
+const MessageRowSchema = v.object({
+  id: TextField,
+  seq: NumberField,
+  root_id: OptionalTextField,
+  from_address: TextField,
+  to_address: TextField,
+  thread_id: OptionalTextField,
+  reply_to_id: OptionalTextField,
+  kind: TextField,
+  status: TextField,
+  body: TextField,
+  options_json: JsonStringArrayField,
+  answer: OptionalTextField,
+  meta_json: metaJsonField(),
+  created_at: NumberField,
+  resolved_at: NullableNumberField,
+});
 
 export function parseMessage(row: Row): CoordMessage {
-  const rootId = optionalText(row['root_id']);
-  const options = parseStringArray(row['options_json']);
-  const threadId = optionalText(row['thread_id']);
-  const replyToId = optionalText(row['reply_to_id']);
-  const answer = optionalText(row['answer']);
-  const metaRaw = row['meta_json'];
-  const meta = typeof metaRaw === 'string' && metaRaw !== '' ? parseRecord(metaRaw) : undefined;
+  const r = v.parse(MessageRowSchema, asRow(row));
   return {
-    id: text(row['id']) as MessageId,
-    seq: number(row['seq']),
-    ...(rootId !== undefined && rootId !== '' ? { rootId: rootId as ParticipantId } : {}),
-    from: text(row['from_address']) as Address,
-    to: text(row['to_address']) as Address,
-    ...(threadId !== undefined ? { threadId } : {}),
-    ...(replyToId !== undefined ? { replyToId: replyToId as MessageId } : {}),
-    kind: text(row['kind']) as MessageKind,
-    status: text(row['status']) as MessageStatus,
-    body: text(row['body']),
-    ...(options !== undefined && options.length > 0 ? { options } : {}),
-    ...(answer !== undefined ? { answer } : {}),
-    ...(meta !== undefined ? { meta } : {}),
-    createdAt: number(row['created_at']),
-    resolvedAt: nullableNumber(row['resolved_at']),
+    id: r.id as MessageId,
+    seq: r.seq,
+    ...(r.root_id !== undefined && r.root_id !== '' ? { rootId: r.root_id as ParticipantId } : {}),
+    from: r.from_address as Address,
+    to: r.to_address as Address,
+    ...(r.thread_id !== undefined ? { threadId: r.thread_id } : {}),
+    ...(r.reply_to_id !== undefined ? { replyToId: r.reply_to_id as MessageId } : {}),
+    kind: r.kind as MessageKind,
+    status: r.status as MessageStatus,
+    body: r.body,
+    ...(r.options_json !== undefined && r.options_json.length > 0 ? { options: r.options_json } : {}),
+    ...(r.answer !== undefined ? { answer: r.answer } : {}),
+    ...(r.meta_json !== undefined ? { meta: r.meta_json } : {}),
+    createdAt: r.created_at,
+    resolvedAt: r.resolved_at,
   };
 }
+
+const EventRowSchema = v.object({
+  seq: NumberField,
+  type: TextField,
+  root_id: OptionalTextField,
+  subject_id: OptionalTextField,
+  data_json: JsonRecordField,
+  ts: NumberField,
+});
 
 export function parseEvent(row: Row): CoordEvent {
-  const rootId = optionalText(row['root_id']);
-  const subject = optionalText(row['subject_id']);
+  const r = v.parse(EventRowSchema, asRow(row));
   return {
-    seq: number(row['seq']),
-    type: text(row['type']),
-    ...(rootId !== undefined && rootId !== '' ? { rootId: rootId as ParticipantId } : {}),
-    ...(subject !== undefined ? { subjectId: subject } : {}),
-    data: parseRecord(row['data_json']),
-    ts: number(row['ts']),
+    seq: r.seq,
+    type: r.type,
+    ...(r.root_id !== undefined && r.root_id !== '' ? { rootId: r.root_id as ParticipantId } : {}),
+    ...(r.subject_id !== undefined ? { subjectId: r.subject_id } : {}),
+    data: r.data_json,
+    ts: r.ts,
   };
 }
 
+/** Parse stored caps JSON; invalid/partial objects fill from defaults. */
 export function parseCaps(raw: unknown): CoordCaps {
-  const parsed = v.safeParse(CapsSchema, parseRecord(raw));
-  const value = parsed.success ? parsed.output : DEFAULT_COORD_CAPS;
-  return {
-    maxDepth: value.maxDepth,
-    maxConcurrent: value.maxConcurrent,
-    maxParticipants: value.maxParticipants,
-    maxTurnsPerParticipant: value.maxTurnsPerParticipant,
-    maxMessagesPerRoot: value.maxMessagesPerRoot,
-    turnTimeoutMs: value.turnTimeoutMs,
-    maxCostTier: value.maxCostTier,
-    allowUncatalogedModels: value.allowUncatalogedModels,
-    ...(value.maxTotalTurns !== undefined ? { maxTotalTurns: value.maxTotalTurns } : {}),
-    ...(value.maxRunDurationMs !== undefined ? { maxRunDurationMs: value.maxRunDurationMs } : {}),
-  };
+  return parseCapsValue(isRecord(raw) ? raw : parseRecord(raw));
 }
 
 export function parseScopes(raw: unknown): readonly CoordScope[] {
-  const record = parseRecord(raw);
+  const record = isRecord(raw) ? raw : parseRecord(raw);
   const parsed = v.safeParse(v.array(CoordScopeSchema), record['scopes']);
   return parsed.success ? parsed.output : [];
 }
 
+const LeaseRowSchema = v.object({
+  id: TextField,
+  subject_id: TextField,
+  kind: TextField,
+  root_id: TextField,
+  parent_id: NullableTextField,
+  depth: NumberField,
+  token_sha256: TextField,
+  scopes_json: JsonRecordField,
+  caps_json: JsonRecordField,
+  issued_at: NumberField,
+  expires_at: NullableNumberField,
+  revoked_at: NullableNumberField,
+});
+
 export function parseLease(row: Row): LeaseRecord {
+  const r = v.parse(LeaseRowSchema, asRow(row));
   return {
-    id: text(row['id']) as LeaseId,
-    subjectId: text(row['subject_id']) as ParticipantId,
-    kind: text(row['kind']) === 'coordinator' ? 'coordinator' : 'participant',
-    rootId: text(row['root_id']) as ParticipantId,
-    parentId: nullableText(row['parent_id']) as ParticipantId | null,
-    depth: number(row['depth']),
-    tokenSha256: text(row['token_sha256']),
-    scopes: parseScopes(row['scopes_json']),
-    caps: parseCaps(row['caps_json']),
-    issuedAt: number(row['issued_at']),
-    expiresAt: nullableNumber(row['expires_at']),
-    revokedAt: nullableNumber(row['revoked_at']),
+    id: r.id as LeaseId,
+    subjectId: r.subject_id as ParticipantId,
+    kind: r.kind === 'coordinator' ? 'coordinator' : 'participant',
+    rootId: r.root_id as ParticipantId,
+    parentId: r.parent_id as ParticipantId | null,
+    depth: r.depth,
+    tokenSha256: r.token_sha256,
+    scopes: parseScopes(r.scopes_json),
+    caps: parseCapsValue(r.caps_json),
+    issuedAt: r.issued_at,
+    expiresAt: r.expires_at,
+    revokedAt: r.revoked_at,
   };
 }
 
+const WorkspaceRowSchema = v.object({
+  id: TextField,
+  participant_id: TextField,
+  root_cwd: TextField,
+  worktree_path: TextField,
+  branch: TextField,
+  base_commit: TextField,
+  created_at: NumberField,
+  seeded_skill_path: OptionalTextField,
+  integrated_at: NullableNumberField,
+});
+
 export function parseWorkspaceRow(row: Row): WorkspaceLease {
-  const parsed = v.safeParse(WorkspaceRowSchema, row);
-  if (!parsed.success) {
-    return {
-      id: text(row['id']) as WorkspaceId,
-      participantId: text(row['participant_id']) as ParticipantId,
-      rootCwd: text(row['root_cwd']),
-      worktreePath: text(row['worktree_path']),
-      branch: text(row['branch']),
-      baseCommit: text(row['base_commit']),
-      createdAt: number(row['created_at']),
-      integratedAt: nullableNumber(row['integrated_at']),
-    };
-  }
-  const value = parsed.output;
+  const value = v.parse(WorkspaceRowSchema, asRow(row));
   return {
     id: value.id as WorkspaceId,
     participantId: value.participant_id as ParticipantId,
@@ -392,37 +501,49 @@ export function parseWorkspaceRow(row: Row): WorkspaceLease {
     worktreePath: value.worktree_path,
     branch: value.branch,
     baseCommit: value.base_commit,
-    ...(value.seeded_skill_path !== undefined &&
-    value.seeded_skill_path !== null &&
-    value.seeded_skill_path !== ''
+    ...(value.seeded_skill_path !== undefined && value.seeded_skill_path !== ''
       ? { seededSkillPath: value.seeded_skill_path }
       : {}),
     createdAt: value.created_at,
-    integratedAt: value.integrated_at ?? null,
+    integratedAt: value.integrated_at,
   };
 }
 
+const CatalogRowSchema = v.object({
+  id: TextField,
+  title: TextField,
+  adapter_id: TextField,
+  model: NullableTextField,
+  effort: OptionalTextField,
+  permission_mode: OptionalTextField,
+  cost_tier: CostTierField,
+  capabilities_json: JsonStringArrayField,
+  good_for: TextField,
+  avoid_for: OptionalTextField,
+  priority: NumberField,
+  enabled: NumberField,
+  updated_at: NumberField,
+});
+
 export function parseCatalogRow(row: Row): AgentCatalogEntry {
-  const capabilities = parseStringArray(row['capabilities_json']) ?? [];
-  const avoidFor = optionalText(row['avoid_for']);
-  const effort = optionalText(row['effort']);
-  const permissionMode = optionalText(row['permission_mode']);
-  const costTier = parseCostTier(row['cost_tier']) ?? 'standard';
+  const r = v.parse(CatalogRowSchema, asRow(row));
   return {
-    id: text(row['id']),
-    title: text(row['title']),
-    adapterId: text(row['adapter_id']),
-    model: nullableText(row['model']),
-    ...(effort !== undefined && effort !== '' ? { effort } : {}),
-    ...(permissionMode !== undefined && permissionMode !== '' ? { permissionMode } : {}),
-    costTier,
-    capabilities,
-    goodFor: text(row['good_for']),
-    ...(avoidFor !== undefined && avoidFor !== '' ? { avoidFor } : {}),
-    priority: number(row['priority']),
-    enabled: number(row['enabled']) !== 0,
+    id: r.id,
+    title: r.title,
+    adapterId: r.adapter_id,
+    model: r.model,
+    ...(r.effort !== undefined && r.effort !== '' ? { effort: r.effort } : {}),
+    ...(r.permission_mode !== undefined && r.permission_mode !== ''
+      ? { permissionMode: r.permission_mode }
+      : {}),
+    costTier: r.cost_tier ?? 'standard',
+    capabilities: r.capabilities_json ?? [],
+    goodFor: r.good_for,
+    ...(r.avoid_for !== undefined && r.avoid_for !== '' ? { avoidFor: r.avoid_for } : {}),
+    priority: r.priority,
+    enabled: r.enabled !== 0,
     source: 'db',
-    updatedAt: number(row['updated_at']),
+    updatedAt: r.updated_at,
   };
 }
 
