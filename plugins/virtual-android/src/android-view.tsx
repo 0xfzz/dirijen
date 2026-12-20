@@ -1,4 +1,4 @@
-import { errorMessage, normalizeWorkspaceAttachmentPath, sleep } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import { openOverlayPage } from '@dirijen/web-sdk/client';
 import { usePluginSdk, usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
 import {
@@ -38,21 +38,15 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useAndroidAnnotation } from './android-annotation.ts';
+import { useAndroidStreamMirror } from './android-stream-mirror.ts';
+import { type AndroidStreamMetadata, HANDLED_KEYS, mapCanvasPoint } from './android-view-helpers.ts';
 import { AndroidAnnotationEditor } from './annotation/editor.tsx';
 import {
-  type AndroidAnnotationSnapshot,
-  type AndroidAnnotationTarget,
-  androidAnnotationFileName,
-  buildAndroidAnnotationReference,
-} from './annotation/types.ts';
-import {
-  ANDROID_STREAM_KIND,
   type AndroidDevicesResponse,
   type AndroidInputEvent,
-  type AndroidScreenshotResponse,
   type AndroidSessionMetadata,
   type AndroidStatus,
-  AndroidStreamFrameParser,
   PAGE_PATH,
   PLUGIN_ID,
 } from './shared.ts';
@@ -65,69 +59,6 @@ const MOVE_THROTTLE_MS = 25;
 export function openVirtualAndroidPage(): void {
   openOverlayPage(PAGE_PATH);
 }
-
-interface AndroidStreamMetadata {
-  readonly serial: string;
-  readonly deviceName: string;
-  readonly model: string;
-  readonly androidVersion: string;
-  readonly width: number;
-  readonly height: number;
-}
-
-function hasH264Sps(bytes: Uint8Array): boolean {
-  for (let index = 0; index + 4 < bytes.length; index += 1) {
-    if (
-      bytes[index] === 0 &&
-      bytes[index + 1] === 0 &&
-      (bytes[index + 2] === 1 || (bytes[index + 2] === 0 && bytes[index + 3] === 1)) &&
-      (bytes[index + 2] === 1 ? bytes[index + 3] : bytes[index + 4]) === 0x67
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function concatBytes(prefix: Uint8Array | null, payload: Uint8Array): Uint8Array {
-  if (prefix === null || prefix.length === 0) return payload;
-  const merged = new Uint8Array(prefix.length + payload.length);
-  merged.set(prefix, 0);
-  merged.set(payload, prefix.length);
-  return merged;
-}
-
-function mapCanvasPoint(
-  canvas: HTMLCanvasElement,
-  metadata: AndroidStreamMetadata,
-  clientX: number,
-  clientY: number,
-): { x: number; y: number } | null {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  const x = ((clientX - rect.left) / rect.width) * metadata.width;
-  const y = ((clientY - rect.top) / rect.height) * metadata.height;
-  return {
-    x: Math.min(metadata.width - 1, Math.max(0, Math.round(x))),
-    y: Math.min(metadata.height - 1, Math.max(0, Math.round(y))),
-  };
-}
-
-const HANDLED_KEYS = new Set([
-  'Enter',
-  'Backspace',
-  'Delete',
-  'Escape',
-  'Tab',
-  'ArrowLeft',
-  'ArrowRight',
-  'ArrowUp',
-  'ArrowDown',
-  'Home',
-  'End',
-  'PageUp',
-  'PageDown',
-]);
 
 export interface AndroidViewProps {
   readonly variant: 'page' | 'panel';
@@ -153,21 +84,10 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
   const [error, setError] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamMetadata, setStreamMetadata] = useState<AndroidStreamMetadata | null>(null);
-  const [annotation, setAnnotation] = useState<{
-    readonly imageSrc: string;
-    readonly imageSize: { readonly width: number; readonly height: number };
-    readonly target: AndroidAnnotationTarget;
-  } | null>(null);
-  const [annotationBusy, setAnnotationBusy] = useState(false);
-  const [annotationError, setAnnotationError] = useState<string | null>(null);
-
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastMoveAtRef = useRef(0);
   const pointerActiveRef = useRef(false);
   const inputChainRef = useRef<Promise<void>>(Promise.resolve());
-  const annotationOpen = annotation !== null;
-  const annotationOpenRef = useRef(annotationOpen);
-  annotationOpenRef.current = annotationOpen;
   const streamSerial = status?.state === 'running' ? status.serial : null;
 
   const apiCall = useCallback(
@@ -179,6 +99,19 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
     },
     [sdk],
   );
+
+  const {
+    annotation,
+    setAnnotation,
+    annotationBusy,
+    annotationError,
+    clearAnnotationError,
+    openAnnotationEditor,
+    attachAnnotation,
+  } = useAndroidAnnotation({ apiCall, statusState: status?.state, busy });
+  const annotationOpen = annotation !== null;
+  const annotationOpenRef = useRef(annotationOpen);
+  annotationOpenRef.current = annotationOpen;
 
   const loadDevices = useCallback(async (): Promise<void> => {
     try {
@@ -228,149 +161,14 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
 
   const activeMetadata = streamMetadata ?? metadataFromStatus;
 
-  // Read the framed H.264 binary stream, decode with WebCodecs, and paint to canvas.
-  useEffect(() => {
-    if (!active || streamSerial === null) {
-      setStreamMetadata(null);
-      setStreamError(null);
-      return;
-    }
-    const openStream = sdk.api?.openStream;
-    if (openStream === undefined) {
-      setStreamError('This host build does not expose binary plugin streams.');
-      return;
-    }
-    if (typeof VideoDecoder === 'undefined' || typeof EncodedVideoChunk === 'undefined') {
-      setStreamError(
-        'Live mirroring needs WebCodecs H.264 support (Chrome/Edge). Screenshot annotation still works.',
-      );
-      return;
-    }
-    const controller = new AbortController();
-    let decoder: VideoDecoder | null = null;
-    let configData: Uint8Array | null = null;
-    let currentMetadata: AndroidStreamMetadata | null = null;
-
-    const ensureDecoder = (): VideoDecoder | null => {
-      if (decoder !== null) return decoder;
-      decoder = new VideoDecoder({
-        output: (frame) => {
-          try {
-            const target = canvasRef.current;
-            if (target !== null && target.width > 0 && target.height > 0) {
-              const ctx = target.getContext('2d');
-              if (ctx !== null) ctx.drawImage(frame, 0, 0, target.width, target.height);
-            }
-          } finally {
-            frame.close();
-          }
-        },
-        error: (decodeError) => {
-          if (!controller.signal.aborted) setStreamError(`Video decoder error: ${decodeError.message}`);
-        },
-      });
-      decoder.configure({ codec: 'avc1.42E01E', optimizeForLatency: true });
-      return decoder;
-    };
-
-    const run = async (): Promise<void> => {
-      while (!controller.signal.aborted) {
-        try {
-          const response = await openStream(`${API_BASE}/stream?serial=${encodeURIComponent(streamSerial)}`, {
-            signal: controller.signal,
-          });
-          if (!response.body) throw new Error('The mirror stream returned no body.');
-          setStreamError(null);
-          const parser = new AndroidStreamFrameParser();
-          const reader = response.body.getReader();
-          for (;;) {
-            const { value, done } = await reader.read();
-            if (done || controller.signal.aborted) break;
-            const frames = parser.push(value);
-            for (const frame of frames) {
-              if (frame.kind === ANDROID_STREAM_KIND.metadata) {
-                const parsed = JSON.parse(new TextDecoder().decode(frame.payload)) as {
-                  serial?: string;
-                  deviceName?: string;
-                  model?: string;
-                  androidVersion?: string;
-                  width?: number;
-                  height?: number;
-                };
-                if (
-                  typeof parsed.width === 'number' &&
-                  typeof parsed.height === 'number' &&
-                  parsed.width > 0 &&
-                  parsed.height > 0
-                ) {
-                  currentMetadata = {
-                    serial: parsed.serial ?? streamSerial,
-                    deviceName: parsed.deviceName ?? '',
-                    model: parsed.model ?? '',
-                    androidVersion: parsed.androidVersion ?? '',
-                    width: parsed.width,
-                    height: parsed.height,
-                  };
-                  setStreamMetadata(currentMetadata);
-                  const target = canvasRef.current;
-                  if (target !== null) {
-                    target.width = currentMetadata.width;
-                    target.height = currentMetadata.height;
-                  }
-                }
-                continue;
-              }
-              if (frame.kind === ANDROID_STREAM_KIND.codecConfig) {
-                configData = frame.payload;
-                continue;
-              }
-              if (frame.kind === ANDROID_STREAM_KIND.video || frame.kind === ANDROID_STREAM_KIND.keyframe) {
-                const target = ensureDecoder();
-                if (target === null) continue;
-                if (target.state === 'closed') break;
-                if (frame.kind === ANDROID_STREAM_KIND.video && target.decodeQueueSize > 12) continue;
-                if (frame.kind === ANDROID_STREAM_KIND.keyframe && currentMetadata !== null) {
-                  const canvasNow = canvasRef.current;
-                  if (canvasNow !== null) {
-                    if (canvasNow.width !== currentMetadata.width) canvasNow.width = currentMetadata.width;
-                    if (canvasNow.height !== currentMetadata.height)
-                      canvasNow.height = currentMetadata.height;
-                  }
-                }
-                const payload =
-                  frame.kind === ANDROID_STREAM_KIND.keyframe && !hasH264Sps(frame.payload)
-                    ? concatBytes(configData, frame.payload)
-                    : frame.payload;
-                target.decode(
-                  new EncodedVideoChunk({
-                    type: frame.kind === ANDROID_STREAM_KIND.keyframe ? 'key' : 'delta',
-                    timestamp: frame.ptsMicroseconds,
-                    data: payload,
-                  }),
-                );
-              }
-            }
-          }
-          if (!controller.signal.aborted) await sleep(1_200);
-        } catch (streamFailure) {
-          if (controller.signal.aborted) break;
-          setStreamError(errorMessage(streamFailure));
-          await sleep(1_500);
-        }
-      }
-    };
-    void run();
-    return () => {
-      controller.abort();
-      if (decoder !== null && decoder.state !== 'closed') {
-        try {
-          decoder.close();
-        } catch {
-          // Decoder may already be closed after an error.
-        }
-      }
-    };
-  }, [active, sdk.api, streamSerial]);
+  useAndroidStreamMirror({
+    active,
+    streamSerial,
+    openStream: sdk.api?.openStream,
+    canvasRef,
+    onMetadata: setStreamMetadata,
+    onError: setStreamError,
+  });
 
   const sendInput = useCallback(
     (event: AndroidInputEvent): void => {
@@ -459,81 +257,6 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
       sendInput({ type: 'nav', action });
     },
     [sendInput],
-  );
-
-  const openAnnotationEditor = useCallback(async (): Promise<void> => {
-    if (status?.state !== 'running' || busy || annotationBusy) return;
-    setAnnotationError(null);
-    try {
-      const shot = await apiCall<AndroidScreenshotResponse>('POST', `${API_BASE}/screenshot`, {});
-      const target: AndroidAnnotationTarget = {
-        surface: 'virtual-android',
-        serial: shot.serial,
-        model: shot.model,
-        androidVersion: shot.androidVersion,
-        resolution: { width: shot.width, height: shot.height },
-        ...(shot.packageName !== undefined && shot.packageName !== ''
-          ? { packageName: shot.packageName }
-          : {}),
-        capturedAt: shot.capturedAt,
-      };
-      setAnnotation({
-        imageSrc: `data:image/png;base64,${shot.pngBase64}`,
-        imageSize: { width: shot.width, height: shot.height },
-        target,
-      });
-    } catch (captureError) {
-      const message = errorMessage(captureError);
-      setError(message);
-      toast.push(`Could not capture Android screenshot: ${message}`, 'destructive');
-    }
-  }, [annotationBusy, apiCall, busy, status?.state, toast]);
-
-  const attachAnnotation = useCallback(
-    async ({ blob, snapshot }: { blob: Blob; snapshot: AndroidAnnotationSnapshot }): Promise<void> => {
-      setAnnotationBusy(true);
-      setAnnotationError(null);
-      try {
-        const result = await sdk.composer.attachArtifact({
-          blob,
-          fileName: androidAnnotationFileName(snapshot.target),
-          mediaType: 'image/png',
-          buildReference: (uploaded) => {
-            const path =
-              uploaded.workspacePath === undefined
-                ? null
-                : normalizeWorkspaceAttachmentPath(uploaded.workspacePath);
-            if (path === null) {
-              throw new Error('Server did not return a workspace path for the annotated screenshot.');
-            }
-            const reference = buildAndroidAnnotationReference(snapshot, {
-              id: uploaded.id,
-              name: uploaded.name,
-              mediaType: uploaded.mediaType,
-              size: uploaded.size,
-              path,
-              uri: uploaded.uri,
-              previewUrl: uploaded.previewUrl,
-            });
-            if (reference === null) {
-              throw new Error('Could not build annotation mention context.');
-            }
-            return reference;
-          },
-        });
-        if (result.status === 'attached') {
-          toast.push('Annotated Android screenshot attached to the composer.', 'success');
-        } else {
-          toast.push('Annotation queued — open Back to attach it in a conversation.', 'info');
-        }
-        setAnnotation(null);
-      } catch (attachError) {
-        setAnnotationError(errorMessage(attachError));
-      } finally {
-        setAnnotationBusy(false);
-      }
-    },
-    [sdk, toast],
   );
 
   const pointForPointer = (event: ReactPointerEvent<HTMLCanvasElement>): { x: number; y: number } | null => {
@@ -921,7 +644,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
           onCancel={() => {
             if (annotationBusy) return;
             setAnnotation(null);
-            setAnnotationError(null);
+            clearAnnotationError();
           }}
           onApply={(input) => attachAnnotation(input)}
         />
