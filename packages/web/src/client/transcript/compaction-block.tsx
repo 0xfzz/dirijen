@@ -55,7 +55,7 @@ export function CompactionBlockView({
     >
       <div className="flex flex-wrap items-center gap-2">
         <Separator className="flex-1" />
-        <span className="text-ui-2xs">
+        <span className="text-ui-xs">
           {WORD[block.status]}
           {parts.length > 0 ? ` · ${parts.join(' · ')}` : ''}
         </span>
@@ -66,7 +66,7 @@ export function CompactionBlockView({
             size="xs"
             disabled={busy}
             onClick={() => void recover()}
-            className="h-6 shrink-0 px-1.5 text-ui-2xs"
+            className="h-6 shrink-0 px-1.5 text-ui-xs"
           >
             {busy ? 'Recovering…' : 'Recover original details'}
           </Button>
@@ -78,7 +78,7 @@ export function CompactionBlockView({
           role="alert"
           tabIndex={0}
           data-no-swipe="true"
-          className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-border bg-muted/40 p-2 font-mono text-ui-2xs whitespace-pre-wrap text-foreground wrap-anywhere"
+          className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-border bg-muted/40 p-2 type-code whitespace-pre-wrap text-foreground wrap-anywhere"
         >
           {recovered}
         </pre>

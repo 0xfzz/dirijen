@@ -93,9 +93,9 @@ export function ActionMenuItems({
                 }}
               >
                 {icon !== null ? <span className="shrink-0 text-muted-foreground">{icon}</span> : null}
-                <span className="min-w-0 flex-1 truncate text-ui-sm">{label}</span>
+                <span className="min-w-0 flex-1 truncate type-control">{label}</span>
                 {spec.shortcutHint ? (
-                  <span className="font-mono text-ui-2xs text-muted-foreground">{spec.shortcutHint}</span>
+                  <span className="text-muted-foreground type-kbd">{spec.shortcutHint}</span>
                 ) : null}
               </DropdownMenuItem>
             </PluginErrorBoundary>

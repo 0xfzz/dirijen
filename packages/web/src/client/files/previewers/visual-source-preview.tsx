@@ -88,7 +88,7 @@ function PatchRenderedPreview({ text, mentionLabel }: { text: string; mentionLab
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
-        <span className="text-ui-2xs text-muted-foreground">{files.length} changed file(s)</span>
+        <span className="text-ui-xs text-muted-foreground">{files.length} changed file(s)</span>
         <ZoomToolbarControls zoom={zoom} />
       </div>
       <div
@@ -107,7 +107,7 @@ function PatchRenderedPreview({ text, mentionLabel }: { text: string; mentionLab
                   key={`${patchFile.prevName ?? ''}:${patchFile.name}`}
                   className="overflow-hidden rounded-lg border border-border bg-card"
                 >
-                  <div className="border-b border-border bg-muted/40 px-3 py-1.5 font-mono text-ui-xs font-medium text-foreground">
+                  <div className="border-b border-border bg-muted/40 px-3 py-1.5 type-identifier text-foreground">
                     {patchFile.name}
                   </div>
                   <div className="overflow-x-auto">
@@ -182,7 +182,7 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
-        <span className="text-ui-2xs text-muted-foreground">{parsed.length} cell(s)</span>
+        <span className="text-ui-xs text-muted-foreground">{parsed.length} cell(s)</span>
         <ZoomToolbarControls zoom={zoom} />
       </div>
       <div
@@ -202,13 +202,13 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
               : [];
             return (
               <div key={key} className="rounded-lg border border-border bg-card p-3">
-                <div className="mb-1.5 text-ui-2xs font-medium uppercase tracking-wider text-muted-foreground">
+                <div className="mb-1.5 type-overline text-muted-foreground">
                   {cellType} [{labelNumber}]
                 </div>
                 {cellType === 'markdown' ? (
                   <Markdown text={source} />
                 ) : (
-                  <pre className="overflow-x-auto rounded bg-muted/40 p-2.5 font-mono text-ui-xs leading-5">
+                  <pre className="overflow-x-auto rounded bg-muted/40 p-2.5 type-code">
                     {lines.map((entry) => (
                       <div key={entry.key}>
                         {entry.line === '' ? ' ' : tokenizeCodeLine(entry.line, 'python')}
@@ -320,7 +320,7 @@ export function VisualOrSourcePreview({
             ]}
           />
         ) : (
-          <span className="text-ui-2xs text-muted-foreground">Source view</span>
+          <span className="text-ui-xs text-muted-foreground">Source view</span>
         )}
       </div>
       {mode === 'rendered' && visualRenderer ? (

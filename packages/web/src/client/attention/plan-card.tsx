@@ -54,9 +54,7 @@ function PlanStepList({ steps }: { steps: readonly string[] }) {
     <ol className="space-y-1.5 rounded-lg bg-muted/35 px-3 py-2">
       {keyed.map(({ step, key }, index) => (
         <li key={key} className="flex items-start gap-2 text-ui-sm">
-          <span className="shrink-0 font-mono text-ui-xs text-muted-foreground tabular-nums">
-            {index + 1}.
-          </span>
+          <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">{index + 1}.</span>
           <span
             data-untrusted="text"
             className="min-w-0 flex-1 whitespace-pre-wrap text-foreground wrap-anywhere"

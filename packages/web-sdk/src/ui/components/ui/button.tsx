@@ -8,7 +8,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 
 const buttonVariants = cva(
-  "relative inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive",
+  `relative inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive type-control`,
   {
     variants: {
       variant: {
@@ -27,15 +27,15 @@ const buttonVariants = cva(
       size: {
         // Coarse hit-area expansion to >= 44x44px (h-9=36+8=44, h-8=32+12=44, h-7=28+16=44, h-6=24+20=44, h-10=40+4=44, size-9=36+8=44, size-8=32+12=44, size-7=28+16=44, size-6=24+20=44)
         // Avoid icon-aware horizontal spacing overrides here: their higher selector specificity overrides caller `px-*` utilities.
-        default: "h-9 px-3.5 py-2 text-ui-sm touch-or-compact:text-ui-md coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
-        sm: "h-8 gap-1.5 px-3 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
+        default: "h-9 px-3.5 py-2 touch-or-compact:text-ui-md coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
+        sm: "h-8 gap-1.5 px-3 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1.5 coarse:before:inset-x-0",
         xs: "h-7 gap-1 rounded-md px-2 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2 coarse:before:-inset-x-1",
-        "2xs": "h-6 gap-1 rounded-md px-2 text-ui-2xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2.5 coarse:before:-inset-x-1",
+        "2xs": "h-6 gap-1 rounded-md px-2 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-2.5 coarse:before:-inset-x-1",
         lg: "h-10 px-5 text-ui-md touch-or-compact:text-ui-lg coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-0.5 coarse:before:inset-x-0",
         icon: "size-9 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-1",
         "icon-md": "size-8 text-ui-sm coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-1.5",
         "icon-sm": "size-7 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2",
-        "icon-xs": "size-6 text-ui-2xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2.5",
+        "icon-xs": "size-6 text-ui-xs coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-2.5",
       },
       shape: {
         default: "",

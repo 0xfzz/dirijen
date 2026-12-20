@@ -55,7 +55,7 @@ export default function CsvPreview({
           ]}
         />
         <div className="flex items-center gap-2">
-          <span className="font-mono text-ui-2xs text-muted-foreground tabular-nums">
+          <span className="type-code text-muted-foreground tabular-nums">
             {table.dataRows.length} rows · {table.headerCols.length} cols
           </span>
           {mode === 'table' ? <ZoomToolbarControls zoom={zoom} /> : null}
@@ -67,7 +67,7 @@ export default function CsvPreview({
         <>
           {table.truncated ? (
             <Alert variant="warning" size="strip">
-              <AlertDescription className="text-ui-2xs">
+              <AlertDescription className="text-ui-xs">
                 Showing first 500 rows — switch to Source to inspect the full file.
               </AlertDescription>
             </Alert>
@@ -79,10 +79,10 @@ export default function CsvPreview({
             {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
           >
             <div style={zoomStyleForScale(zoom.scale)} className="min-w-max">
-              <table className="w-full border-collapse text-left font-mono text-ui-xs">
+              <table className="w-full border-collapse text-left type-identifier">
                 <thead className="sticky top-0 z-10 bg-muted">
                   <tr className="border-b border-border">
-                    <th className="w-10 border-r border-border px-2 py-1.5 text-right text-ui-2xs font-medium text-muted-foreground">
+                    <th className="w-10 border-r border-border px-2 py-1.5 text-right text-ui-xs font-medium text-muted-foreground">
                       #
                     </th>
                     {table.headerCols.map((col) => (
@@ -98,7 +98,7 @@ export default function CsvPreview({
                 <tbody className="divide-y divide-border-subtle">
                   {table.dataRows.map((row) => (
                     <tr key={row.key} className="hover:bg-accent/30">
-                      <td className="border-r border-border-subtle px-2 py-1 text-right text-ui-2xs tabular-nums text-muted-foreground">
+                      <td className="border-r border-border-subtle px-2 py-1 text-right text-ui-xs tabular-nums text-muted-foreground">
                         {row.rowNumber}
                       </td>
                       {row.cells.map((cell) => (

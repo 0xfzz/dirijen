@@ -85,9 +85,7 @@ function WorkerChip({
       <span className="shrink-0 text-muted-foreground">·</span>
       <span className="shrink-0">{worker.stateLabel}</span>
       {worker.elapsedLabel !== '' ? (
-        <span className="shrink-0 font-mono text-ui-2xs tabular-nums text-muted-foreground">
-          {worker.elapsedLabel}
-        </span>
+        <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">{worker.elapsedLabel}</span>
       ) : null}
     </Button>
   );
@@ -121,7 +119,7 @@ export function CrewStoryStripView({
         <StatusDot tone={needsWorker !== undefined ? 'warning' : 'neutral'} size="xs" />
         <span className="min-w-0 flex-1 truncate">{model.title}</span>
         {model.meta !== null ? (
-          <span className="hidden shrink-0 truncate text-ui-2xs text-muted-foreground @[520px]/thread:inline">
+          <span className="hidden shrink-0 truncate text-ui-xs text-muted-foreground @[520px]/thread:inline">
             {model.meta}
           </span>
         ) : null}
@@ -134,7 +132,7 @@ export function CrewStoryStripView({
           size="xs"
           data-ui="crew-story-details"
           onClick={reviewNeeds}
-          className="h-6 shrink-0 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
+          className="h-6 shrink-0 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
         >
           <span>View details</span>
           <ArrowRight size={10} aria-hidden="true" />
@@ -162,7 +160,7 @@ export function CrewStoryStripView({
         />
         <span className="min-w-0 flex-1 truncate font-medium text-foreground">{model.title}</span>
         {model.meta !== null ? (
-          <span className="hidden shrink-0 truncate text-ui-2xs text-muted-foreground @[520px]/thread:inline">
+          <span className="hidden shrink-0 truncate text-ui-xs text-muted-foreground @[520px]/thread:inline">
             {model.meta}
           </span>
         ) : null}
@@ -175,7 +173,7 @@ export function CrewStoryStripView({
           size="xs"
           data-ui="crew-story-details"
           onClick={reviewNeeds}
-          className="h-6 shrink-0 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
+          className="h-6 shrink-0 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
         >
           <span>View details</span>
           <ArrowRight size={10} aria-hidden="true" />
@@ -207,7 +205,7 @@ export function CrewStoryStripView({
           />
           <span className="min-w-0 truncate font-medium text-foreground">{model.title}</span>
           {model.meta !== null ? (
-            <span className="hidden min-w-0 max-w-48 shrink-0 truncate text-ui-2xs text-muted-foreground @[520px]/thread:inline">
+            <span className="hidden min-w-0 max-w-48 shrink-0 truncate text-ui-xs text-muted-foreground @[520px]/thread:inline">
               {model.meta}
             </span>
           ) : null}
@@ -223,7 +221,7 @@ export function CrewStoryStripView({
           size="xs"
           data-ui="crew-story-details"
           onClick={() => onOpenDetails(needsWorker?.id)}
-          className="h-6 shrink-0 gap-1 px-1.5 text-ui-2xs text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
+          className="h-6 shrink-0 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
         >
           <span>View details</span>
           <ArrowRight size={10} aria-hidden="true" />
@@ -284,7 +282,7 @@ function NeedsStrip({
           variant="ghost"
           size="xs"
           onClick={() => onOpenChat(worker.sessionId as string)}
-          className="h-7 px-1.5 text-ui-2xs touch-or-compact:min-h-11"
+          className="h-7 px-1.5 text-ui-xs touch-or-compact:min-h-11"
         >
           <span>Open chat</span>
         </Button>

@@ -137,7 +137,7 @@ export function FilesPanel({ session }: FilesPanelProps) {
             >
               {dirtyQuickPicks.length === 0 ? null : (
                 <div className="mx-auto w-full max-w-xs space-y-0.5">
-                  <p className="px-2 pb-1 text-left text-ui-2xs font-medium text-muted-foreground">
+                  <p className="px-2 pb-1 text-left text-ui-xs font-medium text-muted-foreground">
                     Modified files
                   </p>
                   {dirtyQuickPicks.map(([path, status]) => {
@@ -151,7 +151,7 @@ export function FilesPanel({ session }: FilesPanelProps) {
                         data-ui="files-preview-quick-pick"
                         data-path={path}
                         onClick={() => setSelected({ path, name, fileKind: classifyFile(name) })}
-                        className="h-auto min-h-8 w-full justify-start gap-2 rounded-md px-2 text-left font-mono text-ui-xs font-normal text-muted-foreground hover:bg-accent/50 hover:text-foreground touch-or-compact:min-h-10"
+                        className="h-auto min-h-8 w-full justify-start gap-2 rounded-md px-2 text-left type-identifier text-muted-foreground hover:bg-accent/50 hover:text-foreground touch-or-compact:min-h-10"
                         title={path}
                       >
                         <Badge variant="warning-subtle" size="xs" mono className="shrink-0">

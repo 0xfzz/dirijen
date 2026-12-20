@@ -188,17 +188,17 @@ export function AssistantModelPopover({
         <div data-ui="new-session-mcp-summary" className="space-y-1.5 border-t border-border pt-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-ui-xs font-medium text-foreground">MCP servers</span>
-            <Badge variant="secondary" size="sm" className="font-mono">
+            <Badge variant="secondary" size="sm" mono>
               {mcpServers.length}
             </Badge>
           </div>
           {mcpServers.length === 0 ? (
-            <p className="text-ui-2xs text-muted-foreground">No MCP servers configured for this harness.</p>
+            <p className="text-ui-xs text-muted-foreground">No MCP servers configured for this harness.</p>
           ) : (
             <ul className="max-h-28 space-y-1 overflow-y-auto">
               {mcpServers.map((server) => (
-                <li key={server.name} className="flex items-center justify-between gap-2 text-ui-2xs">
-                  <span className="truncate font-mono text-foreground">{server.name}</span>
+                <li key={server.name} className="flex items-center justify-between gap-2 text-ui-xs">
+                  <span className="truncate type-identifier text-foreground">{server.name}</span>
                   <span className="shrink-0 text-muted-foreground">
                     {server.scope ?? server.transport ?? server.status}
                   </span>

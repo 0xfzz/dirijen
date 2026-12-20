@@ -170,7 +170,7 @@ export function OnboardingSubpanel({
                     <span className="block truncate text-ui-xs font-medium text-foreground">
                       {item.title}
                     </span>
-                    <span className="block truncate text-ui-2xs text-muted-foreground">{item.hint}</span>
+                    <span className="block truncate text-ui-xs text-muted-foreground">{item.hint}</span>
                   </span>
                   <CaretRight size={12} className="shrink-0 text-subtle-foreground" aria-hidden="true" />
                 </Button>

@@ -9,7 +9,7 @@ let loadedFromStorage = false;
 function ensureLoaded(): void {
   if (loadedFromStorage) return;
   loadedFromStorage = true;
-  const parsed = readJsonStorage<unknown>(createBrowserStorage(), TITLE_CACHE_KEY);
+  const parsed = readJsonStorage(createBrowserStorage(), TITLE_CACHE_KEY);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
   for (const [id, title] of Object.entries(parsed as Record<string, unknown>)) {
     if (typeof title === 'string' && title.trim() !== '') memoryCache.set(id, title);

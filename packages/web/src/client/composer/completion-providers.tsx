@@ -36,17 +36,17 @@ export function createSlashCommandProvider(commands: readonly Command[]): Comple
               : 'flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden'
           }
         >
-          <span className="max-w-full shrink-0 truncate font-mono text-ui-xs font-medium text-foreground">
+          <span className="max-w-full shrink-0 truncate type-identifier text-foreground">
             /{command.name}
           </span>
           {command.input?.hint ? (
-            <span className="min-w-0 truncate font-mono text-ui-2xs text-muted-foreground">
+            <span className="min-w-0 truncate type-identifier text-muted-foreground">
               {command.input.hint}
             </span>
           ) : null}
         </span>
         {command.description ? (
-          <span className="min-w-0 flex-1 truncate text-right text-ui-2xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate text-right text-ui-xs text-muted-foreground">
             {command.description}
           </span>
         ) : null}
@@ -80,7 +80,7 @@ export function createWorkspaceFileProvider(
             <span className="flex min-w-0 items-baseline gap-1.5">
               <span className="shrink-0 text-ui-xs font-medium text-foreground">{name}</span>
               {parent !== '' ? (
-                <span className="min-w-0 truncate font-mono text-ui-2xs text-muted-foreground">{parent}</span>
+                <span className="min-w-0 truncate type-identifier text-muted-foreground">{parent}</span>
               ) : null}
             </span>
           </span>

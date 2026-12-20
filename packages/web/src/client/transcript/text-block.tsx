@@ -155,7 +155,7 @@ function InlineTranscriptReferencePill({
       <span
         data-file-mention={path}
         title={path}
-        className={`${referenceChipVariants({ tone: 'neutral', layout: 'inline' })} mx-0.5 max-w-full min-w-0 font-mono font-medium`}
+        className={`${referenceChipVariants({ tone: 'neutral', layout: 'inline' })} mx-0.5 max-w-full min-w-0 type-identifier`}
       >
         {renderFileGlyph({ name: fileLeaf(path) }, 12, 'shrink-0 text-muted-foreground')}
         <span className="truncate">@{path}</span>
@@ -183,16 +183,16 @@ function InlineTranscriptReferencePill({
         size="xs"
         data-file-mention={path}
         title={reference.detail}
-        className="mx-0.5 inline-flex h-auto min-h-0 max-w-64 min-w-0 items-center gap-1 rounded-md border border-border bg-secondary/75 px-1.5 py-0.5 align-baseline text-ui-xs leading-tight font-mono font-medium text-foreground transition-colors hover:bg-secondary"
+        className="mx-0.5 inline-flex h-auto min-h-0 max-w-64 min-w-0 items-center gap-1 rounded-md border border-border bg-secondary/75 px-1.5 py-0.5 align-baseline type-identifier text-foreground transition-colors hover:bg-secondary"
       >
         {renderReferenceIcon(presentation, renderContext)}
         <span className="truncate">{displayPath}</span>
         {reference.context !== undefined && reference.context !== '' ? (
-          <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+          <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
             {reference.context}
           </Badge>
         ) : snippetLines > 1 ? (
-          <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">{snippetLines}L</span>
+          <span className="shrink-0 type-identifier text-muted-foreground">{snippetLines}L</span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="w-104 popover-max-w p-3">
@@ -289,12 +289,12 @@ function renderPlainSegment(
           data-session-id={targetSessionId}
           title={`Open session ${displayLabel}`}
           onClick={() => openSessionMention(token, matchedSession?.sessionId)}
-          className="inline-flex items-center rounded-md border border-info-border bg-info-soft text-foreground hover:bg-info-soft/80 transition-colors max-w-64 gap-1 px-1.5 py-0.5 align-baseline text-ui-xs leading-tight mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-sans font-medium touch-or-compact:min-h-9"
+          className="inline-flex items-center rounded-md border border-info-border bg-info-soft text-foreground hover:bg-info-soft/80 transition-colors max-w-64 gap-1 px-1.5 py-0.5 align-baseline type-caption mx-0.5 h-auto min-h-0 max-w-full min-w-0 touch-or-compact:min-h-9"
         >
           <ChatCircle size={12} className="shrink-0 text-info" aria-hidden="true" />
           <span className="truncate">{displayLabel}</span>
           {matchedSession?.adapterId ? (
-            <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+            <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
               {matchedSession.adapterId}
             </Badge>
           ) : null}
@@ -367,7 +367,7 @@ export function TextBlockView({
     return (
       <div
         data-block="text"
-        className="min-w-0 max-w-full text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere"
+        className="min-w-0 max-w-full type-body whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere"
       >
         {renderPlainWithMentions(block.text, sessionMentions, promptReferences)}
       </div>

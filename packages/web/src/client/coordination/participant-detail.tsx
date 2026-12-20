@@ -397,7 +397,7 @@ export function ParticipantDetail({
       {dependencyPeers.length > 0 || inspectPeers.length > 0 ? (
         <div
           data-ui="coordination-participant-deps"
-          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-1.5 text-ui-2xs"
+          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-1.5 text-ui-xs"
         >
           {dependencyPeers.length > 0 ? (
             <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -410,10 +410,10 @@ export function ParticipantDetail({
                   variant="outline"
                   disabled={onSelectParticipant === undefined}
                   onClick={() => onSelectParticipant?.(id)}
-                  className="h-6 gap-1 px-1.5 text-ui-2xs touch-or-compact:min-h-9"
+                  className="h-6 gap-1 px-1.5 text-ui-xs touch-or-compact:min-h-9"
                 >
                   <span>{peer?.name?.trim() || peer?.role || id}</span>
-                  <Badge variant="secondary" size="sm" className="text-ui-2xs">
+                  <Badge variant="secondary" size="sm" className="text-ui-xs">
                     {peer?.state ?? 'unknown'}
                   </Badge>
                 </Button>
@@ -434,7 +434,7 @@ export function ParticipantDetail({
                   variant="outline"
                   disabled={onSelectParticipant === undefined}
                   onClick={() => onSelectParticipant?.(id)}
-                  className="h-6 gap-1 px-1.5 text-ui-2xs touch-or-compact:min-h-9"
+                  className="h-6 gap-1 px-1.5 text-ui-xs touch-or-compact:min-h-9"
                 >
                   <span>{peer?.name?.trim() || peer?.role || id}</span>
                 </Button>
@@ -490,7 +490,7 @@ export function ParticipantDetail({
                 idleText="Copy"
                 copiedText="Copied"
                 iconSize={11}
-                className="h-6 min-h-0 px-1.5 text-ui-2xs touch-or-compact:min-h-9"
+                className="h-6 min-h-0 px-1.5 text-ui-xs touch-or-compact:min-h-9"
               />
             }
           >
@@ -508,7 +508,7 @@ export function ParticipantDetail({
                 >
                   {capitalize(participant.report.outcome)}
                 </StatusBadge>
-                <Badge variant="outline" size="sm" className="text-ui-2xs">
+                <Badge variant="outline" size="sm" className="text-ui-xs">
                   {participant.reportSource === 'explicit_cli' ? 'Explicit report' : 'Auto-summarized'}
                 </Badge>
               </div>
@@ -520,13 +520,13 @@ export function ParticipantDetail({
                   {participant.report.artifacts.map((artifact) => (
                     <li
                       key={`${artifact.label}:${artifact.path}`}
-                      className="flex items-center gap-1.5 text-ui-2xs"
+                      className="flex items-center gap-1.5 text-ui-xs"
                     >
                       <Badge variant="secondary" size="sm">
                         {artifact.label}
                       </Badge>
                       <span
-                        className="min-w-0 truncate font-mono text-muted-foreground"
+                        className="min-w-0 truncate type-identifier text-muted-foreground"
                         title={artifact.path}
                       >
                         {artifact.path}
@@ -691,7 +691,7 @@ export function ParticipantDetail({
             </div>
             {composerExpanded || instruction.trim() !== '' ? (
               <div className="flex items-center justify-between gap-2">
-                <p className="m-0 text-ui-2xs text-muted-foreground">
+                <p className="m-0 text-ui-xs text-muted-foreground">
                   Wakes the agent if idle.{' '}
                   {compact ? (
                     ''
@@ -706,7 +706,7 @@ export function ParticipantDetail({
                     type="button"
                     size="xs"
                     variant="ghost"
-                    className="h-6 px-1.5 text-ui-2xs"
+                    className="h-6 px-1.5 text-ui-xs"
                     onClick={() => setComposerExpanded(false)}
                   >
                     Close

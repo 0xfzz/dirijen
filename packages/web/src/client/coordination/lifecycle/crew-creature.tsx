@@ -251,7 +251,7 @@ export function CrewCreature({
         />
         {shownView.state === 'needs-you' ? (
           <span
-            className="crew-needs-chip crew-state-dot absolute -right-0.5 -bottom-0.5 inline-flex size-3.5 items-center justify-center rounded-full border border-warning-border bg-warning-soft text-ui-2xs font-bold text-warning"
+            className="crew-needs-chip crew-state-dot absolute -right-0.5 -bottom-0.5 inline-flex size-3.5 items-center justify-center rounded-full border border-warning-border bg-warning-soft text-ui-xs font-semibold text-warning"
             data-ui="crew-needs-chip"
             data-tone="warning"
             aria-hidden="true"
@@ -308,7 +308,7 @@ export function CrewCreature({
       {showLabel ? (
         <span
           className={cn(
-            'crew-creature-label relative max-w-24 truncate text-center text-ui-2xs leading-none text-muted-foreground',
+            `crew-creature-label relative max-w-24 truncate text-center type-caption text-muted-foreground`,
             labelMode === 'hover' ? 'crew-label-hover' : 'opacity-100',
           )}
           data-ui="crew-creature-name"
@@ -320,7 +320,7 @@ export function CrewCreature({
       {showLabel && subtitle !== undefined && subtitle !== '' ? (
         <span
           className={cn(
-            'crew-creature-subtitle max-w-28 truncate text-center text-ui-2xs leading-none text-muted-foreground',
+            `crew-creature-subtitle max-w-28 truncate text-center type-caption text-muted-foreground`,
             labelMode === 'hover' ? 'crew-label-hover' : 'opacity-100',
           )}
         >
@@ -332,13 +332,11 @@ export function CrewCreature({
         <span className="block text-ui-xs font-semibold text-foreground">
           {`${shownView.name} · ${shownView.roleLabel}`}
         </span>
-        <span className="mt-0.5 block text-ui-2xs text-muted-foreground">
+        <span className="mt-0.5 block text-ui-xs text-muted-foreground">
           {`${shownView.stateLabel} · ${shownView.elapsedLabel}`}
         </span>
         {shownView.intent !== '' ? (
-          <span className="mt-1 block text-ui-2xs leading-ui-tight text-foreground/85">
-            {shownView.intent}
-          </span>
+          <span className="mt-1 block type-caption text-foreground/85">{shownView.intent}</span>
         ) : null}
       </span>
     </span>

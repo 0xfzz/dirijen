@@ -228,7 +228,7 @@ export function AnnotationCanvasOverlay({
               onCloseNote();
             }}
           />
-          <div className="flex items-center justify-between gap-2 text-ui-2xs text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 text-ui-xs text-muted-foreground">
             <span>Saved with this shape</span>
             <span>{selectedMark.note?.trim() ? 'Note attached' : 'Optional'}</span>
           </div>

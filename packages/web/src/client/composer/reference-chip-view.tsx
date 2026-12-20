@@ -98,33 +98,32 @@ export function ReferenceChipView({
                   className={cn(
                     'min-w-0 truncate font-medium text-foreground',
                     layout === 'inline' ? 'max-w-36' : 'max-w-44',
-                    spec?.sans === true ? 'font-sans' : 'font-mono',
+                    spec?.sans === true ? `type-body` : `type-identifier`,
                   )}
                 >
                   {displayName}
                 </span>
                 {lineCountBadge !== null ? (
                   layout === 'bar' ? (
-                    <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                    <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs" mono>
                       {lineCountBadge}
                     </Badge>
                   ) : (
-                    <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
-                      {lineCountBadge}
-                    </span>
+                    <span className="shrink-0 type-identifier text-muted-foreground">{lineCountBadge}</span>
                   )
                 ) : null}
                 {refItem.context !== undefined && refItem.context !== '' ? (
                   <Badge
                     variant="outline"
                     size="sm"
-                    className={cn('shrink-0 font-mono text-ui-2xs', layout === 'inline' && 'px-1 py-0')}
+                    className={cn('shrink-0 text-ui-xs', layout === 'inline' && 'px-1 py-0')}
+                    mono
                   >
                     {refItem.context}
                   </Badge>
                 ) : null}
                 {layout === 'inline' && spec?.inlineBadge !== undefined ? (
-                  <Badge variant="outline" size="sm" className="shrink-0 text-ui-2xs">
+                  <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs">
                     {spec.inlineBadge}
                   </Badge>
                 ) : null}
@@ -134,8 +133,9 @@ export function ReferenceChipView({
               <Badge
                 variant="outline"
                 size="sm"
-                className="shrink-0 border-primary/35 px-1 font-mono text-ui-2xs text-primary"
+                className="shrink-0 border-primary/35 px-1 text-ui-xs text-primary"
                 title="Placed inline inside the prompt"
+                mono
               >
                 @
               </Badge>
@@ -192,7 +192,7 @@ export function ReferenceChipView({
                   variant="outline"
                   size="xs"
                   onClick={() => onRemoveFromText(refItem.id)}
-                  className="h-6 gap-1 px-2 text-ui-2xs touch-or-compact:min-h-11"
+                  className="h-6 gap-1 px-2 text-ui-xs touch-or-compact:min-h-11"
                 >
                   <span>Tray only</span>
                 </Button>
@@ -202,7 +202,7 @@ export function ReferenceChipView({
                   variant="outline"
                   size="xs"
                   onClick={() => onPlaceInText(refItem.id)}
-                  className="h-6 gap-1 px-2 text-ui-2xs touch-or-compact:min-h-11"
+                  className="h-6 gap-1 px-2 text-ui-xs touch-or-compact:min-h-11"
                   title="Insert @mention at current cursor (or drag chip into prompt)"
                 >
                   <At size={11} aria-hidden="true" />
@@ -215,7 +215,7 @@ export function ReferenceChipView({
               variant="ghost"
               size="xs"
               onClick={() => onRemove(refItem.id)}
-              className="h-6 px-2 text-ui-2xs text-destructive touch-or-compact:min-h-11 hover:bg-destructive-soft hover:text-destructive"
+              className="h-6 px-2 text-ui-xs text-destructive touch-or-compact:min-h-11 hover:bg-destructive-soft hover:text-destructive"
             >
               Remove
             </Button>

@@ -157,7 +157,7 @@ export function ThreadHeaderView({
 
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pl-0.5">
           {session === undefined ? (
-            <h1 className="m-0 min-w-0 flex-1 truncate text-ui-sm touch-or-compact:text-ui-md font-semibold leading-tight text-foreground">
+            <h1 className="m-0 min-w-0 flex-1 truncate text-foreground type-section-title-compact">
               {title}
             </h1>
           ) : (
@@ -167,7 +167,8 @@ export function ThreadHeaderView({
                   data-ui="pane-number-badge"
                   title={`Pane ${paneNumber} (Alt+${paneNumber})`}
                   className={cn(
-                    'inline-flex shrink-0 items-center justify-center font-mono text-ui-2xs font-semibold tabular-nums',
+                    'inline-flex shrink-0 items-center justify-center tabular-nums',
+                    'type-identifier',
                     isFocusedPane ? 'text-brand' : 'text-muted-foreground',
                   )}
                 >
@@ -176,8 +177,9 @@ export function ThreadHeaderView({
               ) : null}
               <h1
                 className={cn(
-                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden leading-tight @[560px]/thread:max-w-11/25',
-                  isSplitCell ? 'text-ui-xs' : 'text-ui-sm touch-or-compact:text-ui-md',
+                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden @[560px]/thread:max-w-11/25',
+                  isSplitCell ? 'type-control-compact' : 'type-control',
+                  isSplitCell ? null : 'touch-or-compact:text-ui-md',
                 )}
               >
                 <Button
@@ -187,7 +189,7 @@ export function ThreadHeaderView({
                   onClick={() => onRenameOpenChange(true)}
                   title="Rename conversation"
                   className={cn(
-                    'h-6 touch-or-compact:h-8 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left leading-tight hover:bg-muted/60',
+                    'h-6 touch-or-compact:h-8 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left hover:bg-muted/60',
                     isSplitCell
                       ? cn(
                           'text-ui-xs',

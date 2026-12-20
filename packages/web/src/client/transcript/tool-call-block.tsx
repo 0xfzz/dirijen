@@ -92,12 +92,12 @@ function Payload({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="min-w-0">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-ui-2xs font-medium text-muted-foreground">{label}</span>
+        <span className="text-ui-xs font-medium text-muted-foreground">{label}</span>
         <CopyButton text={text} label={`Copy ${label}`} />
       </div>
       <pre
         data-no-swipe="true"
-        className="max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border bg-code p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
+        className="max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border bg-code p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
       >
         {text}
       </pre>
@@ -211,7 +211,7 @@ export function ToolCallBlockView({
             </span>
             {target !== undefined ? (
               <span
-                className="min-w-0 flex-1 truncate font-mono text-ui-xs text-muted-foreground"
+                className="min-w-0 flex-1 truncate type-identifier text-muted-foreground"
                 title={primaryChange?.path ?? target}
               >
                 {target}

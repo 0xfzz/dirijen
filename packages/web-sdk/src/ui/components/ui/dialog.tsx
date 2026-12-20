@@ -156,7 +156,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<"h2">) {
     <h2
       id={ctx?.titleId}
       data-slot="dialog-title"
-      className={cn("m-0 min-w-0 flex-1 select-none truncate text-ui-xl font-semibold text-foreground", className)}
+      className={cn("m-0 min-w-0 flex-1 select-none truncate text-foreground", 'type-dialog-title', className)}
       {...props}
     />
   );
@@ -168,7 +168,7 @@ function DialogDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       id={ctx?.descriptionId}
       data-slot="dialog-description"
-      className={cn("m-0 text-ui-sm text-muted-foreground", className)}
+      className={cn("m-0 text-muted-foreground", 'type-body-secondary', className)}
       {...props}
     />
   );

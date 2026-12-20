@@ -47,7 +47,7 @@ export function ThreadHeaderCoordinationPillView({
           >
             <UsersThree size={13} aria-hidden="true" />
             <span className="hidden @[420px]/thread:inline">Agents</span>
-            <span className="font-mono tabular-nums">{count}</span>
+            <span className="tabular-nums">{count}</span>
             {running > 0 ? <StatusDot tone="info" size="xs" /> : null}
           </Button>
           {pending > 0 || blocked > 0 ? (
@@ -66,7 +66,7 @@ export function ThreadHeaderCoordinationPillView({
               className="h-7 gap-1 rounded-full border-warning-border bg-warning-soft px-2 text-ui-xs text-warning hover:bg-warning-soft/85"
             >
               <WarningCircle size={12} aria-hidden="true" />
-              <span className="font-mono tabular-nums">{pending > 0 ? pending : `${blocked} blocked`}</span>
+              <span className="tabular-nums">{pending > 0 ? pending : `${blocked} blocked`}</span>
             </Button>
           ) : null}
         </div>

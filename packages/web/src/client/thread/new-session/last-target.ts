@@ -9,14 +9,13 @@ export interface SavedTarget {
 
 /** Read the most recently selected workspace & working folder from browser storage. */
 export function readLastTarget(): SavedTarget {
-  const parsed = readJsonStorage<{ workspaceId?: unknown; cwd?: unknown }>(
-    createBrowserStorage(),
-    LAST_TARGET_KEY,
-  );
+  const parsed = readJsonStorage(createBrowserStorage(), LAST_TARGET_KEY);
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const workspaceId = Reflect.get(parsed, 'workspaceId');
+  const cwd = Reflect.get(parsed, 'cwd');
   return {
-    ...(typeof parsed.workspaceId === 'string' ? { workspaceId: parsed.workspaceId } : {}),
-    ...(typeof parsed.cwd === 'string' ? { cwd: parsed.cwd } : {}),
+    ...(typeof workspaceId === 'string' ? { workspaceId } : {}),
+    ...(typeof cwd === 'string' ? { cwd } : {}),
   };
 }
 

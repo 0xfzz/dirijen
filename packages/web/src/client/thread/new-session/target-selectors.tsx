@@ -136,7 +136,7 @@ function FolderPickerBody({
           placeholder={folder.serverCwd || '/path/to/project'}
           spellCheck={false}
           autoComplete="off"
-          className="h-8 font-mono text-ui-xs touch-or-compact:text-ui-xl"
+          className="h-8 type-identifier touch-or-compact:text-ui-xl"
         />
         {folder.error === null ? null : (
           <p id="new-session-cwd-error" role="alert" className="text-ui-xs text-destructive">
@@ -364,7 +364,7 @@ export function TargetSelectors({
             {branch ? (
               <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground">
                 <GitBranch size={11} className="shrink-0" aria-hidden="true" />
-                <span className="truncate font-mono text-ui-2xs">{branch}</span>
+                <span className="truncate type-identifier">{branch}</span>
               </span>
             ) : null}
           </div>
@@ -412,7 +412,7 @@ export function TargetSelectors({
           {branch ? (
             <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground/75">
               <GitBranch size={11} className="shrink-0" aria-hidden="true" />
-              <span className="max-w-24 truncate font-mono text-ui-2xs">{branch}</span>
+              <span className="max-w-24 truncate type-identifier">{branch}</span>
             </span>
           ) : null}
           <CaretDown size={11} className="shrink-0 opacity-65" aria-hidden="true" />

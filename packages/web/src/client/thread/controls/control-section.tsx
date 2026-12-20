@@ -34,7 +34,7 @@ export function DisabledReason({
   className?: string | undefined;
 }) {
   if (reason === null) return null;
-  return <p className={cn('text-ui-2xs text-muted-foreground', className)}>{reason}</p>;
+  return <p className={cn('text-ui-xs text-muted-foreground', className)}>{reason}</p>;
 }
 
 /**

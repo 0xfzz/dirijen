@@ -502,7 +502,7 @@ export function CoordinationCatalogPane() {
                       <AgentAvatarCustomizer id={entry.id} title={entry.title || entry.id} size={32} />
                       <HarnessGlyph adapterId={entry.adapterId} size={14} />
                       <span className="text-ui-xs font-semibold text-foreground">{entry.id}</span>
-                      <span className="font-mono text-ui-xs text-muted-foreground">
+                      <span className="type-identifier text-muted-foreground">
                         {entry.adapterId}:{entry.model ?? 'fixed'}
                       </span>
                       <Badge variant="outline" size="sm">

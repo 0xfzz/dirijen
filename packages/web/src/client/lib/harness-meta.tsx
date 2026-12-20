@@ -198,7 +198,7 @@ export function HarnessBadge({
       <HarnessGlyph adapterId={adapterId} size={size === 'md' ? 15 : 12} />
       <span className="min-w-0 truncate">{meta.label}</span>
       {showId ? (
-        <span className="min-w-0 truncate font-mono font-normal text-muted-foreground">{adapterId}</span>
+        <span className="min-w-0 truncate type-identifier text-muted-foreground">{adapterId}</span>
       ) : null}
     </Badge>
   );

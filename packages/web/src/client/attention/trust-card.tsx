@@ -38,7 +38,7 @@ export function TrustCard({ request, gates, answer, busy }: KindCardProps) {
   return (
     <AttentionFrame request={request} hideDetail={targetPath !== null}>
       {targetPath === null ? null : (
-        <div className="flex items-center gap-2 rounded-lg bg-code px-2.5 py-1.5 font-mono text-ui-xs">
+        <div className="flex items-center gap-2 rounded-lg bg-code px-2.5 py-1.5 type-code">
           <FolderLock
             size={15}
             weight="duotone"

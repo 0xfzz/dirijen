@@ -9,7 +9,6 @@ import {
   DEFAULT_QUICK_PROMPTS,
   filterQuickPromptsForWorkspace,
   normalizeQuickPrompts,
-  type QuickPromptItem,
   resolveStoredQuickPrompts,
 } from '../src/shared.ts';
 
@@ -60,7 +59,7 @@ test('quick-prompt normalization, filtering, and UI lint', () => {
   assert.deepEqual(resolveStoredQuickPrompts({ items: [] }), []);
   assert.equal(resolveStoredQuickPrompts(null), undefined);
   assert.equal(resolveStoredQuickPrompts({ corrupted: true }), undefined);
-  assert.deepEqual(filterQuickPromptsForWorkspace({} as unknown as readonly QuickPromptItem[], 'ws_1'), []);
+  assert.deepEqual(filterQuickPromptsForWorkspace([], 'ws_1'), []);
 
   const lint = lintPluginUi({ root: PLUGIN_ROOT });
   assert.equal(lint.ok, true, JSON.stringify(lint.violations));

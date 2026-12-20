@@ -342,9 +342,7 @@ export function OnboardingState({
       className="@container/thread mx-auto w-full max-w-(--chat-content-max-width) px-4 py-6 @[520px]/thread:px-6 @[520px]/thread:py-10"
     >
       <div className="mb-5 text-center select-none">
-        <h2 className="text-balance text-ui-2xl font-semibold tracking-tight text-foreground">
-          What would you like to work on?
-        </h2>
+        <h2 className="text-balance type-hero text-foreground">What would you like to work on?</h2>
         <p className="mt-1 text-ui-sm text-muted-foreground">
           Pick a workspace and ask anything, or resume an existing thread.
         </p>
@@ -549,7 +547,7 @@ export function OnboardingState({
                           aria-hidden="true"
                         />
                         <span className="flex-1">Approval mode</span>
-                        <span className="max-w-24 truncate font-mono text-ui-2xs text-muted-foreground">
+                        <span className="max-w-24 truncate type-identifier text-muted-foreground">
                           {currentModeLabel}
                         </span>
                       </DropdownMenuItem>
@@ -563,9 +561,7 @@ export function OnboardingState({
                           aria-hidden="true"
                         />
                         <span className="flex-1">MCP servers</span>
-                        <span className="font-mono text-ui-2xs text-muted-foreground">
-                          {previewMcp.length}
-                        </span>
+                        <span className="type-identifier text-muted-foreground">{previewMcp.length}</span>
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         data-ui="new-session-start-blank-option"
@@ -606,13 +602,13 @@ export function OnboardingState({
                           }}
                         >
                           <span
-                            className="flex size-3.5 shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                            className="flex size-3.5 shrink-0 items-center justify-center type-identifier text-muted-foreground"
                             aria-hidden="true"
                           >
                             /
                           </span>
                           <span className="flex-1">Slash commands</span>
-                          <span className="font-mono text-ui-2xs text-muted-foreground">
+                          <span className="type-identifier text-muted-foreground">
                             {previewCommands.length}
                           </span>
                         </DropdownMenuItem>
@@ -677,7 +673,7 @@ export function OnboardingState({
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-ui-xs font-medium text-muted-foreground">Configured MCP</span>
-                          <Badge variant="secondary" size="sm" className="font-mono">
+                          <Badge variant="secondary" size="sm" mono>
                             {previewMcp.length}
                           </Badge>
                         </div>
@@ -687,9 +683,7 @@ export function OnboardingState({
                               key={srv.name}
                               className="flex items-center justify-between gap-2 px-3 py-1.5"
                             >
-                              <span className="truncate font-mono text-ui-xs text-foreground">
-                                {srv.name}
-                              </span>
+                              <span className="truncate type-identifier text-foreground">{srv.name}</span>
                               <Badge variant="secondary" size="sm">
                                 {srv.scope ?? srv.transport ?? 'configured'}
                               </Badge>
@@ -835,7 +829,7 @@ export function OnboardingState({
             <ListFrame as="ul" className="overflow-y-auto bg-background/50">
               {previewMcp.map((srv) => (
                 <li key={srv.name} className="flex items-center justify-between gap-2 px-3 py-2">
-                  <span className="truncate font-mono text-ui-xs text-foreground">{srv.name}</span>
+                  <span className="truncate type-identifier text-foreground">{srv.name}</span>
                   <Badge variant="secondary" size="sm">
                     {srv.scope ?? srv.transport ?? 'configured'}
                   </Badge>

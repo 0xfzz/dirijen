@@ -250,13 +250,13 @@ function OverflowRow({
       />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-ui-xs text-foreground">{view.name}</span>
-        <span className="block truncate text-ui-2xs text-muted-foreground">{view.roleLabel}</span>
+        <span className="block truncate text-ui-xs text-muted-foreground">{view.roleLabel}</span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5">
         <StatusBadge tone={view.tone} size="sm">
           {view.stateLabel}
         </StatusBadge>
-        <span className="font-mono text-ui-2xs tabular-nums text-muted-foreground">{view.elapsedLabel}</span>
+        <span className="text-ui-xs tabular-nums text-muted-foreground">{view.elapsedLabel}</span>
       </span>
     </Button>
   );
@@ -302,7 +302,7 @@ export function CrewOverflowControl({
       className="crew-overflow-trigger h-auto min-h-0 shrink-0 flex-col gap-0.5 rounded-xl p-1.5 font-normal touch-or-compact:min-h-11"
     >
       <CrewMosaic views={views} size={30} motion={motion} connected={connected} />
-      <span className="text-ui-2xs text-muted-foreground">{label}</span>
+      <span className="text-ui-xs text-muted-foreground">{label}</span>
     </Button>
   );
 
@@ -367,7 +367,7 @@ export function CrewOverflowControl({
               variant="ghost"
               size="xs"
               onClick={() => setSelectedId(null)}
-              className="h-7 gap-1 px-1.5 text-ui-2xs"
+              className="h-7 gap-1 px-1.5 text-ui-xs"
             >
               <ArrowLeft size={11} aria-hidden="true" />
               <span>All agents</span>

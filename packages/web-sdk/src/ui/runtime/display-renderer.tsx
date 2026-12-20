@@ -53,8 +53,8 @@ function TextNode({ node }: { readonly node: Extract<DisplayNode, { type: 'text'
     <p
       data-node="text"
       className={cn(
-        'text-ui-sm whitespace-pre-wrap text-foreground wrap-anywhere',
-        node.mono === true ? 'font-mono text-ui-xs' : '',
+        'whitespace-pre-wrap text-foreground wrap-anywhere',
+        node.mono === true ? 'type-identifier' : 'type-body-secondary',
       )}
     >
       {node.text}
@@ -86,16 +86,13 @@ function CodeNode({
   return (
     <div data-node="code" className="overflow-hidden rounded-lg border border-border bg-code">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1">
-        <span className="truncate font-mono text-ui-2xs font-medium text-muted-foreground">
+        <span className="truncate text-muted-foreground type-identifier">
           {node.filename ?? (language !== '' ? language : 'code')}
         </span>
         <CopyButton text={node.code} label="Copy code" className="shrink-0" />
       </div>
       <pre
-        className={cn(
-          'overflow-auto p-3 font-mono text-ui-xs leading-relaxed text-foreground',
-          compact ? 'max-h-48' : 'max-h-96',
-        )}
+        className={cn('overflow-auto p-3 text-foreground', 'type-code', compact ? 'max-h-48' : 'max-h-96')}
       >
         <code>{lineNodes}</code>
       </pre>
@@ -114,7 +111,7 @@ function DiffNode({
     return (
       <div data-node="diff" className="space-y-1.5">
         {node.path !== undefined ? (
-          <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={node.path}>
+          <div className="truncate text-muted-foreground type-identifier" title={node.path}>
             {node.path}
           </div>
         ) : null}
@@ -132,13 +129,14 @@ function DiffNode({
   return (
     <div data-node="diff" className="space-y-1.5">
       {node.path !== undefined ? (
-        <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={node.path}>
+        <div className="truncate text-muted-foreground type-identifier" title={node.path}>
           {node.path}
         </div>
       ) : null}
       <pre
         className={cn(
-          'overflow-auto rounded-md border border-border bg-code p-3 font-mono text-ui-xs leading-relaxed',
+          'overflow-auto rounded-md border border-border bg-code p-3',
+          'type-code',
           compact ? 'max-h-48' : 'max-h-96',
         )}
       >
@@ -176,11 +174,11 @@ function TableNode({ node }: { readonly node: Extract<DisplayNode, { type: 'tabl
       tabIndex={0}
       className="overflow-x-auto overscroll-x-contain rounded-lg border border-border outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
     >
-      <table className="w-full min-w-max border-collapse text-left text-ui-sm">
+      <table className="w-full min-w-max border-collapse text-left type-body-secondary">
         <thead>
           <tr className="border-b border-border bg-muted/40">
             {node.columns.map((column) => (
-              <th key={column} scope="col" className="px-3 py-1.5 font-semibold text-foreground">
+              <th key={column} scope="col" className="px-3 py-1.5 text-foreground type-overline">
                 {column}
               </th>
             ))}
@@ -204,7 +202,7 @@ function CardNode({
     <Card data-node="card">
       {hasHeader ? (
         <CardHeader className="gap-1 pb-3">
-          {node.title !== undefined ? <CardTitle className="text-ui-md">{node.title}</CardTitle> : null}
+          {node.title !== undefined ? <CardTitle>{node.title}</CardTitle> : null}
           {node.description !== undefined ? <CardDescription>{node.description}</CardDescription> : null}
         </CardHeader>
       ) : null}
@@ -298,10 +296,10 @@ function UnitHeader({ unit }: { readonly unit: DisplayUnit }) {
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         {unit.title !== undefined ? (
-          <h3 className="truncate text-ui-md font-semibold text-foreground">{unit.title}</h3>
+          <h3 className="truncate text-foreground type-section-title-compact">{unit.title}</h3>
         ) : null}
         {unit.subtitle !== undefined ? (
-          <p className="text-ui-xs text-muted-foreground">{unit.subtitle}</p>
+          <p className="text-muted-foreground type-caption">{unit.subtitle}</p>
         ) : null}
       </div>
       {unit.badge !== undefined ? (
@@ -329,7 +327,10 @@ export function DisplayNodeView({
       return activeEnhancers.renderMarkdown !== undefined ? (
         activeEnhancers.renderMarkdown(node.content)
       ) : (
-        <p data-node="markdown" className="text-ui-sm whitespace-pre-wrap text-foreground wrap-anywhere">
+        <p
+          data-node="markdown"
+          className="whitespace-pre-wrap text-foreground wrap-anywhere type-body-secondary"
+        >
           {node.content}
         </p>
       );

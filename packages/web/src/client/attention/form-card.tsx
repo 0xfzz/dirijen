@@ -377,7 +377,7 @@ function RawJsonControl({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1 text-ui-2xs text-muted-foreground">
+        <span className="flex items-center gap-1 text-ui-xs text-muted-foreground">
           <Kbd>{`${modKeyLabel()}↵`}</Kbd>
           <span>to submit</span>
         </span>
@@ -494,10 +494,10 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
         {parsed === null ? (
           <div className="space-y-2">
             {schemaTextOf(request.schema) === null ? null : (
-              <Collapsible className="text-ui-2xs text-muted-foreground">
+              <Collapsible className="text-ui-xs text-muted-foreground">
                 <CollapsibleTrigger
                   variant="subtle"
-                  className="group/trig inline-flex items-center gap-1 px-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
+                  className="group/trig inline-flex items-center gap-1 px-1 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
                 >
                   <CaretRight
                     size={11}
@@ -509,7 +509,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                 <CollapsibleContent>
                   <div className="mt-1.5 space-y-1 rounded-md bg-code p-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-ui-2xs text-muted-foreground">Expected schema</span>
+                      <span className="text-ui-xs text-muted-foreground">Expected schema</span>
                       <CopyButton
                         text={schemaTextOf(request.schema) ?? ''}
                         label="Copy expected schema"
@@ -520,7 +520,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
                       data-untrusted="text"
                       data-no-swipe="true"
                       tabIndex={0}
-                      className="max-h-48 overflow-auto overscroll-contain font-mono text-ui-2xs whitespace-pre-wrap wrap-anywhere"
+                      className="max-h-48 overflow-auto overscroll-contain type-code whitespace-pre-wrap wrap-anywhere"
                     >
                       {schemaTextOf(request.schema)}
                     </pre>

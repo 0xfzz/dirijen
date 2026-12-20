@@ -64,7 +64,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 touch-or-compact:min-h-11 focus-visible:ring-inset"
       >
         <ChangeIcon change={change} />
-        <span className="min-w-0 flex-1 truncate font-mono text-ui-sm" title={block.path}>
+        <span className="min-w-0 flex-1 truncate type-identifier text-ui-sm" title={block.path}>
           {block.path}
         </span>
         <DiffStats added={stats.added} removed={stats.removed} />
@@ -86,7 +86,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
       {hasBody ? (
         <CollapsibleContent className="border-t border-border">
           <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-muted/25 px-2.5 py-1">
-            <span className="font-mono text-ui-2xs text-muted-foreground">{language}</span>
+            <span className="type-identifier text-muted-foreground">{language}</span>
             <CopyButton text={unified} label="Copy diff" />
           </div>
           <div className="p-2.5">

@@ -236,7 +236,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
               </div>
               <p className="text-ui-sm text-foreground">{decision.reason}</p>
               {decision.rule?.match === undefined ? null : (
-                <p className="font-mono text-ui-xs text-muted-foreground">{decision.rule.match}</p>
+                <p className="type-identifier text-muted-foreground">{decision.rule.match}</p>
               )}
             </div>
           )}
@@ -266,7 +266,7 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
                 '[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'
               }
               spellCheck={false}
-              className="font-mono"
+              className="type-identifier"
             />
           </Field>
 

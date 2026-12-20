@@ -32,13 +32,17 @@ export function PaneHeading({
       <div className="min-w-0">
         <Heading
           className={cn(
-            'font-semibold text-foreground',
-            size === 'page' ? 'text-ui-xl' : size === 'section' ? 'text-ui-sm' : 'text-ui-md',
+            'text-foreground',
+            size === 'page'
+              ? 'type-page-title'
+              : size === 'section'
+                ? 'type-label'
+                : 'type-section-title-compact',
           )}
         >
           {title}
         </Heading>
-        <p className="text-ui-xs text-muted-foreground">{description}</p>
+        <p className="text-muted-foreground type-caption">{description}</p>
       </div>
       {action}
     </div>

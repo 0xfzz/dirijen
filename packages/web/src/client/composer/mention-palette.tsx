@@ -488,7 +488,7 @@ function MentionRow({ entry }: { readonly entry: MentionPaletteEntry }) {
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-1.5">
               <span className="truncate text-ui-xs font-medium text-foreground">{profile.id}</span>
-              <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
+              <span className="shrink-0 type-identifier text-muted-foreground">
                 {profile.adapterId}:{profile.model ?? 'fixed'}
               </span>
             </span>
@@ -577,7 +577,7 @@ function MentionRow({ entry }: { readonly entry: MentionPaletteEntry }) {
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className="shrink-0 text-ui-xs font-medium text-foreground">{name}</span>
           {parent !== '' ? (
-            <span className="min-w-0 truncate font-mono text-ui-2xs text-muted-foreground">{parent}</span>
+            <span className="min-w-0 truncate type-identifier text-muted-foreground">{parent}</span>
           ) : null}
         </span>
       </span>
@@ -591,9 +591,7 @@ function MentionRow({ entry }: { readonly entry: MentionPaletteEntry }) {
           <span className="block truncate text-ui-xs font-medium text-foreground">
             {item.hit.title ?? item.hit.sessionId}
           </span>
-          <span className="block truncate font-mono text-ui-2xs text-muted-foreground">
-            {item.hit.sessionId}
-          </span>
+          <span className="block truncate type-identifier text-muted-foreground">{item.hit.sessionId}</span>
         </span>
         <Badge variant="outline" size="sm">
           Recall
@@ -647,7 +645,7 @@ export function MentionPalette({
         {palette.loading ? (
           <SpinnerGap size={12} className="shrink-0 animate-spin" aria-hidden="true" />
         ) : (
-          <span className="flex items-center gap-1 text-ui-2xs touch-or-compact:hidden">
+          <span className="flex items-center gap-1 text-ui-xs touch-or-compact:hidden">
             <Kbd>↑↓</Kbd>
             <Kbd>Enter</Kbd>
             <Kbd>Esc</Kbd>

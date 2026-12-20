@@ -430,7 +430,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                         variant="secondary"
                         size="count"
                         shape="pill"
-                        className="h-4 min-w-4 px-1 text-ui-2xs"
+                        className="h-4 min-w-4 px-1 text-ui-xs"
                       >
                         {draftCount}
                       </Badge>
@@ -463,9 +463,9 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     >
                       <Paperclip size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-ui-sm leading-tight">Attach files or images</div>
+                        <div className="type-body-secondary">Attach files or images</div>
                         {!imagesAvail.available && imagesAvail.reason ? (
-                          <div className="truncate text-ui-2xs text-muted-foreground">
+                          <div className="truncate text-ui-xs text-muted-foreground">
                             {imagesAvail.reason}
                           </div>
                         ) : null}
@@ -475,7 +475,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                           variant="secondary"
                           size="count"
                           shape="pill"
-                          className="h-4 min-w-4 px-1 text-ui-2xs"
+                          className="h-4 min-w-4 px-1 text-ui-xs"
                         >
                           {draftCount}
                         </Badge>
@@ -501,13 +501,13 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                         }}
                       >
                         <span
-                          className="flex size-3.75 shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                          className="flex size-3.75 shrink-0 items-center justify-center type-identifier text-muted-foreground"
                           aria-hidden="true"
                         >
                           /
                         </span>
                         <span className="flex-1 text-ui-sm">Slash commands</span>
-                        <Badge variant="secondary" size="xs" className="font-mono tabular-nums">
+                        <Badge variant="secondary" size="xs" className="tabular-nums" mono>
                           {commands.length}
                         </Badge>
                       </DropdownMenuItem>
@@ -559,7 +559,7 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     >
                       <ShieldCheck size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span className="flex-1 text-ui-sm">Approval mode</span>
-                      <span className="max-w-24 truncate font-mono text-ui-2xs text-muted-foreground">
+                      <span className="max-w-24 truncate type-identifier text-muted-foreground">
                         {modeLabel}
                       </span>
                     </DropdownMenuItem>
@@ -573,13 +573,13 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
                     }}
                   >
                     <span
-                      className="flex size-3.75 shrink-0 items-center justify-center font-mono text-ui-xs font-semibold text-muted-foreground"
+                      className="flex size-3.75 shrink-0 items-center justify-center type-identifier text-muted-foreground"
                       aria-hidden="true"
                     >
                       /
                     </span>
                     <span className="flex-1 text-ui-sm">Slash commands</span>
-                    <Badge variant="secondary" size="xs" className="font-mono tabular-nums">
+                    <Badge variant="secondary" size="xs" className="tabular-nums" mono>
                       {commands.length}
                     </Badge>
                   </DropdownMenuItem>

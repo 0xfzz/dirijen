@@ -186,11 +186,9 @@ function PastPromptsPanel({
                       active ? 'bg-accent/50' : '',
                     )}
                   >
-                    <span className="line-clamp-2 w-full text-ui-xs leading-snug text-foreground">
-                      {item.text}
-                    </span>
+                    <span className="line-clamp-2 w-full type-caption text-foreground">{item.text}</span>
                     {time !== '' ? (
-                      <span className="font-mono text-ui-2xs text-muted-foreground">{time}</span>
+                      <span className="type-identifier text-muted-foreground">{time}</span>
                     ) : null}
                   </Button>
                 </div>

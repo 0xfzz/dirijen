@@ -235,7 +235,7 @@ export function WorkspaceSection({
               variant="outline"
               disabled={onSelectParticipant === undefined}
               onClick={() => onSelectParticipant?.(workspace.fromParticipantId as string)}
-              className="h-5 px-1.5 text-ui-2xs touch-or-compact:min-h-9"
+              className="h-5 px-1.5 text-ui-xs touch-or-compact:min-h-9"
               title={`Stacked on ${workspace.fromParticipantId}`}
             >
               {`Stacked on ${stackedFrom?.name?.trim() || stackedFrom?.role || workspace.fromParticipantId}`}
@@ -368,21 +368,21 @@ export function WorkspaceSection({
             </DropdownMenuContent>
           </DropdownMenu>
           {disabledReason !== null ? (
-            <span className="min-w-0 flex-1 text-ui-2xs text-muted-foreground">{disabledReason}</span>
+            <span className="min-w-0 flex-1 text-ui-xs text-muted-foreground">{disabledReason}</span>
           ) : null}
         </div>
         <Collapsible open={diffOpen} onOpenChange={setDiffOpen}>
           <CollapsibleContent className="space-y-1.5 rounded-lg border border-border bg-background/60 p-2">
             {diffLoading ? (
-              <p className="m-0 text-ui-2xs text-muted-foreground">Loading worktree diff…</p>
+              <p className="m-0 text-ui-xs text-muted-foreground">Loading worktree diff…</p>
             ) : diffError !== null ? (
-              <p className="m-0 text-ui-2xs text-destructive">{diffError}</p>
+              <p className="m-0 text-ui-xs text-destructive">{diffError}</p>
             ) : diffData === null ? (
-              <p className="m-0 text-ui-2xs text-muted-foreground">No diff data available.</p>
+              <p className="m-0 text-ui-xs text-muted-foreground">No diff data available.</p>
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-ui-2xs font-medium text-muted-foreground">
+                  <span className="text-ui-xs font-medium text-muted-foreground">
                     {`${diffData.untracked.length} untracked file${diffData.untracked.length === 1 ? '' : 's'}`}
                   </span>
                   {diffData.patch.trim() !== '' ? (
@@ -390,7 +390,7 @@ export function WorkspaceSection({
                       type="button"
                       size="xs"
                       variant="ghost"
-                      className="h-5 px-1.5 text-ui-2xs touch-or-compact:min-h-9"
+                      className="h-5 px-1.5 text-ui-xs touch-or-compact:min-h-9"
                       onClick={() => setShowFullPatch((prev) => !prev)}
                     >
                       {showFullPatch ? 'Show summary' : 'Full unified patch'}
@@ -400,13 +400,13 @@ export function WorkspaceSection({
                 {diffData.untracked.length > 0 ? (
                   <div className="flex flex-wrap gap-1">
                     {diffData.untracked.map((file: string) => (
-                      <Badge key={file} variant="outline" size="sm" className="font-mono text-ui-2xs">
+                      <Badge key={file} variant="outline" size="sm" className="text-ui-xs" mono>
                         {file}
                       </Badge>
                     ))}
                   </div>
                 ) : null}
-                <pre className="m-0 max-h-48 overflow-auto font-mono text-ui-2xs whitespace-pre-wrap text-foreground/90">
+                <pre className="m-0 max-h-48 overflow-auto type-code whitespace-pre-wrap text-foreground/90">
                   {(showFullPatch ? diffData.patch : diffData.stat || diffData.patch).trim() ||
                     'Working tree clean (no modified tracked files).'}
                 </pre>

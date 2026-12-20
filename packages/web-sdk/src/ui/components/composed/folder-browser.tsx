@@ -129,7 +129,7 @@ export function FolderBrowser({
           <House size={14} aria-hidden="true" />
         </IconButton>
         <div
-          className="min-w-32 flex-1 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 font-mono text-ui-xs text-muted-foreground"
+          className="min-w-32 flex-1 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 text-muted-foreground type-identifier"
           title={data?.path ?? initialPath ?? ''}
         >
           <span className="line-clamp-2 break-all">{data ? data.path : 'Loading…'}</span>
@@ -221,7 +221,7 @@ export function FolderBrowser({
 
       {error === null ? null : (
         <Alert variant="destructive" className="px-2.5 py-1.5">
-          <AlertDescription className="text-ui-xs">{error}</AlertDescription>
+          <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
@@ -232,7 +232,7 @@ export function FolderBrowser({
           <Skeleton className="h-7 w-full" />
         </div>
       ) : visibleEntries.length === 0 ? (
-        <div className="py-4 text-center text-ui-xs text-muted-foreground">
+        <div className="py-4 text-center text-muted-foreground type-caption">
           {filter.trim() !== '' ? 'No matching subfolders.' : 'No subfolders inside this directory.'}
         </div>
       ) : (
@@ -255,15 +255,13 @@ export function FolderBrowser({
                     ) : (
                       <FolderSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     )}
-                    <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
-                      {entry.name}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate text-foreground type-label">{entry.name}</span>
                     {entry.isWorktree ? (
-                      <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs">
+                      <Badge variant="outline" size="sm" className="shrink-0">
                         worktree
                       </Badge>
                     ) : entry.isGitRepo ? (
-                      <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs">
+                      <Badge variant="secondary" size="sm" className="shrink-0">
                         git
                       </Badge>
                     ) : null}

@@ -6,7 +6,7 @@ import { FIELD_CONTROL_SURFACE } from "../../lib/control-classes.ts";
 import { cn } from "../../lib/utils.ts";
 
 const inputVariants = cva(
-  "placeholder:text-muted-foreground/85 min-w-0 outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-ui-md file:font-medium file:text-foreground touch-or-compact:text-ui-xl",
+  `placeholder:text-muted-foreground/85 min-w-0 outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-ui-md file:font-medium file:text-foreground touch-or-compact:text-ui-xl type-control-input`,
   {
     variants: {
       variant: {
@@ -15,7 +15,7 @@ const inputVariants = cva(
           "min-h-9 flex-1 border-0 bg-transparent px-0 text-foreground shadow-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-55 coarse:min-h-11",
       },
       size: {
-        default: "h-9 px-3 text-ui-md",
+        default: "h-9 px-3",
         xs: "h-7 px-2 text-ui-xs coarse:h-11",
         sm: "h-8 px-2.5 text-ui-sm coarse:h-11",
       },

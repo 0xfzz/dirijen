@@ -86,7 +86,7 @@ const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }
         fallback={
           <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">
+              <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">
                 {formatClock(entry.ts)}
               </span>
               <Badge variant={levelVariant(entry.level)} size="xs" className="shrink-0">
@@ -98,7 +98,7 @@ const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }
             </div>
             <div className="break-words text-foreground">{entry.message}</div>
             {entry.data === undefined ? null : (
-              <div className="break-words text-ui-2xs text-muted-foreground">
+              <div className="break-words text-ui-xs text-muted-foreground">
                 {stringifyCached(entry.data)}
               </div>
             )}
@@ -113,15 +113,13 @@ const EventLogRow = memo(function EventLogRow({ item }: { item: StreamItem }) {
   return (
     <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40 [content-visibility:auto] [contain-intrinsic-size:auto_2.5rem]">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">#{item.seq}</span>
-        <span className="shrink-0 text-ui-2xs tabular-nums text-muted-foreground">
-          {formatClock(item.at)}
-        </span>
+        <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">#{item.seq}</span>
+        <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">{formatClock(item.at)}</span>
         <Badge variant="secondary" size="xs" mono className="shrink-0">
           {item.stream}
         </Badge>
         {item.sessionId === undefined ? null : (
-          <span className="truncate text-ui-2xs text-muted-foreground">{item.sessionId}</span>
+          <span className="truncate text-ui-xs text-muted-foreground">{item.sessionId}</span>
         )}
       </div>
       <div className="break-words text-foreground">{formatEventSummary(item)}</div>
@@ -333,7 +331,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
             setFollowing(false);
           }
         }}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60 p-1.5 font-mono text-ui-2xs"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60 p-1.5 type-code"
       >
         {sourceMode === 'runtime' ? (
           filteredEntries.length === 0 ? (

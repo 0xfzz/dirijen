@@ -148,7 +148,7 @@ export function CoordinationSection() {
             >
               <AgentAvatar id={agentId} size={18} animation="idle" />
               <AgentAvatarCustomizer id={agentId} title={agentId} size={20} />
-              <span className="font-mono text-ui-xs text-muted-foreground">{agentId}</span>
+              <span className="type-identifier text-muted-foreground">{agentId}</span>
             </div>
           ))}
         </div>

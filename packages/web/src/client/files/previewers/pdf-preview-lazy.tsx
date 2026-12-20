@@ -237,7 +237,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <FilePdf size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="text-ui-2xs font-medium text-muted-foreground">
+        <span className="text-ui-xs font-medium text-muted-foreground">
           {doc.numPages} {doc.numPages === 1 ? 'page' : 'pages'}
         </span>
         <Button asChild variant="ghost" size="xs" className="gap-1">

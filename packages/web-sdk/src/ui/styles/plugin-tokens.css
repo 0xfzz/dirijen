@@ -22,6 +22,8 @@
 @custom-variant coarse (@media (pointer: coarse));
 
 @theme inline {
+  --font-sans: var(--ui-font-sans);
+  --font-mono: var(--ui-font-mono);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -129,6 +131,7 @@
   --text-ui-hero: var(--ui-text-hero);
   --leading-ui-tight: var(--ui-leading-tight);
   --leading-ui-body: var(--ui-leading-body);
+  --leading-ui-code: var(--ui-leading-code);
   --radius-ui-sm: var(--ui-radius-sm);
   --radius-ui-md: var(--ui-radius-md);
   --radius-ui-lg: var(--ui-radius-lg);
@@ -180,4 +183,173 @@
 
 @utility popover-max-h {
   max-height: var(--popover-max-h, calc(var(--app-viewport-height, 100dvh) - 1rem));
+}
+
+/* Semantic typography roles — one definition per kind of text. Keep in sync
+ * with `TYPOGRAPHY_ROLES` in packages/web-sdk/src/ui/lib/typography.ts. */
+@utility type-hero {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-2xl);
+  font-weight: 600;
+  line-height: var(--ui-leading-tight);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+@utility type-page-title {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xl);
+  font-weight: 600;
+  line-height: var(--ui-leading-tight);
+  letter-spacing: -0.025em;
+}
+
+@utility type-dialog-title {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xl);
+  font-weight: 600;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-section-title {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-lg);
+  font-weight: 600;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-section-title-compact {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-md);
+  font-weight: 600;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-body {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-md);
+  font-weight: 400;
+  line-height: var(--ui-leading-body);
+}
+
+@utility type-body-secondary {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-sm);
+  font-weight: 400;
+  line-height: var(--ui-leading-body);
+}
+
+@utility type-caption {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
+  font-weight: 400;
+  line-height: var(--ui-leading-body);
+}
+
+@utility type-label {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-sm);
+  font-weight: 500;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-control {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-sm);
+  font-weight: 500;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-control-compact {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
+  font-weight: 500;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-control-touch {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-md);
+  font-weight: 500;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-control-input {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-md);
+  font-weight: 400;
+  line-height: var(--ui-leading-body);
+}
+
+@utility type-control-input-compact {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
+  font-weight: 400;
+  line-height: var(--ui-leading-body);
+}
+
+@utility type-control-input-touch {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xl);
+  font-weight: 400;
+  line-height: var(--ui-leading-body);
+}
+
+@utility type-badge {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
+  font-weight: 500;
+  line-height: 1;
+}
+
+@utility type-overline {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  line-height: var(--ui-leading-tight);
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}
+
+@utility type-code {
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-text-xs);
+  font-weight: 400;
+  line-height: var(--ui-leading-code);
+}
+
+@utility type-code-prose {
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-text-sm);
+  font-weight: 400;
+  line-height: var(--ui-leading-code);
+}
+
+@utility type-code-inline {
+  font-family: var(--ui-font-mono);
+  font-size: 0.88em;
+  font-weight: 400;
+  line-height: 1.375;
+}
+
+@utility type-identifier {
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-text-xs);
+  font-weight: 400;
+  line-height: var(--ui-leading-tight);
+}
+
+@utility type-kbd {
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-text-2xs);
+  font-weight: 500;
+  line-height: 1;
+}
+
+@utility type-dense-table {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-2xs);
+  font-weight: 400;
+  line-height: var(--ui-leading-tight);
+  font-variant-numeric: tabular-nums;
 }

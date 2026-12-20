@@ -58,9 +58,7 @@ export function AnnotationDesignPanel({
       <ScrollArea className="min-h-0 flex-1">
         <div className="divide-y divide-border">
           <section className="space-y-2 p-3" aria-label="Selection">
-            <div className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-              Selection
-            </div>
+            <div className="type-overline text-muted-foreground">Selection</div>
             {selectedMark === null ? (
               <p className="m-0 flex items-start gap-2 rounded-lg border border-dashed border-border bg-muted/30 p-2 text-ui-xs text-muted-foreground">
                 <Cursor size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -80,14 +78,14 @@ export function AnnotationDesignPanel({
                     <div className="text-ui-xs font-medium text-foreground">
                       {markTypeLabel(selectedMark.type)}
                     </div>
-                    <div className="break-words text-ui-2xs text-muted-foreground">
+                    <div className="break-words text-ui-xs text-muted-foreground">
                       {describeAnnotationMark(selectedMark)}
                     </div>
                   </div>
                 </div>
                 {selectedMark.type === 'text' ? (
                   <div className="space-y-1">
-                    <div className="text-ui-2xs font-medium text-muted-foreground">Text</div>
+                    <div className="text-ui-xs font-medium text-muted-foreground">Text</div>
                     <Input
                       value={selectedMark.text}
                       aria-label="Annotation text"
@@ -99,7 +97,7 @@ export function AnnotationDesignPanel({
                 ) : null}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-ui-2xs font-medium text-muted-foreground">Shape note</span>
+                    <span className="text-ui-xs font-medium text-muted-foreground">Shape note</span>
                     <Button
                       type="button"
                       variant="ghost"
@@ -137,15 +135,13 @@ export function AnnotationDesignPanel({
 
           <section className="space-y-2 p-3" aria-label="Style">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                Style
-              </span>
-              <span className="text-ui-2xs text-muted-foreground">
+              <span className="type-overline text-muted-foreground">Style</span>
+              <span className="text-ui-xs text-muted-foreground">
                 {selectedMark === null ? 'New shapes' : 'Selected shape'}
               </span>
             </div>
             <fieldset className="m-0 space-y-1 border-0 p-0">
-              <legend className="mb-1 p-0 text-ui-2xs text-muted-foreground">Color</legend>
+              <legend className="mb-1 p-0 text-ui-xs text-muted-foreground">Color</legend>
               <div className="flex flex-wrap gap-1">
                 {COLOR_SPECS.map((spec) => (
                   <Button
@@ -168,7 +164,7 @@ export function AnnotationDesignPanel({
               </div>
             </fieldset>
             <fieldset className="m-0 space-y-1 border-0 p-0">
-              <legend className="mb-1 p-0 text-ui-2xs text-muted-foreground">Stroke</legend>
+              <legend className="mb-1 p-0 text-ui-xs text-muted-foreground">Stroke</legend>
               <div className="flex flex-wrap gap-1">
                 {STROKE_WIDTHS.map((width) => (
                   <Button
@@ -189,9 +185,7 @@ export function AnnotationDesignPanel({
 
           <section className="space-y-2 p-3" aria-label="Layers">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                Layers
-              </span>
+              <span className="type-overline text-muted-foreground">Layers</span>
               {marks.length > 0 ? (
                 <Button
                   type="button"
@@ -256,9 +250,7 @@ export function AnnotationDesignPanel({
           </section>
 
           <section className="space-y-1.5 p-3" aria-label="Canvas note">
-            <div className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-              Canvas note
-            </div>
+            <div className="type-overline text-muted-foreground">Canvas note</div>
             <Textarea
               value={generalNote}
               aria-label="Overall annotation note"

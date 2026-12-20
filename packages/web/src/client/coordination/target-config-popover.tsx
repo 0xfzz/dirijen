@@ -91,7 +91,7 @@ export function TargetConfigFields({
             {reference.adapterId !== undefined ? (
               <HarnessGlyph adapterId={reference.adapterId} size={13} />
             ) : null}
-            <span className="truncate font-mono text-ui-xs text-muted-foreground" title={reference.detail}>
+            <span className="truncate type-identifier text-muted-foreground" title={reference.detail}>
               {reference.adapterId !== undefined
                 ? `${reference.adapterId}:${reference.model ?? 'fixed'}`
                 : reference.sessionId}
@@ -191,10 +191,7 @@ export function TargetConfigFields({
                 checked={frontierAuthorized}
                 onCheckedChange={(checked) => patchOptions({ maxCostTier: checked ? 'frontier' : undefined })}
               />
-              <Label
-                htmlFor={`target-frontier-${reference.id}`}
-                className="text-ui-xs font-normal leading-snug text-foreground"
-              >
+              <Label htmlFor={`target-frontier-${reference.id}`} className="type-caption text-foreground">
                 Allow frontier cost tier for this spawn. This profile uses frontier reasoning.
               </Label>
             </div>
@@ -318,7 +315,7 @@ export function TargetConfigFields({
         </>
       ) : null}
 
-      <p className="border-t border-border-subtle pt-2 text-ui-2xs text-muted-foreground">
+      <p className="border-t border-border-subtle pt-2 text-ui-xs text-muted-foreground">
         Mention options compile into the coordination mention block on send; your coordinator runs the dirijen
         agent CLI.
       </p>

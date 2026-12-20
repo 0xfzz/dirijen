@@ -154,7 +154,59 @@ const ELEVATION = [
 ] as const;
 
 export const FOUNDATIONS_KEYWORDS =
-  'foundations tokens palette colors intent typography radius elevation separation shadow';
+  'foundations tokens palette colors intent typography roles radius elevation separation shadow';
+
+/** Every semantic typography role rendered from its single source-of-truth class. */
+const TYPOGRAPHY_ROLE_SPECIMENS = [
+  { role: 'hero', className: 'type-hero', label: 'Hero', sample: 'What would you like to work on?' },
+  { role: 'page-title', className: 'type-page-title', label: 'Page title', sample: 'UI Component Gallery' },
+  { role: 'dialog-title', className: 'type-dialog-title', label: 'Dialog title', sample: 'New conversation' },
+  {
+    role: 'section-title',
+    className: 'type-section-title',
+    label: 'Section title',
+    sample: 'Foundations & Tokens',
+  },
+  {
+    role: 'section-title-compact',
+    className: 'type-section-title-compact',
+    label: 'Section title compact',
+    sample: 'Compact card heading',
+  },
+  { role: 'body', className: 'type-body', label: 'Body', sample: 'Primary body copy and prose.' },
+  {
+    role: 'body-secondary',
+    className: 'type-body-secondary',
+    label: 'Body secondary',
+    sample: 'Card, dialog, and alert descriptions.',
+  },
+  {
+    role: 'caption',
+    className: 'type-caption',
+    label: 'Caption',
+    sample: 'Hints, errors, metadata, timestamps.',
+  },
+  { role: 'label', className: 'type-label', label: 'Label', sample: 'Approval mode' },
+  { role: 'control', className: 'type-control', label: 'Control', sample: 'Save settings' },
+  {
+    role: 'control-compact',
+    className: 'type-control-compact',
+    label: 'Control compact',
+    sample: 'Clear search',
+  },
+  { role: 'overline', className: 'type-overline', label: 'Overline', sample: 'Group heading' },
+  { role: 'code', className: 'type-code', label: 'Code', sample: 'const answer = 42;' },
+  { role: 'code-prose', className: 'type-code-prose', label: 'Code prose', sample: 'bun run verify' },
+  { role: 'code-inline', className: 'type-code-inline', label: 'Code inline', sample: 'rounded-ui-md' },
+  { role: 'identifier', className: 'type-identifier', label: 'Identifier', sample: '/workspace/dirijen' },
+  { role: 'kbd', className: 'type-kbd', label: 'Keyboard key (11px exception)', sample: '⌘K' },
+  {
+    role: 'dense-table',
+    className: 'type-dense-table',
+    label: 'Dense table (11px exception)',
+    sample: '1,204',
+  },
+] as const;
 
 export function GallerySection({
   id,
@@ -170,7 +222,7 @@ export function GallerySection({
   return (
     <Card id={id} data-gallery-section={id}>
       <CardHeader className="border-b border-border pb-3">
-        <h2 className="text-ui-xl font-semibold leading-tight text-card-foreground">{title}</h2>
+        <h2 className="type-page-title text-card-foreground">{title}</h2>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">{children}</CardContent>
@@ -183,12 +235,12 @@ export function FoundationsSection() {
     <GallerySection
       id="foundations"
       title="Foundations & Tokens"
-      description="Warm neutral surfaces, a four-intent palette with derived tints, an 11px type floor, and a three-rung elevation ladder — one separation mechanism per surface."
+      description="Warm neutral surfaces, a four-intent palette with derived tints, semantic typography roles, and a three-rung elevation ladder — one separation mechanism per surface."
     >
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {TOKEN_SWATCHES.map((swatch) => (
           <div key={swatch.name} className={`rounded-lg border px-3 py-2.5 ${swatch.className}`}>
-            <div className="font-mono text-ui-2xs font-medium">{swatch.name}</div>
+            <div className="type-identifier">{swatch.name}</div>
           </div>
         ))}
       </div>
@@ -202,7 +254,7 @@ export function FoundationsSection() {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {INTENT_SWATCHES.map((intent) => (
             <div key={intent.name} className={`space-y-1.5 rounded-lg p-2.5 ${intent.soft}`}>
-              <div className="font-mono text-ui-2xs font-medium">{intent.name}</div>
+              <div className="type-identifier">{intent.name}</div>
               <div className={`text-ui-sm font-medium ${intent.fg}`}>{intent.label}</div>
               <div className={`h-1.5 w-full rounded-full ${intent.solid}`} />
             </div>
@@ -212,21 +264,42 @@ export function FoundationsSection() {
 
       <Separator />
 
+      <div className="space-y-2">
+        <div className="type-label text-muted-foreground">Semantic typography roles</div>
+        <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
+          {TYPOGRAPHY_ROLE_SPECIMENS.map((specimen) => (
+            <div key={specimen.role} className="min-w-0 space-y-0.5">
+              <div className="type-caption text-muted-foreground">{specimen.label}</div>
+              <div
+                data-typography-role={specimen.role}
+                className={`min-w-0 break-words text-foreground ${specimen.className}`}
+              >
+                {specimen.sample}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Separator />
+
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
-          <div className="text-ui-xs font-medium text-muted-foreground">Typography scale</div>
-          <div className="text-ui-2xs text-muted-foreground">
-            ui-2xs (11px) · Floor: kbd &amp; dense table cells
+          <div className="type-label text-muted-foreground">Typography scale</div>
+          <div className="type-kbd text-muted-foreground">
+            ui-2xs (11px) · Kbd &amp; dense table cells only
           </div>
-          <div className="text-ui-xs text-muted-foreground">ui-xs (12px) · Metadata &amp; captions</div>
-          <div className="text-ui-sm text-muted-foreground">ui-sm (13px) · Hints &amp; secondary body</div>
-          <div className="text-ui-md text-foreground">ui-md (14px) · Body &amp; list rows — the default</div>
-          <div className="text-ui-lg font-semibold text-foreground">ui-lg (15px) · Panel headings</div>
-          <div className="text-ui-xl font-semibold text-foreground">ui-xl (16px) · Dialog titles</div>
+          <div className="type-caption text-muted-foreground">ui-xs (12px) · Captions &amp; metadata</div>
+          <div className="type-body-secondary text-muted-foreground">
+            ui-sm (13px) · Secondary body &amp; controls
+          </div>
+          <div className="type-body text-foreground">ui-md (14px) · Body — the default</div>
+          <div className="type-section-title text-foreground">ui-lg (15px) · Section titles</div>
+          <div className="type-dialog-title text-foreground">ui-xl (16px) · Page &amp; dialog titles</div>
         </div>
         <div className="space-y-2">
-          <div className="text-ui-xs font-medium text-muted-foreground">Monospace &amp; Radius</div>
-          <div className="font-mono text-ui-sm text-foreground">Monospace stack · /api/sessions · 128k</div>
+          <div className="type-label text-muted-foreground">Monospace &amp; Radius</div>
+          <div className="type-code-prose text-foreground">Monospace stack · /api/sessions · 128k</div>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Badge variant="outline">rounded-ui-sm (4px)</Badge>
             <Badge variant="outline">rounded-md (6px)</Badge>
@@ -234,9 +307,9 @@ export function FoundationsSection() {
             <Badge variant="outline">rounded-ui-lg (12px)</Badge>
             <Badge variant="outline">rounded-2xl (16px)</Badge>
           </div>
-          <p className="text-ui-2xs text-muted-foreground">
-            Prefer semantic <span className="font-mono">rounded-ui-md</span> (8px) — Tailwind{' '}
-            <span className="font-mono">rounded-lg</span> resolves to the same value.
+          <p className="type-caption text-muted-foreground">
+            Prefer semantic <span className="type-code-inline">rounded-ui-md</span> (8px) — Tailwind{' '}
+            <span className="type-code-inline">rounded-lg</span> resolves to the same value.
           </p>
         </div>
       </div>
@@ -250,8 +323,8 @@ export function FoundationsSection() {
         <div className="grid gap-2 sm:grid-cols-3">
           {ELEVATION.map((step) => (
             <div key={step.token} className={`rounded-lg bg-popover p-3 ${step.className}`}>
-              <div className="font-mono text-ui-2xs font-medium">{step.token}</div>
-              <div className="text-ui-2xs text-muted-foreground">{step.use}</div>
+              <div className="type-identifier">{step.token}</div>
+              <div className="type-caption text-muted-foreground">{step.use}</div>
             </div>
           ))}
         </div>
@@ -261,12 +334,12 @@ export function FoundationsSection() {
 
       <div className="space-y-1">
         <div className="text-ui-xs font-medium text-muted-foreground">Separation rule</div>
-        <p className="text-ui-sm text-foreground">
+        <p className="type-body-secondary text-foreground">
           Prefer one separation mechanism per neutral surface — fill, border, or shadow. Base surfaces
           separate by fill contrast; borders separate adjacent matching fills or act as whisper hairlines;
           only floating surfaces add an elevation rung. Semantic intent alerts and badges may pair a soft tint
           with a matching hairline border to make severity unmistakable. No semantic text is smaller than the
-          11px floor.
+          11px floor, reserved for keyboard keys and dense table cells.
         </p>
       </div>
     </GallerySection>
@@ -369,7 +442,7 @@ export function PrimitivesShowcase({
                 {`size=${size}`}
               </Button>
             ))}
-            <span className="text-ui-2xs text-muted-foreground">icon / sm / xs / md</span>
+            <span className="type-caption text-muted-foreground">icon / sm / xs / md</span>
             <Button type="button" variant="outline" size="icon" aria-label="Add item">
               <Plus size={15} aria-hidden="true" />
             </Button>
@@ -723,7 +796,7 @@ export function PrimitivesShowcase({
                     <Skeleton className="h-3 w-2/3" />
                   </div>
                 </div>
-                <div className="flex h-5 items-center gap-2 pt-1 text-ui-2xs text-muted-foreground">
+                <div className="type-caption flex h-5 items-center gap-2 pt-1 text-muted-foreground">
                   <span>Left item</span>
                   <Separator orientation="vertical" />
                   <span>Right item</span>

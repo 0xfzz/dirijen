@@ -175,7 +175,7 @@ export function ModelSearchList({
             size="xs"
             disabled={disabled}
             onClick={() => onSelect(trimmed)}
-            className="h-auto w-full justify-start truncate px-2 py-1.5 text-left font-mono text-ui-2xs text-foreground"
+            className="h-auto w-full justify-start truncate px-2 py-1.5 text-left type-identifier text-foreground"
           >
             Use &ldquo;{trimmed}&rdquo;
           </Button>
@@ -187,7 +187,7 @@ export function ModelSearchList({
             variant="ghost"
             size="xs"
             onClick={onCustomId}
-            className="mt-1 h-auto w-full justify-start px-2 py-1.5 text-left text-ui-2xs font-normal text-muted-foreground hover:text-foreground"
+            className="mt-1 h-auto w-full justify-start px-2 py-1.5 text-left text-ui-xs font-normal text-muted-foreground hover:text-foreground"
           >
             Enter another model id...
           </Button>

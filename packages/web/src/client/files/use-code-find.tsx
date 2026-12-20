@@ -170,7 +170,7 @@ export function CodeFindBar({
         <span
           role="status"
           aria-live="polite"
-          className="shrink-0 text-right font-mono text-ui-2xs tabular-nums text-muted-foreground"
+          className="shrink-0 text-right text-ui-xs tabular-nums text-muted-foreground"
         >
           {matchCount === 0
             ? '0 hits'

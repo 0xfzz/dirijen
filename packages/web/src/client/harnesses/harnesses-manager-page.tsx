@@ -122,7 +122,7 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
             <>
               <Slot id="harnesses.above" context={{ manager }} />
               {manager.loading && manager.harnesses.length > 0 ? (
-                <p role="status" className="text-ui-2xs text-muted-foreground">
+                <p role="status" className="text-ui-xs text-muted-foreground">
                   Refreshing harnesses…
                 </p>
               ) : null}

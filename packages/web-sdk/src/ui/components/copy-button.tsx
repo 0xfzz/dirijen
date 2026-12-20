@@ -71,7 +71,8 @@ export function CopyButton({
         title={label}
         onClick={handleCopy}
         className={cn(
-          'h-7 min-h-0 gap-1 px-2 py-0.5 font-sans text-ui-xs font-normal text-muted-foreground hover:text-foreground',
+          'h-7 min-h-0 gap-1 px-2 py-0.5 text-muted-foreground hover:text-foreground',
+          'type-control-compact',
           className,
         )}
       >

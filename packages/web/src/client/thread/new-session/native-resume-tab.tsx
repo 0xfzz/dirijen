@@ -133,7 +133,7 @@ export function NativeResumeTab({
                   <div className="truncate text-ui-sm font-medium text-foreground">
                     {native.title ?? native.nativeId}
                   </div>
-                  <div className="flex items-center gap-1.5 truncate font-mono text-ui-2xs text-muted-foreground">
+                  <div className="flex items-center gap-1.5 truncate type-identifier text-muted-foreground">
                     {targetCwd !== '' ? (
                       <span className="truncate" title={targetCwd}>
                         {shortPath(targetCwd, 3)}

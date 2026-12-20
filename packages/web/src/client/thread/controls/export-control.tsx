@@ -94,7 +94,7 @@ export function ExportDialog({
             <p className="pb-2 text-ui-xs text-muted-foreground">
               Exported as {format} · {text.length} characters
             </p>
-            <pre className="max-h-[50vh] overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-ui-sm whitespace-pre-wrap break-words">
+            <pre className="max-h-[50vh] overflow-auto rounded-md border border-border bg-muted/40 p-3 type-code-prose whitespace-pre-wrap break-words">
               {text}
             </pre>
           </DialogBody>

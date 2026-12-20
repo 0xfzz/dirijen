@@ -11,8 +11,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
-const TOAST_SURFACE =
-  "pointer-events-auto flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-border bg-popover px-3.5 py-2.5 text-ui-md text-popover-foreground shadow-elev-3 transition-[opacity,transform] duration-(--duration-normal) ease-(--ease-enter)";
+const TOAST_SURFACE = `pointer-events-auto flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-border bg-popover px-3.5 py-2.5 text-popover-foreground shadow-elev-3 transition-[opacity,transform] duration-(--duration-normal) ease-(--ease-enter) type-body`;
 
 /** The variant no longer changes the surface — only the icon and the ARIA role. */
 const toastVariants = cva(TOAST_SURFACE, {

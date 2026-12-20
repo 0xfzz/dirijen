@@ -31,7 +31,7 @@ export function SidebarHeader({
       data-sheet-drag-handle=""
       className="flex h-10 shrink-0 items-center gap-1 border-b border-sidebar-border px-2.5 select-none touch-or-compact:h-11 @[200px]/sidebar:px-3"
     >
-      <span className="inline-flex min-w-0 flex-1 items-center gap-2 text-ui-md font-semibold tracking-tight">
+      <span className="inline-flex min-w-0 flex-1 items-center gap-2 type-section-title-compact">
         <DirijenMark size={22} />
         <span className="truncate">Dirijen</span>
       </span>

@@ -78,7 +78,7 @@ export function SidebarSection() {
             {templates.map((template) => (
               <div key={template} className="flex items-center gap-1.5">
                 <PaneTemplatePreview template={template} size="md" />
-                <span className="text-ui-2xs text-muted-foreground">{template}</span>
+                <span className="type-caption text-muted-foreground">{template}</span>
               </div>
             ))}
           </div>

@@ -207,12 +207,12 @@ function McpServerRow({
         </span>
       ) : null}
       <div className="min-w-0 flex-1">
-        <div className="truncate font-mono text-ui-xs font-medium text-foreground">{server.name}</div>
+        <div className="truncate type-identifier text-foreground">{server.name}</div>
         {compact ? null : subtitleParts.length > 0 ? (
-          <div className="truncate text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
+          <div className="truncate text-ui-xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
         ) : null}
         {compact || !server.target ? null : (
-          <div className="truncate font-mono text-ui-2xs text-muted-foreground" title={server.target}>
+          <div className="truncate type-identifier text-muted-foreground" title={server.target}>
             {server.target}
           </div>
         )}
@@ -246,13 +246,13 @@ function McpServerRow({
         {hasDetails ? (
           <CollapsibleContent className="mt-1.5 space-y-1.5 pl-5">
             {compact && subtitleParts.length > 0 ? (
-              <div className="break-words text-ui-2xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
+              <div className="break-words text-ui-xs text-muted-foreground">{subtitleParts.join(' · ')}</div>
             ) : null}
             {server.target ? (
-              <div className="break-all font-mono text-ui-2xs text-muted-foreground">{server.target}</div>
+              <div className="break-all type-identifier text-muted-foreground">{server.target}</div>
             ) : null}
             {server.error ? (
-              <p className="whitespace-pre-wrap rounded bg-destructive-soft px-2 py-1 font-mono text-ui-2xs text-destructive wrap-anywhere">
+              <p className="whitespace-pre-wrap rounded bg-destructive-soft px-2 py-1 type-code text-destructive wrap-anywhere">
                 {server.error}
               </p>
             ) : null}
@@ -263,7 +263,8 @@ function McpServerRow({
                     key={tool}
                     variant="outline"
                     size="sm"
-                    className="max-w-full min-w-0 overflow-hidden font-mono font-normal"
+                    className="max-w-full min-w-0 overflow-hidden font-normal"
+                    mono
                   >
                     <span className="truncate">{tool}</span>
                   </Badge>
@@ -340,14 +341,14 @@ export function McpServersList({
                   className={cn('shrink-0 transition-transform', sectionOpen && 'rotate-90')}
                 />
                 <span className="text-ui-xs font-medium">MCP servers</span>
-                <Badge variant="secondary" size="sm" className="font-mono">
+                <Badge variant="secondary" size="sm" mono>
                   {servers.length}
                 </Badge>
               </CollapsibleTrigger>
             ) : (
               <>
                 <span className="text-ui-xs font-medium text-muted-foreground">MCP servers</span>
-                <Badge variant="secondary" size="sm" className="font-mono">
+                <Badge variant="secondary" size="sm" mono>
                   {servers.length}
                 </Badge>
               </>

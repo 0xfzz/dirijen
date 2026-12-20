@@ -183,7 +183,7 @@ export function FilePreview({
                   {kindLabel(file.fileKind)}
                 </Badge>
               </div>
-              <div className="flex items-center gap-2 font-mono text-ui-2xs text-muted-foreground">
+              <div className="flex items-center gap-2 type-identifier text-muted-foreground">
                 {file.path !== file.name ? (
                   <span className="truncate" title={file.path}>
                     {formatMiddlePath(file.path)}

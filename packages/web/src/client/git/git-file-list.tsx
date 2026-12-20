@@ -79,7 +79,7 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
                       {item.subject}
                     </span>
                   </div>
-                  <span className="text-ui-2xs text-muted-foreground">{gitCommitMeta(item)}</span>
+                  <span className="text-ui-xs text-muted-foreground">{gitCommitMeta(item)}</span>
                 </Button>
               );
             })}
@@ -196,7 +196,7 @@ export function GitFileList({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   {activeCommit ? (
-                    <Badge variant="secondary" size="sm" className="shrink-0 font-mono">
+                    <Badge variant="secondary" size="sm" className="shrink-0" mono>
                       {activeCommit.shortSha}
                     </Badge>
                   ) : null}
@@ -205,7 +205,7 @@ export function GitFileList({
                   </span>
                 </span>
                 {activeCommit ? (
-                  <span className="block truncate text-ui-2xs text-muted-foreground">
+                  <span className="block truncate text-ui-xs text-muted-foreground">
                     {gitCommitMeta(activeCommit)}
                   </span>
                 ) : null}
@@ -261,7 +261,7 @@ export function GitFileList({
                 variant={active ? 'secondary' : 'ghost'}
                 size="xs"
                 onClick={() => setStatusFilter(chip.id)}
-                className="h-6 px-2 text-ui-2xs touch-or-compact:h-8"
+                className="h-6 px-2 text-ui-xs touch-or-compact:h-8"
               >
                 {chip.label}
               </Button>
@@ -311,7 +311,7 @@ export function GitFileList({
               </div>
               {latestCommit === undefined ? null : (
                 <p
-                  className="mt-1.5 truncate font-mono text-ui-2xs text-muted-foreground"
+                  className="mt-1.5 truncate type-identifier text-muted-foreground"
                   title={`${latestCommit.shortSha} · ${latestCommit.subject}`}
                 >
                   {latestCommit.shortSha} · {latestCommit.subject}
@@ -348,7 +348,7 @@ export function GitFileList({
           <div data-roving-list onKeyDown={handleRovingListKeyDown} className="space-y-3">
             {snapshot.message !== null ? (
               <Alert variant="warning">
-                <AlertDescription className="text-ui-2xs">{snapshot.message}</AlertDescription>
+                <AlertDescription className="text-ui-xs">{snapshot.message}</AlertDescription>
               </Alert>
             ) : null}
             {visibleGroups.map((group) => {
@@ -365,7 +365,7 @@ export function GitFileList({
                       onFocus={handleRovingItemFocus}
                       onClick={() => toggleDir(group.directory)}
                       aria-expanded={!isCollapsed}
-                      className="h-auto min-h-0 w-full justify-start gap-1 rounded px-1.5 py-1 text-left font-mono text-ui-2xs font-normal text-muted-foreground hover:bg-accent/40 hover:text-foreground touch-or-compact:min-h-9"
+                      className="h-auto min-h-0 w-full justify-start gap-1 rounded px-1.5 py-1 text-left type-identifier text-muted-foreground hover:bg-accent/40 hover:text-foreground touch-or-compact:min-h-9"
                     >
                       {isCollapsed ? (
                         <CaretRight size={11} className="shrink-0" aria-hidden="true" />
@@ -421,7 +421,7 @@ export function GitFileList({
                               </span>
                               <span className="shrink-0">
                                 {file.binary ? (
-                                  <span className="font-mono text-ui-2xs text-muted-foreground">bin</span>
+                                  <span className="type-identifier text-muted-foreground">bin</span>
                                 ) : (
                                   <DiffStats added={file.additions} removed={file.deletions} />
                                 )}

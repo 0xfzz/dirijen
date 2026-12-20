@@ -283,7 +283,7 @@ function AgentsPanelConnected({
                   aria-label={counts.needsYou > 0 ? `Inbox (${counts.needsYou})` : 'Inbox'}
                   badge={
                     counts.needsYou > 0 ? (
-                      <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-2xs">
+                      <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-xs">
                         {counts.needsYou}
                       </Badge>
                     ) : undefined
@@ -311,7 +311,7 @@ function AgentsPanelConnected({
                   data-ui="coordination-connection-state"
                   title="Reconnecting live stream"
                   icon={<StatusDot tone="warning" pulse />}
-                  className="h-7 border-warning-border px-1.5 text-ui-2xs text-warning"
+                  className="h-7 border-warning-border px-1.5 text-ui-xs text-warning"
                 >
                   <span className="hidden @[24rem]/inspector:inline">Reconnecting</span>
                 </StatusBadge>
@@ -569,7 +569,7 @@ function AgentsPanelConnected({
                   </ul>
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="cancel-all-reason" className="text-ui-2xs text-muted-foreground">
+                  <Label htmlFor="cancel-all-reason" className="text-ui-xs text-muted-foreground">
                     Reason (optional)
                   </Label>
                   <Input
@@ -635,7 +635,7 @@ function AgentsPanelConnected({
                   ]}
                 />
                 <div className="space-y-1">
-                  <Label htmlFor="close-run-reason" className="text-ui-2xs text-muted-foreground">
+                  <Label htmlFor="close-run-reason" className="text-ui-xs text-muted-foreground">
                     Reason (optional)
                   </Label>
                   <Input

@@ -334,7 +334,7 @@ export function ActivityView({
                   <Badge
                     variant="warning"
                     size="count"
-                    className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-ui-2xs"
+                    className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-ui-xs"
                   >
                     {activeFilterCount}
                   </Badge>
@@ -390,7 +390,7 @@ export function ActivityView({
                 variant="outline"
                 size="sm"
                 shape="pill"
-                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-2xs text-foreground"
+                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-xs text-foreground"
                 onRemove={() => setCategory('all')}
                 removeLabel={`Remove ${activeCategoryLabel} filter`}
               >
@@ -402,7 +402,7 @@ export function ActivityView({
                 variant="outline"
                 size="sm"
                 shape="pill"
-                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-2xs text-foreground"
+                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-xs text-foreground"
                 onRemove={() => setSubjectFilter('all')}
                 removeLabel={`Remove ${selectedSubjectLabel} filter`}
               >
@@ -413,7 +413,7 @@ export function ActivityView({
               type="button"
               size="xs"
               variant="ghost"
-              className="h-6 px-1.5 text-ui-2xs text-muted-foreground"
+              className="h-6 px-1.5 text-ui-xs text-muted-foreground"
               onClick={() => {
                 setCategory('all');
                 setSubjectFilter('all');

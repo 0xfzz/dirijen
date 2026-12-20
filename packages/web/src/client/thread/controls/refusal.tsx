@@ -56,7 +56,7 @@ export function RefusalNotice({
         {refusal.hint === null ? null : (
           <div className="text-muted-foreground wrap-anywhere">{refusal.hint}</div>
         )}
-        <div className="font-mono text-ui-xs text-subtle-foreground wrap-anywhere">
+        <div className="type-identifier text-subtle-foreground wrap-anywhere">
           {refusal.code === null ? 'no core code' : refusal.code}
           {refusal.status === null ? '' : ` · HTTP ${refusal.status}`}
         </div>
@@ -69,7 +69,7 @@ export function RefusalNotice({
 export function NoteLine({ note, className }: { note: string | null; className?: string | undefined }) {
   if (note === null) return null;
   return (
-    <p role="status" className={cn('text-ui-2xs text-muted-foreground', className)}>
+    <p role="status" className={cn('text-ui-xs text-muted-foreground', className)}>
       {note}
     </p>
   );

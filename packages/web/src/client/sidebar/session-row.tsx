@@ -258,7 +258,7 @@ export function SessionRowItem({
                 ) : null}
               </span>
               {coordinationMeta !== undefined && coordinationMeta.participant.role !== 'coordinator' ? (
-                <span className="flex w-full min-w-0 items-center gap-1 pl-5.5 text-ui-2xs text-muted-foreground">
+                <span className="flex w-full min-w-0 items-center gap-1 pl-5.5 text-ui-xs text-muted-foreground">
                   {coordinationMeta.participant.workspace !== undefined ? (
                     <GitBranch size={11} className="shrink-0 opacity-75" aria-label="Isolated worktree" />
                   ) : null}
@@ -271,7 +271,7 @@ export function SessionRowItem({
                   ) : null}
                 </span>
               ) : showSubBadge && subLabel !== '' ? (
-                <span className="flex w-full items-center gap-1 pl-5.5 text-ui-2xs text-muted-foreground">
+                <span className="flex w-full items-center gap-1 pl-5.5 text-ui-xs text-muted-foreground">
                   <FolderSimple size={11} className="shrink-0 opacity-75" aria-hidden="true" />
                   <span className="truncate">{subLabel}</span>
                 </span>
@@ -288,7 +288,7 @@ export function SessionRowItem({
                 {time !== '' ? (
                   <span
                     className={cn(
-                      'pointer-events-none px-1 whitespace-nowrap text-ui-2xs text-muted-foreground tabular-nums transition-opacity',
+                      'pointer-events-none px-1 whitespace-nowrap text-ui-xs text-muted-foreground tabular-nums transition-opacity',
                       hasMenu
                         ? 'touch-or-compact:hidden group-hover/row:opacity-0 group-focus-within/row:opacity-0'
                         : '',
@@ -397,7 +397,7 @@ export function SessionRowItem({
                           compact ? (
                             <>
                               <DropdownMenuSeparator />
-                              <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                              <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
                                 Move to…
                               </DropdownMenuLabel>
                               {otherWorkspaces.map((target) => (
@@ -448,7 +448,7 @@ export function SessionRowItem({
                           compact ? (
                             <>
                               <DropdownMenuSeparator />
-                              <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                              <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
                                 Add to pane…
                               </DropdownMenuLabel>
                               {onCreatePane === undefined ? null : (
@@ -480,7 +480,7 @@ export function SessionRowItem({
                                           aria-hidden="true"
                                         />
                                         <span className="min-w-0 flex-1 truncate">{pane.name}</span>
-                                        <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+                                        <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
                                           {`${pane.sessionIds.length}/${MAX_WORKSPACE_PANE_SESSIONS}`}
                                         </span>
                                       </DropdownMenuItem>
@@ -532,7 +532,7 @@ export function SessionRowItem({
                                               aria-hidden="true"
                                             />
                                             <span className="min-w-0 flex-1 truncate">{pane.name}</span>
-                                            <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+                                            <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
                                               {`${pane.sessionIds.length}/${MAX_WORKSPACE_PANE_SESSIONS}`}
                                             </span>
                                           </DropdownMenuItem>

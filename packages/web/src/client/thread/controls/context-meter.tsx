@@ -91,7 +91,8 @@ export function ContextMeter({
         data-context-meter=""
         data-ui="composer-status-trigger"
         className={cn(
-          'h-7 min-h-0 px-1.5 font-mono text-ui-xs font-normal tabular-nums touch-or-compact:h-9',
+          'h-7 min-h-0 px-1.5 tabular-nums touch-or-compact:h-9',
+          'type-control-compact',
           hasReading ? tone : 'text-subtle-foreground hover:text-foreground',
         )}
       >
@@ -129,7 +130,7 @@ export function ContextMeter({
           <>
             <div className="flex items-center justify-between gap-2 text-ui-xs font-medium text-foreground">
               <span>Context window</span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 {view.hasPercent ? view.percentLabel : hasCapacity ? view.maxLabel : view.tokensLabel}
               </span>
             </div>
@@ -143,7 +144,7 @@ export function ContextMeter({
             ) : null}
             <div className="flex items-center justify-between text-ui-xs text-muted-foreground">
               <span>Used</span>
-              <span className="font-mono tabular-nums text-foreground">
+              <span className="tabular-nums text-foreground">
                 {view.hasPercent
                   ? `${view.tokensLabel} / ${view.maxLabel}`
                   : hasCapacity
@@ -152,12 +153,12 @@ export function ContextMeter({
               </span>
             </div>
             {!view.hasPercent && view.tokensLabel === '—' && hasCapacity ? (
-              <p className="text-ui-2xs text-muted-foreground">
+              <p className="text-ui-xs text-muted-foreground">
                 No fresh token reading yet — usage is unknown, not zero, until the harness reports again after
                 the next turn.
               </p>
             ) : busy ? (
-              <p className="text-ui-2xs text-muted-foreground">Includes an estimate for the live reply.</p>
+              <p className="text-ui-xs text-muted-foreground">Includes an estimate for the live reply.</p>
             ) : null}
           </>
         ) : (

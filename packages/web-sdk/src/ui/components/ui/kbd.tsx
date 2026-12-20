@@ -5,11 +5,11 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils.ts';
 
 const kbdVariants = cva(
-  'inline-flex items-center justify-center rounded border border-border bg-muted/60 font-mono font-medium text-muted-foreground',
+  `inline-flex items-center justify-center rounded border border-border bg-muted/60 text-muted-foreground type-kbd`,
   {
     variants: {
       size: {
-        sm: 'h-5 min-w-5 px-1 text-ui-2xs',
+        sm: 'h-5 min-w-5 px-1',
         md: 'h-6 min-w-12 px-2 py-1 text-ui-xs text-foreground',
       },
     },

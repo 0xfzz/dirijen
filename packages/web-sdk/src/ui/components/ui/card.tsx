@@ -80,8 +80,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<"h3">) {
     <h3
       data-slot="card-title"
       className={cn(
-        "font-semibold leading-(--ui-leading-tight)",
-        padding === "compact" ? "text-ui-md" : "text-ui-lg",
+        padding === "compact" ? "type-section-title-compact" : "type-section-title",
         className,
       )}
       {...props}
@@ -90,7 +89,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<"h3">) {
 }
 
 function CardDescription({ className, ...props }: React.ComponentProps<"p">) {
-  return <p data-slot="card-description" className={cn("text-ui-sm text-muted-foreground", className)} {...props} />;
+  return <p data-slot="card-description" className={cn('type-body-secondary', "text-muted-foreground", className)} {...props} />;
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {

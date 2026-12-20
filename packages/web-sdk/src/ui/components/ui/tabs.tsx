@@ -22,7 +22,7 @@ const tabsListVariants = cva(
 );
 
 const tabsTriggerVariants = cva(
-  "inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11",
+  `inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap outline-none transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 type-control`,
   {
     variants: {
       variant: {
@@ -34,7 +34,7 @@ const tabsTriggerVariants = cva(
           "h-9 min-h-9 rounded-none border-b-2 border-transparent bg-transparent px-2 py-1 text-ui-xs shadow-none touch-or-compact:h-11 touch-or-compact:min-h-11 hover:bg-muted/30 data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:ring-0",
       },
       size: {
-        default: "min-h-7 px-2.5 py-1 text-ui-sm touch-or-compact:min-h-9",
+        default: "min-h-7 px-2.5 py-1 touch-or-compact:min-h-9",
         sm: "min-h-7 px-2 py-0.5 text-ui-xs touch-or-compact:min-h-9",
       },
     },
@@ -193,7 +193,7 @@ function TabsTrigger({ value, className, count, badge, onClick, children, tabInd
     >
       {children}
       {count === undefined ? null : (
-        <Badge variant="secondary" size="count" className="h-4 min-w-4 px-1 text-ui-2xs">
+        <Badge variant="secondary" size="count" className="h-4 min-w-4 px-1">
           {count}
         </Badge>
       )}

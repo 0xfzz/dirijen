@@ -7,7 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 
 const badgeVariants = cva(
-  "inline-flex select-none items-center rounded-md border font-medium transition-colors",
+  `inline-flex select-none items-center rounded-md border transition-colors type-badge`,
   {
     variants: {
       variant: {
@@ -25,12 +25,11 @@ const badgeVariants = cva(
         outline: "border-border text-foreground",
       },
       size: {
-        xs: "h-4 gap-0.5 px-1 py-0 text-ui-2xs leading-none",
-        default: "gap-1 px-2 py-0.5 text-ui-xs",
-        sm: "h-5 gap-1 px-1.5 py-0 text-ui-xs leading-none",
-        status: "h-6 gap-1.5 rounded-full px-2.5 py-0 text-ui-xs leading-none",
-        count:
-          "h-5 min-w-5 justify-center gap-0.5 rounded-full px-1.5 py-0 text-ui-2xs leading-none tabular-nums",
+        xs: "h-4 gap-0.5 px-1 py-0",
+        default: "gap-1 px-2 py-0.5",
+        sm: "h-5 gap-1 px-1.5 py-0",
+        status: "h-6 gap-1.5 rounded-full px-2.5 py-0",
+        count: "h-5 min-w-5 justify-center gap-0.5 rounded-full px-1.5 py-0 tabular-nums",
       },
       shape: {
         default: "",

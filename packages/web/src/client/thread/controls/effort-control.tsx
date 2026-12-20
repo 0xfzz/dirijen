@@ -98,8 +98,8 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
       <div className="text-ui-xs font-medium text-foreground">{heading}</div>
 
       {reported !== null && reported !== current ? (
-        <div className="text-ui-2xs text-muted-foreground">
-          Active: <span className="font-mono text-foreground">{reported}</span>
+        <div className="text-ui-xs text-muted-foreground">
+          Active: <span className="type-identifier text-foreground">{reported}</span>
         </div>
       ) : null}
 

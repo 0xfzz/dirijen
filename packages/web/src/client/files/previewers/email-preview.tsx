@@ -82,7 +82,7 @@ export function EmailPreview({ file, url, downloadUrl, mentionLabel }: EmailPrev
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background" data-ui="email-preview">
       <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <EnvelopeSimple size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 truncate text-ui-2xs font-medium text-foreground">{email.subject}</span>
+        <span className="min-w-0 truncate text-ui-xs font-medium text-foreground">{email.subject}</span>
         {hasPlain && hasHtml ? (
           <SegmentedControl
             size="xs"
@@ -161,7 +161,7 @@ export function EmailPreview({ file, url, downloadUrl, mentionLabel }: EmailPrev
             <div
               {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
               data-ui="email-body"
-              className="whitespace-pre-wrap break-words rounded-lg border border-border bg-card p-3.5 text-ui-sm leading-relaxed text-foreground select-text"
+              className="whitespace-pre-wrap break-words rounded-lg border border-border bg-card p-3.5 type-body-secondary text-foreground select-text"
             >
               {email.textBody ?? '(Empty message body)'}
             </div>

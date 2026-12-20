@@ -16,7 +16,7 @@ function clampPct(value: number, min: number, max: number): number {
 }
 
 function loadPrimaryPct(storageKey: string, minPct: number, maxPct: number): number | null {
-  const parsed = readJsonStorage<unknown>(createBrowserStorage(), storageKey);
+  const parsed = readJsonStorage(createBrowserStorage(), storageKey);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Partial<StoredSplitRecord>;
   if (record.version !== SCHEMA_VERSION) return null;

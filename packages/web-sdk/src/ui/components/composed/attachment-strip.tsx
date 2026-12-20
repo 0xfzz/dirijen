@@ -163,15 +163,15 @@ export function AttachmentStrip({
 
                 {item.error ? (
                   <div
-                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 rounded-b-xl bg-destructive/90 px-1.5 py-0.5 text-ui-xs font-medium text-destructive-foreground"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 rounded-b-xl bg-destructive/90 px-1.5 py-0.5 text-destructive-foreground type-label"
                     title={item.error}
                   >
                     <WarningCircle size={12} aria-hidden="true" />
                     <span className="truncate">Failed</span>
                   </div>
                 ) : (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 rounded-b-xl bg-image-overlay-bg px-2 py-1 text-ui-xs text-on-overlay opacity-0 transition-opacity duration-(--duration-fast) group-hover/att:opacity-100 group-focus-within/att:opacity-100">
-                    <span className="truncate font-medium">{item.name}</span>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 rounded-b-xl bg-image-overlay-bg px-2 py-1 text-on-overlay opacity-0 transition-opacity duration-(--duration-fast) group-hover/att:opacity-100 group-focus-within/att:opacity-100 type-caption">
+                    <span className="truncate font-medium type-label">{item.name}</span>
                     {!isComposer ? (
                       <ArrowsOutSimple size={12} className="shrink-0" aria-hidden="true" />
                     ) : null}
@@ -225,12 +225,12 @@ export function AttachmentStrip({
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="truncate text-ui-xs font-medium text-foreground" title={item.name}>
+                <div className="truncate text-foreground type-label" title={item.name}>
                   {item.name}
                 </div>
                 <div
                   className={cn(
-                    'text-ui-xs',
+                    'type-caption',
                     item.error
                       ? 'line-clamp-2 break-words text-destructive'
                       : 'truncate text-muted-foreground',
@@ -292,7 +292,7 @@ export function AttachmentStrip({
             <DialogHeader>
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <DialogTitle>{lightbox.name}</DialogTitle>
-                <Badge variant="secondary" size="sm" className="shrink-0 font-mono">
+                <Badge variant="secondary" size="sm" mono className="shrink-0">
                   {[fileExtensionLabel(lightbox), formatFileSize(lightbox.size)].filter(Boolean).join(' · ')}
                 </Badge>
               </div>

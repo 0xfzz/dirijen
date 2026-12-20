@@ -97,7 +97,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
       <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-3">
         {questions.length > 1 ? (
           <div className="flex items-center justify-between gap-2">
-            <span className="text-ui-2xs text-muted-foreground">
+            <span className="text-ui-xs text-muted-foreground">
               Complete all questions to send your answer.
             </span>
             <Badge

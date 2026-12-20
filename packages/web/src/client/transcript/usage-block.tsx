@@ -16,7 +16,7 @@ export function UsageBlockView({ block }: { block: UsageBlock }) {
   const summary = formatUsageSummary(block);
   if (summary === '') return null;
   return (
-    <p data-block="usage" className="text-ui-2xs text-muted-foreground">
+    <p data-block="usage" className="text-ui-xs text-muted-foreground">
       Tokens: {summary}
     </p>
   );

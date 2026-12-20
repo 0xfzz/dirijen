@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "jsPlugins": ["@shadcn/lint"],
+  "jsPlugins": [
+    "@shadcn/lint"
+  ],
   "categories": {
     "correctness": "off",
     "suspicious": "off",
@@ -8,9 +10,16 @@
   },
   "settings": {
     "shadcn": {
-      "ui": ["@dirijen/web-sdk/ui", "@/components/ui"],
-      "componentImports": ["^@dirijen/web-sdk/ui(/|$)"],
-      "ignoreImports": ["^@dirijen/web-sdk/ui/(?:format|utils)$"],
+      "ui": [
+        "@dirijen/web-sdk/ui",
+        "@/components/ui"
+      ],
+      "componentImports": [
+        "^@dirijen/web-sdk/ui(/|$)"
+      ],
+      "ignoreImports": [
+        "^@dirijen/web-sdk/ui/(?:format|utils)$"
+      ],
       "note": "Use semantic design tokens and component variants from @dirijen/web-sdk/ui. See packages/web/docs/04-ui-and-design-system.md."
     }
   },
@@ -35,19 +44,65 @@
     "shadcn/no-restyle": [
       "error",
       {
-        "allow": ["layout"],
+        "allow": [
+          "layout",
+          "type-*"
+        ],
         "contracts": [
           {
             "pattern": "^(Collapsible|CollapsibleTrigger|CollapsibleContent|PopoverTrigger|Slot)$",
-            "allow": ["layout", "spacing", "typography", "shape", "color", "effects", "motion"]
+            "allow": [
+              "layout",
+              "spacing",
+              "typography",
+              "shape",
+              "color",
+              "effects",
+              "motion",
+              "type-*"
+            ]
           },
           {
             "pattern": "^(Card|CardHeader|CardContent|CardFooter|CardTitle|CardDescription|ListFrame|DialogHeader|DialogTitle|DialogBody|SheetBody|PopoverContent|Tabs|TabsList|TabsContent|ScrollArea|RadioGroup|TooltipContent|ToastViewport|Skeleton|SvgCanvas)$",
-            "allow": ["layout", "spacing", "typography", "shape", "bg-card", "bg-muted", "bg-warning-soft", "bg-destructive-soft", "bg-background", "border-border", "border-border-subtle", "divide-border", "divide-border-subtle", "bg-surface-subtle", "bg-surface-panel", "border-destructive-border", "border-warning-border", "border-dashed", "text-foreground", "text-muted-foreground", "text-destructive", "text-warning", "text-info"]
+            "allow": [
+              "layout",
+              "spacing",
+              "typography",
+              "shape",
+              "bg-card",
+              "bg-muted",
+              "bg-warning-soft",
+              "bg-destructive-soft",
+              "bg-background",
+              "border-border",
+              "border-border-subtle",
+              "divide-border",
+              "divide-border-subtle",
+              "bg-surface-subtle",
+              "bg-surface-panel",
+              "border-destructive-border",
+              "border-warning-border",
+              "border-dashed",
+              "text-foreground",
+              "text-muted-foreground",
+              "text-destructive",
+              "text-warning",
+              "text-info",
+              "type-*"
+            ]
           },
           {
             "pattern": "^(Alert|AlertDescription|Label|Input|Textarea|SearchInput|Badge|StatusBadge|TabsTrigger|Select|Separator)$",
-            "allow": ["layout", "spacing", "typography", "color", "shape", "effects", "motion"]
+            "allow": [
+              "layout",
+              "spacing",
+              "typography",
+              "color",
+              "shape",
+              "effects",
+              "motion",
+              "type-*"
+            ]
           },
           {
             "pattern": "^(Button|IconButton|CopyButton|OptionListItem)$",
@@ -124,7 +179,8 @@
               "border-positive-border",
               "border-info-border",
               "border-destructive-border",
-              "hover:border-*"
+              "hover:border-*",
+              "type-*"
             ]
           }
         ]
@@ -155,7 +211,9 @@
   },
   "overrides": [
     {
-      "files": ["packages/web-sdk/src/ui/components/ui/**"],
+      "files": [
+        "packages/web-sdk/src/ui/components/ui/**"
+      ],
       "rules": {
         "shadcn/no-restyle": "off",
         "shadcn/no-arbitrary-values": "off",
@@ -198,7 +256,9 @@
         "shadcn/no-unknown-classes": [
           "error",
           {
-            "allow": ["crew-*"]
+            "allow": [
+              "crew-*"
+            ]
           }
         ]
       }

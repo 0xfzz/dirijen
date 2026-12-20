@@ -160,7 +160,7 @@ export function PluginCard({
           }
           infoContent={
             <>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-2xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-xs text-muted-foreground">
                 <span>Layer: {plugin.layer}</span>
                 <span>Priority: {plugin.priority}</span>
               </div>

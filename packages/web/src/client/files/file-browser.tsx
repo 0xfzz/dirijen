@@ -216,7 +216,7 @@ export function FileBrowser({
                 variant={crumb.path === path ? 'secondary' : 'ghost'}
                 size="xs"
                 onClick={() => onPathChange(crumb.path)}
-                className="max-w-32 truncate font-mono touch-or-compact:h-9"
+                className="max-w-32 truncate type-identifier touch-or-compact:h-9"
                 title={crumb.path}
               >
                 {crumb.label}
@@ -341,7 +341,7 @@ export function FileBrowser({
                         <span className="block truncate text-ui-xs font-medium text-foreground">
                           {match.name}
                         </span>
-                        <span className="block truncate font-mono text-ui-2xs text-muted-foreground">
+                        <span className="block truncate type-identifier text-muted-foreground">
                           {match.path}
                         </span>
                       </span>
@@ -361,7 +361,7 @@ export function FileBrowser({
                 );
               })}
               {searchTruncated ? (
-                <div className="border-t border-border px-2.5 py-2 text-ui-2xs text-muted-foreground">
+                <div className="border-t border-border px-2.5 py-2 text-ui-xs text-muted-foreground">
                   Search limited to the first {matches.length} matches.
                 </div>
               ) : null}
@@ -473,9 +473,7 @@ export function FileBrowser({
                             </Badge>
                           ) : null}
                           {sizeLabel ? (
-                            <span className="font-mono text-ui-2xs tabular-nums text-muted-foreground">
-                              {sizeLabel}
-                            </span>
+                            <span className="text-ui-xs tabular-nums text-muted-foreground">{sizeLabel}</span>
                           ) : null}
                         </span>
                       </Button>
@@ -505,12 +503,12 @@ export function FileBrowser({
                       <File size={14} className="shrink-0" aria-hidden="true" />
                       <span className="truncate">{entry.name}</span>
                     </span>
-                    <span className="shrink-0 text-ui-2xs">symlink</span>
+                    <span className="shrink-0 text-ui-xs">symlink</span>
                   </div>
                 );
               })}
               {listing.truncated ? (
-                <div className="border-t border-border px-2.5 py-2 text-ui-2xs text-muted-foreground">
+                <div className="border-t border-border px-2.5 py-2 text-ui-xs text-muted-foreground">
                   Showing first {listing.entries.length} of {listing.total} entries.
                 </div>
               ) : null}

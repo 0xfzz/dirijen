@@ -18,14 +18,15 @@ export function ErrorBlockView({ block }: { block: ErrorBlock }) {
             <Badge
               variant="outline"
               size="sm"
-              className="shrink-0 border-destructive-border bg-background font-mono text-destructive"
+              className="shrink-0 border-destructive-border bg-background text-destructive"
+              mono
             >
               {block.code}
             </Badge>
           )}
         </div>
         {block.failureClass === undefined ? null : (
-          <div className="mt-1 font-mono text-ui-xs text-muted-foreground">{block.failureClass}</div>
+          <div className="mt-1 type-identifier text-muted-foreground">{block.failureClass}</div>
         )}
       </AlertDescription>
     </Alert>

@@ -109,12 +109,10 @@ function notify(): void {
 /** Read preferences; explicit storage bypasses the browser singleton cache (tests/tools). */
 export function readCrewPreferences(storage?: KeyValueStorage): CrewPreferences {
   if (storage !== undefined) {
-    return resolveCrewPreferences(readJsonStorage<unknown>(storage, CREW_PREFERENCES_STORAGE_KEY));
+    return resolveCrewPreferences(readJsonStorage(storage, CREW_PREFERENCES_STORAGE_KEY));
   }
   if (cached === null) {
-    cached = resolveCrewPreferences(
-      readJsonStorage<unknown>(createBrowserStorage(), CREW_PREFERENCES_STORAGE_KEY),
-    );
+    cached = resolveCrewPreferences(readJsonStorage(createBrowserStorage(), CREW_PREFERENCES_STORAGE_KEY));
   }
   return cached;
 }

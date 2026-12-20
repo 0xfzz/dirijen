@@ -237,28 +237,28 @@ function SpawnAgentPanel({
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 flex-wrap items-baseline gap-1.5">
                         <span className="truncate text-ui-xs font-medium text-foreground">{profile.id}</span>
-                        <span className="truncate font-mono text-ui-2xs text-muted-foreground">
+                        <span className="truncate type-identifier text-muted-foreground">
                           {profile.adapterId}:{profile.model ?? 'fixed'}
                         </span>
                       </span>
-                      <span className="mt-0.5 block truncate text-ui-2xs text-muted-foreground">
+                      <span className="mt-0.5 block truncate text-ui-xs text-muted-foreground">
                         {unavailable ? (profile.unavailableReason ?? 'Unavailable') : profile.goodFor}
                       </span>
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className="flex shrink-0 items-center gap-1">
-                      <Badge variant="outline" size="sm" className="text-ui-2xs">
+                      <Badge variant="outline" size="sm" className="text-ui-xs">
                         {profile.costTier}
                       </Badge>
                       {unavailable ? (
-                        <Badge variant="outline" size="sm" className="text-ui-2xs text-warning">
+                        <Badge variant="outline" size="sm" className="text-ui-xs text-warning">
                           Unavailable
                         </Badge>
                       ) : null}
                     </span>
                     {profile.title.trim() !== '' && profile.title !== profile.id ? (
-                      <span className="truncate text-ui-2xs text-muted-foreground">{profile.title}</span>
+                      <span className="truncate text-ui-xs text-muted-foreground">{profile.title}</span>
                     ) : null}
                   </span>
                 </Button>

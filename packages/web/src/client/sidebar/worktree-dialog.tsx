@@ -166,7 +166,7 @@ export function WorktreeDialog({
                 ) : gitRoots[0] ? (
                   <div className="break-words rounded-md border border-border bg-muted/30 px-3 py-2 text-ui-xs text-muted-foreground">
                     Repository:{' '}
-                    <span className="break-all font-mono text-foreground" title={gitRoots[0].cwd}>
+                    <span className="break-all type-identifier text-foreground" title={gitRoots[0].cwd}>
                       {shortPath(gitRoots[0].cwd, 3)}
                     </span>
                   </div>
@@ -194,7 +194,7 @@ export function WorktreeDialog({
                     spellCheck={false}
                     autoComplete="off"
                     autoFocus
-                    className="font-mono compact:text-ui-sm"
+                    className="type-identifier compact:text-ui-sm"
                   />
                 </Field>
 
@@ -210,7 +210,7 @@ export function WorktreeDialog({
                     enterKeyHint="done"
                     spellCheck={false}
                     autoComplete="off"
-                    className="font-mono compact:text-ui-sm"
+                    className="type-identifier compact:text-ui-sm"
                   />
                 </Field>
               </div>

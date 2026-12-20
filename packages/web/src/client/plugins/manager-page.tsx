@@ -132,7 +132,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
             <>
               <Slot id="plugins.above" context={{ manager }} />
               {manager.loading && manager.plugins.length > 0 ? (
-                <p role="status" className="text-ui-2xs text-muted-foreground">
+                <p role="status" className="text-ui-xs text-muted-foreground">
                   Refreshing plugins…
                 </p>
               ) : null}

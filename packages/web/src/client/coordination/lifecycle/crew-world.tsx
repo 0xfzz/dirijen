@@ -543,7 +543,7 @@ export function CrewWorld({
             aria-label="Minimize agent stage"
             title="Minimize"
             onClick={onMinimize}
-            className="h-7 gap-1 px-1.5 text-ui-2xs"
+            className="h-7 gap-1 px-1.5 text-ui-xs"
           >
             <ArrowsIn size={12} aria-hidden="true" />
             <span className="hidden @[520px]/thread:inline">Minimize</span>
@@ -653,7 +653,7 @@ export function CrewWorld({
         {hoveredArc !== undefined && hoveredArcGeometry !== null ? (
           <div
             data-ui="crew-arc-label"
-            className="pointer-events-none absolute z-30 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-border bg-popover px-2 py-0.5 text-ui-2xs font-medium text-popover-foreground shadow-elev-2"
+            className="pointer-events-none absolute z-30 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-border bg-popover px-2 py-0.5 text-ui-xs font-medium text-popover-foreground shadow-elev-2"
             style={{ left: hoveredArcGeometry.labelX, top: hoveredArcGeometry.labelY }}
           >
             <span>{hoveredArc.label}</span>

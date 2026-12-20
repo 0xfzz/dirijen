@@ -90,7 +90,7 @@ function SettledReceipt({ block }: { block: AttentionBlock }) {
         </span>
       )}
       {block.kind === 'permission' ? null : (
-        <span className="shrink-0 text-ui-2xs text-subtle-foreground">{kindLabel(block.kind)}</span>
+        <span className="shrink-0 text-ui-xs text-subtle-foreground">{kindLabel(block.kind)}</span>
       )}
     </div>
   );
@@ -164,7 +164,7 @@ export function AttentionInline({ block }: { block: AttentionBlock }) {
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground"
+          className="flex items-center gap-1.5 text-ui-xs text-muted-foreground"
         >
           <CircleNotch size={12} className="shrink-0 animate-spin text-info" aria-hidden="true" />
           Sending your answer…

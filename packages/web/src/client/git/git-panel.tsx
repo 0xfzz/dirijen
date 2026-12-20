@@ -173,7 +173,7 @@ export function GitPanel({ session, active }: GitPanelProps) {
                       data-ui="git-diff-quick-pick"
                       data-path={file.path}
                       onClick={() => setSelectedPath(file.path)}
-                      className="h-auto min-h-8 w-full justify-start gap-2 rounded-md px-2 text-left font-mono text-ui-xs font-normal text-muted-foreground hover:bg-accent/50 hover:text-foreground touch-or-compact:min-h-10"
+                      className="h-auto min-h-8 w-full justify-start gap-2 rounded-md px-2 text-left type-identifier text-muted-foreground hover:bg-accent/50 hover:text-foreground touch-or-compact:min-h-10"
                       title={file.path}
                     >
                       <span className="min-w-0 flex-1 truncate">{file.path}</span>

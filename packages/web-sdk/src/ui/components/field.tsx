@@ -107,7 +107,7 @@ export function Field({
         {hideLabel ? null : (
           <Label
             htmlFor={controlId}
-            className="flex items-center gap-1 text-ui-sm touch-or-compact:text-ui-md font-medium text-foreground"
+            className="flex items-center gap-1 text-foreground touch-or-compact:text-ui-md"
           >
             <span>{label}</span>
             {required ? (
@@ -122,12 +122,12 @@ export function Field({
         )}
         {content}
         {hasHint ? (
-          <p id={hintId} className="text-ui-xs leading-snug text-muted-foreground">
+          <p id={hintId} className={cn('text-muted-foreground', 'type-caption')}>
             {hint}
           </p>
         ) : null}
         {hasError ? (
-          <p id={errorId} role="alert" className="text-ui-xs leading-snug text-destructive">
+          <p id={errorId} role="alert" className={cn('text-destructive', 'type-caption')}>
             {error}
           </p>
         ) : null}

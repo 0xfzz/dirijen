@@ -87,17 +87,13 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
           <div className="space-y-2.5 p-3">
             {command !== undefined ? (
               <div className="space-y-1">
-                <div className="text-ui-2xs font-medium tracking-wide text-muted-foreground uppercase">
-                  Command
-                </div>
-                <p className="font-mono text-ui-xs leading-relaxed break-all whitespace-pre-wrap">
-                  {command}
-                </p>
+                <div className="type-overline text-muted-foreground">Command</div>
+                <p className="type-code break-all whitespace-pre-wrap">{command}</p>
               </div>
             ) : null}
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
               <span>
-                Task ID <span className="font-mono text-foreground">{block.taskId}</span>
+                Task ID <span className="type-identifier text-foreground">{block.taskId}</span>
               </span>
               <span>
                 Kind <span className="text-foreground">{block.kind ?? 'task'}</span>
@@ -115,7 +111,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
             {hasOutput ? (
               <pre
                 data-no-swipe="true"
-                className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 font-mono text-ui-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
+                className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
               >
                 {block.output}
               </pre>

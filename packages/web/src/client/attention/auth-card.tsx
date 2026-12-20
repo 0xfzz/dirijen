@@ -44,10 +44,10 @@ function SignInLink({ request }: { request: AttentionRequest }) {
   if (parsed === null) {
     return (
       <div className="space-y-1 rounded-lg bg-muted/35 px-3 py-2.5">
-        <p data-untrusted="text" className="font-mono text-ui-xs break-all text-foreground">
+        <p data-untrusted="text" className="type-identifier break-all text-foreground">
           {request.url}
         </p>
-        <p className="text-ui-2xs font-medium text-warning">Blocked non-HTTP sign-in link</p>
+        <p className="text-ui-xs font-medium text-warning">Blocked non-HTTP sign-in link</p>
       </div>
     );
   }
@@ -62,7 +62,7 @@ function SignInLink({ request }: { request: AttentionRequest }) {
           <div className="flex min-w-0 items-center gap-1">
             <span
               data-untrusted="text"
-              className="min-w-0 flex-1 truncate font-mono text-ui-2xs text-muted-foreground"
+              className="min-w-0 flex-1 truncate type-identifier text-muted-foreground"
               title={request.url}
             >
               {request.url}

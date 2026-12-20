@@ -219,7 +219,7 @@ export function CrewGlanceCard({
               {view.stateLabel}
             </StatusBadge>
           </div>
-          <div className="mt-0.5 truncate text-ui-2xs text-muted-foreground">
+          <div className="mt-0.5 truncate text-ui-xs text-muted-foreground">
             {`${view.roleLabel} · ${view.elapsedLabel}`}
           </div>
         </div>
@@ -235,7 +235,7 @@ export function CrewGlanceCard({
             >
               <CaretLeft size={12} aria-hidden="true" />
             </Button>
-            <span className="min-w-7 text-center font-mono text-ui-2xs tabular-nums text-muted-foreground">
+            <span className="min-w-7 text-center text-ui-xs tabular-nums text-muted-foreground">
               {`${pager.index + 1} / ${pager.total}`}
             </span>
             <Button
@@ -252,7 +252,7 @@ export function CrewGlanceCard({
         ) : null}
       </div>
 
-      <p className="m-0 text-ui-xs leading-ui-body break-words text-foreground/90">{friendlyIntent}</p>
+      <p className="m-0 type-caption break-words text-foreground/90">{friendlyIntent}</p>
 
       {pending !== undefined && message !== undefined ? (
         <div className="space-y-2 border-t border-border pt-2">
@@ -374,12 +374,12 @@ export function CrewGlanceCard({
           ) : null}
 
           {error !== null ? (
-            <p className="m-0 text-ui-2xs text-destructive" role="status">
+            <p className="m-0 text-ui-xs text-destructive" role="status">
               {error}
             </p>
           ) : null}
           {answered ? (
-            <p className="m-0 text-ui-2xs text-positive" role="status">
+            <p className="m-0 text-ui-xs text-positive" role="status">
               Thanks — sent to {view.name}.
             </p>
           ) : null}
@@ -398,7 +398,7 @@ export function CrewGlanceCard({
           onClick={() => {
             if (view.participant.sessionId !== null) onOpenChat(view.participant.sessionId);
           }}
-          className="h-7 px-1.5 text-ui-2xs touch-or-compact:min-h-11"
+          className="h-7 px-1.5 text-ui-xs touch-or-compact:min-h-11"
         >
           <ChatCircle size={11} aria-hidden="true" />
           <span>Open chat</span>
@@ -409,7 +409,7 @@ export function CrewGlanceCard({
           variant="ghost"
           data-ui="crew-glance-open-details"
           onClick={() => onOpenDetails(view.id)}
-          className="h-7 px-1.5 text-ui-2xs touch-or-compact:min-h-11"
+          className="h-7 px-1.5 text-ui-xs touch-or-compact:min-h-11"
         >
           <span>View details</span>
           <ArrowRight size={11} aria-hidden="true" />

@@ -288,22 +288,20 @@ export function GenericPromptReferencePreview({
     <div className="space-y-2.5">
       <div className="flex min-w-0 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="secondary" size="sm" className="shrink-0 text-ui-2xs">
+          <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs">
             {referenceKindLabel(spec, reference.kind)}
           </Badge>
-          {lineCount > 1 ? (
-            <span className="font-mono text-ui-2xs text-muted-foreground">{lineCount}L</span>
-          ) : null}
+          {lineCount > 1 ? <span className="type-identifier text-muted-foreground">{lineCount}L</span> : null}
           {reference.context !== undefined && reference.context !== '' ? (
-            <span className="truncate font-mono text-ui-2xs text-muted-foreground">{reference.context}</span>
+            <span className="truncate type-identifier text-muted-foreground">{reference.context}</span>
           ) : null}
         </div>
-        <div className="truncate font-mono text-ui-xs font-medium text-foreground" title={reference.detail}>
+        <div className="truncate type-identifier text-foreground" title={reference.detail}>
           {displayText}
         </div>
       </div>
       {reference.snippet !== undefined && reference.snippet !== '' ? (
-        <pre className="max-h-56 overflow-auto rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground">
+        <pre className="max-h-56 overflow-auto rounded-md border border-border bg-code p-2.5 type-code text-foreground">
           {reference.snippet}
         </pre>
       ) : spec?.previewHint !== undefined ? (

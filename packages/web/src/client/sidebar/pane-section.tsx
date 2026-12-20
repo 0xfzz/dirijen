@@ -119,7 +119,7 @@ function PaneCard({
         />
 
         <div className="relative flex h-6 min-w-7 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
-          <span className="font-mono text-ui-2xs text-muted-foreground tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0 touch-or-compact:opacity-0">
+          <span className="text-ui-xs text-muted-foreground tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0 touch-or-compact:opacity-0">
             {`${sessions.length}/${slotCount}`}
           </span>
           <DropdownMenu>

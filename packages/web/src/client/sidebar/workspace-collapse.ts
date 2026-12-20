@@ -10,7 +10,7 @@ const listeners = new Set<() => void>();
 function ensureLoaded(): void {
   if (loaded) return;
   loaded = true;
-  const parsed = readJsonStorage<unknown>(createBrowserStorage(), COLLAPSED_WORKSPACES_KEY);
+  const parsed = readJsonStorage(createBrowserStorage(), COLLAPSED_WORKSPACES_KEY);
   if (!Array.isArray(parsed)) return;
   collapsedIds = new Set(parsed.filter((item): item is string => typeof item === 'string' && item !== ''));
 }

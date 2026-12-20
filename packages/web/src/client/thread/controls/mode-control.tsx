@@ -79,13 +79,13 @@ export function ModePickerBody({
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-ui-xs font-medium text-foreground">Approval mode</span>
         {compact && hasChoices ? (
-          <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">{currentLabel}</span>
+          <span className="min-w-0 truncate text-ui-xs text-muted-foreground">{currentLabel}</span>
         ) : null}
       </div>
 
       {reported !== null && reported !== current ? (
         <div className="text-ui-xs text-muted-foreground">
-          Harness reports active: <span className="font-mono text-foreground">{reported}</span>
+          Harness reports active: <span className="type-identifier text-foreground">{reported}</span>
         </div>
       ) : null}
 

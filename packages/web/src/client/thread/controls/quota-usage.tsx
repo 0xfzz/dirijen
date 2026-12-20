@@ -78,13 +78,13 @@ function QuotaRow({ window }: { window: QuotaWindow }) {
         )}
       >
         <span className="min-w-0 truncate">{label}</span>
-        <span className="shrink-0 font-mono tabular-nums">{trailing}</span>
+        <span className="shrink-0 tabular-nums">{trailing}</span>
       </div>
       {window.usedPercent === undefined &&
       reset === '' &&
       !exhausted &&
       window.status !== 'warning' ? null : (
-        <div className="flex items-center gap-2 text-ui-2xs text-muted-foreground">
+        <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
           {window.usedPercent === undefined ? null : (
             <div
               className={cn('min-w-10 flex-1 overflow-hidden rounded-full bg-muted', short ? 'h-1.5' : 'h-1')}

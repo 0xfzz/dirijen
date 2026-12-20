@@ -136,7 +136,7 @@ function ActivityGroup({
         )}
       >
         {canFilterThoughts ? (
-          <div className="flex items-center justify-between pb-1 text-ui-2xs text-subtle-foreground">
+          <div className="flex items-center justify-between pb-1 text-ui-xs text-subtle-foreground">
             <span>
               {showThoughts ? `Showing ${thinkingCount} thoughts` : `${thinkingCount} thoughts hidden`}
             </span>
@@ -145,7 +145,7 @@ function ActivityGroup({
               variant="ghost"
               size="xs"
               onClick={() => setShowThoughts((prev) => !prev)}
-              className="h-auto rounded px-1.5 py-0.5 text-ui-2xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
             >
               {showThoughts ? 'Hide thoughts' : 'Show thoughts'}
             </Button>
@@ -162,13 +162,13 @@ function ActivityGroup({
           />
         ))}
         {remainingCount > 0 ? (
-          <div className="flex items-center gap-2 pt-1 text-ui-2xs">
+          <div className="flex items-center gap-2 pt-1 text-ui-xs">
             <Button
               type="button"
               variant="ghost"
               size="xs"
               onClick={() => setVisibleLimit((prev) => prev + ACTIVITY_WINDOW_SIZE)}
-              className="h-auto rounded px-1.5 py-0.5 text-ui-2xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
             >
               Show {Math.min(remainingCount, ACTIVITY_WINDOW_SIZE)} more ({remainingCount} remaining)
             </Button>
@@ -178,7 +178,7 @@ function ActivityGroup({
                 variant="ghost"
                 size="xs"
                 onClick={() => setVisibleLimit(filteredBlocks.length)}
-                className="h-auto rounded px-1.5 py-0.5 text-ui-2xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
+                className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
               >
                 Show all
               </Button>
@@ -251,17 +251,17 @@ function TranscriptPromptReferenceChip({
             <span
               className={cn(
                 'min-w-0 max-w-full truncate font-medium text-foreground',
-                spec?.sans === true ? 'font-sans' : 'font-mono',
+                spec?.sans === true ? 'type-control-compact' : 'type-identifier',
               )}
             >
               {referenceChipLabel(spec, reference)}
             </span>
             {reference.context !== undefined && reference.context !== '' ? (
-              <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+              <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
                 {reference.context}
               </Badge>
             ) : snippetLines > 1 ? (
-              <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
+              <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs" mono>
                 {snippetLines}L
               </Badge>
             ) : null}
@@ -315,7 +315,7 @@ function SessionMentionsStrip({ mentions }: { mentions: readonly MessageSessionM
           <ChatCircle size={13} className="shrink-0 text-info" aria-hidden="true" />
           <span className="min-w-0 max-w-full truncate font-medium text-foreground">{mention.title}</span>
           {mention.adapterId ? (
-            <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+            <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
               {mention.adapterId}
             </Badge>
           ) : null}
@@ -428,9 +428,9 @@ export const MessageRow = memo(function MessageRow({
               ].join(' ')}
             >
               {isSubagent ? (
-                <div className="mb-1 flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
+                <div className="mb-1 flex items-center gap-1.5 text-ui-xs text-muted-foreground">
                   <Badge variant="outline">Agent</Badge>
-                  <span className="truncate font-mono">{message.agentId}</span>
+                  <span className="truncate type-identifier">{message.agentId}</span>
                 </div>
               ) : null}
 
@@ -569,7 +569,7 @@ export const MessageRow = memo(function MessageRow({
                   ) : null}
                 </div>
               ) : isUser && (timeText !== '' || (plainText !== '' && !hideSyntheticBody)) ? (
-                <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-ui-2xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+                <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
                   {plainText !== '' && !hideSyntheticBody ? (
                     <Button
                       type="button"

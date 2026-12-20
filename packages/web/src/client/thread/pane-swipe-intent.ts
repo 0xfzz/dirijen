@@ -40,7 +40,7 @@ export function isPaneSwipeMode(value: unknown): value is PaneSwipeMode {
 }
 
 export function loadPaneSwipeMode(storage: KeyValueStorage = createBrowserStorage()): PaneSwipeMode {
-  const parsed = readJsonStorage<unknown>(storage, PANE_SWIPE_STORAGE_KEY);
+  const parsed = readJsonStorage(storage, PANE_SWIPE_STORAGE_KEY);
   if (isPaneSwipeMode(parsed)) return parsed;
   if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
     const candidate = (parsed as { mode?: unknown }).mode;

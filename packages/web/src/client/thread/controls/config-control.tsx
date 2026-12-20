@@ -43,7 +43,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
         <Label htmlFor={controlId} className="min-w-0 truncate text-ui-sm font-normal text-foreground">
           {option.name}
         </Label>
-        <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">
+        <span className="shrink-0 type-identifier text-muted-foreground">
           {option.category ?? option.type}
         </span>
       </div>
@@ -57,7 +57,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
             disabled={busy}
             aria-label={`${option.name} (${option.id})`}
           />
-          <span className="text-ui-2xs text-muted-foreground">
+          <span className="text-ui-xs text-muted-foreground">
             {option.current === true ? 'On' : 'Off'} for future turns
           </span>
         </div>

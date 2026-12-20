@@ -240,7 +240,7 @@ export function WorkspacePaneBar({
                         <span
                           data-ui="pane-number-badge"
                           title={`Pane ${activeIndex + 1}`}
-                          className="shrink-0 font-mono text-ui-2xs font-semibold text-brand tabular-nums"
+                          className="shrink-0 text-ui-xs font-semibold text-brand tabular-nums"
                         >
                           {activeIndex + 1}
                         </span>
@@ -248,7 +248,7 @@ export function WorkspacePaneBar({
                       <span className="min-w-0 flex-1 truncate">
                         {activePane?.title ?? savedPaneName ?? 'Split view'}
                       </span>
-                      <span className="hidden shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums @[420px]/workspace:inline">
+                      <span className="hidden shrink-0 text-ui-xs text-muted-foreground tabular-nums @[420px]/workspace:inline">
                         {panes.length}/{effectiveSlotCount}
                       </span>
                       <CaretDown
@@ -259,7 +259,7 @@ export function WorkspacePaneBar({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-72 popover-max-w overflow-y-auto">
-                    <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                    <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
                       {savedPaneName ? `${savedPaneName} · Open panes` : 'Open panes'}
                     </DropdownMenuLabel>
                     {panes.map((pane, idx) => {
@@ -271,12 +271,12 @@ export function WorkspacePaneBar({
                           data-pane-session-id={pane.session.id}
                           onSelect={() => onFocusPane(pane.session.id)}
                         >
-                          <span className="w-3 shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+                          <span className="w-3 shrink-0 text-ui-xs text-muted-foreground tabular-nums">
                             {idx + 1}
                           </span>
                           <span className="min-w-0 flex-1 truncate">{pane.title}</span>
                           {pane.waitingCount > 0 ? (
-                            <Badge variant="outline" size="sm" className="shrink-0 font-mono tabular-nums">
+                            <Badge variant="outline" size="sm" className="shrink-0 tabular-nums" mono>
                               {pane.waitingCount}
                             </Badge>
                           ) : null}
@@ -377,7 +377,7 @@ export function WorkspacePaneBar({
                   </span>
                   <span
                     data-ui={panes.length >= MAX_OPEN_PANES ? 'pane-limit-badge' : 'pane-count-badge'}
-                    className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums"
+                    className="shrink-0 text-ui-xs text-muted-foreground tabular-nums"
                   >
                     {`${panes.length}/${MAX_OPEN_PANES}`}
                   </span>
@@ -470,7 +470,7 @@ export function WorkspacePaneBar({
                   </nav>
                   <span
                     data-ui="mobile-pane-page-label"
-                    className="inline px-1 font-mono text-ui-2xs text-muted-foreground tabular-nums @[380px]/workspace:hidden @[420px]/workspace:inline"
+                    className="inline px-1 text-ui-xs text-muted-foreground tabular-nums @[380px]/workspace:hidden @[420px]/workspace:inline"
                   >
                     {pageLabel}
                   </span>
@@ -514,7 +514,7 @@ export function WorkspacePaneBar({
                   <DropdownMenuContent align="end" className="w-56 overflow-y-auto">
                     {templateChoices.length > 0 ? (
                       <>
-                        <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                        <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
                           Grid template
                         </DropdownMenuLabel>
                         {templateChoices.map((choice) => (

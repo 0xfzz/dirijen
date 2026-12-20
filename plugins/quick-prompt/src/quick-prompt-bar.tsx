@@ -165,7 +165,7 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-72 space-y-1">
             <p className="line-clamp-3 text-ui-xs">{item.prompt}</p>
-            <p className="text-ui-2xs text-muted-foreground">
+            <p className="text-ui-xs text-muted-foreground">
               {item.action === 'send'
                 ? 'Click to send · Alt+click to append'
                 : 'Click to insert · Shift+click to send · Alt+click to append'}

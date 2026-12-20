@@ -6,7 +6,7 @@ import { FIELD_CONTROL_SURFACE } from "../../lib/control-classes.ts";
 import { cn } from "../../lib/utils.ts";
 
 const textareaVariants = cva(
-  "placeholder:text-muted-foreground/85 flex field-sizing-content w-full text-ui-md outline-none touch-or-compact:text-ui-xl",
+  `placeholder:text-muted-foreground/85 flex field-sizing-content w-full outline-none touch-or-compact:text-ui-xl type-control-input`,
   {
     variants: {
       variant: {

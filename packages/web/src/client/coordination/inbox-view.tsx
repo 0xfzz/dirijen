@@ -141,7 +141,7 @@ export function InboxView({
           ) : null}
         </div>
         {pending.length > 0 ? (
-          <p className="m-0 text-ui-2xs text-muted-foreground">
+          <p className="m-0 text-ui-xs text-muted-foreground">
             Replies unblock agents live and are visible to the agents.
           </p>
         ) : null}
@@ -189,7 +189,7 @@ export function InboxView({
                   variant="ghost"
                   data-ui="coordination-channel-composer-toggle"
                   aria-expanded={channelComposerOpen}
-                  className="h-6 px-1.5 text-ui-2xs touch-or-compact:min-h-9"
+                  className="h-6 px-1.5 text-ui-xs touch-or-compact:min-h-9"
                   onClick={() => setChannelComposerOpen((prev) => !prev)}
                 >
                   <Plus size={11} aria-hidden="true" />
@@ -244,7 +244,7 @@ export function InboxView({
                       >
                         <Hash size={11} aria-hidden="true" />
                         <span>{channel.slug}</span>
-                        <Badge variant="outline" size="sm" className="text-ui-2xs">
+                        <Badge variant="outline" size="sm" className="text-ui-xs">
                           {channel.messageCount}
                         </Badge>
                       </Button>

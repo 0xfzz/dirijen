@@ -140,7 +140,7 @@ export function groupEntriesByDay<T>(
 
 export function DayHeader({ day, ts }: { readonly day: string; readonly ts: number }) {
   return (
-    <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar/95 px-3 py-1.5 text-ui-2xs font-medium text-muted-foreground backdrop-blur-xs">
+    <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar/95 px-3 py-1.5 text-ui-xs font-medium text-muted-foreground backdrop-blur-xs">
       {`${day} · ${relativeDayLabel(ts)}`}
     </div>
   );
@@ -152,7 +152,7 @@ export function ActionButton({ label, onClick }: { readonly label: string; reado
       type="button"
       size="xs"
       variant="outline"
-      className="h-auto min-h-7 px-1.5 text-ui-2xs touch-or-compact:min-h-11"
+      className="h-auto min-h-7 px-1.5 text-ui-xs touch-or-compact:min-h-11"
       onClick={onClick}
     >
       {label}
@@ -163,11 +163,13 @@ export function ActionButton({ label, onClick }: { readonly label: string; reado
 export function EventDataList({ entries }: { readonly entries: readonly [string, unknown][] }) {
   if (entries.length === 0) return null;
   return (
-    <dl className="m-0 grid grid-cols-2 gap-x-2 gap-y-0.5 text-ui-2xs">
+    <dl className="m-0 grid grid-cols-2 gap-x-2 gap-y-0.5 text-ui-xs">
       {entries.map(([key, value]) => (
         <div key={key} className="contents">
-          <dt className="font-mono text-muted-foreground">{key}</dt>
-          <dd className="m-0 min-w-0 break-words font-mono text-foreground/90">{formatDataValue(value)}</dd>
+          <dt className="type-identifier text-muted-foreground">{key}</dt>
+          <dd className="m-0 min-w-0 break-words type-identifier text-foreground/90">
+            {formatDataValue(value)}
+          </dd>
         </div>
       ))}
     </dl>
@@ -193,10 +195,10 @@ export function RawEventBlock({
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="outline" size="sm" className="font-mono text-ui-2xs">
+        <Badge variant="outline" size="sm" className="text-ui-xs" mono>
           {`#${event.seq}`}
         </Badge>
-        <Badge variant="secondary" size="sm" className="font-mono text-ui-2xs">
+        <Badge variant="secondary" size="sm" className="text-ui-xs" mono>
           {event.type}
         </Badge>
         <CopyButton
@@ -208,7 +210,7 @@ export function RawEventBlock({
           className="h-auto min-h-7 px-1.5 touch-or-compact:min-h-11"
         />
         <span
-          className="ml-auto font-mono text-ui-2xs tabular-nums text-muted-foreground"
+          className="ml-auto text-ui-xs tabular-nums text-muted-foreground"
           title={new Date(event.ts).toISOString()}
         >
           {formatClockTime(event.ts)}
@@ -299,7 +301,7 @@ export function GroupedActivityRow({
                 ) : null}
               </span>
               <span
-                className="ml-auto shrink-0 font-mono text-ui-2xs tabular-nums text-muted-foreground"
+                className="ml-auto shrink-0 text-ui-xs tabular-nums text-muted-foreground"
                 title={new Date(item.at).toISOString()}
               >
                 {clockLabel}
@@ -408,11 +410,11 @@ export function RawActivityRow({
                   <span className="text-muted-foreground">{` · ${summary}`}</span>
                 ) : null}
               </span>
-              <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+              <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
                 {`#${event.seq}`}
               </Badge>
               <span
-                className="ml-auto shrink-0 font-mono text-ui-2xs tabular-nums text-muted-foreground"
+                className="ml-auto shrink-0 text-ui-xs tabular-nums text-muted-foreground"
                 title={new Date(event.ts).toISOString()}
               >
                 {clockLabel}
@@ -507,11 +509,11 @@ export function ActivityFilterSelects({
   return (
     <div className="space-y-2.5">
       <div className="space-y-1">
-        <span className="block text-ui-2xs font-medium text-muted-foreground">Category</span>
+        <span className="block text-ui-xs font-medium text-muted-foreground">Category</span>
         {categorySelect}
       </div>
       <div className="space-y-1">
-        <span className="block text-ui-2xs font-medium text-muted-foreground">Agent</span>
+        <span className="block text-ui-xs font-medium text-muted-foreground">Agent</span>
         {agentSelect}
       </div>
     </div>
@@ -528,9 +530,9 @@ export function timestampRowOnDemand(
   if (onLoadOlder === undefined) return null;
   if (loadError !== null) {
     return (
-      <Alert variant="destructive" className="mx-3 mt-2 px-2 py-1.5 text-ui-2xs">
+      <Alert variant="destructive" className="mx-3 mt-2 px-2 py-1.5 text-ui-xs">
         <WarningCircle size={12} aria-hidden="true" />
-        <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-2xs">
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs">
           <span className="min-w-0 flex-1 wrap-anywhere">{loadError}</span>
           <Button
             type="button"
@@ -548,7 +550,7 @@ export function timestampRowOnDemand(
   }
   if (!hasMore) {
     return loadingOlder ? (
-      <div className="px-3 py-2 text-center text-ui-2xs text-muted-foreground">Loading older events…</div>
+      <div className="px-3 py-2 text-center text-ui-xs text-muted-foreground">Loading older events…</div>
     ) : null;
   }
   return (

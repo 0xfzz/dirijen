@@ -133,7 +133,7 @@ export function LifecycleTimeline({
                   <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                     <span className="text-ui-xs font-medium text-foreground">{item.title}</span>
                     <span
-                      className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-ui-2xs tabular-nums text-muted-foreground"
+                      className="ml-auto flex shrink-0 items-center gap-1.5 text-ui-xs tabular-nums text-muted-foreground"
                       title={new Date(item.at).toISOString()}
                     >
                       <span>{formatClockTime(item.at)}</span>
@@ -141,7 +141,7 @@ export function LifecycleTimeline({
                     </span>
                   </span>
                   {item.summary !== undefined && item.summary !== '' ? (
-                    <span className="mt-0.5 block line-clamp-2 text-ui-2xs text-muted-foreground">
+                    <span className="mt-0.5 block line-clamp-2 text-ui-xs text-muted-foreground">
                       {item.summary}
                     </span>
                   ) : null}
@@ -158,10 +158,10 @@ export function LifecycleTimeline({
                   return (
                     <div key={event.seq} className="space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="outline" size="sm" className="font-mono text-ui-2xs">
+                        <Badge variant="outline" size="sm" className="text-ui-xs" mono>
                           {`#${event.seq}`}
                         </Badge>
-                        <Badge variant="secondary" size="sm" className="font-mono text-ui-2xs">
+                        <Badge variant="secondary" size="sm" className="text-ui-xs" mono>
                           {event.type}
                         </Badge>
                         <CopyButton
@@ -173,18 +173,18 @@ export function LifecycleTimeline({
                           className="h-5 px-1"
                         />
                         <span
-                          className="ml-auto font-mono text-ui-2xs tabular-nums text-muted-foreground"
+                          className="ml-auto text-ui-xs tabular-nums text-muted-foreground"
                           title={new Date(event.ts).toISOString()}
                         >
                           {formatClockTime(event.ts)}
                         </span>
                       </div>
                       {entries.length > 0 ? (
-                        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-ui-2xs">
+                        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-ui-xs">
                           {entries.map(([key, value]) => (
                             <div key={key} className="contents">
-                              <dt className="font-mono text-muted-foreground">{key}</dt>
-                              <dd className="m-0 min-w-0 break-words font-mono text-foreground/90">
+                              <dt className="type-identifier text-muted-foreground">{key}</dt>
+                              <dd className="m-0 min-w-0 break-words type-identifier text-foreground/90">
                                 {formatValue(value)}
                               </dd>
                             </div>

@@ -93,7 +93,7 @@ function ArrayLinesInput({ id, required, value, onChange, onBlur, ...props }: Ar
         setFocusedText(null);
         onBlur();
       }}
-      className="min-h-18 text-ui-xs"
+      className="min-h-18 type-control-input-compact"
     />
   );
 }
@@ -133,12 +133,12 @@ function SchemaFieldRow({
         <div className="min-w-0 flex-1 space-y-0.5">
           <Label
             htmlFor={fieldId}
-            className="cursor-pointer text-ui-xs touch-or-compact:text-ui-sm font-medium text-foreground"
+            className="cursor-pointer text-foreground touch-or-compact:text-ui-md type-label"
           >
             {labelText}
           </Label>
           {prop.description ? (
-            <p id={descriptionId} className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">
+            <p id={descriptionId} className="text-muted-foreground type-caption">
               {prop.description}
             </p>
           ) : null}
@@ -172,10 +172,7 @@ function SchemaFieldRow({
   return (
     <div className="flex flex-col justify-between gap-2 py-2.5 first:pt-0 last:pb-0 compact:flex-row compact:items-start compact:gap-4">
       <div className="min-w-0 flex-1 space-y-0.5">
-        <Label
-          htmlFor={fieldId}
-          className="text-ui-xs touch-or-compact:text-ui-sm font-medium text-foreground"
-        >
+        <Label htmlFor={fieldId} className="text-foreground touch-or-compact:text-ui-md type-label">
           {labelText}
           {required ? (
             <>
@@ -187,7 +184,7 @@ function SchemaFieldRow({
           ) : null}
         </Label>
         {prop.description ? (
-          <p id={descriptionId} className="text-ui-2xs touch-or-compact:text-ui-xs text-muted-foreground">
+          <p id={descriptionId} className="text-muted-foreground type-caption">
             {prop.description}
           </p>
         ) : null}
@@ -323,7 +320,7 @@ export function SchemaSettingsForm({
           {saving ? 'Saving…' : 'Save settings'}
         </Button>
         {saved ? (
-          <span role="status" aria-live="polite" className="text-ui-xs text-positive">
+          <span role="status" aria-live="polite" className="text-positive type-caption">
             Saved
           </span>
         ) : null}

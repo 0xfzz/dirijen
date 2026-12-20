@@ -17,7 +17,7 @@ export const MAX_RENDERED_CODE_LINES = 1_500;
 
 function MoreLinesRow({ hidden }: { hidden: number }) {
   return (
-    <div className="py-0.5 pr-16 pl-2.5 text-ui-2xs text-muted-foreground select-none">{`…${hidden} more lines`}</div>
+    <div className="py-0.5 pr-16 pl-2.5 text-ui-xs text-muted-foreground select-none">{`…${hidden} more lines`}</div>
   );
 }
 
@@ -43,7 +43,7 @@ export function tokenizeCodeLine(line: string, language: string): ReactNode[] {
 export function DiffStats({ added, removed }: { added: number; removed: number }) {
   if (added === 0 && removed === 0) return null;
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-ui-2xs font-medium">
+    <span className="inline-flex shrink-0 items-center gap-1.5 type-identifier">
       {added > 0 ? <span className="text-positive">{`+${added}`}</span> : null}
       {removed > 0 ? <span className="text-destructive">{`-${removed}`}</span> : null}
     </span>
@@ -71,7 +71,8 @@ export function DiffLinesView({
       data-scrollable-x="true"
       data-no-swipe="true"
       className={cn(
-        'overflow-auto overscroll-x-contain bg-code font-mono text-ui-xs leading-relaxed',
+        'overflow-auto overscroll-x-contain bg-code',
+        'type-code',
         attached ? 'rounded-b-md border border-t-0 border-border' : 'rounded-md border border-border',
         maxHeightClass,
       )}
@@ -82,7 +83,7 @@ export function DiffLinesView({
             return (
               <div
                 key={line.rowKey}
-                className="border-y border-border-subtle bg-muted/60 py-0.5 pr-16 pl-2.5 text-ui-2xs text-info select-none first:border-t-0"
+                className="border-y border-border-subtle bg-muted/60 py-0.5 pr-16 pl-2.5 text-ui-xs text-info select-none first:border-t-0"
               >
                 {line.text}
               </div>
@@ -92,7 +93,7 @@ export function DiffLinesView({
             return (
               <div
                 key={line.rowKey}
-                className="py-0.5 pr-16 pl-2.5 text-ui-2xs text-muted-foreground select-none"
+                className="py-0.5 pr-16 pl-2.5 text-ui-xs text-muted-foreground select-none"
               >
                 {line.text}
               </div>
@@ -115,13 +116,14 @@ export function DiffLinesView({
               )}
             >
               {hasLineNumbers ? (
-                <span className="w-9 shrink-0 border-r border-border-subtle pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
+                <span className="w-9 shrink-0 border-r border-border-subtle pr-2 text-right type-code tabular-nums text-subtle-foreground select-none">
                   {lineNumber ?? ''}
                 </span>
               ) : null}
               <span
                 className={cn(
-                  'w-5 shrink-0 text-center leading-5 font-semibold select-none',
+                  'w-5 shrink-0 text-center select-none',
+                  'type-code',
                   isAdd && 'text-positive',
                   isRemove && 'text-destructive',
                   !isAdd && !isRemove && 'text-subtle-foreground',
@@ -129,7 +131,7 @@ export function DiffLinesView({
               >
                 {marker}
               </span>
-              <span className="whitespace-pre pr-16 leading-5 text-foreground">
+              <span className="whitespace-pre pr-16 type-code text-foreground">
                 {tokenizeCodeLine(line.text, language)}
               </span>
             </div>
@@ -164,7 +166,8 @@ export function CodeWriteView({
       data-scrollable-x="true"
       data-no-swipe="true"
       className={cn(
-        'overflow-auto overscroll-x-contain bg-code font-mono text-ui-xs leading-relaxed',
+        'overflow-auto overscroll-x-contain bg-code',
+        'type-code',
         attached ? 'rounded-b-md border border-t-0 border-border' : 'rounded-md border border-border',
         maxHeightClass,
       )}
@@ -172,10 +175,10 @@ export function CodeWriteView({
       <div className="min-w-max py-1">
         {rows.map((row) => (
           <div key={row.lineNumber} className="flex items-stretch bg-diff-add-bg/45 px-2">
-            <span className="w-9 shrink-0 border-r border-border-subtle pr-2 text-right text-ui-2xs leading-5 tabular-nums text-subtle-foreground select-none">
+            <span className="w-9 shrink-0 border-r border-border-subtle pr-2 text-right type-code tabular-nums text-subtle-foreground select-none">
               {row.lineNumber}
             </span>
-            <span className="whitespace-pre pr-16 pl-2.5 leading-5 text-foreground">
+            <span className="whitespace-pre pr-16 pl-2.5 type-code text-foreground">
               {tokenizeCodeLine(row.text, language)}
             </span>
           </div>
@@ -214,7 +217,7 @@ export function FileChangeSurface({
       {showHeader ? (
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-mono text-ui-xs font-medium text-foreground" title={entry.path}>
+            <span className="truncate type-identifier text-foreground" title={entry.path}>
               {entry.path}
             </span>
             <DiffStats added={entry.addedLines} removed={entry.removedLines} />
@@ -231,10 +234,7 @@ export function FileChangeSurface({
       <div>
         {!showHeader ? (
           <div className="flex items-center justify-between gap-2 rounded-t-md border border-b-0 border-border bg-muted/25 px-2.5 py-1">
-            <span
-              className="min-w-0 flex-1 truncate font-mono text-ui-xs font-medium text-foreground"
-              title={entry.path}
-            >
+            <span className="min-w-0 flex-1 truncate type-identifier text-foreground" title={entry.path}>
               {entry.path}
             </span>
             {copyPayload === '' ? null : (

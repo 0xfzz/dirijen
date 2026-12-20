@@ -58,7 +58,7 @@ export function SplitCandidateMenuItems({ candidates, itemDataUi, onSelect }: Sp
           return (
             <DropdownMenuGroup key={origin} data-origin={origin}>
               {hasNativeGroup ? (
-                <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
                   {origin === 'dirijen' ? 'Added in Dirijen' : 'Imported from harness history'}
                 </DropdownMenuLabel>
               ) : null}
@@ -73,7 +73,7 @@ export function SplitCandidateMenuItems({ candidates, itemDataUi, onSelect }: Sp
                     <span className="min-w-0 flex-1 truncate text-ui-sm">{candidate.title}</span>
                     <span
                       title={`Harness id: ${candidate.adapterId}`}
-                      className="inline-flex shrink-0 items-center gap-1 text-ui-2xs text-muted-foreground"
+                      className="inline-flex shrink-0 items-center gap-1 text-ui-xs text-muted-foreground"
                     >
                       <HarnessLabel
                         adapterId={candidate.adapterId}

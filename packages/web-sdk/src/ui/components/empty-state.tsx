@@ -71,20 +71,12 @@ export function EmptyState({
 
   const titleNode =
     isList || isWatermark ? (
-      <p
-        className={cn(
-          'font-medium',
-          isList ? 'text-ui-sm text-foreground' : 'text-ui-sm text-muted-foreground',
-        )}
-      >
-        {title}
-      </p>
+      <p className={cn('type-label', isList ? 'text-foreground' : 'text-muted-foreground')}>{title}</p>
     ) : (
       <h2
         className={cn(
-          'font-semibold tracking-tight text-foreground',
-          isSheet ? 'text-ui-sm font-medium' : 'text-ui-md',
-          titleMono && 'font-mono',
+          'text-foreground',
+          titleMono ? 'type-identifier' : isSheet ? 'type-label' : 'type-section-title-compact',
         )}
       >
         {title}
@@ -110,8 +102,8 @@ export function EmptyState({
       {hint === undefined ? null : (
         <p
           className={cn(
-            'leading-relaxed text-muted-foreground',
-            isList || isWatermark ? 'text-ui-xs' : 'text-ui-sm',
+            'text-muted-foreground',
+            isList || isWatermark ? 'type-caption' : 'type-body-secondary',
             isList ? 'max-w-xs' : isCompact && variant === 'default' ? 'max-w-xs' : 'max-w-md',
           )}
         >
@@ -123,7 +115,7 @@ export function EmptyState({
         <div className="mt-3 w-full max-w-xs space-y-1.5 max-compact:hidden">
           {shortcuts.map((shortcut) => (
             <div key={shortcut.label} className="flex items-center justify-between gap-3">
-              <span className="text-ui-xs text-muted-foreground">{shortcut.label}</span>
+              <span className={cn('text-muted-foreground', 'type-caption')}>{shortcut.label}</span>
               <span className="flex shrink-0 items-center gap-1">
                 {shortcut.keys.map((key) => (
                   <Kbd key={key}>{key}</Kbd>

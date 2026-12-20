@@ -511,7 +511,7 @@ function Select({
           }
         }}
         className={cn(
-          `flex min-h-8 w-full cursor-pointer select-none items-center justify-between gap-2 py-1 pl-3 pr-2.5 text-left text-ui-sm touch-or-compact:min-h-9 touch-or-compact:text-ui-md outline-none coarse:min-h-11 data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none ${FIELD_CONTROL_SURFACE}`,
+          `flex min-h-8 w-full cursor-pointer select-none items-center justify-between gap-2 py-1 pl-3 pr-2.5 text-left touch-or-compact:min-h-9 touch-or-compact:text-ui-md outline-none coarse:min-h-11 data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none type-control ${FIELD_CONTROL_SURFACE}`,
           className,
         )}
       >
@@ -577,7 +577,7 @@ function Select({
                     autoComplete="off"
                     spellCheck={false}
                     onChange={(event) => setQuery(event.target.value)}
-                    className="min-w-0 flex-1 bg-transparent text-ui-xs text-foreground placeholder:text-muted-foreground outline-none touch-or-compact:h-8 touch-or-compact:text-ui-md"
+                    className="min-w-0 flex-1 bg-transparent text-foreground placeholder:text-muted-foreground outline-none touch-or-compact:h-8 touch-or-compact:text-ui-md type-control-input-compact"
                   />
                   {query !== "" ? (
                     <button
@@ -597,7 +597,7 @@ function Select({
               ) : null}
               <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
                 {filteredItems.length === 0 ? (
-                  <div className="px-2 py-3 text-center text-ui-xs text-muted-foreground">
+                  <div className="px-2 py-3 text-center text-muted-foreground type-caption">
                     No matching options.
                   </div>
                 ) : (
@@ -628,15 +628,15 @@ function Select({
                           if (!item.disabled) commitValue(item.value);
                         }}
                         className={cn(
-                          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-ui-sm transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
+                          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
+                          'type-control',
                           isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-                          isSelected && "font-medium",
                         )}
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block truncate">{item.content}</span>
                           {item.description ? (
-                            <span className="block whitespace-normal text-ui-2xs font-normal leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+                            <span className="block whitespace-normal text-muted-foreground [overflow-wrap:anywhere] type-caption">
                               {item.description}
                             </span>
                           ) : null}

@@ -1,4 +1,13 @@
-import { Badge, Button, TabsTrigger } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  MediaFrame,
+  MediaStage,
+  TabsTrigger,
+  WorkbenchAlert,
+  WorkbenchMetaBar,
+  WorkbenchToolbar,
+} from '@dirijen/web-sdk/ui';
 import { useRef, useState } from 'react';
 import type { GroupImperativeHandle } from 'react-resizable-panels';
 import {
@@ -41,7 +50,7 @@ function ShellTemplatePreview() {
 }
 
 export const TEMPLATES_KEYWORDS =
-  'templates standalone manager settings pane inspector page chrome layout slots';
+  'templates standalone manager settings pane inspector page chrome layout slots workbench toolbar meta stage media frame alert plugin overlay';
 
 /** Neutral placeholder slot used by template examples in the gallery. */
 function PlaceholderSlot({ label }: { label: string }) {
@@ -72,9 +81,90 @@ function InspectorTemplatePreview() {
         }
       >
         <div className="p-3 text-ui-xs text-muted-foreground">
-          Inspector body slot · active tab: <span className="font-mono">{tab}</span>
+          Inspector body slot · active tab: <span className="type-identifier">{tab}</span>
         </div>
       </InspectorPanelTemplate>
+    </div>
+  );
+}
+
+function WorkbenchToolbarPreview() {
+  const toolbar = (
+    <WorkbenchToolbar
+      ariaLabel="Gallery workbench toolbar"
+      leading={
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="History back">
+          <span aria-hidden="true">←</span>
+        </Button>
+      }
+      primary={
+        <div className="truncate rounded-md border border-border bg-background px-2 py-1 text-ui-xs text-muted-foreground">
+          http://localhost:5173
+        </div>
+      }
+      actions={
+        <Button type="button" size="xs">
+          Open
+        </Button>
+      }
+    />
+  );
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <div className="h-72 overflow-hidden rounded-lg border border-border">
+        <StandalonePageTemplate
+          layout="workbench"
+          className="h-full min-h-0"
+          slot="gallery-workbench"
+          title="Workbench page"
+          description="Full viewport-height plugin shell."
+          icon={
+            <Badge variant="outline" size="sm">
+              Icon
+            </Badge>
+          }
+          onBack={() => {}}
+          meta={
+            <Badge variant="success-subtle" size="sm">
+              Running
+            </Badge>
+          }
+          mainId="gallery-workbench-main"
+          toolbar={toolbar}
+        >
+          <WorkbenchMetaBar leading="Gallery page · localhost" trailing="1280×800" />
+          <MediaStage hint="Click to interact">
+            <MediaFrame>
+              <div className="h-24 w-40 bg-muted" />
+            </MediaFrame>
+          </MediaStage>
+        </StandalonePageTemplate>
+      </div>
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-sidebar p-3">
+        <div className="text-ui-xs font-medium text-muted-foreground">
+          WorkbenchToolbar — stacked narrow layout inside a constrained container
+        </div>
+        <div className="max-w-xs overflow-hidden rounded-lg border border-border bg-background">
+          {toolbar}
+        </div>
+        <div className="text-ui-xs font-medium text-muted-foreground">WorkbenchAlert</div>
+        <WorkbenchAlert
+          message="Could not reach the remote workbench."
+          action={
+            <Button type="button" variant="outline" size="xs">
+              Retry
+            </Button>
+          }
+        />
+        <div className="text-ui-xs font-medium text-muted-foreground">MediaStage / MediaFrame</div>
+        <div className="flex h-36 overflow-hidden rounded-lg border border-border">
+          <MediaStage>
+            <MediaFrame>
+              <div className="h-16 w-24 bg-muted" />
+            </MediaFrame>
+          </MediaStage>
+        </div>
+      </div>
     </div>
   );
 }
@@ -123,6 +213,11 @@ export function TemplatesShowcase({
             <PlaceholderSlot label="Page content slot" />
           </StandalonePageTemplate>
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="text-ui-xs font-medium text-muted-foreground">Plugin Workbench</div>
+        <WorkbenchToolbarPreview />
       </div>
 
       <div className="space-y-2">

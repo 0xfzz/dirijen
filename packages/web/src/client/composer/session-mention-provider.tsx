@@ -58,7 +58,7 @@ export function createSessionMentionProvider(
             </span>
             <span className="min-w-0">
               <span className="block max-w-56 truncate text-ui-xs font-medium text-foreground">{label}</span>
-              <span className="block max-w-56 truncate font-mono text-ui-2xs text-muted-foreground">
+              <span className="block max-w-56 truncate type-identifier text-muted-foreground">
                 {displayId}
                 {snippet !== '' ? ` · ${snippet}` : ''}
               </span>
@@ -82,7 +82,7 @@ export function createSessionMentionProvider(
                 </Badge>
               ) : null}
             </span>
-            {age !== '' ? <span className="text-ui-2xs text-muted-foreground">{age}</span> : null}
+            {age !== '' ? <span className="text-ui-xs text-muted-foreground">{age}</span> : null}
           </span>
         </>
       );

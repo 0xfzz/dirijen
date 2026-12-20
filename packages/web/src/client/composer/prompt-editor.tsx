@@ -84,7 +84,7 @@ function InlineMentionChip({
           tone,
           layout: 'inline',
         }),
-        'mx-1 cursor-grab leading-snug select-none active:cursor-grabbing',
+        `mx-1 cursor-grab select-none active:cursor-grabbing`,
       )}
     >
       <ReferenceChipView

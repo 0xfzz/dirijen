@@ -27,7 +27,7 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
     <TranscriptBlockCard data-block="plan" className="bg-card/65 px-3.5 py-2.5">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <div className="min-w-0 truncate text-ui-sm font-medium">{block.title ?? 'Plan'}</div>
-        <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+        <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
           {`${completed}/${total}`}
         </span>
       </div>

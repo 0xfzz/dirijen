@@ -56,7 +56,7 @@ export function ImagePreview({ url, name, file, downloadUrl, mentionLabel }: Ima
       {...(mentionLabel ? { [MENTION_LABEL_ATTRIBUTE]: mentionLabel } : {})}
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
-        <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">{name}</span>
+        <span className="min-w-0 truncate text-ui-xs text-muted-foreground">{name}</span>
         <Button
           type="button"
           variant={fitToFrame ? 'secondary' : 'ghost'}

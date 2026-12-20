@@ -132,7 +132,7 @@ export function ModelPickerBody({
             aria-label="Refresh models"
             disabled={listing}
             onClick={onRefresh}
-            className="h-6 gap-1 px-2 text-ui-2xs text-muted-foreground hover:text-foreground"
+            className="h-6 gap-1 px-2 text-ui-xs text-muted-foreground hover:text-foreground"
           >
             <ArrowsClockwise size={12} className={listing ? 'animate-spin' : ''} aria-hidden="true" />
             <span>{listing ? 'Refreshing…' : 'Refresh'}</span>
@@ -141,8 +141,8 @@ export function ModelPickerBody({
       </div>
 
       {reported !== null && reported !== current ? (
-        <div className="text-ui-2xs text-muted-foreground">
-          Active: <span className="font-mono text-foreground">{reported}</span>
+        <div className="text-ui-xs text-muted-foreground">
+          Active: <span className="type-identifier text-foreground">{reported}</span>
         </div>
       ) : null}
 
@@ -273,7 +273,7 @@ export function ModelChip({
             <span aria-hidden="true" className="shrink-0 text-subtle-foreground @[480px]/thread:hidden">
               ·
             </span>
-            <span className="shrink-0 truncate text-ui-2xs font-normal text-muted-foreground @[480px]/thread:hidden">
+            <span className="shrink-0 truncate text-ui-xs font-normal text-muted-foreground @[480px]/thread:hidden">
               {effortLabel}
             </span>
           </>

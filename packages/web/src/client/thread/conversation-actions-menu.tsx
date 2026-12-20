@@ -275,7 +275,7 @@ export function ConversationActionsMenu({
                 splitCandidates.length > 0 ? (
                   compact ? (
                     <>
-                      <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                      <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
                         Add to pane…
                       </DropdownMenuLabel>
                       <SplitCandidateMenuItems
@@ -325,7 +325,7 @@ export function ConversationActionsMenu({
             <DropdownMenuSeparator />
             {compact ? (
               <>
-                <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">Export…</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-ui-xs text-muted-foreground">Export…</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => exp.load('json')}>
                   <span>JSON…</span>
                 </DropdownMenuItem>

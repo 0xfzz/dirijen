@@ -38,15 +38,12 @@ export function FactList({
           key={item.label}
           className={cn('flex items-center justify-between gap-3', compact ? 'px-2.5 py-1.5' : 'px-3 py-2')}
         >
-          <dt className={cn('shrink-0 text-muted-foreground', compact ? 'text-ui-2xs' : 'text-ui-xs')}>
-            {item.label}
-          </dt>
+          <dt className={cn('shrink-0 text-muted-foreground', 'type-caption')}>{item.label}</dt>
           <dd
             title={item.hint ?? item.value}
             className={cn(
               'flex min-w-0 items-center justify-end gap-1.5 text-right text-foreground',
-              compact ? 'text-ui-xs' : 'text-ui-sm',
-              item.mono !== false ? 'font-mono' : '',
+              item.mono !== false ? 'type-identifier' : compact ? 'type-caption' : 'type-body-secondary',
             )}
           >
             <span className="truncate">{item.value}</span>
@@ -84,7 +81,7 @@ export function InspectorSection({
   return (
     <section data-slot="inspector-section" className={cn('space-y-2', className)}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-ui-xs font-medium text-muted-foreground">{title}</h3>
+        <h3 className={cn('font-medium text-muted-foreground', 'type-caption')}>{title}</h3>
         {action}
       </div>
       {children}

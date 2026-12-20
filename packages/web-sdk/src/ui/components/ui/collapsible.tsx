@@ -59,7 +59,7 @@ const collapsibleTriggerVariants = cva(
     variants: {
       variant: {
         default: "",
-        subtle: "mb-1 text-ui-xs font-medium text-muted-foreground hover:text-foreground",
+        subtle: `mb-1 font-medium text-muted-foreground hover:text-foreground type-caption`,
       },
     },
     defaultVariants: { variant: "default" },

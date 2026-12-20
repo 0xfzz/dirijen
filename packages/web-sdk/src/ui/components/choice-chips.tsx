@@ -62,8 +62,8 @@ export function ChoiceChipGroup({
               'min-w-0 max-w-full shadow-none transition-[color,background-color,border-color,transform] coarse:before:-inset-y-1.5',
               tone === 'outline' ? 'border border-border' : 'border border-transparent',
               density === 'compact'
-                ? 'h-7 min-h-0 gap-1 px-2.5 py-0.5 text-ui-xs font-medium'
-                : 'h-8 min-h-0 gap-1.5 px-3 py-1 text-ui-sm font-medium coarse:h-9',
+                ? `h-7 min-h-0 gap-1 px-2.5 py-0.5 type-control-compact`
+                : `h-8 min-h-0 gap-1.5 px-3 py-1 coarse:h-9 type-control`,
               active
                 ? tone === 'outline'
                   ? 'border-brand bg-brand-soft text-foreground hover:bg-brand-soft/80'
@@ -85,7 +85,7 @@ export function ChoiceChipGroup({
               <Badge
                 variant={active ? 'outline' : 'secondary'}
                 size="sm"
-                className={cn('text-ui-xs', active && 'border-primary-foreground/30 text-primary-foreground')}
+                className={cn(active && 'border-primary-foreground/30 text-primary-foreground')}
               >
                 {item.badge}
               </Badge>

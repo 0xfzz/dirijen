@@ -50,7 +50,7 @@ export function PluginRecoveryCard({
       <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <WarningCircle size={15} className="shrink-0 text-warning" aria-hidden="true" />
-          <CardTitle className="truncate text-ui-sm">
+          <CardTitle className="truncate type-label">
             {pluginId !== undefined
               ? `Plugin "${pluginId}" failed to render`
               : "This plugin's display failed to render"}

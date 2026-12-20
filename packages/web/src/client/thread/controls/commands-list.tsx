@@ -25,7 +25,7 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-ui-xs font-medium text-muted-foreground">Commands</span>
-        <Badge variant="secondary" size="sm" className="font-mono">
+        <Badge variant="secondary" size="sm" mono>
           {commands.length}
         </Badge>
       </div>
@@ -55,11 +55,9 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
             <li key={command.name} className="group min-w-0 px-3 py-2">
               <div className="flex items-baseline justify-between gap-1.5">
                 <div className="flex min-w-0 items-baseline gap-1.5">
-                  <span className="min-w-0 truncate font-mono text-ui-xs font-medium text-foreground">
-                    /{command.name}
-                  </span>
+                  <span className="min-w-0 truncate type-identifier text-foreground">/{command.name}</span>
                   {command.input?.hint === undefined ? null : (
-                    <span className="truncate font-mono text-ui-2xs text-muted-foreground">
+                    <span className="truncate type-identifier text-muted-foreground">
                       {command.input.hint}
                     </span>
                   )}

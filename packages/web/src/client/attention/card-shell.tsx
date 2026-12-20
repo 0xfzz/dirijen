@@ -180,7 +180,7 @@ export function SafeText({
       data-untrusted="text"
       className={cn(
         'text-ui-sm whitespace-pre-wrap text-muted-foreground wrap-anywhere',
-        mono ? 'font-mono text-ui-xs' : '',
+        mono ? 'type-identifier' : '',
         className,
       )}
     >
@@ -207,10 +207,10 @@ function NativeDisclosure({ native }: { native: unknown }) {
     text = String(native);
   }
   return (
-    <Collapsible className="text-ui-2xs text-muted-foreground">
+    <Collapsible className="text-ui-xs text-muted-foreground">
       <CollapsibleTrigger
         variant="subtle"
-        className="group/trig mb-0 inline-flex items-center gap-1 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
+        className="group/trig mb-0 inline-flex items-center gap-1 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:min-h-11"
       >
         <CaretRight
           size={11}
@@ -224,7 +224,7 @@ function NativeDisclosure({ native }: { native: unknown }) {
           data-untrusted="text"
           data-no-swipe="true"
           tabIndex={0}
-          className="mt-1.5 max-h-48 overflow-auto overscroll-contain rounded-md bg-background/60 p-2 font-mono text-ui-2xs whitespace-pre-wrap wrap-anywhere"
+          className="mt-1.5 max-h-48 overflow-auto overscroll-contain rounded-md bg-background/60 p-2 type-code whitespace-pre-wrap wrap-anywhere"
         >
           {text}
         </pre>
@@ -282,9 +282,7 @@ export function AttentionFrame({
     >
       <div className="flex items-center gap-2 px-3.5 pt-3 pb-2">
         <AttentionKindIcon kind={request.kind} tone={tone} />
-        <h3 className="min-w-0 flex-1 text-ui-md leading-snug font-semibold text-foreground line-clamp-2">
-          {request.title}
-        </h3>
+        <h3 className="min-w-0 flex-1 type-body text-foreground line-clamp-2">{request.title}</h3>
         {seconds === null ? null : (
           <Badge
             variant={countdownSoon ? 'warning-subtle' : 'secondary'}
@@ -304,7 +302,7 @@ export function AttentionFrame({
         {request.meta?.command !== undefined ||
         request.meta?.path !== undefined ||
         request.meta?.tool !== undefined ? (
-          <div className="space-y-0.5 rounded-lg bg-code px-2.5 py-2 font-mono text-ui-xs">
+          <div className="space-y-0.5 rounded-lg bg-code px-2.5 py-2 type-code">
             {request.meta.command === undefined ? null : (
               <div className="flex items-start gap-1">
                 <div data-untrusted="text" className="min-w-0 flex-1 break-all text-foreground">
@@ -635,7 +633,7 @@ export function standardDecisions(request: AttentionRequest): DecisionSpec[] {
 export function BehaviourNote({ request }: { request: AttentionRequest }) {
   if (request.behaviour === 'turn-ending') {
     return (
-      <p className="text-ui-2xs text-foreground">
+      <p className="text-ui-xs text-foreground">
         The agent has finished this turn.{' '}
         <strong className="font-medium">Your answer starts the next turn</strong> — it does not resume this
         one.
@@ -643,7 +641,7 @@ export function BehaviourNote({ request }: { request: AttentionRequest }) {
     );
   }
   return (
-    <p className="text-ui-2xs text-muted-foreground">
+    <p className="text-ui-xs text-muted-foreground">
       The turn is paused here. Your answer resumes it in place.
     </p>
   );
@@ -655,7 +653,7 @@ export function BehaviourNote({ request }: { request: AttentionRequest }) {
  */
 export function NoAnswerNote({ request }: { request: AttentionRequest }) {
   return (
-    <p className="text-ui-2xs text-muted-foreground">
+    <p className="text-ui-xs text-muted-foreground">
       If nobody answers, this is <strong className="font-medium text-foreground">denied by default</strong> —
       the turn's timeout bounds the wait, so it never hangs.
       {request.canDefer ? ' You can also defer — the turn carries on without a decision.' : ''}
@@ -669,14 +667,14 @@ export function ExpiryNote({ request }: { request: AttentionRequest; now?: numbe
   if (request.expiresAt === undefined) return null;
   if (expired) {
     return (
-      <p className="text-ui-2xs text-destructive">
+      <p className="text-ui-xs text-destructive">
         This request expired before it was answered — it is denied by default.
       </p>
     );
   }
   if (seconds === null) return null;
   return (
-    <p className={cn('text-ui-2xs', seconds < 15 ? 'font-medium text-warning' : 'text-muted-foreground')}>
+    <p className={cn('text-ui-xs', seconds < 15 ? 'font-medium text-warning' : 'text-muted-foreground')}>
       Expires in {formatRemaining(seconds)}.
     </p>
   );
@@ -707,11 +705,11 @@ export function CardLifecycleFooter({ request }: { request: AttentionRequest; no
         </Badge>
       ) : null}
       {expired ? (
-        <span className="text-ui-2xs font-medium text-destructive">Expired — denied by default</span>
+        <span className="text-ui-xs font-medium text-destructive">Expired — denied by default</span>
       ) : seconds === null ? null : (
         <span
           className={cn(
-            'text-ui-2xs tabular-nums',
+            'text-ui-xs tabular-nums',
             seconds < 15 ? 'font-medium text-warning' : 'text-muted-foreground',
           )}
         >
@@ -746,7 +744,7 @@ export function InformationOnlyCard({
           ))}
         </div>
       )}
-      <p className="text-ui-2xs text-foreground">
+      <p className="text-ui-xs text-foreground">
         This harness has no structured ask/answer channel
         {gates.known ? ' (adapter.attention.structured is false)' : ''}, so this is shown for information only
         — there is nothing here to answer.

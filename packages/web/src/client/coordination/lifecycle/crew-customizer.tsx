@@ -80,7 +80,7 @@ export const DEFAULT_ROLE_MASCOT_TARGETS: readonly CrewMascotTarget[] = [
 function PreferenceRow({ label, children }: { readonly label: string; readonly children: React.ReactNode }) {
   return (
     <div className="space-y-1">
-      <span className="block text-ui-2xs font-medium text-muted-foreground">{label}</span>
+      <span className="block text-ui-xs font-medium text-muted-foreground">{label}</span>
       <div className="min-w-0">{children}</div>
     </div>
   );
@@ -168,7 +168,7 @@ export function CrewPreferencesForm({
                 hide();
                 onRequestClose?.();
               }}
-              className="h-7 gap-1 px-2 text-ui-2xs"
+              className="h-7 gap-1 px-2 text-ui-xs"
             >
               <EyeSlash size={12} aria-hidden="true" />
               <span>Hide</span>
@@ -180,7 +180,7 @@ export function CrewPreferencesForm({
               size="xs"
               data-ui="crew-quick-show"
               onClick={() => setCrewStripVisible(true)}
-              className="h-7 gap-1 px-2 text-ui-2xs"
+              className="h-7 gap-1 px-2 text-ui-xs"
             >
               <Eye size={12} aria-hidden="true" />
               <span>Show</span>
@@ -247,7 +247,7 @@ export function CrewPreferencesForm({
           >
             Show agent strip
           </Label>
-          <p className="m-0 text-ui-2xs leading-ui-tight text-muted-foreground">
+          <p className="m-0 type-caption text-muted-foreground">
             Display animated status for active agents above the composer or header. Hiding this never stops
             running agents — full details always stay in the Agents sidebar.
           </p>
@@ -355,7 +355,7 @@ export function CrewPreferencesForm({
       ) : (
         <p
           data-ui="crew-hidden-hint"
-          className="m-0 rounded-lg border border-dashed border-border px-2.5 py-2 text-ui-2xs text-muted-foreground"
+          className="m-0 rounded-lg border border-dashed border-border px-2.5 py-2 text-ui-xs text-muted-foreground"
         >
           Agent strip is hidden. Show it again above to adjust view, placement, scene, motion, labels, and
           when-done behavior.
@@ -451,7 +451,7 @@ export function CrewMascotDialog({ open, onOpenChange, targets }: CrewMascotDial
                   <div key={target.id} className="flex items-center justify-between gap-3 px-2.5 py-1.5">
                     <div className="min-w-0">
                       <div className="truncate text-ui-xs font-medium text-foreground">{target.label}</div>
-                      <div className="truncate text-ui-2xs text-muted-foreground">{target.roleLabel}</div>
+                      <div className="truncate text-ui-xs text-muted-foreground">{target.roleLabel}</div>
                     </div>
                     <AgentAvatarCustomizer
                       id={target.avatarId}
@@ -464,9 +464,7 @@ export function CrewMascotDialog({ open, onOpenChange, targets }: CrewMascotDial
               </ListFrame>
             ) : null}
             <div className="space-y-1.5">
-              <div className="text-ui-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Role defaults
-              </div>
+              <div className="type-overline text-muted-foreground">Role defaults</div>
               <ListFrame>
                 {resolvedRoleTargets.map((target) => (
                   <div
@@ -475,7 +473,7 @@ export function CrewMascotDialog({ open, onOpenChange, targets }: CrewMascotDial
                   >
                     <div className="min-w-0">
                       <div className="truncate text-ui-xs font-medium text-foreground">{target.label}</div>
-                      <div className="truncate text-ui-2xs text-muted-foreground">{target.roleLabel}</div>
+                      <div className="truncate text-ui-xs text-muted-foreground">{target.roleLabel}</div>
                     </div>
                     <AgentAvatarCustomizer
                       id={target.avatarId}
@@ -536,7 +534,7 @@ export function CrewResetDefaultsButton() {
       variant="ghost"
       size="xs"
       data-ui="settings-crew-reset"
-      className="h-7 gap-1 px-2 text-ui-2xs"
+      className="h-7 gap-1 px-2 text-ui-xs"
       onClick={() => resetCrewPreferences()}
     >
       <ArrowCounterClockwise size={11} aria-hidden="true" />

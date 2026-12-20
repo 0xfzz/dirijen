@@ -70,12 +70,7 @@ export function ComposerTargetStrip({
                     : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
                 )}
               >
-                <span
-                  className={cn(
-                    'font-mono tabular-nums',
-                    isTarget ? 'text-brand' : 'text-muted-foreground/75',
-                  )}
-                >
+                <span className={cn('tabular-nums', isTarget ? 'text-brand' : 'text-muted-foreground/75')}>
                   {idx + 1}
                 </span>
                 <span className="truncate">{pane.title}</span>
@@ -94,7 +89,7 @@ export function ComposerTargetStrip({
               data-ui="composer-target-trigger"
               className="h-7 min-w-0 max-w-52 gap-1 rounded-md bg-background px-2 text-ui-xs font-medium text-foreground shadow-elev-1 touch-or-compact:h-9"
             >
-              <span className="shrink-0 font-mono text-brand tabular-nums">{activeIndex + 1}</span>
+              <span className="shrink-0 text-brand tabular-nums">{activeIndex + 1}</span>
               <span className="min-w-0 truncate">{active.title}</span>
               <CaretDown size={11} className="shrink-0 text-muted-foreground" aria-hidden="true" />
             </Button>
@@ -118,7 +113,7 @@ export function ComposerTargetStrip({
                   data-target-session-id={pane.session.id}
                   onSelect={() => onSelectTarget(pane.session.id)}
                 >
-                  <span className="w-3 shrink-0 font-mono text-ui-2xs text-muted-foreground tabular-nums">
+                  <span className="w-3 shrink-0 text-ui-xs text-muted-foreground tabular-nums">
                     {idx + 1}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{pane.title}</span>

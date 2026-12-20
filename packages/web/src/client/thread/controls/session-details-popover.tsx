@@ -81,7 +81,7 @@ export function SessionDetailsPopover({
             <div className="flex items-center gap-2">
               <HarnessGlyph adapterId={session.adapterId} size={15} className="shrink-0" />
               <span className="text-ui-sm font-semibold text-foreground">Session details</span>
-              <span className="min-w-0 flex-1 truncate text-right text-ui-2xs text-muted-foreground">
+              <span className="min-w-0 flex-1 truncate text-right text-ui-xs text-muted-foreground">
                 {adapter?.name ?? session.adapterId}
               </span>
             </div>

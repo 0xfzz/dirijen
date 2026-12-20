@@ -23,7 +23,7 @@ function renderWithTruncationBanner(truncated: boolean, children: ReactNode): Re
     <div className="flex min-h-0 flex-1 flex-col">
       {truncated ? (
         <Alert variant="warning" size="strip">
-          <AlertDescription className="text-ui-2xs">File is large; showing the first 2 MiB.</AlertDescription>
+          <AlertDescription className="text-ui-xs">File is large; showing the first 2 MiB.</AlertDescription>
         </Alert>
       ) : null}
       {children}

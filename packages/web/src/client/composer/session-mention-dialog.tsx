@@ -300,7 +300,7 @@ function SessionMentionPanel({
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-ui-xs font-medium text-foreground">{label}</span>
-                        <span className="block truncate font-mono text-ui-2xs text-muted-foreground">
+                        <span className="block truncate type-identifier text-muted-foreground">
                           {displayId}
                           {subDetail !== '' ? ` · ${subDetail}` : ''}
                         </span>
@@ -324,7 +324,7 @@ function SessionMentionPanel({
                           </Badge>
                         ) : null}
                       </span>
-                      {age !== '' ? <span className="text-ui-2xs text-muted-foreground">{age}</span> : null}
+                      {age !== '' ? <span className="text-ui-xs text-muted-foreground">{age}</span> : null}
                     </span>
                   </Button>
                 </div>

@@ -194,10 +194,7 @@ export function RollbackControl({
           disabled={busy || !hasTurns}
           aria-label="Confirm the rollback"
         />
-        <Label
-          htmlFor={confirmId}
-          className="cursor-pointer text-ui-xs font-normal leading-snug text-muted-foreground"
-        >
+        <Label htmlFor={confirmId} className="cursor-pointer type-caption text-muted-foreground">
           {`Discard this turn and every later one from the conversation${
             chosenLabel === null ? '' : ` (“${chosenLabel}”)`
           }.`}

@@ -46,12 +46,13 @@ export function OptionListItem({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="truncate text-ui-sm touch-or-compact:text-ui-md">{label}</div>
+        <div className="truncate touch-or-compact:text-ui-md">{label}</div>
         {description === undefined ? null : (
           <div
             className={cn(
-              'text-ui-xs font-normal text-muted-foreground',
-              descriptionMono ? 'truncate font-mono' : 'line-clamp-2',
+              'text-muted-foreground',
+              descriptionMono ? 'type-identifier' : 'type-caption',
+              descriptionMono ? 'truncate' : 'line-clamp-2',
             )}
           >
             {description}

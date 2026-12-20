@@ -219,7 +219,7 @@ export function PaneDialog({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-ui-xs">
                   <span className="font-medium text-foreground">Grid template</span>
-                  <span className="text-ui-2xs text-muted-foreground">
+                  <span className="text-ui-xs text-muted-foreground">
                     {`${selectedSpec?.label ?? template} · ${selectedSpec?.slotCount ?? 2} slots`}
                   </span>
                 </div>
@@ -244,7 +244,7 @@ export function PaneDialog({
                         )}
                       >
                         <PaneTemplatePreview template={item.id} size="md" className="shrink-0" />
-                        <span className="min-w-0 truncate text-left text-ui-2xs font-medium">
+                        <span className="min-w-0 truncate text-left text-ui-xs font-medium">
                           {item.shortLabel}
                         </span>
                       </Button>

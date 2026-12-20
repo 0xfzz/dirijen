@@ -91,7 +91,7 @@ export function ThreadEmptyCanvas({
         <Slot id="transcript.empty.starters" context={{ session, dirtyCount, busy }} />
       </div>
 
-      <div className="flex items-center gap-2 text-ui-2xs text-muted-foreground/80 max-compact:hidden">
+      <div className="flex items-center gap-2 text-ui-xs text-muted-foreground/80 max-compact:hidden">
         <span className="inline-flex items-center gap-1">
           <Kbd>@</Kbd>
           <span>mention file</span>

@@ -88,7 +88,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <FileArchive size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <Badge variant="secondary" size="xs" mono className="uppercase tracking-wider">
+        <Badge variant="secondary" size="xs" mono className="type-overline">
           {archive.format}
         </Badge>
         <Badge variant="outline" size="xs" className="tabular-nums">
@@ -108,7 +108,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
 
       {archive.truncated ? (
         <Alert variant="warning" size="strip">
-          <AlertDescription className="text-ui-2xs">
+          <AlertDescription className="text-ui-xs">
             Archive listing truncated for safety (showing initial entries).
           </AlertDescription>
         </Alert>
@@ -127,7 +127,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
           ) : (
             <div className="overflow-x-auto rounded-lg border border-border bg-card">
               <table className="w-full border-collapse text-left text-ui-xs">
-                <thead className="sticky top-0 z-10 border-b border-border bg-muted text-ui-2xs uppercase tracking-wider text-muted-foreground">
+                <thead className="sticky top-0 z-10 border-b border-border bg-muted type-overline text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 font-medium">Entry</th>
                     <th className="px-3 py-2 text-right font-medium">Size</th>
@@ -142,7 +142,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
                       key={`${entry.path}:${entry.size}:${entry.isDirectory ? 'd' : 'f'}`}
                       className="hover:bg-muted/30"
                     >
-                      <td className="max-w-50 px-3 py-1.5 font-mono text-ui-xs text-foreground @[28rem]/inspector:max-w-none">
+                      <td className="max-w-50 px-3 py-1.5 type-identifier text-foreground @[28rem]/inspector:max-w-none">
                         <div className="flex items-center gap-2 truncate">
                           {entry.isDirectory ? (
                             <Folder size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />

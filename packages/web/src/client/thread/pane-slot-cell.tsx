@@ -71,9 +71,7 @@ export function EmptyPaneSlot({
             className={cn('my-auto flex w-full max-w-xs flex-col select-none', compact ? 'gap-1.5' : 'gap-2')}
           >
             <div className="flex items-center gap-1.5 px-2">
-              <span className="font-mono text-ui-2xs text-muted-foreground/70 tabular-nums">
-                {`${slotIndex + 1}`}
-              </span>
+              <span className="text-ui-xs text-muted-foreground/70 tabular-nums">{`${slotIndex + 1}`}</span>
               <span className="truncate text-ui-xs font-medium text-muted-foreground">Open conversation</span>
             </div>
 
@@ -95,7 +93,7 @@ export function EmptyPaneSlot({
                       </span>
                       <span
                         title={`Harness id: ${candidate.adapterId}`}
-                        className="inline-flex shrink-0 items-center gap-1 text-ui-2xs text-muted-foreground/70"
+                        className="inline-flex shrink-0 items-center gap-1 text-ui-xs text-muted-foreground/70"
                       >
                         <HarnessLabel adapterId={candidate.adapterId} size={12} />
                       </span>
@@ -130,7 +128,7 @@ export function EmptyPaneSlot({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="center" className="max-h-72 w-72 popover-max-w overflow-y-auto">
-                <DropdownMenuLabel className="text-ui-2xs text-muted-foreground">
+                <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
                   {`Assign conversation to Slot ${slotIndex + 1}`}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
@@ -153,7 +151,7 @@ export function EmptyPaneSlot({
             </DropdownMenu>
 
             {compact ? null : (
-              <p className="m-0 px-2 text-ui-2xs text-muted-foreground/60">Or drag a chat from the sidebar</p>
+              <p className="m-0 px-2 text-ui-xs text-muted-foreground/60">Or drag a chat from the sidebar</p>
             )}
           </div>
         </section>

@@ -76,7 +76,7 @@ export function ExtensionRow({
                   data-ui="extension-toggle-settings"
                   aria-expanded={openSection === 'settings'}
                   onClick={() => toggleSection('settings')}
-                  className="h-5 gap-1 px-1.5 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-7 touch-or-compact:text-ui-xs"
+                  className="h-5 gap-1 px-1.5 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-7 touch-or-compact:text-ui-xs"
                 >
                   <SlidersHorizontal size={11} aria-hidden="true" />
                   <span>{settingsLabel}</span>
@@ -90,7 +90,7 @@ export function ExtensionRow({
                   data-ui="extension-toggle-info"
                   aria-expanded={openSection === 'info'}
                   onClick={() => toggleSection('info')}
-                  className="h-5 gap-0.5 px-1.5 text-ui-2xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-7 touch-or-compact:text-ui-xs"
+                  className="h-5 gap-0.5 px-1.5 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-7 touch-or-compact:text-ui-xs"
                 >
                   <CaretRight
                     size={11}

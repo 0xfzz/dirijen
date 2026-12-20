@@ -304,33 +304,33 @@ function DelegateSessionPanel({
                       <span className="block truncate text-ui-xs font-medium text-foreground">
                         {candidate.title}
                       </span>
-                      <span className="block truncate text-ui-2xs text-muted-foreground">
+                      <span className="block truncate text-ui-xs text-muted-foreground">
                         {[folder, age].filter(Boolean).join(' · ') || candidate.session.id}
                       </span>
                       {candidate.disabled && candidate.reason !== undefined ? (
-                        <span className="block truncate text-ui-2xs text-warning">{candidate.reason}</span>
+                        <span className="block truncate text-ui-xs text-warning">{candidate.reason}</span>
                       ) : null}
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className="flex shrink-0 items-center gap-1">
                       {candidate.attached ? (
-                        <Badge variant="outline" size="sm" className="text-ui-2xs">
+                        <Badge variant="outline" size="sm" className="text-ui-xs">
                           Attached
                         </Badge>
                       ) : null}
                       {candidate.otherRun ? (
-                        <Badge variant="outline" size="sm" className="text-ui-2xs text-warning">
+                        <Badge variant="outline" size="sm" className="text-ui-xs text-warning">
                           Other run
                         </Badge>
                       ) : null}
                       {candidate.current ? (
-                        <Badge variant="outline" size="sm" className="text-ui-2xs text-muted-foreground">
+                        <Badge variant="outline" size="sm" className="text-ui-xs text-muted-foreground">
                           Current chat
                         </Badge>
                       ) : null}
                     </span>
-                    <span className="max-w-28 truncate text-ui-2xs text-muted-foreground">
+                    <span className="max-w-28 truncate text-ui-xs text-muted-foreground">
                       {candidate.session.adapterId}
                     </span>
                   </span>

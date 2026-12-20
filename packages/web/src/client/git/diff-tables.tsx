@@ -100,7 +100,7 @@ function DiffLineButton({
   return (
     <div
       className={cn(
-        'flex h-auto min-h-0 w-full items-stretch justify-start gap-0 text-left font-mono text-ui-xs font-normal leading-5 whitespace-normal',
+        `flex h-auto min-h-0 w-full items-stretch justify-start gap-0 text-left type-code whitespace-normal`,
         variant === 'split' && 'min-w-0 overflow-hidden',
         rowToneCls,
       )}
@@ -120,14 +120,14 @@ function DiffLineButton({
           if (event.button === 0) event.preventDefault();
         }}
         onClick={(event) => onRowClick(row.key, event)}
-        className="h-auto min-h-0 w-10 shrink-0 justify-end rounded-none self-stretch border-r border-border-subtle px-0 py-0 pr-2 text-right font-mono text-ui-2xs font-normal leading-5 tabular-nums text-subtle-foreground select-none hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/80 coarse:before:-inset-y-0 coarse:before:inset-x-0 touch-or-compact:w-11 touch-or-compact:py-0.5"
+        className="h-auto min-h-0 w-10 shrink-0 justify-end rounded-none self-stretch border-r border-border-subtle px-0 py-0 pr-2 text-right type-code tabular-nums text-subtle-foreground select-none hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/80 coarse:before:-inset-y-0 coarse:before:inset-x-0 touch-or-compact:w-11 touch-or-compact:py-0.5"
       >
         {lineNumber ?? '\u00a0'}
       </Button>
       <span
         className={cn(
           variant === 'unified' ? 'w-5' : 'w-4',
-          'shrink-0 self-stretch text-center font-semibold leading-5 select-none',
+          `shrink-0 self-stretch text-center type-code select-none`,
           markerCls,
         )}
       >
@@ -135,7 +135,7 @@ function DiffLineButton({
       </span>
       <span
         className={cn(
-          'min-w-0 flex-1 leading-5 text-foreground select-text',
+          `min-w-0 flex-1 type-code text-foreground select-text`,
           variant === 'unified' ? 'pr-3' : 'pr-2',
           wrap
             ? 'whitespace-pre-wrap break-words'
@@ -169,7 +169,7 @@ export function UnifiedDiffTable({
   onRowClick,
 }: UnifiedDiffTableProps) {
   return (
-    <div data-no-swipe="true" className={cn('font-mono text-ui-xs leading-5', wrap ? 'w-full' : 'min-w-max')}>
+    <div data-no-swipe="true" className={cn(`type-code`, wrap ? 'w-full' : 'min-w-max')}>
       {rows.map((row) => {
         const lineNumber =
           row.kind === 'removed' ? (row.oldLine ?? row.newLine) : (row.newLine ?? row.oldLine);
@@ -244,9 +244,9 @@ export function SplitDiffTable({
       ref={containerRef}
       data-no-swipe="true"
       style={gridStyle}
-      className="divide-y divide-border/20 font-mono text-ui-xs leading-5"
+      className="divide-y divide-border/20 type-code"
     >
-      <div className="relative grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border-subtle border-b border-border bg-muted/35 font-sans text-ui-2xs font-medium text-muted-foreground select-none">
+      <div className="relative grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border-subtle border-b border-border bg-muted/35 type-caption text-muted-foreground select-none">
         <div className="truncate px-2.5 py-1">Original</div>
         <div className="truncate px-2.5 py-1">Modified</div>
         <Separator
@@ -401,7 +401,7 @@ export function GitDiffHeader({
           <div className="truncate text-ui-sm font-semibold text-foreground" title={file.path}>
             {gitFileName(file.path)}
           </div>
-          <div className="flex items-center gap-2 font-mono text-ui-2xs text-muted-foreground">
+          <div className="flex items-center gap-2 type-identifier text-muted-foreground">
             <span className="truncate" title={file.path}>
               {file.oldPath
                 ? `${formatMiddlePath(file.oldPath, 24)} → ${formatMiddlePath(file.path, 24)}`

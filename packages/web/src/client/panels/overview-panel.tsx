@@ -152,7 +152,7 @@ export function OverviewPanel({
                     <span className="w-full truncate text-ui-sm font-medium text-foreground">
                       {request.title}
                     </span>
-                    <span className="flex items-center gap-1.5 text-ui-2xs text-muted-foreground">
+                    <span className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
                       <AttentionKindIcon kind={request.kind} size={14} />
                       {kindLabel(request.kind)}
                     </span>

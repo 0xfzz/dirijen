@@ -23,7 +23,7 @@ export function SubagentBlockView({ block }: { block: SubagentBlock }) {
       <StatusGlyph tone={status.tone} pulse={isRunning} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-ui-sm font-medium">{block.title ?? 'Helper agent'}</div>
-        <div className="truncate font-mono text-ui-2xs text-muted-foreground">{block.agentId}</div>
+        <div className="truncate type-identifier text-muted-foreground">{block.agentId}</div>
       </div>
       <StatusBadge tone={status.tone} size="sm" pulse={isRunning} className="shrink-0">
         {status.label}

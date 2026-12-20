@@ -701,6 +701,42 @@ test('browser e2e: component gallery covers all primitives and accessibility lan
       { label: 'UI Component Gallery root rendered' },
     );
 
+    const typography = await browser.evaluate<{
+      bodyFamily: string;
+      bodySize: string;
+      bodyLineHeight: string;
+      captionSize: string;
+      identifierFamily: string;
+      codeSize: string;
+      kbdSize: string;
+      overlineTransform: string;
+    }>(`(() => {
+      const style = (role) => {
+        const el = document.querySelector('[data-typography-role="' + role + '"]');
+        return el === null ? null : getComputedStyle(el);
+      };
+      const body = getComputedStyle(document.body);
+      return {
+        bodyFamily: body.fontFamily,
+        bodySize: style('body')?.fontSize ?? '',
+        bodyLineHeight: style('body')?.lineHeight ?? '',
+        captionSize: style('caption')?.fontSize ?? '',
+        identifierFamily: style('identifier')?.fontFamily ?? '',
+        codeSize: style('code')?.fontSize ?? '',
+        kbdSize: style('kbd')?.fontSize ?? '',
+        overlineTransform: style('overline')?.textTransform ?? '',
+      };
+    })()`);
+    assert.match(typography.bodyFamily, /system-ui/);
+    assert.doesNotMatch(typography.bodyFamily, /Noto Sans/);
+    assert.equal(typography.bodySize, '14px');
+    assert.equal(typography.bodyLineHeight, '21px');
+    assert.equal(typography.captionSize, '12px');
+    assert.match(typography.identifierFamily, /mono/i);
+    assert.equal(typography.codeSize, '12px');
+    assert.equal(typography.kbdSize, '11px');
+    assert.equal(typography.overlineTransform, 'uppercase');
+
     await browser.clickButtonByText('Open Popover');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),

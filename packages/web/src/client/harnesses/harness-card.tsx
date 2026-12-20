@@ -200,7 +200,7 @@ export function HarnessCard({
             )
           }
           infoContent={
-            <div className="space-y-2 text-ui-2xs text-muted-foreground">
+            <div className="space-y-2 text-ui-xs text-muted-foreground">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>Source: {harness.source}</span>
                 <span>Tier: {harness.adapterInfo?.tier ?? '—'}</span>
@@ -232,7 +232,7 @@ export function HarnessCard({
                   : null}
                 {probe?.installed === false ? <span>Not installed: {probe.reason}</span> : null}
               </div>
-              <p className="break-all font-mono text-ui-2xs">{harness.sourcePath}</p>
+              <p className="break-all type-identifier">{harness.sourcePath}</p>
               {harness.adapterInfo ? (
                 <div className="flex flex-wrap items-center gap-1">
                   {Object.entries(harness.adapterInfo.capabilities)

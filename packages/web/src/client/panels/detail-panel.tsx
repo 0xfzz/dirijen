@@ -114,7 +114,7 @@ export function DetailPanel({
             aria-label={entryBadge > 0 ? `${entry.title} (${entryBadge} waiting)` : entry.title}
             badge={
               entryBadge > 0 ? (
-                <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-2xs">
+                <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-xs">
                   {entryBadge}
                 </Badge>
               ) : undefined

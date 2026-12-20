@@ -209,7 +209,7 @@ export function ZoomToolbarControls({ zoom, className }: ZoomToolbarControlsProp
           title="Zoom level"
           data-ui="file-preview-zoom"
           className={cn(
-            'shrink-0 gap-1 font-mono text-ui-2xs tabular-nums text-muted-foreground hover:text-foreground',
+            `shrink-0 gap-1 text-ui-xs tabular-nums text-muted-foreground hover:text-foreground`,
             zoom.canReset ? 'text-foreground' : '',
             className,
           )}
@@ -237,7 +237,7 @@ export function ZoomToolbarControls({ zoom, className }: ZoomToolbarControlsProp
           const active = Math.abs(zoom.scale - preset) <= 0.01;
           return (
             <DropdownMenuItem key={preset} onSelect={() => zoom.setScale(preset)}>
-              <span className="flex-1 font-mono text-ui-xs tabular-nums">{`${Math.round(preset * 100)}%`}</span>
+              <span className="flex-1 text-ui-xs tabular-nums">{`${Math.round(preset * 100)}%`}</span>
               {active ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
             </DropdownMenuItem>
           );

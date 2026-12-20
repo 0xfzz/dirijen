@@ -44,7 +44,7 @@ export function MarkdownPreview({
           ]}
         />
         <div className="flex items-center gap-2">
-          <span className="hidden compact:inline text-ui-2xs text-muted-foreground">
+          <span className="hidden compact:inline text-ui-xs text-muted-foreground">
             {mode === 'rendered'
               ? 'Highlight text to mention'
               : 'Select lines or drag line numbers to mention'}

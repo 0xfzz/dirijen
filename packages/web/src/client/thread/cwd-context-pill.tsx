@@ -60,7 +60,7 @@ export function SessionCwdContextBarView({
   return (
     <div
       data-ui="session-cwd-context"
-      className="flex min-w-0 max-w-full items-center gap-1.5 text-ui-2xs text-muted-foreground"
+      className="flex min-w-0 max-w-full items-center gap-1.5 text-ui-xs text-muted-foreground"
     >
       <Button
         type="button"
@@ -69,7 +69,7 @@ export function SessionCwdContextBarView({
         data-ui="session-cwd-path"
         onClick={() => copyText(cwd, 'folder path')}
         title={`Copy folder path: ${cwd}`}
-        className="min-w-8 shrink justify-start gap-1 overflow-hidden font-mono font-normal text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+        className="min-w-8 shrink justify-start gap-1 overflow-hidden type-identifier text-muted-foreground hover:bg-muted/50 hover:text-foreground"
       >
         <FolderSimple size={11} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
         <span className="min-w-0 truncate">{folderName(cwd)}</span>
@@ -97,7 +97,7 @@ export function SessionCwdContextBarView({
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                className="min-w-0 max-w-11/20 shrink justify-start gap-1 overflow-hidden bg-muted/45 px-1.5 font-mono font-normal text-foreground/90 hover:bg-muted/80 hover:text-foreground"
+                className="min-w-0 max-w-11/20 shrink justify-start gap-1 overflow-hidden bg-muted/45 px-1.5 type-identifier text-foreground/90 hover:bg-muted/80 hover:text-foreground"
               >
                 <GitBranch size={11} className="shrink-0 text-brand" aria-hidden="true" />
                 <span className="min-w-8 max-w-full shrink truncate font-medium">{branchLabel}</span>
@@ -123,7 +123,7 @@ export function SessionCwdContextBarView({
                     {shaToken !== undefined ? (
                       <span
                         data-ui="session-git-sha"
-                        className="hidden shrink-0 font-mono text-muted-foreground @[640px]/thread:inline short-landscape:hidden"
+                        className="hidden shrink-0 type-identifier text-muted-foreground @[640px]/thread:inline short-landscape:hidden"
                       >
                         {shaToken}
                       </span>

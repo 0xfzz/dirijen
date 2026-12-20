@@ -161,17 +161,15 @@ export function RunView({
   const treeColumn = (
     <div className="flex min-h-0 flex-col border-b border-border @[36rem]/inspector:border-r @[36rem]/inspector:border-b-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-        <span className="text-ui-2xs font-semibold tracking-wider text-muted-foreground uppercase">
-          {`AGENTS · ${run.participants.length}`}
-        </span>
+        <span className="type-overline text-muted-foreground">{`AGENTS · ${run.participants.length}`}</span>
         {runningCount > 0 ? (
-          <span className="inline-flex items-center gap-1 text-ui-2xs text-info">
+          <span className="inline-flex items-center gap-1 text-ui-xs text-info">
             <StatusDot tone="info" size="xs" />
             {`${runningCount} running`}
           </span>
         ) : null}
         {blockedCount > 0 ? (
-          <span className="inline-flex items-center gap-1 text-ui-2xs text-warning">
+          <span className="inline-flex items-center gap-1 text-ui-xs text-warning">
             <StatusDot tone="warning" size="xs" />
             {`${blockedCount} blocked`}
           </span>
@@ -189,7 +187,7 @@ export function RunView({
               {needsYou.length}
             </Badge>
           </div>
-          <span className="min-w-0 truncate text-ui-2xs text-muted-foreground">
+          <span className="min-w-0 truncate text-ui-xs text-muted-foreground">
             {`${participantLabel(needsYou[0]?.from ?? '', byAddress)}: ${needsYou[0]?.body ?? ''}`}
           </span>
           <Button
@@ -359,7 +357,7 @@ export function RunView({
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {run.run?.kind !== undefined ? (
-            <Badge variant="secondary" size="sm" className="shrink-0 text-ui-2xs">
+            <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs">
               {run.run.kind}
             </Badge>
           ) : null}
@@ -367,12 +365,12 @@ export function RunView({
             {run.run?.title?.trim() || sessionTitle?.trim() || 'Active coordination run'}
           </span>
           {run.run !== null ? (
-            <Badge variant="outline" size="sm" className="shrink-0 text-ui-2xs">
+            <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs">
               {run.run.state}
             </Badge>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-2 text-ui-2xs text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-2 text-ui-xs text-muted-foreground">
           {run.caps?.maxTotalTurns !== undefined ? (
             <span className="tabular-nums">{`Turns ${totalTurns}/${run.caps.maxTotalTurns}`}</span>
           ) : totalTurns > 0 ? (

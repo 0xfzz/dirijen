@@ -135,7 +135,7 @@ export function WorkspaceGroupSection({
           <div className="relative flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9">
             <span
               className={cn(
-                'pointer-events-none absolute right-0.5 text-ui-2xs text-muted-foreground tabular-nums transition-opacity',
+                'pointer-events-none absolute right-0.5 text-ui-xs text-muted-foreground tabular-nums transition-opacity',
                 hasActions
                   ? 'touch-or-compact:hidden group-hover/ws-header:opacity-0 group-focus-within/ws-header:opacity-0'
                   : '',
@@ -301,7 +301,7 @@ export function WorkspaceGroupSection({
             <span>New chat</span>
           </Button>
         ) : (
-          <div className="px-2 py-1 text-ui-2xs text-muted-foreground">No conversations yet</div>
+          <div className="px-2 py-1 text-ui-xs text-muted-foreground">No conversations yet</div>
         )}
       </CollapsibleContent>
     </Collapsible>

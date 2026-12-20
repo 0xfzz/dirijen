@@ -280,7 +280,7 @@ export function StateView({
                         aria-expanded={expanded}
                         aria-label={`${expanded ? 'Collapse' : 'Expand'} ${entry.key}`}
                         onClick={() => toggleExpanded(entry.key)}
-                        className="h-6 min-h-6 min-w-0 gap-1 truncate px-1 py-0.5 text-left font-mono text-ui-xs font-semibold text-foreground hover:bg-muted/40 touch-or-compact:min-h-9"
+                        className="h-6 min-h-6 min-w-0 gap-1 truncate px-1 py-0.5 text-left type-identifier text-foreground hover:bg-muted/40 touch-or-compact:min-h-9"
                         title={entry.key}
                       >
                         <CaretRight
@@ -293,11 +293,7 @@ export function StateView({
                         />
                         <span className="truncate">{entry.key}</span>
                       </Button>
-                      <Badge
-                        variant="outline"
-                        size="sm"
-                        className="shrink-0 font-mono text-ui-2xs tabular-nums"
-                      >
+                      <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs tabular-nums" mono>
                         {`v${entry.version}`}
                       </Badge>
                     </div>
@@ -335,7 +331,7 @@ export function StateView({
                       </Button>
                     </div>
                   </div>
-                  <div className="mt-1 flex min-w-0 items-center gap-1.5 pl-4 text-ui-2xs text-muted-foreground">
+                  <div className="mt-1 flex min-w-0 items-center gap-1.5 pl-4 text-ui-xs text-muted-foreground">
                     {expanded ? null : (
                       <>
                         <DisplayTarget
@@ -348,7 +344,7 @@ export function StateView({
                             context: { compact: true },
                           }}
                           fallback={
-                            <span className="min-w-0 truncate font-mono">
+                            <span className="min-w-0 truncate type-identifier">
                               {formatEntryValue(entry.value, false)}
                             </span>
                           }
@@ -367,7 +363,7 @@ export function StateView({
                       onClick={() => {
                         if (updater !== undefined) onOpenAgent?.(updater);
                       }}
-                      className="h-5 min-h-0 min-w-0 truncate px-1 py-0 text-ui-2xs text-muted-foreground hover:text-foreground disabled:opacity-100 touch-or-compact:min-h-9"
+                      className="h-5 min-h-0 min-w-0 truncate px-1 py-0 text-ui-xs text-muted-foreground hover:text-foreground disabled:opacity-100 touch-or-compact:min-h-9"
                       title={entry.updatedBy}
                     >
                       {updaterLabel}
@@ -380,7 +376,7 @@ export function StateView({
                     </span>
                   </div>
                   {expanded ? (
-                    <pre className="m-0 mt-1.5 max-h-48 overflow-auto rounded-md bg-background/70 p-2 font-mono text-ui-2xs text-foreground">
+                    <pre className="m-0 mt-1.5 max-h-48 overflow-auto rounded-md bg-background/70 p-2 type-code text-foreground">
                       {prettyValue}
                     </pre>
                   ) : null}
@@ -408,7 +404,7 @@ export function StateView({
             </DialogHeader>
             <DialogBody className="space-y-3">
               <div className="space-y-1">
-                <Label htmlFor="state-key-input" className="text-ui-2xs text-muted-foreground">
+                <Label htmlFor="state-key-input" className="text-ui-xs text-muted-foreground">
                   Key
                 </Label>
                 <Input
@@ -417,12 +413,12 @@ export function StateView({
                   disabled={editMode === 'edit' || saving}
                   onChange={(event) => setEditKey(event.target.value)}
                   placeholder="plan.phase"
-                  className="h-8 font-mono text-ui-xs"
+                  className="h-8 type-identifier"
                 />
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="state-value-input" className="text-ui-2xs text-muted-foreground">
+                  <Label htmlFor="state-value-input" className="text-ui-xs text-muted-foreground">
                     Value
                   </Label>
                   <Button
@@ -430,7 +426,7 @@ export function StateView({
                     size="xs"
                     variant="ghost"
                     onClick={() => setAsPlainString((prev) => !prev)}
-                    className="h-auto px-1 py-0 text-ui-2xs text-muted-foreground underline hover:text-foreground"
+                    className="h-auto px-1 py-0 text-ui-xs text-muted-foreground underline hover:text-foreground"
                   >
                     {asPlainString ? 'Switch to JSON mode' : 'Treat input as plain string'}
                   </Button>
@@ -440,11 +436,11 @@ export function StateView({
                   value={editRawValue}
                   disabled={saving}
                   onChange={(event) => setEditRawValue(event.target.value)}
-                  className="min-h-28 font-mono text-ui-xs"
+                  className="min-h-28 type-identifier"
                 />
               </div>
               {editExpectedVersion !== undefined ? (
-                <p className="m-0 text-ui-2xs text-muted-foreground">
+                <p className="m-0 text-ui-xs text-muted-foreground">
                   {`Updating from version ${editExpectedVersion}. If another agent saves first, you'll be asked to reload.`}
                 </p>
               ) : null}

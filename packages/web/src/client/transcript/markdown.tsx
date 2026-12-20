@@ -20,16 +20,14 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-code">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
-        <span className="font-mono text-ui-2xs font-medium text-muted-foreground">
-          {language !== '' ? language : 'code'}
-        </span>
+        <span className="type-identifier text-muted-foreground">{language !== '' ? language : 'code'}</span>
         <CopyButton text={code} label="Copy code" />
       </div>
       <pre
         tabIndex={0}
         data-scrollable-x="true"
         data-no-swipe="true"
-        className="overflow-x-auto overscroll-x-contain p-3 font-mono text-ui-sm leading-relaxed text-foreground"
+        className="overflow-x-auto overscroll-x-contain p-3 type-code-prose text-foreground"
       >
         <code>
           {lines.map((line, index) => (
@@ -60,7 +58,7 @@ function FileChip({ label, url }: { label: string; url: string }) {
           if (ok) toast.push(`Copied ${rawPath}`, 'info');
         });
       }}
-      className="inline-flex h-auto min-h-0 max-w-full min-w-0 items-center rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline font-mono text-[0.88em] font-normal leading-snug text-foreground hover:bg-accent"
+      className="inline-flex h-auto min-h-0 max-w-full min-w-0 items-center rounded bg-inline-code-bg px-1.5 py-0.5 align-baseline type-code-inline text-foreground hover:bg-accent"
     >
       <span className="truncate">{label}</span>
     </Button>
@@ -75,7 +73,7 @@ function renderInlineTokens(tokens: readonly MarkdownToken[], keyPrefix: string)
         return (
           <code
             key={key}
-            className="rounded bg-inline-code-bg px-1.5 py-0.5 font-mono text-[0.88em] text-foreground wrap-anywhere"
+            className="rounded bg-inline-code-bg px-1.5 py-0.5 type-code-inline text-foreground wrap-anywhere"
           >
             {token.text}
           </code>
@@ -127,7 +125,7 @@ function renderInlineTokens(tokens: readonly MarkdownToken[], keyPrefix: string)
           <span
             key={key}
             aria-hidden="true"
-            className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-ui-2xs text-foreground"
+            className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle type-identifier text-foreground"
           >
             {token.checked ? '✓' : ' '}
           </span>
@@ -178,7 +176,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
       const level = Math.min(4, Math.max(1, token.depth));
       const cls =
         level === 1
-          ? 'mt-4 mb-1.5 text-ui-xl font-semibold tracking-tight text-foreground first:mt-0'
+          ? `mt-4 mb-1.5 type-page-title text-foreground first:mt-0`
           : level === 2
             ? 'mt-3.5 mb-1.5 text-ui-lg font-semibold text-foreground first:mt-0'
             : 'mt-3 mb-1 text-ui-md font-semibold text-foreground first:mt-0';
@@ -245,7 +243,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         <Tag
           key={key}
           start={startAttr}
-          className={`my-1.5 space-y-1 pl-5 text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg ${
+          className={`type-body my-1.5 space-y-1 pl-5 touch-or-compact:text-ui-lg ${
             token.ordered ? 'list-decimal' : 'list-disc'
           }`}
         >
@@ -256,7 +254,7 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
                 <>
                   <span
                     aria-hidden="true"
-                    className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle font-mono text-ui-2xs text-foreground"
+                    className="mr-1.5 inline-flex size-3.5 items-center justify-center rounded border border-border bg-muted/40 align-middle type-identifier text-foreground"
                   >
                     {item.checked ? '✓' : ' '}
                   </span>
@@ -271,20 +269,14 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
     }
     case 'paragraph':
       return (
-        <p
-          key={key}
-          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg wrap-anywhere"
-        >
+        <p key={key} className="type-body touch-or-compact:text-ui-lg wrap-anywhere">
           {token.tokens.length > 0 ? renderInlineTokens(token.tokens, `${key}-p`) : token.text}
         </p>
       );
     case 'html':
       // Security invariant: raw HTML blocks render strictly as literal escaped text.
       return (
-        <p
-          key={key}
-          className="text-ui-md leading-(--ui-leading-body) whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere"
-        >
+        <p key={key} className="type-body whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere">
           {token.raw}
         </p>
       );
@@ -293,19 +285,13 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         return <Fragment key={key}>{renderInlineTokens(token.tokens, `${key}-g`)}</Fragment>;
       }
       return (
-        <p
-          key={key}
-          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg wrap-anywhere"
-        >
+        <p key={key} className="type-body touch-or-compact:text-ui-lg wrap-anywhere">
           {token.raw}
         </p>
       );
     default:
       return (
-        <p
-          key={key}
-          className="text-ui-md leading-(--ui-leading-body) touch-or-compact:text-ui-lg wrap-anywhere"
-        >
+        <p key={key} className="type-body touch-or-compact:text-ui-lg wrap-anywhere">
           {token.raw}
         </p>
       );

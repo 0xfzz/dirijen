@@ -386,7 +386,7 @@ export function ParticipantTree({
                   ) : null}
                   {isViewing ? (
                     <span
-                      className="inline-flex shrink-0 items-center gap-1 text-ui-2xs font-normal text-muted-foreground"
+                      className="inline-flex shrink-0 items-center gap-1 text-ui-xs font-normal text-muted-foreground"
                       title="Currently open session"
                     >
                       <StatusDot tone="info" size="xs" />
@@ -394,12 +394,12 @@ export function ParticipantTree({
                     </span>
                   ) : null}
                   {node.pendingAsks > 0 ? (
-                    <Badge variant="warning-subtle" size="sm" className="shrink-0 text-ui-2xs tabular-nums">
+                    <Badge variant="warning-subtle" size="sm" className="shrink-0 text-ui-xs tabular-nums">
                       {`${node.pendingAsks} ask`}
                     </Badge>
                   ) : null}
                 </span>
-                <span className="block truncate text-ui-2xs text-muted-foreground">
+                <span className="block truncate text-ui-xs text-muted-foreground">
                   {`${secondary} · ${stateLabel}`}
                 </span>
               </span>

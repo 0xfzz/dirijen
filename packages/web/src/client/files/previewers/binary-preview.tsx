@@ -134,7 +134,7 @@ export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: Binar
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
         <Binary size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="text-ui-2xs font-medium text-muted-foreground">
+        <span className="text-ui-xs font-medium text-muted-foreground">
           Hex · {formatFileSize(bytes.byteLength, { empty: '—', preciseKb: true }) ?? '—'}
           {file.size !== undefined && file.size > bytes.byteLength
             ? ` / ${formatFileSize(file.size, { empty: '—', preciseKb: true }) ?? '—'}`
@@ -151,7 +151,7 @@ export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: Binar
 
       {truncated ? (
         <Alert variant="warning" size="strip">
-          <AlertDescription className="text-ui-2xs">
+          <AlertDescription className="text-ui-xs">
             {`Showing first ${formatFileSize(HEX_PREFIX_LIMIT_BYTES, { empty: '—', preciseKb: true }) ?? '—'} of binary file.`}
           </AlertDescription>
         </Alert>
@@ -164,7 +164,7 @@ export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: Binar
         style={
           zoom.scale !== 1 ? { fontSize: `${codeFontSizePx}px`, lineHeight: `${lineHeightPx}px` } : undefined
         }
-        className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-card/30 p-3 font-mono text-ui-xs select-text"
+        className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-card/30 p-3 type-code select-text"
       >
         <div className="min-w-max">
           {virtualWindow && virtualWindow.topSpacerPx > 0 ? (

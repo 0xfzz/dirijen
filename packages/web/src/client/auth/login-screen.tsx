@@ -165,7 +165,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
                   <LockKey size={16} aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <CardTitle className="text-ui-lg font-semibold tracking-tight">Dirijen</CardTitle>
+                  <CardTitle className="type-section-title">Dirijen</CardTitle>
                   <CardDescription className="text-ui-xs">Sign in to access sessions</CardDescription>
                 </div>
               </div>

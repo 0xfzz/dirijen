@@ -192,7 +192,7 @@ export function loadPinnedPanels<TId extends string = RightPanelId>(
   storage: StorageLike = browserPinStorage(),
   panels: readonly RightPanelMeta<TId>[] = RIGHT_PANELS as readonly RightPanelMeta<TId>[],
 ): TId[] {
-  const parsed = readJsonStorage<unknown>(storage, STORAGE_KEY);
+  const parsed = readJsonStorage(storage, STORAGE_KEY);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return seedPinnedPanels(null, panels);
   }

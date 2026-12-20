@@ -105,8 +105,9 @@ export function SegmentedControl<T extends string>({
             title={option.title}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              'min-h-0 min-w-0 rounded-md font-medium transition-[color,background-color,box-shadow]',
-              size === 'xs' ? 'h-7 coarse:h-9 py-0.5 text-ui-xs' : 'h-8 coarse:h-10 py-1 text-ui-sm',
+              'min-h-0 min-w-0 rounded-md transition-[color,background-color,box-shadow]',
+              size === 'xs' ? 'type-control-compact' : 'type-control',
+              size === 'xs' ? 'h-7 coarse:h-9 py-0.5' : 'h-8 coarse:h-10 py-1',
               size === 'xs' ? (fullWidth ? 'px-1.5' : 'px-2.5') : fullWidth ? 'px-2' : 'px-3',
               fullWidth ? 'w-full' : '',
               active

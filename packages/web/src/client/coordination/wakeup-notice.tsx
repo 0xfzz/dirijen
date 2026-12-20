@@ -145,7 +145,7 @@ export function CoordinationWakeupNotice({
             {isAsk ? 'Reply needed' : 'Update'}
           </Badge>
         </div>
-        {timeText !== '' ? <span className="text-ui-2xs text-muted-foreground">{timeText}</span> : null}
+        {timeText !== '' ? <span className="text-ui-xs text-muted-foreground">{timeText}</span> : null}
       </div>
 
       {wakeup.events.length > 0 ? (
@@ -164,7 +164,7 @@ export function CoordinationWakeupNotice({
 
       {wakeup.instructions !== undefined ? (
         <Collapsible open={showInstructions} onOpenChange={setShowInstructions} className="mt-1.5">
-          <CollapsibleTrigger className="group/trig inline-flex items-center gap-1 text-ui-2xs text-muted-foreground hover:text-foreground">
+          <CollapsibleTrigger className="group/trig inline-flex items-center gap-1 text-ui-xs text-muted-foreground hover:text-foreground">
             <CaretRight
               size={11}
               className="transition-transform group-data-[state=open]/trig:rotate-90"
@@ -172,7 +172,7 @@ export function CoordinationWakeupNotice({
             />
             <span>Agent instructions</span>
           </CollapsibleTrigger>
-          <CollapsibleContent className="mt-1 rounded-md border border-border bg-background/60 px-2.5 py-1.5 font-mono text-ui-2xs text-muted-foreground break-words">
+          <CollapsibleContent className="mt-1 rounded-md border border-border bg-background/60 px-2.5 py-1.5 type-identifier text-muted-foreground break-words">
             {wakeup.instructions}
           </CollapsibleContent>
         </Collapsible>

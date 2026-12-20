@@ -197,7 +197,7 @@ export function HarnessToolsPanel() {
             size="xs"
             disabled={loading || installing !== null || app === null}
             onClick={() => void refresh()}
-            className="h-7 gap-1.5 px-2 text-ui-2xs"
+            className="h-7 gap-1.5 px-2 text-ui-xs"
           >
             <ArrowsClockwise size={12} aria-hidden="true" />
             <span>Refresh</span>
@@ -217,7 +217,7 @@ export function HarnessToolsPanel() {
                   : 'Reapplied all built-in tools on every harness.',
               )
             }
-            className="h-7 gap-1.5 px-2 text-ui-2xs"
+            className="h-7 gap-1.5 px-2 text-ui-xs"
           >
             <DownloadSimple size={12} aria-hidden="true" />
             <span>
@@ -276,9 +276,7 @@ export function HarnessToolsPanel() {
                         {kindLabel(integration.kind)}
                       </Badge>
                     </div>
-                    <div className="mt-0.5 font-mono text-ui-2xs text-subtle-foreground">
-                      {integration.name}
-                    </div>
+                    <div className="mt-0.5 type-identifier text-subtle-foreground">{integration.name}</div>
                     {integration.description !== undefined ? (
                       <p className="mt-1 text-ui-xs text-muted-foreground">{integration.description}</p>
                     ) : null}
@@ -298,7 +296,7 @@ export function HarnessToolsPanel() {
                           : `Reapplied ${integration.title} globally.`,
                       )
                     }
-                    className="h-7 gap-1.5 px-2 text-ui-2xs"
+                    className="h-7 gap-1.5 px-2 text-ui-xs"
                   >
                     <DownloadSimple size={12} aria-hidden="true" />
                     <span>
@@ -333,7 +331,7 @@ export function HarnessToolsPanel() {
                             <span className="truncate text-ui-xs font-medium text-foreground">
                               {row.displayName}
                             </span>
-                            <span className="truncate font-mono text-ui-2xs text-subtle-foreground">
+                            <span className="truncate type-identifier text-subtle-foreground">
                               {row.adapterId}
                             </span>
                             <StatusBadge
@@ -346,7 +344,7 @@ export function HarnessToolsPanel() {
                           </div>
                           {presentation.detail !== undefined ? (
                             <div
-                              className="max-w-96 truncate text-ui-2xs text-subtle-foreground"
+                              className="max-w-96 truncate text-ui-xs text-subtle-foreground"
                               title={presentation.detail}
                             >
                               {presentation.detail}
@@ -369,7 +367,7 @@ export function HarnessToolsPanel() {
                                   : `Reapplied ${integration.title} on ${row.displayName}.`,
                               )
                             }
-                            className="h-7 gap-1 px-1.5 text-ui-2xs touch-or-compact:h-9"
+                            className="h-7 gap-1 px-1.5 text-ui-xs touch-or-compact:h-9"
                           >
                             <DownloadSimple size={11} aria-hidden="true" />
                             <span>
@@ -391,7 +389,7 @@ export function HarnessToolsPanel() {
         </ListFrame>
       )}
 
-      <p className="text-ui-2xs text-subtle-foreground">
+      <p className="text-ui-xs text-subtle-foreground">
         Installs write only to user-level harness configs and global skill folders; workspace repositories are
         never modified.
       </p>
