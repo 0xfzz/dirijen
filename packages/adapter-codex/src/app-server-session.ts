@@ -123,22 +123,21 @@ export async function openThread(
   let currentMcp: McpServerStatus[] = [];
 
   const fetchLiveMcp = async (timeoutMs = 2_000): Promise<McpServerStatus[]> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const timedOut = new Promise<undefined>((resolve) => {
+        if (timeout.aborted) resolve(undefined);
+        else timeout.addEventListener('abort', () => resolve(undefined), { once: true });
+      });
       const response = await Promise.race([
         rpc.request('mcpServerStatus/list', { detail: 'toolsAndAuthOnly' }),
-        new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), timeoutMs);
-          timer.unref();
-        }),
+        timedOut,
       ]);
       if (response !== undefined) {
         currentMcp = mergeMcpStatus(currentMcp, mcpStatusesFromListResponse(response));
       }
     } catch {
       /* app-server versions without mcpServerStatus/list degrade gracefully */
-    } finally {
-      clearTimeout(timer);
     }
     return currentMcp;
   };

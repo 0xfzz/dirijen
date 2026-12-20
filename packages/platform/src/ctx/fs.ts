@@ -4,23 +4,12 @@
  * Every write is owner-only (state holds prompts, code and possibly secrets) and
  * whole-file writes are atomic, so a crash leaves the old file or the new one.
  */
-import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import {
-  access,
-  appendFile,
-  chmod,
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-} from 'node:fs/promises';
+import { access, appendFile, chmod, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { AdapterCtx } from '@dirijen/protocol';
+import { writeFileAtomic } from '../atomic-write.ts';
 
 export function createFs(): AdapterCtx['fs'] {
   return {
@@ -29,23 +18,7 @@ export function createFs(): AdapterCtx['fs'] {
     // A crash leaves either the old file or the new one, never a torn mix.
     // Owner-only (0600): state holds prompts, code and possibly secrets.
     write: async (path, data) => {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      // Unique per call: two writes of one file in the same millisecond (a
-      // debounced flush racing close()) must not share a temp file.
-      const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-      const handle = await open(tmp, 'w', 0o600);
-      try {
-        await handle.writeFile(data, 'utf8');
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      try {
-        await rename(tmp, path);
-      } catch (error) {
-        await rm(tmp, { force: true });
-        throw error;
-      }
+      await writeFileAtomic(path, data);
     },
     append: async (path, data) => {
       await mkdir(dirname(path), { recursive: true, mode: 0o700 });

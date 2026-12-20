@@ -27,8 +27,14 @@
 
 import { join } from 'node:path';
 import { createCoreCliRunner, resolveHomeDir } from '@dirijen/harness-kit';
-import { createCtx, openSqlDatabase, type SqlDatabase, type SqlDriver } from '@dirijen/platform';
-import { type Dirent, existsSync, readdirSync, readFileSync } from '@dirijen/platform/fs';
+import {
+  createCtx,
+  openSqlDatabase,
+  readJsonFileSync,
+  type SqlDatabase,
+  type SqlDriver,
+} from '@dirijen/platform';
+import { type Dirent, existsSync, readdirSync } from '@dirijen/platform/fs';
 import type { AdapterCtx, NativeSessionInfo } from '@dirijen/protocol/adapter';
 
 /** Two or more spaces separate columns, which keeps "42.3 MB" as one cell. */
@@ -200,7 +206,7 @@ function workspacesFromCaches(root: string): Map<string, string> {
   const found = new Map<string, string>();
   for (const path of findAgyStorePaths(root, 'cache', 'conversation_metadata.json')) {
     try {
-      for (const [id, workspace] of workspacesFromMetadata(JSON.parse(readFileSync(path, 'utf8')))) {
+      for (const [id, workspace] of workspacesFromMetadata(readJsonFileSync(path))) {
         if (!found.has(id)) found.set(id, workspace);
       }
     } catch {

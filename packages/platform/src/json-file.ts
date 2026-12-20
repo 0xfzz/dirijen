@@ -4,13 +4,33 @@
  * Reads go through one parser; writes are owner-only and atomic (temp file +
  * fsync + rename), so a crash leaves either the old file or the new one.
  */
-import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { writeFileAtomic } from './atomic-write.ts';
+
+/** Parse JSON text with one error path. */
+export function parseJsonText<T = unknown>(text: string): T {
+  return JSON.parse(text) as T;
+}
+
+/** Structural slice of `AdapterCtx.fs` needed to read JSON through an injectable source. */
+export interface JsonTextSource {
+  read(path: string): Promise<string>;
+}
+
+/** Read and parse JSON through an injectable text source (e.g. `AdapterCtx.fs`). */
+export async function readJsonFrom<T = unknown>(source: JsonTextSource, path: string): Promise<T> {
+  return parseJsonText<T>(await source.read(path));
+}
 
 /** Read and parse JSON from `path`. Throws when missing or malformed. */
 export async function readJsonFile<T = unknown>(path: string): Promise<T> {
-  return JSON.parse(await readFile(path, 'utf8')) as T;
+  return parseJsonText<T>(await readFile(path, 'utf8'));
+}
+
+/** Synchronous variant for synchronous metadata lookups; still throws on bad JSON. */
+export function readJsonFileSync<T = unknown>(path: string): T {
+  return parseJsonText<T>(readFileSync(path, 'utf8'));
 }
 
 export interface WriteJsonAtomicOptions {
@@ -25,20 +45,6 @@ export async function writeJsonAtomic(
   value: unknown,
   opts: WriteJsonAtomicOptions = {},
 ): Promise<void> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const text = `${JSON.stringify(value, null, opts.indent ?? 2)}${opts.newline === false ? '' : '\n'}`;
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  const handle = await open(tmp, 'w', opts.mode ?? 0o600);
-  try {
-    await handle.writeFile(text, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  try {
-    await rename(tmp, path);
-  } catch (error) {
-    await rm(tmp, { force: true });
-    throw error;
-  }
+  await writeFileAtomic(path, text, { mode: opts.mode ?? 0o600 });
 }

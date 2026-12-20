@@ -1,5 +1,6 @@
 /** Talking to the installed binary: probing, listing models, logging in. */
 import { join } from 'node:path';
+import { readJsonFrom } from '@dirijen/platform';
 import type { AdapterCtx, AgentAdapter, AuthState, Model, ProbeResult } from '@dirijen/protocol/adapter';
 import { mergeRuntimeEnv, resolveHomeDir, sanitizeAuthLabel } from '../data/helpers.ts';
 import { uniqueModels } from '../data/models-spec.ts';
@@ -122,7 +123,7 @@ async function evaluateAuthSpec(
     }
     if (spec.nonEmptyJson) {
       try {
-        const parsed = JSON.parse(await ctx.fs.read(path)) as unknown;
+        const parsed = await readJsonFrom<unknown>(ctx.fs, path);
         const empty =
           parsed === null ||
           typeof parsed !== 'object' ||

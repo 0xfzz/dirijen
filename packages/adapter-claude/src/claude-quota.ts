@@ -143,16 +143,10 @@ export async function fetchClaudeQuota(
 ): Promise<QuotaWindow[]> {
   const token = await accessToken(env, ctx);
   if (token === undefined) return [];
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10_000);
-  try {
-    const response = await fetch(USAGE_URL, {
-      headers: { Authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01' },
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`claude usage endpoint answered ${response.status}`);
-    return quotaWindowsFromUsage(await response.json());
-  } finally {
-    clearTimeout(timer);
-  }
+  const response = await fetch(USAGE_URL, {
+    headers: { Authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`claude usage endpoint answered ${response.status}`);
+  return quotaWindowsFromUsage(await response.json());
 }

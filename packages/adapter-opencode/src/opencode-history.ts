@@ -222,10 +222,12 @@ async function runToFile(
   });
   // Stays armed through the exit await: a process that closes stdout but lingers
   // must still be stopped rather than waited on forever.
-  const timer = setTimeout(() => {
+  const timeout = AbortSignal.timeout(EXPORT_TIMEOUT_MS);
+  const onTimeout = (): void => {
     void child.stop();
-  }, EXPORT_TIMEOUT_MS);
-  timer.unref();
+  };
+  timeout.addEventListener('abort', onTimeout, { once: true });
+  if (timeout.aborted) onTimeout();
   const encoder = new TextEncoder();
   const stderrDrain = drainStream(child.stderr);
   try {
@@ -250,7 +252,7 @@ async function runToFile(
     const [status] = await Promise.all([child.exited, stderrDrain]);
     return status;
   } finally {
-    clearTimeout(timer);
+    timeout.removeEventListener('abort', onTimeout);
     // SIGTERM the group even after the leader exited: whatever it spawned shares it.
     await child.stop().catch(() => {});
   }

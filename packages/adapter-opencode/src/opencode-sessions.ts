@@ -103,8 +103,10 @@ export async function listOpencodeSessions(opts: {
     });
   };
 
-  const timer = setTimeout(() => void started.close(), LIST_TIMEOUT_MS);
-  timer.unref();
+  const timeout = AbortSignal.timeout(LIST_TIMEOUT_MS);
+  const onTimeout = (): void => void started.close();
+  timeout.addEventListener('abort', onTimeout, { once: true });
+  if (timeout.aborted) onTimeout();
 
   try {
     const init = await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
@@ -140,7 +142,7 @@ export async function listOpencodeSessions(opts: {
   } catch {
     return [];
   } finally {
-    clearTimeout(timer);
+    timeout.removeEventListener('abort', onTimeout);
     opts.signal?.removeEventListener('abort', onAbort);
     await started.close();
   }

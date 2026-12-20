@@ -19,7 +19,15 @@ export {
   type GitExecResult,
   type GitRunner,
 } from './git.ts';
-export { readJsonFile, type WriteJsonAtomicOptions, writeJsonAtomic } from './json-file.ts';
+export {
+  type JsonTextSource,
+  parseJsonText,
+  readJsonFile,
+  readJsonFileSync,
+  readJsonFrom,
+  type WriteJsonAtomicOptions,
+  writeJsonAtomic,
+} from './json-file.ts';
 export {
   importContainedModule,
   resolveContainedEntry,
@@ -38,3 +46,16 @@ export {
   createDefaultSqlDriver,
   openSqlDatabase,
 } from './sqlite-driver.ts';
+export {
+  createDirectory,
+  createWorkspaceFsService,
+  listDirectoryFolders,
+  listWorkspaceFiles,
+  type WorkspaceFsDirEntry,
+  type WorkspaceFsDirsResponse,
+  WorkspaceFsError,
+  type WorkspaceFsFileEntry,
+  type WorkspaceFsFilesResponse,
+  type WorkspaceFsService,
+  type WorkspaceFsServiceOptions,
+} from './workspace-fs.ts';
