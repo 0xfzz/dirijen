@@ -87,10 +87,7 @@ export async function runStateSseBench(): Promise<BenchMetric[]> {
   const sqlDir = await mkdtemp(join(tmpdir(), 'dirijen-bench-sql-'));
   try {
     const webDb = await openWebDatabase(sqlDir);
-    const store = createSqliteStateStore<{ id: string; name: string; createdAt: number }, { workspaceId: string }>(
-      undefined,
-      webDb,
-    );
+    const store = createSqliteStateStore(undefined, webDb);
 
     const seedStart = performance.now();
     webDb.db.exec('BEGIN IMMEDIATE');

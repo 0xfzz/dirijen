@@ -5,23 +5,44 @@
  * Uses `@dirijen/protocol`'s portable `SqlDriver` (`bun:sqlite`, WAL + foreign keys) with
  * one-time automatic migration from legacy `workspaces.json` / `ui-sessions.json`
  * files when first opened on an existing state directory.
+ *
+ * Persisted JSON and SQLite rows are untrusted input: every row is decoded
+ * through the schemas in `./schemas.ts` before it becomes a typed record.
  */
 
 import { join } from 'node:path';
 import { readJsonFile } from '@dirijen/platform';
-import { errorMessage } from '@dirijen/protocol';
+import { errorMessage, isRecord } from '@dirijen/protocol';
 import type { Pane, PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
+import * as v from 'valibot';
+import {
+  decodePane,
+  decodePaneSettings,
+  decodePromptReferences,
+  decodeStoredAttachments,
+  decodeStoredSessionMeta,
+  paneRowSchema,
+  type StoredPane,
+  type StoredSessionMeta,
+  type StoredWorkspace,
+  sessionMetaRowSchema,
+  workspaceRowSchema,
+} from './schemas.ts';
 import { openWebDatabase, type WebDatabase } from './sqlite-db.ts';
 
-export interface StateSnapshot<W, M> {
-  readonly workspaces: readonly W[];
-  readonly meta: Record<string, M>;
+export interface StateSnapshot {
+  readonly workspaces: readonly StoredWorkspace[];
+  readonly meta: Readonly<Record<string, StoredSessionMeta>>;
   readonly panes?: readonly Pane[];
 }
 
-export interface StateStore<W, M> {
-  load(): Promise<{ readonly workspaces: W[]; readonly meta: Record<string, M>; readonly panes?: Pane[] }>;
-  save(snapshot: StateSnapshot<W, M>): Promise<void>;
+export interface StateStore {
+  load(): Promise<{
+    readonly workspaces: StoredWorkspace[];
+    readonly meta: Record<string, StoredSessionMeta>;
+    readonly panes?: Pane[];
+  }>;
+  save(snapshot: StateSnapshot): Promise<void>;
   getDraft?(sessionId: string): SessionDraft | null;
   saveDraft?(sessionId: string, text: string, references: readonly PromptReference[]): SessionDraft | null;
   clearDraft?(sessionId: string): void;
@@ -35,36 +56,23 @@ export interface StateStore<W, M> {
   close?(): Promise<void>;
 }
 
-interface SqliteMetaLike {
-  workspaceId: string;
-  seen?: boolean;
-  unreadTurn?: boolean;
-  archived?: boolean;
-  customTitle?: string;
-  titleSource?: 'user' | 'harness';
-  promptAttachments?: unknown;
-  turnAttachments?: unknown;
-}
+const promptHistoryRowSchema = v.looseObject({
+  id: v.number(),
+  session_id: v.nullable(v.string()),
+  workspace_id: v.string(),
+  text: v.string(),
+  created_at: v.number(),
+});
 
-interface SqliteWorkspaceLike {
-  id: string;
-  name: string;
-  createdAt: number;
-  panes?: readonly unknown[] | undefined;
-}
-
-async function readLegacyJson<T>(filePath: string, fallback: T): Promise<T> {
+async function readLegacyJsonValue(filePath: string): Promise<unknown> {
   try {
-    return await readJsonFile<T>(filePath);
+    return await readJsonFile(filePath);
   } catch {
-    return fallback;
+    return undefined;
   }
 }
 
-export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends SqliteMetaLike>(
-  stateDir?: string,
-  injectedDb?: WebDatabase,
-): StateStore<W, M> {
+export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDatabase): StateStore {
   let webDb: WebDatabase | null = injectedDb ?? null;
 
   const ensureDb = async (): Promise<WebDatabase> => {
@@ -83,27 +91,55 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
 
       // One-time import from legacy `workspaces.json` + `ui-sessions.json` when tables are fresh.
       if (wsCount === 0 && metaCount === 0 && stateDir) {
-        const legacyWs = await readLegacyJson<Array<{ id?: string; name?: string; createdAt?: number }>>(
-          join(stateDir, 'workspaces.json'),
-          [],
-        );
-        const legacyMeta = await readLegacyJson<Record<string, Partial<M>>>(
-          join(stateDir, 'ui-sessions.json'),
-          {},
-        );
-        if (legacyWs.length > 0 || Object.keys(legacyMeta).length > 0) {
+        const rawLegacyWs = await readLegacyJsonValue(join(stateDir, 'workspaces.json'));
+        const legacyWs = Array.isArray(rawLegacyWs) ? rawLegacyWs : [];
+        if (rawLegacyWs !== undefined && !Array.isArray(rawLegacyWs)) {
+          console.warn('[state-store] malformed legacy workspaces.json: expected an array');
+        }
+        const rawLegacyMeta = await readLegacyJsonValue(join(stateDir, 'ui-sessions.json'));
+        const legacyMetaEntries: Array<[string, StoredSessionMeta]> = [];
+        if (isRecord(rawLegacyMeta)) {
+          for (const [sessionId, rawEntry] of Object.entries(rawLegacyMeta)) {
+            if (!isRecord(rawEntry)) {
+              console.warn(`[state-store] malformed legacy ui-sessions.json entry for '${sessionId}'`);
+              continue;
+            }
+            const candidate =
+              rawEntry['workspaceId'] === undefined ? { ...rawEntry, workspaceId: '' } : rawEntry;
+            const decoded = decodeStoredSessionMeta(candidate);
+            if (decoded === undefined) {
+              console.warn(`[state-store] malformed legacy ui-sessions.json entry for '${sessionId}'`);
+              continue;
+            }
+            legacyMetaEntries.push([sessionId, decoded]);
+          }
+        } else if (rawLegacyMeta !== undefined) {
+          console.warn('[state-store] malformed legacy ui-sessions.json: expected an object');
+        }
+        if (legacyWs.length > 0 || legacyMetaEntries.length > 0) {
           db.exec('BEGIN IMMEDIATE;');
           try {
             const insertWs = db.prepare(
               'INSERT OR IGNORE INTO workspaces (id, name, created_at) VALUES (?, ?, ?)',
             );
             const knownIds = new Set<string>();
-            for (const w of legacyWs) {
-              if (!w?.id || typeof w.id !== 'string') continue;
-              const id = w.id.trim();
-              if (!id) continue;
-              const name = typeof w.name === 'string' && w.name.trim() !== '' ? w.name.trim() : id;
-              insertWs.run(id, name, typeof w.createdAt === 'number' ? w.createdAt : Date.now());
+            for (const rawWs of legacyWs) {
+              if (!isRecord(rawWs)) {
+                console.warn('[state-store] skipping malformed legacy workspace entry');
+                continue;
+              }
+              const id = typeof rawWs['id'] === 'string' ? rawWs['id'].trim() : '';
+              if (id === '') {
+                console.warn('[state-store] skipping malformed legacy workspace entry');
+                continue;
+              }
+              const name =
+                typeof rawWs['name'] === 'string' && rawWs['name'].trim() !== '' ? rawWs['name'].trim() : id;
+              const createdAt =
+                typeof rawWs['createdAt'] === 'number' && Number.isFinite(rawWs['createdAt'])
+                  ? rawWs['createdAt']
+                  : Date.now();
+              insertWs.run(id, name, createdAt);
               knownIds.add(id);
             }
 
@@ -122,8 +158,8 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
                 custom_title, title_source, prompt_attachments_json
               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             );
-            for (const [sessionId, entry] of Object.entries(legacyMeta)) {
-              const rawWsId = typeof entry.workspaceId === 'string' ? entry.workspaceId.trim() : '';
+            for (const [sessionId, entry] of legacyMetaEntries) {
+              const rawWsId = entry.workspaceId.trim();
               const wsId = rawWsId !== '' && knownIds.has(rawWsId) ? rawWsId : ensureFallbackWorkspace();
               const attPayload =
                 entry.promptAttachments !== undefined || entry.turnAttachments !== undefined
@@ -156,102 +192,130 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
         }
       }
 
-      const wsRows = db
+      const rawWsRows = db
         .prepare('SELECT id, name, created_at, panes_json FROM workspaces ORDER BY created_at ASC, rowid ASC')
-        .all() as Array<{ id: string; name: string; created_at: number; panes_json: string | null }>;
-      const workspaces: SqliteWorkspaceLike[] = wsRows.map((row): SqliteWorkspaceLike => {
-        let parsedPanes: unknown[] | undefined;
-        if (row.panes_json) {
+        .all();
+      const workspaces: StoredWorkspace[] = [];
+      for (const rawRow of rawWsRows) {
+        const parsedRow = v.safeParse(workspaceRowSchema, rawRow);
+        if (!parsedRow.success) {
+          console.warn('[state-store] skipping malformed workspaces row');
+          continue;
+        }
+        const row = parsedRow.output;
+        let panes: Pane[] | undefined;
+        if (row.panes_json !== null && row.panes_json !== '') {
           try {
-            const raw = JSON.parse(row.panes_json) as unknown;
-            if (Array.isArray(raw) && raw.length > 0) parsedPanes = raw;
+            const raw: unknown = JSON.parse(row.panes_json);
+            if (Array.isArray(raw)) {
+              const decoded: Pane[] = [];
+              for (const item of raw) {
+                const pane = decodePane(item);
+                if (pane === undefined) {
+                  console.warn(
+                    `[state-store] skipping malformed workspaces.panes_json entry for '${row.id}'`,
+                  );
+                } else {
+                  decoded.push(pane);
+                }
+              }
+              if (decoded.length > 0) panes = decoded;
+            } else {
+              console.warn(`[state-store] malformed workspaces.panes_json for '${row.id}': expected array`);
+            }
           } catch (error) {
             console.warn(
               `[state-store] malformed workspaces.panes_json for '${row.id}':`,
               errorMessage(error),
             );
-            parsedPanes = undefined;
           }
         }
-        return {
+        workspaces.push({
           id: row.id,
           name: row.name,
           createdAt: row.created_at,
-          ...(parsedPanes !== undefined ? { panes: parsedPanes } : {}),
-        };
-      });
-      const typedWorkspaces = workspaces as W[];
+          ...(panes !== undefined ? { panes } : {}),
+        });
+      }
 
-      const metaRows = db.prepare('SELECT * FROM session_meta').all() as Array<{
-        session_id: string;
-        workspace_id: string;
-        seen: number;
-        unread_turn: number;
-        archived: number;
-        custom_title: string | null;
-        title_source: string | null;
-        prompt_attachments_json: string | null;
-      }>;
-      const meta: Record<string, M> = {};
-      for (const row of metaRows) {
-        let extraAttachments: Record<string, unknown> = {};
-        if (row.prompt_attachments_json) {
+      const rawMetaRows = db.prepare('SELECT * FROM session_meta').all();
+      const meta: Record<string, StoredSessionMeta> = {};
+      for (const rawRow of rawMetaRows) {
+        const parsedRow = v.safeParse(sessionMetaRowSchema, rawRow);
+        if (!parsedRow.success) {
+          console.warn('[state-store] skipping malformed session_meta row');
+          continue;
+        }
+        const row = parsedRow.output;
+        let attachments: Pick<StoredSessionMeta, 'promptAttachments' | 'turnAttachments'> = {};
+        if (row.prompt_attachments_json !== null) {
           try {
-            extraAttachments = JSON.parse(row.prompt_attachments_json) as Record<string, unknown>;
+            const raw: unknown = JSON.parse(row.prompt_attachments_json);
+            const decoded = decodeStoredAttachments(raw);
+            if (decoded === undefined) {
+              console.warn(
+                `[state-store] malformed session_meta.prompt_attachments_json for '${row.session_id}'`,
+              );
+            } else {
+              attachments = decoded;
+            }
           } catch (error) {
             console.warn(
               `[state-store] malformed session_meta.prompt_attachments_json for '${row.session_id}':`,
               errorMessage(error),
             );
-            extraAttachments = {};
           }
         }
         meta[row.session_id] = {
           workspaceId: row.workspace_id,
-          ...(row.seen === 1 ? { seen: true } : { seen: false }),
-          ...(row.unread_turn === 1 ? { unreadTurn: true } : { unreadTurn: false }),
+          seen: row.seen === 1,
+          unreadTurn: row.unread_turn === 1,
           ...(row.archived === 1 ? { archived: true } : {}),
           ...(row.custom_title !== null ? { customTitle: row.custom_title } : {}),
           ...(row.title_source === 'user' || row.title_source === 'harness'
             ? { titleSource: row.title_source }
             : {}),
-          ...extraAttachments,
-        } as M;
+          ...attachments,
+        };
       }
 
-      const paneRows = db
+      const rawPaneRows = db
         .prepare(
           'SELECT id, name, session_ids_json, settings_json, created_at FROM panes ORDER BY created_at ASC, rowid ASC',
         )
-        .all() as Array<{
-        id: string;
-        name: string;
-        session_ids_json: string;
-        settings_json: string | null;
-        created_at: number;
-      }>;
-      const panes: Pane[] = [];
-      for (const row of paneRows) {
+        .all();
+      const panes: StoredPane[] = [];
+      for (const rawRow of rawPaneRows) {
+        const parsedRow = v.safeParse(paneRowSchema, rawRow);
+        if (!parsedRow.success) {
+          console.warn('[state-store] skipping malformed panes row');
+          continue;
+        }
+        const row = parsedRow.output;
         let sessionIds: string[] = [];
         try {
-          const parsedIds = JSON.parse(row.session_ids_json) as unknown;
+          const parsedIds: unknown = JSON.parse(row.session_ids_json);
           if (Array.isArray(parsedIds)) {
             sessionIds = parsedIds.filter((v): v is string => typeof v === 'string');
+          } else {
+            console.warn(`[state-store] malformed panes.session_ids_json for '${row.id}': expected array`);
           }
         } catch (error) {
           console.warn(
             `[state-store] malformed panes.session_ids_json for '${row.id}':`,
             errorMessage(error),
           );
-          sessionIds = [];
         }
         let settings: Pane['settings'];
-        if (row.settings_json) {
+        if (row.settings_json !== null && row.settings_json !== '') {
           try {
-            settings = JSON.parse(row.settings_json) as Pane['settings'];
+            const parsedSettings: unknown = JSON.parse(row.settings_json);
+            settings = decodePaneSettings(parsedSettings);
+            if (settings === undefined) {
+              console.warn(`[state-store] malformed panes.settings_json for '${row.id}'`);
+            }
           } catch (error) {
             console.warn(`[state-store] malformed panes.settings_json for '${row.id}':`, errorMessage(error));
-            settings = undefined;
           }
         }
         panes.push({
@@ -263,7 +327,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
         });
       }
 
-      return { workspaces: typedWorkspaces, meta, ...(panes.length > 0 ? { panes } : {}) };
+      return { workspaces, meta, ...(panes.length > 0 ? { panes } : {}) };
     },
 
     async save(snapshot) {
@@ -284,20 +348,22 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
         }
 
         // Deleting absent workspaces triggers ON DELETE CASCADE to session_meta / prompt_drafts / prompt_history.
-        const existingWs = db.prepare('SELECT id FROM workspaces').all() as Array<{ id: string }>;
+        const existingWs = db.prepare('SELECT id FROM workspaces').all();
         const deleteWs = db.prepare('DELETE FROM workspaces WHERE id = ?');
-        for (const row of existingWs) {
-          if (!wsIds.has(row.id)) deleteWs.run(row.id);
+        for (const rawRow of existingWs) {
+          const parsedRow = v.safeParse(v.looseObject({ id: v.string() }), rawRow);
+          if (!parsedRow.success || wsIds.has(parsedRow.output.id)) continue;
+          deleteWs.run(parsedRow.output.id);
         }
 
         const metaEntries = Object.entries(snapshot.meta);
         const sessionIds = new Set(metaEntries.map(([id]) => id));
-        const existingSessions = db.prepare('SELECT session_id FROM session_meta').all() as Array<{
-          session_id: string;
-        }>;
+        const existingSessions = db.prepare('SELECT session_id FROM session_meta').all();
         const deleteSession = db.prepare('DELETE FROM session_meta WHERE session_id = ?');
-        for (const row of existingSessions) {
-          if (!sessionIds.has(row.session_id)) deleteSession.run(row.session_id);
+        for (const rawRow of existingSessions) {
+          const parsedRow = v.safeParse(v.looseObject({ session_id: v.string() }), rawRow);
+          if (!parsedRow.success || sessionIds.has(parsedRow.output.session_id)) continue;
+          deleteSession.run(parsedRow.output.session_id);
         }
 
         const upsertMeta = db.prepare(
@@ -356,10 +422,12 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
               pane.createdAt,
             );
           }
-          const existingPanes = db.prepare('SELECT id FROM panes').all() as Array<{ id: string }>;
+          const existingPanes = db.prepare('SELECT id FROM panes').all();
           const deletePane = db.prepare('DELETE FROM panes WHERE id = ?');
-          for (const row of existingPanes) {
-            if (!paneIds.has(row.id)) deletePane.run(row.id);
+          for (const rawRow of existingPanes) {
+            const parsedRow = v.safeParse(v.looseObject({ id: v.string() }), rawRow);
+            if (!parsedRow.success || paneIds.has(parsedRow.output.id)) continue;
+            deletePane.run(parsedRow.output.id);
           }
         }
 
@@ -372,18 +440,25 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
 
     getDraft(sessionId) {
       if (!webDb) return null;
-      const row = webDb.db
+      const rawRow = webDb.db
         .prepare(
           'SELECT session_id, text, references_json, updated_at FROM prompt_drafts WHERE session_id = ?',
         )
-        .get(sessionId) as
-        | { session_id: string; text: string; references_json: string; updated_at: number }
-        | undefined;
-      if (!row) return null;
+        .get(sessionId);
+      const parsedRow = v.safeParse(
+        v.looseObject({
+          session_id: v.string(),
+          text: v.string(),
+          references_json: v.string(),
+          updated_at: v.number(),
+        }),
+        rawRow,
+      );
+      if (!parsedRow.success) return null;
+      const row = parsedRow.output;
       let references: PromptReference[] = [];
       try {
-        const parsed = JSON.parse(row.references_json) as unknown;
-        if (Array.isArray(parsed)) references = parsed as PromptReference[];
+        references = decodePromptReferences(JSON.parse(row.references_json));
       } catch (error) {
         console.warn(
           `[state-store] malformed prompt_drafts.references_json for '${row.session_id}':`,
@@ -436,8 +511,9 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
       // Avoid duplicate consecutive entries on the same session.
       const latest = webDb.db
         .prepare('SELECT text FROM prompt_history WHERE session_id = ? ORDER BY id DESC LIMIT 1')
-        .get(sessionId) as { text: string } | undefined;
-      if (latest && latest.text === text) return;
+        .get(sessionId);
+      const parsedLatest = v.safeParse(v.looseObject({ text: v.string() }), latest);
+      if (parsedLatest.success && parsedLatest.output.text === text) return;
       webDb.db
         .prepare(
           'INSERT INTO prompt_history (session_id, workspace_id, text, created_at) VALUES (?, ?, ?, ?)',
@@ -465,28 +541,28 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
       }
 
       const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-      const rows = webDb.db
+      const rawRows = webDb.db
         .prepare(
           `SELECT id, session_id, workspace_id, text, created_at
            FROM prompt_history ${where}
            ORDER BY created_at DESC, id DESC
            LIMIT ?`,
         )
-        .all(...params, limit) as Array<{
-        id: number;
-        session_id: string | null;
-        workspace_id: string;
-        text: string;
-        created_at: number;
-      }>;
-
-      return rows.map((row) => ({
-        id: row.id,
-        sessionId: row.session_id,
-        workspaceId: row.workspace_id,
-        text: row.text,
-        createdAt: row.created_at,
-      }));
+        .all(...params, limit);
+      const out: PromptHistoryEntry[] = [];
+      for (const rawRow of rawRows) {
+        const parsedRow = v.safeParse(promptHistoryRowSchema, rawRow);
+        if (!parsedRow.success) continue;
+        const row = parsedRow.output;
+        out.push({
+          id: row.id,
+          sessionId: row.session_id,
+          workspaceId: row.workspace_id,
+          text: row.text,
+          createdAt: row.created_at,
+        });
+      }
+      return out;
     },
 
     async close() {

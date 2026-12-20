@@ -574,14 +574,30 @@ test('server/static, http-server (bun+node), shared, and state/* edge branches',
     const repaired = await legStore.load();
     assert.ok(repaired.panes?.some((p) => p.id === 'p_filt' && p.sessionIds.includes('s_valid')));
     assert.ok(repaired.panes?.some((p) => p.id === 'p_bad'));
-    // Legacy transaction rollback when ui-sessions contains a null entry (lines 151-152)
+    // An attachment payload cannot smuggle other SessionMeta fields (workspaceId/seen/etc.).
+    legDb.db.exec(`
+      UPDATE session_meta SET prompt_attachments_json = '{"workspaceId":"ws_hijacked","seen":false,"promptAttachments":{"1":{"attachments":[{"id":"a1","name":"f.txt"}]}}}' WHERE session_id = 's_valid';
+      INSERT INTO panes (id, name, session_ids_json, settings_json, created_at) VALUES ('p_badshape', 'BadShape', '[]', '{"template":123}', 3);
+      INSERT INTO panes (id, name, session_ids_json, settings_json, created_at) VALUES ('p_okshape', 'OkShape', '[]', '{"template":"cols-2"}', 4);
+    `);
+    const sanitized = await legStore.load();
+    assert.equal(sanitized.meta['s_valid']?.workspaceId, 'ws_1');
+    assert.equal(sanitized.meta['s_valid']?.seen, true);
+    assert.equal(sanitized.meta['s_valid']?.promptAttachments?.['1']?.attachments[0]?.id, 'a1');
+    assert.equal(sanitized.panes?.find((p) => p.id === 'p_badshape')?.settings, undefined);
+    assert.equal(sanitized.panes?.find((p) => p.id === 'p_okshape')?.settings?.template, 'cols-2');
+    // Invalid legacy entries are skipped (fail-open per row) instead of aborting the whole load.
     const rbDir = join(dir, 'leg-rollback');
     await mkdir(rbDir, { recursive: true });
     await writeFile(join(rbDir, 'ui-sessions.json'), JSON.stringify({ s_null: null }));
     const rbDb = await openWebDatabase(rbDir);
     const rbStore = createSqliteStateStore(rbDir, rbDb);
-    await assert.rejects(() => rbStore.load());
+    assert.deepEqual(await rbStore.load(), { workspaces: [], meta: {} });
     await rbDb.close();
+    assert.deepEqual(legStore.getDraft?.('s_valid')?.references, []);
+    legDb.db
+      .prepare('UPDATE prompt_drafts SET references_json = \'[1,{"id":"partial"}]\' WHERE session_id = ?')
+      .run('s_valid');
     assert.deepEqual(legStore.getDraft?.('s_valid')?.references, []);
     // Empty draft deletes row
     assert.equal(legStore.saveDraft?.('s_valid', '', []), null);

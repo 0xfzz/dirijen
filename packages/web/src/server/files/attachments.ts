@@ -15,6 +15,7 @@ import {
   normalizeWorkspaceAttachmentPath,
   resolveAttachmentMediaType,
 } from '@dirijen/web-sdk';
+import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 
@@ -47,6 +48,15 @@ export interface StoredAttachment {
   filePath: string;
   createdAt: number;
 }
+
+const LegacyStoredAttachmentSchema = v.object({
+  id: v.string(),
+  name: v.string(),
+  mediaType: v.string(),
+  size: v.number(),
+  filePath: v.string(),
+  createdAt: v.exactOptional(v.number()),
+});
 
 export interface AttachmentStore {
   stage(input: {
@@ -136,7 +146,15 @@ export async function createAttachmentStore(
     } else if (stateDir) {
       // One-time import from legacy `attachments/index.json`
       try {
-        const saved = await readJsonFile<StoredAttachment[]>(legacyIndexFile);
+        const saved = await readJsonFile(legacyIndexFile, (value) => {
+          if (!Array.isArray(value)) return [];
+          const decoded: Array<Omit<StoredAttachment, 'createdAt'> & { createdAt?: number }> = [];
+          for (const entry of value) {
+            const parsed = v.safeParse(LegacyStoredAttachmentSchema, entry);
+            if (parsed.success) decoded.push(parsed.output);
+          }
+          return decoded;
+        });
         const insertStmt = webDb.db.prepare(
           `INSERT OR REPLACE INTO attachments (id, name, media_type, size, file_path, created_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
@@ -144,17 +162,9 @@ export async function createAttachmentStore(
         webDb.db.exec('BEGIN IMMEDIATE;');
         try {
           for (const item of saved) {
-            if (item && typeof item.id === 'string' && typeof item.filePath === 'string') {
-              records.set(item.id, item);
-              insertStmt.run(
-                item.id,
-                item.name,
-                item.mediaType,
-                item.size,
-                item.filePath,
-                item.createdAt ?? Date.now(),
-              );
-            }
+            const createdAt = item.createdAt ?? Date.now();
+            records.set(item.id, { ...item, createdAt });
+            insertStmt.run(item.id, item.name, item.mediaType, item.size, item.filePath, createdAt);
           }
           webDb.db.exec('COMMIT;');
         } catch (err) {

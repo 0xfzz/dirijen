@@ -39,6 +39,19 @@ function registerWidgetReferenceKind(t: TestContext): void {
             : undefined;
         return { title, count, ...(previewUrl !== undefined ? { previewUrl } : {}) };
       },
+      recoverFromBlock: (block) => {
+        if (block.slug !== 'widget') return null;
+        const title = block.attributes['title']?.trim() ?? '';
+        const path = block.children.find((child) => child.tag === 'widget-image')?.attributes['path']?.trim();
+        if (title === '' || path === undefined) return null;
+        const count = Number.parseInt(block.attributes['count'] ?? '0', 10);
+        return {
+          name: title,
+          path,
+          detail: title,
+          data: { title, count: Number.isFinite(count) ? count : 0 },
+        };
+      },
       context: {
         group: 'widget',
         format(references) {
@@ -243,6 +256,49 @@ test('plugin prompt references sanitize metadata and ignore unsafe payloads', as
   );
   assert.equal(dropped.promptReferences.length, 0);
   assert.equal(dropped.referencedContext, undefined);
+});
+
+test('legacy inline prompt reference blocks become chips and stay in outbound context', async (t) => {
+  registerWidgetReferenceKind(t);
+  const widgetBlock = [
+    '<dirijen_widget title="Checkout" count="2" url="http://localhost:3000/checkout">',
+    '  <widget-image path=".ansambel/attachments/att_123-shot.png" attachment-id="att_123" />',
+    '</dirijen_widget>',
+  ].join('\n');
+  const resolved = await materializeSessionContextReferences(
+    {} as never,
+    {} as never,
+    { cwd: '/workspace' } as never,
+    `fix the button\n\n${widgetBlock}`,
+    undefined,
+  );
+  assert.equal(resolved.text, 'fix the button', 'raw inline block is stripped from visible prompt');
+  assert.equal(resolved.promptReferences.length, 1);
+  assert.equal(resolved.promptReferences[0]?.kind, 'widget');
+  assert.equal(resolved.promptReferences[0]?.name, 'Checkout');
+  assert.deepEqual(resolved.promptReferences[0]?.data, { title: 'Checkout', count: 2 });
+  assert.ok(resolved.referencedContext?.includes(widgetBlock), 'recovered block still rides to the harness');
+
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-legacy-reference-'));
+  const clientState = await createClientState(dir);
+  t.after(async () => {
+    await clientState.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const decorated = clientState.decorateMessages('ses_legacy', [
+    {
+      id: 'msg_legacy',
+      sessionId: 'ses_legacy',
+      seq: 3,
+      at: 1,
+      role: 'user',
+      blocks: [{ type: 'text', text: `fix the button\n\n${widgetBlock}` }],
+    },
+  ]);
+  assert.equal(decorated[0]?.blocks[0]?.type, 'text');
+  assert.equal(decorated[0]?.blocks[0]?.type === 'text' ? decorated[0].blocks[0].text : '', 'fix the button');
+  assert.equal(decorated[0]?.promptReferences?.[0]?.kind, 'widget');
+  assert.equal(decorated[0]?.promptReferences?.[0]?.name, 'Checkout');
 });
 
 test('attachment upload rejects an explicit unknown session instead of using temp storage', async (t) => {

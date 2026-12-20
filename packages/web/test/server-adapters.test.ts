@@ -87,10 +87,7 @@ test('SqliteStateStore persists and reloads workspaces and session metadata atom
   const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-store-'));
   t.after(() => rm(stateDir, { recursive: true, force: true }));
 
-  const store = createSqliteStateStore<
-    { id: string; name: string; createdAt: number },
-    { workspaceId: string; seen: boolean }
-  >(stateDir);
+  const store = createSqliteStateStore(stateDir);
   const initial = await store.load();
   assert.deepEqual(initial, { workspaces: [], meta: {} });
 
@@ -106,10 +103,7 @@ test('SqliteStateStore persists and reloads workspaces and session metadata atom
   ]);
   await store.close?.();
 
-  const reloadedStore = createSqliteStateStore<
-    { id: string; name: string; createdAt: number },
-    { workspaceId: string; seen: boolean }
-  >(stateDir);
+  const reloadedStore = createSqliteStateStore(stateDir);
   const reloaded = await reloadedStore.load();
   assert.deepEqual(reloaded.workspaces, [{ id: 'ws_1', name: 'Beta', createdAt: 100 }]);
   assert.deepEqual(reloaded.meta, { s1: { workspaceId: 'ws_1', seen: true, unreadTurn: false } });

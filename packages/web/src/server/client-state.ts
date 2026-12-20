@@ -38,6 +38,7 @@ import type {
   Workspace,
   WorkspacePane,
 } from '@dirijen/web-sdk';
+import { recoverPromptReferencesFromText } from '@dirijen/web-sdk';
 import type { PluginCoordinationView } from '@dirijen/web-sdk/server';
 import { Effect } from 'effect';
 import { type AttachmentStore, createAttachmentStore } from './files/attachments.ts';
@@ -54,7 +55,7 @@ import { createPaneEventBus, type PaneEventBus } from './state/pane-events.ts';
 import { createPaneRegistry } from './state/pane-service.ts';
 import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
 import { createSqliteStateStore, type StateStore } from './state/store.ts';
-import { createWorkspaceRegistry, type WorkspaceRecord } from './state/workspace-service.ts';
+import { createWorkspaceRegistry } from './state/workspace-service.ts';
 
 type StoredTurnAttachments = StoredTurnAttachmentRecord;
 
@@ -84,6 +85,55 @@ const CANONICAL_MODE_COPY: Readonly<Record<string, { name: string; detail: strin
     detail: 'Approve everything without asking. Use only on a sandbox you trust.',
   },
 };
+
+function toMessagePromptReference(ref: PromptReference): MessagePromptReference {
+  return {
+    id: ref.id,
+    kind: ref.kind,
+    name: ref.name,
+    detail: ref.detail,
+    path: ref.path,
+    ...(ref.token !== '' ? { token: ref.token } : {}),
+    ...(ref.range !== undefined ? { range: ref.range } : {}),
+    ...(ref.context !== undefined ? { context: ref.context } : {}),
+    ...(ref.snippet !== undefined ? { snippet: ref.snippet } : {}),
+    ...(ref.data !== undefined ? { data: ref.data } : {}),
+  };
+}
+
+function recoverLegacyPromptBlocks(blocks: CoreMessage['blocks']): {
+  readonly blocks: CoreMessage['blocks'];
+  readonly references: MessagePromptReference[];
+} {
+  const references: MessagePromptReference[] = [];
+  let changed = false;
+  const nextBlocks = blocks.map((block) => {
+    if (block.type !== 'text') return block;
+    const recovered = recoverPromptReferencesFromText(block.text);
+    if (recovered.references.length === 0) return block;
+    changed = true;
+    references.push(...recovered.references.map(toMessagePromptReference));
+    return { ...block, text: recovered.text };
+  });
+  return { blocks: changed ? nextBlocks : blocks, references };
+}
+
+function mergeMessagePromptReferences(
+  existing: readonly MessagePromptReference[],
+  recovered: readonly MessagePromptReference[],
+): MessagePromptReference[] {
+  const merged: MessagePromptReference[] = [];
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  for (const ref of [...existing, ...recovered]) {
+    const key = `${ref.kind}\0${ref.path}\0${ref.name}`;
+    if (ids.has(ref.id) || keys.has(key)) continue;
+    ids.add(ref.id);
+    keys.add(key);
+    merged.push(ref);
+  }
+  return merged;
+}
 
 const ATTENTION_RANK: Readonly<Record<WebSession['state'], number>> = {
   blocked: 0,
@@ -177,12 +227,12 @@ export interface ClientState {
 
 export async function createClientState(
   stateDir?: string,
-  injectedStore?: StateStore<WorkspaceRecord, SessionMeta>,
+  injectedStore?: StateStore,
   injectedDb?: WebDatabase,
 ): Promise<ClientState> {
   const ownedDb = injectedDb ? null : await openWebDatabase(stateDir, true);
   const webDb = injectedDb ?? ownedDb ?? undefined;
-  const store = injectedStore ?? createSqliteStateStore<WorkspaceRecord, SessionMeta>(stateDir, webDb);
+  const store = injectedStore ?? createSqliteStateStore(stateDir, webDb);
   const attachments = await createAttachmentStore(stateDir, webDb);
 
   const meta = new Map<string, SessionMeta>();
@@ -193,7 +243,7 @@ export async function createClientState(
   let recallConfig: RecallConfig = {};
   if (recallConfigFile !== undefined) {
     try {
-      const raw: unknown = await readJsonFile<unknown>(recallConfigFile);
+      const raw: unknown = await readJsonFile(recallConfigFile);
       if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
         const record = raw as Record<string, unknown>;
         const scope = record['scope'];
@@ -679,7 +729,6 @@ export async function createClientState(
       const entry = meta.get(sessionId);
       const bySeq = entry?.promptAttachments;
       const legacyTurns = entry?.turnAttachments;
-      if (!bySeq && !legacyTurns) return messages.slice();
 
       const turnIdCounts = new Map<string, number>();
       if (legacyTurns) {
@@ -692,6 +741,7 @@ export async function createClientState(
 
       return messages.map((message) => {
         if (message.role !== 'user') return message;
+        const recovery = recoverLegacyPromptBlocks(message.blocks);
         const bySeqInfo = bySeq?.[String(message.seq)];
         // Legacy turnId lookups are skipped whenever a turnId collided across restarts.
         const legacyInfo =
@@ -702,20 +752,33 @@ export async function createClientState(
             ? legacyTurns[message.turnId]
             : undefined;
         const info = bySeqInfo ?? legacyInfo;
-        if (!info) return message;
+        const recoveredReferences = recovery.references;
+        if (!info && recoveredReferences.length === 0) return message;
+        const attachments = info?.attachments ?? [];
+        const promptReferences = mergeMessagePromptReferences(
+          info?.promptReferences ?? [],
+          recoveredReferences,
+        );
+        const visibleText = recovery.blocks.some(
+          (block) => block.type !== 'text' || block.text.trim() !== '',
+        );
+        const syntheticText =
+          info?.syntheticText === true ||
+          (recoveredReferences.length > 0 &&
+            !visibleText &&
+            (attachments.length > 0 || promptReferences.length > 0));
         return {
           ...message,
-          ...(info.attachments.length > 0 ? { attachments: info.attachments } : {}),
-          ...(info.sessionMentions && info.sessionMentions.length > 0
+          ...(recovery.blocks !== message.blocks ? { blocks: recovery.blocks } : {}),
+          ...(attachments.length > 0 ? { attachments } : {}),
+          ...(info?.sessionMentions && info.sessionMentions.length > 0
             ? { sessionMentions: info.sessionMentions }
             : {}),
-          ...(info.promptReferences && info.promptReferences.length > 0
-            ? { promptReferences: info.promptReferences }
-            : {}),
-          ...(info.coordinationTargets && info.coordinationTargets.length > 0
+          ...(promptReferences.length > 0 ? { promptReferences } : {}),
+          ...(info?.coordinationTargets && info.coordinationTargets.length > 0
             ? { coordinationTargets: info.coordinationTargets }
             : {}),
-          ...(info.syntheticText ? { syntheticText: true } : {}),
+          ...(syntheticText ? { syntheticText: true } : {}),
         };
       });
     },
