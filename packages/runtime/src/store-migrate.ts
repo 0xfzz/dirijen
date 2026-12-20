@@ -3,7 +3,7 @@
  * `attention.json`, `events.ndjson`) into a fresh SQLite store.
  */
 
-import type { SqlDatabase, SqlStatement } from '@dirijen/platform';
+import { readJsonFrom, type SqlDatabase, type SqlStatement } from '@dirijen/platform';
 import { type AdapterCtx, isRecord, type Session, type StreamItem } from '@dirijen/protocol';
 import { RingBuffer } from './ring-buffer.ts';
 import { isPendingAttentionRecord, isSessionRecord, isStreamItemRecord } from './store-validators.ts';
@@ -20,7 +20,7 @@ export const eventMeta = (item: StreamItem): { sessionId: string | null; eventTy
 async function readLegacyJson<T>(ctx: AdapterCtx, path: string, name: string, fallback: T): Promise<T> {
   if (!(await ctx.fs.exists(path))) return fallback;
   try {
-    return JSON.parse(await ctx.fs.read(path)) as T;
+    return await readJsonFrom<T>(ctx.fs, path);
   } catch (error) {
     ctx.log.warn({ msg: `could not read legacy ${name}`, error: String(error) });
     return fallback;

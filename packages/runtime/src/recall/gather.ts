@@ -21,13 +21,8 @@ import { redactSecrets } from '../redact.ts';
 import { buildSessionView } from '../views/compiler.ts';
 import type { CompiledTranscript } from '../views/ir.ts';
 import { hashText } from '../views/tokenizer.ts';
-import {
-  escapeUntrusted,
-  hasSubstantiveExplicitQuery,
-  inScope,
-  normalizeCwd,
-  substantiveQueryTerms,
-} from './helpers.ts';
+import { inScope, normalizeCwd } from './config.ts';
+import { escapeUntrusted, hasSubstantiveExplicitQuery, substantiveQueryTerms } from './query.ts';
 import type { GatheredReference, GatherResult } from './types.ts';
 
 export interface GatherRuntimeDeps {

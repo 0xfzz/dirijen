@@ -2,9 +2,9 @@
  * Trusted recall instructions and assembled untrusted session context block.
  */
 import type { RecallScope } from '@dirijen/protocol';
-import { createDirijenBlockPrompt, createDirijenCustomBlock } from '../prompt-block.ts';
+import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/protocol/prompt-block';
 import { redactSecrets } from '../redact.ts';
-import { escapeUntrusted } from './helpers.ts';
+import { escapeUntrusted } from './query.ts';
 import type { GatherResult } from './types.ts';
 
 export function capabilityInstructions(scope: RecallScope): string {

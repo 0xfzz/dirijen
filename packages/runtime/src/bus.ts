@@ -14,9 +14,14 @@
  * Retention is a ring buffer (O(1) push/evict — no array splice on the hot
  * path), mirrored into a per-session bucket that shares the same eviction
  * order, so `itemsFor` / session-scoped `history` never scan the whole log.
+ *
+ * Subscriber buffering uses Effect `Queue` behind the existing `Bus` port; the
+ * async-iterable consumer stays a thin wake-based bridge rather than an Effect
+ * `Stream` so callers keep the plain `AsyncIterable<StreamItem>` contract.
  */
 import type { AgentEvent, DirijenEvent, EventFilter, RuntimeEvent, StreamItem } from '@dirijen/protocol';
 import { toDirijenEvent } from '@dirijen/protocol';
+import { Effect, Exit, Option, Queue } from 'effect';
 import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
 import { RingBuffer } from './ring-buffer.ts';
 
@@ -125,7 +130,8 @@ export function createBus(opts: BusOptions = {}): Bus {
 
   interface Subscriber {
     filter: EventFilter | undefined;
-    queue: RingBuffer<StreamItem>;
+    /** Bounded Effect queue; overflow drops the oldest item and records the gap. */
+    queue: Queue.Queue<StreamItem>;
     droppedFrom: number;
     droppedCount: number;
     wake: (() => void) | null;
@@ -165,14 +171,14 @@ export function createBus(opts: BusOptions = {}): Bus {
   const notify = (item: StreamItem): void => {
     for (const sub of subscribers) {
       if (sub.finished || !matches(item, sub.filter)) continue;
-      if (sub.queue.size >= subscriberLimit) {
-        const dropped = sub.queue.shift();
-        if (dropped) {
-          if (sub.droppedCount === 0) sub.droppedFrom = dropped.seq;
+      if (!Queue.offerUnsafe(sub.queue, item)) {
+        const dropped = Queue.takeUnsafe(sub.queue);
+        if (dropped !== undefined && Exit.isSuccess(dropped)) {
+          if (sub.droppedCount === 0) sub.droppedFrom = dropped.value.seq;
           sub.droppedCount += 1;
         }
+        Queue.offerUnsafe(sub.queue, item);
       }
-      sub.queue.push(item);
       const wake = sub.wake;
       sub.wake = null;
       wake?.();
@@ -220,7 +226,7 @@ export function createBus(opts: BusOptions = {}): Bus {
     async *subscribe(filter) {
       const sub: Subscriber = {
         filter,
-        queue: new RingBuffer<StreamItem>(subscriberLimit),
+        queue: Effect.runSync(Queue.bounded<StreamItem>(subscriberLimit)),
         droppedFrom: 0,
         droppedCount: 0,
         wake: null,
@@ -229,15 +235,15 @@ export function createBus(opts: BusOptions = {}): Bus {
       subscribers.add(sub);
       try {
         while (true) {
-          if (sub.queue.size === 0) {
+          const polled = Effect.runSync(Queue.poll(sub.queue));
+          if (Option.isNone(polled)) {
             if (sub.finished) return;
             await new Promise<void>((resolve) => {
               sub.wake = resolve;
             });
             continue;
           }
-          const item = sub.queue.shift();
-          if (!item) continue;
+          const item = polled.value;
           // Surface the gap exactly once, before the items that survived it.
           if (!isLagged(item) && sub.droppedCount > 0) {
             const notice: StreamItem = {

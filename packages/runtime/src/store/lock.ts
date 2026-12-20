@@ -1,0 +1,65 @@
+/**
+ * Runtime-store lock lifecycle and owner-only database permissions.
+ */
+import { readJsonFrom } from '@dirijen/platform';
+import { type AdapterCtx, StateLockedError } from '@dirijen/protocol';
+
+export async function secureDbPermissions(ctx: AdapterCtx, dbPath: string): Promise<void> {
+  if (ctx.process.platform === 'win32') return;
+  for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    await ctx.fs.chmodIfExists(path, 0o600);
+  }
+}
+
+export interface StateLock {
+  acquire(): Promise<void>;
+  release(): Promise<void>;
+}
+
+export function createStateLock(ctx: AdapterCtx, dir: string, lockPath: string): StateLock {
+  let locked = false;
+
+  return {
+    /**
+     * One runtime per stateDir. A lock left by a dead process is stale and taken
+     * over; a live holder is a typed refusal, never silent interleaving.
+     */
+    async acquire(): Promise<void> {
+      const mine = JSON.stringify({ pid: ctx.process.pid, at: ctx.clock.now() });
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (await ctx.fs.createExclusive(lockPath, mine)) {
+          ctx.process.claimLock(lockPath);
+          locked = true;
+          return;
+        }
+        let holder = 0;
+        try {
+          holder = Number((await readJsonFrom<{ pid?: number }>(ctx.fs, lockPath)).pid);
+        } catch {
+          /* torn or empty lock: treat as stale */
+        }
+        if (holder === ctx.process.pid && ctx.process.holdsLock(lockPath)) {
+          throw new StateLockedError(dir, holder);
+        }
+        if (holder === ctx.process.pid || !ctx.process.isAlive(holder)) {
+          ctx.log.warn({ msg: 'removing stale state lock', holder });
+          await ctx.fs.remove(lockPath);
+        } else {
+          throw new StateLockedError(dir, holder);
+        }
+      }
+      throw new StateLockedError(dir, -1);
+    },
+
+    async release(): Promise<void> {
+      if (!locked) return;
+      locked = false;
+      ctx.process.releaseLock(lockPath);
+      try {
+        await ctx.fs.remove(lockPath);
+      } catch {
+        /* ignore lock cleanup error */
+      }
+    },
+  };
+}

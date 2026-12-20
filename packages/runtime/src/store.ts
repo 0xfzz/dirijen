@@ -27,15 +27,30 @@ import type {
   Session,
   SessionSearchHit,
   SessionSearchQuery,
-  SessionSnippet,
   StreamItem,
 } from '@dirijen/protocol';
-import { isRecord, StateLockedError } from '@dirijen/protocol';
+import { isRecord } from '@dirijen/protocol';
 import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
+import { putAttentionInMemory } from './store/attention.ts';
+import { appendPendingDelta, type PendingDelta } from './store/deltas.ts';
+import { createStateLock, secureDbPermissions } from './store/lock.ts';
+import {
+  decodeAttentionRows,
+  decodeSessionRows,
+  decodeStreamItemJson,
+  decodeStreamItemRows,
+} from './store/rows.ts';
+import {
+  deleteSessionInMemory,
+  deleteSessionRows,
+  putSessionInMemory,
+  sessionRequestsOf,
+  touchSessionInMemory,
+} from './store/sessions.ts';
 import { eventMeta, migrateLegacyState } from './store-migrate.ts';
 import { CORE_SCHEMA_SQL } from './store-schema.ts';
-import { excerpt, extractIndexText, SEARCH_INDEX_VERSION } from './store-search.ts';
-import { isPendingAttentionRecord, isSessionRecord, isStreamItemRecord } from './store-validators.ts';
+import { extractIndexText, SEARCH_INDEX_VERSION } from './store-search.ts';
+import { collectRecallStats, runSessionSearch } from './store-search-query.ts';
 
 export interface Store {
   /** True for a read-only observer store: no lock, no writes, mutators no-op. */
@@ -106,11 +121,6 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
   const { dir } = opts;
   const file = (name: string): string => `${dir}/${name}`;
 
-  const secureDbPermissions = async (dbPath: string): Promise<void> => {
-    if (ctx.process.platform === 'win32') return;
-    for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) await ctx.fs.chmodIfExists(path, 0o600);
-  };
-
   const sessions = new Map<string, Session>();
   const requests = new Map<string, PendingAttention>();
   const retain = Math.max(1, opts.retain ?? DEFAULT_HISTORY_LIMIT);
@@ -119,7 +129,6 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
 
   let db: SqlDatabase | null = null;
   let closed = false;
-  let locked = false;
   let appendsSincePrune = 0;
 
   let upsertSessionStmt: SqlStatement | null = null;
@@ -143,6 +152,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
 
   /** Sessions touched since the last coalesced flush, keyed by id. */
   const dirtySessions = new Map<string, Session>();
+  const sessionMaps = { sessions, requests, dirtySessions };
   let touchFlushScheduled = false;
 
   /** Index one chunk: replace its FTS row, then keep the plain row for fallback scans. */
@@ -162,11 +172,6 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     chunkUpsertStmt.run(sessionId, seq, role, body, blockType, 'dirijen-log');
   };
 
-  interface PendingDelta {
-    kind: 'text' | 'thinking';
-    seq: number;
-    content: string;
-  }
   const pendingDeltas = new Map<string, PendingDelta>();
 
   const flushDelta = (sessionId: string, map: Map<string, PendingDelta> = pendingDeltas): void => {
@@ -192,21 +197,14 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     if (item.stream === 'agent' && (event.type === 'text.delta' || event.type === 'thinking.delta')) {
       const text = typeof event.text === 'string' ? event.text : '';
       if (text === '') return;
-      const kind = event.type === 'text.delta' ? 'text' : 'thinking';
-      let pending = map.get(item.sessionId);
-      if (pending !== undefined && pending.kind !== kind) {
-        flushDelta(item.sessionId, map);
-        pending = undefined;
-      }
-      if (pending === undefined) {
-        map.set(item.sessionId, { kind, seq: item.seq, content: text });
-      } else {
-        pending.content += text;
-      }
-      const current = map.get(item.sessionId);
-      if (current !== undefined && current.content.length >= 4000) {
-        flushDelta(item.sessionId, map);
-      }
+      appendPendingDelta(
+        map,
+        item.sessionId,
+        event.type === 'text.delta' ? 'text' : 'thinking',
+        item.seq,
+        text,
+        flushDelta,
+      );
       return;
     }
     flushDelta(item.sessionId, map);
@@ -265,46 +263,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     });
   };
 
-  /**
-   * One runtime per stateDir. A lock left by a dead process is stale and taken
-   * over; a live holder is a typed refusal, never silent interleaving.
-   */
-  const acquireLock = async (): Promise<void> => {
-    const path = file(LOCK);
-    const mine = JSON.stringify({ pid: ctx.process.pid, at: ctx.clock.now() });
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (await ctx.fs.createExclusive(path, mine)) {
-        ctx.process.claimLock(path);
-        locked = true;
-        return;
-      }
-      let holder = 0;
-      try {
-        holder = Number((JSON.parse(await ctx.fs.read(path)) as { pid?: number }).pid);
-      } catch {
-        /* torn or empty lock: treat as stale */
-      }
-      if (holder === ctx.process.pid && ctx.process.holdsLock(path)) throw new StateLockedError(dir, holder);
-      if (holder === ctx.process.pid || !ctx.process.isAlive(holder)) {
-        ctx.log.warn({ msg: 'removing stale state lock', holder });
-        await ctx.fs.remove(path);
-      } else {
-        throw new StateLockedError(dir, holder);
-      }
-    }
-    throw new StateLockedError(dir, -1);
-  };
-
-  const releaseLock = async (): Promise<void> => {
-    if (!locked) return;
-    locked = false;
-    ctx.process.releaseLock(file(LOCK));
-    try {
-      await ctx.fs.remove(file(LOCK));
-    } catch {
-      /* ignore lock cleanup error */
-    }
-  };
+  const stateLock = createStateLock(ctx, dir, file(LOCK));
 
   const rebuildIndex = (): RecallStats => {
     if (!db || readOnly) return store.recallStats();
@@ -319,13 +278,8 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         data_json: string;
       }>;
       for (const row of eventRows) {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(row.data_json);
-        } catch {
-          continue;
-        }
-        if (!isStreamItemRecord(parsed) || !parsed.sessionId) continue;
+        const parsed = decodeStreamItemJson(row.data_json);
+        if (parsed === undefined || !parsed.sessionId) continue;
         indexItem(parsed, pending);
       }
       for (const sessionId of [...pending.keys()]) flushDelta(sessionId, pending);
@@ -356,215 +310,56 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     readonly: readOnly,
 
     search(query: SessionSearchQuery): SessionSearchHit[] {
-      const rawLimit =
-        query.limit !== undefined && Number.isFinite(query.limit) ? Math.floor(query.limit) : 10;
-      const limit = Math.min(50, Math.max(1, rawLimit));
-      const matchesFilters = (session: Session): boolean =>
-        (query.adapterId === undefined || session.adapterId === query.adapterId) &&
-        (query.cwd === undefined || session.cwd === query.cwd) &&
-        (query.excludeSessionId === undefined || session.id !== query.excludeSessionId);
-      const toHit = (session: Session, score: number, snippets: SessionSnippet[]): SessionSearchHit => ({
-        sessionId: session.id,
-        adapterId: session.adapterId,
-        title: session.title ?? null,
-        cwd: session.cwd,
-        updatedAt: session.updatedAt,
-        nativeId: session.nativeId ?? null,
-        score,
-        snippets,
-      });
-      const recent = (): SessionSearchHit[] =>
-        [...sessions.values()]
-          .filter(matchesFilters)
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-          .slice(0, limit)
-          .map((session) => toHit(session, 0, []));
-
-      const rawQuery = query.q ?? '';
-      if (query.mode === 'regex') return [];
-      if (rawQuery.trim() === '') return recent();
-      const terms = rawQuery.match(/[\p{L}\p{N}_]+/gu) ?? [];
-      if (terms.length === 0) return recent();
-      const expanded = [
-        ...new Set(
-          terms.flatMap((term) => {
-            const parts = term
-              .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-              .split(/[_\s]+/)
-              .filter((part) => part !== '');
-            return parts.length > 0 ? [term, ...parts] : [term];
-          }),
-        ),
-      ];
-
-      // Primary path: the FTS5 index, when this database has one. A plain
-      // quoted-term MATCH (verified against the bundled SQLite builds);
-      // AND first, OR as the wider net when nothing satisfies every term.
-      const stmt = searchStmt;
-      if (stmt && db) {
-        try {
-          interface SearchRow {
-            session_id: string;
-            seq: number;
-            role: string;
-            body: string;
-            rank: number;
-          }
-          const quoted = terms.map((term) => `"${term.replace(/"/g, '""')}"`);
-          const fetchLimit = Math.min(500, limit * 10);
-          const runFts = (match: string): SessionSearchHit[] => {
-            const rows = stmt.all(match, fetchLimit) as SearchRow[];
-            const grouped = new Map<string, { session: Session; bestRank: number; rows: SearchRow[] }>();
-            for (const row of rows) {
-              const session = sessions.get(row.session_id);
-              if (!session || !matchesFilters(session)) continue;
-              const existing = grouped.get(row.session_id);
-              if (!existing) grouped.set(row.session_id, { session, bestRank: row.rank, rows: [row] });
-              else existing.rows.push(row);
-            }
-            return [...grouped.values()]
-              .sort((a, b) => a.bestRank - b.bestRank)
-              .slice(0, limit)
-              .map(({ session, bestRank, rows: groupedRows }) =>
-                toHit(
-                  session,
-                  Math.round(-bestRank * 10000) / 10000,
-                  groupedRows
-                    .slice(0, 3)
-                    .map((row) => ({ seq: row.seq, role: row.role, excerpt: excerpt(row.body, terms) })),
-                ),
-              );
-          };
-          // AND first; identifier-expanded AND next; OR widens the net when no
-          // filtered session satisfies every term (e.g. the current session
-          // matched all terms but was excluded).
-          const andHits = runFts(quoted.join(' '));
-          if (andHits.length > 0) return andHits;
-          const expandedQuoted = expanded.map((term) => `"${term.replace(/"/g, '""')}"`);
-          if (expandedQuoted.length > quoted.length) {
-            const expandedHits = runFts(expandedQuoted.join(' '));
-            if (expandedHits.length > 0) return expandedHits;
-          }
-          const orHits = runFts(expandedQuoted.join(' OR '));
-          if (orHits.length > 0) return orHits;
-        } catch (error) {
-          ctx.log.warn({ msg: 'FTS search failed; falling back to a chunk scan', error: String(error) });
-        }
-      }
-
-      const countTerm = (haystack: string, needle: string): number => {
-        if (needle === '') return 0;
-        let total = 0;
-        let pos = haystack.indexOf(needle);
-        while (pos !== -1) {
-          total += 1;
-          pos = haystack.indexOf(needle, pos + needle.length);
-        }
-        return total;
-      };
-      const scoreText = (lower: string): number =>
-        terms.reduce((total, term) => total + countTerm(lower, term.toLowerCase()), 0);
-
-      // Fallback: a plain scan over the chunk table (or, with no chunks at
-      // all, over session metadata), scored by substring occurrences.
-      const fallbackHits = (): SessionSearchHit[] => {
-        if (!chunkListStmt) {
-          const scored = [...sessions.values()]
-            .filter(matchesFilters)
-            .map((session) => {
-              const text = `${session.title ?? ''} ${session.cwd} ${session.adapterId}`;
-              const score = scoreText(text.toLowerCase());
-              return { session, score, text };
-            })
-            .filter((entry) => entry.score > 0)
-            .sort((a, b) => b.score - a.score || b.session.updatedAt - a.session.updatedAt)
-            .slice(0, limit);
-          return scored.map(({ session, score, text }) =>
-            toHit(session, score, [{ seq: 0, role: 'session', excerpt: excerpt(text, terms) }]),
-          );
-        }
-        interface ChunkRow {
-          session_id: string;
-          seq: number;
-          role: string;
-          content: string;
-        }
-        const grouped = new Map<string, { session: Session; score: number; snippets: SessionSnippet[] }>();
-        for (const row of chunkListStmt.all() as ChunkRow[]) {
-          const session = sessions.get(row.session_id);
-          if (!session || !matchesFilters(session)) continue;
-          const score = scoreText(row.content.toLowerCase());
-          if (score === 0) continue;
-          const existing = grouped.get(row.session_id);
-          if (existing) {
-            existing.score += score;
-            if (existing.snippets.length < 3) {
-              existing.snippets.push({
-                seq: row.seq,
-                role: row.role,
-                excerpt: excerpt(row.content, terms),
-              });
-            }
-          } else {
-            grouped.set(row.session_id, {
-              session,
-              score,
-              snippets: [{ seq: row.seq, role: row.role, excerpt: excerpt(row.content, terms) }],
-            });
-          }
-        }
-        return [...grouped.values()]
-          .sort((a, b) => b.score - a.score || b.session.updatedAt - a.session.updatedAt)
-          .slice(0, limit)
-          .map(({ session, score, snippets }) => toHit(session, score, snippets));
-      };
-      return fallbackHits();
+      return runSessionSearch(
+        {
+          sessions,
+          db,
+          searchStmt,
+          chunkListStmt,
+          logWarning: (msg, error) => ctx.log.warn({ msg, error: String(error) }),
+        },
+        query,
+      );
     },
 
     putSession(session) {
       if (readOnly) return;
-      sessions.set(session.id, session);
-      // The synchronous path supersedes any coalesced write pending for this id.
-      dirtySessions.delete(session.id);
-      if (!closed && upsertSessionStmt) {
-        upsertSessionStmt.run(session.id, JSON.stringify(session), session.updatedAt);
-        metaChunk(session);
-      }
+      putSessionInMemory(sessionMaps, session, (next) => {
+        if (!closed && upsertSessionStmt) {
+          upsertSessionStmt.run(next.id, JSON.stringify(next), next.updatedAt);
+          metaChunk(next);
+        }
+      });
     },
     touchSession(session) {
       if (readOnly) return;
-      sessions.set(session.id, session);
-      if (closed) return;
-      dirtySessions.set(session.id, session);
-      scheduleTouchFlush();
+      touchSessionInMemory(sessionMaps, session, () => {
+        if (!closed) scheduleTouchFlush();
+      });
+      if (closed) sessionMaps.dirtySessions.delete(session.id);
     },
     getSession: (id) => sessions.get(id),
     allSessions: () => [...sessions.values()],
     deleteSession(id) {
       if (readOnly) return;
-      dirtySessions.delete(id);
-      sessions.delete(id);
-      for (const [reqId, record] of requests) {
-        if (record.request.sessionId === id) requests.delete(reqId);
-      }
-      if (!closed && deleteSessionStmt && deleteAttentionForSessionStmt) {
-        deleteAttentionForSessionStmt.run(id);
-        deleteSessionStmt.run(id);
-        // The search index follows the session.
-        searchDeleteSessionStmt?.run(id);
-        chunkDeleteSessionStmt?.run(id);
+      deleteSessionInMemory(sessionMaps, id);
+      if (!closed) {
+        deleteSessionRows(id, {
+          deleteAttentionForSession: deleteAttentionForSessionStmt,
+          deleteSession: deleteSessionStmt,
+          deleteSearchSession: searchDeleteSessionStmt,
+          deleteChunkSession: chunkDeleteSessionStmt,
+        });
       }
     },
 
     putRequest(record) {
       if (readOnly) return;
-      requests.set(record.request.id, record);
-      if (!closed && upsertAttentionStmt) {
-        upsertAttentionStmt.run(record.request.id, record.request.sessionId, JSON.stringify(record));
-      }
+      if (closed) putAttentionInMemory(requests, record, null);
+      else putAttentionInMemory(requests, record, upsertAttentionStmt);
     },
     getRequest: (id) => requests.get(id),
-    sessionRequests: (sessionId) => [...requests.values()].filter((r) => r.request.sessionId === sessionId),
+    sessionRequests: (sessionId) => sessionRequestsOf(requests, sessionId),
 
     append(item) {
       if (readOnly || closed || !insertEventStmt) return;
@@ -581,20 +376,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     async readLog() {
       if (!readLogStmt) return [];
       const rows = readLogStmt.all(retain) as Array<{ data_json: string }>;
-      const items: StreamItem[] = [];
-      for (const row of rows) {
-        try {
-          const parsed: unknown = JSON.parse(row.data_json);
-          if (!isStreamItemRecord(parsed)) {
-            ctx.log.warn({ msg: 'skipping malformed SQLite event row' });
-            continue;
-          }
-          items.push(parsed);
-        } catch {
-          ctx.log.warn({ msg: 'skipping malformed SQLite event row' });
-        }
-      }
-      return items;
+      return decodeStreamItemRows(rows, (msg) => ctx.log.warn({ msg }));
     },
 
     async load() {
@@ -634,7 +416,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         }
       } else {
         await ctx.fs.mkdir(dir);
-        if (!opts.unlocked) await acquireLock();
+        if (!opts.unlocked) await stateLock.acquire();
         db = driver.open(dbPath);
         db.exec(CORE_SCHEMA_SQL);
         // Additive columns for databases created before Recall 2.0.
@@ -642,7 +424,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         ensureColumn(db, 'core_search_chunks', 'source', "TEXT NOT NULL DEFAULT 'dirijen-log'");
         // Drop the removed capsule table from pre-existing databases.
         db.exec('DROP INDEX IF EXISTS idx_core_handoffs_source; DROP TABLE IF EXISTS core_handoffs;');
-        await secureDbPermissions(dbPath);
+        await secureDbPermissions(ctx, dbPath);
 
         upsertSessionStmt = db.prepare(
           'INSERT OR REPLACE INTO core_sessions (id, data_json, updated_at) VALUES (?, ?, ?)',
@@ -702,44 +484,16 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         !readOnly || existingTables.has('core_sessions')
           ? (db.prepare('SELECT data_json FROM core_sessions').all() as Array<{ data_json: string }>)
           : [];
-      for (const row of sessionRows) {
-        try {
-          const parsed: unknown = JSON.parse(row.data_json);
-          if (!isSessionRecord(parsed)) {
-            ctx.log.warn({ msg: 'skipping malformed SQLite session row' });
-            continue;
-          }
-          const s = parsed;
-          // Strip the removed lineage field from legacy records.
-          if (isRecord(s)) delete s['handoffFrom'];
-          // Fields added after older sessions were written. Normalised once here.
-          // Deliberately NOT normalised: `availableEfforts`. Its ABSENCE (as
-          // opposed to the `[]` a fresh session carries) is the legacy tell
-          // clients use to know a persisted session predates effort learning
-          // and still needs a warmup to learn its levels (see the web
-          // client's `sessionNeedsWarmup`). Backfilling `[]` here would make
-          // every legacy session look taught and hide its effort control.
-          sessions.set(s.id, { ...s, commands: s.commands ?? [], forkFrom: s.forkFrom ?? null });
-        } catch {
-          ctx.log.warn({ msg: 'skipping malformed SQLite session row' });
-        }
+      for (const [id, session] of decodeSessionRows(sessionRows, (msg) => ctx.log.warn({ msg }))) {
+        sessions.set(id, session);
       }
 
       const attentionRows =
         !readOnly || existingTables.has('core_attention')
           ? (db.prepare('SELECT data_json FROM core_attention').all() as Array<{ data_json: string }>)
           : [];
-      for (const row of attentionRows) {
-        try {
-          const parsed: unknown = JSON.parse(row.data_json);
-          if (!isPendingAttentionRecord(parsed)) {
-            ctx.log.warn({ msg: 'skipping malformed SQLite attention row' });
-            continue;
-          }
-          requests.set(parsed.request.id, parsed);
-        } catch {
-          ctx.log.warn({ msg: 'skipping malformed SQLite attention row' });
-        }
+      for (const parsed of decodeAttentionRows(attentionRows, (msg) => ctx.log.warn({ msg }))) {
+        requests.set(parsed.request.id, parsed);
       }
 
       // Versioned search backfill: rebuild once when the index format/version
@@ -772,46 +526,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     },
 
     recallStats(): RecallStats {
-      let chunks = 0;
-      let indexVersion: number | undefined;
-      const sources: Record<string, number> = {};
-      if (db) {
-        try {
-          const countRow = db.prepare('SELECT COUNT(*) AS n FROM core_search_chunks').get() as
-            | { n?: number }
-            | undefined;
-          chunks = countRow?.n ?? 0;
-        } catch {
-          /* table absent on a legacy database */
-        }
-        try {
-          const versionRow = db
-            .prepare("SELECT value FROM core_meta WHERE key = 'search_index_version'")
-            .get() as { value?: string } | undefined;
-          if (versionRow?.value !== undefined) {
-            const parsed = Number(versionRow.value);
-            if (Number.isFinite(parsed)) indexVersion = parsed;
-          }
-        } catch {
-          /* meta table absent on a legacy database */
-        }
-        try {
-          const rows = db
-            .prepare('SELECT source, COUNT(*) AS n FROM core_search_chunks GROUP BY source')
-            .all() as Array<{ source?: string; n?: number }>;
-          for (const row of rows) {
-            if (typeof row.source === 'string') sources[row.source] = row.n ?? 0;
-          }
-        } catch {
-          if (chunks > 0) sources['dirijen-log'] = chunks;
-        }
-      }
-      return {
-        sessions: sessions.size,
-        chunks,
-        ...(indexVersion !== undefined ? { indexVersion } : {}),
-        ...(Object.keys(sources).length > 0 ? { sources } : {}),
-      };
+      return collectRecallStats(db, sessions.size);
     },
 
     rebuildSearchIndex(): RecallStats {
@@ -825,7 +540,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       if (readOnly || !db || closed) return;
       pruneEventsStmt?.run(retain);
       db.exec('PRAGMA wal_checkpoint(PASSIVE);');
-      await secureDbPermissions(file(DB_FILE));
+      await secureDbPermissions(ctx, file(DB_FILE));
     },
 
     async close() {
@@ -851,9 +566,9 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           db.close();
           db = null;
         }
-        if (!readOnly) await secureDbPermissions(file(DB_FILE));
+        if (!readOnly) await secureDbPermissions(ctx, file(DB_FILE));
       } finally {
-        await releaseLock();
+        await stateLock.release();
       }
     },
   };
